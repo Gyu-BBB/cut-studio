@@ -15,6 +15,8 @@
   let transportRate=1, transportFrame=0;
   const MAX_SHUTTLE_RATE=8, REVERSE_PREVIEW_FPS=24;
   let drag = null, marker = null, suppressClick = false;
+  let snapEnabled=true;
+  try{snapEnabled=localStorage.getItem('cutStudioTimelineSnap')!=='0';}catch{}
   const recoveryWriter=uid().replaceAll('-','');
   let draftTimer=null, draftQueue=Promise.resolve(), revision=0, capturedRevision=-1, saving=false;
   function changed() {
@@ -737,11 +739,34 @@
   }
   function desiredExtent() {return Math.max(20,Math.ceil((Math.max(anim(),...(project.markers||[]).map(m=>m.time),project.exportRange?.out||0)+3)/5)*5,Math.ceil((($('timeline-scroll')?.clientWidth||700)-HEADER)/zoom));}
   function cutAt(event,line) {return frame(limit((event.clientX-line.getBoundingClientRect().left)/zoom,0,UPPER_TIME));}
-  function snapTo(target,exclude=null){
-    const nearby=[0,playhead,...project.clips.filter(c=>c.id!==exclude).flatMap(c=>[c.start,c.start+c.duration])];
-    const distances=nearby.map(x=>[x,Math.abs(x-target)]).sort((a,b)=>a[1]-b[1]);
-    return frame(Math.max(0,distances[0][1]<Math.min(.17,8/zoom)?distances[0][0]:target));
+  function snapTo(target,exclude=null,bypass=false,companion=null){
+    // Quantization is mandatory even when magnetic alignment is off or bypassed.
+    if(!snapEnabled||bypass)return frame(Math.max(0,target));
+    let nearest=target, best=Math.min(.17,8/zoom);
+    const consider=value=>{
+      const distance=Math.abs(value-target);
+      if(distance<best){best=distance;nearest=value;}
+    };
+    consider(0);consider(playhead);
+    for(const c of project.clips)if(c.id!==exclude&&c.id!==companion){
+      consider(c.start);consider(c.start+c.duration);
+    }
+    return frame(Math.max(0,nearest));
   }
+  function refreshSnapToggle(){
+    const toggle=$('timeline-snap');
+    if(!toggle)return;
+    toggle.setAttribute('aria-pressed',String(snapEnabled));
+    toggle.title=tr(snapEnabled?'가까운 클립 경계와 재생 위치에 붙입니다. Shift를 누르면 잠시 건너뜁니다.':'경계에 붙이지 않고 가장 가까운 프레임에 놓습니다.');
+    $('timeline-snap-state').textContent=tr(snapEnabled?'켜짐':'꺼짐');
+  }
+  button('timeline-snap',()=>{
+    snapEnabled=!snapEnabled;
+    try{localStorage.setItem('cutStudioTimelineSnap',snapEnabled?'1':'0');}catch{}
+    refreshSnapToggle();
+  });
+  window.addEventListener('cutstudio:language',refreshSnapToggle);
+  refreshSnapToggle();
   function renderTimeline() {
     const root=$('timeline');if(!root)return;root.replaceChildren();
     const extent=desiredExtent(); root.style.width=(HEADER+extent*zoom)+'px';
@@ -776,7 +801,7 @@
       track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();activeTrack=t.id;select(null);setTime(cutAt(ev,track));});
       track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
       track.addEventListener('dragleave',()=>track.classList.remove('is-drop'));
-      track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(id)addAsset(id,snapTo(cutAt(ev,track)),t);});
+      track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(id)addAsset(id,snapTo(cutAt(ev,track),null,ev.shiftKey),t);});
       for(const c of project.clips.filter(x=>x.trackId===t.id)){
         const clip=el('div','tl-clip kind-'+c.kind+' clip-'+c.kind);
         clip.dataset.clipId=c.id;clip.dataset.kind=c.kind;clip.tabIndex=0;
@@ -819,7 +844,7 @@
       if(!moved && Math.abs(e.clientX-startX)<threshold && Math.abs(e.clientY-ev.clientY)<5)return;
       moved=true; const delta=(e.clientX-startX)/zoom;
       const asset=sourceOf(c), fixed=c.kind==='image'||c.kind==='text', fps=project.fps;
-      const edge=n=>e.shiftKey?frame(n):snapTo(n,c.id);
+      const edge=n=>snapTo(n,c.id,e.shiftKey,mate?.id);
       if(mate){
         c.start=before.start;mate.start=mateStart;
         const t=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-track')?.dataset.trackId;
@@ -848,7 +873,7 @@
         else for(const [peer,start] of adjusted.changes)peer.start=start;
         for(const [p] of baseline){const n=nodes.get(p.id);if(n)n.style.left=(p.start*zoom)+'px';}
       }else if(mode==='move'){
-        c.start=limit(snapTo(before.start+delta,c.id),0,UPPER_TIME-c.duration);
+        c.start=limit(edge(before.start+delta),0,UPPER_TIME-c.duration);
         const trackId=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-track')?.dataset.trackId;
         if(trackId&&!trackLocked(trackId)&&matchTrack(project.tracks.find(t=>t.id===trackId),c.kind)) c.trackId=trackId;
         for(const tr of document.querySelectorAll('.tl-track')) tr.classList.toggle('is-drop',tr.dataset.trackId===c.trackId && c.trackId!==before.trackId);

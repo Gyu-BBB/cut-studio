@@ -209,3 +209,7 @@
 #lut-library-status[data-error=true]{color:#ffb9a9}
 #open-lut-library{margin:0 8px 6px;width:calc(100% - 16px)}
 @media(max-width:605px){.lut-library-tools,.lut-library-content{grid-template-columns:1fr}.lut-library-body{padding:10px}.lut-library-tools{gap:5px}#lut-library-list{max-height:22vh;min-height:64px}}
+
+#timeline-snap{gap:4px}
+#timeline-snap[aria-pressed=true]{border-color:#826ec8;background:#302748;color:#f0e8ff}
+#timeline-snap-state{border-inline-start:1px solid currentColor;padding-inline-start:4px;font-size:9px;font-weight:650;line-height:1.05;opacity:.82}

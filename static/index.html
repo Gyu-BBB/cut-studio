@@ -68,6 +68,12 @@
       <div class="tool-group" aria-label="클립 작업"><button id="split-clip" title="재생 헤드 위치에서 분할"><svg><use href="#i-cut"/></svg><span>분할</span></button><button id="delete-clip" title="선택 클립 삭제"><svg><use href="#i-trash"/></svg><span>삭제</span></button><button id="add-text" title="텍스트 클립 추가"><svg><use href="#i-text"/></svg><span>텍스트</span></button></div>
       <div class="tool-group"><button id="paint-layer" title="브러시 레이어"><span>브러시</span></button></div><div class="tool-group" aria-label="트랙 추가"><button id="add-track" title="영상 트랙 추가"><svg><use href="#i-plus"/></svg><span>영상 트랙</span></button><button id="add-audio-track" title="오디오 트랙 추가"><svg><use href="#i-audio"/></svg><span>오디오 트랙</span></button></div>
       <div class="tool-group"><button id="manage-tracks" type="button">트랙 관리</button></div>
+      <div class="tool-group">
+        <button id="timeline-snap" type="button" aria-pressed="true" aria-label="경계 스냅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V5h5m6 0h5v5M4 14v5h5m6 0h5v-5M12 8v8m-4-4h8"/></svg>
+          <span>경계 스냅</span><small id="timeline-snap-state" aria-hidden="true">켜짐</small>
+        </button>
+      </div>
       <label class="ripple-mode"><input id="ripple-trim" type="checkbox">리플 트림</label>
       <div class="tool-group"><button id="sequence-marks" type="button">마커·구간</button></div>
       <div class="zoom"><label for="timeline-zoom">확대</label><input aria-label="타임라인 확대" type="range" id="timeline-zoom" min="25" max="200" value="72" step="1"></div>

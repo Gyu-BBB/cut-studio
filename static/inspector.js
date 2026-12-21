@@ -136,6 +136,11 @@ window.CutStudioLocale = (() => {
   "지정하지 않음": "Not set",
 
   "리플 트림": "Ripple Trim",
+  "경계 스냅": "Boundary snapping",
+  "켜짐": "On",
+  "꺼짐": "Off",
+  "가까운 클립 경계와 재생 위치에 붙입니다. Shift를 누르면 잠시 건너뜁니다.": "Align to nearby clip boundaries and the playhead. Hold Shift to bypass.",
+  "경계에 붙이지 않고 가장 가까운 프레임에 놓습니다.": "Place on the nearest frame without magnetically aligning to a boundary.",
   "동기 이동": "Sync ripple",
   "리플 범위에 겹치는 클립이 있어 편집하지 않았어요.": "A clip overlaps the ripple range. Nothing was moved.",
   "동기 이동할 트랙이 잠겨 있어 편집하지 않았어요.": "A ripple-linked track is locked. Nothing was moved.",
