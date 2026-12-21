@@ -136,6 +136,7 @@ window.CutStudioLocale = (() => {
   "지정하지 않음": "Not set",
 
   "리플 트림": "Ripple Trim",
+  "미디어를 가져오는 동안 프로젝트가 바뀌었어요. 다른 프로젝트의 목록에는 추가하지 않았어요.": "The project changed during import. The media was not added to the other project.",
   "경계 스냅": "Boundary snapping",
   "켜짐": "On",
   "꺼짐": "Off",

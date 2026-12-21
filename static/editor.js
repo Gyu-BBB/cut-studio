@@ -463,15 +463,26 @@
     });
     setTime(time);
   }
+  const mediaBin=window.CutStudioMediaBin?.mount({
+    getProject:()=>project, refresh:()=>renderAssets(),
+    commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
+  });
   async function upload(files) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
+    const importProject=project.id, folder=mediaBin?.currentFolder();
     const imported=[], rejected=[];
     for(const f of files){
       try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name)});imported.push(r.asset); }
       catch(e){rejected.push([f.name,e.message]);}
     }
-    if(imported.length)mutate(()=>project.assets.push(...imported));
+    if(project.id!==importProject){
+      importing=false;notify('미디어를 가져오는 동안 프로젝트가 바뀌었어요. 다른 프로젝트의 목록에는 추가하지 않았어요.',true);return;
+    }
+    if(imported.length)mutate(()=>{
+      project.assets.push(...imported);
+      if(folder)mediaBin?.assignImported(project,folder,imported);
+    });
     if (rejected.length) {
       const [file, reason] = rejected[0];
       notify('{0}개 가져왔어요. 실패 {1}개: {2}',true,imported.length,rejected.length,() => file+': '+translateError(reason));
@@ -507,8 +518,11 @@
   }
   function renderAssets(){
     const root=$('asset-list');if(!root)return;root.replaceChildren();
-    if(!project.assets.length){ root.append(el('p','asset-empty',tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;}
-    for(const a of project.assets){
+    const shown=mediaBin?.visible(project)??project.assets;
+    if(!shown.length){
+      root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
+    }
+    for(const a of shown){
       const card=el('div','asset-card');card.dataset.assetId=a.id;card.draggable=true;
       card.addEventListener('dragstart',ev=>{ev.dataTransfer.setData('application/x-cut-asset',a.id);ev.dataTransfer.effectAllowed='copy';});
       card.addEventListener('dblclick',ev=>{if(!ev.target.closest('button')) openSource(a.id);});

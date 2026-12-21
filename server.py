@@ -11,7 +11,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur, sdr_grade, title_typography
+import sampled_blur, sdr_grade, title_typography, media_bin
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -29,7 +29,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -274,6 +274,12 @@ def relink_copy(q):
         if a['id'] in mapping:a['id']=mapping[a['id']]
     for c in p['clips']:
         if c.get('assetId') in mapping:c['assetId']=mapping[c['assetId']]
+    bin_=p.get('mediaBin')
+    if isinstance(bin_,dict) and isinstance(bin_.get('assignments'),dict):
+        assignments=bin_['assignments']
+        for aid,replacement in mapping.items():
+            if aid!=replacement and aid in assignments:
+                assignments.setdefault(replacement,assignments.pop(aid))
     p['id']=uuid.uuid4().hex
     return validate(p)
 
@@ -515,9 +521,12 @@ def validate(d):
             v=region.get(key)
             if isinstance(v,(float,int)) and not isinstance(v,bool):
                 bounds[key]=round(number(v,0,0,MAX_TIME)*fps)/fps
-    return {'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
+    result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    bin_=media_bin.normalize(d.get('mediaBin'),assets)
+    if bin_:result['mediaBin']=bin_
+    return result
 
 def seed():
     for p in (MEDIA, PROJECTS, EXPORTS):p.mkdir(parents=True,exist_ok=True)
