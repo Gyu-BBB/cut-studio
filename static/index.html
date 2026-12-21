@@ -45,7 +45,7 @@
   <section class="editing-deck" aria-label="편집 작업 공간">
     <aside class="media-panel panel" aria-labelledby="media-heading">
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
-      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv"></div>
+      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
       <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
       <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
       <div class="proxy-batch">
@@ -110,6 +110,10 @@
   <header class="modal-head"><div><p>미디어</p><h2 id="source-heading">소스 모니터</h2></div><button id="source-close" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div id="source-content">
     <p id="source-name"></p><div id="source-screen"></div>
+    <details id="source-metadata">
+      <summary>원본 미디어 정보</summary>
+      <dl id="source-metadata-values"></dl>
+    </details>
     <div id="source-range" class="source-range">
       <label>시작 (초)<input id="source-in" type="number" min="0" step="0.001"></label>
       <button id="source-mark-in" type="button">현재 위치를 시작점으로</button>

@@ -14,7 +14,7 @@ import png_sequence
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect
 import hardware_diagnostics, encode_policy
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur, sdr_grade, title_typography, media_bin
+import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -28,12 +28,12 @@ DRAFT_LOCK = threading.Lock()
 FFMPEG = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
 FFPROBE = shutil.which('ffprobe') or '/opt/homebrew/bin/ffprobe'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
-SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif','.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
+SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif','.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
-PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
+PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 UI_ASSETS = {'export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
-HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
+HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
@@ -512,6 +512,8 @@ def store_media(source,id_,name):
     shutil.copyfile(source,target)
     asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
            'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
+    metadata=source_metadata.from_probe(d,v,ext)
+    if metadata:asset['sourceMetadata']=metadata
     preview=None
     if kind=='image' and ext in {'.tiff','.tif','.bmp'}:
         preview=f'{id_}-preview.png'; output_args=['-frames:v','1','-threads','1','-update','1']

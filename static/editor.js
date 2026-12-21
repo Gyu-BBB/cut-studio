@@ -755,6 +755,33 @@
   $('three-target').addEventListener('change',()=>{$('three-point-error').textContent='';});
   for(const key of threeKeys)$('three-'+key).addEventListener('input',renderThreePoints);
 
+  function renderSourceMetadata(asset){
+    const values=$('source-metadata-values');
+    const metadata=asset?.sourceMetadata ?? {};
+    const add=(label,value)=>values.append(el('dt',null,tr(label)),el('dd',null,value || tr('기록 없음')));
+    values.replaceChildren();
+    if(asset?.type==='video'){
+      add('원본 시작 타임코드',metadata.timecode);
+      add('릴 이름',metadata.reel);
+      if(metadata.materialPackage)add('MXF 소재 패키지',metadata.materialPackage);
+      add('카메라 제조사',metadata.cameraMake);
+      add('카메라 모델',metadata.cameraModel);
+    }
+    if(asset?.type==='image'){
+      add('카메라 제조사',metadata.cameraMake);
+      add('카메라 모델',metadata.cameraModel);
+    }
+    const list=Array.isArray(metadata.audio)?metadata.audio:[];
+    if(!list.length){
+      add('원본 오디오 채널',asset?.hasAudio ? tr('기록 없음') : tr('오디오 없음'));
+    }
+    for(const [order,stream] of list.entries()){
+      if(!stream || typeof stream.channels!=='number')continue;
+      const details=[tr('{0}채널',stream.channels),stream.layout,stream.codec].filter(Boolean).join(' · ');
+      values.append(el('dt',null,tr('원본 오디오 트랙 {0}',order+1)),el('dd',null,details));
+    }
+  }
+
   function openSource(id){
     const asset=project.assets.find(a=>a.id===id), dialog=$('source-overlay');
     if(!asset||!dialog||dialog.open)return;
@@ -767,6 +794,7 @@
     a.max=b.max=String(asset.duration||0);
     $('source-range').hidden=asset.type==='image';
     $('source-name').textContent=asset.name;err.textContent='';
+    $('source-metadata').open=false;renderSourceMetadata(asset);
     node.addEventListener('error',()=>{if(sourceSession?.node===node)err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');});
     const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
     sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
@@ -1469,7 +1497,7 @@
     for(const a of missing){
       const row=el('div','relink-row');
       const title=el('strong',null,a.name), current=el('span','relink-current',tr('원본 선택')), picker=el('input');
-      picker.type='file';picker.accept='video/*,audio/*,image/*,.mkv';picker.setAttribute('aria-label',tr('원본 선택')+' '+a.name);
+      picker.type='file';picker.accept='video/*,audio/*,image/*,.mkv,.mxf';picker.setAttribute('aria-label',tr('원본 선택')+' '+a.name);
       picker.dataset.assetId=a.id;
       picker.addEventListener('change',async()=>{
         const file=picker.files?.[0];if(!file||relinkSession!==session)return;
@@ -1829,6 +1857,7 @@
     renderAll();
     refreshTransport();
     refreshMessages();
+    if(sourceSession)renderSourceMetadata(sourceSession.asset);
   });
   function openLutLibrary(id){lutLibrary?.open(id);}
   const lutLibrary=window.CutStudioLutLibrary?.mount({api,json,notify,
