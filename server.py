@@ -117,7 +117,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize'}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen'}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -131,8 +131,30 @@ def normalize_effects(items):
             e.update(x=number(item.get('x'),4,0,24),y=number(item.get('y'),4,0,24))
         if t=='posterize':
             e['levels']=round(number(item.get('levels'),5,2,32))
+        if t=='sharpen':
+            e.update(amount=round(number(item.get('amount'),75,0,200)),
+                     radius=round(number(item.get('radius'),1,1,6)),
+                     threshold=round(number(item.get('threshold'),4,0,64)))
         result.append(e)
     return result
+
+def sharpen_filter(fx):
+    """Four-neighbor unsharp mask in RGB; ignore invisible neighbors and keep alpha."""
+    r,threshold,amount=fx['radius'],fx['threshold'],fx['amount']/100
+    # Use the original center for taps outside the image. This also matches
+    # the RGB/alpha substitution in the preview for a fully transparent tap.
+    def expr(k):
+        p=f'{k}(X,Y)'
+        taps=[]
+        for x,y,inside in ((f'X-{r}','Y',f'gte(X,{r})'),
+                           (f'X+{r}','Y',f'lt(X+{r},W)'),
+                           ('X',f'Y-{r}',f'gte(Y,{r})'),
+                           ('X',f'Y+{r}',f'lt(Y+{r},H)')):
+            taps.append(f'if({inside},lerp({p},{k}({x},{y}),alpha({x},{y})/255),{p})')
+        diff=f'{p}-({"+".join(taps)})/4'
+        return f"{k}='st(0,{diff});floor(clip({p}+if(gte(abs(ld(0)),{threshold}),ld(0)*{amount:.2f},0),0,255)+0.5)'"
+    return 'geq='+':'.join(expr(k) for k in 'rgb')+":a='alpha(X,Y)':interpolation=nearest"
+
 
 def inspect_project(p):
     missing,issues=[],[]
@@ -470,6 +492,9 @@ def render(project, token, region=None):
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
+                        static_sharpen=kind=='image' and any(fx['type']=='sharpen' and fx['enabled'] and fx['amount'] for fx in c['effects'])
+                        if static_sharpen:
+                            chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
                         chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']
@@ -483,6 +508,11 @@ def render(project, token, region=None):
                             if fx['type']=='posterize':
                                 levels=fx['levels']-1
                                 chain += ['lutrgb=' + ':'.join(f"{k}='floor(val/255*{levels}+0.5)*255/{levels}'" for k in 'rgb')]
+                            if fx['type']=='sharpen' and fx['amount']:
+                                chain += [sharpen_filter(fx)]
+                        if static_sharpen:
+                            # Process a still image once, before timed masks, fades and transforms.
+                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
                         if c['brightness']:
                             factor=1+c['brightness']
                             chain+=[f'colorchannelmixer=rr={factor}:gg={factor}:bb={factor}']

@@ -687,7 +687,7 @@
           draw.filter='brightness('+(1+c.brightness)+') saturate('+(c.saturation??1)+') contrast('+(c.contrast??1)+')';
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,media,aw,ah,()=>syncAndDraw(true))??media:media;
         const colored=c.effects?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,c.effects)??graded):graded;
-        if(snap&&(c.lutId&&graded===media||c.effects?.some(f=>f.enabled!==false&&(f.type!=='gaussianBlur'||f.x||f.y))&&colored===graded))snap.incomplete=true;
+        if(snap&&(c.lutId&&graded===media||c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
         try{draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);}catch{if(snap)snap.incomplete=true;}
       }
