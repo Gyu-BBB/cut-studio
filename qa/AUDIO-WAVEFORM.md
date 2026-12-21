@@ -1,0 +1,7 @@
+# Timeline waveform (AUD-03)
+
+Audio clips and video clips carrying audio show a zoom-independent waveform of the used source range. This measurement uses the first audio stream, reducing all its channels to a single signed peak envelope without downmixing phase-opposed channels; it does not reflect effects, fader position, mute, or downstream rendering. No audio outside the Mac is uploaded. Video and audio output use the existing original media path.
+
+The preview samples at 16 kHz, with at most 320 signed peak pairs per clip range. This is an editing guide, not a full-resolution audio meter. Limits: clip ranges up to 30 minutes, at most two concurrent asset decodes, 20-second analysis timeout, 144 cached results on the server. The browser only requests visible/near-visible clips and reuses requests across timeline redraws. Clips without an audio stream are skipped. Zoom scales the same SVG data without extra decoding.
+
+Verification: `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_audio_wave.py -v`. Known stereo anti-phase bursts appear on expected source times; trimming uses the correct new origin; six simultaneous requests share one decode; invalid ranges and silent assets are handled. An isolated Mac Chrome opened production UI build editor-tools-5, imported a WAV and an MP4/AAC with the same audio fixture, confirmed both timeline SVG traces, changed source-in/duration to 1 second, and verified the new waveform URL and changed trace. No browser errors or off-host waveform requests.

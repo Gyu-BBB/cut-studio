@@ -1,0 +1,63 @@
+import re, sys, unittest
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import exchange
+
+def item(id_,type_,name, audio=False):
+    return dict(id=id_,type=type_,name=name,width=1920,height=1080,duration=6.,hasAudio=audio),Path('/tmp')/(id_+Path(name).suffix)
+
+FILES={'cam1':item('cam1','video','Front angle.mp4',True),'photo':item('photo','image','Overlay.png'),
+       'sound':item('sound','audio','Music.wav',True),'copy':item('copy','video','Front angle.mp4',True),
+       'plain':item('plain','video','Muted source.mp4',True)}
+def read_asset(uid):return FILES[uid]
+def clip(id_,track,asset,start,dur,source=0):
+    return dict(id=id_,trackId=track,assetId=asset,start=start,duration=dur,sourceIn=source,kind=FILES[asset][0]['type'])
+def fixture():
+    data=dict(name='테스트 · Sequence',fps=30,width=1920,height=1080,tracks=[
+        dict(id='v1',type='visual',name='Bottom',muted=False),dict(id='v2',type='visual',name='Hidden',muted=True),dict(id='audio',type='audio',name='Music',muted=False)],
+        clips=[clip('v1c','v1','cam1',.5,1.5,1.25-1/60),clip('v2c','v2','photo',1.,2.25-1/60),
+               clip('voc','v1','plain',2.75+1/60,1.,.5),clip('ac','audio','sound',1.5,1.,.5)])
+    data['clips'][2]['volume']=0
+    return data
+def reimport(xml, assets=['cam1','photo','sound','plain']):
+    return exchange.import_xml({'xml':xml,'assetIds':assets},read_asset,lambda v:v)['project']
+class ExchangeTest(unittest.TestCase):
+    def test_roundtrip(self):
+        given=fixture(); result=exchange.export_xml(given,read_asset)
+        parsed=ET.fromstring(result['xml']);self.assertTrue(parsed.findall('./sequence/media/audio/track/clipitem/link'))
+        self.assertIn('file:///tmp/cam1.mp4',result['xml'])
+        back=reimport(result['xml'])
+        self.assertEqual((back['name'],back['width'],back['height'],back['fps']),(given['name'],1920,1080,30))
+        by_id={c['assetId']:c for c in back['clips']}
+        self.assertEqual(set(by_id),{'cam1','photo','sound','plain'})
+        for c in given['clips']:
+            r=by_id[c['assetId']]
+            self.assertEqual(tuple(round(r[k]*30) for k in ('start','duration','sourceIn')),tuple(round(c[k]*30) for k in ('start','duration','sourceIn')))
+        self.assertEqual(by_id['cam1']['volume'],1);self.assertEqual(by_id['plain']['volume'],0)
+        self.assertTrue(next(x for x in back['tracks'] if x['id']==by_id['photo']['trackId'])['muted'])
+    def test_foreign_paths_are_hints_not_opened(self):
+        xml=exchange.export_xml(fixture(),read_asset)['xml'].replace('file:///tmp/cam1.mp4','https://never-contact.invalid/Front%20angle.mp4')
+        self.assertEqual(len(reimport(xml)['clips']),4)
+        with self.assertRaisesRegex(ValueError,'같은 이름'):
+            reimport(xml,['cam1','copy','photo','sound','plain'])
+        with self.assertRaisesRegex(ValueError,'원본 미디어'):
+            reimport(xml,['photo','sound','plain'])
+    def test_bounded_unsafe_xml(self):
+        for xml in ('<!DOCTYPE xmeml SYSTEM "https://example.invalid/test.dtd"><xmeml/>',
+                    '<!DOCTYPE xmeml [<!ENTITY external SYSTEM "file:///etc/passwd">]><xmeml>&external;</xmeml>',
+                    'x'*1_500_001, '<!DOCTYPE xmeml><xmeml><broken></xmeml>'):
+            with self.assertRaises(ValueError): reimport(xml)
+    def test_losses_explicit(self):
+        given=fixture()
+        given['clips'].append(dict(id='title',trackId='v2',kind='text',start=2,duration=1))
+        given['clips'][0]['fadeIn']=.5
+        d=exchange.export_xml(given,read_asset)
+        self.assertEqual(d['titlesOmitted'],1)
+        self.assertEqual(d['effectsOmitted'],2)  # fade and per-clip volume
+    def test_bad_in_and_unsupported_rate(self):
+        xml=exchange.export_xml(fixture(),read_asset)['xml']
+        with self.assertRaises(ValueError):reimport(re.sub(r'<in>[^<]*</in>','<in>bogus</in>',xml,count=1))
+        with self.assertRaises(ValueError):reimport(xml.replace('<ntsc>FALSE</ntsc>','<ntsc>TRUE</ntsc>',1))
+if __name__=='__main__':unittest.main()

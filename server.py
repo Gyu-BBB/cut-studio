@@ -1,0 +1,802 @@
+#!/usr/bin/env python3
+"""Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
+from __future__ import annotations
+import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+import exchange, psd_io, psd_layers, mask_tracking, lut_io, audio_wave
+from motion import normalize_motion, overlay_position
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / 'static'
+DATA = Path(os.environ.get('CUT_STUDIO_DATA', ROOT / 'data')).resolve()
+MEDIA, PROJECTS, EXPORTS = [DATA / x for x in ('media', 'projects', 'exports')]
+RECOVERY = DATA / 'recovery'
+DRAFT_LOCK = threading.Lock()
+FFMPEG = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
+FFPROBE = shutil.which('ffprobe') or '/opt/homebrew/bin/ffprobe'
+ID = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
+SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif','.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
+IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
+PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
+AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js'}
+HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
+FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
+TASKS: dict[str,dict] = {}
+LOCK = threading.Lock()
+PROXY_TASKS={}
+PROXY_POOL=ThreadPoolExecutor(max_workers=1,thread_name_prefix='proxy')
+POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix='render')
+MAX_FILE = 4 * 1024**3
+MAX_TIME = 1800.0
+
+def slug(text: object, default: str = '새 프로젝트') -> str:
+    result = str(text or '').strip()[:80]
+    result = re.sub(r'[\x00-\x1f\x7f/\\:]', '_', result).strip(' .')
+    return result or default
+
+def cleanid(value):
+    return value if isinstance(value,str) and ID.fullmatch(value) else None
+
+def number(x, default, lo, hi):
+    if isinstance(x,bool): x = default
+    try: x=float(x)
+    except (TypeError,ValueError): x=default
+    if not math.isfinite(x): x=default
+    return min(hi,max(lo,x))
+
+def write_json(path, payload):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name('.'+path.name+'.'+uuid.uuid4().hex)
+    try:
+        with tmp.open('x',encoding='utf-8') as f:
+            json.dump(payload,f,ensure_ascii=False,indent=2); f.write('\n')
+        os.replace(tmp,path)
+    finally:
+        with contextlib.suppress(FileNotFoundError): tmp.unlink()
+
+def load(path):
+    if path.is_symlink(): raise ValueError('링크 파일은 읽지 않아요.')
+    with path.open(encoding='utf-8') as f:return json.load(f)
+
+def draft_meta(path):
+    d=load(path)
+    if not isinstance(d,dict) or not isinstance(d.get('project'),dict):raise ValueError('복구 사본을 읽지 못했어요.')
+    return {'id':path.stem,'name':slug(d['project'].get('name')), 'updated':path.stat().st_mtime}
+
+def draft_save(payload):
+    if not isinstance(payload,dict):raise ValueError('복구 사본을 읽지 못했어요.')
+    writer=cleanid(payload.get('writer'))
+    if not writer or not re.fullmatch('[0-9a-f]{32}',writer):raise ValueError('복구 사본을 읽지 못했어요.')
+    d=validate(payload.get('project'))
+    path=RECOVERY/(writer+'-'+d['id']+'.json')
+    with DRAFT_LOCK:
+        if not path.exists() and sum(1 for _ in RECOVERY.glob('*.json'))>=100:
+            raise ValueError('복구 사본이 100개예요. 프로젝트 열기에서 불필요한 사본을 정리하세요.')
+        write_json(path,{'project':d})
+        return draft_meta(path)
+
+def draft_path(id_):
+    if not re.fullmatch(r'[0-9a-f]{32}-[A-Za-z0-9_-]{1,64}',id_ or ''):raise ValueError('복구 사본을 읽지 못했어요.')
+    return RECOVERY/(id_+'.json')
+
+def read_asset(id_):
+    if not cleanid(id_): raise ValueError('미디어 ID가 잘못됐어요.')
+    asset=load(MEDIA/(id_+'.json'))
+    if asset.get('id')!=id_ or Path(asset.get('filename','')).name!=asset.get('filename'):
+        raise ValueError('미디어 목록이 손상됐어요.')
+    path=MEDIA/asset['filename']
+    if path.is_symlink(): raise ValueError('링크 파일은 읽지 않아요.')
+    if not path.is_file(): raise FileNotFoundError('미디어 파일이 없어요.')
+    return asset,path
+
+def proxy_path(id_):
+    return MEDIA/(id_+'.proxy.mp4')
+
+def project_for_relink(id_):
+    if not cleanid(id_):raise ValueError('잘못된 프로젝트 ID예요.')
+    p=load(PROJECTS/(id_+'.cutstudio.json'))
+    if not isinstance(p,dict) or p.get('id')!=id_ or not isinstance(p.get('assets'),list):
+        raise ValueError('프로젝트를 확인하지 못했어요.')
+    return p
+
+def missing_sources(p):
+    missing=[]
+    for asset in p['assets']:
+        if not isinstance(asset,dict) or not cleanid(asset.get('id')):raise ValueError('유효하지 않은 미디어예요.')
+        try: read_asset(asset['id'])
+        except FileNotFoundError:
+            missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
+    return missing
+
+SUPPORTED_EFFECTS={'gaussianBlur','posterize'}
+
+def normalize_effects(items):
+    if not isinstance(items,list):return []
+    result=[]
+    for item in items[:8]:
+        if not isinstance(item,dict):continue
+        t=item.get('type')
+        if not isinstance(t,str) or t not in SUPPORTED_EFFECTS:continue
+        e={'type':t,'enabled':item.get('enabled',True) is not False}
+        if t=='gaussianBlur':
+            e.update(x=number(item.get('x'),4,0,24),y=number(item.get('y'),4,0,24))
+        if t=='posterize':
+            e['levels']=round(number(item.get('levels'),5,2,32))
+        result.append(e)
+    return result
+
+def inspect_project(p):
+    missing,issues=[],[]
+    for index,a in enumerate(p.get('assets',[])):
+        if not isinstance(a,dict) or not cleanid(a.get('id')):
+            issues.append({'kind':'media-damaged','name':f'#{index+1}','block':True})
+            continue
+        try: read_asset(a['id'])
+        except FileNotFoundError:
+            missing.append({k:a.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
+        except (OSError,ValueError,KeyError,TypeError):
+            issues.append({'kind':'media-damaged','name':slug(a.get('name'),'미디어'),'block':True})
+    if p.get('version')!=1:
+        issues.append({'kind':'format','name':slug(p.get('name')),'block':True})
+    for c in p.get('clips',[]):
+        if not isinstance(c,dict):continue
+        cid=c.get('id') if cleanid(c.get('id')) else ''
+        if c.get('kind')=='text':
+            requested=c.get('fontFamily')
+            if not os.path.isfile(FONT):
+                issues.append({'kind':'font','name':'Apple SD Gothic Neo','clipId':cid,'block':True})
+            elif requested and requested!='Apple SD Gothic Neo':
+                issues.append({'kind':'font','name':slug(requested),'clipId':cid,'block':False})
+        if c.get('lutId'):
+            lid=cleanid(c.get('lutId'))
+            f=DATA/'luts'/(lid+'.cube') if lid else None
+            if not f or not f.is_file() or f.is_symlink():
+                issues.append({'kind':'lut','name':slug(c.get('lutName'),'LUT'),'clipId':cid,'block':False})
+        effects=c.get('effects',[])
+        if isinstance(effects,list):
+            for fx in effects:
+                if not isinstance(fx,dict) or not isinstance(fx.get('type'),str) or fx['type'] not in SUPPORTED_EFFECTS:
+                    label=slug(fx.get('name') or fx.get('type'),'효과') if isinstance(fx,dict) else '효과'
+                    issues.append({'kind':'effect','name':label,'clipId':cid,'block':False})
+        elif effects:issues.append({'kind':'effect','name':'효과','clipId':cid,'block':False})
+        if c.get('pluginId'):
+            issues.append({'kind':'effect','name':slug(c.get('pluginId'),'효과'),'clipId':cid,'block':False})
+    return {'missing':missing,'issues':issues[:500]}
+
+def relink_copy(q):
+    if not isinstance(q,dict) or not isinstance(q.get('mapping'),dict):raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
+    p=project_for_relink(q.get('id'))
+    report=inspect_project(p)
+    if any(x['block'] for x in report['issues']) or (report['issues'] and q.get('allowOmissions') is not True):
+        raise ValueError('열기 전 검수에서 빠진 항목을 확인하세요.')
+    missing={a['id']:a for a in report['missing']}
+    mapping=q['mapping']
+    if not missing or set(mapping)!=set(missing) or not all(cleanid(v) for v in mapping.values()):
+        raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
+    for aid,replacement in mapping.items():
+        old=missing[aid]
+        new,_=read_asset(replacement)
+        if new['type']!=old['type'] or (new['width'],new['height'],new['hasAudio'])!=(old['width'],old['height'],old['hasAudio']):
+            raise ValueError('대체 파일의 미디어 유형·크기·오디오 구성이 원본과 달라요.')
+        if old['type'] in ('video','audio'):
+            fps=int(number(p.get('fps'),30,24,60))
+            needed=max((c['sourceIn']+c['duration'] for c in p['clips'] if c.get('assetId')==aid),default=0)
+            if (abs(new['duration']-old['duration'])>0.49/fps
+                or math.floor(new['duration']*fps+1e-6)<math.floor(needed*fps+.5+1e-8)):
+                raise ValueError('대체 파일의 길이가 원본과 달라요.')
+    for a in p['assets']:
+        if a['id'] in mapping:a['id']=mapping[a['id']]
+    for c in p['clips']:
+        if c.get('assetId') in mapping:c['assetId']=mapping[c['assetId']]
+    p['id']=uuid.uuid4().hex
+    return validate(p)
+
+def asset_public(a):
+    public={k:v for k,v in a.items() if k not in ('filename','previewFilename')}
+    p=proxy_path(a['id'])
+    if a.get('type')=='video' and p.is_file() and not p.is_symlink():
+        public['proxyUrl']='/proxy/'+a['id']
+    return public
+
+def render_proxy(id_):
+    tmp=None
+    try:
+        a,source=read_asset(id_)
+        p=proxy_path(id_)
+        tmp=p.with_name('.'+id_+'.'+uuid.uuid4().hex+'.mp4')
+        args=[FFMPEG,'-v','error','-nostdin','-y',*file_input(source.suffix.lower()),'-i',str(source),
+              '-map','0:v:0','-map','0:a:0?','-vf',"scale=w='min(iw,960)':h='min(ih,540)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bilinear",
+              '-c:v','libx264','-threads','2','-preset','ultrafast','-crf','24','-pix_fmt','yuv420p','-fps_mode','passthrough',
+              '-c:a','aac','-b:a','128k','-movflags','+faststart',str(tmp)]
+        result=subprocess.run(args,capture_output=True,timeout=900)
+        if result.returncode or not tmp.is_file() or tmp.stat().st_size<1000:
+            raise ValueError('프록시 생성에 실패했어요.')
+        os.replace(tmp,p)
+        outcome={'state':'complete','proxyUrl':'/proxy/'+id_}
+    except (ValueError,OSError,subprocess.SubprocessError):
+        outcome={'state':'failed','error':'프록시 생성에 실패했어요.'}
+    finally:
+        if tmp:
+            with contextlib.suppress(OSError):tmp.unlink()
+        with LOCK:
+            if outcome['state']=='complete': PROXY_TASKS.pop(id_,None)
+            else: PROXY_TASKS[id_]=outcome
+
+def get_proxy(id_):
+    a,_=read_asset(id_)
+    if a.get('type')!='video':raise ValueError('영상만 프록시를 만들 수 있어요.')
+    with LOCK:
+        if proxy_path(id_).is_file() and not proxy_path(id_).is_symlink():
+            return {'state':'complete','proxyUrl':'/proxy/'+id_}
+        return PROXY_TASKS.get(id_, {'state':'absent'}).copy()
+
+def queue_proxy(id_):
+    state=get_proxy(id_)
+    if state['state'] not in ('absent','failed'):return state
+    with LOCK:
+        if PROXY_TASKS.get(id_,{}).get('state')=='running':return PROXY_TASKS[id_].copy()
+        if sum(1 for a in PROXY_TASKS.values() if a['state']=='running')>=2:
+            raise ValueError('다른 프록시 생성이 끝난 뒤 다시 시도하세요.')
+        PROXY_TASKS[id_]={'state':'running'}
+    PROXY_POOL.submit(render_proxy,id_)
+    return {'state':'running'}
+
+def file_input(ext):
+    if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
+    return ['-protocol_whitelist','file','-f',PROBE_FMT[ext]]
+
+def store_media(source,id_,name):
+    ext=Path(name).suffix.lower()
+    result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
+    if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
+    d=json.loads(result.stdout); streams=d.get('streams',[])
+    videos=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
+    audio=any(s.get('codec_type')=='audio' for s in streams)
+    if not videos and not audio: raise ValueError('지원하는 이미지·영상·오디오 트랙이 없어요.')
+    v=videos[0] if videos else {}
+    kind='image' if videos and ext in IMG_EXT else 'video' if videos else 'audio'
+    duration=max([number(s.get('duration'),0,0,10**7) for s in streams]+[number(d.get('format',{}).get('duration'),0,0,10**7)])
+    if kind!='image' and duration<=0: raise ValueError('길이를 읽을 수 없는 미디어예요.')
+    width=int(number(v.get('width'),0,0,32768)); height=int(number(v.get('height'),0,0,32768))
+    for side in v.get('side_data_list',[]):
+        if abs(int(number(side.get('rotation'),0,-360,360))) % 180 == 90:
+            width,height=height,width; break
+    if videos and (not width or not height or width*height>45_000_000): raise ValueError('지원 범위를 넘는 이미지·영상 해상도예요.')
+    filename=id_+ext
+    target=MEDIA/filename
+    shutil.copyfile(source,target)
+    asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
+           'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
+    preview=None
+    if kind=='image' and ext in {'.tiff','.tif','.bmp'}:
+        preview=f'{id_}-preview.png'; output_args=['-frames:v','1','-threads','1','-update','1']
+    elif kind=='video' and (ext not in {'.mp4','.m4v'} or v.get('codec_name')!='h264' or v.get('pix_fmt') not in {'yuv420p','yuvj420p'}):
+        preview=f'{id_}-preview.mp4'; output_args=['-map','0:v:0','-map','0:a?','-vf','scale=w=min(1280\\,iw):h=-2','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','4','-c:a','aac','-movflags','+faststart']
+    elif kind=='audio' and ext not in {'.wav','.mp3','.m4a'}:
+        preview=f'{id_}-preview.m4a'; output_args=['-vn','-c:a','aac','-b:a','160k']
+    if preview:
+        temp_target=MEDIA/preview
+        rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=600)
+        if rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128:
+            with contextlib.suppress(FileNotFoundError):temp_target.unlink()
+            target.unlink(missing_ok=True)
+            raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
+        asset['previewFilename']=preview
+        asset['previewUrl']='/preview/'+id_
+    write_json(MEDIA/(id_+'.json'),asset)
+    return asset_public(asset)
+
+def validate(d):
+    if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
+    frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
+    if frame not in {(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
+        raise ValueError('이 프로젝트의 출력 해상도는 지원하지 않아요.')
+    fps=round(number(d.get('fps'),30,24,60))
+    if fps not in (24,25,30,50,60): raise ValueError('유효하지 않은 프레임 속도예요.')
+    tracks={}
+    raw_tracks=d.get('tracks')
+    if not isinstance(raw_tracks,list) or not 1<=len(raw_tracks)<=16:raise ValueError('트랙은 1~16개까지 사용할 수 있어요.')
+    for t in raw_tracks:
+        if not isinstance(t,dict) or not cleanid(t.get('id')) or t['id'] in tracks or t.get('type') not in ('visual','audio'):
+            raise ValueError('트랙 목록이 올바르지 않아요.')
+        tracks[t['id']]={'id':t['id'],'name':slug(t.get('name'),'트랙'),'type':t['type'],'muted':bool(t.get('muted')),'locked':t.get('locked') is True,'syncRipple':t.get('syncRipple') is True}
+        if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
+    assets={}
+    raw_assets=d.get('assets',[])
+    if not isinstance(raw_assets,list) or len(raw_assets)>500: raise ValueError('미디어는 최대 500개까지 사용할 수 있어요.')
+    for a in raw_assets:
+        aid=a.get('id') if isinstance(a,dict) else None
+        if not cleanid(aid):raise ValueError('유효하지 않은 미디어예요.')
+        try: real,_=read_asset(aid)
+        except FileNotFoundError: raise ValueError('이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.')
+        assets[aid]=asset_public(real)
+    clips={}
+    raw_clips=d.get('clips',[])
+    if not isinstance(raw_clips,list) or len(raw_clips)>180: raise ValueError('클립은 최대 180개까지 사용할 수 있어요.')
+    for c in raw_clips:
+        if not isinstance(c,dict) or not cleanid(c.get('id')) or c['id'] in clips or c.get('trackId') not in tracks:
+            raise ValueError('유효하지 않은 클립 또는 트랙이에요.')
+        kind=c.get('kind')
+        if kind not in ('image','video','audio','text') or (tracks[c['trackId']]['type']=='audio') != (kind=='audio'):
+            raise ValueError('선택한 미디어의 트랙 유형이 맞지 않아요.')
+        a=assets.get(c.get('assetId'))
+        if kind!='text' and (not a or a['type']!=kind):raise ValueError('클립에 필요한 미디어가 없어요.')
+        max_frame=int(MAX_TIME*fps)
+        def frame_of(value,default,maximum=MAX_TIME):
+            return math.floor(number(value,default,0,maximum)*fps+.5+1e-8)
+        start_f=min(max_frame-1,frame_of(c.get('start'),0))
+        source_f=0
+        max_length=max_frame-start_f
+        if a and kind in ('video','audio'):
+            source_end=max(1,math.floor(a['duration']*fps+1e-6))
+            source_f=min(source_end-1,frame_of(c.get('sourceIn'),0,a['duration']))
+            max_length=min(max_length,source_end-source_f)
+        length_f=min(max_length,max(1,frame_of(c.get('duration'),5)))
+        start,src,dur=start_f/fps,source_f/fps,length_f/fps
+        patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
+               'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
+               'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
+               'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        for k in ('cropLeft','cropRight','cropTop','cropBottom'):
+            patch[k]=number(c.get(k),0,0,.45)
+        patch['maskShape']=c.get('maskShape') if c.get('maskShape') in ('rectangle','ellipse') else 'none'
+        pts=c.get('maskPath')
+        if isinstance(pts,list) and 3<=len(pts)<=12 and all(isinstance(p,list) and len(p)==2 for p in pts):
+            patch['maskPath']=[[number(p[0],.5,0,1),number(p[1],.5,0,1)] for p in pts]
+        if c.get('maskShape')=='polygon' and patch.get('maskPath'):patch['maskShape']='polygon'
+        for k in ('maskX','maskY'):patch[k]=number(c.get(k),.5,0,1)
+        for k in ('maskWidth','maskHeight'):patch[k]=number(c.get(k),.7,.05,1)
+        patch['contrast']=number(c.get('contrast'),1,.5,1.5)
+        patch['saturation']=number(c.get('saturation'),1,0,2)
+        for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut'):
+            patch[k]=number(c.get(k),0,0,dur/2)
+        for k in ('endX','endY'):patch[k]=None if c.get(k) is None else number(c[k],patch[k[-1].lower()],0,1)
+        lut_id=cleanid(c.get('lutId'))
+        if lut_id and kind in ('video','image'):
+            lp=DATA/'luts'/(lut_id+'.cube')
+            if lp.is_file() and not lp.is_symlink():
+                patch['lutId']=lut_id;patch['lutName']=slug(c.get('lutName'),'LUT')
+        effects=normalize_effects(c.get('effects'))
+        if effects and kind in ('image','video'):patch['effects']=effects
+        mask_points=normalize_motion(c.get('maskKeys'))
+        if mask_points and kind=='video':patch['maskKeys']=mask_points
+        points=normalize_motion(c.get('motionKeys'))
+        if points and kind!='audio':patch['motionKeys']=points
+        if kind=='text':
+            patch['text']=''.join(x for x in str(c.get('text',''))[:240] if ord(x)>=32 or x in '\n\t')
+            patch['fontSize']=round(number(c.get('fontSize'),90,16,240))
+            patch['color']=c.get('color') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(c.get('color',''))) else '#ffffff'
+        else: patch['assetId']=a['id']
+        clips[c['id']]=patch
+    return {'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
+            'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
+            'assets':list(assets.values()),'clips':list(clips.values())}
+
+def seed():
+    for p in (MEDIA, PROJECTS, EXPORTS):p.mkdir(parents=True,exist_ok=True)
+    dst=PROJECTS/'first-cut.cutstudio.json'
+    if dst.exists():return
+    example=ROOT/'examples'/'demo'
+    if not example.is_dir():example=ROOT.parent/'examples'/'미디어'
+    spec=[('01-orbit.mp4','demo-orbit','01 · 오비트.mp4'),('02-lanes.mp4','demo-lanes','02 · 트랙.mp4'),
+          ('03-export.mp4','demo-export','03 · 내보내기.mp4'),('04-title.png','demo-graphic','투명 그래픽.png'),
+          ('05-score.wav','demo-score','합성 음악.wav')]
+    if not all((example/s[0]).is_file() for s in spec): return
+    assets=[store_media(example/f,i,n) if not (MEDIA/(i+'.json')).exists() else asset_public(read_asset(i)[0]) for f,i,n in spec]
+    tracks=[{'id':'a1','name':'음악','type':'audio'},{'id':'v1','name':'영상','type':'visual'},
+            {'id':'v2','name':'그래픽','type':'visual'},{'id':'v3','name':'제목','type':'visual'}]
+    clips=[{'id':i,'assetId':a['id'],'kind':'video','start':j*5,'duration':5,'trackId':'v1'} for j,(i,a) in enumerate(zip(('c1','c2','c3'),assets))]
+    clips += [{'id':'g1','assetId':'demo-graphic','kind':'image','start':1,'duration':3,'trackId':'v2'},
+              {'id':'m1','assetId':'demo-score','kind':'audio','start':0,'duration':15,'trackId':'a1','volume':.9},
+              {'id':'t1','kind':'text','start':6,'duration':3.5,'trackId':'v3','text':'내가 바꾸는 첫 편집','fontSize':62,'color':'#bdf3e3','x':.40,'y':.60,'endX':.47,'endY':.60}]
+    write_json(dst,validate({'version':1,'id':'first-cut','name':'첫 편집 · 15초 제품 데모','width':1920,'height':1080,'fps':30,
+                             'tracks':tracks,'clips':clips,'assets':assets}))
+
+def localpath(value):
+    return str(value).replace('\\','\\\\').replace("'","'\\''").replace(':','\\:')
+
+def render(project, token):
+    progress=lambda **data: update_task(token,**data)
+    progress(state='rendering', percent=0)
+    try:
+        if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
+        duration=max(c['start']+c['duration'] for c in project['clips'])
+        fps=project['fps']; duration=round(duration*fps)/fps
+        if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
+        if not os.path.isfile(FONT):raise ValueError('이 Mac의 기본 한글 글꼴을 찾을 수 없어요.')
+        w,h=project['width'],project['height']
+        args=[FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','2','-progress','pipe:1',
+              '-f','lavfi','-i',f'color=c=black:s={w}x{h}:r={fps}:d={duration:.6f}',
+              '-f','lavfi','-i',f'anullsrc=r=48000:cl=stereo:d={duration:.6f}']
+        ts={t['id']:j for j,t in enumerate(project['tracks'])}
+        muted={t['id'] for t in project['tracks'] if t['muted']}
+        # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
+        ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
+        enabled=[c for c in ordered if c['trackId'] not in muted]
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]
+        with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
+            temp=Path(temp)
+            result=temp/'result.mp4'
+            for i,c in enumerate(enabled):
+                d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']
+                if kind=='text' and c['opacity']<=0:
+                    continue
+                j=None; a=None; srcw=w; srch=h
+                if kind!='text':
+                    a, path=read_asset(c['assetId'])
+                    srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
+                    args+=file_input(path.suffix.lower())
+                    if kind=='image':args+=['-loop','1','-framerate',str(fps)]
+                    elif source>0:args+=['-ss',f'{source:.6f}']
+                    args+=['-t',f'{d+.12:.6f}','-i',str(path)]
+                if kind=='text':
+                    text=temp/f'title-{i}.txt'; text.write_text(c['text'],encoding='utf-8')
+                    px=max(9,round(c['fontSize']*c['scale']))
+                    graph.append(f'color=c=black@0.0:s={w}x{h}:r={fps}:d={d:.6f},format=rgba,drawtext=fontfile={localpath(FONT)}:textfile={localpath(text)}:expansion=none:fontcolor=0x{c["color"][1:]}:fontsize={px}:x=(w-tw)/2:y=(h-th)/2:line_spacing=8[orig{i}]')
+                    src=f'[orig{i}]'
+                elif kind in ('video','image'):
+                    src=f'[{j}:v]'
+                else:src=None
+                if src is not None and c['opacity']>0:
+                    chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+                    if kind!='text':
+                        fit=min(w/srcw,h/srch)*c['scale']
+                        cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
+                        chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']
+                        if c.get('lutId'):
+                            lut=DATA/'luts'/(c['lutId']+'.cube')
+                            chain += [f"lut3d=file={localpath(lut)}:interp=trilinear",'format=rgba']
+                        for fx in c.get('effects',[]):
+                            if not fx['enabled']:continue
+                            if fx['type']=='gaussianBlur' and (fx['x'] or fx['y']):
+                                chain += [f"gblur=sigma={fx['x']:.6f}:sigmaV={fx['y']:.6f}:steps=3"]
+                            if fx['type']=='posterize':
+                                levels=fx['levels']-1
+                                chain += ['lutrgb=' + ':'.join(f"{k}='floor(val/255*{levels}+0.5)*255/{levels}'" for k in 'rgb')]
+                        if c['brightness']:
+                            factor=1+c['brightness']
+                            chain+=[f'colorchannelmixer=rr={factor}:gg={factor}:bb={factor}']
+                        if any(c[k] for k in ('cropLeft','cropRight','cropTop','cropBottom')):
+                            l,r=(round(c[k]*cw) for k in ('cropLeft','cropRight'))
+                            t,b=(round(c[k]*ch) for k in ('cropTop','cropBottom'))
+                            l=min(l,cw-1);r=min(r,cw-l-1);t=min(t,ch-1);b=min(b,ch-t-1)
+                            chain += [f'crop={cw-l-r}:{ch-t-b}:{l}:{t}:exact=1',f'pad={cw}:{ch}:{l}:{t}:color=black@0']
+                        con,sat=c['contrast'],c['saturation']
+                        if sat!=1:
+                            terms=[]
+                            for dst in 'rgb':
+                                for src_ch,val in zip('rgb',(.213,.715,.072)):
+                                    co=val*(1-sat)+(sat if dst==src_ch else 0)
+                                    terms.append(f"{dst}{src_ch}={co:.8f}")
+                            chain += ['colorchannelmixer=' + ':'.join(terms)]
+                        if con!=1:
+                            chain += ['lutrgb=' + ':'.join(f"{k}='(val-128)*{con:.6f}+128'" for k in 'rgb')]
+                        if c['maskShape']!='none':
+                            mx,my=f"{c['maskX']:.6f}",f"{c['maskY']:.6f}"
+                            if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse'):
+                                mx,my=overlay_position(c['maskKeys'],start,d)
+                                mx=re.sub(r'\bt\b','T',mx).replace('main_w','1').replace('overlay_w','0')
+                                my=re.sub(r'\bt\b','T',my).replace('main_h','1').replace('overlay_h','0')
+                            dx=f"((X+.5)/W-{mx})/{c['maskWidth']/2:.6f}"
+                            dy=f"((Y+.5)/H-{my})/{c['maskHeight']/2:.6f}"
+                            shape=f"lte(pow({dx},2)+pow({dy},2),1)" if c['maskShape']=='ellipse' else f"lte(max(abs({dx}),abs({dy})),1)"
+                            if c['maskShape']=='polygon':
+                                edges=[]
+                                pts=c['maskPath']
+                                for (x0,y0),(x1,y1) in zip(pts,pts[1:]+pts[:1]):
+                                    if abs(y1-y0)<.0000001:continue
+                                    y=f'((Y+.5)/H-{y0:.8f})'
+                                    crossing=f'lt((X+.5)/W,{x0:.8f}+{y}*{(x1-x0)/(y1-y0):.8f})'
+                                    edges.append(f'gte((Y+.5)/H,{min(y0,y1):.8f})*lt((Y+.5)/H,{max(y0,y1):.8f})*{crossing}')
+                                shape=f"mod({'+'.join(edges)},2)" if edges else '0'
+                            chain += [f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{shape}':interpolation=nearest"]
+                    if c['fadeIn']:
+                        chain += [f'fade=t=in:st={start:.6f}:d={c["fadeIn"]:.6f}:alpha=1']
+                    if c['fadeOut']:
+                        chain += [f'fade=t=out:st={start+d-c["fadeOut"]:.6f}:d={c["fadeOut"]:.6f}:alpha=1']
+                    if c['rotation']:
+                        a_rad=f'{math.radians(c["rotation"]):.12f}'
+                        chain+=[f'rotate={a_rad}:ow=ceil(rotw({a_rad})/2)*2:oh=ceil(roth({a_rad})/2)*2:fillcolor=black@0']
+                    chain+=[f'colorchannelmixer=aa={c["opacity"]:.6f}[clip{i}]']
+                    graph.append(','.join(chain))
+                    x0=c['x'];x1=c['endX'] if c['endX'] is not None else x0
+                    y0=c['y'];y1=c['endY'] if c['endY'] is not None else y0
+                    x=f'(main_w*({x0:.6f}+({x1-x0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_w/2)'
+                    y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
+                    if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
+                    graph.append(f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{start:.6f})*lt(t,{start+d:.6f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]')
+                    visual=f'v{i}'
+                if j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0:
+                    fades=''
+                    if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
+                    if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
+                    graph.append(f'[{j}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fades},adelay={round(start*1000)}:all=1,volume={volume:.6f}[a{i}]')
+                    aud.append(f'a{i}')
+            graph.append(f'[{visual}]format=yuv420p[outv]')
+            graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1[outa]')
+            filters=temp/'filters.txt'
+            filters.write_text(';'.join(graph),encoding='utf-8')
+            args+=['-/filter_complex',str(filters),'-map','[outv]','-map','[outa]','-t',f'{duration:.6f}','-r',str(fps),
+                   '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18','-c:a','aac','-b:a','192k','-movflags','+faststart',str(result)]
+            with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
+                timer=threading.Timer(1800,proc.kill);timer.daemon=True;timer.start()
+                try:
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        if line.startswith('out_time_us='):
+                            us=number(line.split('=',1)[-1].strip(),0,0,duration*1e6)
+                            progress(percent=max(0,min(98,round(us/1e6/duration*100))))
+                    code=proc.wait()
+                finally: timer.cancel()
+                if code or not result.is_file() or result.stat().st_size<1000:
+                    log.seek(0); details=log.read(1800).decode('utf-8','replace')
+                    raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
+                filename=slug(project['name'])+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+'.mp4'
+                output=EXPORTS/filename
+                shutil.move(result,output)
+            progress(state='complete',percent=100,url='/exports/'+quote(filename), filename=filename, size=output.stat().st_size)
+    except Exception as e:
+        progress(state='failed', error=str(e)[:1900])
+
+def quote_graph(s): return "'"+s+"'"
+
+def update_task(token,**values):
+    with LOCK: TASKS[token].update(values)
+
+class LocalServer(ThreadingHTTPServer):
+    allow_reuse_address=True
+    timeout=0.5
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    server_version='CutStudio/0.2'
+    def log_message(self,fmt,*args):
+        if os.environ.get('CUT_STUDIO_LOG_HTTP'):super().log_message(fmt,*args)
+
+    def safety(self, html=False):
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Cross-Origin-Resource-Policy','same-origin')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Cache-Control','no-store')
+        if html:self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+    def payload(self, status, value):
+        b=json.dumps(value,ensure_ascii=False).encode()
+        self.send_response(status); self.safety(); self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Content-Length',str(len(b)));self.end_headers()
+        if self.command!='HEAD':self.wfile.write(b)
+
+    def authority(self):
+        h=self.headers.get('Host','')
+        allowed={f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'}
+        if h not in allowed:return False
+        if self.command=='POST':
+            origin=self.headers.get('Origin')
+            return self.headers.get('X-Cut-Studio')=='local' and (origin is None or origin=='http://'+h)
+        return True
+
+    def data(self,max_size):
+        n=int(self.headers.get('Content-Length','0'))
+        if not 0<n<=max_size:raise ValueError('요청 크기가 허용 범위를 넘어요.')
+        b=self.rfile.read(n)
+        if len(b)!=n:raise ValueError('전송이 끝나지 않았어요.')
+        return b
+
+    def file(self, path, downloadable=False):
+        if not path.is_file() or path.is_symlink():
+            return self.payload(404,{'error':'파일이 없어요.'})
+        size=path.stat().st_size; lo=0; hi=size-1; code=200
+        r=self.headers.get('Range')
+        if r:
+            m=re.fullmatch(r'bytes=(\d*)-(\d*)',r)
+            if not m or not size:return self.payload(416,{'error':'잘못된 범위예요.'})
+            a,b=m.groups()
+            if a:lo=int(a);hi=min(hi,int(b)) if b else hi
+            elif b:lo=max(0,size-int(b))
+            else:return self.payload(416,{'error':'잘못된 범위예요.'})
+            if lo>hi:return self.payload(416,{'error':'잘못된 범위예요.'})
+            code=206
+        ext=path.suffix.lower()
+        self.send_response(code);self.safety(ext=='.html')
+        self.send_header('Content-Type',HANDLED_MIME.get(ext) or mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+        self.send_header('Content-Length',str(hi-lo+1));self.send_header('Accept-Ranges','bytes')
+        if code==206:self.send_header('Content-Range',f'bytes {lo}-{hi}/{size}')
+        if downloadable:self.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(path.name))
+        self.end_headers()
+        if self.command=='HEAD':return
+        with path.open('rb') as f:
+            f.seek(lo); remaining=hi-lo+1
+            while remaining:
+                b=f.read(min(1024**2,remaining))
+                if not b: break
+                self.wfile.write(b);remaining-=len(b)
+
+    def do_HEAD(self):self.do_GET()
+
+    def do_GET(self):
+        if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
+        pieces=urlsplit(self.path); route=unquote(pieces.path)
+        try:
+            if route=='/':return self.file(STATIC/'index.html')
+            if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':'0.2','build':'editor-tools-5'})
+            if route=='/api/projects':
+                entries=[]
+                for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+                    with contextlib.suppress(Exception):
+                        d=load(p);entries.append({'id':d['id'],'name':d['name'],'updated':p.stat().st_mtime})
+                return self.payload(200,{'projects':entries})
+            if route=='/api/recovery':
+                with DRAFT_LOCK:
+                    entries=[]
+                    for path in sorted((p for p in RECOVERY.glob('*.json') if p.is_file() and not p.is_symlink()),key=lambda p:p.stat().st_mtime,reverse=True)[:100]:
+                        with contextlib.suppress(OSError,ValueError,KeyError): entries.append(draft_meta(path))
+                return self.payload(200,{'drafts':entries})
+            if route.startswith('/api/recovery/'):
+                path=draft_path(route.rsplit('/',1)[-1])
+                with DRAFT_LOCK: d=load(path)
+                return self.payload(200,{'project':validate(d['project'])})
+            if route.startswith('/api/relink/'):
+                p=project_for_relink(route.rsplit('/',1)[-1])
+                return self.payload(200,inspect_project(p))
+            if route.startswith('/api/project/'):
+                id_=route.rsplit('/',1)[-1]
+                if not cleanid(id_):raise ValueError('잘못된 프로젝트 ID예요.')
+                p=project_for_relink(id_)
+                report=inspect_project(p)
+                if report['missing'] or any(x['block'] for x in report['issues']):
+                    return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
+                if report['issues'] and 'recover_copy' not in parse_qs(pieces.query):
+                    return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
+                d=validate(p)
+                if report['issues']:
+                    d['id']=uuid.uuid4().hex
+                return self.payload(200,{'project':d})
+            if route.startswith('/media/'):
+                _,path=read_asset(route.split('/')[-1]);return self.file(path)
+            if route.startswith('/api/lut/'):
+                id_=cleanid(route.split('/')[-1])
+                if not id_:raise ValueError('유효하지 않은 LUT예요.')
+                p=DATA/'luts'/(id_+'.cube')
+                if p.is_symlink():raise ValueError('유효하지 않은 LUT예요.')
+                size,rows=lut_io.parse_cube(p.read_text(encoding='ascii'))
+                return self.payload(200,{'size':size,'values':[v for row in rows for v in row]})
+            if route.startswith('/api/waveform/'):
+                asset,path=read_asset(route.rsplit('/',1)[-1])
+                return self.payload(200,audio_wave.waveform(asset,path,FFMPEG,file_input(path.suffix.lower()),parse_qs(pieces.query)))
+            if route.startswith('/api/proxy/'):
+                return self.payload(200,get_proxy(route.split('/')[-1]))
+            if route.startswith('/proxy/'):
+                id_=route.split('/')[-1]
+                a,_=read_asset(id_)
+                if a['type']!='video':raise ValueError('영상만 프록시를 만들 수 있어요.')
+                return self.file(proxy_path(id_))
+            if route.startswith('/preview/'):
+                asset,_=read_asset(route.split('/')[-1]); name=asset.get('previewFilename','')
+                if not name or Path(name).name!=name:raise ValueError('미리보기를 찾을 수 없어요.')
+                return self.file(MEDIA/name)
+            if route.startswith('/exports/'):
+                name=route[len('/exports/'):]
+                if name!=Path(name).name or not name.endswith('.mp4'):raise ValueError('잘못된 파일 이름이에요.')
+                return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
+            if route.startswith('/api/render/'):
+                token=route.split('/')[-1]
+                with LOCK:data=TASKS.get(token,{}).copy()
+                return self.payload(200 if data else 404,data or {'error':'이 렌더 작업이 없어요.'})
+            return self.payload(404,{'error':'요청을 찾지 못했어요.'})
+        except (BrokenPipeError,ConnectionResetError):return
+        except FileNotFoundError:return self.payload(404,{'error':'파일을 찾지 못했어요.'})
+        except (ValueError,OSError) as e:return self.payload(400,{'error':str(e)})
+
+    def do_POST(self):
+        if not self.authority():
+            self.close_connection=True
+            return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
+        try:
+            if self.path=='/api/psd/layers':
+                return psd_layers.dispatch(self,store_media)
+            if self.path in ('/api/psd/import','/api/psd/export'):
+                return psd_io.dispatch(self,store_media,FFMPEG)
+            if self.path=='/api/exchange/export':
+                return self.payload(200,exchange.export_xml(validate(json.loads(self.data(2*1024**2))),read_asset))
+            if self.path=='/api/exchange/import':
+                return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate))
+            if self.path=='/api/lut':
+                d=json.loads(self.data(2*1024**2))
+                if not isinstance(d,dict) or not isinstance(d.get('cube'),str):raise ValueError('유효하지 않은 LUT예요.')
+                size,rows=lut_io.parse_cube(d['cube'])
+                safe='LUT_3D_SIZE '+str(size)+'\n'+'\n'.join(' '.join(f'{v:.8f}' for v in row) for row in rows)+'\n'
+                id_=hashlib.sha256(safe.encode()).hexdigest()
+                folder=DATA/'luts';folder.mkdir(exist_ok=True)
+                p=folder/(id_+'.cube')
+                if not p.is_file() or p.is_symlink():
+                    tmp=folder/('.'+uuid.uuid4().hex+'.cube')
+                    try:tmp.write_text(safe,encoding='ascii');os.replace(tmp,p)
+                    finally:
+                        with contextlib.suppress(FileNotFoundError):tmp.unlink()
+                return self.payload(201,{'id':id_,'name':slug(d.get('name'),'LUT')})
+            if self.path=='/api/mask-track':
+                q=json.loads(self.data(4096))
+                if not isinstance(q,dict):raise ValueError('미디어 ID가 잘못됐어요.')
+                a,p=read_asset(q.get('assetId'))
+                if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
+                src=number(q.get('sourceIn'),0,0,a['duration'])
+                d=min(a['duration']-src,number(q.get('duration'),0,0,1800))
+                keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1))
+                return self.payload(200,{'keys':normalize_motion(keys)})
+            if self.path=='/api/recovery':
+                return self.payload(200,{'draft':draft_save(json.loads(self.data(2*1024**2)))})
+            if self.path=='/api/recovery/discard':
+                req=json.loads(self.data(1024))
+                if not isinstance(req,dict):raise ValueError('복구 사본을 읽지 못했어요.')
+                path=draft_path(req.get('id') if isinstance(req.get('id'),str) else '')
+                with DRAFT_LOCK:
+                    if path.is_symlink():raise ValueError('복구 사본을 읽지 못했어요.')
+                    path.unlink(missing_ok=True)
+                return self.payload(200,{'ok':True})
+            if self.path=='/api/relink':
+                return self.payload(200,{'project':relink_copy(json.loads(self.data(128*1024)))})
+            if self.path=='/api/assets':
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=MAX_FILE:raise ValueError('한 파일은 최대 4GiB까지 가져올 수 있어요.')
+                name=unquote(self.headers.get('X-Filename',''))
+                ext=Path(name).suffix.lower()
+                if ext not in SAFE_EXT:raise ValueError('이 미디어 확장자는 아직 지원하지 않아요.')
+                id_=uuid.uuid4().hex
+                with tempfile.TemporaryDirectory(prefix='cut-import-') as d:
+                    filepath=Path(d)/('source'+ext)
+                    remaining=n
+                    with filepath.open('xb') as f:
+                        while remaining:
+                            chunk=self.rfile.read(min(1024**2,remaining))
+                            if not chunk:raise ValueError('파일 전송이 끊겼어요.')
+                            f.write(chunk);remaining-=len(chunk)
+                    asset=store_media(filepath,id_,name)
+                return self.payload(201,{'asset':asset})
+            if self.path=='/api/proxy':
+                d=json.loads(self.data(2048))
+                if not isinstance(d,dict):raise ValueError('미디어 ID가 잘못됐어요.')
+                return self.payload(200,queue_proxy(d.get('assetId')))
+            if self.path=='/api/shutdown':
+                with LOCK:
+                    if any(x['state']=='running' for x in PROXY_TASKS.values()):raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
+                    if any(x['state'] in ('queued','rendering') for x in TASKS.values()):
+                        raise ValueError('MP4 내보내기가 끝난 뒤 종료하세요.')
+                self.payload(200,{'ok':True})
+                threading.Thread(target=self.server.shutdown,daemon=True).start()
+                return
+            if self.path in ('/api/save','/api/render'):
+                d=validate(json.loads(self.data(2*1024**2)))
+                if self.path=='/api/save':
+                    write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
+                    return self.payload(200,{'project':d})
+                with LOCK:
+                    if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
+                    token=uuid.uuid4().hex
+                    TASKS[token]={'state':'queued','percent':0}
+                POOL.submit(render,d,token)
+                return self.payload(202,{'id':token})
+            self.close_connection=True
+            return self.payload(404,{'error':'요청을 찾지 못했어요.'})
+        except (BrokenPipeError,ConnectionResetError):return
+        except (ValueError,OSError,subprocess.SubprocessError) as e:
+            self.close_connection=True
+            return self.payload(400,{'error':str(e)})
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--port',type=int,default=8768)
+    parser.add_argument('--seed',action='store_true')
+    args=parser.parse_args()
+    with LocalServer(('127.0.0.1',args.port),Handler) as server:
+        seed()
+        print(f'http://127.0.0.1:{server.server_port}/',flush=True)
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+
+if __name__=='__main__':main()

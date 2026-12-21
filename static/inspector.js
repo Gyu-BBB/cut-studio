@@ -1,0 +1,580 @@
+/* Cut Studio UI translations. Project content stays in its original language. */
+window.CutStudioLocale = (() => {
+  'use strict';
+  const english = {
+  "리플 트림": "Ripple Trim",
+  "동기 이동": "Sync ripple",
+  "리플 범위에 겹치는 클립이 있어 편집하지 않았어요.": "A clip overlaps the ripple range. Nothing was moved.",
+  "동기 이동할 트랙이 잠겨 있어 편집하지 않았어요.": "A ripple-linked track is locked. Nothing was moved.",
+  "리플 이동이 프로젝트 시간 범위를 벗어나요.": "The ripple move exceeds the timeline limits.",
+  "리플 트리밍으로 뒤 클립을 함께 이동했어요.": "Ripple trimmed and shifted downstream clips.",
+  "동기 트랙의 뒤 클립도 함께 이동했어요.": "Shifted downstream clips on linked tracks too.",
+  "위에 있는 영상 트랙이 화면 앞에 합성됩니다. 동기 이동을 켠 트랙은 리플 편집을 따라갑니다.": "Higher video tracks appear in front. Tracks with Sync ripple enabled follow ripple edits.",
+
+  "트랙 관리": "Manage tracks",
+  "위에 있는 영상 트랙이 화면 앞에 합성됩니다. 잠근 트랙의 클립은 편집할 수 없어요.": "Higher video tracks appear in front. Clips on locked tracks cannot be edited.",
+  "트랙 잠금": "Lock track",
+  "트랙 잠금 해제": "Unlock track",
+  "잠긴 트랙의 클립은 편집할 수 없어요.": "Clips on a locked track cannot be edited.",
+  "트랙 이름": "Track name",
+  "트랙 위로": "Move track up",
+  "트랙 아래로": "Move track down",
+  "같은 종류의 편집 가능한 트랙을 먼저 만드세요.": "Create an unlocked track of the matching type first.",
+
+  "열기 전 검수": "Preflight report",
+  "빠진 항목을 확인하세요. 호환되지 않는 항목은 원래 저장본에서 삭제하지 않습니다.": "Review these items. Unsupported items will not be removed from the original save.",
+  "빠진 항목을 제외한 사본 열기": "Open a copy without unavailable items",
+  "검수 후 미디어 다시 연결": "Review and relink media",
+  "누락 미디어: {0}": "Missing media: {0}",
+  "읽을 수 없는 미디어: {0}": "Unreadable media: {0}",
+  "누락 글꼴: {0}": "Missing font: {0}",
+  "누락 LUT: {0}": "Missing LUT: {0}",
+  "지원하지 않는 효과: {0}": "Unsupported effect: {0}",
+  "지원하지 않는 프로젝트 포맷: {0}": "Unsupported project format: {0}",
+  "열기 전 검수에서 빠진 항목을 확인하세요.": "Review unavailable items in the preflight report.",
+  "검수 사본": "Reviewed copy",
+  "빠진 항목을 제외한 사본을 열었어요. 정식 저장본은 그대로입니다.": "Opened a copy without unavailable items. The original save is unchanged.",
+
+  "누락 미디어 다시 연결": "Relink missing media",
+  "같은 원본 파일을 직접 선택하세요. 연결 결과는 새 프로젝트로 열립니다.": "Select the same original files. The relinked edit opens as a new project.",
+  "새 사본에서 연결": "Relink in a new copy",
+  "선택한 원본 확인 중…": "Checking the selected source…",
+  "원본 선택": "Choose source",
+  "선택한 파일: {0}": "Selected file: {0}",
+  "연결본": "Relinked",
+  "미디어를 다시 연결한 새 사본을 열었어요. 기존 프로젝트는 바뀌지 않았습니다.": "Opened a relinked copy. The saved original was not changed.",
+  "누락 미디어의 대체 파일을 모두 선택하세요.": "Choose replacement files for all missing media.",
+  "대체 파일의 미디어 유형·크기·오디오 구성이 원본과 달라요.": "The replacement has a different media type, size, or audio layout.",
+  "대체 파일의 길이가 원본과 달라요.": "The replacement duration differs from the original.",
+  "프로젝트를 확인하지 못했어요.": "Could not inspect the project.",
+
+  "자동 저장 사본": "Recovery drafts",
+  "복구하면 새 프로젝트로 열립니다. 저장해 둔 원본은 바뀌지 않아요.": "Recover into a new project. Your original save stays unchanged.",
+  "복구": "Recover",
+  "사본 삭제": "Discard draft",
+  "자동 저장 사본만 삭제할까요? 정식 저장본은 그대로예요.": "Discard this recovery draft? Your manual save will not be changed.",
+  "복구본": "Recovered",
+  "복구 사본을 새 프로젝트로 열었어요. 저장하면 별도로 남습니다.": "Opened a recovered copy. Save it as a separate project.",
+  "자동 저장 사본이 있어요. 열기에서 복구할 수 있습니다.": "Recovery drafts are available in Open.",
+  "복구 사본을 읽지 못했어요.": "Could not read this recovery draft.",
+  "복구 사본이 100개예요. 프로젝트 열기에서 불필요한 사본을 정리하세요.": "There are 100 recovery drafts. Remove unwanted drafts from Open.",
+  "자동 저장 사본을 남기지 못했어요. {0}": "Could not create a recovery draft. {0}",
+  "최근 사본이 아직 없어요.": "No recovery drafts yet.",
+
+  "3D LUT 가져오기": "Import 3D LUT",
+  "LUT 제거": "Remove LUT",
+  "LUT를 적용했어요.": "LUT applied.",
+  "유효하지 않은 LUT예요.": "Invalid LUT.",
+  "2~33 크기의 3D LUT만 지원해요.": "Only 3D LUT dimensions 2–33 are supported.",
+  "0~1 입력 범위의 LUT만 지원해요.": "Only LUT input values in the 0–1 range are supported.",
+  "0~1 출력 범위의 LUT만 지원해요.": "Only LUT output values in the 0–1 range are supported.",
+  "지원하지 않는 3D LUT 형식이에요.": "Unsupported 3D LUT format.",
+  "LUT 행 수가 맞지 않아요.": "The LUT row count does not match its size.",
+  "LUT 파일은 1.5 MB 이하여야 해요.": "The LUT file must be 1.5 MB or smaller.",
+
+  "마스크 추적": "Track mask",
+  "추적 끄기": "Clear tracking",
+  "마스크 추적 중…": "Tracking the mask…",
+  "영상만 추적할 수 있어요.": "Only video masks can be tracked.",
+  "마스크 추적을 적용했어요.": "Applied mask tracking.",
+  "영상 구간이 바뀌어 추적을 적용하지 않았어요.": "The clip changed, so tracking was not applied.",
+  "자동 추적은 0.5~8초 영상 구간에서 사용할 수 있어요.": "Automatic tracking works on video ranges of 0.5–8 seconds.",
+  "추적할 영상 프레임을 읽지 못했어요.": "Could not read video frames for tracking.",
+  "영상 가장자리에서는 자동 추적을 시작할 수 없어요.": "Tracking cannot start near the edge of the video.",
+  "추적 단서가 부족해 마스크를 변경하지 않았어요.": "Not enough visual evidence to track; the mask is unchanged.",
+
+  "자유형 마스크": "Freeform mask",
+  "마스크 꼭짓점 편집": "Edit mask vertices",
+  "소스 위를 클릭해 꼭짓점을 3~12개 지정하세요.": "Click on the source to add 3–12 vertices.",
+  "마지막 점 취소": "Undo vertex",
+  "점 지우기": "Clear points",
+  "마스크 적용": "Apply mask",
+  "다각형 점 편집": "Edit polygon vertices",
+  "다각형": "Polygon",
+
+  "프록시 미리보기": "Proxy previews",
+  "프록시 만들기": "Create proxy",
+  "프록시 준비됨": "Proxy ready",
+  "프록시 생성 중…": "Creating proxy…",
+  "프록시 생성에 실패했어요.": "Proxy generation failed.",
+  "영상만 프록시를 만들 수 있어요.": "Only video assets can have proxies.",
+  "다른 프록시 생성이 끝난 뒤 다시 시도하세요.": "Wait for another proxy to finish and try again.",
+  "프록시 생성이 끝난 뒤 종료하세요.": "Wait for proxy generation to finish before closing.",
+  "프록시 만들기: {0}": "Create proxy: {0}",
+
+  "브러시 레이어": "Brush layer",
+  "브러시": "Brush",
+  "브러시 색": "Brush color",
+  "크기 (px)": "Size (px)",
+  "지우개": "Eraser",
+  "획 실행 취소": "Undo stroke",
+  "브러시 그리기 영역": "Brush drawing area",
+  "그래픽 레이어 추가": "Add graphic layer",
+  "브러시 레이어를 추가했어요.": "Brush layer added.",
+  "그릴 영상 트랙을 먼저 만드세요.": "Create a video track before painting.",
+
+  "레이어 마스크": "Layer mask",
+  "마스크 모양": "Mask shape",
+  "없음": "None",
+  "사각형": "Rectangle",
+  "타원": "Ellipse",
+  "중심 X (%)": "Center X (%)",
+  "중심 Y (%)": "Center Y (%)",
+  "폭 (%)": "Width (%)",
+  "높이 (%)": "Height (%)",
+  "겹친 클립 디졸브": "Dissolve overlap",
+  "같은 영상 트랙 위에서 앞 클립과 겹친 뒤 적용하세요.": "Overlap this clip with a preceding clip on the same video track first.",
+  "겹친 부분에 디졸브를 적용했어요.": "Applied a dissolve over the overlap.",
+  "겹치는 길이를 뒤 클립의 절반 이하로 줄여주세요.": "Make the overlap no longer than half the incoming clip.",
+
+  "4K 가로 16:9 · 3840 × 2160": "4K landscape 16:9 · 3840 × 2160",
+  "4K 세로 9:16 · 2160 × 3840": "4K portrait 9:16 · 2160 × 3840",
+  "프레임 속도": "Frame rate",
+  "대비 (%)": "Contrast (%)",
+  "채도 (%)": "Saturation (%)",
+  "가장자리 자르기": "Crop edges",
+  "왼쪽 (%)": "Left (%)",
+  "오른쪽 (%)": "Right (%)",
+  "위쪽 (%)": "Top (%)",
+  "아래쪽 (%)": "Bottom (%)",
+  "화면 페이드": "Video fades",
+  "페이드 인 (초)": "Fade in (s)",
+  "페이드 아웃 (초)": "Fade out (s)",
+  "리플 삭제": "Ripple delete",
+  "소스 모니터": "Source Monitor",
+  "소스 열기: {0}": "Open in Source Monitor: {0}",
+  "선택 구간을 타임라인에 추가": "Add range to timeline",
+  "현재 위치를 시작점으로": "Set In to playhead",
+  "현재 위치를 끝점으로": "Set Out to playhead",
+  "끝 (초)": "Out (s)",
+  "누른 트랙의 빈 구간을 닫았어요.": "Closed the gap on the selected track.",
+  "겹치는 클립이 있어 안전하게 빈 구간을 닫을 수 없어요.": "The clips overlap, so the gap could not be closed safely.",
+  "시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.": "Choose a range of at least one frame between In and Out.",
+  "이 소스는 브라우저에서 미리 볼 수 없어요.": "The browser could not preview this source.",
+
+  "컷 스튜디오": "Cut Studio",
+  "편집 작업실": "Editing workspace",
+  "프로젝트 이름": "Project name",
+  "제목 없는 프로젝트": "Untitled project",
+  "로컬 프로젝트": "Local project",
+  "프로젝트 작업": "Project actions",
+  "새 프로젝트": "New project",
+  "프로젝트 열기": "Open project",
+  "열기": "Open",
+  "프로젝트 저장": "Save project",
+  "저장": "Save",
+  "MP4 내보내기": "Export MP4",
+  "편집 작업 공간": "Editing workspace",
+  "미디어": "Media",
+  "미디어 가져오기": "Import media",
+  "가져온 미디어": "Imported media",
+  "원본 파일은 변경하지 않아요.": "Your original files are not modified.",
+  "프로그램 모니터": "Program Monitor",
+  "합성 미리보기": "Composite preview",
+  "타임라인 미리보기": "Timeline preview",
+  "합성된 영상": "Composited video",
+  "현재 시간": "Current time",
+  "처음으로": "Go to start",
+  "재생 / 일시 정지 (Space)": "Play / Pause (Space)",
+  "재생 / 일시 정지": "Play / Pause",
+  "끝으로": "Go to end",
+  "시퀀스 전체 길이": "Sequence duration",
+  "속성": "Properties",
+  "선택한 클립의 속성": "Selected clip properties",
+  "타임라인": "Timeline",
+  "편집 도구": "Editing tools",
+  "실행 취소 (⌘Z)": "Undo (⌘Z)",
+  "실행 취소": "Undo",
+  "다시 실행 (⇧⌘Z)": "Redo (⇧⌘Z)",
+  "다시 실행": "Redo",
+  "클립 작업": "Clip actions",
+  "재생 헤드 위치에서 분할": "Split at playhead",
+  "분할": "Split",
+  "선택 클립 삭제": "Delete selected clip",
+  "삭제": "Delete",
+  "텍스트 클립 추가": "Add text clip",
+  "텍스트": "Text",
+  "트랙 추가": "Add track",
+  "영상 트랙 추가": "Add video track",
+  "영상 트랙": "Video track",
+  "오디오 트랙 추가": "Add audio track",
+  "오디오 트랙": "Audio track",
+  "확대": "Zoom",
+  "타임라인 확대": "Timeline zoom",
+  "타임라인 트랙": "Timeline tracks",
+  "이 컴퓨터에서 편집 중": "Editing on this Mac",
+  "MP4 열기": "Download MP4",
+  "재생 / 정지": "Play / Pause",
+  "내 작업": "My projects",
+  "닫기": "Close",
+  "저장된 프로젝트": "Saved projects",
+  "새 작업": "New edit",
+  "화면 비율과 해상도": "Aspect ratio and resolution",
+  "가로 16:9 · 1920 × 1080": "Landscape 16:9 · 1920 × 1080",
+  "세로 9:16 · 1080 × 1920": "Portrait 9:16 · 1080 × 1920",
+  "정사각 1:1 · 1080 × 1080": "Square 1:1 · 1080 × 1080",
+  "가로 16:9 · 1280 × 720": "Landscape 16:9 · 1280 × 720",
+  "세로 9:16 · 720 × 1280": "Portrait 9:16 · 720 × 1280",
+  "만들기": "Create",
+  "언어": "Language",
+  "오디오": "Audio",
+  "영상": "Video",
+  "그래픽": "Graphics",
+  "음악": "Music",
+  "제목": "Titles",
+  "이미지": "Image",
+  "새 제목": "New title",
+  "요청을 마치지 못했어요.": "The request could not be completed.",
+  "실행 취소했어요.": "Undone.",
+  "다시 실행했어요.": "Redone.",
+  "클립을 고르고 재생 위치를 클립 안에 놓으세요.": "Select a clip and move the playhead inside it.",
+  "재생 위치에서 클립을 나눴어요.": "Clip split at the playhead.",
+  "트랙은 16개까지 추가할 수 있어요.": "You can add up to 16 tracks.",
+  "텍스트는 영상 트랙에 추가할 수 있어요. 영상 트랙을 먼저 만드세요.": "Create a video track before adding a text clip.",
+  "오른쪽 속성에서 제목을 편집할 수 있어요.": "Edit the title in the Properties panel.",
+  "영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.": "Place video and images on video tracks, and audio on audio tracks.",
+  "미디어 가져오는 중…": "Importing media…",
+  "{0}개 가져왔어요.": "Imported: {0}.",
+  "{0}개 가져왔어요. 실패 {1}개: {2}": "Imported: {0}. Failed: {1}. {2}",
+  "아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.": "No media yet. Import files or drop them here.",
+  "{0}초": "{0} s",
+  "{0} 타임라인에 추가": "Add {0} to the timeline",
+  "재생 위치에 추가": "Add at playhead",
+  "시간": "Time",
+  "활성 트랙 선택": "Set as active track",
+  "켜기": "Enable",
+  "끄기": "Disable",
+  "클립을 이동했어요.": "Clip moved.",
+  "클립 길이를 바꿨어요.": "Clip trimmed.",
+  "이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}": "Browser preview doesn't support this file: {0}",
+  "재생": "Play",
+  "일시 정지": "Pause",
+  "타임라인에 클립을 먼저 추가하세요.": "Add a clip to the timeline first.",
+  "편집 가능한 프로젝트를 이 맥에 저장했어요.": "Editable project saved on this Mac.",
+  "저장하지 않은 변경이 있어요. 이 프로젝트를 닫을까요?": "Close this project without saving your changes?",
+  "프로젝트 선택 화면을 찾지 못했어요.": "The project picker could not be opened.",
+  "저장된 프로젝트를 다시 열었어요.": "Saved project reopened.",
+  "저장된 프로젝트가 없어요.": "No saved projects.",
+  "새 프로젝트 이름": "Name the new project",
+  "새 프로젝트를 만들었어요.": "New project created.",
+  "내보낼 타임라인이 비어 있어요.": "Add a clip to the timeline before exporting.",
+  "내보내기를 시작하는 중…": "Starting export…",
+  "이 맥에서 MP4 렌더링을 시작했어요.": "Started rendering the MP4 on this Mac.",
+  "MP4 내보내기를 완료했어요.": "MP4 export complete.",
+  "MP4를 저장했어요: {0}": "MP4 saved: {0}",
+  "렌더링 {0}%": "Rendering {0}%",
+  "프로젝트를 열었어요. 타임라인을 눌러 미리보세요.": "Project opened. Click the timeline to preview.",
+  "타임라인에서 클립을 선택하면 위치, 길이, 효과를 조절할 수 있어요.": "Select a clip in the timeline to adjust timing, position, and effects.",
+  "화면에 표시할 문구": "Text to display",
+  "시작 (초)": "Start (s)",
+  "길이 (초)": "Duration (s)",
+  "소스 시작 (초)": "Source in (s)",
+  "화면 변형": "Transform",
+  "X 위치 (%)": "X position (%)",
+  "Y 위치 (%)": "Y position (%)",
+  "크기 (%)": "Scale (%)",
+  "회전 (°)": "Rotation (°)",
+  "불투명도 (%)": "Opacity (%)",
+  "위치 애니메이션": "Position animation",
+  "종료 위치 사용": "Use end position",
+  "끝 X 위치 (%)": "End X position (%)",
+  "끝 Y 위치 (%)": "End Y position (%)",
+  "시작 위치에서 종료 위치까지 직선으로 이동해요.": "Moves in a straight line from the start to the end position.",
+  "이미지 보정": "Image adjustments",
+  "밝기 (%)": "Brightness (%)",
+  "문구": "Text content",
+  "글자 크기 (px)": "Font size (px)",
+  "글자색": "Text color",
+  "볼륨 (%)": "Volume (%)",
+  "클립 관리": "Clip actions",
+  "클립 복제": "Duplicate clip",
+  "클립 삭제": "Delete clip",
+  "미디어 클립": "Media clip",
+  "클립": "Clip",
+  "링크 파일은 읽지 않아요.": "Symbolic links are not supported.",
+  "미디어 ID가 잘못됐어요.": "Invalid media ID.",
+  "미디어 목록이 손상됐어요.": "The media list is damaged.",
+  "미디어 파일이 없어요.": "The media file is missing.",
+  "이 파일을 영상·이미지·오디오로 읽을 수 없어요.": "This file could not be read as video, image, or audio.",
+  "지원하는 이미지·영상·오디오 트랙이 없어요.": "No supported image, video, or audio tracks found.",
+  "길이를 읽을 수 없는 미디어예요.": "The media duration could not be read.",
+  "지원 범위를 넘는 이미지·영상 해상도예요.": "The image or video resolution is too high.",
+  "브라우저에서 재생할 미리보기로 변환하지 못했어요.": "A browser-compatible preview could not be created.",
+  "컷 스튜디오 1번 포맷만 열 수 있어요.": "Only Cut Studio project format 1 is supported.",
+  "이 프로젝트의 출력 해상도는 지원하지 않아요.": "This project's output resolution is not supported.",
+  "유효하지 않은 프레임 속도예요.": "Invalid frame rate.",
+  "트랙은 1~16개까지 사용할 수 있어요.": "Use between 1 and 16 tracks.",
+  "트랙 목록이 올바르지 않아요.": "Invalid track list.",
+  "미디어는 최대 500개까지 사용할 수 있어요.": "You can use up to 500 media items.",
+  "유효하지 않은 미디어예요.": "Invalid media item.",
+  "이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.": "A file is missing from this Mac's media library.",
+  "클립은 최대 180개까지 사용할 수 있어요.": "You can use up to 180 clips.",
+  "유효하지 않은 클립 또는 트랙이에요.": "Invalid clip or track.",
+  "선택한 미디어의 트랙 유형이 맞지 않아요.": "The track type does not match the selected media.",
+  "클립에 필요한 미디어가 없어요.": "Media required by the clip is missing.",
+  "타임라인에 클립을 추가한 뒤 내보내세요.": "Add a clip to the timeline before exporting.",
+  "첫 버전에서는 30분까지 내보낼 수 있어요.": "Exports are limited to 30 minutes.",
+  "이 Mac의 기본 한글 글꼴을 찾을 수 없어요.": "The default Korean font could not be found on this Mac.",
+  "FFmpeg 내보내기 실패: {0}": "FFmpeg export failed: {0}",
+  "요청 크기가 허용 범위를 넘어요.": "The request exceeds the size limit.",
+  "전송이 끝나지 않았어요.": "The transfer did not complete.",
+  "파일이 없어요.": "File not found.",
+  "잘못된 범위예요.": "Invalid byte range.",
+  "루프백에서만 사용할 수 있어요.": "This app is only available on this Mac.",
+  "잘못된 프로젝트 ID예요.": "Invalid project ID.",
+  "미리보기를 찾을 수 없어요.": "Preview not found.",
+  "잘못된 파일 이름이에요.": "Invalid filename.",
+  "이 렌더 작업이 없어요.": "Render job not found.",
+  "요청을 찾지 못했어요.": "Request not found.",
+  "파일을 찾지 못했어요.": "File not found.",
+  "로컬 편집 앱에서만 변경할 수 있어요.": "Changes can only be made in the local editor.",
+  "한 파일은 최대 4GiB까지 가져올 수 있어요.": "The import limit is 4 GiB per file.",
+  "이 미디어 확장자는 아직 지원하지 않아요.": "This media extension is not supported.",
+  "파일 전송이 끊겼어요.": "The file transfer was interrupted.",
+  "MP4 내보내기가 끝난 뒤 종료하세요.": "Wait for the MP4 export to finish before closing.",
+  "다른 렌더 작업이 끝난 뒤 다시 시도하세요.": "Try again after another render job finishes."
+};
+  const preference = 'cutStudioLanguage';
+  let lang = 'ko';
+  try { if (localStorage.getItem(preference) === 'en') lang = 'en'; } catch {}
+  const tr = (key, ...args) => {
+    const label = lang === 'en' && Object.hasOwn(english, key) ? english[key] : key;
+    return args.length ? label.replace(/\{(\d+)\}/g, (_, i) => String(args[i] ?? '')) : label;
+  };
+  const error = value => {
+    const message = String(value ?? '');
+    const prefix = 'FFmpeg 내보내기 실패: ';
+    if (message.startsWith(prefix)) return tr('FFmpeg 내보내기 실패: {0}', message.slice(prefix.length));
+    return tr(message);
+  };
+  const choice = document.querySelector('#ui-language');
+  const staticLabels = [];
+  // Capture the shipped UI only, before the editor inserts media, project data or status.
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const node = walk.currentNode, original = node.data, key = original.trim();
+    if (Object.hasOwn(english, key) && !node.parentElement.closest('#ui-language')) {
+      staticLabels.push(() => { node.data = original.replace(key, () => tr(key)); });
+    }
+  }
+  for (const el of document.querySelectorAll('[title],[aria-label],[placeholder]')) {
+    for (const attr of ['title', 'aria-label', 'placeholder']) {
+      const key = el.getAttribute(attr);
+      if (Object.hasOwn(english, key)) staticLabels.push(() => el.setAttribute(attr, tr(key)));
+    }
+  }
+  const refresh = () => {
+    document.documentElement.lang = lang;
+    if (choice) choice.value = lang;
+    for (const update of staticLabels) update();
+  };
+  refresh();
+  choice?.addEventListener('change', () => {
+    lang = choice.value === 'en' ? 'en' : 'ko';
+    try { localStorage.setItem(preference, lang); } catch {}
+    refresh();
+    window.dispatchEvent(new Event('cutstudio:language'));
+  });
+  return Object.freeze({tr, error, locale: () => lang === 'en' ? 'en-US' : 'ko-KR'});
+})();
+/* Cut Studio · integrated clip inspector. No imports or remote assets. */
+(() => {
+  'use strict';
+  const {tr} = window.CutStudioLocale;
+  const css=`
+  .ceInspector{color:var(--text,#f0f3f7);min-width:0;font:inherit}
+  .ceInspector *{box-sizing:border-box}
+  .ceInspector [hidden]{display:none!important}
+  .ceInspector .ceiHead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:2px 0 13px}
+  .ceInspector .ceiName{margin:0;font-size:15px;font-weight:700;overflow-wrap:anywhere}
+  .ceInspector .ceiMeta,.ceInspector .ceiHint{margin:4px 0 0;color:var(--muted,#aeb8cb);font-size:11px;line-height:1.55}
+  .ceInspector .ceiBadge{flex:none;padding:3px 7px;background:#203b37;color:#c1f6df;border:1px solid #37574d;border-radius:6px;font-size:10px;font-weight:750;white-space:nowrap}
+  .ceInspector .ceiSection{padding:12px 0;border-top:1px solid var(--line,#333947)}
+  .ceInspector h3{margin:0 0 8px;font-size:12px}
+  .ceInspector .ceiGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
+  .ceInspector .ceiSpan{grid-column:1/-1}
+  .ceInspector .ceiField{display:grid;gap:4px;min-width:0}
+  .ceInspector .ceiField>span{font-size:11px;color:var(--muted,#aeb8cb)}
+  .ceInspector input:not([type=checkbox]),.ceInspector textarea{
+    width:100%;min-width:0;border:1px solid var(--line,#434a59);border-radius:6px;background:var(--field,#171a21);color:inherit;
+    padding:6px 7px;min-height:28px;font:inherit;font-size:12px;
+  }
+  .ceInspector input[type=color]{padding:3px 5px}
+  .ceInspector select{width:100%;min-height:28px;background:#171a21;color:inherit;border:1px solid var(--line,#434a59);border-radius:6px;padding:4px;font:inherit}
+  .ceInspector textarea{resize:vertical;line-height:1.5}
+  .ceInspector .ceiSwitch{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text,#f0f3f7);padding-bottom:5px}
+  .ceInspector .ceiSwitch input{accent-color:#a7edcd}
+  .ceInspector .ceiActions{display:flex;gap:6px;flex-wrap:wrap}
+  .ceInspector button{font:inherit;font-size:12px;font-weight:650;border-radius:7px;padding:5px 9px;border:1px solid var(--line,#434a59);background:var(--field,#222732);color:inherit;cursor:pointer}
+  .ceInspector button:hover{filter:brightness(1.18)}
+  .ceInspector button:focus-visible,.ceInspector input:focus-visible,.ceInspector textarea:focus-visible{outline:2px solid #a7edcd;outline-offset:2px}
+  .ceInspector button.ceiDanger{color:#ffc4c4}
+  .ceInspector .ceiEmpty{border:1px dashed var(--line,#434a59);border-radius:8px;padding:14px;margin:4px 0;font-size:12px;color:var(--muted,#aeb8cb);line-height:1.6}
+  `;
+  const kindLabel={video:tr('영상'),audio:tr('오디오'),image:tr('이미지'),text:tr('텍스트')};
+  const round=(n,p=4)=>Number(n.toFixed(p));
+  const num=(input,fallback)=>Number.isFinite(input)&&input!==null?input:fallback;
+  const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
+
+  const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+  function mount(root, actions){
+    if(!root||typeof actions?.updateClip!=='function')throw new TypeError('Inspector mount needs a root and updateClip callback.');
+    if(!document.getElementById('cutStudioInspectorStyles')){const style=make('style');style.id='cutStudioInspectorStyles';style.textContent=css;document.head.append(style);}
+    root.classList.add('ceInspector');root.replaceChildren();
+    const empty=make('p','ceiEmpty',tr('타임라인에서 클립을 선택하면 위치, 길이, 효과를 조절할 수 있어요.'));
+    const pane=make('section'), head=make('header','ceiHead'), about=make('div');
+    const name=make('h2','ceiName'),meta=make('p','ceiMeta'), badge=make('span','ceiBadge');
+    about.append(name,meta);head.append(about,badge);pane.append(head);root.append(empty,pane);
+    const all=new Map();
+    let project=null,clip=null,asset=null,track=null,signature='';
+    function group(title){
+      const section=make('section','ceiSection');section.append(make('h3','',title));const grid=make('div','ceiGrid');section.append(grid);pane.append(section);return {section,grid};
+    }
+    function field(grid,label,key,opt={}){
+      const wrapper=make('label','ceiField'+(opt.wide?' ceiSpan':''));wrapper.append(make('span','',label));
+      const input=make(opt.options?'select':opt.type==='textarea'?'textarea':'input');input.dataset.clipField=key;input.autocomplete='off';
+      if(opt.options){for(const [key,label] of opt.options){const item=make('option',null,tr(label));item.value=key;input.append(item);}}
+      else if(opt.type==='textarea'){input.rows=3;input.maxLength=240;input.placeholder=tr('화면에 표시할 문구');}
+      else {input.type=opt.type||'number';if(opt.bounds){input.min=String(opt.bounds[0]);input.max=String(opt.bounds[1]);}if(opt.step!=null)input.step=String(opt.step);}
+      wrapper.append(input);grid.append(wrapper);all.set(key,{wrapper,input,opt});
+      input.addEventListener('change',()=>commit(key,input));
+      input.addEventListener('keydown',e=>{
+        if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='number'){e.preventDefault();e.target.blur();}
+        if(e.key==='Escape'){e.preventDefault();e.target.value=display(key,opt);e.target.blur();}
+      });
+      return wrapper;
+    }
+    const timing=group(tr('타임라인'));
+    field(timing.grid,tr('시작 (초)'),'start',{bounds:[0,86400],step:.001,def:0});
+    field(timing.grid,tr('길이 (초)'),'duration',{bounds:[.001,86400],step:.001,def:1});
+    field(timing.grid,tr('소스 시작 (초)'),'sourceIn',{bounds:[0,86400],step:.001,def:0});
+    const transform=group(tr('화면 변형'));
+    field(transform.grid,tr('X 위치 (%)'),'x',{bounds:[0,100],step:1,def:.5,factor:100});
+    field(transform.grid,tr('Y 위치 (%)'),'y',{bounds:[0,100],step:1,def:.5,factor:100});
+    field(transform.grid,tr('크기 (%)'),'scale',{bounds:[5,400],step:1,def:1,factor:100});
+    field(transform.grid,tr('회전 (°)'),'rotation',{bounds:[-180,180],step:1,def:0});
+    field(transform.grid,tr('불투명도 (%)'),'opacity',{bounds:[0,100],step:1,def:1,factor:100});
+    const motion=group(tr('위치 애니메이션'));
+    const toggleLabel=make('label','ceiSwitch ceiSpan'), toggle=make('input');
+    toggle.type='checkbox';toggle.dataset.clipField='positionMotion';toggleLabel.append(toggle,document.createTextNode(tr('종료 위치 사용')));motion.grid.append(toggleLabel);
+    field(motion.grid,tr('끝 X 위치 (%)'),'endX',{bounds:[0,100],step:1,def:.5,factor:100});
+    field(motion.grid,tr('끝 Y 위치 (%)'),'endY',{bounds:[0,100],step:1,def:.5,factor:100});
+    motion.section.append(make('p','ceiHint',tr('시작 위치에서 종료 위치까지 직선으로 이동해요.')));
+    const tone=group(tr('이미지 보정'));
+    field(tone.grid,tr('밝기 (%)'),'brightness',{bounds:[-50,50],step:1,def:0,factor:100});
+    for(const [key,label] of [['contrast','대비 (%)'],['saturation','채도 (%)']])
+      field(tone.grid,tr(label),key,{bounds:[key==='contrast'?50:0,key==='contrast'?150:200],step:1,def:1,factor:100});
+    const lutPick=make('input');lutPick.type='file';lutPick.accept='.cube';lutPick.hidden=true;lutPick.id='clip-lut-file';
+    const lutLabel=make('p','ceiHint ceiSpan');
+    const lutImport=make('button',null,tr('3D LUT 가져오기')),lutClear=make('button',null,tr('LUT 제거'));
+    lutImport.type=lutClear.type='button';tone.grid.append(lutImport,lutClear,lutLabel,lutPick);
+    lutImport.addEventListener('click',()=>lutPick.click());
+    lutPick.addEventListener('change',()=>{const f=lutPick.files?.[0];if(f&&clip)actions.importLut?.(clip.id,f);lutPick.value='';});
+    lutClear.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{lutId:null,lutName:null});});
+    const crop=group(tr('가장자리 자르기'));
+    for(const [key,label] of [['cropLeft','왼쪽 (%)'],['cropRight','오른쪽 (%)'],['cropTop','위쪽 (%)'],['cropBottom','아래쪽 (%)']])
+      field(crop.grid,tr(label),key,{bounds:[0,45],step:1,def:0,factor:100});
+    const mask=group(tr('레이어 마스크'));
+    field(mask.grid,tr('마스크 모양'),'maskShape',{wide:true,def:'none',options:[['none','없음'],['rectangle','사각형'],['ellipse','타원'],['polygon','다각형']]});
+    for(const [key,label,d] of [['maskX','중심 X (%)',.5],['maskY','중심 Y (%)',.5],['maskWidth','폭 (%)',.7],['maskHeight','높이 (%)',.7]])
+      field(mask.grid,tr(label),key,{bounds:[key==='maskWidth'||key==='maskHeight'?5:0,100],step:1,def:d,factor:100});
+    const poly=make('button',null,tr('다각형 점 편집'));poly.type='button';poly.className='ceiSpan';
+    poly.addEventListener('click',()=>{if(clip)actions.openPolygon?.(clip.id);});mask.grid.append(poly);
+    const trackMask=make('button',null,tr('마스크 추적')), clearTrack=make('button',null,tr('추적 끄기'));
+    for(const b of [trackMask,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
+    trackMask.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id);});
+    clearTrack.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{maskKeys:null});});
+    const fade=group(tr('화면 페이드'));
+    for(const [key,label] of [['fadeIn','페이드 인 (초)'],['fadeOut','페이드 아웃 (초)']])
+      field(fade.grid,tr(label),key,{bounds:[0,900],step:.01,def:0});
+    const typ=group(tr('텍스트'));
+    field(typ.grid,tr('문구'),'text',{type:'textarea',wide:true,def:''});
+    field(typ.grid,tr('글자 크기 (px)'),'fontSize',{bounds:[16,240],step:1,def:64});
+    field(typ.grid,tr('글자색'),'color',{type:'color',def:'#ffffff'});
+    const audio=group(tr('오디오'));
+    field(audio.grid,tr('볼륨 (%)'),'volume',{bounds:[0,200],step:1,def:1,factor:100});
+    for(const [key,label] of [['audioFadeIn','페이드 인 (초)'],['audioFadeOut','페이드 아웃 (초)']])
+      field(audio.grid,tr(label),key,{bounds:[0,900],step:.01,def:0});
+    const commands=group(tr('클립 관리'));
+    const buttons=make('div','ceiActions ceiSpan');commands.grid.append(buttons);
+    const duplicate=make('button',null,tr('클립 복제')), remove=make('button','ceiDanger',tr('클립 삭제'));
+    for(const b of [duplicate,remove])b.type='button';
+    const ripple=make('button',null,tr('리플 삭제'));ripple.type='button';
+    ripple.hidden=typeof actions.rippleDelete!=='function';
+    ripple.addEventListener('click',()=>{if(clip)actions.rippleDelete(clip.id);});
+    const dissolve=make('button',null,tr('겹친 클립 디졸브'));dissolve.type='button';
+    dissolve.addEventListener('click',()=>{if(clip)actions.dissolveOverlap?.(clip.id);});
+    buttons.append(duplicate,remove,ripple,dissolve);
+    duplicate.hidden=typeof actions.duplicateClip!=='function';remove.hidden=typeof actions.removeClip!=='function';
+    commands.section.hidden=duplicate.hidden&&remove.hidden;
+    duplicate.addEventListener('click',()=>{if(clip)actions.duplicateClip?.(clip.id);});
+    remove.addEventListener('click',()=>{if(clip)actions.removeClip?.(clip.id);});
+    toggle.addEventListener('change',()=>{
+      if(!clip)return;
+      actions.updateClip(clip.id,toggle.checked
+        ? {endX:num(clip.x,.5),endY:num(clip.y,.5)}
+        : {endX:null,endY:null});
+    });
+    function display(key,opt){
+      const v=clip?.[key]??((key==='endX'||key==='endY')?(clip?.[key.slice(-1).toLowerCase()]??opt.def):opt.def);
+      return typeof v==='number'?String(round(v*(opt.factor||1),opt.factor?2:3)):v;
+    }
+    function commit(key,input){
+      if(!clip)return;
+      const opt=all.get(key).opt;
+      let value;
+      if(opt.options){value=input.value;if(!opt.options.some(([k])=>k===value))return; if(key==='maskShape'&&value==='polygon'&&!clip.maskPath?.length){actions.openPolygon?.(clip.id);input.value=display(key,opt);return;}}
+      else if(opt.type==='textarea')value=input.value.slice(0,240);
+      else if(opt.type==='color')value=/^#[0-9a-f]{6}$/i.test(input.value)?input.value:opt.def;
+      else {
+        const n=Number(input.value), [min,max]=opt.bounds;
+        if(input.value.trim()===''||!Number.isFinite(n)){input.value=display(key,opt);return;}
+        value=round(clamp(n,min,max)/(opt.factor||1));
+        if(['start','duration','sourceIn'].includes(key)){
+          const fps=Number(project.fps)||30, one=1/fps;
+          value=round(Math.round(value*fps)/fps,6);
+          if(key==='duration')value=Math.max(1/fps,value);
+          if(['video','audio'].includes(clip.kind)&&asset?.duration>0){
+            if(key==='duration')value=Math.min(value,Math.max(one,asset.duration-num(clip.sourceIn,0)));
+            if(key==='sourceIn')value=Math.min(value,Math.max(0,asset.duration-num(clip.duration,one)));
+          }
+        }
+      }
+      if (/^(audio)?fade(in|out)$/i.test(key)) value=Math.min(value,clip.duration/2);
+      if(clip[key]===value)return;
+      actions.updateClip(clip.id,{[key]:value});
+      input.value=display(key,opt);
+    }
+    function render(doc,id){
+      project=doc;clip=doc?.clips?.find(c=>c.id===id)??null;
+      asset=doc?.assets?.find(a=>a.id===clip?.assetId);track=doc?.tracks?.find(t=>t.id===clip?.trackId);
+      empty.hidden=!!clip;pane.hidden=!clip;if(!clip){signature='';return;}
+      const sig=clip.id+':'+clip.kind;
+      const changed=signature!==sig;signature=sig;
+      name.textContent=clip.kind==='text'?(clip.text||tr('텍스트')).split('\n')[0].slice(0,58):(asset?.name||tr('미디어 클립'));
+      meta.textContent=[track?.name,asset?.width&&asset?.height?asset.width+' × '+asset.height:null].filter(Boolean).join(' · ');
+      badge.textContent=kindLabel[clip.kind]||tr('클립');
+      const visual=clip.kind!=='audio', media=clip.kind==='audio'||clip.kind==='video';
+      const animated=Number.isFinite(clip.endX)&&Number.isFinite(clip.endY);
+      all.get('sourceIn').wrapper.hidden=!media;
+      transform.section.hidden=!visual;motion.section.hidden=!visual;
+      crop.section.hidden=!['video','image'].includes(clip.kind);
+      mask.section.hidden=!['video','image'].includes(clip.kind);
+      for(const k of ['maskX','maskY','maskWidth','maskHeight'])
+        all.get(k).wrapper.hidden=!['ellipse','rectangle'].includes(clip.maskShape);
+      dissolve.hidden=!visual||typeof actions.dissolveOverlap!=='function';
+      trackMask.hidden=clip.kind!=='video'||!['ellipse','rectangle'].includes(clip.maskShape);
+      clearTrack.hidden=trackMask.hidden||!clip.maskKeys?.length;
+      fade.section.hidden=!visual;
+      tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
+      lutClear.disabled=!clip.lutId;lutLabel.textContent=clip.lutName||'';
+      typ.section.hidden=clip.kind!=='text';
+      audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio);
+      toggle.checked=animated;all.get('endX').wrapper.hidden=!animated;all.get('endY').wrapper.hidden=!animated;
+      for(const [key,{input,opt}] of all)if(changed||document.activeElement!==input)input.value=display(key,opt);
+    }
+    render(null,null);
+    return {render};
+  }
+  window.CutStudioInspector=Object.freeze({mount});
+})();
