@@ -2,6 +2,10 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "모자이크가 효과 스택 한도(8개)를 벗어나 적용할 수 없어요.": "Mosaic is outside the eight-effect stack limit and cannot be applied.",
+  "모자이크 렌더링 한도를 넘었어요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Mosaic rendering exceeds the limit. Shorten affected clips or reduce their count or resolution.",
+  "모자이크는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve mosaic. Export MP4 or another flattened render instead.",
+  "미리보기에서 모자이크를 적용하지 못해 해당 클립을 가렸어요. 정확한 결과는 합성 내보내기로 확인하세요.": "Mosaic preview failed, so this clip is hidden. Verify the result with a flattened export.",
   "혼합 모드": "Blend mode",
   "보통": "Normal",
   "곱하기": "Multiply",

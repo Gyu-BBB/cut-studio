@@ -2,6 +2,11 @@
 window.CutStudioFx=(()=>{
   'use strict';
   const K={title:['효과 스택','Effect stack'],add:['효과 추가','Add effect'],gaussianBlur:['가우시안 블러','Gaussian Blur'],posterize:['포스터화','Posterize'],sharpen:['선명하게 (언샵 마스크)','Sharpen (unsharp mask)'],
+    privacyMosaic:['모자이크 (프라이버시)','Mosaic (privacy)'],
+    mosaicSize:['블록 크기 (짧은 변 %)', 'Block size (short side %)'],
+    mosaicLeft:['영역 왼쪽 (%)','Region left (%)'],mosaicTop:['영역 위쪽 (%)','Region top (%)'],
+    mosaicWidth:['영역 너비 (%)','Region width (%)'],mosaicHeight:['영역 높이 (%)','Region height (%)'],
+    mosaicHint:['원본 기준 고정 영역입니다. 움직이는 대상은 자동으로 추적하지 않아요. 민감한 내용은 합성 파일에서 빠짐없이 가려졌는지 확인하세요.','Fixed source region; it does not track subjects. Verify the coverage throughout the flattened export.'],
     sdrGrade:['기본 색 보정 (SDR)','Basic color correction (SDR)'],
     exposure:['노출 (EV)','Exposure (EV)'],temperature:['온도 (상대값)','Temperature (relative)'],
     tint:['틴트 (상대값)','Tint (relative)'],highlights:['하이라이트 강도','Highlight strength'],
@@ -16,6 +21,7 @@ window.CutStudioFx=(()=>{
     x:['가로 반경','Horizontal radius'],y:['세로 반경','Vertical radius'],levels:['단계','Levels'],amount:['강도 (%)','Amount (%)'],radius:['반경 (픽셀)','Radius (px)'],threshold:['임계값','Threshold'],
     up:['위로','Move up'],down:['아래로','Move down'],remove:['제거','Remove'],enabled:['사용','Enabled']};
   const options={
+    privacyMosaic:{mosaicSize:[3,50,15],mosaicLeft:[0,95,25],mosaicTop:[0,95,25],mosaicWidth:[5,100,50],mosaicHeight:[5,100,50]},
     gaussianBlur:{x:[0,24,4],y:[0,24,4]},
     sdrGrade:{exposure:[-3,3,0],temperature:[-100,100,0],tint:[-100,100,0],highlights:[-100,100,0]},
     directionalBlur:{angle:[0,179,0],length:[0,72,18]},
@@ -27,7 +33,7 @@ window.CutStudioFx=(()=>{
   const sampled=f=>f.type==='directionalBlur'?f.length>0:f.type==='radialBlur'&&f.strength>0;
   const gradeActive=f=>f.type==='sdrGrade'&&Boolean(f.exposure||f.temperature||f.tint||f.highlights);
   const effective=f=>f.enabled!==false&&(sampled(f)||gradeActive(f)||(
-    f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey'].includes(f.type)));
+    f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey','privacyMosaic'].includes(f.type)));
   const tr=k=>K[k][document.documentElement.lang==='en'?1:0];
   const el=(tag,label)=>{const n=document.createElement(tag);if(label)n.textContent=label;return n;};
   function render(root,c,update){
@@ -56,6 +62,7 @@ window.CutStudioFx=(()=>{
       if(f.type==='chromaKey'||f.type==='directionalBlur'||f.type==='radialBlur'||f.type==='sdrGrade'){
         const hint=el('p',tr(f.type==='chromaKey'?'keyHint':f.type==='sdrGrade'?'gradeHint':'blurHint'));hint.className='ceiHint';row.append(hint);
       }
+      if(f.type==='privacyMosaic'){const hint=el('p',tr('mosaicHint'));hint.className='ceiHint';row.append(hint);}
       for(const [k,[lo,hi,fallback]] of Object.entries(options[f.type])){
         const field=el('label',tr(k)), input=el('input');input.type='number';input.className='fx-field';input.dataset.fxField=k;
         if(k==='keyColor'){
@@ -93,9 +100,9 @@ window.CutStudioFx=(()=>{
     const shader=(kind,code)=>{const s=gl.createShader(kind);gl.shaderSource(s,code);gl.compileShader(s);return s;};
     prog=gl.createProgram();
     gl.attachShader(prog,shader(gl.VERTEX_SHADER,'#version 300 es\nout vec2 uv;void main(){vec2 p=vec2(float(gl_VertexID&1),float(gl_VertexID>>1));uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}'));
-    gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec2 uv;uniform sampler2D tex;uniform int op;uniform vec2 offs;uniform float levels;uniform float threshold;uniform vec3 keyRgb;uniform vec4 keySettings;uniform vec2 blurCenter;uniform vec4 sdrGrade;out vec4 c;vec3 toLinear(vec3 p){return mix(pow((p+.055)/1.055,vec3(2.4)),p/12.92,lessThanEqual(p,vec3(.04045)));}vec3 toCode(vec3 p){p=clamp(p,0.,1.);return mix(1.055*pow(p,vec3(1./2.4))-.055,12.92*p,lessThanEqual(p,vec3(.0031308)));}vec3 grade(vec3 p){vec3 luma=vec3(.2126,.7152,.0722);float warm=.6*sdrGrade.y,mag=sdrGrade.z;vec3 wb=exp2(vec3(warm+.4*mag,-.35*mag,-warm+.4*mag));vec3 v=toLinear(p)*wb*(exp2(sdrGrade.x)/dot(wb,luma));return toCode(v*exp2(1.25*sdrGrade.w*smoothstep(.18,.88,dot(v,luma))));}vec4 pm(vec4 a){return vec4(a.rgb*a.a,a.a);}vec4 atPM(ivec2 p,ivec2 s){return pm(texelFetch(tex,clamp(p,ivec2(0),s-ivec2(1)),0));}vec4 premultTap(vec2 at){ivec2 s=textureSize(tex,0);vec2 f=at*vec2(s)-.5;ivec2 p=ivec2(floor(f));vec2 d=fract(f);return mix(mix(atPM(p,s),atPM(p+ivec2(1,0),s),d.x),mix(atPM(p+ivec2(0,1),s),atPM(p+ivec2(1),s),d.x),d.y);}vec3 tap(vec4 p,vec2 at){if(any(lessThan(at,vec2(0.)))||any(greaterThan(at,vec2(1.))))return p.rgb;vec4 a=texture(tex,at);return mix(p.rgb,a.rgb,a.a);}void main(){vec4 p=texture(tex,uv);if(op==1){vec4 sum=vec4(0.);float n=0.;for(int k=-12;k<=12;k++){float f=float(k);float weight=exp(-0.5*f*f/16.);vec4 a=texture(tex,uv+offs*f);sum+=vec4(a.rgb*a.a,a.a)*weight;n+=weight;}sum/=n;c=vec4(sum.a>0.00001?sum.rgb/sum.a:vec3(0.),sum.a);}else if(op==2){c=vec4(floor(p.rgb*levels+0.5)/levels,p.a);}else if(op==3){vec2 dx=vec2(offs.x,0.),dy=vec2(0.,offs.y);vec3 diff=p.rgb-(tap(p,uv+dx)+tap(p,uv-dx)+tap(p,uv+dy)+tap(p,uv-dy))*0.25;c=vec4(clamp(p.rgb+levels*diff*step(vec3(threshold-0.000001),abs(diff)),0.,1.),p.a);}else if(op==4){vec3 d=abs(p.rgb-keyRgb);float dist=max(d.r,max(d.g,d.b));float matte=keySettings.y>0.?clamp((dist-keySettings.x)/keySettings.y,0.,1.):float(dist>keySettings.x+0.0000001);if(keySettings.w==1.)p.g-=max(p.g-max(p.r,p.b),0.)*keySettings.z;else if(keySettings.w==2.)p.b-=max(p.b-max(p.r,p.g),0.)*keySettings.z;c=vec4(p.rgb,p.a*matte);}else if(op==5){c=premultTap(uv);}else if(op==6||op==7){vec4 a=vec4(0.);for(int k=0;k<=6;k++){float t=float(k)/6.;vec2 d=op==6?offs*(t-.5):(blurCenter-uv)*(t*levels);a+=texture(tex,uv+d);}a/=7.;c=vec4(a.a>0.00001?a.rgb/a.a:vec3(0.),a.a);}else if(op==8){c=vec4(grade(p.rgb),p.a);}else{c=p;}}'));
+    gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;precision highp int;in vec2 uv;uniform sampler2D tex;uniform int op;uniform vec2 offs;uniform float levels;uniform float threshold;uniform vec3 keyRgb;uniform vec4 keySettings;uniform vec2 blurCenter;uniform vec4 sdrGrade;uniform vec4 mosaicBounds;uniform vec2 mosaicGrid;out vec4 c;vec3 toLinear(vec3 p){return mix(pow((p+.055)/1.055,vec3(2.4)),p/12.92,lessThanEqual(p,vec3(.04045)));}vec3 toCode(vec3 p){p=clamp(p,0.,1.);return mix(1.055*pow(p,vec3(1./2.4))-.055,12.92*p,lessThanEqual(p,vec3(.0031308)));}vec3 grade(vec3 p){vec3 luma=vec3(.2126,.7152,.0722);float warm=.6*sdrGrade.y,mag=sdrGrade.z;vec3 wb=exp2(vec3(warm+.4*mag,-.35*mag,-warm+.4*mag));vec3 v=toLinear(p)*wb*(exp2(sdrGrade.x)/dot(wb,luma));return toCode(v*exp2(1.25*sdrGrade.w*smoothstep(.18,.88,dot(v,luma))));}vec4 pm(vec4 a){return vec4(a.rgb*a.a,a.a);}vec4 atPM(ivec2 p,ivec2 s){return pm(texelFetch(tex,clamp(p,ivec2(0),s-ivec2(1)),0));}vec4 premultTap(vec2 at){ivec2 s=textureSize(tex,0);vec2 f=at*vec2(s)-.5;ivec2 p=ivec2(floor(f));vec2 d=fract(f);return mix(mix(atPM(p,s),atPM(p+ivec2(1,0),s),d.x),mix(atPM(p+ivec2(0,1),s),atPM(p+ivec2(1),s),d.x),d.y);}vec3 tap(vec4 p,vec2 at){if(any(lessThan(at,vec2(0.)))||any(greaterThan(at,vec2(1.))))return p.rgb;vec4 a=texture(tex,at);return mix(p.rgb,a.rgb,a.a);}void main(){vec4 p=texture(tex,uv);if(op==1){vec4 sum=vec4(0.);float n=0.;for(int k=-12;k<=12;k++){float f=float(k);float weight=exp(-0.5*f*f/16.);vec4 a=texture(tex,uv+offs*f);sum+=vec4(a.rgb*a.a,a.a)*weight;n+=weight;}sum/=n;c=vec4(sum.a>0.00001?sum.rgb/sum.a:vec3(0.),sum.a);}else if(op==2){c=vec4(floor(p.rgb*levels+0.5)/levels,p.a);}else if(op==3){vec2 dx=vec2(offs.x,0.),dy=vec2(0.,offs.y);vec3 diff=p.rgb-(tap(p,uv+dx)+tap(p,uv-dx)+tap(p,uv+dy)+tap(p,uv-dy))*0.25;c=vec4(clamp(p.rgb+levels*diff*step(vec3(threshold-0.000001),abs(diff)),0.,1.),p.a);}else if(op==4){vec3 d=abs(p.rgb-keyRgb);float dist=max(d.r,max(d.g,d.b));float matte=keySettings.y>0.?clamp((dist-keySettings.x)/keySettings.y,0.,1.):float(dist>keySettings.x+0.0000001);if(keySettings.w==1.)p.g-=max(p.g-max(p.r,p.b),0.)*keySettings.z;else if(keySettings.w==2.)p.b-=max(p.b-max(p.r,p.g),0.)*keySettings.z;c=vec4(p.rgb,p.a*matte);}else if(op==5){c=premultTap(uv);}else if(op==6||op==7){vec4 a=vec4(0.);for(int k=0;k<=6;k++){float t=float(k)/6.;vec2 d=op==6?offs*(t-.5):(blurCenter-uv)*(t*levels);a+=texture(tex,uv+d);}a/=7.;c=vec4(a.a>0.00001?a.rgb/a.a:vec3(0.),a.a);}else if(op==8){c=vec4(grade(p.rgb),p.a);}else if(op==9){vec2 size=vec2(textureSize(tex,0));vec2 xy=floor(vec2(uv.x,1.-uv.y)*size);vec2 local=xy-mosaicBounds.xy;if(any(lessThan(local,vec2(0.)))||any(greaterThanEqual(xy,mosaicBounds.zw))){c=p;}else{ivec2 span=ivec2(mosaicBounds.zw-mosaicBounds.xy), grid=ivec2(mosaicGrid);ivec2 up=(grid*65536+span/2)/span;ivec2 dn=(span*65536+grid/2)/grid;ivec2 cell=min(grid-1,(ivec2(local)*up+up/2)/65536);ivec2 at=ivec2(mosaicBounds.xy)+min(span-1,(cell*dn+dn/2)/65536);ivec2 q=ivec2(at.x,int(size.y)-1-at.y);c=texelFetch(tex,q,0);}}else{c=p;}}'));
     gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error('failed filter program');
-    gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter','sdrGrade'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+    gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter','sdrGrade','mosaicBounds','mosaicGrid'].map(k=>[k,gl.getUniformLocation(prog,k)]));
     src=makeTex();targets=[makeTex(),makeTex()];framebuffer=gl.createFramebuffer();
   }
   function apply(media,aw,ah,scale,effects){
@@ -122,6 +129,17 @@ window.CutStudioFx=(()=>{
         if(f.type==='gaussianBlur'){
           if(f.x>0)pass(1,f.x/Math.max(1,aw*scale)/4,0,1,targets[index++%2]);
           if(f.y>0)pass(1,0,f.y/Math.max(1,ah*scale)/4,1,targets[index++%2]);
+        }else if(f.type==='privacyMosaic'){
+          const value=k=>{const [low,high,d]=options.privacyMosaic[k];return Number.isFinite(f[k])?Math.max(low,Math.min(high,Math.round(f[k]))):d;};
+          const px=(x,n)=>Math.floor((x*n+50)/100);
+          const left=value('mosaicLeft'),top=value('mosaicTop');
+          const x=Math.min(W-1,px(left,W)),y=Math.min(H-1,px(top,H));
+          const r=Math.min(W,Math.max(x+1,px(left+value('mosaicWidth'),W)));
+          const b=Math.min(H,Math.max(y+1,px(top+value('mosaicHeight'),H)));
+          const block=Math.max(2,px(value('mosaicSize'),Math.min(W,H)));
+          gl.uniform4f(U.mosaicBounds,x,y,r,b);
+          gl.uniform2f(U.mosaicGrid,Math.max(1,Math.floor((r-x)/block)),Math.max(1,Math.floor((b-y)/block)));
+          pass(9,0,0,1,targets[index++%2]);
         }else if(f.type==='sdrGrade'){
           gl.uniform4f(U.sdrGrade,f.exposure||0,(f.temperature||0)/100,(f.tint||0)/100,(f.highlights||0)/100);
           pass(8,0,0,1,targets[index++%2]);
@@ -147,7 +165,9 @@ window.CutStudioFx=(()=>{
           pass(4,0,0,1,targets[index++%2]);
         }
       }
-      pass(0);return canvas;
+      pass(0);
+      if(effects.some(f=>f.type==='privacyMosaic'&&effective(f))&&(gl.isContextLost()||gl.getError()!==gl.NO_ERROR))return media;
+      return canvas;
     }catch{failed=true;return media;}
   }
   return Object.freeze({render,apply,effective});

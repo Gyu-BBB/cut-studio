@@ -1118,6 +1118,7 @@
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
   const mediaTime=(asset,clip,t)=>Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),window.CutStudioRetime.time(clip,t)));
+  const mosaicWarned=new Set();
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
@@ -1207,6 +1208,13 @@
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,media,aw,ah,()=>syncAndDraw(true))??media:media;
         const colored=c.effects?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,c.effects)??graded):graded;
         if(snap&&(c.lutId&&graded===media||c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
+        if(colored===graded&&c.effects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
+          // Never draw the unfiltered source if this privacy effect fell back.
+          if(!snap&&!mosaicWarned.has(c.id)){
+            mosaicWarned.add(c.id);notify('미리보기에서 모자이크를 적용하지 못해 해당 클립을 가렸어요. 정확한 결과는 합성 내보내기로 확인하세요.',true);
+          }
+          draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;
+        }
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
         try{
           if(soft){
