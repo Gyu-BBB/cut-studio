@@ -115,20 +115,29 @@ def _snapshot(raw, ident, *, include_project=False):
 class ProjectStore:
     """Pin a trusted operator-selected data root and its projects directory by descriptors."""
 
-    def __init__(self, data_root):
+    def __init__(self, data_root, *, pin_media=False):
         root=Path(data_root)
         if not root.is_absolute():_fault('PROJECT_ROOT_UNAVAILABLE')
+        self._fd=None
+        self._media_fd=None
         try:
             fd=os.open(root,DIR_FLAGS)
-            try:self._fd=os.open('projects',DIR_FLAGS,dir_fd=fd)
+            try:
+                self._fd=os.open('projects',DIR_FLAGS,dir_fd=fd)
+                if pin_media:
+                    self._media_fd=os.open('media',DIR_FLAGS,dir_fd=fd)
             finally:os.close(fd)
-        except (OSError,ValueError):_fault('PROJECT_ROOT_UNAVAILABLE')
+        except (OSError,ValueError):
+            if self._fd is not None:os.close(self._fd)
+            _fault('PROJECT_ROOT_UNAVAILABLE')
         self._lock=threading.Lock()
 
     def close(self):
         with self._lock:
             if self._fd is not None:
                 os.close(self._fd);self._fd=None
+            if self._media_fd is not None:
+                os.close(self._media_fd);self._media_fd=None
 
     def _read(self,ident, *, include_project=False):
         _id(ident)

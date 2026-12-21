@@ -115,28 +115,86 @@ class ApprovedCopyArguments(TypedDict):
     expected_revision: Revision
 
 
-class ApprovedCopyServer(MCPServer):
+RenderPreset=Literal['mp4','prores422']
+
+
+class RangePlanArguments(TypedDict):
+    project_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    preset: RenderPreset
+    expected_revision: Revision
+
+
+class RangeDuration(TypedDict):
+    numerator: int
+    denominator: int
+
+
+class PlannedRange(TypedDict):
+    startFrame: int
+    endFrameExclusive: int
+    frameCount: int
+    duration: RangeDuration
+
+
+class PlannedOutput(TypedDict):
+    preset: RenderPreset
+    extension: Literal['.mp4','.mov']
+    mimeType: Literal['video/mp4','video/quicktime']
+    videoCodec: Literal['h264','prores422']
+    audioCodec: Literal['aac','pcm_s24le']
+    width: int
+    height: int
+    fps: int
+    hasAlpha: Literal[False]
+
+
+class RangePlan(TypedDict):
+    ok: Literal[True]
+    kind: Literal['range_render_plan']
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    range: PlannedRange
+    output: PlannedOutput
+    potentialClipCount: int
+    potentialVisualClipCount: int
+    potentialAudioClipCount: int
+    readiness: Literal['metadata_only']
+    createdJob: Literal[False]
+
+
+class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
-    _copy_args = TypeAdapter(ApprovedCopyArguments)
-    _copy_keys = frozenset(ApprovedCopyArguments.__required_keys__)
+    _contracts = {
+        'apply_approved_split_copy': (TypeAdapter(ApprovedCopyArguments),
+            ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
+        'preview_range_render': (TypeAdapter(RangePlanArguments),
+            RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
+    }
 
     async def call_tool(self, name, arguments, context=None):
-        if name == 'apply_approved_split_copy':
-            if not isinstance(arguments, dict) or arguments.keys() != self._copy_keys:
-                raise ToolError('INVALID_COPY_ARGUMENTS')
+        if name in self._contracts:
+            adapter, keys, error = self._contracts[name]
+            if not isinstance(arguments, dict) or arguments.keys() != keys:
+                raise ToolError(error)
             try:
-                arguments = self._copy_args.validate_python(arguments)
+                arguments = adapter.validate_python(arguments)
             except ValidationError:
-                raise ToolError('INVALID_COPY_ARGUMENTS') from None
+                raise ToolError(error) from None
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False):
-    server_class = ApprovedCopyServer if allow_split_copy else MCPServer
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False):
+    if allow_split_copy and allow_range_plan:
+        raise TypeError('Choose one isolated opt-in mode')
+    server_class = ScopedToolServer if allow_split_copy or allow_range_plan else MCPServer
     server=server_class('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
-          + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else ''))
+          + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
+          + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
 
     @server.tool(annotations=safety)
@@ -176,19 +234,36 @@ def create_server(store:ProjectStore, *, allow_split_copy=False):
             try:return store.apply_approved_split_copy(project_id,clip_id,at_frame,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_range_plan:
+        from mcp_range_plan_store import RangePlanStore
+        if not isinstance(store, RangePlanStore):
+            raise TypeError('Explicit metadata inventory opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_range_render(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                 preset:RenderPreset,expected_revision:Revision)->RangePlan:
+            """Read-only project range plan; no rendering, job, file output, or media decoding."""
+            try:return store.preview_range_render(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     return server
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
-    parser.add_argument('--approve-split-copy',nargs=4,action='append',
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
+    modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
                         help='Local operator approval for exactly one saved-revision split copy (off by default).')
     args=parser.parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if approvals is None:
+        if args.enable_range_plan:
+            from mcp_range_plan_store import RangePlanStore
+            store=RangePlanStore(args.data_root)
+        elif approvals is None:
             store=ProjectStore(args.data_root)
         else:
             from mcp_split_copy_store import ApprovedSplitCopyStore
@@ -201,7 +276,7 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_split_copy=approvals is not None).run(transport='stdio')
+    try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan).run(transport='stdio')
     finally:store.close()
     return 0
 
