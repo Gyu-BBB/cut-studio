@@ -43,4 +43,86 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       notify(tr('XML 컷을 새 프로젝트로 가져왔어요.','Imported the XML cuts as a new project.'));
     }catch(e){handleError(e);}
   });
+  const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
+  const edlPicker=document.createElement('input');edlPicker.type='file';edlPicker.accept='.edl,text/plain';edlPicker.hidden=true;
+  host.append(edlPicker);
+  const panel=document.createElement('dialog');panel.id='edl-import-dialog';panel.setAttribute('aria-labelledby','edl-title');
+  panel.style.cssText='width:min(470px,95vw);color:#e9edf3;background:#1e1f27;border:1px solid #494855;border-radius:9px;padding:17px';
+  const heading=document.createElement('h2');heading.id='edl-title';
+  const help=document.createElement('p');help.style.cssText='margin:8px 0 12px;line-height:1.45';
+  const lines=document.createElement('div');lines.style.cssText='display:grid;gap:5px;margin-bottom:10px';
+  const form=document.createElement('form');const groups=[];
+  const field=(key,input)=>{
+    const row=document.createElement('label'), span=document.createElement('span');
+    input.name=key;input.required=true;row.style.cssText='display:grid;grid-template-columns:1fr minmax(120px,1fr);align-items:center;gap:8px';
+    row.append(span,input);lines.append(row);groups.push(span);return input;
+  };
+  const rates=field('fps',document.createElement('select'));
+  for(const n of [24,25,30]){const op=document.createElement('option');op.value=String(n);op.textContent=n+' fps';rates.append(op);}
+  const timeField=key=>{
+    const input=field(key,document.createElement('input'));input.type='text';input.maxLength=11;input.pattern='[0-9]{2}:[0-9]{2}:[0-9]{2}:[0-9]{2}';return input;
+  };
+  const rec=timeField('recordOrigin'),src=timeField('sourceOrigin');
+  const issue=document.createElement('p');issue.setAttribute('role','status');issue.style.cssText='color:#ffb9aa;min-height:1.25em;margin-bottom:8px';
+  const actions=document.createElement('div');actions.style.cssText='display:flex;justify-content:flex-end;gap:6px';
+  const cancel=document.createElement('button');cancel.type='button';cancel.addEventListener('click',()=>panel.close());
+  const apply=document.createElement('button');apply.type='submit';actions.append(cancel,apply);
+  form.append(lines,issue,actions);panel.append(heading,help,form);document.body.append(panel);
+  let pendingEdl=null, busy=false;
+  const refreshEDL=()=>{
+    const label=tr('교환','Exchange');summary.textContent=label;summary.title=tr('프로젝트 교환 (XML / EDL)','Project exchange (XML / EDL)');
+    edlButtons[0].textContent=tr('영상 컷 EDL 내보내기','Export video cuts EDL');
+    edlButtons[1].textContent=tr('영상 컷 EDL 가져오기','Import video cuts EDL');
+    heading.textContent=tr('CMX3600 EDL 가져오기','Import CMX3600 EDL');
+    help.textContent=tr('원본 영상은 현재 프로젝트에 먼저 가져오세요. 한 영상 트랙의 논드롭 컷만 지원합니다. 시작값은 EDL 작성 시의 타임코드와 맞춰야 하며, 모든 소스에 하나의 소스 시작값을 적용합니다.',
+      'Import source videos into the current project first. Only one non-drop video track of cuts is supported. Set the original timecode origins; one source origin applies to all media.');
+    groups[0].textContent=tr('프레임 속도','Frame rate');groups[1].textContent=tr('타임라인 시작값','Timeline origin');groups[2].textContent=tr('소스 시작값','Source origin');
+    cancel.textContent=tr('취소','Cancel');apply.textContent=tr('새 프로젝트로 가져오기','Import as new project');
+  };
+  refreshEDL();window.addEventListener('cutstudio:language',refreshEDL);
+  panel.addEventListener('close',()=>{pendingEdl=null;issue.textContent='';});
+  const saveDownload=(payload,name)=>{
+    const url=URL.createObjectURL(new Blob([payload],{type:'text/plain;charset=utf-8'}));
+    const a=document.createElement('a');a.download=safeFilename(name)+'-cuts.edl';a.href=url;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  };
+  edlButtons[0].addEventListener('click',async()=>{
+    if(busy)return;host.open=false;busy=true;
+    try{
+      const p=getProject(), reply=await json('/api/exchange/edl/export',p);
+      const omitted=reply.omittedClips||reply.omittedEffects||reply.omittedSourceAudio||reply.omittedMarkers||reply.ignoredRange;
+      if(omitted&&!window.confirm(tr(
+        'EDL에는 활성 영상 트랙 하나의 컷만 담겨요. 오디오·제목·효과·마커·내보내기 범위 없이 저장할까요?',
+        'EDL carries cuts from one enabled video track only. Export without audio, titles, effects, markers, or the export range?')))return;
+      saveDownload(reply.edl,p.name);notify(tr('영상 컷 EDL을 내보냈어요.','Video cuts EDL exported.'));
+    }catch(e){handleError(e);}finally{busy=false;}
+  });
+  edlButtons[1].addEventListener('click',()=>{if(!busy){host.open=false;edlPicker.click();}});
+  edlPicker.addEventListener('change',async()=>{
+    const f=edlPicker.files?.[0];edlPicker.value='';if(!f||busy)return;
+    if(f.size>220_000){notify(tr('EDL 파일은 220KB 이하만 지원해요.','EDL must be no larger than 220 KB.'),true);return;}
+    try{
+      const data=await f.text(), p=getProject();
+      const custom=key=>data.match(new RegExp('^\\s*\\*\\s*CUT STUDIO '+key+':\\s*([^\\r\\n]*)','im'))?.[1]?.trim();
+      const origin=key=>custom(key)||'00:00:00:00';
+      const fcm=String(p.fps);
+      rates.value=custom('FPS')||(['24','25','30'].includes(fcm)?fcm:'30');
+      rec.value=origin('RECORD ORIGIN');src.value=origin('SOURCE ORIGIN');
+      pendingEdl={data,projectId:p.id};panel.showModal();
+    }catch(e){handleError(e);}
+  });
+  form.addEventListener('submit',async ev=>{
+    ev.preventDefault();if(!pendingEdl||busy)return;
+    const p=getProject();if(pendingEdl.projectId!==p.id){panel.close();return;}
+    busy=true;apply.disabled=true;issue.textContent='';
+    try{
+      const result=await json('/api/exchange/edl/import',{edl:pendingEdl.data,fps:Number(rates.value),
+        recordOrigin:rec.value,sourceOrigin:src.value,width:p.width,height:p.height,assetIds:p.assets.map(a=>a.id)});
+      if(!safeToChange())return;
+      const saved=await json('/api/save',result.project);
+      panel.close();loadProject(saved.project);
+      notify(tr('EDL 영상 컷을 새 프로젝트로 가져왔어요.','Imported EDL video cuts as a new project.'));
+    }catch(e){issue.textContent=e?.message||String(e);}
+    finally{busy=false;apply.disabled=false;}
+  });
 }});

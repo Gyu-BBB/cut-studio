@@ -7,7 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, edl, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
@@ -856,6 +856,10 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media)
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
+            if self.path=='/api/exchange/edl/export':
+                return self.payload(200,edl.export_edl(validate(json.loads(self.data(2*1024**2))),read_asset))
+            if self.path=='/api/exchange/edl/import':
+                return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
             if self.path=='/api/exchange/export':
                 return self.payload(200,exchange.export_xml(validate(json.loads(self.data(2*1024**2))),read_asset))
             if self.path=='/api/exchange/import':
