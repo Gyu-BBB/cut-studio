@@ -1,0 +1,203 @@
+"""Narrow local Cut Studio MCP data projection. Standard library only."""
+from collections import Counter
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import threading
+
+ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
+REVISION=re.compile(r'sha256:[a-f0-9]{64}\Z',re.ASCII)
+SUFFIX='.cutstudio.json'
+MAX_BYTES=2*1024**2
+MAX_SECONDS=1800
+MAX_CATALOG=2048
+MAX_LIST_READS=64
+MAX_LIST_PAGE=25
+MAX_CLIP_PAGE=100
+FPS={24,25,30,50,60}
+PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
+DIR_FLAGS=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
+READ_FLAGS=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC
+
+class ReadFault(ValueError):
+    """Fixed machine-readable code, never wraps filenames or project text."""
+
+def _fault(code):
+    raise ReadFault(code)
+
+def _id(value):
+    if not isinstance(value,str) or not ID.fullmatch(value):_fault('INVALID_ID')
+    return value
+
+def _int(value, lo, hi, code='INVALID_RANGE'):
+    if type(value) is not int or not lo<=value<=hi:_fault(code)
+    return value
+
+def _score(value,fps,span):
+    if not isinstance(value,(int,float)) or isinstance(value,bool) or not 0<=value<=span or not math.isfinite(value):
+        _fault('INVALID_PROJECT')
+    product=value*fps
+    frames=round(product)
+    if abs(product-frames)>1e-5:_fault('INVALID_PROJECT')
+    return frames
+
+def _unknown_constant(_):
+    _fault('INVALID_PROJECT')
+
+def _pairs(items):
+    out={}
+    for k,v in items:
+        if k in out:_fault('INVALID_PROJECT')
+        out[k]=v
+    return out
+
+def snapshot_revision(project):
+    """Same canonical saved-snapshot token as the independent editor preflight contract."""
+    try:
+        canonical=json.dumps(project,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')
+    except (ValueError,TypeError,OverflowError,RecursionError):
+        _fault('INVALID_PROJECT')
+    if len(canonical)>4*1024**2:_fault('INVALID_PROJECT')
+    return 'sha256:'+hashlib.sha256(canonical).hexdigest()
+
+def _snapshot(raw, ident):
+    try:project=json.loads(raw.decode('utf-8'),object_pairs_hook=_pairs,parse_constant=_unknown_constant)
+    except (ValueError,RecursionError,UnicodeError):_fault('INVALID_PROJECT')
+    if not isinstance(project,dict) or type(project.get('version')) is not int or project['version']!=1 or project.get('id')!=ident:
+        _fault('INVALID_PROJECT')
+    fps=project.get('fps');w=project.get('width');h=project.get('height')
+    if type(fps) is not int or fps not in FPS or type(w) is not int or type(h) is not int or (w,h) not in PROFILES:
+        _fault('INVALID_PROJECT')
+    tracks=project.get('tracks');clips=project.get('clips')
+    if not isinstance(tracks,list) or not 1<=len(tracks)<=16 or not isinstance(clips,list) or len(clips)>180:
+        _fault('INVALID_PROJECT')
+    track_out=[];index={};tracks_by_id={}
+    for n,track in enumerate(tracks):
+        if not isinstance(track,dict):_fault('INVALID_PROJECT')
+        tid=track.get('id');kind=track.get('type')
+        if not isinstance(tid,str) or not ID.fullmatch(tid) or tid in index or kind not in ('audio','visual'):
+            _fault('INVALID_PROJECT')
+        if any(k in track and type(track[k]) is not bool for k in ('locked','muted')):
+            _fault('INVALID_PROJECT')
+        out={'trackId':tid,'type':kind,'locked':track.get('locked',False),'muted':track.get('muted',False)}
+        track_out.append(out);index[tid]=n;tracks_by_id[tid]=out
+    clip_out=[];seen=set()
+    for n,clip in enumerate(clips):
+        if not isinstance(clip,dict):_fault('INVALID_PROJECT')
+        cid=clip.get('id');tid=clip.get('trackId');kind=clip.get('kind')
+        if (not isinstance(cid,str) or not ID.fullmatch(cid) or cid in seen or not isinstance(tid,str)
+                or tid not in tracks_by_id or kind not in ('video','audio','image','text')
+                or (kind=='audio')!=(tracks_by_id[tid]['type']=='audio')):
+            _fault('INVALID_PROJECT')
+        seen.add(cid)
+        start=_score(clip.get('start'),fps,MAX_SECONDS)
+        dur=_score(clip.get('duration'),fps,MAX_SECONDS)
+        if dur<1 or start+dur>fps*MAX_SECONDS:_fault('INVALID_PROJECT')
+        # Source media isn't opened; this is the saved timeline's relative position.
+        source=_score(clip.get('sourceIn'),fps,10**7) if kind in ('audio','video') else 0
+        clip_out.append((start,index[tid],n,{'clipId':cid,'trackId':tid,'kind':kind,
+                        'startFrame':start,'endFrameExclusive':start+dur,'durationFrames':dur,'sourceInFrame':source}))
+    clip_out.sort(key=lambda item:item[:3])
+    projected=[row for _,_,_,row in clip_out]
+    counts=Counter(c['kind'] for c in projected)
+    summary={'projectId':ident,'revision':snapshot_revision(project),'fps':fps,'width':w,'height':h,
+             'durationFrames':max((c['endFrameExclusive'] for c in projected),default=0),
+             'trackCount':len(track_out),'clipCount':len(projected),
+             'videoClipCount':counts['video'],'audioClipCount':counts['audio'],
+             'imageClipCount':counts['image'],'textClipCount':counts['text']}
+    return summary,track_out,projected
+
+class ProjectStore:
+    """Pin a trusted operator-selected data root and its projects directory by descriptors."""
+
+    def __init__(self, data_root):
+        root=Path(data_root)
+        if not root.is_absolute():_fault('PROJECT_ROOT_UNAVAILABLE')
+        try:
+            fd=os.open(root,DIR_FLAGS)
+            try:self._fd=os.open('projects',DIR_FLAGS,dir_fd=fd)
+            finally:os.close(fd)
+        except (OSError,ValueError):_fault('PROJECT_ROOT_UNAVAILABLE')
+        self._lock=threading.Lock()
+
+    def close(self):
+        with self._lock:
+            if self._fd is not None:
+                os.close(self._fd);self._fd=None
+
+    def _read(self,ident):
+        _id(ident)
+        if self._fd is None:_fault('PROJECT_ROOT_UNAVAILABLE')
+        try:
+            fd=os.open(ident+SUFFIX,READ_FLAGS,dir_fd=self._fd)
+            with os.fdopen(fd,'rb') as f:
+                initial=os.fstat(f.fileno())
+                if not stat.S_ISREG(initial.st_mode) or initial.st_nlink!=1:
+                    _fault('PROJECT_UNAVAILABLE')
+                if not 0<initial.st_size<=MAX_BYTES:_fault('PROJECT_TOO_LARGE_OR_EMPTY')
+                raw=f.read(MAX_BYTES+1)
+                final=os.fstat(f.fileno())
+                if len(raw)!=initial.st_size or len(raw)>MAX_BYTES or initial.st_mtime_ns!=final.st_mtime_ns:
+                    _fault('PROJECT_CHANGED_DURING_READ')
+        except OSError:_fault('PROJECT_UNAVAILABLE')
+        return _snapshot(raw,ident)
+
+    def list_projects(self,limit=10,after_project_id=None):
+        _int(limit,1,MAX_LIST_PAGE)
+        if after_project_id is not None:_id(after_project_id)
+        with self._lock:
+            if self._fd is None:_fault('PROJECT_ROOT_UNAVAILABLE')
+            try:
+                ids=[]
+                # Open a fresh directory description at the pinned descriptor for repeatable scans.
+                scan_fd=os.open('.',DIR_FLAGS,dir_fd=self._fd)
+                try:
+                    with os.scandir(scan_fd) as scan:
+                        for i,entry in enumerate(scan):
+                            if i>=MAX_CATALOG:_fault('CATALOG_LIMIT')
+                            name=entry.name
+                            if not name.endswith(SUFFIX):continue
+                            ident=name[:-len(SUFFIX)]
+                            if not ID.fullmatch(ident) or ident<=(after_project_id or ''):continue
+                            # Do not advertise symlinks, FIFOs, hardlinks or other special files.
+                            try:attrs=entry.stat(follow_symlinks=False)
+                            except OSError:continue
+                            if stat.S_ISREG(attrs.st_mode) and attrs.st_nlink==1:ids.append(ident)
+                finally:os.close(scan_fd)
+            except OSError:_fault('PROJECT_ROOT_UNAVAILABLE')
+            ids.sort()
+            items=[];read=0;cursor=None
+            for pos,ident in enumerate(ids):
+                if read>=MAX_LIST_READS or len(items)>=limit:
+                    cursor=ids[pos-1];break
+                read+=1
+                try:summary,_,_ = self._read(ident)
+                except ReadFault:continue
+                items.append(summary)
+            return {'schemaVersion':1,'items':items,'nextAfterProjectId':cursor,
+                    'skippedInvalid':read-len(items)}
+
+    def get_timeline(self,project_id,start_frame=0,end_frame_exclusive=None,limit=50,offset=0,expected_revision=None):
+        _id(project_id);_int(limit,1,MAX_CLIP_PAGE);_int(offset,0,180)
+        _int(start_frame,0,MAX_SECONDS*max(FPS))
+        if end_frame_exclusive is not None:_int(end_frame_exclusive,0,MAX_SECONDS*max(FPS))
+        if expected_revision is not None and (not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision)):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,tracks,all_clips=self._read(project_id)
+        if expected_revision is not None and expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        available=summary['durationFrames']
+        end=available if end_frame_exclusive is None else end_frame_exclusive
+        if not 0<=start_frame<=end<=available:_fault('INVALID_RANGE')
+        hits=[] if start_frame==end else [c for c in all_clips if c['startFrame']<end and c['endFrameExclusive']>start_frame]
+        if offset>len(hits):_fault('INVALID_RANGE')
+        stop=offset+limit
+        return {'schemaVersion':1,'projectId':project_id,'revision':summary['revision'],'fps':summary['fps'],
+                'width':summary['width'],'height':summary['height'],'durationFrames':available,
+                'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
+                'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
