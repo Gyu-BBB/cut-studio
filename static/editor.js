@@ -1589,16 +1589,35 @@
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
   window.addEventListener('keydown',ev=>{
-    if(ev.defaultPrevented || ev.isComposing || ev.target?.closest?.('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open]'))return;
-    const ctrl=ev.metaKey||ev.ctrlKey,k=ev.key.toLowerCase();
-    if(ctrl&&k==='s'){ev.preventDefault();void save();}else if(ctrl&&k==='z'){ev.preventDefault();(ev.shiftKey?redo:undo)();}
-    else if(ctrl&&k==='y'){ev.preventDefault();redo();}else if(ev.code==='Space'){if(ev.target.closest('button'))return;ev.preventDefault();togglePlayback();}
-    else if(!ctrl&&!ev.altKey&&!ev.shiftKey&&['j','k','l'].includes(k)){
-      ev.preventDefault();
-      if(!ev.repeat){if(k==='k')stop();else shuttle(k==='j'?-1:1);}
-    }else if(k==='arrowleft'||k==='arrowright'){ev.preventDefault();stop();setTime(frame(playhead+(k==='arrowleft'?-1:1)/project.fps));}
-    else if(k==='d'&&!ctrl){ev.preventDefault();splitClip();}
-    else if(k==='delete'||k==='backspace'){if(!selected)return;ev.preventDefault();removeClip();}
+    const target=ev.target instanceof Element?ev.target:null;
+    if(ev.defaultPrevented||ev.isComposing||ev.key==='Process'||ev.keyCode===229||
+       target?.isContentEditable||target?.closest('input,textarea,select,[role="textbox"],[role="combobox"]')||
+       document.querySelector('dialog[open]'))return;
+    // Native controls and platform chords keep their own activation/navigation.
+    const command=ev.metaKey!==ev.ctrlKey, plain=!ev.metaKey&&!ev.ctrlKey&&!ev.shiftKey&&!ev.altKey;
+    const k=ev.key.toLowerCase();
+    let action, allowRepeat=false;
+    if(command&&!ev.altKey){
+      if(k==='s'&&!ev.shiftKey)action=save;
+      else if(k==='z')action=ev.shiftKey?redo:undo;
+      else if(k==='y'&&!ev.shiftKey)action=redo;
+    }else if(plain){
+      if(ev.code==='Space'){
+        if(target?.closest('button,a[href],summary,[role="checkbox"],[role="switch"],[role="menuitem"],[role="slider"],[role="separator"],[role="button"]:not(.tl-clip)'))return;
+        action=togglePlayback;
+      }else if(k==='j')action=()=>shuttle(-1);
+      else if(k==='k')action=stop;
+      else if(k==='l')action=()=>shuttle(1);
+      else if(k==='arrowleft'||k==='arrowright'){
+        if(target?.closest('[role="slider"],[role="separator"],[role="menu"],[role="listbox"],[role="tablist"]'))return;
+        action=()=>{stop();setTime(frame(playhead+(k==='arrowleft'?-1:1)/project.fps));};
+        allowRepeat=true;
+      }else if(k==='d')action=splitClip;
+      else if((k==='delete'||k==='backspace')&&selected)action=removeClip;
+    }
+    if(!action)return;
+    ev.preventDefault();
+    if(!ev.repeat||allowRepeat)void action();
   });
   (() => {
     const dialog=$('paint-dialog'), ink=$('paint-ink'), bg=$('paint-backdrop');
