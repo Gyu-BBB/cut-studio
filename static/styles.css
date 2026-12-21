@@ -248,3 +248,39 @@
 .media-bin-file small{color:var(--muted);font-size:10px}
 .media-bin-message.is-error{color:#ffbcbb}
 @media(max-width:845px){.media-bin-bar{padding-inline:5px}.media-bin-nav button{max-width:60%;white-space:normal;line-height:1.08;min-width:43px}}
+
+/* Layout is untouched until a resize preference is set; narrow CSS remains authoritative. */
+.workspace-resizable-pane{position:relative}
+.editing-deck[data-workspace-sized]{grid-template-columns:var(--adjusted-media) minmax(var(--adjusted-center),1fr) var(--adjusted-properties)}
+.workspace[data-workspace-sized]{grid-template-rows:minmax(var(--adjusted-upper-min),1fr) var(--adjusted-timeline)}
+.workspace-splitter{position:absolute;z-index:9;touch-action:none;user-select:none;box-sizing:border-box}
+.workspace-splitter[hidden],.workspace-sizing-control[hidden]{display:none!important}
+.workspace-splitter::before,.workspace-splitter::after{content:"";position:absolute;pointer-events:none}
+.workspace-splitter::before{background:#756c8d80}
+.workspace-splitter::after{background:#9f92bd;border-radius:3px}
+.workspace-splitter-media,.workspace-splitter-properties{width:11px;top:0;bottom:0;cursor:col-resize}
+.workspace-splitter-media{right:-6px}
+.workspace-splitter-properties{left:-6px}
+.workspace-splitter-media::before,.workspace-splitter-properties::before{inset:0 5px}
+.workspace-splitter-media::after,.workspace-splitter-properties::after{top:calc(50% - 14px);height:28px;width:3px;left:4px}
+.workspace-splitter-timeline{height:11px;left:0;right:0;top:-6px;cursor:row-resize}
+.workspace-splitter-timeline::before{inset:5px 0}
+.workspace-splitter-timeline::after{left:calc(50% - 15px);width:30px;height:3px;top:4px}
+.workspace-splitter:hover::before,.workspace-splitter:focus-visible::before,.workspace[data-workspace-dragging] .workspace-splitter:hover::after{background:#c5afff}
+.workspace-splitter:focus-visible{outline:1px solid #c5afff;outline-offset:-1px}
+.workspace[data-workspace-dragging]{user-select:none}
+.workspace[data-workspace-dragging="timeline"]{cursor:row-resize}
+.workspace[data-workspace-dragging="media"],.workspace[data-workspace-dragging="properties"]{cursor:col-resize}
+.viewer-panel>.panel-head{min-width:0;overflow:auto hidden;scrollbar-width:thin;white-space:nowrap}
+.viewer-panel>.panel-head>*{flex:none}
+@media(max-width:819px){
+  body{grid-template-columns:minmax(0,1fr)}
+  .topbar,.workspace,.editing-deck{min-width:0}
+}
+@media(max-width:540px){
+  body{grid-template-rows:auto 1fr 30px}
+  .topbar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:32px auto;padding:3px 6px}
+  .top-actions{grid-column:1/-1;min-width:0;overflow:auto hidden;justify-content:flex-start;scrollbar-width:thin}
+  .top-actions button{flex-shrink:0}
+  #ui-language{margin-inline-start:auto}
+}
