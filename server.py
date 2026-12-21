@@ -117,7 +117,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen'}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey'}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -135,6 +135,12 @@ def normalize_effects(items):
             e.update(amount=round(number(item.get('amount'),75,0,200)),
                      radius=round(number(item.get('radius'),1,1,6)),
                      threshold=round(number(item.get('threshold'),4,0,64)))
+        if t=='chromaKey':
+            key=item.get('keyColor')
+            e.update(keyColor=key.lower() if isinstance(key,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',key) else '#00ff00',
+                     tolerance=round(number(item.get('tolerance'),28,1,100)),
+                     softness=round(number(item.get('softness'),16,0,100)),
+                     spill=round(number(item.get('spill'),40,0,100)))
         result.append(e)
     return result
 
@@ -154,6 +160,27 @@ def sharpen_filter(fx):
         diff=f'{p}-({"+".join(taps)})/4'
         return f"{k}='st(0,{diff});floor(clip({p}+if(gte(abs(ld(0)),{threshold}),ld(0)*{amount:.2f},0),0,255)+0.5)'"
     return 'geq='+':'.join(expr(k) for k in 'rgb')+":a='alpha(X,Y)':interpolation=nearest"
+
+
+def chroma_key_filter(fx):
+    # Preserve source alpha. Both engines measure maximum RGB channel distance.
+    r,g,b=(int(fx['keyColor'][i:i+2],16) for i in (1,3,5))
+    kr,kg,kb=(f'abs({c}(X,Y)-{v})' for c,v in zip('rgb',(r,g,b)))
+    distance=f'max({kr},max({kg},{kb}))'
+    tolerance=fx['tolerance']*255/100
+    softness=fx['softness']*255/100
+    matte=(f'clip(({distance}-{tolerance:.8f})/{softness:.8f},0,1)' if softness
+           else f'gt({distance},{tolerance:.8f})')
+    dominant='g' if g>=max(r,b)+32 else 'b' if b>=max(r,g)+32 else None
+    planes=[]
+    for c in 'rgb':
+        px=f'{c}(X,Y)'
+        expression=px
+        if fx['spill'] and c==dominant:
+            o1,o2=(f'{other}(X,Y)' for other in 'rgb' if other!=c)
+            expression=f'floor({px}-max({px}-max({o1},{o2}),0)*{fx["spill"]/100:.2f}+0.5)'
+        planes.append(f"{c}='{expression}'")
+    return 'geq='+':'.join(planes)+f":a='floor(alpha(X,Y)*{matte}+0.5)':interpolation=nearest"
 
 
 def inspect_project(p):
@@ -492,8 +519,8 @@ def render(project, token, region=None):
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
-                        static_sharpen=kind=='image' and any(fx['type']=='sharpen' and fx['enabled'] and fx['amount'] for fx in c['effects'])
-                        if static_sharpen:
+                        static_effect=kind=='image' and any(fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        if static_effect:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
@@ -510,7 +537,9 @@ def render(project, token, region=None):
                                 chain += ['lutrgb=' + ':'.join(f"{k}='floor(val/255*{levels}+0.5)*255/{levels}'" for k in 'rgb')]
                             if fx['type']=='sharpen' and fx['amount']:
                                 chain += [sharpen_filter(fx)]
-                        if static_sharpen:
+                            if fx['type']=='chromaKey':
+                                chain += [chroma_key_filter(fx)]
+                        if static_effect:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
                         if c['brightness']:
