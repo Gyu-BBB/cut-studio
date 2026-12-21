@@ -319,3 +319,5 @@
 #video-encode-policy p{color:var(--muted);line-height:1.35}
 #video-encode-policy #export-encode-route{color:var(--text)}
 #video-encode-policy #export-encode-route.encode-denied{color:#ffb8a8}
+
+.tl-clip.is-dragging{pointer-events:none}

@@ -848,7 +848,8 @@
   }
   function beginClipDrag(ev,c,node) {
     if(ev.button!==0||drag)return;
-    ev.preventDefault();ev.stopPropagation();stop();select(c.id);if(clipLocked(c))return;
+    ev.preventDefault();ev.stopPropagation();stop();select(c.id);
+    if(clipLocked(c)){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
     if(mode!=='move'&&retimed(c)){retimeBlocked();return;}
     const mate=peerOf(c), mateStart=mate?.start;
@@ -862,20 +863,33 @@
     const baseline=ripple?project.clips.filter(x=>x.id!==c.id).map(x=>[x,x.start]):[];
     const nodes=ripple?new Map([...document.querySelectorAll('.tl-clip')].map(el=>[el.dataset.clipId,el])):null;
     const restorePeers=()=>{for(const [x,start] of baseline)x.start=start;};
-    let moved=false, rippleError=null;
+    let moved=false, dragError=null;
+    const lanes=new Map([...document.querySelectorAll('.tl-track')].map(row=>[row.dataset.trackId,row.querySelector('.tl-line')]));
+    const fromTrack=project.tracks.find(t=>t.id===before.trackId);
+    const boundCrossTrack=mode==='move'&&project.clips.some(x=>[x.transition,x.audioCrossfade]
+      .some(rule=>rule&&(x.id===c.id||rule.fromId===c.id)));
+    const laneAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-line')?.closest('.tl-track')?.dataset.trackId;
+    const positionClip=(target,highlight=false)=>{
+      const lane=lanes.get(target);
+      if(lane&&node.parentNode!==lane)lane.append(node);
+      for(const item of lanes.values())item?.classList.toggle('is-drop',highlight&&item===lane);
+    };
     drag={id:c.id};
     const move=e=>{
+      if(e.pointerId!==ev.pointerId)return;
       const threshold=mode==='move'?3:Math.min(3,zoom/project.fps/2);
       if(!moved && Math.abs(e.clientX-startX)<threshold && Math.abs(e.clientY-ev.clientY)<5)return;
-      moved=true; const delta=(e.clientX-startX)/zoom;
+      moved=true;
+      if(mode==='move')node.classList.add('is-dragging');
+      const delta=(e.clientX-startX)/zoom;
       const asset=sourceOf(c), fixed=c.kind==='image'||c.kind==='text', fps=project.fps;
       const edge=n=>snapTo(n,c.id,e.shiftKey,mate?.id);
       if(mate){
         c.start=before.start;mate.start=mateStart;
-        const t=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-track')?.dataset.trackId;
+        const t=laneAt(e);
         const at=frameCount(edge(before.start+delta));
-        const error=t&&t!==c.trackId?'track':linkedError(c,mate,at);
-        rippleError=error?avError[error]:null;
+        const error=t!==c.trackId?'track':linkedError(c,mate,at);
+        dragError=error?avError[error]:null;
         if(!error)c.start=mate.start=at/fps;
         if(mateNode)mateNode.style.left=(mate.start*zoom)+'px';
       }else if(ripple){
@@ -893,15 +907,21 @@
         }
         normaliseClip(c);
         const adjusted=ripplePlan(before,frameCount(c.duration));
-        rippleError=adjusted.error||null;
-        if(rippleError)Object.assign(c,before);
+        dragError=adjusted.error||null;
+        if(dragError)Object.assign(c,before);
         else for(const [peer,start] of adjusted.changes)peer.start=start;
         for(const [p] of baseline){const n=nodes.get(p.id);if(n)n.style.left=(p.start*zoom)+'px';}
       }else if(mode==='move'){
-        c.start=limit(edge(before.start+delta),0,UPPER_TIME-c.duration);
-        const trackId=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tl-track')?.dataset.trackId;
-        if(trackId&&!trackLocked(trackId)&&matchTrack(project.tracks.find(t=>t.id===trackId),c.kind)) c.trackId=trackId;
-        for(const tr of document.querySelectorAll('.tl-track')) tr.classList.toggle('is-drop',tr.dataset.trackId===c.trackId && c.trackId!==before.trackId);
+        const trackId=laneAt(e), track=project.tracks.find(t=>t.id===trackId);
+        if(!track)dragError='타임라인 트랙 위에 놓으세요.';
+        else if(track.locked)dragError='대상 트랙이 잠겨 있어 편집하지 않았어요.';
+        else if(!matchTrack(track,c.kind))dragError='영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.';
+        else if((track.role==='caption')!==(fromTrack?.role==='caption'))dragError='자막 클립은 자막 트랙 안에서만 이동할 수 있어요.';
+        else if(trackId!==before.trackId&&boundCrossTrack)dragError='전환 또는 크로스페이드를 먼저 제거하고 다른 트랙으로 옮기세요.';
+        else dragError=null;
+        c.start=dragError?before.start:limit(edge(before.start+delta),0,UPPER_TIME-c.duration);
+        c.trackId=dragError?before.trackId:trackId;
+        positionClip(c.trackId,!dragError&&c.trackId!==before.trackId);
       }else if(mode==='start'){
         const left=frameCount(before.start), right=left+frameCount(before.duration), src=frameCount(before.sourceIn);
         const next=limit(frameCount(edge(before.start+delta)),fixed?0:Math.max(0,left-src),right-1);
@@ -918,9 +938,12 @@
       syncAndDraw(true);
     };
     const end=e=>{
+      if(e.pointerId!==ev.pointerId)return;
+      if(e.type==='pointerup'&&moved&&mode==='move')move(e);
+      node.classList.remove('is-dragging');
       drag=null;document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',end);
       if(e.type==='pointercancel'){Object.assign(c,before);restorePeers();if(mate)mate.start=mateStart;}
-      else if(rippleError)notify(rippleError,true);
+      else if(dragError)notify(dragError,true);
       else if(moved&&(c.start!==before.start||c.duration!==before.duration||c.trackId!==before.trackId||c.sourceIn!==before.sourceIn)){
         remember(undoBefore);activeTrack=c.trackId;notify(mate?'영상·오디오를 함께 이동했어요.':ripple?'리플 트리밍으로 뒤 클립을 함께 이동했어요.':mode==='move'?'클립을 이동했어요.':'클립 길이를 바꿨어요.');
       }
