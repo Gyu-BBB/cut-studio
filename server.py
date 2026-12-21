@@ -11,7 +11,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur, sdr_grade
+import sampled_blur, sdr_grade, title_typography
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -31,7 +31,6 @@ PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matrosk
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
-FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
@@ -229,9 +228,10 @@ def inspect_project(p):
         cid=c.get('id') if cleanid(c.get('id')) else ''
         if c.get('kind')=='text':
             requested=c.get('fontFamily')
-            if not os.path.isfile(FONT):
-                issues.append({'kind':'font','name':'Apple SD Gothic Neo','clipId':cid,'block':True})
-            elif requested and requested!='Apple SD Gothic Neo':
+            fonts=title_typography.available_fonts()
+            if not fonts:
+                issues.append({'kind':'font','name':title_typography.DEFAULT_FONT,'clipId':cid,'block':True})
+            elif requested and requested not in fonts:
                 issues.append({'kind':'font','name':slug(requested),'clipId':cid,'block':False})
         if c.get('lutId'):
             lid=cleanid(c.get('lutId'))
@@ -480,6 +480,7 @@ def validate(d):
         if kind=='text':
             patch['text']=''.join(x for x in str(c.get('text',''))[:240] if ord(x)>=32 or x in '\n\t')
             patch['fontSize']=round(number(c.get('fontSize'),90,16,240))
+            patch.update(title_typography.normalize(c))
             patch['color']=c.get('color') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(c.get('color',''))) else '#ffffff'
         else: patch['assetId']=a['id']
         if extracted:
@@ -552,7 +553,6 @@ def render(project, token, region=None, export_format='mp4'):
         fps=project['fps']; duration=round(duration*fps)/fps
         effective=duration if region is None else (region[1]-region[0])/fps
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
-        if not os.path.isfile(FONT):raise ValueError('이 Mac의 기본 한글 글꼴을 찾을 수 없어요.')
         w,h=project['width'],project['height']
         base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
         # Force an alpha-capable format at the color source, before any compositing.
@@ -591,9 +591,10 @@ def render(project, token, region=None, export_format='mp4'):
                     elif source>0:args+=['-ss',f'{source:.6f}']
                     args+=['-t',f'{d+.12:.6f}','-i',str(path)]
                 if kind=='text':
-                    text=temp/f'title-{i}.txt'; text.write_text(c['text'],encoding='utf-8')
-                    px=max(9,round(c['fontSize']*scale))
-                    graph.append(f'color=c=black@0.0:s={w}x{h}:r={fps}:d={d:.6f},format=rgba,drawtext=fontfile={localpath(FONT)}:textfile={localpath(text)}:expansion=none:fontcolor=0x{c["color"][1:]}:fontsize={px}:x=(w-tw)/2:y=(h-th)/2:line_spacing=8[orig{i}]')
+                    px=max(9,math.floor(c['fontSize']*scale+.5))
+                    layout=','.join(title_typography.filters(c,temp,i,px,localpath))
+                    base_title=f'color=c=black@0.0:s={w}x{h}:r={fps}:d={d:.6f},format=rgba'
+                    graph.append(base_title+(','+layout if layout else '')+f'[orig{i}]')
                     src=f'[orig{i}]'
                 elif kind in ('video','image'):
                     src=f'[{j}:v]'
@@ -866,6 +867,7 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-21'})
+            if route=='/api/title-fonts':return self.payload(200,{'fonts':title_typography.available_fonts()})
             if route=='/api/projects':
                 entries=[]
                 for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):

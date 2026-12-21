@@ -44,7 +44,9 @@
   let preview = $('viewer-canvas'), context = preview.getContext('2d',{alpha:false});
   let mediaByClip = new Map(), failed = new Set(), audioContext = null;
   const audioMeter=window.CutStudioAudioMeter?.mount(document.querySelector('.viewer-panel'),updateTrackMix);
-  const mountInspector = () => window.CutStudioInspector?.mount($('inspector'),{updateClip,removeClip,duplicateClip,rippleDelete,dissolveOverlap,openPolygon,trackMask,importLut,openLutLibrary});
+  const titleFonts=['Apple SD Gothic Neo','AppleGothic','AppleMyungjo'];
+  let availableTitleFonts=[titleFonts[0]];
+  const mountInspector = () => window.CutStudioInspector?.mount($('inspector'),{updateClip,removeClip,duplicateClip,rippleDelete,dissolveOverlap,openPolygon,trackMask,importLut,openLutLibrary,titleFonts:availableTitleFonts});
   let inspector = mountInspector();
   let statusMessage = ['로컬 프로젝트', false, []], exportMessage = ['', []];
   function notify(message, error=false, ...args) {
@@ -1014,8 +1016,10 @@
       draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));
-        draw.font=px+'px "Apple SD Gothic Neo", sans-serif';draw.textAlign='center';draw.textBaseline='middle';draw.fillStyle=c.color;
-        const lines=c.text.split('\n');lines.forEach((line,i)=>draw.fillText(line,0,(i-(lines.length-1)/2)*(px+8)));
+        const font=availableTitleFonts.includes(c.fontFamily)?c.fontFamily:availableTitleFonts[0];
+        draw.font=font?px+'px "'+font+'"':px+'px sans-serif';draw.textAlign=['left','center','right'].includes(c.textAlign)?c.textAlign:'center';draw.textBaseline='alphabetic';draw.fillStyle=c.color;
+        const lines=c.text.replaceAll('\t','    ').split('\n',16),spacing=c.lineSpacing??8;
+        lines.forEach((line,i)=>draw.fillText(line,0,px*.32+(i-(lines.length-1)/2)*(px+spacing)));
       }else if(media && ((media instanceof HTMLImageElement && media.complete && media.naturalWidth)||
                            (media instanceof HTMLVideoElement && media.readyState>=2 && media.videoWidth))){
         const aw=media.naturalWidth||media.videoWidth,ah=media.naturalHeight||media.videoHeight, size=Math.min(w/aw,h/ah)*(viz.scale??c.scale);
@@ -1697,6 +1701,11 @@
   (async ()=>{
     renderAll();
     try{
+      try{
+        const {fonts}=await api('/api/title-fonts');
+        availableTitleFonts=fonts.filter(f=>titleFonts.includes(f));
+        inspector=mountInspector();renderAll();
+      }catch{}
       const list=(await api('/api/projects')).projects;
       const last=localStorage.getItem('cutStudioLast');
       const id=(last&&list.some(m=>m.id===last))?last:list.find(m=>m.id==='first-cut')?.id;

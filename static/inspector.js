@@ -426,6 +426,13 @@ window.CutStudioLocale = (() => {
   "밝기 (%)": "Brightness (%)",
   "문구": "Text content",
   "글자 크기 (px)": "Font size (px)",
+  "제목 글꼴": "Title font",
+  "제목 정렬": "Title alignment",
+  "왼쪽 정렬": "Align left",
+  "가운데 정렬": "Align center",
+  "오른쪽 정렬": "Align right",
+  "줄 간격 (px)": "Line spacing (px)",
+  "X 위치는 정렬 기준점이에요. 문구는 최대 16줄이에요.": "The X position is the alignment anchor. Titles support up to 16 lines.",
   "글자색": "Text color",
   "볼륨 (%)": "Volume (%)",
   "클립 관리": "Clip actions",
@@ -642,6 +649,10 @@ window.CutStudioLocale = (() => {
       field(fade.grid,tr(label),key,{bounds:[0,900],step:.01,def:0});
     const typ=group(tr('텍스트'));
     field(typ.grid,tr('문구'),'text',{type:'textarea',wide:true,def:''});
+    field(typ.grid,tr('제목 글꼴'),'fontFamily',{wide:true,def:actions.titleFonts?.[0],options:(actions.titleFonts??[]).map(f=>[f,f])});
+    field(typ.grid,tr('제목 정렬'),'textAlign',{def:'center',options:[['left','왼쪽 정렬'],['center','가운데 정렬'],['right','오른쪽 정렬']]});
+    field(typ.grid,tr('줄 간격 (px)'),'lineSpacing',{bounds:[0,120],step:1,def:8});
+    typ.grid.append(make('p','ceiHint ceiSpan',tr('X 위치는 정렬 기준점이에요. 문구는 최대 16줄이에요.')));
     field(typ.grid,tr('글자 크기 (px)'),'fontSize',{bounds:[16,240],step:1,def:64});
     field(typ.grid,tr('글자색'),'color',{type:'color',def:'#ffffff'});
     const audio=group(tr('오디오'));
