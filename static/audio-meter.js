@@ -38,12 +38,14 @@
   }
 
   const labels = {
-    ko:{title:'오디오 레벨', tracks:'트랙 피크', left:'왼쪽', right:'오른쪽', clip:'클리핑', reset:'피크 초기화',
+    ko:{title:'오디오 레벨', tracks:'트랙 믹서', gain:'게인 (dB)', solo:'솔로', bypass:'음소거됨', left:'왼쪽', right:'오른쪽', clip:'클리핑', reset:'피크 초기화',
         on:'재생 중', stop:'정지', wait:'미터 준비 중', fail:'미터를 사용할 수 없어요',
-        desc:'프리뷰 믹스의 좌·우 샘플 피크 (dBFS). 내보내기나 장치 볼륨과는 별개예요.'},
-    en:{title:'Audio levels', tracks:'Track peaks', left:'Left', right:'Right', clip:'Clipping', reset:'Reset peaks',
+        desc:'프리뷰 믹스의 좌·우 샘플 피크 (dBFS). 내보낸 파일의 레벨을 측정하지 않아요.',
+        help:'솔로는 오디오에만 적용해요. 음소거는 솔로보다 우선해요.'},
+    en:{title:'Audio levels', tracks:'Track mixer', gain:'Gain (dB)', solo:'Solo', bypass:'Not in mix', left:'Left', right:'Right', clip:'Clipping', reset:'Reset peaks',
         on:'Playing', stop:'Stopped', wait:'Meter starting', fail:'Meter unavailable',
-        desc:'Left/right sample peaks (dBFS) of the preview mix, independent of export and device volume.'}
+        desc:'Left/right sample peaks (dBFS) of the preview mix, not of the exported file.',
+        help:'Solo affects sound only. Mute takes precedence over solo.'}
   };
   const tr = k => labels[document.documentElement.lang === 'en' ? 'en' : 'ko'][k];
   const css = '.cs-am{background:#171a22;border-top:1px solid #2d3240;padding:5px 9px 4px;display:grid;gap:4px;flex:none;min-width:0}.cs-am-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.cs-am-head h2{font-size:11px}.cs-am-state{font-size:10px;color:#b8bfd0}.cs-am-scale-label{font-size:9px;color:#abb4c9}.cs-am-reset{margin-left:auto;min-height:20px;padding:1px 6px;font-size:10px}.cs-am-row{display:grid;grid-template-columns:14px minmax(30px,1fr) 45px 9px;align-items:center;gap:5px;min-width:0;font-size:10px}.cs-am-track-row{display:grid;grid-template-columns:minmax(45px,1fr) minmax(95px,2.7fr);align-items:center;gap:8px;min-width:0;padding:3px 3px;border-top:1px solid #282e3d}.cs-am-track-name{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:10px}.cs-am-scale{position:relative;background:#101219;border:1px solid #363d4e;height:8px;border-radius:2px;overflow:hidden}.cs-am-fill,.cs-am-hold{position:absolute;inset:0;pointer-events:none}.cs-am-fill{background:linear-gradient(90deg,#62bc99 0 73%,#e8c85e 87%,#ed7d66 99%);clip-path:inset(0 calc((1 - var(--level,0))*100%) 0 0)}.cs-am-hold{inset:0 auto 0 calc(var(--hold,0)*100%);width:1px;background:#fbfbff;opacity:var(--held,0)}.cs-am-number{font-variant-numeric:tabular-nums;text-align:right;color:#dce1f0}.cs-am-clip{width:9px;height:9px;border-radius:50%;background:#303644;border:1px solid #62687a;display:grid;place-items:center;font:700 7px/1 system-ui;color:#461315}.cs-am-clip[data-on=true]{background:#fe7675;border-color:#ffa9a5;box-shadow:0 0 6px #fe767586}.cs-am-details summary{cursor:pointer;font-size:10px;color:#c5cce0;width:max-content}.cs-am-detail-scroll{max-height:96px;overflow:auto}.cs-am[data-state=fail] .cs-am-state{color:#f3b99d}';
@@ -57,9 +59,11 @@
   const scale = peak => peak > 0 ? Math.max(0, Math.min(1, (60 + 20*Math.log10(peak))/60)) : 0;
   const db = peak => peak > .001 ? (20*Math.log10(peak)).toFixed(1) : '−∞';
 
-  function mount(viewer) {
+  const gainDb = value => typeof value==='number'&&Number.isFinite(value)?Math.max(-36,Math.min(12,value)):0;
+  function mount(viewer, updateTrackMix) {
     if (!viewer) return null;
-    const style = el('style',document.head,null,css);
+    const style = el('style',document.head,null,css+
+      '.cs-am-controls{display:grid;grid-template-columns:minmax(27px,1fr) 5.2em auto;align-items:center;gap:4px;min-width:0}.cs-am-controls input{font:inherit;font-size:10px;color:var(--text);background:#11151d;border:1px solid #555e73;border-radius:4px;min-width:0;width:100%;min-height:21px;padding:2px 3px}.cs-am-controls .cs-am-solo{min-height:21px;padding:2px 4px;font-size:10px}.cs-am-solo[aria-pressed=true]{background:#b8a5ff;color:#12101e;border-color:#b8a5ff}.cs-am-row-bypass .cs-am-number{opacity:.58}.cs-am-mix-help{color:#b8bfd0;font-size:10px;padding:2px 0 4px}.cs-am-detail-scroll{max-height:125px}@media(max-width:720px){.cs-am-track-row{grid-template-columns:minmax(0,1fr)}}');
     style.id = 'cs-audio-meter-style';
     const section = el('section',viewer,'cs-am');section.id = 'audio-level-meter';
     const head = el('header',section,'cs-am-head');
@@ -71,10 +75,11 @@
     const program = el('div',section,'cs-am-program');
     const details = el('details',section,'cs-am-details');details.id = 'audio-meter-tracks';
     const summary = el('summary',details);
+    const guide = el('p',details,'cs-am-mix-help');
     const list = el('div',details,'cs-am-detail-scroll');
     let context = null, master = null, sink = null, ready = false, failed = false, running = false, epoch = 0;
     const graph = new Map(), rows = new Map();
-    let tracks = [];
+    let tracks = [], amps=new Map();
     const makeBar = (parent, key) => {
       const row = el('div',parent,'cs-am-row');
       row.dataset.channel = key;
@@ -114,7 +119,11 @@
       mode.textContent = tr(state);
     }
     function language() {
-      title.textContent=tr('title');summary.textContent=tr('tracks');reset.textContent=tr('reset');
+      title.textContent=tr('title');summary.textContent=tr('tracks');reset.textContent=tr('reset');guide.textContent=tr('help');
+      for(const t of tracks){
+        const row=rows.get(t.id);labelTrack(row,t);
+        if(row)row.host.title=amps.get(t.id)?'':tr('bypass');
+      }
       section.title=tr('desc');
       for (const b of allBars()) b.track.setAttribute('aria-label',tr(b.key));
       paintState();
@@ -172,24 +181,55 @@
         if(ctx===context){failed=true;ready=false;}
       }).finally(paintState);
     }
+    function labelTrack(row,t) {
+      if(!row?.gain)return;
+      row.gain.title=tr('gain');row.gain.setAttribute('aria-label',t.name+' · '+tr('gain'));
+      row.solo.textContent=tr('solo');row.solo.setAttribute('aria-label',t.name+' · '+tr('solo'));
+    }
     function syncTracks(next) {
       tracks=next;
       const ids=new Set(next.map(t=>t.id));
+      const solo=next.some(t=>t.role!=='caption'&&!t.muted&&t.audioSolo===true);
+      const fresh=new Map(next.map(t=>[t.id,t.muted||(solo&&t.audioSolo!==true)?0:10**(gainDb(t.audioGainDb)/20)]));
+      const changed=[...fresh].some(([id,gain])=>gain!==(amps.get(id)??1))||[...amps].some(([id])=>!fresh.has(id));
+      amps=fresh;
       for(const [id,row] of rows)if(!ids.has(id)){
         unlink(graph.get(id));graph.delete(id);row.host.remove();rows.delete(id);
       }
       for(const t of next){
         if(!rows.has(t.id)){
           const host=el('div',null,'cs-am-track-row');host.dataset.trackId=t.id;
-          const name=el('span',host,'cs-am-track-name');
+          const controls=el('div',host,'cs-am-controls');
+          const name=el('span',controls,'cs-am-track-name');
+          const gain=el('input',controls,'cs-am-gain');gain.type='number';gain.min='-36';gain.max='12';gain.step='0.1';
+          const soloButton=el('button',controls,'cs-am-solo');soloButton.type='button';
+          gain.addEventListener('change',()=>{
+            if(gain.value.trim()&&Number.isFinite(gain.valueAsNumber))updateTrackMix?.(t.id,{audioGainDb:gainDb(gain.valueAsNumber)});
+            gain.value=String(gainDb(tracks.find(track=>track.id===t.id)?.audioGainDb));
+          });
+          gain.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();gain.blur();}});
+          soloButton.addEventListener('click',()=>{
+            const current=tracks.find(track=>track.id===t.id);
+            if(current)updateTrackMix?.(t.id,{audioSolo:current.audioSolo!==true});
+          });
           const channels=pair(el('div',host));
           for(const b of channels)b.track.setAttribute('aria-label',tr(b.key));
-          clear(channels);rows.set(t.id,{host,name,channels});
+          clear(channels);rows.set(t.id,{host,name,gain,solo:soloButton,channels});
         }
-        const row=rows.get(t.id);row.name.textContent=t.name;row.name.title=t.name;
-        if (t.muted) clear(row.channels);
+        const row=rows.get(t.id), cap=t.role==='caption', amp=amps.get(t.id);
+        row.name.textContent=t.name;row.name.title=t.name;
+        row.gain.hidden=cap;row.solo.hidden=cap;
+        if(document.activeElement!==row.gain)row.gain.value=String(gainDb(t.audioGainDb));
+        row.solo.setAttribute('aria-pressed',String(t.audioSolo===true));
+        labelTrack(row,t);
+        if (!amp) clear(row.channels);
+        row.host.classList.toggle('cs-am-row-bypass',!amp);
         row.host.dataset.muted=String(!!t.muted);
+        row.host.dataset.inMix=String(amp>0);row.host.title=amp?'':tr('bypass');
+        const node=graph.get(t.id);
+        if(node && node.target!==amp){node.target=amp;node.gain.gain.setTargetAtTime(amp,context.currentTime,.007);}
       }
+      if(changed&&running)resetValue();
       const ordered=tracks.map(t=>rows.get(t.id).host);
       if(ordered.some((host,i)=>list.children[i]!==host))list.append(...ordered);
     }
@@ -197,8 +237,8 @@
       init(ctx);
       if (!master || !rows.has(id)) return master?.gain || ctx.destination;
       if (!graph.has(id)) {
-        const item={gain:bus(ctx)};
-        item.gain.connect(master.gain);graph.set(id,item);
+        const amp=amps.get(id)??1, item={gain:bus(ctx),target:amp};
+        item.gain.gain.value=amp;item.gain.connect(master.gain);graph.set(id,item);
         if (ready) {
           try{attach(item,rows.get(id).channels);}catch{/* monitor remains audible */}
         }
@@ -210,6 +250,7 @@
     clear(output);language();
     return Object.freeze({
       input:trackInput,
+      trackMultiplier:id=>amps.get(id)??1,
       syncTracks,
       start(ctx) {running=true;init(ctx);resetValue();paintState();},
       stop() {if(running){running=false;resetValue();paintState();}},

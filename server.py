@@ -373,6 +373,10 @@ def validate(d):
             raise ValueError('트랙 목록이 올바르지 않아요.')
         tracks[t['id']]={'id':t['id'],'name':slug(t.get('name'),'트랙'),'type':t['type'],'muted':bool(t.get('muted')),'locked':t.get('locked') is True,'syncRipple':t.get('syncRipple') is True}
         if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
+        else:
+            gain=round(number(t.get('audioGainDb'),0,-36,12),1)
+            if gain:tracks[t['id']]['audioGainDb']=gain
+            if t.get('audioSolo') is True:tracks[t['id']]['audioSolo']=True
     assets={}
     raw_assets=d.get('assets',[])
     if not isinstance(raw_assets,list) or len(raw_assets)>500: raise ValueError('미디어는 최대 500개까지 사용할 수 있어요.')
@@ -505,6 +509,10 @@ def render(project, token, region=None, export_format='mp4'):
               '-f','lavfi','-i',f'anullsrc=r=48000:cl=stereo:d={duration:.6f}']
         ts={t['id']:j for j,t in enumerate(project['tracks'])}
         muted={t['id'] for t in project['tracks'] if t['muted']}
+        solo={t['id'] for t in project['tracks'] if not t['muted'] and t.get('audioSolo') is True}
+        # Audio solo never removes a visual layer. Legacy mute still hides/mutes the track.
+        track_gain={t['id']:10**(t.get('audioGainDb',0)/20)
+                    for t in project['tracks'] if not t['muted'] and (not solo or t['id'] in solo)}
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         enabled=[c for c in ordered if c['trackId'] not in muted]
@@ -513,7 +521,7 @@ def render(project, token, region=None, export_format='mp4'):
             temp=Path(temp)
             result=temp/('result'+extension)
             for i,c in enumerate(enabled):
-                d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']
+                d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 keys=c.get('transformKeys',{})
                 scale=1 if 'scale' in keys else c['scale']
                 visible=c['opacity']>0 or 'opacity' in keys

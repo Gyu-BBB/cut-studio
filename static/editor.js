@@ -39,7 +39,7 @@
   }
   let preview = $('viewer-canvas'), context = preview.getContext('2d',{alpha:false});
   let mediaByClip = new Map(), failed = new Set(), audioContext = null;
-  const audioMeter=window.CutStudioAudioMeter?.mount(document.querySelector('.viewer-panel'));
+  const audioMeter=window.CutStudioAudioMeter?.mount(document.querySelector('.viewer-panel'),updateTrackMix);
   const mountInspector = () => window.CutStudioInspector?.mount($('inspector'),{updateClip,removeClip,duplicateClip,rippleDelete,dissolveOverlap,openPolygon,trackMask,importLut});
   let inspector = mountInspector();
   let statusMessage = ['로컬 프로젝트', false, []], exportMessage = ['', []];
@@ -167,6 +167,17 @@
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
     for(const node of document.querySelectorAll('.tl-clip')) node.classList.toggle('is-selected',node.dataset.clipId===id);
     if(refresh) renderInspector(); undoControls();
+  }
+  function updateTrackMix(id,patch){
+    const track=project.tracks.find(t=>t.id===id);if(!track||track.role==='caption')return;
+    const db=patch.audioGainDb, solo=patch.audioSolo;
+    if(typeof db==='number'&&Number.isFinite(db)){
+      const gain=Number(limit(db,-36,12).toFixed(1));
+      if(gain===(track.audioGainDb??0))return;
+      mutate(()=>{if(gain)track.audioGainDb=gain;else delete track.audioGainDb;});
+    }else if(typeof solo==='boolean'&&solo!==(track.audioSolo===true)){
+      mutate(()=>{if(solo)track.audioSolo=true;else delete track.audioSolo;});
+    }
   }
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
@@ -788,13 +799,15 @@
         const destination=audioMeter?.input(audioContext,c.trackId)||audioContext.destination;
         m.gain.disconnect();
         m.gain.connect(destination);
+        m.mixed=destination!==audioContext.destination;
         m.outputTrack=c.trackId;
       }catch{
-        try{m.gain.disconnect();m.gain.connect(audioContext.destination);m.outputTrack=c.trackId;}catch{}
+        try{m.gain.disconnect();m.gain.connect(audioContext.destination);m.mixed=false;m.outputTrack=c.trackId;}catch{}
       }
     }
-    if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=c.volume*fade;}
-    else media.volume=limit(c.volume*fade,0,1);
+    const localVolume=c.volume*fade*(m?.mixed?1:audioMeter?.trackMultiplier(c.trackId)??1);
+    if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=localVolume;}
+    else media.volume=limit(localVolume,0,1);
   }
   function togglePlayback(){
     if(playing){stop();return;}

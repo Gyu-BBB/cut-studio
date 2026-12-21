@@ -42,7 +42,8 @@ async function launch(){
   }catch(e){await cleanup();throw e;}
 }
 
-(async()=>{
+module.exports={launch};
+if(require.main===module)(async()=>{
   const c=await launch(),p=c.page;
   try {
     const fixtures=path.join(c.store,'test-fixtures');fs.mkdirSync(fixtures);
