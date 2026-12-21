@@ -1,0 +1,117 @@
+const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
+const {launch}=require('./test_audio_meter_browser.cjs');
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
+(async()=>{
+  const c=await launch(),p=c.page;
+  try{
+    const colors=(name,patterns)=>{
+      const args=patterns.flatMap(([color,s])=>['-f','lavfi','-i','color=c='+color+':s=320x180:r=30:d='+s]);
+      const file=path.join(c.store,name+'.mp4');
+      execFileSync(ff,['-v','error',...args,'-filter_complex',patterns.map((_,i)=>'['+i+':v]').join('')+'concat=n='+patterns.length+':v=1:a=0[v]',
+         '-map','[v]','-c:v','libx264','-preset','ultrafast',file]);
+      return file;
+    };
+    const untouched=colors('other-track',[['red',2]]);
+    const existing=colors('existing',[['blue',3]]);
+    const fresh=colors('source',[['yellow',.5],['cyan',.5],['green',1]]);
+    await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+    await p.click('#project-new');await p.select('#new-project-form [name=profile]','1280x720');await p.click('#new-project-form button[type=submit]');
+    await (await p.$('#media-input')).uploadFile(untouched,existing,fresh);
+    await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
+    const track=id=>'.tl-track[data-track-id='+id+']';
+    const selectTrack=id=>p.click(track(id)+' .tl-track-name');
+    const asset=async name=>p.$$eval('.asset-card',(a,name)=>a.find(e=>e.querySelector('.asset-name')?.textContent===name)?.dataset.assetId,name);
+    const add=async name=>{await p.click('.asset-card[data-asset-id="'+await asset(name)+'"] .asset-add');};
+    await selectTrack('v1');await add('other-track.mp4');
+    await selectTrack('v2');await add('existing.mp4');
+    await selectTrack('v1');
+    const input=(sel,v)=>p.$eval(sel,(e,v)=>{e.value=String(v);e.dispatchEvent(new Event('input',{bubbles:true}));},v);
+    const marks=async d=>{for(const [k,v] of Object.entries(d))await input('#three-'+k,v);};
+    const save=async()=>{
+      await p.click('#project-save');await p.waitForFunction(()=>!document.querySelector('#project-save').disabled&&document.querySelector('#project-status').textContent.includes('저장했어요'));
+      const id=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));
+      return JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json'),'utf8'));
+    };
+    const tuples=(d,id)=>d.clips.filter(c=>c.trackId===id).sort((a,b)=>a.start-b.start).map(({start,duration,sourceIn})=>[start,duration,sourceIn].map(n=>Math.round(n*30)));
+    const count=id=>p.$$eval(track(id)+' .tl-clip',a=>a.length);
+    const starting=await save();assert.deepEqual(tuples(starting,'v2'),[[0,90,0]]);
+    const open=async()=>{
+      await p.click('.asset-card[data-asset-id="'+await asset('source.mp4')+'"] .asset-info');
+      await p.waitForSelector('#source-overlay[open]');
+      await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=1);
+      await p.click('#three-point-edit summary');
+      await p.waitForFunction(()=>document.querySelector('#three-target').options.length>2);
+    };
+    const close=async()=>{await p.click('#source-close');await p.waitForSelector('#source-overlay[open]',{hidden:true});};
+    const apply=async mode=>{await p.click('#three-'+mode);await p.waitForSelector('#source-overlay[open]',{hidden:true});};
+    const field=async key=>p.$eval('#three-'+key,x=>({value:x.value,readOnly:x.readOnly}));
+    const errorText=()=>p.$eval('#three-point-error',e=>e.textContent);
+    const render=async sample=>{
+      const prev=await p.$eval('#export-link',e=>e.getAttribute('href'));
+      await p.click('#project-export');
+      await p.waitForFunction(prev=>!document.querySelector('#export-link').hidden&&document.querySelector('#export-link').getAttribute('href')!==prev,{timeout:30000},prev);
+      const f=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
+      const duration=Number(execFileSync(ff.replace(/ffmpeg$/,'ffprobe'),['-v','error','-show_entries','format=duration','-of','csv=p=0',f],{encoding:'utf8'}));
+      const pixel=t=>[...execFileSync(ff,['-v','error','-ss',String(t),'-i',f,'-frames:v','1','-vf','crop=2:2:640:360,format=rgb24','-f','rawvideo','-']).subarray(0,3)];
+      return {duration,pixels:sample.map(pixel)};
+    };
+    const looks=async(durations,sample)=>{
+      const r=await render(sample);
+      assert.ok(Math.abs(r.duration-durations)<.08,JSON.stringify(r));
+      assert.ok(r.pixels[0][2]>220&&r.pixels[0][1]<20&&r.pixels[1][1]>220&&r.pixels[1][2]>220&&r.pixels[2][1]<20&&r.pixels[2][2]>220,JSON.stringify(r));
+      return r;
+    };
+    assert.equal(await p.$eval('#playhead-time',e=>e.textContent),'00:00:00');
+    await open();
+    assert.equal(await p.$eval('#three-target',e=>e.value),'');
+    assert.equal(await p.$eval('#three-target option[value=a1]',e=>e.disabled),true);
+    await marks({srcIn:15,srcOut:30,seqIn:30});
+    assert.deepEqual(await field('seqOut'),{value:'45',readOnly:true});
+    await p.click('#three-insert');
+    assert.match(await errorText(),/호환/);assert.equal(await count('v2'),1);
+    await p.select('#three-target','v2');
+    await apply('insert');
+    const inserted=await save();
+    assert.deepEqual(tuples(inserted,'v2'),[[0,30,0],[30,15,15],[45,60,30]]);
+    assert.deepEqual(inserted.clips.filter(c=>c.trackId==='v1'),starting.clips.filter(c=>c.trackId==='v1'));
+    const ir=await looks(3.5,[.5,1.15,1.7]);
+    await p.click('#undo');assert.equal(await count('v2'),1);
+    await p.click('#redo');assert.equal(await count('v2'),3);
+    await p.click('#undo');assert.equal(await count('v2'),1);
+    await selectTrack('v1');
+    await open();
+    await p.select('#three-mode','srcOut');await p.select('#three-target','v2');
+    await marks({srcIn:55,seqIn:0,seqOut:40});
+    assert.deepEqual(await field('srcOut'),{value:'',readOnly:true});
+    await p.click('#three-overwrite');assert.match(await errorText(),/범위를 벗어나/);
+    await marks({srcIn:15,seqIn:45,seqOut:60});assert.deepEqual(await field('srcOut'),{value:'30',readOnly:true});
+    await p.select('#three-mode','srcIn');
+    await marks({srcOut:30,seqIn:45,seqOut:60});
+    assert.deepEqual(await field('srcIn'),{value:'15',readOnly:true});
+    await apply('overwrite');
+    const over=await save();
+    assert.deepEqual(tuples(over,'v2'),[[0,45,0],[45,15,15],[60,30,60]]);
+    assert.deepEqual(over.clips.filter(c=>c.trackId==='v1'),starting.clips.filter(c=>c.trackId==='v1'));
+    const or=await looks(3,[.5,1.75,2.15]);
+    await p.reload({waitUntil:'networkidle0'});
+    await p.waitForFunction(()=>document.querySelectorAll('.tl-track[data-track-id=v2] .tl-clip').length===3);
+    assert.deepEqual(tuples(await save(),'v2'),tuples(over,'v2'));
+    await selectTrack('v1');await p.click('#seek-start');
+    await open();await p.select('#three-mode','seqIn');await p.select('#three-target','v2');
+    await marks({srcIn:15,srcOut:30,seqOut:100});
+    assert.deepEqual(await field('seqIn'),{value:'85',readOnly:true});
+    await close();
+    // Legacy add operates at active track + playhead and its original source fields.
+    await open();await p.select('#three-target','v2');
+    await marks({srcIn:15,srcOut:30,seqIn:50});
+    await input('#source-in-frame',0);await input('#source-out-frame',7);
+    await p.click('#source-add');await p.waitForSelector('#source-overlay[open]',{hidden:true});
+    const legacy=await save();
+    assert.deepEqual(tuples(legacy,'v2'),tuples(over,'v2'));
+    assert.deepEqual(tuples(legacy,'v1'),[[0,60,0],[0,7,0]]);
+    await p.select('#ui-language','en');
+    assert.equal(await p.$eval('#three-point-edit summary',e=>e.textContent),'Three-point editing and track targeting');
+    assert.deepEqual(c.errors,[]);
+    console.log('PASS CUT-19 Chrome explicit v2 with v1 active, rounds/save/reopen, four mode readouts, legacy add unchanged, rejection and actual output: '+JSON.stringify({ir,or}));
+  }finally{await c.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1});

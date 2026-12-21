@@ -80,7 +80,33 @@
     });
     return {clips:edited, newStart:start, newEnd:end};
   }
-  const api=Object.freeze({plan});
+  const pointNames=['srcIn','srcOut','seqIn','seqOut'];
+  function threePoint(marks,sourceLimit,sequenceLimit){
+    if(!marks||!Number.isSafeInteger(sourceLimit)||!Number.isSafeInteger(sequenceLimit)
+       ||sourceLimit<1||sequenceLimit<1)return {error:'threeOutside'};
+    const missing=pointNames.filter(key=>marks[key]==null);
+    if(!missing.length)return {error:'threeAmbiguous'};
+    if(missing.length!==1)return {error:'threeMissing'};
+    const solved=Object.fromEntries(pointNames.map(key=>[key,marks[key]]));
+    for(const key of pointNames)if(key!==missing[0]){
+      const value=solved[key];
+      if(!Number.isSafeInteger(value))return {error:'threeWhole'};
+      if(value<0||value>(key.startsWith('src')?sourceLimit:sequenceLimit))return {error:'threeOutside'};
+    }
+    const {srcIn,srcOut,seqIn,seqOut}=solved;
+    switch(missing[0]){
+      case 'srcIn':solved.srcIn=srcOut-(seqOut-seqIn);break;
+      case 'srcOut':solved.srcOut=srcIn+(seqOut-seqIn);break;
+      case 'seqIn':solved.seqIn=seqOut-(srcOut-srcIn);break;
+      case 'seqOut':solved.seqOut=seqIn+(srcOut-srcIn);break;
+    }
+    const length=solved.srcOut-solved.srcIn;
+    if(length<1||solved.seqOut-solved.seqIn<1)return {error:'threeOrder'};
+    if(solved.srcIn<0||solved.seqIn<0||solved.srcOut>sourceLimit||solved.seqOut>sequenceLimit)
+      return {error:'threeOutside'};
+    return {...solved,length,computed:missing[0]};
+  }
+  const api=Object.freeze({plan,threePoint});
   if(typeof window==='object')window.CutStudioRangeEdit=api;
   if(typeof module==='object')module.exports=api;
 })();

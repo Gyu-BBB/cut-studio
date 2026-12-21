@@ -156,3 +156,19 @@
 #source-frame-count,#source-edit-target{font-size:11px;color:var(--muted)}
 .source-edit-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .source-edit-actions [hidden],.source-exact[hidden]{display:none!important}
+
+.three-point{border:1px solid var(--line);border-radius:7px;padding:7px 9px;background:#191e27}
+.three-point[hidden]{display:none}
+.three-point summary{cursor:pointer;font-size:12px;font-weight:650}
+.three-point p{margin:6px 0;color:var(--muted);font-size:11px}
+.three-point .three-setup,.three-point .three-marks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+.three-point label{display:grid;gap:3px;font-size:11px;min-width:0}
+.three-point input,.three-point select{min-width:0;width:100%;border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:#14151c;color:var(--text);font:inherit}
+.three-point input[readonly]{color:#c7baff;background:#252039}
+#three-point-result{color:#e0d8ff;font-variant-numeric:tabular-nums}
+#three-point-error{color:#ffd0bd}
+#three-point-error:empty{display:none}
+
+/* Keep source edit buttons steady while video metadata loads. */
+#source-screen:has(>video){height:clamp(125px,29vh,275px);display:grid;place-items:center}
+#source-screen>video{height:100%;min-height:0;max-height:100%;object-fit:contain}

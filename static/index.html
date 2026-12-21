@@ -109,6 +109,31 @@
       <span id="source-frame-count"></span>
     </div>
     <p id="source-edit-target"></p>
+    <details id="three-point-edit" class="three-point">
+      <summary>세 점 편집·트랙 타깃</summary>
+      <p>세 점을 지정하면 나머지 한 점을 계산해요. 두 Out 프레임은 범위에 포함하지 않아요.</p>
+      <div class="three-setup">
+        <label>편집 기준<select id="three-mode">
+          <option value="seqOut">소스 In·Out + 시퀀스 In</option>
+          <option value="seqIn">소스 In·Out + 시퀀스 Out</option>
+          <option value="srcOut">시퀀스 In·Out + 소스 In</option>
+          <option value="srcIn">시퀀스 In·Out + 소스 Out</option>
+        </select></label>
+        <label>세 점 편집 대상 트랙<select id="three-target"></select></label>
+      </div>
+      <div class="three-marks">
+        <label>소스 In 프레임<input id="three-srcIn" type="number" min="0" step="1"></label>
+        <label>소스 Out 프레임<input id="three-srcOut" type="number" min="0" step="1"></label>
+        <label>시퀀스 In 프레임<input id="three-seqIn" type="number" min="0" step="1"></label>
+        <label>시퀀스 Out 프레임<input id="three-seqOut" type="number" min="0" step="1" readonly></label>
+      </div>
+      <p id="three-point-result" aria-live="polite"></p>
+      <p id="three-point-error" role="status"></p>
+      <div class="source-edit-actions">
+        <button id="three-insert" type="button" class="primary">세 점 삽입</button>
+        <button id="three-overwrite" type="button">세 점 덮어쓰기</button>
+      </div>
+    </details>
     <p id="source-error" role="status"></p>
     <div class="source-edit-actions">
       <button id="source-add" type="button">선택 구간을 타임라인에 추가</button>

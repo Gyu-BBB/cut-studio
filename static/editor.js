@@ -447,6 +447,65 @@
     });
   }
 
+  const threeKeys=['srcIn','srcOut','seqIn','seqOut'];
+  const threeErrors={
+    threeMissing:'세 점을 지정하세요. 나머지 한 점은 자동으로 계산해요.',
+    threeAmbiguous:'네 점을 동시에 지정할 수 없어요.',
+    threeWhole:'세 점을 모두 정수 프레임으로 지정하세요.',
+    threeOrder:'Out은 In보다 한 프레임 이상 뒤여야 해요.',
+    threeOutside:'한 점이 소스 또는 시퀀스 허용 범위를 벗어나요.'
+  };
+  function readThreePoints(){
+    const omit=$('three-mode').value;
+    const marks=Object.fromEntries(threeKeys.map(k=>{
+      const input=$('three-'+k);
+      return [k,k===omit||(!input.validity.badInput&&input.value.trim()==='')?null:input.valueAsNumber];
+    }));
+    return window.CutStudioRangeEdit?.threePoint(marks,unitFrames(sourceSession.asset),UPPER_TIME*project.fps)
+      ?? {error:'threeMissing'};
+  }
+  function renderThreePoints(){
+    if(!sourceIsTimed(sourceSession?.asset)||!sourceSession.threeInitialized)return;
+    const omit=$('three-mode').value, panel=$('three-point-edit');
+    if(panel.dataset.missing&&panel.dataset.missing!==omit)$('three-'+panel.dataset.missing).value='';
+    panel.dataset.missing=omit;
+    for(const k of threeKeys){
+      const input=$('three-'+k);
+      input.readOnly=k===omit;input.title=k===omit?tr('자동 계산값'):'';
+      input.max=k.startsWith('src')?unitFrames(sourceSession.asset):UPPER_TIME*project.fps;
+    }
+    const values=readThreePoints();
+    $('three-'+omit).value=values.error?'':String(values[omit]);
+    $('three-point-result').textContent=values.error?tr(threeErrors[values.error]):
+      tr('소스 [{0}, {1}) → 시퀀스 [{2}, {3}) · {4}프레임 ({5}fps)',values.srcIn,values.srcOut,values.seqIn,values.seqOut,values.length,project.fps);
+    $('three-point-error').textContent='';
+  }
+  function initialiseThreePoints(){
+    const session=sourceSession,panel=$('three-point-edit');
+    if(!sourceIsTimed(session?.asset)||session.threeInitialized)return;
+    session.threeInitialized=true;panel.dataset.missing='';
+    $('three-mode').value='seqOut';
+    $('three-srcIn').value=$('source-in-frame').value;
+    $('three-srcOut').value=$('source-out-frame').value;
+    $('three-seqIn').value=String(session.at);
+    $('three-seqOut').value='';
+    const target=$('three-target'), empty=el('option',null,tr('호환되는 대상 트랙을 선택하세요.'));
+    empty.value='';target.replaceChildren(empty);
+    for(const t of project.tracks){
+      const incompatible=!matchTrack(t,session.asset.type)||t.role==='caption';
+      const note=t.locked?'잠긴 대상':incompatible?'호환되지 않는 대상':null;
+      const option=el('option',null,t.name+(note?' · '+tr(note):''));
+      option.value=t.id;option.disabled=!!note;target.append(option);
+    }
+    target.value='';
+    renderThreePoints();
+  }
+  $('three-point-edit').querySelector('summary').addEventListener('click',initialiseThreePoints);
+  $('three-point-edit').addEventListener('toggle',()=>{if($('three-point-edit').open)initialiseThreePoints();});
+  $('three-mode').addEventListener('change',renderThreePoints);
+  $('three-target').addEventListener('change',()=>{$('three-point-error').textContent='';});
+  for(const key of threeKeys)$('three-'+key).addEventListener('input',renderThreePoints);
+
   function openSource(id){
     const asset=project.assets.find(a=>a.id===id), dialog=$('source-overlay');
     if(!asset||!dialog||dialog.open)return;
@@ -462,7 +521,9 @@
     node.addEventListener('error',()=>{if(sourceSession?.node===node)err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');});
     const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
     sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
-    $('source-exact').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=!timed;
+    $('source-exact').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
+    $('three-point-edit').open=false;
+    $('three-target').replaceChildren();
     if(timed){
       const n=unitFrames(asset);
       $('source-in-frame').max=$('source-out-frame').max=n;
@@ -508,19 +569,32 @@
     transition:'이 편집은 전환이나 크로스페이드 연결을 끊을 수 있어 적용하지 않았어요.',
     limit:'편집 결과가 프로젝트 클립 한도를 넘어요.'
   };
-  function editSourceRange(mode){
+  function editSourceRange(mode,three=false){
     const session=sourceSession;
     if(!session||!sourceIsTimed(session.asset))return;
-    const fail=key=>{$('source-error').textContent=tr(key);};
-    const {asset,at,targetId}=session;
+    const fail=key=>{$(three?'three-point-error':'source-error').textContent=tr(key);};
+    const {asset}=session;
+    let {at,targetId}=session;
+    if(three){
+      if(!$('three-point-edit').open||!session.threeInitialized)return;
+      targetId=$('three-target').value;
+      if(!targetId)return fail('호환되는 대상 트랙을 선택하세요.');
+    }
     if(project.id!==session.projectId)return fail('닫았다가 소스 모니터를 다시 여세요.');
     const target=project.tracks.find(t=>t.id===targetId);
     if(target?.locked)return fail('대상 트랙이 잠겨 있어 편집하지 않았어요.');
     if(!matchTrack(target,asset.type)||target.role==='caption')return fail('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.');
-    const srcRaw=$('source-in').valueAsNumber,outRaw=$('source-out').valueAsNumber;
-    const src=frameCount(srcRaw), out=frameCount(outRaw);
-    if(!Number.isInteger(src)||!Number.isInteger(out)||srcRaw<0||outRaw<0||out>unitFrames(asset)||out<=src)
-      return fail('시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.');
+    let src,out;
+    if(three){
+      const resolved=readThreePoints();
+      if(resolved.error)return fail(threeErrors[resolved.error]);
+      src=resolved.srcIn;out=resolved.srcOut;at=resolved.seqIn;
+    }else{
+      const srcRaw=$('source-in').valueAsNumber,outRaw=$('source-out').valueAsNumber;
+      src=frameCount(srcRaw);out=frameCount(outRaw);
+      if(!Number.isInteger(src)||!Number.isInteger(out)||srcRaw<0||outRaw<0||out>unitFrames(asset)||out<=src)
+        return fail('시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.');
+    }
     const length=out-src;
     const plan=window.CutStudioRangeEdit?.plan({
       clips:project.clips,targetId,mode,start:at,length,fps:project.fps,maxFrame:UPPER_TIME*project.fps,newId:uid
@@ -544,6 +618,8 @@
   }
   button('source-insert',()=>editSourceRange('insert'));
   button('source-overwrite',()=>editSourceRange('overwrite'));
+  button('three-insert',()=>editSourceRange('insert',true));
+  button('three-overwrite',()=>editSourceRange('overwrite',true));
   function setTime(t) {
     playhead=limit(t,0,Math.min(UPPER_TIME,desiredExtent())); if(playing){clockStart=performance.now();clockOffset=playhead;}
     moveMarker();syncAndDraw(true);
