@@ -7,7 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync
+import exchange, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -24,7 +24,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 TASKS: dict[str,dict] = {}
@@ -757,6 +757,13 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path in ('/api/preset/check','/api/preset/apply'):
+                request=json.loads(self.data(visual_presets.MAX_PAYLOAD))
+                if self.path=='/api/preset/check':
+                    p=visual_presets.validate_preset(request,normalize_effects);cfg=p['settings']
+                    return self.payload(200,{'summary':{'name':p['name'],'effects':len(cfg['effects']),'motion':len(cfg['motionKeys']),
+                                                        'transform':sum(len(items) for items in cfg['transformKeys'].values()),'lut':bool(p['lut'])}})
+                return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
             if self.path=='/api/psd/export-layers':

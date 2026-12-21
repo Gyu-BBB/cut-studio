@@ -2,6 +2,13 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "지원하지 않는 프리셋 형식이에요.": "Unsupported preset format.",
+  "프리셋에 지원하지 않는 항목이 있어요.": "The preset contains unsupported settings.",
+  "프리셋의 설정값이 허용 범위를 넘어요.": "A preset setting is out of range.",
+  "프리셋의 LUT를 찾지 못했어요.": "The preset LUT file could not be found.",
+  "프리셋에 포함된 LUT가 너무 커요.": "The embedded LUT exceeds the limit.",
+  "사진이나 영상 클립을 선택하세요.": "Select an image or video clip.",
+
   "내보내기 취소": "Cancel export",
   "내보내기를 취소했어요.": "Export cancelled.",
 

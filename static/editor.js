@@ -593,6 +593,7 @@
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
+    window.CutStudioPresets?.render($('inspector'),clip,updateClip);
   }
   function renderAll(){
     if(preview.width!==project.width)preview.width=project.width;
@@ -1124,6 +1125,10 @@
     }
   });
   window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers});
+  window.CutStudioPresets?.mount({api:json,notify,getSelection:()=>{
+    const clip=project.clips.find(c=>c.id===selected);
+    return {id:project.id,clip,locked:clip&&trackLocked(clip.trackId)};
+  }});
   window.CutStudioMulticam?.mount({
     syncAudio:ids=>json('/api/multicam/audio-sync',{assetIds:ids}),
     getProject:()=>project,getPlayhead:()=>playhead,onOpen:stop,
