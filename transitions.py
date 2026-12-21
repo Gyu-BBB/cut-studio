@@ -43,12 +43,15 @@ def active_transition(clip, enabled):
     return transition
 
 
-def wrap_transition(visual, overlay_line, index, transition, start):
+def wrap_transition(visual, overlay_line, index, transition, start, transparent=False):
     """Return filtered graph parts and output label. Old/new composites keep the original center geometry."""
     assert overlay_line.startswith(f'[{visual}]') and overlay_line.endswith(f'[v{index}]')
     dur=transition['duration']
     end=start+dur
     kind=transition['kind']
+    if transparent and not kind.startswith('wipe'):
+        raise ValueError('투명 MOV에서는 검정·흰색으로 전환할 수 없어요. 와이프 또는 페이드로 바꾸거나 불투명 형식으로 내보내세요.')
+    planes='gbrap' if transparent else 'gbrp'
     progress=f'clip((T-{start:.12f})/{dur:.12f},0,1)'
     if kind.startswith('wipe'):
         pos={'wipeLeft':'(X+.5)/W','wipeRight':'(W-X-.5)/W',
@@ -64,7 +67,7 @@ def wrap_transition(visual, overlay_line, index, transition, start):
     normal=overlay_line.replace(f'[{visual}]',f'[{source}]',1)
     return [f'[{visual}]split=2[{source}][{old_branch}]',
             normal,
-            f'[v{index}]format=gbrp[{current}]',
-            f'[{old_branch}]format=gbrp[{old_branch}rgb]',
+            f'[v{index}]format={planes}[{current}]',
+            f'[{old_branch}]format={planes}[{old_branch}rgb]',
             f'[{current}][{old_branch}rgb]blend=all_expr=\'{expr}\':enable=\'gte(t,{start:.12f})*lt(t,{end:.12f})\'[{output}]'
             ], output

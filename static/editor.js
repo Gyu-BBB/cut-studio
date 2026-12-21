@@ -995,7 +995,8 @@
   const renderFormats={
     mp4:{full:'MP4 내보내기',range:'구간 MP4 내보내기',start:'이 맥에서 MP4 렌더링을 시작했어요.',finished:'MP4 내보내기를 완료했어요.',saved:'MP4를 저장했어요: {0}',download:'MP4 열기'},
     hevc:{full:'HEVC 내보내기',range:'구간 HEVC 내보내기',start:'이 맥에서 HEVC 렌더링을 시작했어요.',finished:'HEVC 내보내기를 완료했어요.',saved:'HEVC MP4를 저장했어요: {0}',download:'HEVC 파일 열기'},
-    prores422:{full:'MOV 내보내기',range:'구간 MOV 내보내기',start:'이 맥에서 ProRes 렌더링을 시작했어요.',finished:'MOV 내보내기를 완료했어요.',saved:'MOV를 저장했어요: {0}',download:'MOV 열기'}
+    prores422:{full:'MOV 내보내기',range:'구간 MOV 내보내기',start:'이 맥에서 ProRes 렌더링을 시작했어요.',finished:'MOV 내보내기를 완료했어요.',saved:'MOV를 저장했어요: {0}',download:'MOV 열기'},
+    prores4444Alpha:{full:'투명 MOV 내보내기',range:'구간 투명 MOV 내보내기',start:'이 맥에서 투명 MOV 렌더링을 시작했어요.',finished:'투명 MOV 내보내기를 완료했어요.',saved:'투명 MOV를 저장했어요: {0}',download:'투명 MOV 열기'}
   };
   let exportFormat='mp4', completedFormat=null;
   try{

@@ -39,6 +39,9 @@ EXPORT_PROFILES = {
     'prores422': ('.mov', 'yuv422p10le', (
         '-c:v','prores_ks','-profile:v','2','-tag:v','apcn','-threads','4',
         '-c:a','pcm_s24le','-movflags','+faststart')),
+    'prores4444Alpha': ('.mov', 'yuva444p10le', (
+        '-c:v','prores_ks','-profile:v','4','-alpha_bits','16','-tag:v','ap4h','-threads','4',
+        '-c:a','pcm_s24le','-movflags','+faststart')),
 }
 TASKS: dict[str,dict] = {}
 ACTIVE_RENDER={}
@@ -486,6 +489,7 @@ def render(project, token, region=None, export_format='mp4'):
     if not progress(state='rendering', percent=0):return
     try:
         extension,pixel_format,codec_args=EXPORT_PROFILES[export_format]
+        transparent=export_format=='prores4444Alpha'
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=max(c['start']+c['duration'] for c in project['clips'])
         fps=project['fps']; duration=round(duration*fps)/fps
@@ -493,8 +497,11 @@ def render(project, token, region=None, export_format='mp4'):
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         if not os.path.isfile(FONT):raise ValueError('이 Mac의 기본 한글 글꼴을 찾을 수 없어요.')
         w,h=project['width'],project['height']
+        base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
+        # Force an alpha-capable format at the color source, before any compositing.
+        if transparent:base+=',format=rgba'
         args=[FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','2','-progress','pipe:1',
-              '-f','lavfi','-i',f'color=c=black:s={w}x{h}:r={fps}:d={duration:.6f}',
+              '-f','lavfi','-i',base,
               '-f','lavfi','-i',f'anullsrc=r=48000:cl=stereo:d={duration:.6f}']
         ts={t['id']:j for j,t in enumerate(project['tracks'])}
         muted={t['id'] for t in project['tracks'] if t['muted']}
@@ -604,9 +611,12 @@ def render(project, token, region=None, export_format='mp4'):
                     y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
                     if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
                     overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{start:.6f})*lt(t,{start+d:.6f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
+                    if transparent:
+                        # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
+                        overlay_line=overlay_line.removesuffix(f'[v{i}]')+f':alpha=straight[v{i}]'
                     transition=active_transition(c,enabled)
                     if transition:
-                        parts,visual=wrap_transition(visual,overlay_line,i,transition,start)
+                        parts,visual=wrap_transition(visual,overlay_line,i,transition,start,transparent=transparent)
                         graph.extend(parts)
                     else:
                         graph.append(overlay_line)
@@ -653,7 +663,8 @@ def render(project, token, region=None, export_format='mp4'):
                 if code or not result.is_file() or result.stat().st_size<1000:
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
-                filename=slug(project['name'])+(' · HEVC' if export_format=='hevc' else '')+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
+                format_label=' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
+                filename=slug(project['name'])+format_label+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
                 output=EXPORTS/filename
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
