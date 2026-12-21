@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition
+import audio_crossfade
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -26,7 +27,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','transitions.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {
@@ -433,6 +434,8 @@ def validate(d):
             if lp.is_file() and not lp.is_symlink():
                 patch['lutId']=lut_id;patch['lutName']=slug(c.get('lutName'),'LUT')
         if kind in ('audio','video') and isinstance(c.get('audioFX'),dict):patch['audioFX']=audio_fx.normalize(c['audioFX'])
+        cross=audio_crossfade.normalize(c.get('audioCrossfade'))
+        if cross and kind=='audio':patch['audioCrossfade']=cross
         tr=normalize_transition(c.get('transition'))
         if tr and kind in ('image','video'):patch['transition']=tr
         effects=normalize_effects(c.get('effects'))
@@ -516,6 +519,7 @@ def render(project, token, region=None, export_format='mp4'):
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         enabled=[c for c in ordered if c['trackId'] not in muted]
+        crossfades=audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]
         with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
             temp=Path(temp)
@@ -634,7 +638,10 @@ def render(project, token, region=None, export_format='mp4'):
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
                     if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
-                    graph.append(f'[{j}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={round(start*1000)}:all=1,volume={volume:.6f}[a{i}]')
+                    overlap_fades=crossfades.get(c['id'],[])
+                    fades+=audio_crossfade.filter_suffix(overlap_fades)
+                    delay=f'{round(start*48000)}S' if overlap_fades else str(round(start*1000))
+                    graph.append(f'[{j}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
                     aud.append(f'a{i}')
             vtrim=atrim=''
             if region:

@@ -607,6 +607,7 @@
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip);
+    window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
   }
   function renderAll(){
     audioMeter?.syncTracks(project.tracks);
@@ -652,6 +653,7 @@
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
     else{draw.fillStyle='#000';draw.fillRect(0,0,viewCanvas.width,viewCanvas.height);}
+    const crossfades=snap?null:window.CutStudioAudioCrossfade?.intervals(trScene);
     for(const c of view){
       const a=sourceOf(c), w=viewCanvas.width,h=viewCanvas.height;
       const fraction=limit((t-c.start)/c.duration,0,1);
@@ -665,7 +667,8 @@
         if(media.readyState>0 && !media.seeking && Math.abs(media.currentTime-desired)>(playing && !force ? .19 : .017)){
           try{media.currentTime=desired;}catch{}
         }
-        volumePreview(c, media, fadeLevel(c,t,'audioFadeIn','audioFadeOut'));
+        const overlap=window.CutStudioAudioCrossfade?.envelope(crossfades?.get(c.id),t)??1;
+        volumePreview(c, media, fadeLevel(c,t,'audioFadeIn','audioFadeOut')*overlap);
         media.muted=!a.hasAudio||c.volume===0;
         if(playing&&media.paused&&!failed.has(c.id))media.play()?.catch(()=>{});
         if(!playing&&!media.paused)media.pause();
