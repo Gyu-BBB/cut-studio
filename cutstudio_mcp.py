@@ -165,11 +165,32 @@ class RangePlan(TypedDict):
     createdJob: Literal[False]
 
 
+class ApprovedRenderArguments(TypedDict):
+    project_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+    preset: Literal['mp4']
+
+
+class ApprovedRenderOutput(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_range_render']
+    projectId: str
+    revision: str
+    range: PlannedRange
+    outputId: str
+    output: PlannedOutput
+    sizeBytes: int
+
+
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
         'apply_approved_split_copy': (TypeAdapter(ApprovedCopyArguments),
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
+        'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
+            ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_ARGUMENTS'),
         'preview_range_render': (TypeAdapter(RangePlanArguments),
             RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
     }
@@ -186,15 +207,16 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False):
-    if allow_split_copy and allow_range_plan:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server_class = ScopedToolServer if allow_split_copy or allow_range_plan else MCPServer
-    server=server_class('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Read Only',
+    server_class = ScopedToolServer if allow_split_copy or allow_range_plan or allow_render else MCPServer
+    server=server_class('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
-          + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else ''))
+          + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
+          + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
 
     @server.tool(annotations=safety)
@@ -246,12 +268,27 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.preview_range_render(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_render:
+        from mcp_approved_render import ApprovedRangeRenderStore
+        if not isinstance(store, ApprovedRangeRenderStore):
+            raise TypeError('Explicit local render approval is required')
+        render_hint=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=render_hint)
+        def render_approved_range(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                  preset:Literal['mp4'],expected_revision:Revision)->ApprovedRenderOutput:
+            """Render one exact operator-approved synthetic MP4 range into private local output."""
+            try:return store.render_approved_range(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     return server
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
+                        help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
@@ -260,7 +297,15 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.enable_range_plan:
+        if args.approve_range_render is not None:
+            from mcp_approved_render import ApprovedRangeRenderStore
+            if len(args.approve_range_render)!=1:
+                raise ReadFault('INVALID_RENDER_APPROVAL')
+            project_id,start,end,preset,revision=args.approve_range_render[0]
+            if any(not v.isascii() or not v.isdecimal() or len(v)>3 for v in (start,end)):
+                raise ReadFault('INVALID_RENDER_APPROVAL')
+            store=ApprovedRangeRenderStore(args.data_root,(project_id,int(start),int(end),preset,revision))
+        elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
         elif approvals is None:
@@ -276,7 +321,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan).run(transport='stdio')
+    try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
+                      allow_render=args.approve_range_render is not None).run(transport='stdio')
     finally:store.close()
     return 0
 

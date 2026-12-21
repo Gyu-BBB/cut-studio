@@ -1,0 +1,237 @@
+"""One-shot local H.264 proof with pinned native input and output directories."""
+from fractions import Fraction
+import json
+import math
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+from uuid import uuid4
+
+from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
+from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
+from render_preflight import plan_range_render
+
+MAX_FRAMES = 90  # At 30 fps: full project 3 seconds; approved range at most 2.
+MAX_ASSET_BYTES = 16*1024**2
+MAX_OUTPUT_BYTES = 16*1024**2
+MAX_ASSETS = 3
+PROBE_TIMEOUT = 4
+FFPROBE = '/opt/homebrew/bin/ffprobe'
+
+
+def _private(fd):
+    info=os.fstat(fd)
+    return info.st_uid==os.geteuid() and stat.S_IMODE(info.st_mode)==0o700
+
+
+def _bounded_project(project):
+    tracks=project['tracks']
+    clips=project['clips']
+    assets=project.get('assets')
+    if ((project['width'],project['height'],project['fps'])!=(1280,720,30)
+        or not isinstance(assets,list) or not 1<=len(assets)<=MAX_ASSETS
+        or not 1<=len(tracks)<=2 or not 1<=len(clips)<=4
+        or any(t['type']!='visual' or t.get('role')=='caption' for t in tracks)):
+        raise ReadFault('RENDER_PROTOTYPE_SCOPE')
+    blocked=('transition','effects','lutId','maskKeys','maskPath','motionKeys','transformKeys',
+             'audioFX','audioCrossfade','avPeerId','audioDetached','audioFromVideo','avOriginId')
+    for clip in clips:
+        if (clip['kind']!='video' or any(clip.get(key) for key in blocked)
+            or clip.get('maskShape','none')!='none' or clip.get('scale',1)!=1
+            or any(clip.get(k) for k in ('maskFeather','maskInvert','rotation','fadeIn','fadeOut','audioFadeIn','audioFadeOut'))
+            or any(clip.get(k) is not None for k in ('endX','endY'))
+            or round((clip['start']+clip['duration'])*30)>MAX_FRAMES):
+            raise ReadFault('RENDER_PROTOTYPE_SCOPE')
+
+
+def _copy_bytes(src, target, expected, cap):
+    if not 0<expected<=cap:
+        raise ReadFault('RENDER_FILE_SIZE_LIMIT')
+    count=0
+    while True:
+        data=src.read(min(65536,cap+1-count))
+        if not data:
+            break
+        count+=len(data)
+        if count>expected:
+            raise ReadFault('RENDER_FILE_CHANGED')
+        target.write(data)
+    if count!=expected:
+        raise ReadFault('RENDER_FILE_CHANGED')
+
+
+def _verify_staged_mp4(path, row):
+    """Do not pass sidecar claims alone to the decoder."""
+    meta=path.with_suffix('.probe.json')
+    try:
+        with meta.open('x+b') as ffout:
+            subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','mov','-enable_drefs','0','-use_absolute_path','0',
+                '-count_packets','-show_entries',
+                'stream=codec_type,codec_name,width,height,avg_frame_rate,duration,nb_read_packets,sample_rate,channels:format=duration',
+                '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.DEVNULL,
+                timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(8193)
+        if len(raw)>8192:
+            raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
+        probe=json.loads(raw)
+        streams=probe['streams']
+        video=[stream for stream in streams if stream['codec_type']=='video']
+        audio=[stream for stream in streams if stream['codec_type']=='audio']
+        if len(video)!=1 or len(audio)!=int(row['hasAudio']) or len(streams)!=len(video)+len(audio):
+            raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
+        v=video[0]
+        rate=Fraction(v['avg_frame_rate'])
+        duration=float(probe['format']['duration'])
+        vd=float(v['duration'])
+        packets=int(v['nb_read_packets'])
+        if (v['codec_name']!='h264' or (v['width'],v['height'])!=(row['width'],row['height'])
+            or not 1<=rate<=60 or not 1<=packets<=360
+            or not math.isfinite(duration) or not math.isfinite(vd)
+            or not 0<vd<=6.05 or not 0<duration<=6.05 or abs(duration-row['duration'])>.04):
+            raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
+        if audio:
+            a=audio[0]
+            ad=float(a['duration'])
+            if (a['codec_name']!='aac' or not 1<=int(a['nb_read_packets'])<=600
+                or int(a['sample_rate']) not in (44100,48000) or a['channels'] not in (1,2)
+                or not math.isfinite(ad) or not 0<ad<=6.05):
+                raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
+    except subprocess.TimeoutExpired:
+        raise ReadFault('RENDER_SOURCE_PROBE_TIMEOUT') from None
+    except (OSError,subprocess.CalledProcessError,ValueError,TypeError,KeyError,ZeroDivisionError) as exc:
+        if isinstance(exc,ReadFault):raise
+        raise ReadFault('RENDER_SOURCE_UNSUPPORTED') from None
+
+
+class ApprovedRangeRenderStore(RangePlanStore):
+    def __init__(self, data_root, approval):
+        pid,start,end,preset,rev=approval
+        from mcp_read_store import _id, REVISION
+        _id(pid)
+        if (type(start) is not int or type(end) is not int
+            or not 0<=start<end<=MAX_FRAMES or end-start>60
+            or preset!='mp4' or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
+            raise ReadFault('INVALID_RENDER_APPROVAL')
+        ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
+        if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
+            self.close()
+            raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
+        self.approval=approval
+        self.used=False
+
+    def render_approved_range(self, project_id, start_frame, end_frame_exclusive, preset, expected_revision):
+        request=(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+        if request!=self.approval or type(start_frame) is not int or type(end_frame_exclusive) is not int:
+            raise ReadFault('RENDER_NOT_APPROVED')
+        with self._lock:
+            if self.used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
+                raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            _bounded_project(project)
+            try:
+                with tempfile.TemporaryDirectory(prefix='cut-mcp-render-',dir='/tmp') as stage:
+                    stage=Path(stage)
+                    assets=self._stage_inputs(project['assets'],stage)
+                    plan=plan_range_render(project,
+                        {'projectId':project_id,'expectedRevision':expected_revision,'startFrame':start_frame,
+                         'endFrameExclusive':end_frame_exclusive,'preset':preset},verified_asset_ids=set(assets))
+                    if not plan['ok']:
+                        raise ReadFault(plan['error']['code'])
+                    if self._read(project_id)[0]['revision']!=expected_revision:
+                        raise ReadFault('REVISION_MISMATCH')
+                    self.used=True
+                    output=stage/'rendered.mp4'
+                    self._encode(project,assets,(start_frame,end_frame_exclusive),output)
+                    output_id,size=self._publish(output,project_id,expected_revision)
+            except OSError:
+                raise ReadFault('LOCAL_RENDER_IO_FAILED') from None
+            return {'ok':True,'kind':'approved_range_render','projectId':project_id,'revision':expected_revision,
+                    'range':plan['range'],'outputId':output_id,'output':plan['output'],'sizeBytes':size}
+
+    def _stage_inputs(self, assets, stage):
+        resolved={}
+        fd=self._media_fd
+        for asset in assets:
+            from mcp_read_store import _id
+            if not isinstance(asset,dict):
+                raise ReadFault('BAD_SNAPSHOT')
+            ident=_id(asset.get('id'))
+            if ident in resolved:
+                raise ReadFault('BAD_SNAPSHOT')
+            try:
+                row=_source_metadata(fd,ident)
+                if _technical_fields(row)!=_technical_fields(asset):
+                    raise ReadFault('SOURCE_METADATA_MISMATCH')
+                name=ident+'.mp4'
+                if (row.get('filename')!=name or row['type']!='video' or row['duration']>6
+                    or not 1<=row['width']<=1280 or not 1<=row['height']<=720):
+                    raise ReadFault('RENDER_PROTOTYPE_SCOPE')
+                before=os.stat(name,dir_fd=fd,follow_symlinks=False)
+                if not _ordinary(before):
+                    raise ReadFault('MISSING_SOURCE')
+                if before.st_size>MAX_ASSET_BYTES:
+                    raise ReadFault('RENDER_FILE_SIZE_LIMIT')
+                path=stage/name
+                with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as src:
+                    if _signature(os.fstat(src.fileno()))!=_signature(before):
+                        raise ReadFault('RENDER_FILE_CHANGED')
+                    with path.open('xb') as target:
+                        _copy_bytes(src,target,before.st_size,MAX_ASSET_BYTES)
+                    if _signature(os.fstat(src.fileno()))!=_signature(before):
+                        raise ReadFault('RENDER_FILE_CHANGED')
+                if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before):
+                    raise ReadFault('RENDER_FILE_CHANGED')
+                _verify_staged_mp4(path,row)
+                resolved[ident]=({k:row[k] for k in ('id','type','width','height','duration','hasAudio')},path)
+            except FileNotFoundError:
+                raise ReadFault('MISSING_SOURCE') from None
+        return resolved
+
+    def _encode(self, project, assets, region, output):
+        import server
+        token=uuid4().hex
+        try:
+            validated=server.validate(project,isolated_assets=assets)
+            # Seal prototype destinations and ensure native normalization preserved timeline geometry.
+            if [(c['id'],c['start'],c['duration'],c['sourceIn']) for c in validated['clips']] != [
+                (c['id'],c['start'],c['duration'],c['sourceIn']) for c in project['clips']]:
+                raise ReadFault('RENDER_NATIVE_MISMATCH')
+            with server.LOCK:
+                server.TASKS[token]={'state':'queued','percent':0}
+            server.render(validated,token,region,'mp4',isolated_assets=assets,private_result=output)
+            if server.TASKS[token]['state']!='complete':
+                raise ReadFault('LOCAL_RENDER_FAILED')
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            if isinstance(exc,ReadFault):raise
+            raise ReadFault('LOCAL_RENDER_FAILED') from None
+        finally:
+            with server.LOCK:
+                server.TASKS.pop(token,None)
+
+    def _publish(self, output, project_id, expected_revision):
+        fd=self._render_output_fd
+        final_id=uuid4().hex
+        tmp='.'+uuid4().hex+'.pending'
+        temp_fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
+        try:
+            with os.fdopen(temp_fd,'wb') as target, output.open('rb') as src:
+                size=os.fstat(src.fileno()).st_size
+                _copy_bytes(src,target,size,MAX_OUTPUT_BYTES)
+                target.flush()
+                os.fsync(target.fileno())
+            if not _private(fd):
+                raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
+            if self._read(project_id)[0]['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            os.link(tmp,final_id+'.mp4',src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
+        finally:
+            os.unlink(tmp,dir_fd=fd)
+        return final_id,size

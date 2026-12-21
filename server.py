@@ -394,7 +394,7 @@ def store_media(source,id_,name):
     write_json(MEDIA/(id_+'.json'),asset)
     return asset_public(asset)
 
-def validate(d):
+def validate(d, *, isolated_assets=None):
     if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
     if frame not in {(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
@@ -419,9 +419,12 @@ def validate(d):
     for a in raw_assets:
         aid=a.get('id') if isinstance(a,dict) else None
         if not cleanid(aid):raise ValueError('유효하지 않은 미디어예요.')
-        try: real,_=read_asset(aid)
-        except FileNotFoundError: raise ValueError('이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.')
-        assets[aid]=asset_public(real)
+        if isolated_assets is not None:
+            assets[aid]=isolated_assets[aid][0]
+        else:
+            try: real,_=read_asset(aid)
+            except FileNotFoundError: raise ValueError('이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.')
+            assets[aid]=asset_public(real)
     clips={}
     raw_clips=d.get('clips',[])
     if not isinstance(raw_clips,list) or len(raw_clips)>180: raise ValueError('클립은 최대 180개까지 사용할 수 있어요.')
@@ -553,7 +556,12 @@ def seed():
 def localpath(value):
     return str(value).replace('\\','\\\\').replace("'","'\\''").replace(':','\\:')
 
-def render(project, token, region=None, export_format='mp4'):
+ISOLATED_RENDER_WALL_SECONDS = 20
+
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None):
+    if ((isolated_assets is None)!=(private_result is None)
+        or isolated_assets is not None and (export_format!='mp4' or not region)):
+        raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
@@ -573,7 +581,9 @@ def render(project, token, region=None, export_format='mp4'):
         base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
         # Force an alpha-capable format at the color source, before any compositing.
         if transparent:base+=',format=rgba'
-        args=[FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','2','-progress','pipe:1',
+        executable='/opt/homebrew/bin/ffmpeg' if isolated_assets is not None else FFMPEG
+        args=[executable,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','2','-progress','pipe:1',
+              *(['-max_alloc','134217728'] if isolated_assets is not None else []),
               '-f','lavfi','-i',base,
               '-f','lavfi','-i',f'anullsrc=r=48000:cl=stereo:d={duration:.6f}']
         ts={t['id']:j for j,t in enumerate(project['tracks'])}
@@ -587,7 +597,7 @@ def render(project, token, region=None, export_format='mp4'):
         enabled=[c for c in ordered if c['trackId'] not in muted]
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0
-        with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=EXPORTS if sequence else None) as temp:
+        with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
             frames=None
@@ -605,9 +615,10 @@ def render(project, token, region=None, export_format='mp4'):
                     continue
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
-                    a, path=read_asset(c['assetId'])
+                    a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     args+=file_input(path.suffix.lower())
+                    if isolated_assets is not None:args+=['-enable_drefs','0','-use_absolute_path','0','-c:v','h264','-c:a','aac']
                     if kind=='image':args+=['-loop','1','-framerate',str(fps)]
                     elif source>0:args+=['-ss',f'{source:.6f}']
                     args+=['-t',f'{d+.12:.6f}','-i',str(path)]
@@ -765,7 +776,7 @@ def render(project, token, region=None, export_format='mp4'):
                 if already_cancelled:
                     with contextlib.suppress(ProcessLookupError):proc.terminate()
                     return
-                timer=threading.Timer(1800,proc.kill);timer.daemon=True;timer.start()
+                timer=threading.Timer(ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 1800,proc.kill);timer.daemon=True;timer.start()
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:
@@ -788,6 +799,13 @@ def render(project, token, region=None, export_format='mp4'):
                 if sequence:
                     if not progress(percent=94,phase='packaging'):return
                     if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
+                if private_result is not None:
+                    # A controlled file in the caller's private staging directory.
+                    # The caller publishes separately through its pinned output fd.
+                    if result.stat().st_size>16*1024**2:raise ValueError('isolated output size limit')
+                    shutil.move(result,private_result)
+                    progress(state='complete',percent=100,size=private_result.stat().st_size)
+                    return
                 format_label=' · PNG sequence' if sequence else ' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
                 title=slug(project['name'])
                 if sequence:
