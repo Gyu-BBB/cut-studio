@@ -2,6 +2,9 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "페더 (px)": "Feather (px)",
+  "마스크 반전": "Invert mask",
+  "페더 픽셀은 애니메이션 배율 적용 전 클립을 기준으로 합니다.": "Feather pixels refer to the clip before animated scaling.",
   "시작 프레임": "In frame",
   "끝 프레임 (미포함)": "Out frame (exclusive)",
   "삽입": "Insert",
@@ -556,6 +559,13 @@ window.CutStudioLocale = (() => {
     field(mask.grid,tr('마스크 모양'),'maskShape',{wide:true,def:'none',options:[['none','없음'],['rectangle','사각형'],['ellipse','타원'],['polygon','다각형']]});
     for(const [key,label,d] of [['maskX','중심 X (%)',.5],['maskY','중심 Y (%)',.5],['maskWidth','폭 (%)',.7],['maskHeight','높이 (%)',.7]])
       field(mask.grid,tr(label),key,{bounds:[key==='maskWidth'||key==='maskHeight'?5:0,100],step:1,def:d,factor:100});
+    field(mask.grid,tr('페더 (px)'),'maskFeather',{bounds:[0,120],step:1,def:0});
+    const invertWrapper=make('label','ceiSwitch ceiSpan'), maskInvert=make('input');
+    maskInvert.type='checkbox';maskInvert.dataset.clipField='maskInvert';
+    invertWrapper.append(maskInvert,document.createTextNode(tr('마스크 반전')));mask.grid.append(invertWrapper);
+    maskInvert.addEventListener('change',()=>{if(clip)actions.updateClip(clip.id,{maskInvert:maskInvert.checked});});
+    const featherHint=make('p','ceiHint ceiSpan',tr('페더 픽셀은 애니메이션 배율 적용 전 클립을 기준으로 합니다.'));
+    mask.grid.append(featherHint);
     const poly=make('button',null,tr('다각형 점 편집'));poly.type='button';poly.className='ceiSpan';
     poly.addEventListener('click',()=>{if(clip)actions.openPolygon?.(clip.id);});mask.grid.append(poly);
     const trackMask=make('button',null,tr('마스크 추적')), clearTrack=make('button',null,tr('추적 끄기'));
@@ -641,6 +651,8 @@ window.CutStudioLocale = (() => {
       mask.section.hidden=!['video','image'].includes(clip.kind);
       for(const k of ['maskX','maskY','maskWidth','maskHeight'])
         all.get(k).wrapper.hidden=!['ellipse','rectangle'].includes(clip.maskShape);
+      all.get('maskFeather').wrapper.hidden=invertWrapper.hidden=featherHint.hidden=!['ellipse','rectangle','polygon'].includes(clip.maskShape);
+      maskInvert.checked=clip.maskInvert===true;
       dissolve.hidden=!visual||typeof actions.dissolveOverlap!=='function';
       trackMask.hidden=clip.kind!=='video'||!['ellipse','rectangle'].includes(clip.maskShape);
       clearTrack.hidden=trackMask.hidden||!clip.maskKeys?.length;

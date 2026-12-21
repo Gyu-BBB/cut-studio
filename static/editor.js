@@ -767,18 +767,15 @@
         const aw=media.naturalWidth||media.videoWidth,ah=media.naturalHeight||media.videoHeight, size=Math.min(w/aw,h/ah)*(viz.scale??c.scale);
         const l=aw*(c.cropLeft||0),r=aw*(c.cropRight||0),top=ah*(c.cropTop||0), bottom=ah*(c.cropBottom||0);
         const sw=aw-l-r,sh=ah-top-bottom;
-        if(c.maskShape==='polygon'&&c.maskPath?.length>=3){
+        const mask=window.CutStudioMask, tracked=window.CutStudioMotion?.sample(c.maskKeys,fraction);
+        const hasMask=(c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape);
+        const mx=tracked?.x??c.maskX??.5,my=tracked?.y??c.maskY??.5;
+        const soft=hasMask&&mask?.amount(c.maskFeather)>0;
+        if(hasMask&&!soft){
           draw.beginPath();
-          c.maskPath.forEach(([px,py],i)=>draw[i?'lineTo':'moveTo']((px-.5)*aw*size,(py-.5)*ah*size));
-          draw.closePath();draw.clip('evenodd');
-        }else if(c.maskShape==='rectangle'||c.maskShape==='ellipse'){
-          const tracked=window.CutStudioMotion?.sample(c.maskKeys,fraction);
-          const mx=((tracked?.x??c.maskX??.5)-.5)*aw*size,my=((tracked?.y??c.maskY??.5)-.5)*ah*size;
-          const rw=(c.maskWidth??.7)*aw*size/2,rh=(c.maskHeight??.7)*ah*size/2;
-          draw.beginPath();
-          if(c.maskShape==='ellipse')draw.ellipse(mx,my,rw,rh,0,0,Math.PI*2);
-          else draw.rect(mx-rw,my-rh,rw*2,rh*2);
-          draw.clip();
+          if(c.maskInvert)draw.rect(-aw*size/2,-ah*size/2,aw*size,ah*size);
+          mask.path(draw,c,aw*size,ah*size,mx,my);
+          draw.clip('evenodd');
         }
         if(c.brightness||(c.contrast??1)!==1||(c.saturation??1)!==1)
           draw.filter='brightness('+(1+c.brightness)+') saturate('+(c.saturation??1)+') contrast('+(c.contrast??1)+')';
@@ -786,7 +783,13 @@
         const colored=c.effects?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,c.effects)??graded):graded;
         if(snap&&(c.lutId&&graded===media||c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
-        try{draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);}catch{if(snap)snap.incomplete=true;}
+        try{
+          if(soft){
+            const fit=Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale);
+            const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah);
+            draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
+          }else draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
+        }catch{if(snap)snap.incomplete=true;}
       }
       draw.restore();
       window.CutStudioTransitions?.end(draw,transitionState,w,h);

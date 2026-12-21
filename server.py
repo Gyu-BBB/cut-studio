@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
+from mask_refinement import feather_amount, alpha_filter
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -27,7 +28,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {
@@ -429,6 +430,9 @@ def validate(d):
         if isinstance(pts,list) and 3<=len(pts)<=12 and all(isinstance(p,list) and len(p)==2 for p in pts):
             patch['maskPath']=[[number(p[0],.5,0,1),number(p[1],.5,0,1)] for p in pts]
         if c.get('maskShape')=='polygon' and patch.get('maskPath'):patch['maskShape']='polygon'
+        if kind in ('image','video'):
+            patch['maskFeather']=feather_amount(c.get('maskFeather'))
+            patch['maskInvert']=c.get('maskInvert') is True
         for k in ('maskX','maskY'):patch[k]=number(c.get(k),.5,0,1)
         for k in ('maskWidth','maskHeight'):patch[k]=number(c.get(k),.7,.05,1)
         patch['contrast']=number(c.get('contrast'),1,.5,1.5)
@@ -559,7 +563,8 @@ def render(project, token, region=None, export_format='mp4'):
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
                         static_effect=kind=='image' and any(fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
-                        if static_effect:
+                        static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
+                        if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
@@ -578,7 +583,7 @@ def render(project, token, region=None, export_format='mp4'):
                                 chain += [sharpen_filter(fx)]
                             if fx['type']=='chromaKey':
                                 chain += [chroma_key_filter(fx)]
-                        if static_effect:
+                        if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
                         if c['brightness']:
@@ -617,7 +622,10 @@ def render(project, token, region=None, export_format='mp4'):
                                     crossing=f'lt((X+.5)/W,{x0:.8f}+{y}*{(x1-x0)/(y1-y0):.8f})'
                                     edges.append(f'gte((Y+.5)/H,{min(y0,y1):.8f})*lt((Y+.5)/H,{max(y0,y1):.8f})*{crossing}')
                                 shape=f"mod({'+'.join(edges)},2)" if edges else '0'
-                            chain += [f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{shape}':interpolation=nearest"]
+                            chain += [alpha_filter(c,mx,my,shape)]
+                        if static_refined_mask:
+                            # Cache the fully masked still once; fades and transform keyframes remain timed.
+                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
                     if c['fadeIn']:
                         chain += [f'fade=t=in:st={start:.6f}:d={c["fadeIn"]:.6f}:alpha=1']
                     if c['fadeOut']:
