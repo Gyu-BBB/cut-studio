@@ -7,8 +7,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, psd_io, psd_layers, mask_tracking, lut_io, audio_wave
+import exchange, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync
 from motion import normalize_motion, overlay_position
+from transform_keys import normalize_transform_keys, build_transform_filters
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / 'static'
@@ -23,10 +24,11 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 TASKS: dict[str,dict] = {}
+ACTIVE_RENDER={}
 LOCK = threading.Lock()
 PROXY_TASKS={}
 PROXY_POOL=ThreadPoolExecutor(max_workers=1,thread_name_prefix='proxy')
@@ -365,6 +367,8 @@ def validate(d):
         if effects and kind in ('image','video'):patch['effects']=effects
         mask_points=normalize_motion(c.get('maskKeys'))
         if mask_points and kind=='video':patch['maskKeys']=mask_points
+        transform_keys=normalize_transform_keys(c.get('transformKeys'))
+        if transform_keys and kind!='audio':patch['transformKeys']=transform_keys
         points=normalize_motion(c.get('motionKeys'))
         if points and kind!='audio':patch['motionKeys']=points
         if kind=='text':
@@ -373,9 +377,21 @@ def validate(d):
             patch['color']=c.get('color') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(c.get('color',''))) else '#ffffff'
         else: patch['assetId']=a['id']
         clips[c['id']]=patch
+    markers={}
+    for item in (d.get('markers') if isinstance(d.get('markers'),list) else [])[:100]:
+        if not isinstance(item,dict) or not cleanid(item.get('id')):continue
+        m=round(number(item.get('time'),0,0,MAX_TIME)*fps)/fps
+        markers[item['id']]={'id':item['id'],'name':slug(item.get('name'),'마커'),'time':m}
+    region=d.get('exportRange')
+    bounds={}
+    if isinstance(region,dict):
+        for key in ('in','out'):
+            v=region.get(key)
+            if isinstance(v,(float,int)) and not isinstance(v,bool):
+                bounds[key]=round(number(v,0,0,MAX_TIME)*fps)/fps
     return {'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
-            'assets':list(assets.values()),'clips':list(clips.values())}
+            'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
 
 def seed():
     for p in (MEDIA, PROJECTS, EXPORTS):p.mkdir(parents=True,exist_ok=True)
@@ -400,13 +416,14 @@ def seed():
 def localpath(value):
     return str(value).replace('\\','\\\\').replace("'","'\\''").replace(':','\\:')
 
-def render(project, token):
+def render(project, token, region=None):
     progress=lambda **data: update_task(token,**data)
-    progress(state='rendering', percent=0)
+    if not progress(state='rendering', percent=0):return
     try:
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=max(c['start']+c['duration'] for c in project['clips'])
         fps=project['fps']; duration=round(duration*fps)/fps
+        effective=duration if region is None else (region[1]-region[0])/fps
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         if not os.path.isfile(FONT):raise ValueError('이 Mac의 기본 한글 글꼴을 찾을 수 없어요.')
         w,h=project['width'],project['height']
@@ -424,7 +441,10 @@ def render(project, token):
             result=temp/'result.mp4'
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']
-                if kind=='text' and c['opacity']<=0:
+                keys=c.get('transformKeys',{})
+                scale=1 if 'scale' in keys else c['scale']
+                visible=c['opacity']>0 or 'opacity' in keys
+                if kind=='text' and not visible:
                     continue
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
@@ -436,16 +456,16 @@ def render(project, token):
                     args+=['-t',f'{d+.12:.6f}','-i',str(path)]
                 if kind=='text':
                     text=temp/f'title-{i}.txt'; text.write_text(c['text'],encoding='utf-8')
-                    px=max(9,round(c['fontSize']*c['scale']))
+                    px=max(9,round(c['fontSize']*scale))
                     graph.append(f'color=c=black@0.0:s={w}x{h}:r={fps}:d={d:.6f},format=rgba,drawtext=fontfile={localpath(FONT)}:textfile={localpath(text)}:expansion=none:fontcolor=0x{c["color"][1:]}:fontsize={px}:x=(w-tw)/2:y=(h-th)/2:line_spacing=8[orig{i}]')
                     src=f'[orig{i}]'
                 elif kind in ('video','image'):
                     src=f'[{j}:v]'
                 else:src=None
-                if src is not None and c['opacity']>0:
+                if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
-                        fit=min(w/srcw,h/srch)*c['scale']
+                        fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
                         chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']
                         if c.get('lutId'):
@@ -499,10 +519,8 @@ def render(project, token):
                         chain += [f'fade=t=in:st={start:.6f}:d={c["fadeIn"]:.6f}:alpha=1']
                     if c['fadeOut']:
                         chain += [f'fade=t=out:st={start+d-c["fadeOut"]:.6f}:d={c["fadeOut"]:.6f}:alpha=1']
-                    if c['rotation']:
-                        a_rad=f'{math.radians(c["rotation"]):.12f}'
-                        chain+=[f'rotate={a_rad}:ow=ceil(rotw({a_rad})/2)*2:oh=ceil(roth({a_rad})/2)*2:fillcolor=black@0']
-                    chain+=[f'colorchannelmixer=aa={c["opacity"]:.6f}[clip{i}]']
+                    chain += build_transform_filters(c,start,d,w if kind=='text' else cw,h if kind=='text' else ch)
+                    chain[-1]+=f'[clip{i}]'
                     graph.append(','.join(chain))
                     x0=c['x'];x1=c['endX'] if c['endX'] is not None else x0
                     y0=c['y'];y1=c['endY'] if c['endY'] is not None else y0
@@ -517,36 +535,77 @@ def render(project, token):
                     if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
                     graph.append(f'[{j}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fades},adelay={round(start*1000)}:all=1,volume={volume:.6f}[a{i}]')
                     aud.append(f'a{i}')
-            graph.append(f'[{visual}]format=yuv420p[outv]')
-            graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1[outa]')
+            vtrim=atrim=''
+            if region:
+                vtrim=f'trim=start_frame={region[0]}:end_frame={region[1]},setpts=PTS-STARTPTS,'
+                start_sample=round(region[0]*48000/fps)
+                end_sample=round(region[1]*48000/fps)
+                atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
+            graph.append(f'[{visual}]{vtrim}format=yuv420p[outv]')
+            graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
             filters.write_text(';'.join(graph),encoding='utf-8')
-            args+=['-/filter_complex',str(filters),'-map','[outv]','-map','[outa]','-t',f'{duration:.6f}','-r',str(fps),
+            args+=['-/filter_complex',str(filters),'-map','[outv]','-map','[outa]','-t',f'{effective:.6f}','-r',str(fps),
                    '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18','-c:a','aac','-b:a','192k','-movflags','+faststart',str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
+                with LOCK:
+                    already_cancelled=TASKS[token]['state']=='cancelled'
+                    if not already_cancelled:ACTIVE_RENDER[token]=proc
+                if already_cancelled:
+                    with contextlib.suppress(ProcessLookupError):proc.terminate()
+                    return
                 timer=threading.Timer(1800,proc.kill);timer.daemon=True;timer.start()
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:
                         if line.startswith('out_time_us='):
-                            us=number(line.split('=',1)[-1].strip(),0,0,duration*1e6)
-                            progress(percent=max(0,min(98,round(us/1e6/duration*100))))
+                            us=number(line.split('=',1)[-1].strip(),0,0,effective*1e6)
+                            progress(percent=max(0,min(98,round(us/1e6/effective*100))))
                     code=proc.wait()
-                finally: timer.cancel()
+                finally:
+                    timer.cancel()
+                    with LOCK:ACTIVE_RENDER.pop(token,None)
+                with LOCK:
+                    if TASKS[token]['state']=='cancelled':return
                 if code or not result.is_file() or result.stat().st_size<1000:
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
-                filename=slug(project['name'])+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+'.mp4'
+                filename=slug(project['name'])+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+'.mp4'
                 output=EXPORTS/filename
-                shutil.move(result,output)
-            progress(state='complete',percent=100,url='/exports/'+quote(filename), filename=filename, size=output.stat().st_size)
+                with LOCK:
+                    if TASKS[token]['state']=='cancelled':return
+                    shutil.move(result,output)
+                    TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,size=output.stat().st_size)
     except Exception as e:
         progress(state='failed', error=str(e)[:1900])
 
 def quote_graph(s): return "'"+s+"'"
 
 def update_task(token,**values):
-    with LOCK: TASKS[token].update(values)
+    with LOCK:
+        if TASKS[token]['state']=='cancelled':return False
+        TASKS[token].update(values)
+        return True
+
+def cancel_render(payload):
+    if not isinstance(payload,dict) or not cleanid(payload.get('id')):
+        raise ValueError('이 렌더 작업이 없어요.')
+    token=payload['id']
+    with LOCK:
+        job=TASKS.get(token)
+        if job is None:raise ValueError('이 렌더 작업이 없어요.')
+        if job['state'] not in ('queued','rendering'):return job.copy()
+        job['state']='cancelled'
+        proc=ACTIVE_RENDER.get(token)
+        reply=job.copy()
+    if proc is not None:
+        # A bounded grace period gives FFmpeg time to close its own pipe before cleanup.
+        with contextlib.suppress(ProcessLookupError):proc.terminate()
+        def stop_if_needed():
+            if proc.poll() is None:
+                with contextlib.suppress(ProcessLookupError):proc.kill()
+        timer=threading.Timer(2.0,stop_if_needed);timer.daemon=True;timer.start()
+    return reply
 
 class LocalServer(ThreadingHTTPServer):
     allow_reuse_address=True
@@ -624,7 +683,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':'0.2','build':'editor-tools-5'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':'0.2','build':'editor-tools-6'})
             if route=='/api/projects':
                 entries=[]
                 for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):
@@ -698,6 +757,12 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path=='/api/render-cancel':
+                return self.payload(200,cancel_render(json.loads(self.data(1024))))
+            if self.path=='/api/psd/export-layers':
+                return psd_export_layers.dispatch(self)
+            if self.path=='/api/multicam/audio-sync':
+                return self.payload(200,multicam_sync.suggest(json.loads(self.data(16*1024)),read_asset,FFMPEG,file_input))
             if self.path=='/api/psd/layers':
                 return psd_layers.dispatch(self,store_media)
             if self.path in ('/api/psd/import','/api/psd/export'):
@@ -770,16 +835,26 @@ class Handler(BaseHTTPRequestHandler):
                 self.payload(200,{'ok':True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
-            if self.path in ('/api/save','/api/render'):
+            if self.path in ('/api/save','/api/render','/api/render-range'):
                 d=validate(json.loads(self.data(2*1024**2)))
                 if self.path=='/api/save':
                     write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
                     return self.payload(200,{'project':d})
+                region=None
+                if self.path=='/api/render-range':
+                    bounds=d['exportRange']
+                    fps=d['fps']
+                    end=round(max((c['start']+c['duration'] for c in d['clips']),default=0)*fps)
+                    if 'in' not in bounds or 'out' not in bounds:
+                        raise ValueError('내보낼 구간의 시작과 끝을 지정하세요.')
+                    region=(round(bounds['in']*fps),round(bounds['out']*fps))
+                    if not 0<=region[0]<region[1]<=end:
+                        raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
                 with LOCK:
                     if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                     token=uuid.uuid4().hex
                     TASKS[token]={'state':'queued','percent':0}
-                POOL.submit(render,d,token)
+                POOL.submit(render,d,token,region)
                 return self.payload(202,{'id':token})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

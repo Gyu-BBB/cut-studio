@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/editor.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/editor.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -65,12 +65,13 @@
       <div class="tool-group"><button id="paint-layer" title="브러시 레이어"><span>브러시</span></button></div><div class="tool-group" aria-label="트랙 추가"><button id="add-track" title="영상 트랙 추가"><svg><use href="#i-plus"/></svg><span>영상 트랙</span></button><button id="add-audio-track" title="오디오 트랙 추가"><svg><use href="#i-audio"/></svg><span>오디오 트랙</span></button></div>
       <div class="tool-group"><button id="manage-tracks" type="button">트랙 관리</button></div>
       <label class="ripple-mode"><input id="ripple-trim" type="checkbox">리플 트림</label>
+      <div class="tool-group"><button id="sequence-marks" type="button">마커·구간</button></div>
       <div class="zoom"><label for="timeline-zoom">확대</label><input aria-label="타임라인 확대" type="range" id="timeline-zoom" min="25" max="200" value="72" step="1"></div>
     </header>
     <div id="timeline-scroll" aria-label="타임라인 트랙"><div id="timeline"></div></div>
   </section>
 </main>
-<footer class="footbar"><span><span class="status-dot"></span>이 컴퓨터에서 편집 중</span><div class="export-activity"><span id="export-status" role="status" aria-live="polite"></span><a id="export-link" download hidden>MP4 열기</a></div><span class="keyboard-tip"><kbd>Space</kbd> 재생 / 정지 <kbd>⌘S</kbd> 저장</span></footer>
+<footer class="footbar"><span><span class="status-dot"></span>이 컴퓨터에서 편집 중</span><div class="export-activity"><span id="export-status" role="status" aria-live="polite"></span><button id="export-cancel" type="button" hidden>내보내기 취소</button><a id="export-link" download hidden>MP4 열기</a></div><span class="keyboard-tip"><kbd>Space</kbd> 재생 / 정지 <kbd>⌘S</kbd> 저장</span></footer>
 <dialog id="open-overlay" aria-labelledby="open-heading" aria-modal="true">
   <header class="modal-head"><div><p>내 작업</p><h2 id="open-heading">프로젝트 열기</h2></div><button id="close-project-open" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div id="project-list" aria-label="저장된 프로젝트"></div>
@@ -138,6 +139,19 @@
 <header class="modal-head"><h2 id="tracks-heading">트랙 관리</h2><button id="tracks-close" aria-label="닫기" title="닫기">×</button></header>
 <p class="tracks-note">위에 있는 영상 트랙이 화면 앞에 합성됩니다. 동기 이동을 켠 트랙은 리플 편집을 따라갑니다.</p>
 <div id="tracks-list"></div>
+</dialog>
+<dialog id="marks-dialog" aria-labelledby="marks-heading">
+<header class="modal-head"><h2 id="marks-heading">마커·구간</h2><button id="marks-close" title="닫기" aria-label="닫기">×</button></header>
+<div class="marks-body">
+  <p><span>재생 위치</span> <output id="marks-current"></output></p>
+  <form id="mark-new"><label for="mark-name">마커 이름</label><input id="mark-name" required maxlength="80"><button type="submit">현재 위치에 추가</button></form>
+  <div id="marks-list"></div>
+  <div class="marks-range">
+    <button id="range-in" type="button">현재 위치를 구간 시작으로</button><output id="range-in-value"></output>
+    <button id="range-out" type="button">현재 위치를 구간 끝으로</button><output id="range-out-value"></output>
+  </div>
+  <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button></div>
+</div>
 </dialog>
 </body>
 </html>

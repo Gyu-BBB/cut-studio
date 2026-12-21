@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+"""Serialize a preview snapshot as PSD v1 ordinary raster layers."""
+import json
+import shutil
+import struct
+import tempfile
+
+from psd_io import HEADER, PSD_MIME
+
+MAX_WIDTH = 8192
+MAX_PIXELS = 12_000_000
+MAX_BYTES = 96 * 1024**2
+MAX_META = 8192
+MAX_LAYERS = 16
+SIZE = struct.Struct('>I')
+
+
+def snapshot(packet):
+    if not 4 < len(packet) <= MAX_BYTES + MAX_META + 4:
+        raise ValueError('PSD snapshot is incomplete or too large.')
+    size = SIZE.unpack_from(packet)[0]
+    if not 1 <= size <= MAX_META or size > len(packet)-4:
+        raise ValueError('Invalid PSD snapshot manifest size.')
+    try:
+        doc = json.loads(packet[4:4+size].decode('utf-8'))
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise ValueError('Invalid PSD snapshot manifest.') from exc
+    if not isinstance(doc,dict):
+        raise ValueError('Invalid PSD snapshot manifest.')
+    width,height,names=doc.get('width'),doc.get('height'),doc.get('names')
+    if type(width) is not int or type(height) is not int or not (1<=width<=MAX_WIDTH and 1<=height<=MAX_WIDTH and width*height<=MAX_PIXELS):
+        raise ValueError('PSD snapshot dimensions exceed the local limit.')
+    if not isinstance(names,list) or not 1<=len(names)<=MAX_LAYERS or not all(isinstance(n,str) and len(n)<=80 for n in names):
+        raise ValueError('Invalid PSD layer names or count.')
+    frame=width*height*4
+    image=4+size
+    if (len(names)+1)*frame>MAX_BYTES or len(packet)!=image+(len(names)+1)*frame:
+        raise ValueError('Incomplete PSD frame data or snapshot too large.')
+    view=memoryview(packet)
+    return width,height,view[image:image+frame],[
+        (name,view[image+j*frame:image+(j+1)*frame]) for j,name in enumerate(names,1)
+    ]
+
+
+def layer_bounds(rgba,width,height):
+    # Crop payload to nontransparent area while preserving its original canvas coordinates.
+    alpha=rgba[3::4].tobytes()
+    x0=width;x1=0;y0=height;y1=0
+    for y in range(height):
+        start=y*width
+        row=alpha[start:start+width]
+        leading=width-len(row.lstrip(b'\0'))
+        if leading==width:
+            continue
+        right=len(row.rstrip(b'\0'))
+        x0=min(x0,leading);x1=max(x1,right);y0=min(y0,y);y1=y+1
+    if y1==0:
+        return 0,0,1,1
+    return y0,x0,y1,x1
+
+
+def label_bytes(name):
+    name=''.join(c if c.isprintable() else ' ' for c in name).strip() or 'Visual track'
+    legacy=name.encode('mac_roman','replace')[:255]
+    pascal=bytes((len(legacy),))+legacy+bytes((-(1+len(legacy)))%4)
+    uni=name.encode('utf-16-be')
+    data=SIZE.pack(len(uni)//2)+uni
+    return pascal+b'8BIMluni'+SIZE.pack(len(data))+data
+
+
+def channel_rows(f,rgba,width,box,channel):
+    top,left,bottom,right=box
+    f.write(b'\0\0') # raw 8-bit channel
+    for y in range(top,bottom):
+        start=(y*width+left)*4+channel
+        stop=start+(right-left)*4
+        f.write(rgba[start:stop:4].tobytes())
+
+
+def encode(f,width,height,composite,layers):
+    """Layers are supplied bottom-to-top; enumerate and emit Photoshop's top-down order."""
+    if not (1 <= len(layers) <= MAX_LAYERS):
+        raise ValueError('At least one visual layer is required.')
+    if (len(layers)+1)*width*height*4>MAX_BYTES:
+        raise ValueError('PSD snapshot exceeds the local limit.')
+    descriptors=[]
+    channel_total=0
+    for name,rgba in reversed(layers):
+        top,left,bottom,right=box=layer_bounds(rgba,width,height)
+        length=(bottom-top)*(right-left)+2
+        extra=bytes(8)+label_bytes(name) # no per-layer mask, default blending ranges
+        chans=b''.join(struct.pack('>hI',chan,length) for chan in (0,1,2,-1))
+        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIMnorm\xff\0\0\0'+SIZE.pack(len(extra))+extra
+        descriptors.append((descriptor,box,rgba))
+        channel_total+=length*4
+    unpadded=2+sum(len(rec) for rec,_,_ in descriptors)+channel_total
+    layer_info=unpadded+(unpadded%2)
+    f.write(HEADER.pack(b'8BPS',1,bytes(6),3,height,width,8,3))
+    f.write(bytes(8)) # no color-mode data, no image resource blocks
+    f.write(SIZE.pack(4+layer_info+4))
+    f.write(SIZE.pack(layer_info))
+    f.write(struct.pack('>h',len(descriptors)))
+    for record,_,_ in descriptors:
+        f.write(record)
+    for _,box,rgba in descriptors:
+        for channel in range(4):
+            channel_rows(f,rgba,width,box,channel)
+    if unpadded%2:
+        f.write(b'\0')
+    f.write(bytes(4)) # no global layer mask
+    f.write(bytes(2)) # raw RGB embedded composite with editor's black canvas background
+    row_bytes=width*4
+    for channel in range(3):
+        for y in range(height):
+            off=y*row_bytes
+            f.write(composite[off+channel:off+row_bytes:4].tobytes())
+
+
+def dispatch(handler):
+    packet=handler.data(MAX_BYTES+MAX_META+4)
+    width,height,composite,layers=snapshot(packet)
+    with tempfile.TemporaryFile(prefix='cut-layered-psd-') as target:
+        encode(target,width,height,composite,layers)
+        out_size=target.tell()
+        target.seek(0)
+        handler.send_response(200)
+        handler.send_header('Content-Type',PSD_MIME)
+        handler.send_header('Content-Disposition','attachment; filename="cut-studio-layers.psd"')
+        handler.send_header('X-Content-Type-Options','nosniff')
+        handler.send_header('Cache-Control','no-store')
+        handler.send_header('Content-Length',str(out_size))
+        handler.end_headers()
+        shutil.copyfileobj(target,handler.wfile,length=1024*1024)

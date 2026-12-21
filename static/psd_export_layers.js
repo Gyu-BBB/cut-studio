@@ -1,0 +1,57 @@
+(() => {
+  'use strict';
+  const words={
+    ko:{title:'레이어 PSD',help:'현재 프레임의 영상·이미지·제목 트랙을 각각 픽셀 레이어로 PSD에 저장합니다.',busy:'PSD 레이어를 내보내고 있어요…',saved:'현재 프레임을 레이어 PSD로 저장했어요.',none:'현재 프레임에 저장할 영상·이미지·텍스트 레이어가 없어요.',large:'선택한 레이어와 해상도가 PSD 저장 한도를 넘어요. 트랙을 숨기거나 해상도를 낮춰 주세요.',failed:'레이어 PSD를 저장하지 못했어요. 미리보기가 로드된 다음 다시 시도하세요.'},
+    en:{title:'Layered PSD',help:'Save visible video, image, and title tracks at the current frame as raster PSD layers.',busy:'Exporting PSD layers…',saved:'The current frame was saved as a layered PSD.',none:'No visible video, image or title layers at the current frame.',large:'The resolution or layer count exceeds the PSD export limit. Hide tracks or reduce the project resolution.',failed:'Layered PSD export failed. Try again after the preview finishes loading.'}
+  };
+  function mount({notify,getFrameLayers}){
+    const anchor=document.querySelector('#psd-export-button');
+    const viewer=document.querySelector('.viewer-panel .panel-head');
+    if(!viewer||document.getElementById('psd-layered-export'))return;
+    const button=document.createElement('button');button.type='button';button.id='psd-layered-export';
+    const t=()=>words[document.documentElement.lang==='en'?'en':'ko'];
+    let busy=false;
+    const refresh=()=>{button.textContent=t().title;button.title=t().help;button.disabled=busy;};
+    if(anchor)anchor.after(button);else viewer.append(button);
+    const known=(text)=>new Error(text);
+    function pixels(source,w,h){
+      if(source instanceof Uint8Array||source instanceof Uint8ClampedArray){
+        if(source.byteLength!==w*h*4)throw known(t().failed);
+        return source;
+      }
+      if(!source)throw known(t().failed);
+      const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(source,0,0,w,h);
+      return ctx.getImageData(0,0,w,h).data;
+    }
+    button.addEventListener('click',async()=>{
+      if(busy)return;
+      busy=true;refresh();notify(t().busy);
+      try{
+        const {width,height,composite,layers}=await getFrameLayers();
+        if(!Array.isArray(layers)||!layers.length)throw known(t().none);
+        if(!Number.isInteger(width)||!Number.isInteger(height)||Math.min(width,height)<1||Math.max(width,height)>8192||
+           width*height>12e6||layers.length>16||(layers.length+1)*width*height*4>96*1024**2)throw known(t().large);
+        const names=layers.map((l,i)=>Array.from(String(l.name||'Layer '+(i+1))).slice(0,80).join(''));
+        const manifest=new TextEncoder().encode(JSON.stringify({width,height,names}));
+        const header=new ArrayBuffer(4);new DataView(header).setUint32(0,manifest.byteLength,false);
+        const sources=[pixels(composite,width,height),...layers.map(l=>pixels(l.canvas,width,height))];
+        const resp=await fetch('/api/psd/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/octet-stream'},body:new Blob([header,manifest,...sources])});
+        if(!resp.ok){
+          const error=await resp.json().catch(()=>null);
+          throw known(document.documentElement.lang==='en'&&error?.error?error.error:t().failed);
+        }
+        const url=URL.createObjectURL(await resp.blob()),a=document.createElement('a');a.href=url;a.download='cut-studio-layers.psd';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);notify(t().saved);
+      }catch(e){
+        const fallback=t().failed;
+        const allowed=[t().none,t().large,t().failed];
+        notify(allowed.includes(e?.message)||document.documentElement.lang==='en'&&e?.message?e.message:fallback,true);
+      }finally{busy=false;refresh();}
+    });
+    new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+    refresh();
+  }
+  window.CutStudioPSDExportLayers={mount};
+})();

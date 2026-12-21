@@ -7,7 +7,7 @@
     track:['대상 영상 트랙','Destination video track'], start:['삽입 위치 (초)','Insert at (s)'], length:['편집 길이 (초)','Edit duration (s)'],
     clock:['동기 탐색 위치','Synced scrubber'], space:['공통 구간','Shared range'], cameras:['앵글 수','Angles'], off:['소스 시작 (초)','Source in (s)'],
     angle:['앵글','Angle'], cut:['이 위치에서 선택','Cut to angle here'], undo:['마지막 전환 제거','Remove last switch'],
-    apply:['타임라인에 추가','Add to timeline'], muted:['음소거된 미리보기 · 자동 동기화는 하지 않아요.','Muted preview · does not auto-sync sources.'],
+    apply:['타임라인에 추가','Add to timeline'], muted:['음소거된 미리보기 · 공통 음성 또는 수동으로 맞출 수 있어요.','Muted preview · sync using shared audio or align manually.'],
     duplicate:['앵글마다 다른 영상을 선택하세요.','Choose a different video for each angle.'],
     range:['앵글이 겹치는 길이가 한 프레임보다 짧아요. 소스 시작점을 수정하세요.','The angles overlap for less than a frame. Adjust the source in points.'],
     toEnd:['편집 끝점에서는 전환할 수 없어요.','Switch before the edit ends.'],
@@ -15,7 +15,13 @@
     done:['멀티캠 편집에 클립을 추가했어요.','Added the multicam cuts to the timeline.'],
     failed:['이 영상은 브라우저에서 미리 볼 수 없어요.','This video cannot be previewed in the browser.'],
     cutList:['전환 지점','Camera switches'], offNote:['위 숫자는 각 영상에서 공통 0초에 해당하는 소스 위치입니다. 오디오는 선택한 영상과 함께 전환돼요.','Source In is where shared time zero begins in each video. Audio follows the chosen angle.'],
-    play:['공통 구간 재생','Play shared range'], pause:['일시 정지','Pause']
+    play:['공통 구간 재생','Play shared range'], pause:['일시 정지','Pause'],
+    auto:['오디오로 동기화','Sync by audio'], scanning:['공통 음성을 찾는 중…','Matching the shared audio…'],
+    synced:['오디오를 기준으로 시작점을 맞췄어요. 필요하면 값을 조정하세요.','Aligned the audio. You can fine-tune the source in points.'],
+    uncertain:['일치 위치를 확실히 찾지 못했어요. 기존 시작점은 그대로예요.','No reliable match. The source in points were not changed.'],
+    silence:['맞출 소리가 너무 짧거나 작아요. 기존 시작점은 그대로예요.','The audio is too short or too quiet. The source in points were not changed.'],
+    noAudio:['오디오가 없는 앵글이 있어요. 기존 시작점은 그대로예요.','An angle has no audio. The source in points were not changed.'],
+    busy:['다른 동기화가 진행 중이에요. 기존 시작점은 그대로예요.','Another sync is running. The source in points were not changed.']
   };
   const tr=k=>words[k][document.documentElement.lang==='en'?1:0];
   const el=(tag,cls,label)=>{
@@ -30,7 +36,7 @@
   };
   const css='.mc-dialog{width:min(1000px,calc(100vw - 24px));max-height:calc(100dvh - 28px);color:var(--text);background:#1e1f27;border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 24px 80px #000a}.mc-dialog::backdrop{background:#08090cc9}.mc-body{display:grid;gap:12px;padding:15px}.mc-inputs,.mc-transport,.mc-footer{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.mc-body label{display:grid;gap:4px;min-width:0}.mc-body input,.mc-body select{font:inherit;background:#151720;color:var(--text);border:1px solid #393c4b;border-radius:6px;padding:4px;min-width:0;min-height:29px}.mc-body input[type=number]{width:95px}.mc-body p{font-size:12px;color:#b8bdcf;margin:0}.mc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}.mc-angle{display:grid;gap:7px;border:1px solid #464758;padding:8px;border-radius:9px;min-width:0}.mc-angle.is-current{border-color:#b7a5ff}.mc-angle video{width:100%;height:clamp(100px,22vh,220px);background:#07080b;object-fit:contain}.mc-transport input{flex:1;min-width:100px}.mc-list{display:flex;gap:6px;flex-wrap:wrap;max-height:110px;overflow:auto}.mc-list button{font-size:11px}.mc-footer{justify-content:flex-end}.mc-body [role=status]{color:#f8c5a9;min-height:18px}';
 
-  function mount({getProject,getPlayhead,apply,onOpen,notify}){
+  function mount({getProject,getPlayhead,apply,onOpen,notify,syncAudio}){
     const toolbar=document.querySelector('.timeline-toolbar');
     if(!toolbar||document.querySelector('#multicam-launch'))return;
     const style=el('style');style.textContent=css;document.head.append(style);
@@ -49,6 +55,7 @@
         return;
       }
       onOpen?.();
+      let syncGeneration=0;
       let state=[], at=0, end=0, max=0, switches=[{frame:0,angle:0}], custom=false, playing=false, epoch=0, epochFrame=0, raf=0;
       const dialog=el('dialog','mc-dialog');dialog.id='multicam-dialog';dialog.setAttribute('aria-labelledby','multicam-title');
       const header=el('header','modal-head'), title=el('h2',null,tr('title')), close=el('button',null,tr('close'));
@@ -76,7 +83,9 @@
       const display=el('output');display.htmlFor='multicam-scrub';
       const play=button('play','multicam-play');
       const install=button('apply','multicam-apply','primary'), deleteCut=button('undo','multicam-remove');
-      inputs.append(label('cameras',count),label('track',track),label('start',place),label('length',duration));
+      const sync=button('auto','multicam-sync');
+      if(!syncAudio)sync.hidden=true;
+      inputs.append(label('cameras',count),label('track',track),label('start',place),label('length',duration),sync);
       transport.append(play,scrub,display);
       footer.append(deleteCut,install);
       body.append(el('p',null,tr('hint')),inputs,grid,transport,list,el('p',null,tr('muted')),el('p',null,tr('offNote')),status,footer);
@@ -141,6 +150,7 @@
         const distinct=new Set(state.map(s=>s.asset.id)).size===state.length;
         error(!distinct?'duplicate':!end?'range':null);
         install.disabled=!distinct||end<1;
+        sync.disabled=!distinct;
         play.disabled=end<1;
         for(const s of state)s.cut.disabled=end<1;
         drawList();showPosition(true);
@@ -155,25 +165,25 @@
         drawList();showPosition();
       }
       function cameras(){
-        halt();release();state=[];switches=[{frame:0,angle:0}];at=0;custom=false;grid.replaceChildren();
+        syncGeneration++;halt();release();state=[];switches=[{frame:0,angle:0}];at=0;custom=false;grid.replaceChildren();
         for(let i=0;i<Number(count.value);i++){
           const asset=videos[i], card=el('div','mc-angle'), video=el('video'), videoChoice=select(videos.map(a=>[a.id,a.name]),'multicam-source-'+i);
           const offset=input('number','multicam-offset-'+i,0,asset.duration,'.000001'), cut=button('cut','multicam-cut-'+i);
-          const s={asset,card,video,inFrame:0,cut};state.push(s);
+          const s={asset,card,video,inFrame:0,cut,offset};state.push(s);
           video.muted=true;video.playsInline=true;video.preload='auto';
           video.setAttribute('aria-label',tr('angle')+' '+(i+1));
           video.addEventListener('loadedmetadata',()=>showPosition(true));
           video.addEventListener('error',()=>{if(video.hasAttribute('src'))error('failed');});
           videoChoice.value=asset.id;offset.value=0;
           const reset=()=>{
-            halt();s.asset=videos.find(a=>a.id===videoChoice.value)||s.asset;offset.max=timeNum(Math.max(0,floor(s.asset.duration)-1));
+            syncGeneration++;halt();s.asset=videos.find(a=>a.id===videoChoice.value)||s.asset;offset.max=timeNum(Math.max(0,floor(s.asset.duration)-1));
             s.inFrame=Math.min(frame(Number(offset.value)||0),Math.max(0,floor(s.asset.duration)-1));
             offset.value=timeNum(s.inFrame);
             video.src=validSource(s.asset);refresh();
           };
           videoChoice.addEventListener('change',reset);
           offset.addEventListener('change',()=>{
-            halt();s.inFrame=Math.min(Math.max(0,frame(Number(offset.value)||0)),Math.max(0,floor(s.asset.duration)-1));
+            syncGeneration++;halt();s.inFrame=Math.min(Math.max(0,frame(Number(offset.value)||0)),Math.max(0,floor(s.asset.duration)-1));
             offset.value=timeNum(s.inFrame);refresh();
           });
           cut.addEventListener('click',()=>selectAngle(i));
@@ -182,6 +192,30 @@
         }
         refresh();
       }
+      sync.addEventListener('click',async()=>{
+        halt();
+        const generation=++syncGeneration;
+        const ids=state.map(s=>s.asset.id);
+        install.disabled=true;sync.disabled=true;error('scanning');
+        let result;
+        try{result=await syncAudio(ids);}catch{result={ok:false,reason:'uncertain'};}
+        if(!dialog.open||generation!==syncGeneration)return;
+        if(!result?.ok){
+          refresh();
+          error(['uncertain','silence','noAudio','busy'].includes(result?.reason)?result.reason:'uncertain');
+          return;
+        }
+        const values=result.offsets;
+        if(!Array.isArray(values)||values.length!==state.length||
+           values.some((value,i)=>typeof value!=='number'||!Number.isFinite(value)||value<0||frame(value)>=floor(state[i].asset.duration))){
+          refresh();error('uncertain');return;
+        }
+        for(const [i,s] of state.entries()){
+          s.inFrame=frame(values[i]);
+          s.offset.value=timeNum(s.inFrame);
+        }
+        refresh();error('synced');
+      });
       count.addEventListener('change',cameras);
       scrub.addEventListener('input',()=>{halt();seek(Number(scrub.value));});
       duration.addEventListener('change',()=>{

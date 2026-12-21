@@ -2,6 +2,31 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "내보내기 취소": "Cancel export",
+  "내보내기를 취소했어요.": "Export cancelled.",
+
+  "현재 위치에 보이는 레이어가 없어요.": "No visible layers at the current frame.",
+  "이 프레임은 PSD 레이어 내보내기 한도를 넘어요.": "This frame exceeds the layered PSD export limits.",
+  "프레임을 읽지 못해 PSD를 저장하지 않았어요.": "The frame could not be read; no PSD was saved.",
+  "프로젝트가 바뀌어 PSD를 저장하지 않았어요.": "The project changed; no PSD was saved.",
+
+  "마커·구간": "Markers & Range",
+  "재생 위치": "Playhead",
+  "마커 이름": "Marker name",
+  "현재 위치에 추가": "Add at playhead",
+  "마커로 이동": "Go to marker",
+  "마커 삭제": "Delete marker",
+  "마커 위치 바꾸기": "Set marker to playhead",
+  "현재 위치를 구간 시작으로": "Set In at playhead",
+  "현재 위치를 구간 끝으로": "Set Out at playhead",
+  "구간 지우기": "Clear range",
+  "구간 MP4 내보내기": "Export range to MP4",
+  "마커는 100개까지 추가할 수 있어요.": "You can add up to 100 markers.",
+  "내보낼 구간의 시작과 끝을 지정하세요.": "Set both In and Out for the export range.",
+  "시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.": "In must precede Out and both must be inside the timeline.",
+  "구간 내보내기 중…": "Exporting range…",
+  "지정하지 않음": "Not set",
+
   "리플 트림": "Ripple Trim",
   "동기 이동": "Sync ripple",
   "리플 범위에 겹치는 클립이 있어 편집하지 않았어요.": "A clip overlaps the ripple range. Nothing was moved.",
