@@ -81,4 +81,3 @@ function render(root,clip,clips,update){
 }
 window.CutStudioAudioCrossfade=Object.freeze({intervals,envelope,render});
 })();
-

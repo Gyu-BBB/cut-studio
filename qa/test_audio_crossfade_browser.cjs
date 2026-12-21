@@ -117,4 +117,3 @@ const stored=c=>c?.audioCrossfade?.kind;
   console.log('PASS crossfade AAC equal gain/power, Web Audio taps, apply/remove/undo/reload, independent picture, FX/gain/mute, triple rejection:',{baseAmp,gain,power,webGains,rejected});
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});
-

@@ -55,4 +55,3 @@ def filter_suffix(fades):
     """Append after resampling to 48kHz, before track delay, volume, and mix."""
     return ''.join(f',afade=t={kind}:start_sample={start}:nb_samples={length}:curve={curve}'
                    for kind,start,length,curve in fades)
-
