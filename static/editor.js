@@ -1054,22 +1054,23 @@
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
     const available=$('preview-frame');if(available)available.textContent=project.width+' × '+project.height+' · '+project.fps+' fps';
   }
-  async function getFrameLayers({png=false}={}){
+  async function getFrameLayers({png=false,stillCanvas=false}={}){
+    const single=png||stillCanvas;
     stop();
-    const message=(ko,en)=>png&&locale()==='en-US'?en:tr(ko);
-    const unreadable=()=>png?message('프레임을 읽지 못해 PNG를 저장하지 않았어요.','Could not read the frame. PNG was not saved.'):tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.');
-    const outdated=()=>png?message('프로젝트가 바뀌어 PNG를 저장하지 않았어요.','The project changed. PNG was not saved.'):tr('프로젝트가 바뀌어 PSD를 저장하지 않았어요.');
+    const message=(ko,en)=>single&&locale()==='en-US'?en:tr(ko);
+    const unreadable=()=>stillCanvas?message('프레임을 읽지 못해 저장하지 않았어요.','Could not read the frame; it was not saved.'):png?message('프레임을 읽지 못해 PNG를 저장하지 않았어요.','Could not read the frame. PNG was not saved.'):tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.');
+    const outdated=()=>stillCanvas?message('프로젝트가 바뀌어 프레임을 저장하지 않았어요.','The project changed; the frame was not saved.'):png?message('프로젝트가 바뀌어 PNG를 저장하지 않았어요.','The project changed. PNG was not saved.'):tr('프로젝트가 바뀌어 PSD를 저장하지 않았어요.');
     const pid=project.id, rev=revision, fps=project.fps, width=project.width,height=project.height;
     const end=frameCount(anim()), time=Math.min(frameCount(playhead),end-1)/fps;
     if(end<1)throw Error(message('내보낼 타임라인이 비어 있어요.','There is nothing on the timeline to export.'));
     const live=project.clips.filter(c=>project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(window.CutStudioTransitions?.spatialAt(live,time))
-      throw Error(tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
+      throw Error(stillCanvas?message('푸시·슬라이드 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push or slide transitions.'):tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
     const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
     if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));
-    if(active.filter(c=>c.kind!=='text').length>24||(png?1:tracks.length+1)*width*height*4>96*1024**2)
-      throw Error(png?message('이 프레임은 PNG 내보내기 한도를 넘어요.','This frame exceeds PNG export limits.'):
+    if(active.filter(c=>c.kind!=='text').length>24||(single?1:tracks.length+1)*width*height*4>96*1024**2)
+      throw Error(stillCanvas?message('이 프레임은 정지 이미지 내보내기 한도를 넘어요.','This frame exceeds still image export limits.'):png?message('이 프레임은 PNG 내보내기 한도를 넘어요.','This frame exceeds PNG export limits.'):
         tr('이 프레임은 PSD 레이어 내보내기 한도를 넘어요.'));
     const media=new Map(), cleanup=[];
     function wait(el,ready,events){
@@ -1101,15 +1102,20 @@
       const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       async function capture(trackId){
-        const snap={ctx,media,time,trackId,transparent:png,incomplete:false};
+        const snap={ctx,media,time,trackId,transparent:single,incomplete:false};
         for(let i=0;i<24;i++){
           snap.incomplete=false;syncAndDraw(true,snap);
-          if(!snap.incomplete)return png?null:ctx.getImageData(0,0,width,height).data;
+          if(!snap.incomplete)return single?null:ctx.getImageData(0,0,width,height).data;
           await new Promise(ok=>setTimeout(ok,60));
         }
         throw Error(unreadable());
       }
       const composite=await capture(null), layers=[];
+      if(stillCanvas){
+        const isCurrent=()=>pid===project.id&&rev===revision;
+        if(!isCurrent())throw Error(outdated());
+        return {canvas,frame:Math.round(time*fps),isCurrent};
+      }
       if(png){
         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
         if(pid!==project.id||rev!==revision)throw Error(outdated());
@@ -1636,6 +1642,8 @@
       const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
       new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       refresh();
+      window.CutStudioStillFormats?.mount({getFrameLayers,notify,pngButton:png,onOpen:stop,
+        canOpen:()=>!png.disabled&&!$('psd-layered-export')?.disabled});
       png.addEventListener('click',async()=>{
         if(png.disabled)return;
         png.disabled=true;

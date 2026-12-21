@@ -1,0 +1,148 @@
+/* Still frame formats consume the same transparent canvas as Frame PNG. */
+(() => {
+  'use strict';
+  const cap=96*1024**2, maxDim=8192;
+  function encodeTIFF(width,height,rgba){
+    if (!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>maxDim||height>maxDim||
+        width*height*4>cap||!(rgba instanceof Uint8ClampedArray||rgba instanceof Uint8Array)||rgba.byteLength!==width*height*4)
+      throw new RangeError('Invalid TIFF raster');
+    // TIFF 6.0, little endian/chunky RGB, RGBA with straight (unassociated) alpha.
+    const line=width*4, rows=Math.min(height,Math.max(1,Math.min(64,Math.floor(65536/line))));
+    const strips=Math.ceil(height/rows), entries=15;
+    const padded=(v)=>(v+3)&~3;
+    const bits=padded(8+2+entries*12+4), dpi=bits+8;
+    const offs=dpi+8, counts=offs+(strips>1?strips*4:0), raster=counts+(strips>1?strips*4:0);
+    const header=new ArrayBuffer(raster), v=new DataView(header);
+    const s=(at,n)=>v.setUint16(at,n,true), l=(at,n)=>v.setUint32(at,n,true);
+    s(0,0x4949);s(2,42);l(4,8);s(8,entries);
+    const tags=[
+      [256,4,1,width],[257,4,1,height],[258,3,4,bits],[259,3,1,1],[262,3,1,2],
+      [273,4,strips,strips===1?raster:offs],[274,3,1,1],[277,3,1,4],[278,4,1,rows],
+      [279,4,strips,strips===1?rgba.byteLength:counts],[282,5,1,dpi],[283,5,1,dpi],
+      [284,3,1,1],[296,3,1,2],[338,3,1,2]
+    ];
+    tags.forEach(([tag,type,count,value],i)=>{
+      const at=10+i*12;
+      s(at,tag);s(at+2,type);l(at+4,count);
+      if(type===3&&count===1)s(at+8,value);else l(at+8,value);
+    });
+    // Last IFD pointer is zero. Four 8-bit channels; conventional 96 px/in metadata.
+    for(let i=0;i<4;i++)s(bits+i*2,8);
+    l(dpi,96);l(dpi+4,1);
+    if(strips>1)for(let i=0;i<strips;i++){
+      l(offs+i*4,raster+i*rows*line);
+      l(counts+i*4,Math.min(rows,height-i*rows)*line);
+    }
+    return new Blob([header,rgba],{type:'image/tiff'});
+  }
+  const words={
+    ko:{
+      button:'정지 이미지',title:'정지 이미지 형식',hint:'현재 합성 프레임을 프로젝트 해상도로 저장합니다.',
+      format:'파일 형식',png:'PNG · 투명도 유지',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
+      matte:'JPEG 배경색',matteHint:'투명한 부분은 이 색으로 합쳐지고, JPEG에는 투명도가 남지 않아요.',
+      quality:'JPEG 품질',tiffHint:'8비트 RGBA로 투명도를 유지합니다. 압축하지 않아 파일이 클 수 있어요.',
+      pngHint:'8비트 RGBA로 투명도를 유지합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
+      success:'현재 프레임을 {0}로 저장했어요.',failure:'현재 프레임을 저장하지 못했어요.',
+    },
+    en:{
+      button:'Still',title:'Still image format',hint:'Save the current composite at the project resolution.',
+      format:'File format',png:'PNG · preserve transparency',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
+      matte:'JPEG background',matteHint:'Transparent areas are composited over this color. JPEG cannot retain transparency.',
+      quality:'JPEG quality',tiffHint:'Keeps transparency as 8-bit RGBA. Uncompressed TIFF files can be large.',
+      pngHint:'Keeps transparency as 8-bit RGBA.',save:'Save frame',saving:'Saving frame…',close:'Close',
+      success:'Saved the current frame as {0}.',failure:'Could not save the current frame.',
+    }
+  };
+  function mount({getFrameLayers,notify,canOpen,onOpen,pngButton}){
+    if(!pngButton||document.getElementById('still-format-dialog'))return;
+    const text=()=>words[document.documentElement.lang==='en'?'en':'ko'];
+    const el=(tag,role)=>{const node=document.createElement(tag);if(role)node.id=role;return node;};
+    const opener=el('button','open-still-formats');opener.type='button';opener.setAttribute('aria-haspopup','dialog');
+    pngButton.after(opener);
+    const dialog=el('dialog','still-format-dialog');dialog.setAttribute('aria-labelledby','still-formats-title');
+    const header=el('header');header.className='modal-head';
+    const heading=el('h2','still-formats-title'),close=el('button','close-still-formats');close.type='button';
+    header.append(heading,close);
+    const form=el('form','still-formats-form'), intro=el('p');
+    const label=(id,node)=>{
+      const l=el('label'), word=el('span',id);l.append(word,node);return [l,word];
+    };
+    const choose=el('select','still-format-select');
+    const options=Object.fromEntries(['png','jpeg','tiff'].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
+    const [format,formatLabel]=label('still-format-label',choose);
+    const flatten=el('div','still-jpeg-options');
+    const color=el('input','still-jpeg-matte');color.type='color';color.value='#ffffff';
+    const [matte,matteLabel]=label('still-matte-label',color);
+    const quality=el('input','still-jpeg-quality');quality.type='range';quality.min='70';quality.max='100';quality.value='95';
+    const qPercent=el('output','still-jpeg-quality-value');qPercent.htmlFor=quality.id;
+    const qualityFields=el('span');qualityFields.className='still-quality-fields';qualityFields.append(quality,qPercent);
+    const [q,qLabel]=label('still-quality-label',qualityFields);
+    // A labelled control even though the range and its numeric readout share a wrapper.
+    quality.setAttribute('aria-labelledby',qLabel.id);
+    flatten.append(matte,q);
+    const note=el('p','still-format-hint');note.setAttribute('aria-live','polite');
+    const status=el('p','still-format-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+    const save=el('button','save-still-format');save.type='submit';save.className='primary';
+    form.append(intro,format,flatten,note,status,save);dialog.append(header,form);document.body.append(dialog);
+    let busy=false,errorMessage='';
+    function refresh(){
+      const t=text(),mt=choose.value;
+      opener.textContent=t.button;opener.title=t.title;opener.setAttribute('aria-label',t.title);
+      heading.textContent=t.title;close.textContent=t.close;intro.textContent=t.hint;
+      formatLabel.textContent=t.format;matteLabel.textContent=t.matte;qLabel.textContent=t.quality;
+      for(const key of Object.keys(options))options[key].textContent=t[key];
+      flatten.hidden=mt!=='jpeg';qPercent.textContent=quality.value+'%';
+      note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:t.pngHint;
+      status.textContent=busy?t.saving:errorMessage;
+      save.textContent=busy?t.saving:t.save;
+      save.disabled=close.disabled=choose.disabled=color.disabled=quality.disabled=busy;
+      form.setAttribute('aria-busy',String(busy));
+    }
+    const encodeCanvas=(canvas,type,qualityValue)=>new Promise((resolve,reject)=>{
+      canvas.toBlob(b=>b&&b.type===type?resolve(b):reject(new Error(text().failure)),type,qualityValue);
+    });
+    async function encodeCanvasStill(canvas,type){
+      if(type==='png')return encodeCanvas(canvas,'image/png');
+      const w=canvas.width,h=canvas.height;
+      if(type==='tiff'){
+        const d=canvas.getContext('2d').getImageData(0,0,w,h).data;
+        return encodeTIFF(w,h,d);
+      }
+      const flattened=el('canvas');
+      flattened.width=w;flattened.height=h;
+      const ctx=flattened.getContext('2d',{alpha:false});
+      ctx.fillStyle=/^#[0-9a-f]{6}$/i.test(color.value)?color.value:'#ffffff';
+      ctx.fillRect(0,0,w,h);ctx.drawImage(canvas,0,0);
+      return encodeCanvas(flattened,'image/jpeg',Number(quality.value)/100);
+    }
+    opener.addEventListener('click',()=>{
+      if(dialog.open||busy||!canOpen())return;
+      onOpen?.();errorMessage='';refresh();dialog.showModal();
+    });
+    close.addEventListener('click',()=>{if(!busy)dialog.close();});
+    dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+    choose.addEventListener('change',()=>{errorMessage='';refresh();});
+    quality.addEventListener('input',refresh);
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(busy||!dialog.open)return;
+      const mt=choose.value;
+      if(!Object.hasOwn(options,mt))return;
+      busy=true;errorMessage='';refresh();
+      try{
+        const {canvas,frame,isCurrent}=await getFrameLayers({stillCanvas:true});
+        const blob=await encodeCanvasStill(canvas,mt);
+        if(!isCurrent())throw new Error(document.documentElement.lang==='en'?'The project changed; the frame was not saved.':'프로젝트가 바뀌어 프레임을 저장하지 않았어요.');
+        const a=el('a'),url=URL.createObjectURL(blob);
+        a.href=url;a.download='cut-studio-frame-'+String(frame).padStart(6,'0')+(mt==='jpeg'?'.jpg':'.'+mt);
+        a.click();setTimeout(()=>URL.revokeObjectURL(url),2500);
+        notify(text().success.replace('{0}',mt.toUpperCase()));dialog.close();
+      }catch(ex){errorMessage=ex?.message||text().failure;notify(errorMessage,true);}
+      finally{busy=false;refresh();}
+    });
+    window.addEventListener('cutstudio:language',refresh);
+    refresh();
+  }
+  const api=Object.freeze({mount,encodeTIFF});
+  if(typeof module==='object'&&module?.exports)module.exports=api;
+  if(typeof window==='object')window.CutStudioStillFormats=api;
+})();
