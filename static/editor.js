@@ -1525,6 +1525,16 @@
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
   button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
+  window.CutStudioPrecisionEdit?.mount({getProject:()=>project,getSelection:()=>selected,label,stop,maxTime:UPPER_TIME,
+    apply:changes=>{
+      const patches=new Map(changes.map(change=>[change.id,change.patch]));
+      mutate(()=>{
+        for(const c of project.clips)if(patches.has(c.id))Object.assign(c,patches.get(c.id));
+        releaseAll();
+      });
+    },
+    notify:key=>notify(key==='precisionDone'?'프레임 편집을 적용했어요. 실행 취소로 되돌릴 수 있습니다.':'먼저 타임라인에서 편집할 클립을 선택하세요.',key!=='precisionDone')
+  });
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
   window.addEventListener('keydown',ev=>{

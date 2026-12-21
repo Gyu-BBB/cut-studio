@@ -150,6 +150,8 @@ window.CutStudioLocale = (() => {
   "지정하지 않음": "Not set",
 
   "리플 트림": "Ripple Trim",
+  "먼저 타임라인에서 편집할 클립을 선택하세요.": "Select a timeline clip first.",
+  "프레임 편집을 적용했어요. 실행 취소로 되돌릴 수 있습니다.": "Frame edit applied. Undo is available.",
   "미디어를 가져오는 동안 프로젝트가 바뀌었어요. 다른 프로젝트의 목록에는 추가하지 않았어요.": "The project changed during import. The media was not added to the other project.",
   "경계 스냅": "Boundary snapping",
   "켜짐": "On",
