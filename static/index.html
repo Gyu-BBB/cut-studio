@@ -48,6 +48,11 @@
       <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv"></div>
       <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
       <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
+      <div class="proxy-batch">
+        <div class="proxy-batch-actions"><button id="proxy-batch-start" type="button">선택 영상 일괄 프록시</button><button id="proxy-batch-cancel" type="button" hidden>대기 모두 취소</button></div>
+        <output id="proxy-batch-status" role="status" aria-live="polite"></output>
+        <ul id="proxy-batch-queued"></ul>
+      </div>
       <div id="asset-list" class="asset-list" aria-label="가져온 미디어"></div>
       <div class="media-foot">원본 파일은 변경하지 않아요.</div>
     </aside>

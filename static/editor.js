@@ -524,16 +524,124 @@
     }catch(e){alertError(e);}
     finally{proxies.delete(id);renderAssets();}
   }
+  const batchStart=$('proxy-batch-start'),batchCancel=$('proxy-batch-cancel'),batchStatus=$('proxy-batch-status'),
+        batchQueued=$('proxy-batch-queued');
+  const proxyPicks=new Set();
+  let proxyPickOwner=project.id,queueSignature='';
+  const batchKey='cutStudioActiveProxyBatchV1',MAX_BATCH=6;
+  let proxyBatch=null,batchStarting=false,batchCancelling=false,batchPoll=false,batchRevision=0;
+  const visibleAssets=()=>mediaBin?.visible(project)??project.assets;
+  function pendingProxyIds(){
+    if(proxyPickOwner!==project.id){proxyPicks.clear();proxyPickOwner=project.id;}
+    return visibleAssets().filter(a=>a.type==='video'&&!a.proxyUrl&&!proxies.has(a.id)&&proxyPicks.has(a.id)).map(a=>a.id);
+  }
+  function refreshProxyBatch(){
+    const items=proxyBatch?.items||[], counts={queued:0,running:0,complete:0,cancelled:0,failed:0};
+    for(const item of items)if(Object.hasOwn(counts,item.state))counts[item.state]++;
+    batchStart.disabled=batchStarting||proxyBatch?.state==='running'||!pendingProxyIds().length;
+    batchCancel.hidden=!counts.queued;
+    batchCancel.disabled=batchCancelling;
+    batchStatus.dataset.state=proxyBatch?.state||'idle';
+    batchStatus.dataset.queued=String(counts.queued);batchStatus.dataset.running=String(counts.running);
+    batchStatus.dataset.complete=String(counts.complete);batchStatus.dataset.cancelled=String(counts.cancelled);
+    batchStatus.textContent=items.length?tr('프록시: 대기 {0} · 진행 {1} · 완료 {2} · 취소 {3} · 실패 {4}',
+      counts.queued,counts.running,counts.complete,counts.cancelled,counts.failed):'';
+    const waiting=items.filter(item=>item.state==='queued');
+    const signature=JSON.stringify([locale(),project.id,batchCancelling,waiting.map(item=>item.assetId)]);
+    if(queueSignature===signature)return;
+    queueSignature=signature;
+    const nodes=waiting.map(item=>{
+      const row=el('li'), name=project.assets.find(a=>a.id===item.assetId)?.name||item.assetId;
+      const title=el('span',null,name), action=el('button','proxy-queued-cancel',tr('취소'));
+      action.type='button';action.dataset.assetId=item.assetId;action.disabled=batchCancelling;
+      action.setAttribute('aria-label',tr('{0} 대기 취소',name));
+      action.addEventListener('click',()=>void cancelWaitingProxy(item.assetId));
+      row.append(title,action);return row;
+    });
+    batchQueued.replaceChildren(...nodes);
+  }
+  function acceptProxyBatch(report){
+    if(proxyBatch?.id===report.id&&JSON.stringify(proxyBatch.items)===JSON.stringify(report.items))return;
+    proxyBatch=report;batchRevision++;
+    let changed=false;
+    for(const item of report.items){
+      if(item.state!=='complete'||!item.proxyUrl)continue;
+      const asset=project.assets.find(a=>a.id===item.assetId);
+      if(asset&&asset.proxyUrl!==item.proxyUrl){asset.proxyUrl=item.proxyUrl;changed=true;}
+    }
+    if(changed&&proxyMode&&!playing){releaseAll();syncAndDraw(true);}
+    try{
+      if(report.state==='running')sessionStorage.setItem(batchKey,report.id);
+      else sessionStorage.removeItem(batchKey);
+    }catch{}
+    renderAssets();
+  }
+  async function followProxyBatch(id){
+    if(batchPoll)return;
+    batchPoll=true;
+    let failures=0;
+    try{
+      while(proxyBatch?.id===id&&proxyBatch.state==='running'){
+        await new Promise(ok=>setTimeout(ok,430));
+        try{
+          const epoch=batchRevision,report=await api('/api/proxy-batch/'+encodeURIComponent(id));
+          if(epoch===batchRevision&&!batchCancelling)acceptProxyBatch(report);
+          failures=0;
+        }catch(e){
+          if(++failures>=3)throw e;
+        }
+      }
+    }catch(e){alertError(e);proxyBatch=null;try{sessionStorage.removeItem(batchKey);}catch{}renderAssets();}
+    finally{
+      batchPoll=false;
+      if(proxyBatch?.state==='running'&&proxyBatch.id!==id)void followProxyBatch(proxyBatch.id);
+    }
+  }
+  const batchPending=id=>proxyBatch?.items.some(c=>c.assetId===id&&(c.state==='queued'||c.state==='running'));
+  batchStart.addEventListener('click',async()=>{
+    if(batchStarting||proxyBatch?.state==='running')return;
+    const ids=pendingProxyIds();
+    if(!ids.length)return;
+    if(ids.length>MAX_BATCH){notify('한 번에 영상 6개까지 선택할 수 있어요.',true);return;}
+    batchStarting=true;refreshProxyBatch();
+    try{
+      const report=await json('/api/proxy-batch',{assetIds:ids});
+      ids.forEach(id=>proxyPicks.delete(id));
+      acceptProxyBatch(report);if(report.state==='running')void followProxyBatch(report.id);
+    }catch(e){alertError(e);}finally{batchStarting=false;refreshProxyBatch();}
+  });
+  async function cancelWaitingProxy(assetId=null){
+    if(batchCancelling||proxyBatch?.state!=='running')return;
+    batchCancelling=true;refreshProxyBatch();
+    const id=proxyBatch.id;
+    try{
+      // Do not let an earlier polling response restore a stale queued state.
+      const report=await json('/api/proxy-batch-cancel',assetId===null?{id}:{id,assetId});
+      if(proxyBatch?.id===id)acceptProxyBatch(report);
+    }catch(e){alertError(e);}finally{batchCancelling=false;refreshProxyBatch();}
+  }
+  batchCancel.addEventListener('click',()=>void cancelWaitingProxy());
+  window.addEventListener('cutstudio:language',refreshProxyBatch);
+  async function recoverProxyBatch(){
+    let id;
+    try{id=sessionStorage.getItem(batchKey);}catch{}
+    if(!id)return;
+    try{
+      const report=await api('/api/proxy-batch/'+encodeURIComponent(id));
+      acceptProxyBatch(report);if(report.state==='running')void followProxyBatch(report.id);
+    }catch{try{sessionStorage.removeItem(batchKey);}catch{}}
+  }
+  void recoverProxyBatch();
   function renderAssets(){
     const root=$('asset-list');if(!root)return;root.replaceChildren();
-    const shown=mediaBin?.visible(project)??project.assets;
+    const shown=visibleAssets();refreshProxyBatch();
     if(!shown.length){
       root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
     }
     for(const a of shown){
       const card=el('div','asset-card');card.dataset.assetId=a.id;card.draggable=true;
       card.addEventListener('dragstart',ev=>{ev.dataTransfer.setData('application/x-cut-asset',a.id);ev.dataTransfer.effectAllowed='copy';});
-      card.addEventListener('dblclick',ev=>{if(!ev.target.closest('button')) openSource(a.id);});
+      card.addEventListener('dblclick',ev=>{if(!ev.target.closest('button,input')) openSource(a.id);});
       const thumb=el('span','asset-thumb');
       if(a.type==='image'){const img=el('img');img.src=a.previewUrl||a.url;img.alt='';img.loading='lazy';thumb.append(img);}
       else {thumb.textContent= a.type==='audio'?'♫':'▶';thumb.setAttribute('aria-hidden','true');}
@@ -541,11 +649,20 @@
       const add=el('button','asset-add','+');add.type='button';add.setAttribute('aria-label',tr('{0} 타임라인에 추가',a.name));add.title=tr('재생 위치에 추가');
       add.addEventListener('click',()=>addAsset(a.id));card.append(thumb,info,add);
       if(a.type==='video'){
-        const b=el('button','proxy-asset',a.proxyUrl?'✓':proxies.has(a.id)?'…':'P');b.type='button';
-        b.title=tr(a.proxyUrl?'프록시 준비됨':proxies.has(a.id)?'프록시 생성 중…':'프록시 만들기');
-        b.setAttribute('aria-label',a.proxyUrl||proxies.has(a.id)?b.title:tr('프록시 만들기: {0}',a.name));
-        b.disabled=!!a.proxyUrl||proxies.has(a.id);
+        const b=el('button','proxy-asset',a.proxyUrl?'✓':(proxies.has(a.id)||batchPending(a.id))?'…':'P');b.type='button';
+        b.title=tr(a.proxyUrl?'프록시 준비됨':(proxies.has(a.id)||batchPending(a.id))?'프록시 생성 중…':'프록시 만들기');
+        b.setAttribute('aria-label',a.proxyUrl||proxies.has(a.id)||batchPending(a.id)?b.title:tr('프록시 만들기: {0}',a.name));
+        b.disabled=!!a.proxyUrl||proxies.has(a.id)||batchPending(a.id);
         b.addEventListener('click',()=>makeProxy(a.id));card.append(b);
+        if(!a.proxyUrl&&!proxies.has(a.id)&&!batchPending(a.id)){
+          const pick=el('input','proxy-batch-pick');pick.type='checkbox';pick.checked=proxyPicks.has(a.id);
+          pick.setAttribute('aria-label',tr('일괄 프록시에 {0} 선택',a.name));pick.title=tr('일괄 프록시에 {0} 선택',a.name);
+          pick.addEventListener('change',()=>{
+            if(pick.checked)proxyPicks.add(a.id);else proxyPicks.delete(a.id);
+            refreshProxyBatch();
+          });
+          card.append(pick);
+        }
       }
       root.append(card);
     }

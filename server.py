@@ -2,6 +2,7 @@
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
 import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +52,13 @@ TASKS: dict[str,dict] = {}
 ACTIVE_RENDER={}
 LOCK = threading.Lock()
 PROXY_TASKS={}
+PROXY_PENDING=deque()
+PROXY_DRAINING=False
+PROXY_BATCHES={}
+PROXY_FAILURES={}
+PROXY_BATCH_LIMIT=6
+PROXY_QUEUE_LIMIT=8
+PROXY_HISTORY_LIMIT=16
 PROXY_POOL=ThreadPoolExecutor(max_workers=1,thread_name_prefix='proxy')
 POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix='render')
 MAX_FILE = 4 * 1024**3
@@ -292,8 +300,61 @@ def asset_public(a):
         public['proxyUrl']='/proxy/'+a['id']
     return public
 
-def render_proxy(id_):
+def _proxy_source(id_):
+    a,_=read_asset(id_)
+    if a.get('type')!='video':raise ValueError('영상만 프록시를 만들 수 있어요.')
+
+
+def _proxy_available(id_):
+    p=proxy_path(id_)
+    return p.is_file() and not p.is_symlink()
+
+
+def _batch_proxy_state(batch_id):
+    rows=PROXY_BATCHES.get(batch_id)
+    if rows is None:raise ValueError('프록시 일괄 작업을 찾지 못했어요.')
+    items=[{k:row[k] for k in ('assetId','state','proxyUrl','error') if k in row} for row in rows]
+    return {'id':batch_id,'state':'running' if any(item['state'] in ('queued','running') for item in items) else 'complete',
+            'items':items}
+
+
+def _schedule_proxy(row):
+    # Submit one draining future, not one future per item. Cancelled items
+    # are removed from this bounded deque, so repeated cancellation does
+    # not leave tombstones in a ThreadPoolExecutor's hidden FIFO.
+    global PROXY_DRAINING
+    id_=row['assetId']
+    PROXY_TASKS[id_]=row
+    PROXY_PENDING.append(row)
+    PROXY_FAILURES.pop(id_,None)
+    if PROXY_DRAINING:return
+    PROXY_DRAINING=True
+    try:
+        PROXY_POOL.submit(_drain_proxies)
+    except RuntimeError:
+        PROXY_DRAINING=False
+        PROXY_PENDING.remove(row)
+        PROXY_TASKS.pop(id_,None)
+        row.update(state='failed',error='프록시 생성에 실패했어요.')
+
+
+def _drain_proxies():
+    global PROXY_DRAINING
+    while True:
+        with LOCK:
+            if not PROXY_PENDING:
+                PROXY_DRAINING=False
+                return
+            row=PROXY_PENDING.popleft()
+        render_proxy(row['assetId'],row)
+
+
+def render_proxy(id_,row):
+    with LOCK:
+        if PROXY_TASKS.get(id_) is not row or row['state']!='queued':return
+        row['state']='running'
     tmp=None
+    outcome={'state':'failed','error':'프록시 생성에 실패했어요.'}
     try:
         a,source=read_asset(id_)
         p=proxy_path(id_)
@@ -307,33 +368,94 @@ def render_proxy(id_):
             raise ValueError('프록시 생성에 실패했어요.')
         os.replace(tmp,p)
         outcome={'state':'complete','proxyUrl':'/proxy/'+id_}
-    except (ValueError,OSError,subprocess.SubprocessError):
-        outcome={'state':'failed','error':'프록시 생성에 실패했어요.'}
+    except Exception:
+        # Keep the single drain worker alive even if a local media entry was damaged.
+        pass
     finally:
         if tmp:
             with contextlib.suppress(OSError):tmp.unlink()
         with LOCK:
-            if outcome['state']=='complete': PROXY_TASKS.pop(id_,None)
-            else: PROXY_TASKS[id_]=outcome
+            if PROXY_TASKS.get(id_) is row:
+                PROXY_TASKS.pop(id_,None)
+                row.update(outcome)
+                if outcome['state']=='failed':
+                    PROXY_FAILURES[id_]=outcome
+                    if len(PROXY_FAILURES)>64:PROXY_FAILURES.pop(next(iter(PROXY_FAILURES)))
+
 
 def get_proxy(id_):
-    a,_=read_asset(id_)
-    if a.get('type')!='video':raise ValueError('영상만 프록시를 만들 수 있어요.')
+    _proxy_source(id_)
     with LOCK:
-        if proxy_path(id_).is_file() and not proxy_path(id_).is_symlink():
-            return {'state':'complete','proxyUrl':'/proxy/'+id_}
-        return PROXY_TASKS.get(id_, {'state':'absent'}).copy()
+        if _proxy_available(id_):return {'state':'complete','proxyUrl':'/proxy/'+id_}
+        # Keep legacy one-asset callers polling queued work as 'running'.
+        if id_ in PROXY_TASKS:return {'state':'running'}
+        return PROXY_FAILURES.get(id_,{'state':'absent'}).copy()
+
 
 def queue_proxy(id_):
-    state=get_proxy(id_)
-    if state['state'] not in ('absent','failed'):return state
+    _proxy_source(id_)
     with LOCK:
-        if PROXY_TASKS.get(id_,{}).get('state')=='running':return PROXY_TASKS[id_].copy()
-        if sum(1 for a in PROXY_TASKS.values() if a['state']=='running')>=2:
-            raise ValueError('다른 프록시 생성이 끝난 뒤 다시 시도하세요.')
-        PROXY_TASKS[id_]={'state':'running'}
-    PROXY_POOL.submit(render_proxy,id_)
-    return {'state':'running'}
+        if _proxy_available(id_):return {'state':'complete','proxyUrl':'/proxy/'+id_}
+        if id_ in PROXY_TASKS:return {'state':'running'}
+        if len(PROXY_TASKS)>=2:raise ValueError('다른 프록시 생성이 끝난 뒤 다시 시도하세요.')
+        row={'assetId':id_,'state':'queued'}
+        _schedule_proxy(row)
+        return {'state':'running'} if row['state']=='queued' else {'state':row['state'],'error':row['error']}
+
+
+def queue_proxy_batch(payload):
+    if type(payload) is not dict or set(payload)!={'assetIds'}:
+        raise ValueError('프록시 일괄 작업은 영상 미디어 ID 목록을 받아요.')
+    ids=payload['assetIds']
+    if (type(ids) is not list or not 1<=len(ids)<=PROXY_BATCH_LIMIT
+        or any(not cleanid(i) for i in ids) or len(set(ids))!=len(ids)):
+        raise ValueError('일괄 프록시는 중복 없이 영상 1개에서 6개까지 선택하세요.')
+    for id_ in ids:_proxy_source(id_)
+    with LOCK:
+        have={id_ for id_ in ids if _proxy_available(id_)}
+        needed=[id_ for id_ in ids if id_ not in have]
+        if any(id_ in PROXY_TASKS for id_ in needed):
+            raise ValueError('선택한 영상에 이미 대기 중이거나 생성 중인 프록시가 있어요.')
+        if len(PROXY_TASKS)+len(needed)>PROXY_QUEUE_LIMIT:
+            raise ValueError('프록시 대기열이 가득 찼어요. 작업이 끝나거나 대기를 취소한 뒤 다시 시도하세요.')
+        if len(PROXY_BATCHES)>=PROXY_HISTORY_LIMIT:
+            old=next((key for key,rows in PROXY_BATCHES.items()
+                      if all(row['state'] not in ('queued','running') for row in rows)),None)
+            if old is None:raise ValueError('프록시 대기열이 가득 찼어요. 작업이 끝나거나 대기를 취소한 뒤 다시 시도하세요.')
+            PROXY_BATCHES.pop(old)
+        id_=uuid.uuid4().hex
+        rows=[{'assetId':x,'state':'complete','proxyUrl':'/proxy/'+x} if x in have else {'assetId':x,'state':'queued'} for x in ids]
+        PROXY_BATCHES[id_]=rows
+        for row in rows:
+            if row['state']=='queued':_schedule_proxy(row)
+        return _batch_proxy_state(id_)
+
+
+def proxy_batch(batch_id):
+    if not isinstance(batch_id,str) or not re.fullmatch('[a-f0-9]{32}',batch_id):
+        raise ValueError('프록시 일괄 작업을 찾지 못했어요.')
+    with LOCK:return _batch_proxy_state(batch_id)
+
+
+def cancel_proxy_batch(payload):
+    if type(payload) is not dict or set(payload) not in ({'id'},{'id','assetId'}):
+        raise ValueError('프록시 일괄 작업을 찾지 못했어요.')
+    batch_id=payload['id']
+    if not isinstance(batch_id,str) or not re.fullmatch('[a-f0-9]{32}',batch_id):
+        raise ValueError('프록시 일괄 작업을 찾지 못했어요.')
+    with LOCK:
+        _batch_proxy_state(batch_id)
+        rows=PROXY_BATCHES[batch_id]
+        requested=payload.get('assetId')
+        if 'assetId' in payload and (not cleanid(requested) or not any(row['assetId']==requested for row in rows)):
+            raise ValueError('이 일괄 작업에서 취소할 영상을 찾지 못했어요.')
+        for row in rows:
+            if row['state']!='queued' or requested is not None and row['assetId']!=requested:continue
+            asset_id=row['assetId']
+            row['state']='cancelled'
+            if PROXY_TASKS.get(asset_id) is row:PROXY_TASKS.pop(asset_id,None)
+            with contextlib.suppress(ValueError):PROXY_PENDING.remove(row)
+        return _batch_proxy_state(batch_id)
 
 def file_input(ext):
     if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
@@ -1010,6 +1132,8 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/api/waveform/'):
                 asset,path=read_asset(route.rsplit('/',1)[-1])
                 return self.payload(200,audio_wave.waveform(asset,path,FFMPEG,file_input(path.suffix.lower()),parse_qs(pieces.query)))
+            if route.startswith('/api/proxy-batch/'):
+                return self.payload(200,proxy_batch(route.rsplit('/',1)[-1]))
             if route.startswith('/api/proxy/'):
                 return self.payload(200,get_proxy(route.split('/')[-1]))
             if route.startswith('/proxy/'):
@@ -1117,13 +1241,17 @@ class Handler(BaseHTTPRequestHandler):
                             f.write(chunk);remaining-=len(chunk)
                     asset=store_media(filepath,id_,name)
                 return self.payload(201,{'asset':asset})
+            if self.path=='/api/proxy-batch':
+                return self.payload(202,queue_proxy_batch(json.loads(self.data(4096))))
+            if self.path=='/api/proxy-batch-cancel':
+                return self.payload(200,cancel_proxy_batch(json.loads(self.data(1024))))
             if self.path=='/api/proxy':
                 d=json.loads(self.data(2048))
                 if not isinstance(d,dict):raise ValueError('미디어 ID가 잘못됐어요.')
                 return self.payload(200,queue_proxy(d.get('assetId')))
             if self.path=='/api/shutdown':
                 with LOCK:
-                    if any(x['state']=='running' for x in PROXY_TASKS.values()):raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
+                    if PROXY_TASKS:raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
                     if any(x['state'] in ('queued','rendering') for x in TASKS.values()):
                         raise ValueError('내보내기가 끝난 뒤 종료하세요.')
                 self.payload(200,{'ok':True})
