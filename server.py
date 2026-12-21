@@ -757,8 +757,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
-            if self.path in ('/api/preset/check','/api/preset/apply'):
+            if self.path in ('/api/preset/export','/api/preset/check','/api/preset/apply'):
                 request=json.loads(self.data(visual_presets.MAX_PAYLOAD))
+                if self.path=='/api/preset/export':
+                    return self.payload(200,{'preset':visual_presets.export_preset(request,DATA,normalize_effects)})
                 if self.path=='/api/preset/check':
                     p=visual_presets.validate_preset(request,normalize_effects);cfg=p['settings']
                     return self.payload(200,{'summary':{'name':p['name'],'effects':len(cfg['effects']),'motion':len(cfg['motionKeys']),

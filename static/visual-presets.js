@@ -22,6 +22,13 @@ window.CutStudioPresets=(()=>{
     save.type=open.type='button';save.id='preset-export';open.id='preset-import';picker.type='file';picker.id='preset-file';picker.accept='.json,application/json';picker.hidden=true;
     if(busy){save.disabled=true;open.disabled=true;}
     const run=async f=>{if(busy)return;busy=true;save.disabled=open.disabled=true;try{await f();}catch(e){notify(e.message,true);}finally{busy=false;for(const k of ['preset-export','preset-import']){const b=document.getElementById(k);if(b)b.disabled=false;}}};
+    save.addEventListener('click',()=>run(async()=>{
+      const {preset}=await api('/api/preset/export',{name:name.value.trim()||tr('pickName'),clip});
+      if(getSelection().clip?.id!==clip.id)throw Error(tr('changed'));
+      const uri=URL.createObjectURL(new Blob([JSON.stringify(preset,null,2)+'\n'],{type:'application/json;charset=utf-8'}));
+      const a=make('a');a.href=uri;a.download=(preset.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+'.cutpreset.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
+    }));
     open.addEventListener('click',()=>picker.click());
     picker.addEventListener('change',()=>{
       const file=picker.files?.[0];picker.value='';if(!file)return;
@@ -41,7 +48,7 @@ window.CutStudioPresets=(()=>{
         update(clip.id,patch);notify(tr('applied'));
       });
     });
-    row.append(open,picker);section.append(h,row);root.append(section);
+    row.append(save,open,picker);section.append(h,name,row);root.append(section);
   }
   return Object.freeze({mount,render});
 })();
