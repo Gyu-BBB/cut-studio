@@ -2,7 +2,8 @@
 (() => {
 'use strict';
 const kinds={wipeLeft:['왼쪽에서 와이프','Wipe from left'],wipeRight:['오른쪽에서 와이프','Wipe from right'],
-             wipeUp:['아래에서 위로 와이프','Wipe upward'],wipeDown:['위에서 아래로 와이프','Wipe downward']};
+             wipeUp:['아래에서 위로 와이프','Wipe upward'],wipeDown:['위에서 아래로 와이프','Wipe downward'],
+             dipBlack:['검정으로 전환','Dip to black'],dipWhite:['흰색으로 전환','Dip to white']};
 const opaque=(c)=>c.opacity>0||c.opacity==null||c.transformKeys?.opacity?.length;
 const visual=(c)=>c&&['image','video'].includes(c.kind);
 const eps=.0001;

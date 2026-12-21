@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 
-KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown'}
+KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite'}
 _VISUAL={'video','image'}
 _ID=re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _EPS=0.0001
