@@ -71,6 +71,14 @@ def decode_composite(data, target, dir_, ffmpeg):
 def dispatch(handler, store_media, ffmpeg):
     if handler.path == '/api/psd/import':
         data = handler.data(MAX_PSD)
+        from psd_report import inspect, needs_composite_consent
+        report=inspect(data,16)
+        if not report['canFlatten']:
+            if report['layerCount'] is not None:
+                report['issues'].append({'code':'no_composite','level':'block'})
+            return handler.payload(422,{'error':'The PSD has no readable embedded composite.','report':report})
+        if needs_composite_consent(report) and handler.headers.get('X-PSD-Confirm-Loss')!='1':
+            return handler.payload(409,{'error':'Review what will be lost in the flattened PSD import.','report':report})
         label = unquote(handler.headers.get('X-Filename', '')[:4096])
         # We retain a safe display name only; all real paths are locally generated.
         basename = re.split(r'[/\\\\]', label)[-1]

@@ -235,8 +235,18 @@ def dispatch(handler, store_media):
     if capacity<1:
         raise ValueError('No room to add PSD layers to the project.')
     body=handler.data(MAX_PSD)
+    from psd_report import inspect, blocked
+    report=inspect(body,min(capacity,MAX_LAYERS))
+    if blocked(report):
+        return handler.payload(422,{'error':'This PSD cannot be imported as separate pixel layers.','report':report})
+    if report['issues'] and handler.headers.get('X-PSD-Confirm-Loss')!='1':
+        return handler.payload(409,{'error':'Review the PSD import notices before continuing.','report':report})
     with tempfile.TemporaryDirectory(prefix='cut-psd-layers-') as tmp:
-        records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS))
+        try:
+            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS))
+        except ValueError:
+            report['issues'].append({'code':'raster_data','level':'block'})
+            return handler.payload(422,{'error':'The PSD pixel data could not be decoded.','report':report})
         layers=[]
         for record in records:
             name=record['name']

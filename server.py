@@ -26,7 +26,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','transitions.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','transitions.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {

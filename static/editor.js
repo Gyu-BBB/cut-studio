@@ -1169,9 +1169,13 @@
     refreshMessages();
   });
   window.CutStudioExchange?.mount({api,json,notify,getProject:()=>project,loadProject,safeToChange});
-  window.CutStudioPSD?.mount({api,notify,getCanvas:()=>preview,addAssets:assets=>mutate(()=>project.assets.push(...assets))});
+  window.CutStudioPSD?.mount({api,notify,getCanvas:()=>preview,getProjectId:()=>project.id,addAssets:assets=>mutate(()=>project.assets.push(...assets))});
   window.CutStudioPSDLayers?.mount({api,notify,
     getContext:()=>({id:project.id,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
+    addComposite:(asset,pid)=>{
+      if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
+      mutate(()=>project.assets.push(asset));return true;
+    },
     addLayers:(layers,pid)=>{
       if(project.id!==pid||layers.length>Math.min(16-project.tracks.length,180-project.clips.length,500-project.assets.length)
          ||!layers.every(l=>l&&l.asset?.type==='image'&&typeof l.name==='string'))return false;

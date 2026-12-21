@@ -140,3 +140,12 @@
 .export-format-choice:has(input:checked){border-color:var(--accent);background:#2c263b}
 .export-format-choice strong,.export-format-choice small{display:block;line-height:1.4}
 .export-format-choice small{color:var(--muted);margin-top:2px}
+
+.psd-import-report { width:min(38rem,calc(100vw - 2rem)); max-height:85vh; overflow:auto; background:#1e1f27; color:var(--text); border:1px solid var(--line); border-radius:12px; }
+.psd-import-report::backdrop { background:#08090cbe; }
+.psd-import-report h2 { white-space:normal; margin-bottom:.65rem; }
+.psd-import-report p { margin:.6rem 0; }
+.psd-import-report ul { padding-inline-start:1.4rem; }
+.psd-import-report li { padding:.2rem 0; overflow-wrap:anywhere; }
+.psd-import-report .psd-blocker { color:#ffb9a9; }
+.psd-report-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.5rem; margin-top:1rem; }

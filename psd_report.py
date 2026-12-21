@@ -1,0 +1,135 @@
+"""Read-only, bounded PSD import compatibility report."""
+import struct
+
+from psd_io import HEADER, inspect_psd
+from psd_layers import Reader, META_KEYS, DEFAULT_RANGE, MAX_RENDERED_PIXELS, MAX_CANVAS_PIXELS, MAX_LAYER_PIXELS
+
+MODES={0:'Bitmap',1:'Grayscale',2:'Indexed',3:'RGB',4:'CMYK',7:'Multichannel',8:'Duotone',9:'Lab'}
+TAGS={}
+for code, labels in {
+    'text':'tySh TySh Txt2', 'group':'lsct lsdk', 'layer_style':'lrFX lfx2 lmfx',
+    'smart_object':'SoLd SoLE PlLd plLd lnkD lnk2 lnk3 lnkE', 'layer_mask':'vmsk vsms FMsk LMsk',
+    'vector':'vogk vscg vstk', 'adjustment':'SoCo GdFl PtFl brit levl curv expA vibA hue2 blnc blwh phfl mixr clrL nvrt post thrs grdm selc CgEd',
+}.items():
+    TAGS.update((t.encode(),code) for t in labels.split())
+TAGS[b'hue ']='adjustment'
+
+
+def inspect(data, capacity):
+    report={'layerCount':None,'mode':None,'depth':None,'width':None,'height':None,
+            'canFlatten':False,'issues':[],'omitted':0}
+    def note(code, layer=None, warning=False, tag=None):
+        issue={'code':code,'level':'notice' if warning else 'block'}
+        if layer is not None:issue.update(index=layer[0],name=layer[1])
+        if tag is not None:issue['tag']=tag.decode('ascii','backslashreplace').strip()
+        if issue in report['issues']:return
+        if len(report['issues'])<64:report['issues'].append(issue)
+        else:
+            report['omitted']+=1
+            if not warning:report['omittedBlocker']=True
+    try:
+        sig,version,_,channels,h,w,depth,mode=HEADER.unpack_from(data)
+        report.update(mode=MODES.get(mode,'#'+str(mode)),depth=depth,width=w,height=h)
+        if sig==b'8BPS' and version==2:
+            note('psb');return report
+        inspect_psd(data)
+    except (ValueError,struct.error):
+        note('invalid_header');return report
+    if mode!=3:note('color_mode')
+    if depth!=8:note('depth')
+    if channels>4:note('extra_channels',warning=True)
+    def resource_scan(resources):
+        n=0
+        while resources.remaining():
+            n+=1
+            if n>4096:raise ValueError()
+            sig,key,ln=resources.unpack('4sHB')
+            if sig not in (b'8BIM',b'8B64'):raise ValueError()
+            resources.take(ln+((ln+1)%2))
+            size=resources.n('I')
+            resources.take(size+(size%2))
+            if size and key in (1039,1041):note('icc',warning=True)
+            if size and key in (1024,1026,1065,1072):note('document_metadata',warning=True)
+    def tags(extra):
+        n=0
+        while extra.remaining():
+            n+=1
+            if n>4096:raise ValueError()
+            if extra.remaining()<12:
+                if any(extra.take(extra.remaining())):raise ValueError()
+                break
+            sig,key,size=extra.unpack('4s4sI')
+            if sig!=b'8BIM':raise ValueError()
+            payload=extra.take(size);extra.take(size%2)
+            yield key,payload
+    try:
+        r=Reader(data)
+        r.take(HEADER.size)
+        r.section()
+        resources=r.section()
+        lm=r.section()
+        report['canFlatten']=r.remaining()>2
+        resource_scan(resources)
+        info=lm.section() if lm.remaining() else Reader(b'')
+        count=abs(info.n('h')) if info.remaining() else 0
+        report['layerCount']=count
+        if not count:note('no_layers')
+        if count>capacity or count*w*h>MAX_RENDERED_PIXELS or w*h>MAX_CANVAS_PIXELS:note('capacity')
+        if count>512:raise ValueError()
+        area=0
+        channel_lengths=[]
+        for i in range(1,count+1):
+            top,left,bottom,right,nc=info.unpack('iiiiH')
+            if nc>64:raise ValueError()
+            channel_records=[info.unpack('hI') for _ in range(nc)]
+            channel_lengths.extend(n for _,n in channel_records)
+            sig,blend,opacity,clipping,flags,pad=info.unpack('4s4sBBBB')
+            if sig!=b'8BIM' or pad:raise ValueError()
+            extra=info.section()
+            mask=extra.section()
+            ranges=extra.section().d
+            ln=extra.n('B')
+            name=bytes(extra.take(ln)).decode('mac_roman','replace')
+            extra.take((-(ln+1))%4)
+            flags_found=[]
+            for key,p in tags(extra):
+                if key==b'luni':
+                    u=Reader(p);length=u.n('I')
+                    if length>8192:raise ValueError()
+                    name=bytes(u.take(length*2)).decode('utf-16-be','replace').rstrip('\0')
+                elif key not in META_KEYS:flags_found.append((TAGS.get(key,'unknown_tag'),key))
+                elif key==b'lspf' and any(p):flags_found.append(('locks',None))
+            layer=i,''.join(c if c.isprintable() else ' ' for c in name).strip()[:65]
+            if len(name)>65:note('layer_name',layer,True)
+            for key,tag in flags_found:note(key,layer,key=='locks',tag if key=='unknown_tag' else None)
+            ww,hh=right-left,bottom-top;area+=max(ww,0)*max(hh,0)
+            if not (0<ww<=8192 and 0<hh<=8192) or ww*hh>MAX_LAYER_PIXELS or area>MAX_RENDERED_PIXELS:
+                note('pixel_geometry',layer)
+            ids={k for k,_ in channel_records}
+            if -2 in ids or -3 in ids or mask.remaining():note('layer_mask',layer)
+            if len(ids)!=nc or ids not in ({0,1,2},{-1,0,1,2}):note('channels',layer)
+            if blend!=b'norm':note('blend_mode',layer,tag=blend)
+            if clipping:note('clipping',layer)
+            if flags&24==24:note('non_pixel',layer)
+            if flags&1:note('locks',layer,True)
+            if ranges and (len(ranges)>40 or bytes(ranges)!=DEFAULT_RANGE*(len(ranges)//8)):note('blend_ranges',layer)
+            if left<0 or top<0 or right>w or bottom>h:note('off_canvas',layer,True)
+        pixels=sum(channel_lengths)
+        info.take(pixels)
+        if info.remaining()>1 or any(info.take(info.remaining())):raise ValueError()
+        if lm.remaining():
+            if lm.section().remaining():note('global_mask')
+            for key,_ in tags(lm):
+                note('alternate_layers' if key in (b'Lr16',b'Lr32',b'Layr') else 'document_metadata',warning=key not in (b'Lr16',b'Lr32',b'Layr'))
+    except (ValueError,struct.error):
+        note('structure')
+    return report
+
+
+def blocked(report):
+    return report.get('omittedBlocker') or any(i['level']=='block' for i in report['issues'])
+
+
+def needs_composite_consent(report):
+    # A normal flattened RGB/8-only PSD (with no tracked metadata) needs no second click.
+    return report['layerCount']!=0 or any(x['code']!='no_layers' for x in report['issues'])

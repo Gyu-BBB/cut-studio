@@ -1,0 +1,95 @@
+(() => {
+  'use strict';
+  const words={
+    ko:{title:'PSD 가져오기 검사', document:'문서', count:'레이어 {0}개',unknown:'레이어 수 확인 불가',
+      layer:'레이어 {0}',blocked:'편집 가능한 레이어로 가져오지 않았어요. 프로젝트는 바뀌지 않았습니다.',
+      loss:'계속하면 아래 정보는 가려지거나 변환됩니다. 원본 PSD는 그대로입니다.',
+      flat:'합성 이미지로 가져오면 각 레이어·편집 효과·스마트 오브젝트가 별도로 남지 않습니다.',
+      possible:'PSD에 저장된 합성 이미지가 있으면 한 장의 PNG로 가져올 수 있어요.',
+      cancel:'취소',ok:'손실을 확인하고 레이어 가져오기',composite:'합성 이미지로 가져오기',close:'닫기',omitted:'그 외 {0}개',
+      psb:'PSB 문서는 지원하지 않아요.',invalid_header:'PSD 헤더가 손상됐거나 지원 범위를 넘어요.',
+      color_mode:'RGB가 아닌 색상 모드는 편집 가능한 레이어로 보존되지 않아요.',depth:'8비트 이외의 색 심도는 보존되지 않아요.',
+      extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'포함된 ICC 프로필 또는 색상 정책은 레이어에 유지되지 않아요. 표시 색상이 달라질 수 있어요.',
+      no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
+      text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
+      layer_mask:'레이어 마스크',vector:'벡터 레이어 또는 획',adjustment:'조정 레이어 또는 채우기',
+      unknown_tag:'지원하지 않는 Photoshop 레이어 속성',pixel_geometry:'비어 있거나 크기 제한을 넘는 픽셀 레이어',
+      channels:'지원하지 않는 레이어 채널',blend_mode:'일반 이외의 혼합 모드',clipping:'클리핑 레이어',
+      non_pixel:'편집 가능한 픽셀 레이어가 아닌 구조',blend_ranges:'사용자 지정 혼합 범위',
+      off_canvas:'캔버스 바깥의 픽셀은 잘려요.',locks:'Photoshop 레이어 잠금은 유지하지 않아요.',
+      layer_name:'긴 레이어 이름은 잘려요.',global_mask:'문서 전체 마스크',alternate_layers:'지원하지 않는 대체 레이어 데이터',
+      document_metadata:'문서 설정·레이어 컴프 같은 편집 메타데이터는 유지하지 않아요.',
+      structure:'PSD 구조를 끝까지 확인하지 못했어요.',raster_data:'픽셀 데이터를 읽지 못했어요.'
+    },
+    en:{title:'PSD import report',document:'Document',count:'{0} layers',unknown:'Layer count unavailable',
+      layer:'Layer {0}',blocked:'No editable layers were imported. The project is unchanged.',
+      loss:'Continuing will omit or convert the information listed below. Your original PSD stays untouched.',
+      flat:'A composite is a single image. Individual layers, editable effects, and smart objects are not retained.',
+      possible:'Try importing the saved composite as one PNG, if present.',
+      cancel:'Cancel',ok:'Accept loss and import layers',composite:'Import as composite',close:'Close',omitted:'{0} more',
+      psb:'PSB documents are not supported.',invalid_header:'Invalid PSD header or dimensions outside the import limit.',
+      color_mode:'Non-RGB color mode cannot be preserved in editable layers.',depth:'Bit depths other than 8 bits per channel are not preserved.',
+      extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'The embedded ICC profile or color policy is not retained on layers. Colors may look different.',
+      no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
+      text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
+      layer_mask:'Layer mask',vector:'Vector layer or stroke',adjustment:'Adjustment or fill layer',
+      unknown_tag:'Unsupported Photoshop layer property',pixel_geometry:'Empty or oversized pixel layer',
+      channels:'Unsupported layer channels',blend_mode:'Non-Normal blend mode',clipping:'Clipping layer',
+      non_pixel:'Non-pixel layer structure',blend_ranges:'Custom blending ranges',
+      off_canvas:'Pixels outside the document canvas are cropped.',locks:'Photoshop layer locks are not retained.',
+      layer_name:'A long layer name is shortened.',global_mask:'Document-wide mask',alternate_layers:'Unsupported alternate layer data',
+      document_metadata:'Document settings and layer comps are not retained as editable metadata.',
+      structure:'The PSD structure could not be fully checked.',raster_data:'The raster channel data could not be read.'
+    }
+  };
+  const tr=()=>words[document.documentElement.lang==='en'?'en':'ko'];
+  const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
+  const blocked=report=>report.omittedBlocker||report.issues.some(i=>i.level==='block');
+  function dialog(report, mode){
+    return new Promise(resolve=>{
+      const d=el('dialog');d.className='psd-import-report';
+      const t=tr(), title=el('h2',t.title);title.id='psd-report-title';
+      d.setAttribute('aria-labelledby',title.id);
+      const issue=blocked(report);
+      const doc=[report.mode,report.depth?report.depth+'-bit':null,report.width&&report.height?report.width+' × '+report.height:null].filter(Boolean).join(' · ');
+      const stats=el('p',(doc?t.document+': '+doc+' · ':'')+(Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown));
+      const intro=el('p',mode==='composite'?t.flat:issue?t.blocked:t.loss);
+      const list=el('ul');
+      for(const item of report.issues){
+        if(mode==='composite'&&item.code==='no_layers')continue;
+        const n=item.index?(item.name||t.layer.replace('{0}',item.index))+': ':'';
+        const row=el('li',n+(t[item.code]||t.unknown_tag)+(item.tag?' ('+item.tag+')':''));
+        row.className=item.level==='block'?'psd-blocker':'psd-notice';list.append(row);
+      }
+      if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
+      const controls=el('div');controls.className='psd-report-actions';
+      const choices=mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
+      for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
+        const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
+      }
+      d.append(title,stats,intro,list);
+      if(mode==='layers'&&issue&&report.canFlatten)d.append(el('p',t.possible+' '+t.flat));
+      d.append(controls);document.body.append(d);
+      d.addEventListener('close',()=>{const action=d.returnValue||'cancel';d.remove();resolve(action);},{once:true});
+      try{d.showModal();}catch(e){d.remove();resolve('cancel');}
+    });
+  }
+  async function request(file, mode, capacity, beforeApply){
+    let consent=false;
+    while(true){
+      const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
+      if(consent)headers['X-PSD-Confirm-Loss']='1';
+      const result=await fetch(mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      const body=await result.json().catch(()=>({}));
+      if(result.ok)return {mode,...body};
+      if(!consent&&body.report&&Array.isArray(body.report.issues)){
+        const choice=await dialog(body.report,mode);
+        if(choice==='cancel')return null;
+        if(beforeApply&&!beforeApply())return {mode:'changed'};
+        mode=choice;consent=true;continue;
+      }
+      throw Error(body.error||tr().raster_data);
+    }
+  }
+  window.CutStudioPSDReport={request};
+})();

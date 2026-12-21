@@ -1,0 +1,9 @@
+# PSD import report
+
+The Photoshop composite and separate-pixel-layer import actions inspect a bounded header, resources, layer metadata, and declared pixel lengths before writing assets. Separate layer import is all-or-nothing for unsupported editable features. It identifies text, groups, masks, styles, smart objects, other unsupported layer properties, clipping, non-Normal blend modes, non-RGB/8-bit modes, and unsupported or unreadable structure. Edit metadata, color profile, and pixels outside the canvas may be lost even if the layer importer works, so known losses require explicit confirmation. Hidden layers are still preserved as hidden editable raster tracks when supported. Accepting a flattened composite imports only the embedded preview as one PNG; source PSD is untouched. A missing or undecodable composite still cannot be imported.
+
+Synthetic QA: `PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 python3 qa/psd_import_report_check.py` asserts multiple blockers in one report, CMYK/16-bit/profile detection, off-canvas warning, no storage before consent, explicit flatten and layer consent, and invalid-header rejection. Existing raster decode/Unicode/order/alpha checks pass too.
+
+Chrome isolated integration from this worktree on the Mac: real PSD file-picker input; Korean report with named style/text layers and untouched timeline; Escape-cancel with no assets written; English report and explicit composite fallback; advisory ICC/off-canvas confirmation adds editable image tracks; direct composite import also waits for confirmation. No Chrome script errors. This does not certify Adobe Photoshop desktop compatibility or detection of every private data tag; unknown tags are reported as unsupported, and known metadata preservation is not claimed.
+
+Format reference: [Adobe Photoshop File Formats Specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/).
