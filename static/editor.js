@@ -39,6 +39,7 @@
   }
   let preview = $('viewer-canvas'), context = preview.getContext('2d',{alpha:false});
   let mediaByClip = new Map(), failed = new Set(), audioContext = null;
+  const audioMeter=window.CutStudioAudioMeter?.mount(document.querySelector('.viewer-panel'));
   const mountInspector = () => window.CutStudioInspector?.mount($('inspector'),{updateClip,removeClip,duplicateClip,rippleDelete,dissolveOverlap,openPolygon,trackMask,importLut});
   let inspector = mountInspector();
   let statusMessage = ['로컬 프로젝트', false, []], exportMessage = ['', []];
@@ -597,6 +598,7 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip);
   }
   function renderAll(){
+    audioMeter?.syncTracks(project.tracks);
     if(preview.width!==project.width)preview.width=project.width;
     if(preview.height!==project.height)preview.height=project.height;
     $('viewer-stage')?.style.setProperty('--video-aspect',project.width+' / '+project.height);
@@ -772,14 +774,24 @@
     requestAnimationFrame(tick);
   }
   function stop() {
-    playing=false;for(const m of mediaByClip.values()) if(m.el instanceof HTMLMediaElement)m.el.pause();
+    playing=false;audioMeter?.stop();for(const m of mediaByClip.values()) if(m.el instanceof HTMLMediaElement)m.el.pause();
     const b=$('playback-toggle');if(b){b.textContent='▶';b.setAttribute('aria-label',tr('재생'));b.removeAttribute('aria-pressed');}
     syncAndDraw(true);
   }
   function volumePreview(c,media,fade=1){
     const m=mediaByClip.get(c.id);
     if(audioContext && m && !m.gain){
-      try{m.input=audioContext.createMediaElementSource(media);m.gain=audioContext.createGain();m.input.connect(m.gain);m.gain.connect(audioContext.destination);}catch{}
+      try{m.input=audioContext.createMediaElementSource(media);m.gain=audioContext.createGain();m.input.connect(m.gain);}catch{}
+    }
+    if(m?.gain&&m.outputTrack!==c.trackId){
+      try{
+        const destination=audioMeter?.input(audioContext,c.trackId)||audioContext.destination;
+        m.gain.disconnect();
+        m.gain.connect(destination);
+        m.outputTrack=c.trackId;
+      }catch{
+        try{m.gain.disconnect();m.gain.connect(audioContext.destination);m.outputTrack=c.trackId;}catch{}
+      }
     }
     if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=c.volume*fade;}
     else media.volume=limit(c.volume*fade,0,1);
@@ -789,6 +801,7 @@
     if(!anim()){notify('타임라인에 클립을 먼저 추가하세요.',true);return;}
     if(playhead>=anim()-.001)playhead=0;
     try{audioContext??=new AudioContext();void audioContext.resume();}catch{}
+    audioMeter?.start(audioContext);
     playing=true;clockOffset=playhead;clockStart=performance.now();
     const b=$('playback-toggle');if(b){b.textContent='❚❚';b.setAttribute('aria-label',tr('일시 정지'));b.setAttribute('aria-pressed','true');}
     syncAndDraw(true);requestAnimationFrame(tick);
