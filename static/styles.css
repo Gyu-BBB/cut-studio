@@ -313,3 +313,9 @@
 #clip-retime-dialog .precision-edit-row{grid-template-columns:minmax(0,1fr)}
 #clip-retime-status{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 #clip-retime-status:not([data-error=""]){color:#ffbcbc}
+#video-encode-policy{display:grid;gap:.4rem;border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
+#video-encode-policy label{font-weight:650}
+#video-encode-policy select{max-width:100%;justify-self:start;background:#25262e;color:var(--text);border-color:var(--line);border-radius:4px;padding:4px}
+#video-encode-policy p{color:var(--muted);line-height:1.35}
+#video-encode-policy #export-encode-route{color:var(--text)}
+#video-encode-policy #export-encode-route.encode-denied{color:#ffb8a8}

@@ -40,14 +40,14 @@ def media_encoder(args):
         try:return args[args.index(name)+1]
         except (IndexError,ValueError):return None
     codec=value('-c:v')
-    if codec in ('libx264','prores_ks'):
+    if codec in ('libx264','libx265','prores_ks'):
         return codec,'software'
     if codec=='hevc_videotoolbox':
         return codec,'videotoolbox-nosw' if value('-allow_sw')=='0' else 'videotoolbox'
     return None,'unknown'
 
 
-def report(ffmpeg,profiles,jobs):
+def report(ffmpeg,profiles,jobs,software_hevc=None):
     listed=build_encoders(ffmpeg)
     outputs={}
     for name,(_,_,opts) in profiles.items():
@@ -58,4 +58,12 @@ def report(ffmpeg,profiles,jobs):
                       item.get('encoderPath')==path and item.get('encoderCodec')==codec
                       for item in jobs)
         outputs[name]={'encoder':codec,'path':path,'build':build,'lastState':recent or 'none','completed':completed}
+    if software_hevc:
+        codec,path=media_encoder(software_hevc)
+        build='unknown' if listed is None else 'listed' if codec in listed else 'not-listed'
+        matches=[j for j in jobs if j.get('renderFormat')=='hevc' and j.get('encoderCodec')==codec and j.get('encoderPath')==path]
+        hardware=[j for j in jobs if j.get('renderFormat')=='hevc' and j.get('encoderCodec')!=codec]
+        outputs['hevc']['lastState']=hardware[-1]['state'] if hardware else 'none'
+        outputs['hevcSoftware']=dict(encoder=codec,path=path,build=build,
+            lastState=matches[-1]['state'] if matches else 'none',completed=any(j['state']=='complete' for j in matches))
     return {'profiles':outputs}

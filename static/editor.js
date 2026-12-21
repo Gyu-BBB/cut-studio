@@ -1464,17 +1464,19 @@
     if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
+  const encoderPolicy=window.CutStudioEncodePolicy?.mount(formatForm,formatDialog);
   window.CutStudioHardwareDiagnostics?.mount(()=>Boolean(context));
   button('export-format-open',()=>{
     if(exporting||formatDialog.open)return;
     formatForm.elements.format.value=exportFormat;
     formatDialog.showModal();
+    encoderPolicy?.open();
   });
   button('export-format-close',()=>formatDialog.close());
   formatForm.addEventListener('submit',ev=>{
     ev.preventDefault();
     const choice=new FormData(formatForm).get('format');
-    if(!Object.hasOwn(renderFormats,choice))return;
+    if(!Object.hasOwn(renderFormats,choice)||encoderPolicy?.commit()===false)return;
     exportFormat=choice;
     try{localStorage.setItem('cut-studio-export-format',choice);}catch{}
     showExportFormat();formatDialog.close();
@@ -1502,7 +1504,12 @@
     if(overlay&&!overlay.open)overlay.showModal();
     notify(fmt.start);
     try {
-      const {id}=await json(range===true?'/api/render-range':'/api/render',{...project,exportFormat:selectedFormat});
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',{
+        ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto'
+      });
+      const encodeLabel=window.CutStudioEncodePolicy?.routeLabel(encodingRoute)||'';
+      const jobStatus=(key,...args)=>encodeLabel?setExportStatus(tr(key,...args)+' · '+encodeLabel):setExportStatus(key,...args);
+      jobStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
       renderId=id;if(cancel){cancel.disabled=false;cancel.hidden=false;}
       while(true){
         await new Promise(resolve=>setTimeout(resolve,650));
@@ -1511,11 +1518,11 @@
         if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
         if(r.state==='complete'){
           completedFormat=selectedFormat;
-          setExportStatus(fmt.finished);
+          jobStatus(fmt.finished);
           if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
           notify(fmt.saved,false,r.filename);break;
         }
-        setExportStatus(r.phase==='packaging'?'PNG 묶는 중 {0}%':'렌더링 {0}%',r.percent);
+        jobStatus(r.phase==='packaging'?'PNG 묶는 중 {0}%':'렌더링 {0}%',r.percent);
       }
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
