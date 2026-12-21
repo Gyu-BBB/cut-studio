@@ -47,6 +47,7 @@ window.CutStudioLocale = (() => {
   "현재 위치를 구간 끝으로": "Set Out at playhead",
   "구간 지우기": "Clear range",
   "구간 MP4 내보내기": "Export range to MP4",
+  "방향·방사형 블러 계산량이 너무 커요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Directional/radial blur would take too much processing. Shorten the clips, use fewer effects, or lower the resolution.",
   "빈 배경과 레이어 알파 보존 · 디프·푸시·슬라이드 제외": "Preserves the empty background and layer alpha · excludes dip, push, and slide",
   "투명 MOV 내보내기": "Export transparent MOV",
   "구간 투명 MOV 내보내기": "Export range to transparent MOV",

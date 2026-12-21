@@ -2,6 +2,10 @@
 window.CutStudioFx=(()=>{
   'use strict';
   const K={title:['효과 스택','Effect stack'],add:['효과 추가','Add effect'],gaussianBlur:['가우시안 블러','Gaussian Blur'],posterize:['포스터화','Posterize'],sharpen:['선명하게 (언샵 마스크)','Sharpen (unsharp mask)'],
+    directionalBlur:['방향 블러','Directional blur'],radialBlur:['방사형 블러 (줌)','Radial blur (zoom)'],
+    angle:['각도 (°)','Angle (°)'],length:['길이 (레이어 px)','Span (layer px)'],
+    centerX:['중심 X (%)','Center X (%)'],centerY:['중심 Y (%)','Center Y (%)'],strength:['강도 (%)','Strength (%)'],
+    blurHint:['세로·가로 긴 변 1024px 이하에서 효과를 계산합니다. 미리보기와 출력 경계가 약간 다를 수 있어요.','Blur is calculated at up to 1024 px on the long edge; preview and output edges can differ slightly.'],
     chromaKey:['크로마 키','Chroma key'],keyColor:['제거할 색','Key color'],tolerance:['색 허용 범위 (%)','Tolerance (%)'],
     softness:['경계 부드러움 (%)','Softness (%)'],spill:['초록·파랑 번짐 제거 (%)','Green/blue spill reduction (%)'],
     keyHint:['이 클립을 위 트랙에, 새 배경을 아래 트랙에 놓으세요. 피사체가 사라지면 허용 범위를 줄이세요.','Place this clip over the new background. Reduce tolerance if the subject disappears.'],
@@ -9,11 +13,15 @@ window.CutStudioFx=(()=>{
     up:['위로','Move up'],down:['아래로','Move down'],remove:['제거','Remove'],enabled:['사용','Enabled']};
   const options={
     gaussianBlur:{x:[0,24,4],y:[0,24,4]},
+    directionalBlur:{angle:[0,179,0],length:[0,72,18]},
+    radialBlur:{centerX:[0,100,50],centerY:[0,100,50],strength:[0,55,20]},
     posterize:{levels:[2,32,5]},
     sharpen:{amount:[0,200,75],radius:[1,6,1],threshold:[0,64,4]},
     chromaKey:{keyColor:[null,null,'#00ff00'],tolerance:[1,100,28],softness:[0,100,16],spill:[0,100,40]},
   };
-  const effective=f=>f.enabled!==false&&(f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey'].includes(f.type));
+  const sampled=f=>f.type==='directionalBlur'?f.length>0:f.type==='radialBlur'&&f.strength>0;
+  const effective=f=>f.enabled!==false&&(sampled(f)||(
+    f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey'].includes(f.type)));
   const tr=k=>K[k][document.documentElement.lang==='en'?1:0];
   const el=(tag,label)=>{const n=document.createElement(tag);if(label)n.textContent=label;return n;};
   function render(root,c,update){
@@ -39,7 +47,9 @@ window.CutStudioFx=(()=>{
       const change=p=>update(c.id,{effects:choices.map((x,j)=>i===j?{...x,...p}:x)});
       const active=el('input');active.type='checkbox';active.checked=f.enabled!==false;active.className='fx-enabled';active.addEventListener('change',()=>change({enabled:active.checked}));
       const enabled=el('label',tr('enabled'));enabled.prepend(active);row.append(enabled);
-      if(f.type==='chromaKey'){const hint=el('p',tr('keyHint'));hint.className='ceiHint';row.append(hint);}
+      if(f.type==='chromaKey'||f.type==='directionalBlur'||f.type==='radialBlur'){
+        const hint=el('p',tr(f.type==='chromaKey'?'keyHint':'blurHint'));hint.className='ceiHint';row.append(hint);
+      }
       for(const [k,[lo,hi,fallback]] of Object.entries(options[f.type])){
         const field=el('label',tr(k)), input=el('input');input.type='number';input.className='fx-field';input.dataset.fxField=k;
         if(k==='keyColor'){
@@ -76,16 +86,17 @@ window.CutStudioFx=(()=>{
     const shader=(kind,code)=>{const s=gl.createShader(kind);gl.shaderSource(s,code);gl.compileShader(s);return s;};
     prog=gl.createProgram();
     gl.attachShader(prog,shader(gl.VERTEX_SHADER,'#version 300 es\nout vec2 uv;void main(){vec2 p=vec2(float(gl_VertexID&1),float(gl_VertexID>>1));uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}'));
-    gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec2 uv;uniform sampler2D tex;uniform int op;uniform vec2 offs;uniform float levels;uniform float threshold;uniform vec3 keyRgb;uniform vec4 keySettings;out vec4 c;vec3 tap(vec4 p,vec2 at){if(any(lessThan(at,vec2(0.)))||any(greaterThan(at,vec2(1.))))return p.rgb;vec4 a=texture(tex,at);return mix(p.rgb,a.rgb,a.a);}void main(){vec4 p=texture(tex,uv);if(op==1){vec4 sum=vec4(0.);float n=0.;for(int k=-12;k<=12;k++){float f=float(k);float weight=exp(-0.5*f*f/16.);vec4 a=texture(tex,uv+offs*f);sum+=vec4(a.rgb*a.a,a.a)*weight;n+=weight;}sum/=n;c=vec4(sum.a>0.00001?sum.rgb/sum.a:vec3(0.),sum.a);}else if(op==2){c=vec4(floor(p.rgb*levels+0.5)/levels,p.a);}else if(op==3){vec2 dx=vec2(offs.x,0.),dy=vec2(0.,offs.y);vec3 diff=p.rgb-(tap(p,uv+dx)+tap(p,uv-dx)+tap(p,uv+dy)+tap(p,uv-dy))*0.25;c=vec4(clamp(p.rgb+levels*diff*step(vec3(threshold-0.000001),abs(diff)),0.,1.),p.a);}else if(op==4){vec3 d=abs(p.rgb-keyRgb);float dist=max(d.r,max(d.g,d.b));float matte=keySettings.y>0.?clamp((dist-keySettings.x)/keySettings.y,0.,1.):float(dist>keySettings.x+0.0000001);if(keySettings.w==1.)p.g-=max(p.g-max(p.r,p.b),0.)*keySettings.z;else if(keySettings.w==2.)p.b-=max(p.b-max(p.r,p.g),0.)*keySettings.z;c=vec4(p.rgb,p.a*matte);}else{c=p;}}'));
+    gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec2 uv;uniform sampler2D tex;uniform int op;uniform vec2 offs;uniform float levels;uniform float threshold;uniform vec3 keyRgb;uniform vec4 keySettings;uniform vec2 blurCenter;out vec4 c;vec4 pm(vec4 a){return vec4(a.rgb*a.a,a.a);}vec4 atPM(ivec2 p,ivec2 s){return pm(texelFetch(tex,clamp(p,ivec2(0),s-ivec2(1)),0));}vec4 premultTap(vec2 at){ivec2 s=textureSize(tex,0);vec2 f=at*vec2(s)-.5;ivec2 p=ivec2(floor(f));vec2 d=fract(f);return mix(mix(atPM(p,s),atPM(p+ivec2(1,0),s),d.x),mix(atPM(p+ivec2(0,1),s),atPM(p+ivec2(1),s),d.x),d.y);}vec3 tap(vec4 p,vec2 at){if(any(lessThan(at,vec2(0.)))||any(greaterThan(at,vec2(1.))))return p.rgb;vec4 a=texture(tex,at);return mix(p.rgb,a.rgb,a.a);}void main(){vec4 p=texture(tex,uv);if(op==1){vec4 sum=vec4(0.);float n=0.;for(int k=-12;k<=12;k++){float f=float(k);float weight=exp(-0.5*f*f/16.);vec4 a=texture(tex,uv+offs*f);sum+=vec4(a.rgb*a.a,a.a)*weight;n+=weight;}sum/=n;c=vec4(sum.a>0.00001?sum.rgb/sum.a:vec3(0.),sum.a);}else if(op==2){c=vec4(floor(p.rgb*levels+0.5)/levels,p.a);}else if(op==3){vec2 dx=vec2(offs.x,0.),dy=vec2(0.,offs.y);vec3 diff=p.rgb-(tap(p,uv+dx)+tap(p,uv-dx)+tap(p,uv+dy)+tap(p,uv-dy))*0.25;c=vec4(clamp(p.rgb+levels*diff*step(vec3(threshold-0.000001),abs(diff)),0.,1.),p.a);}else if(op==4){vec3 d=abs(p.rgb-keyRgb);float dist=max(d.r,max(d.g,d.b));float matte=keySettings.y>0.?clamp((dist-keySettings.x)/keySettings.y,0.,1.):float(dist>keySettings.x+0.0000001);if(keySettings.w==1.)p.g-=max(p.g-max(p.r,p.b),0.)*keySettings.z;else if(keySettings.w==2.)p.b-=max(p.b-max(p.r,p.g),0.)*keySettings.z;c=vec4(p.rgb,p.a*matte);}else if(op==5){c=premultTap(uv);}else if(op==6||op==7){vec4 a=vec4(0.);for(int k=0;k<=6;k++){float t=float(k)/6.;vec2 d=op==6?offs*(t-.5):(blurCenter-uv)*(t*levels);a+=texture(tex,uv+d);}a/=7.;c=vec4(a.a>0.00001?a.rgb/a.a:vec3(0.),a.a);}else{c=p;}}'));
     gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error('failed filter program');
-    gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+    gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter'].map(k=>[k,gl.getUniformLocation(prog,k)]));
     src=makeTex();targets=[makeTex(),makeTex()];framebuffer=gl.createFramebuffer();
   }
   function apply(media,aw,ah,scale,effects){
     if(failed||!effects.some(effective))return media;
     try{
       if(!gl)init();
-      const ratio=Math.min(1,1280/Math.max(aw,ah)), W=Math.max(1,Math.round(aw*ratio)),H=Math.max(1,Math.round(ah*ratio));
+      const cap=effects.some(f=>effective(f)&&sampled(f))?1024:1280;
+      const ratio=Math.min(1,cap/Math.max(aw,ah)), W=Math.max(1,Math.round(aw*ratio)),H=Math.max(1,Math.round(ah*ratio));
       if(w!==W||h!==H){
         w=canvas.width=W;h=canvas.height=H;gl.viewport(0,0,w,h);
         for(const t of targets){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);}
@@ -104,6 +115,16 @@ window.CutStudioFx=(()=>{
         if(f.type==='gaussianBlur'){
           if(f.x>0)pass(1,f.x/Math.max(1,aw*scale)/4,0,1,targets[index++%2]);
           if(f.y>0)pass(1,0,f.y/Math.max(1,ah*scale)/4,1,targets[index++%2]);
+        }else if(f.type==='directionalBlur'||f.type==='radialBlur'){
+          pass(5,0,0,1,targets[index++%2]); // premultiplied intermediate; don't filter hidden RGB.
+          if(f.type==='directionalBlur'){
+            const a=f.angle*Math.PI/180;
+            pass(6,Math.cos(a)*f.length/Math.max(2,Math.round(aw*scale/2)*2),
+              -Math.sin(a)*f.length/Math.max(2,Math.round(ah*scale/2)*2),1,targets[index++%2]);
+          }else{
+            gl.uniform2f(U.blurCenter,f.centerX/100,1-f.centerY/100);
+            pass(7,0,0,f.strength/100,targets[index++%2]);
+          }
         }else if(f.type==='posterize')pass(2,0,0,Math.max(1,f.levels-1),targets[index++%2]);
         else if(f.type==='sharpen')pass(3,f.radius/Math.max(2,Math.round(aw*scale/2)*2),
           f.radius/Math.max(2,Math.round(ah*scale/2)*2),f.amount/100,targets[index++%2],f.threshold/255);

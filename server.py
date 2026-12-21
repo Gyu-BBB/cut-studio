@@ -11,6 +11,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
+import sampled_blur
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -133,7 +134,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey'}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur'}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -145,6 +146,12 @@ def normalize_effects(items):
         e={'type':t,'enabled':item.get('enabled',True) is not False}
         if t=='gaussianBlur':
             e.update(x=number(item.get('x'),4,0,24),y=number(item.get('y'),4,0,24))
+        if t=='directionalBlur':
+            e.update(angle=round(number(item.get('angle'),0,0,179)),length=round(number(item.get('length'),18,0,72)))
+        if t=='radialBlur':
+            e.update(centerX=round(number(item.get('centerX'),50,0,100)),
+                     centerY=round(number(item.get('centerY'),50,0,100)),
+                     strength=round(number(item.get('strength'),20,0,55)))
         if t=='posterize':
             e['levels']=round(number(item.get('levels'),5,2,32))
         if t=='sharpen':
@@ -532,7 +539,7 @@ def render(project, token, region=None, export_format='mp4'):
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         enabled=[c for c in ordered if c['trackId'] not in muted]
         crossfades=audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0
         with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -562,7 +569,7 @@ def render(project, token, region=None, export_format='mp4'):
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
-                        static_effect=kind=='image' and any(fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(sampled_blur.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -583,6 +590,12 @@ def render(project, token, region=None, export_format='mp4'):
                                 chain += [sharpen_filter(fx)]
                             if fx['type']=='chromaKey':
                                 chain += [chroma_key_filter(fx)]
+                            if sampled_blur.active(fx):
+                                blur=sampled_blur.plan(fx,cw,ch)
+                                blur_samples+=blur.samples_per_frame*(1 if kind=='image' else max(1,round(d*fps)))
+                                if blur_samples>sampled_blur.MAX_SAMPLES:
+                                    raise ValueError('방향·방사형 블러 계산량이 너무 커요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.')
+                                chain += blur.filters
                         if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
