@@ -479,13 +479,18 @@ def inspect_fcpxml_asset(path, deadline):
     if result.returncode or len(result.stdout)>1024**2:raise ValueError('FCPXML에 필요한 원본 영상 정보를 확인할 수 없어요.')
     return json.loads(result.stdout)
 
+def browser_aac(stream):
+    return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
+
+
 def store_media(source,id_,name):
     ext=Path(name).suffix.lower()
     result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
     if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
     d=json.loads(result.stdout); streams=d.get('streams',[])
     videos=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
-    audio=any(s.get('codec_type')=='audio' for s in streams)
+    primary_audio=next((s for s in streams if s.get('codec_type')=='audio'),None)
+    audio=primary_audio is not None
     if not videos and not audio: raise ValueError('지원하는 이미지·영상·오디오 트랙이 없어요.')
     v=videos[0] if videos else {}
     kind='image' if videos and ext in IMG_EXT else 'video' if videos else 'audio'
@@ -504,17 +509,33 @@ def store_media(source,id_,name):
     preview=None
     if kind=='image' and ext in {'.tiff','.tif','.bmp'}:
         preview=f'{id_}-preview.png'; output_args=['-frames:v','1','-threads','1','-update','1']
-    elif kind=='video' and (ext not in {'.mp4','.m4v'} or v.get('codec_name')!='h264' or v.get('pix_fmt') not in {'yuv420p','yuvj420p'}):
-        preview=f'{id_}-preview.mp4'; output_args=['-map','0:v:0','-map','0:a?','-vf','scale=w=min(1280\\,iw):h=-2','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','4','-c:a','aac','-movflags','+faststart']
-    elif kind=='audio' and ext not in {'.wav','.mp3','.m4a'}:
-        preview=f'{id_}-preview.m4a'; output_args=['-vn','-c:a','aac','-b:a','160k']
+    elif kind=='video' and (ext not in {'.mp4','.m4v'} or v.get('codec_name')!='h264'
+                            or v.get('pix_fmt') not in {'yuv420p','yuvj420p'}
+                            or (audio and not browser_aac(primary_audio))):
+        preview=f'{id_}-preview.mp4'; output_args=['-map',f"0:{v['index']}"]
+        if audio: output_args+=['-map',f"0:{primary_audio['index']}"]
+        # The chroma-subsampled derivative must have even sides, including
+        # unusual odd-width or portrait originals. Leave the original untouched.
+        output_args += ['-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2'
+                         if max(width,height)>1280 else 'scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)',
+                        '-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','4',
+                        '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
+    elif kind=='audio' and (ext not in {'.wav','.mp3','.m4a'}
+                            or ext=='.wav' and primary_audio.get('codec_name') not in {'pcm_s16le','pcm_s24le','pcm_s32le','pcm_f32le','pcm_u8'}
+                            or ext=='.mp3' and primary_audio.get('codec_name')!='mp3'
+                            or ext=='.m4a' and not browser_aac(primary_audio)):
+        preview=f'{id_}-preview.m4a'
+        output_args=['-map',f"0:{primary_audio['index']}",'-vn','-c:a','aac','-profile:a','aac_low','-ac','2','-b:a','160k','-movflags','+faststart']
     if preview:
         temp_target=MEDIA/preview
-        rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=600)
-        if rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128:
-            with contextlib.suppress(FileNotFoundError):temp_target.unlink()
+        try:
+            rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=600)
+            if rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128:
+                raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
+        except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
+            temp_target.unlink(missing_ok=True)
             target.unlink(missing_ok=True)
-            raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
+            raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.') from exc
         asset['previewFilename']=preview
         asset['previewUrl']='/preview/'+id_
     write_json(MEDIA/(id_+'.json'),asset)
