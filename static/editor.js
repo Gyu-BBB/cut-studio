@@ -979,6 +979,36 @@
   });
   button('range-clear',()=>{mutate(()=>{project.exportRange={};});refreshMarkers();});
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
+  const renderFormats={
+    mp4:{full:'MP4 내보내기',range:'구간 MP4 내보내기',start:'이 맥에서 MP4 렌더링을 시작했어요.',finished:'MP4 내보내기를 완료했어요.',saved:'MP4를 저장했어요: {0}',download:'MP4 열기'},
+    prores422:{full:'MOV 내보내기',range:'구간 MOV 내보내기',start:'이 맥에서 ProRes 렌더링을 시작했어요.',finished:'MOV 내보내기를 완료했어요.',saved:'MOV를 저장했어요: {0}',download:'MOV 열기'}
+  };
+  let exportFormat='mp4', completedFormat=null;
+  try{if(localStorage.getItem('cut-studio-export-format')==='prores422')exportFormat='prores422';}catch{}
+  function showExportFormat(){
+    const b=$('project-export'), fmt=renderFormats[exportFormat];
+    const full=tr(fmt.full);
+    b.querySelector('span').textContent=full;b.title=full;b.setAttribute('aria-label',full);
+    $('range-export').textContent=tr(fmt.range);
+    if(completedFormat)$('export-link').textContent=tr(renderFormats[completedFormat].download);
+  }
+  const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
+  button('export-format-open',()=>{
+    if(exporting||formatDialog.open)return;
+    formatForm.elements.format.value=exportFormat;
+    formatDialog.showModal();
+  });
+  button('export-format-close',()=>formatDialog.close());
+  formatForm.addEventListener('submit',ev=>{
+    ev.preventDefault();
+    const choice=new FormData(formatForm).get('format');
+    if(!Object.hasOwn(renderFormats,choice))return;
+    exportFormat=choice;
+    try{localStorage.setItem('cut-studio-export-format',choice);}catch{}
+    showExportFormat();formatDialog.close();
+  });
+  window.addEventListener('cutstudio:language',showExportFormat);
+  showExportFormat();
   let renderId=null;
   button('export-cancel',async()=>{
     const id=renderId, btn=$('export-cancel');
@@ -992,13 +1022,14 @@
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
-    exporting=true;if(b)b.disabled=true;
+    const formatButton=$('export-format-open'), selectedFormat=exportFormat, fmt=renderFormats[selectedFormat];
+    exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
-    notify('이 맥에서 MP4 렌더링을 시작했어요.');
+    notify(fmt.start);
     try {
-      const {id}=await json(range===true?'/api/render-range':'/api/render',project);
+      const {id}=await json(range===true?'/api/render-range':'/api/render',{...project,exportFormat:selectedFormat});
       renderId=id;if(cancel){cancel.disabled=false;cancel.hidden=false;}
       while(true){
         await new Promise(resolve=>setTimeout(resolve,650));
@@ -1006,14 +1037,15 @@
         if(r.state==='failed')throw new Error(r.error);
         if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
         if(r.state==='complete'){
-          setExportStatus('MP4 내보내기를 완료했어요.');
-          if(link){link.href=r.url+'?download=1';link.download=r.filename;link.hidden=false;}
-          notify('MP4를 저장했어요: {0}',false,r.filename);break;
+          completedFormat=selectedFormat;
+          setExportStatus(fmt.finished);
+          if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
+          notify(fmt.saved,false,r.filename);break;
         }
         setExportStatus('렌더링 {0}%',r.percent);
       }
     }catch(e){setExportStatus(e.message);alertError(e);}
-    finally{renderId=null;exporting=false;if(b)b.disabled=false;if(cancel)cancel.hidden=true;}
+    finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
   }
   $('media-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files);});
   for(const id of ['media-import','import-media'])button(id,()=>$('media-input')?.click());

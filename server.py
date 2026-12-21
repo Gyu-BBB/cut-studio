@@ -29,6 +29,14 @@ AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','transitions.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
+EXPORT_PROFILES = {
+    'mp4': ('.mp4', 'yuv420p', (
+        '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
+        '-c:a','aac','-b:a','192k','-movflags','+faststart')),
+    'prores422': ('.mov', 'yuv422p10le', (
+        '-c:v','prores_ks','-profile:v','2','-tag:v','apcn','-threads','4',
+        '-c:a','pcm_s24le','-movflags','+faststart')),
+}
 TASKS: dict[str,dict] = {}
 ACTIVE_RENDER={}
 LOCK = threading.Lock()
@@ -470,10 +478,11 @@ def seed():
 def localpath(value):
     return str(value).replace('\\','\\\\').replace("'","'\\''").replace(':','\\:')
 
-def render(project, token, region=None):
+def render(project, token, region=None, export_format='mp4'):
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0):return
     try:
+        extension,pixel_format,codec_args=EXPORT_PROFILES[export_format]
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=max(c['start']+c['duration'] for c in project['clips'])
         fps=project['fps']; duration=round(duration*fps)/fps
@@ -492,7 +501,7 @@ def render(project, token, region=None):
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]
         with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
             temp=Path(temp)
-            result=temp/'result.mp4'
+            result=temp/('result'+extension)
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']
                 keys=c.get('transformKeys',{})
@@ -612,12 +621,12 @@ def render(project, token, region=None):
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
-            graph.append(f'[{visual}]{vtrim}format=yuv420p[outv]')
+            graph.append(f'[{visual}]{vtrim}format={pixel_format}[outv]')
             graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
             filters.write_text(';'.join(graph),encoding='utf-8')
             args+=['-/filter_complex',str(filters),'-map','[outv]','-map','[outa]','-t',f'{effective:.6f}','-r',str(fps),
-                   '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18','-c:a','aac','-b:a','192k','-movflags','+faststart',str(result)]
+                   *codec_args,str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
                 with LOCK:
                     already_cancelled=TASKS[token]['state']=='cancelled'
@@ -641,7 +650,7 @@ def render(project, token, region=None):
                 if code or not result.is_file() or result.stat().st_size<1000:
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
-                filename=slug(project['name'])+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+'.mp4'
+                filename=slug(project['name'])+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
                 output=EXPORTS/filename
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
@@ -812,7 +821,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(MEDIA/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
-                if name!=Path(name).name or not name.endswith('.mp4'):raise ValueError('잘못된 파일 이름이에요.')
+                if name!=Path(name).name or not name.endswith(('.mp4','.mov')):raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
             if route.startswith('/api/render/'):
                 token=route.split('/')[-1]
@@ -911,15 +920,19 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     if any(x['state']=='running' for x in PROXY_TASKS.values()):raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
                     if any(x['state'] in ('queued','rendering') for x in TASKS.values()):
-                        raise ValueError('MP4 내보내기가 끝난 뒤 종료하세요.')
+                        raise ValueError('내보내기가 끝난 뒤 종료하세요.')
                 self.payload(200,{'ok':True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
             if self.path in ('/api/save','/api/render','/api/render-range'):
-                d=validate(json.loads(self.data(2*1024**2)))
+                request=json.loads(self.data(2*1024**2))
+                d=validate(request)
                 if self.path=='/api/save':
                     write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
                     return self.payload(200,{'project':d})
+                export_format=request.get('exportFormat','mp4')
+                if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES:
+                    raise ValueError('지원하지 않는 내보내기 형식이에요.')
                 region=None
                 if self.path=='/api/render-range':
                     bounds=d['exportRange']
@@ -934,7 +947,7 @@ class Handler(BaseHTTPRequestHandler):
                     if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                     token=uuid.uuid4().hex
                     TASKS[token]={'state':'queued','percent':0}
-                POOL.submit(render,d,token,region)
+                POOL.submit(render,d,token,region,export_format)
                 return self.payload(202,{'id':token})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

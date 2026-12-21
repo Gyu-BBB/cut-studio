@@ -31,7 +31,10 @@
     <button id="project-new" title="새 프로젝트"><svg><use href="#i-plus"/></svg><span>새 프로젝트</span></button>
     <button id="project-open" title="프로젝트 열기"><svg><use href="#i-open"/></svg><span>열기</span></button>
     <button id="project-save" title="프로젝트 저장"><svg><use href="#i-save"/></svg><span>저장</span></button>
-    <button id="project-export" class="primary" title="MP4 내보내기"><svg><use href="#i-up"/></svg><span>MP4 내보내기</span></button>
+    <div class="export-buttons">
+      <button id="project-export" class="primary" title="MP4 내보내기" aria-label="MP4 내보내기"><svg><use href="#i-up"/></svg><span>MP4 내보내기</span></button>
+      <button id="export-format-open" type="button" title="내보내기 형식" aria-label="내보내기 형식" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
     <select id="ui-language" title="언어" aria-label="언어">
       <option value="ko" lang="ko">한국어</option>
       <option value="en" lang="en">English</option>
@@ -152,6 +155,14 @@
   </div>
   <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button></div>
 </div>
+</dialog>
+<dialog id="export-format-dialog" aria-labelledby="export-format-heading">
+  <header class="modal-head"><h2 id="export-format-heading">내보내기 형식</h2><button id="export-format-close" type="button" aria-label="닫기" title="닫기">×</button></header>
+  <form id="export-format-form">
+    <label class="export-format-choice"><input type="radio" name="format" value="mp4" checked><span><strong>MP4 · H.264 / AAC</strong><small>공유와 재생에 적합한 기본 형식</small></span></label>
+    <label class="export-format-choice"><input type="radio" name="format" value="prores422"><span><strong>MOV · ProRes 422 / PCM</strong><small>후속 편집용 · 10비트 4:2:2 · 알파 없음 · 파일이 더 큼</small></span></label>
+    <div class="form-actions"><button type="submit" class="primary">형식 적용</button></div>
+  </form>
 </dialog>
 </body>
 </html>
