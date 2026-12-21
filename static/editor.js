@@ -637,7 +637,7 @@
     const view=project.clips.filter(c=>t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
     draw.save();
-    if(snap?.trackId)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
+    if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
     else{draw.fillStyle='#000';draw.fillRect(0,0,viewCanvas.width,viewCanvas.height);}
     for(const c of view){
       const a=sourceOf(c), w=viewCanvas.width,h=viewCanvas.height;
@@ -700,23 +700,27 @@
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
     const available=$('preview-frame');if(available)available.textContent=project.width+' × '+project.height+' · '+project.fps+' fps';
   }
-  async function getFrameLayers(){
+  async function getFrameLayers({png=false}={}){
     stop();
+    const message=(ko,en)=>png&&locale()==='en-US'?en:tr(ko);
+    const unreadable=()=>png?message('프레임을 읽지 못해 PNG를 저장하지 않았어요.','Could not read the frame. PNG was not saved.'):tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.');
+    const outdated=()=>png?message('프로젝트가 바뀌어 PNG를 저장하지 않았어요.','The project changed. PNG was not saved.'):tr('프로젝트가 바뀌어 PSD를 저장하지 않았어요.');
     const pid=project.id, rev=revision, fps=project.fps, width=project.width,height=project.height;
     const end=frameCount(anim()), time=Math.min(frameCount(playhead),end-1)/fps;
-    if(end<1)throw Error(tr('내보낼 타임라인이 비어 있어요.'));
+    if(end<1)throw Error(message('내보낼 타임라인이 비어 있어요.','There is nothing on the timeline to export.'));
     const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
-    if(!tracks.length)throw Error(tr('현재 위치에 보이는 레이어가 없어요.'));
-    if(active.filter(c=>c.kind!=='text').length>24||(tracks.length+1)*width*height*4>96*1024**2)
-      throw Error(tr('이 프레임은 PSD 레이어 내보내기 한도를 넘어요.'));
+    if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));
+    if(active.filter(c=>c.kind!=='text').length>24||(png?1:tracks.length+1)*width*height*4>96*1024**2)
+      throw Error(png?message('이 프레임은 PNG 내보내기 한도를 넘어요.','This frame exceeds PNG export limits.'):
+        tr('이 프레임은 PSD 레이어 내보내기 한도를 넘어요.'));
     const media=new Map(), cleanup=[];
     function wait(el,ready,events){
       return new Promise((resolve,reject)=>{
         if(ready()){resolve();return;}
         const timer=setTimeout(()=>done(false),4200);
         const listener=()=>{if(ready())done(true);}, error=()=>done(false);
-        function done(ok){clearTimeout(timer);for(const k of events)el.removeEventListener(k,listener);el.removeEventListener('error',error);ok?resolve():reject(Error(tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.')));}
+        function done(ok){clearTimeout(timer);for(const k of events)el.removeEventListener(k,listener);el.removeEventListener('error',error);ok?resolve():reject(Error(unreadable()));}
         for(const k of events)el.addEventListener(k,listener);el.addEventListener('error',error,{once:true});
       });
     }
@@ -724,7 +728,7 @@
       await document.fonts.ready;
       for(const c of active){
         if(c.kind==='text')continue;
-        const a=sourceOf(c);if(!a)throw Error(tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.'));
+        const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');
         cleanup.push(m);m.src=a.previewUrl||a.url;
         if(c.kind==='video'){
@@ -736,21 +740,27 @@
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);
         media.set(c.id,m);
       }
-      if(pid!==project.id||rev!==revision)throw Error(tr('프로젝트가 바뀌어 PSD를 저장하지 않았어요.'));
+      if(pid!==project.id||rev!==revision)throw Error(outdated());
       const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       async function capture(trackId){
-        const snap={ctx,media,time,trackId,incomplete:false};
+        const snap={ctx,media,time,trackId,transparent:png,incomplete:false};
         for(let i=0;i<24;i++){
           snap.incomplete=false;syncAndDraw(true,snap);
-          if(!snap.incomplete)return ctx.getImageData(0,0,width,height).data;
+          if(!snap.incomplete)return png?null:ctx.getImageData(0,0,width,height).data;
           await new Promise(ok=>setTimeout(ok,60));
         }
-        throw Error(tr('프레임을 읽지 못해 PSD를 저장하지 않았어요.'));
+        throw Error(unreadable());
       }
       const composite=await capture(null), layers=[];
+      if(png){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+        if(pid!==project.id||rev!==revision)throw Error(outdated());
+        if(!blob)throw Error(unreadable());
+        return {blob,frame:Math.round(time*fps)};
+      }
       for(const t of tracks)layers.push({name:t.name,canvas:await capture(t.id)});
-      if(pid!==project.id||rev!==revision)throw Error(tr('프로젝트가 바뀌어 PSD를 저장하지 않았어요.'));
+      if(pid!==project.id||rev!==revision)throw Error(outdated());
       return {width,height,composite,layers};
     }finally{for(const m of cleanup){m.removeAttribute('src');if(m instanceof HTMLVideoElement)m.load();}}
   }
@@ -1130,6 +1140,32 @@
     }
   });
   window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers});
+  {
+    const viewer=document.querySelector('.viewer-panel .panel-head');
+    const png=el('button',null);png.type='button';png.id='export-frame-png';
+    const local=(ko,en)=>locale()==='en-US'?en:ko;
+    const refresh=()=>{
+      png.textContent=local('프레임 PNG','Frame PNG');
+      png.title=local('현재 합성 프레임을 투명 배경 PNG로 저장','Save the current composite as a transparent PNG');
+    };
+    if(viewer){
+      const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
+      new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      refresh();
+      png.addEventListener('click',async()=>{
+        if(png.disabled)return;
+        png.disabled=true;
+        try{
+          const result=await getFrameLayers({png:true});
+          const url=URL.createObjectURL(result.blob),link=el('a',null);
+          link.href=url;link.download='cut-studio-frame-'+String(result.frame).padStart(6,'0')+'.png';
+          link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(local('현재 프레임을 PNG로 저장했어요.','Saved the current frame as PNG.'));
+        }catch(e){alertError(e);}
+        finally{png.disabled=false;}
+      });
+    }
+  }
   window.CutStudioPresets?.mount({api:json,notify,getSelection:()=>{
     const clip=project.clips.find(c=>c.id===selected);
     return {id:project.id,clip,locked:clip&&trackLocked(clip.trackId)};
