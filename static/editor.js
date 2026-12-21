@@ -12,6 +12,8 @@
   const baseClip = () => ({x:.5,y:.5,endX:null,endY:null,scale:1,rotation:0,opacity:1,brightness:0,volume:1,start:0,duration:5,sourceIn:0});
   let project = createProject(), playhead = 0, zoom = 64, selected = null, activeTrack = null;
   let past = [], future = [], dirty = false, playing = false, clockStart = 0, clockOffset = 0, lastRender = 0, exporting = false, importing = false;
+  let transportRate=1, transportFrame=0;
+  const MAX_SHUTTLE_RATE=8, REVERSE_PREVIEW_FPS=24;
   let drag = null, marker = null, suppressClick = false;
   const recoveryWriter=uid().replaceAll('-','');
   let draftTimer=null, draftQueue=Promise.resolve(), revision=0, capturedRevision=-1, saving=false;
@@ -912,7 +914,10 @@
     const n=document.createElement(c.kind==='image'?'img':c.kind==='audio'?'audio':'video');
     if(c.kind!=='image'){n.preload='auto';n.playsInline=true;}
     n.addEventListener('error',()=>{failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
-    for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{if(!playing) syncAndDraw(false);});
+    for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{
+      if(!playing)syncAndDraw(false);
+      else if(transportRate<0)syncAndDraw(false,null,true);
+    });
     n.src=previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
@@ -920,7 +925,8 @@
     const fi=Math.min(c[head]||0,c.duration/2), fo=Math.min(c[tail]||0,c.duration/2);
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
-  function syncAndDraw(force=false,snap=null){
+  const mediaTime=(asset,clip,t)=>Math.max(0,Math.min((asset.duration||0)-.016,clip.sourceIn+(t-clip.start)));
+  function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
     const t=snap?.time??playhead, active=new Set();
@@ -928,6 +934,23 @@
     const trScene=project.clips.filter(c=>!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
     const view=project.clips.filter(c=>t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
+    const reverse=!snap&&playing&&transportRate<0;
+    if(reverse){
+      // Seeking invalidates the current video frame. Keep the preceding canvas
+      // until every active clip has decoded a usable frame, then repaint without
+      // queuing a new seek in the same callback.
+      let waiting=false;
+      for(const c of view){
+        if(c.kind!=='video'||failed.has(c.id))continue;
+        const media=sourceMedia(c), asset=sourceOf(c);
+        if(!media||!asset)continue;
+        if(media.seeking||media.readyState===0){waiting=true;continue;}
+        if(!decoded&&Math.abs(media.currentTime-mediaTime(asset,c,t))>.5/project.fps){
+          try{media.currentTime=mediaTime(asset,c,t);waiting=true;}catch{}
+        }else if(media.readyState<2)waiting=true;
+      }
+      if(waiting)return;
+    }
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
     else{draw.fillStyle='#000';draw.fillRect(0,0,viewCanvas.width,viewCanvas.height);}
@@ -941,15 +964,24 @@
       const media=c.kind==='text'?null:(snap?snap.media.get(c.id):sourceMedia(c));
       if(!snap && media && media instanceof HTMLMediaElement){
         active.add(c.id);
-        const desired=Math.max(0,Math.min((a.duration||0)-.016,c.sourceIn+(t-c.start)));
-        if(media.readyState>0 && !media.seeking && Math.abs(media.currentTime-desired)>(playing && !force ? .19 : .017)){
+        const desired=mediaTime(a,c,t);
+        const audible=playing&&transportRate===1&&a.hasAudio&&!c.audioDetached&&c.volume>0;
+        // Browsers do not reliably support negative playbackRate. Reverse uses paused
+        // video seeks; silence audio-only assets when shuttling above ordinary speed.
+        let native=playing&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
+        const nativeRate=native?transportRate:1;
+        if(media.playbackRate!==nativeRate){
+          try{media.playbackRate=nativeRate;}catch{native=false;}
+        }
+        if(!native&&!media.paused)media.pause();
+        const threshold=native&&!force?Math.max(.12,.11*transportRate):.5/project.fps;
+        if(!reverse&&media.readyState>0&&!media.seeking&&Math.abs(media.currentTime-desired)>threshold){
           try{media.currentTime=desired;}catch{}
         }
         const overlap=window.CutStudioAudioCrossfade?.envelope(crossfades?.get(c.id),t)??1;
-        volumePreview(c, media, fadeLevel(c,t,'audioFadeIn','audioFadeOut')*overlap);
-        media.muted=!a.hasAudio||c.audioDetached===true||c.volume===0;
-        if(playing&&media.paused&&!failed.has(c.id))media.play()?.catch(()=>{});
-        if(!playing&&!media.paused)media.pause();
+        volumePreview(c,media,audible?fadeLevel(c,t,'audioFadeIn','audioFadeOut')*overlap:0);
+        media.muted=!audible;
+        if(native&&media.paused&&!failed.has(c.id))media.play()?.catch(()=>{});
       }
       if(c.kind==='audio')continue;
       const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks);
@@ -1064,17 +1096,42 @@
       return {width,height,composite,layers};
     }finally{for(const m of cleanup){m.removeAttribute('src');if(m instanceof HTMLVideoElement)m.load();}}
   }
+  const positionAt=now=>clockOffset+(now-clockStart)/1000*transportRate;
+  function refreshTransport(){
+    const b=$('playback-toggle'), badge=$('playback-rate');
+    const label=playing?tr('일시 정지'):tr('재생');
+    if(b){
+      b.textContent=playing?'❚❚':'▶';
+      b.setAttribute('aria-label',label);
+      if(playing)b.setAttribute('aria-pressed','true');else b.removeAttribute('aria-pressed');
+    }
+    if(badge){
+      const speed=playing?Math.abs(transportRate):0, direction=playing?(transportRate<0?'reverse':'forward'):'stopped';
+      const name=playing?tr(transportRate<0?'역재생':'정방향 재생'):tr('정지');
+      badge.textContent=(direction==='reverse'?'◀':direction==='forward'?'▶':'■')+' '+speed+'×';
+      badge.dataset.direction=direction;badge.dataset.speed=String(speed);
+      badge.setAttribute('aria-label',name+' '+speed+'×');
+      badge.title=tr('J 역재생 · K 정지 · L 정방향 재생');
+    }
+  }
   function tick(now) {
+    transportFrame=0;
     if(!playing)return;
-    playhead=clockOffset+(now-clockStart)/1000;
-    if(playhead>=anim()){playhead=anim();stop();moveMarker();return;}
-    if(now-lastRender>1000/project.fps-2){syncAndDraw(false);moveMarker();lastRender=now;}
-    requestAnimationFrame(tick);
+    const end=anim(), next=positionAt(now);
+    if(next>=end||next<=0&&transportRate<0){
+      playhead=limit(next,0,end);stop();return;
+    }
+    playhead=limit(next,0,end);
+    const cadence=transportRate<0?Math.min(REVERSE_PREVIEW_FPS,project.fps):project.fps;
+    if(now-lastRender>=1000/cadence-2){syncAndDraw(false);moveMarker();lastRender=now;}
+    transportFrame=requestAnimationFrame(tick);
   }
   function stop() {
-    playing=false;audioMeter?.stop();for(const m of mediaByClip.values()) if(m.el instanceof HTMLMediaElement)m.el.pause();
-    const b=$('playback-toggle');if(b){b.textContent='▶';b.setAttribute('aria-label',tr('재생'));b.removeAttribute('aria-pressed');}
-    syncAndDraw(true);
+    if(playing)playhead=frame(playhead);
+    playing=false;transportRate=1;
+    if(transportFrame){cancelAnimationFrame(transportFrame);transportFrame=0;}
+    audioMeter?.stop();for(const m of mediaByClip.values()) if(m.el instanceof HTMLMediaElement)m.el.pause();
+    refreshTransport();moveMarker();syncAndDraw(true);
   }
   function volumePreview(c,media,fade=1){
     const m=mediaByClip.get(c.id);
@@ -1096,15 +1153,36 @@
     if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=localVolume;}
     else media.volume=limit(localVolume,0,1);
   }
+  function startTransport(rate, replayFromEnd=false){
+    const end=anim();
+    if(!end){if(playing)stop();notify('타임라인에 클립을 먼저 추가하세요.',true);return;}
+    const now=performance.now(), at=playing?positionAt(now):playhead;
+    playhead=limit(at,0,end);
+    if(rate>0&&playhead>=end-.00001){
+      if(replayFromEnd)playhead=0;
+      else{playhead=end;stop();return;}
+    }
+    if(rate<0){
+      if(playhead<=.00001){playhead=0;stop();return;}
+      if(playhead>=end-.00001)playhead=Math.max(0,end-1/project.fps);
+    }
+    if(rate===1){
+      try{audioContext??=new AudioContext();void audioContext.resume();}catch{}
+      audioMeter?.start(audioContext);
+    }else audioMeter?.stop();
+    if(rate<0)for(const m of mediaByClip.values())if(m.el instanceof HTMLMediaElement){m.el.pause();m.el.muted=true;}
+    transportRate=rate;playing=true;clockOffset=playhead;clockStart=now;lastRender=now;
+    refreshTransport();moveMarker();syncAndDraw(true);
+    if(!transportFrame)transportFrame=requestAnimationFrame(tick);
+  }
+  function shuttle(direction){
+    const rate=playing&&Math.sign(transportRate)===direction
+      ? Math.min(MAX_SHUTTLE_RATE,Math.abs(transportRate)*2):1;
+    startTransport(direction*rate);
+  }
   function togglePlayback(){
     if(playing){stop();return;}
-    if(!anim()){notify('타임라인에 클립을 먼저 추가하세요.',true);return;}
-    if(playhead>=anim()-.001)playhead=0;
-    try{audioContext??=new AudioContext();void audioContext.resume();}catch{}
-    audioMeter?.start(audioContext);
-    playing=true;clockOffset=playhead;clockStart=performance.now();
-    const b=$('playback-toggle');if(b){b.textContent='❚❚';b.setAttribute('aria-label',tr('일시 정지'));b.setAttribute('aria-pressed','true');}
-    syncAndDraw(true);requestAnimationFrame(tick);
+    startTransport(1,true);
   }
   async function save() {
     if(saving)return false;
@@ -1382,11 +1460,14 @@
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
   window.addEventListener('keydown',ev=>{
-    if(ev.isComposing || ev.target.closest('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open]'))return;
+    if(ev.defaultPrevented || ev.isComposing || ev.target?.closest?.('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open]'))return;
     const ctrl=ev.metaKey||ev.ctrlKey,k=ev.key.toLowerCase();
     if(ctrl&&k==='s'){ev.preventDefault();void save();}else if(ctrl&&k==='z'){ev.preventDefault();(ev.shiftKey?redo:undo)();}
     else if(ctrl&&k==='y'){ev.preventDefault();redo();}else if(ev.code==='Space'){if(ev.target.closest('button'))return;ev.preventDefault();togglePlayback();}
-    else if(k==='arrowleft'||k==='arrowright'){ev.preventDefault();stop();setTime(frame(playhead+(k==='arrowleft'?-1:1)/project.fps));}
+    else if(!ctrl&&!ev.altKey&&!ev.shiftKey&&['j','k','l'].includes(k)){
+      ev.preventDefault();
+      if(!ev.repeat){if(k==='k')stop();else shuttle(k==='j'?-1:1);}
+    }else if(k==='arrowleft'||k==='arrowright'){ev.preventDefault();stop();setTime(frame(playhead+(k==='arrowleft'?-1:1)/project.fps));}
     else if(k==='d'&&!ctrl){ev.preventDefault();splitClip();}
     else if(k==='delete'||k==='backspace'){if(!selected)return;ev.preventDefault();removeClip();}
   });
@@ -1468,7 +1549,7 @@
   window.addEventListener('cutstudio:language',()=>{
     inspector = mountInspector();
     renderAll();
-    $('playback-toggle')?.setAttribute('aria-label',playing?tr('일시 정지'):tr('재생'));
+    refreshTransport();
     refreshMessages();
   });
   window.CutStudioExchange?.mount({api,json,notify,getProject:()=>project,loadProject,safeToChange});

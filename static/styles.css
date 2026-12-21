@@ -187,3 +187,5 @@
 .ase-swatches-actions { display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.45rem;margin-top:1rem; }
 .ase-sample { display:inline-block;width:1rem;height:1rem;margin-inline-end:.4rem;vertical-align:text-bottom;border:1px solid var(--line);background:var(--ase-color);border-radius:3px; }
 .ase-swatches-select { min-width:0;max-width:100%; }
+
+.transport .transport-readout{display:flex;min-width:0;flex-direction:column;align-items:flex-end;justify-content:center;gap:3px}.transport #playback-rate{font-size:9px;color:#e2d7ff}.transport #playback-rate[data-direction=stopped]{color:var(--muted,#b7bcce)}
