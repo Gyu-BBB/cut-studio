@@ -1,0 +1,7 @@
+# Clip audio effects (AUD-07 / AUD-08)
+
+Audio Inspector → Audio effects adds three optional processors: a three-band parametric peaking EQ (30–16,000 Hz, Q 0.2–10, gain −18…+18 dB), a clip compressor (threshold, ratio, attack, release), and hard sample peak limiting (ceiling −18…0 dBFS). Existing projects load bypassed, and unclamped user fields never become FFmpeg filter syntax. Settings persist in optional clip `audioFX` metadata. Processing is source → EQ → compressor → hard clip → fades/clip volume → output mix.
+
+The browser performs processing with Web Audio BiquadFilter, DynamicsCompressor, and WaveShaper. Output uses FFmpeg equalizer, acompressor, and hard asoftclip. A small approximate compensation counteracts Web Audio's built-in compressor makeup; the envelope and gain are still not bit-exact with FFmpeg. Hard clipping is not a transparent lookahead limiter; it can add distortion and only limits at this stage, not subsequent clip gain or the final master. This is neither a true-peak nor a loudness meter.
+
+Verification (Mac): `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_audio_fx.py -v` ran real FFmpeg PCM to measure EQ +9.00 dB at target, +0.02 dB nearby test tone, compressor −12.39 dB, and −8 dBFS ceiling ~0.39811. Isolated Chrome ran OfflineAudioContext with +9.00 dB and +0.02 dB EQ, −9.69 dB loud compression / −0.36 dB quiet, and ceiling ~0.39811. Actual Korean app controls then changed EQ at about 913 Hz, saved the clip settings, and rendered a locally decoded MP4 measuring +9.24 dB over the input; zero page errors.

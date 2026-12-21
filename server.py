@@ -13,6 +13,7 @@ from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
 ROOT = Path(__file__).resolve().parent
+APP_VERSION = (ROOT/'VERSION').read_text(encoding='ascii').strip()
 STATIC = ROOT / 'static'
 DATA = Path(os.environ.get('CUT_STUDIO_DATA', ROOT / 'data')).resolve()
 MEDIA, PROJECTS, EXPORTS = [DATA / x for x in ('media', 'projects', 'exports')]
@@ -624,7 +625,7 @@ class LocalServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='CutStudio/0.2'
+    server_version='CutStudio/'+APP_VERSION
     def log_message(self,fmt,*args):
         if os.environ.get('CUT_STUDIO_LOG_HTTP'):super().log_message(fmt,*args)
 
@@ -694,7 +695,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':'0.2','build':'editor-tools-6'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-7'})
             if route=='/api/projects':
                 entries=[]
                 for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):
