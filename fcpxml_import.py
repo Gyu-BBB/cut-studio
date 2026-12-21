@@ -1,0 +1,239 @@
+"""Read the small, explicit single-spine subset of current Apple FCPXML.
+
+Only project-local asset IDs are dereferenced through the caller's asset store.
+An FCPXML URL contributes a filename label, never a file open or a network request.
+"""
+from collections import defaultdict
+from fractions import Fraction
+import re
+import unicodedata
+from urllib.parse import unquote, urlsplit
+import uuid
+import xml.etree.ElementTree as ET
+
+VERSIONS={f'1.{n}' for n in range(9,15)}
+PROFILES={(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}
+RATES={24,25,30,50,60}
+ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
+TIMECODE=re.compile(r'(-?(?:0|[1-9][0-9]{0,18}))(?:/([1-9][0-9]{0,9}))?s\Z')
+METADATA={'note','marker','keyword','rating','analysis-marker','chapter-marker','metadata'}
+CLIP_ATTRS={'ref','name','offset','start','duration','lane','enabled','srcEnable','format','tcStart','tcFormat','modDate',
+            'audioRole','videoRole','audio-role','video-role','audioStart','audioDuration'}
+SEQUENCE_ATTRS={'format','duration','tcStart','tcFormat','audioLayout','audioRate','renderFormat'}
+GAP_ATTRS={'name','offset','start','duration','lane','enabled'}
+MAX_BYTES=1_000_000
+MAX_CUTS=180
+
+def rational(value, location):
+    if isinstance(value,str):
+        m=TIMECODE.fullmatch(value)
+        if m:
+            n,d=int(m[1]),int(m[2] or 1)
+            if -(2**63)<=n<2**63 and 1<=d<2**31:
+                return Fraction(n,d)
+    raise ValueError(f'FCPXML {location}: 유효한 초 값(예: 41/25s)이 아니에요.')
+
+def frame_exact(time, fps, location):
+    count=time*fps
+    if count.denominator!=1:
+        raise ValueError(f'FCPXML {location}: 프레임 사이의 위치는 반올림하지 않아요.')
+    return count.numerator
+
+def _text(value):
+    return ''.join(c if ord(c)>=32 and c not in '\x7f\u2028\u2029' else ' ' for c in str(value or ''))[:160].strip()
+
+def _name(value, *, url=False):
+    if not value:return ''
+    if url:
+        try: raw=urlsplit(value).path
+        except ValueError:return ''
+        raw=raw.replace('\\','/').rsplit('/',1)[-1]
+        try: raw=unquote(raw,errors='strict')
+        except UnicodeError:return ''
+        if '/' in raw or '\\' in raw or '\x00' in raw:return ''
+    else:
+        raw=value.replace('\\','/').rsplit('/',1)[-1]
+    return unicodedata.normalize('NFC',raw).casefold()
+
+def _parse(text):
+    if not isinstance(text,str) or len(text.encode('utf-8'))>MAX_BYTES:
+        raise ValueError('FCPXML 파일은 UTF-8 텍스트 1MB 이하만 지원해요.')
+    # Accept Apple's bare declaration, not any reference or internal subset.
+    text=re.sub(r'<!DOCTYPE\s+fcpxml\s*>','',text,count=1)
+    if re.search(r'<!\s*(DOCTYPE|ENTITY)\b',text,re.I):
+        raise ValueError('외부 DTD와 XML 엔티티 선언은 열지 않아요.')
+    try:root=ET.fromstring(text)
+    except (ValueError,ET.ParseError) as exc:raise ValueError('FCPXML 문서를 읽을 수 없어요.') from exc
+    if root.tag!='fcpxml' or root.get('version') not in VERSIONS:
+        raise ValueError('Final Cut Pro FCPXML 1.9~1.14만 지원해요. FCP 7 XML은 기존 XML 메뉴를 사용하세요.')
+    stack=[(root,0)];count=0
+    while stack:
+        node,depth=stack.pop();count+=1
+        if count>14000 or depth>36:raise ValueError('FCPXML 문서가 너무 크거나 깊어요.')
+        stack.extend((c,depth+1) for c in node)
+    return root
+
+def frame_rate(node, where):
+    if node is None or node.tag!='format':raise ValueError(f'FCPXML {where}: format 리소스를 찾지 못했어요.')
+    dur=rational(node.get('frameDuration'),where+' frameDuration')
+    rate=1/dur if dur>0 else 0
+    if rate not in RATES:
+        raise ValueError(f'FCPXML {where}: 정수 24/25/30/50/60fps만 지원해요. 23.976/29.97/59.94 등은 가져오지 않아요.')
+    return int(rate)
+
+def check_format(node,where):
+    cs=node.get('colorSpace','').strip().casefold()
+    if cs and not re.fullmatch(r'1-1-1(?:\s*\(rec\.?\s*709\))?',cs):
+        raise ValueError(f'FCPXML {where}: 명시된 색 공간이 Rec.709가 아니에요.')
+    if node.get('fieldOrder','progressive') not in ('progressive','none'):
+        raise ValueError(f'FCPXML {where}: 인터레이스 형식은 지원하지 않아요.')
+    ph,pv=node.get('paspH','1'),node.get('paspV','1')
+    if ph!=pv or not re.fullmatch(r'[1-9][0-9]{0,7}',ph):
+        raise ValueError(f'FCPXML {where}: 정사각 픽셀만 지원해요.')
+
+def import_fcpxml(payload,read_asset,validate):
+    if not isinstance(payload,dict):raise ValueError('올바른 FCPXML 요청이 아니에요.')
+    root=_parse(payload.get('xml'))
+    projects=[*root.findall('project'),*root.findall('./event/project'),*root.findall('./library/event/project')]
+    if len(projects)!=1:
+        raise ValueError('FCPXML에 최상위 프로젝트가 정확히 하나 있어야 해요.')
+    project=projects[0]; sequences=project.findall('sequence')
+    if len(sequences)!=1 or len(project)!=1:raise ValueError('프로젝트 내 단일 시퀀스만 지원해요.')
+    seq=sequences[0]
+    if set(seq.attrib)-SEQUENCE_ATTRS:
+        raise ValueError('지원하지 않는 FCPXML 시퀀스 설정: '+', '.join(sorted(set(seq.attrib)-SEQUENCE_ATTRS))[:160])
+    if seq.get('tcFormat','NDF')!='NDF':raise ValueError('드롭 프레임 타임코드는 지원하지 않아요.')
+    spines=seq.findall('spine')
+    if len(spines)!=1 or any(c.tag not in METADATA|{'spine'} for c in seq):
+        raise ValueError('한 개의 기본 스토리라인(spine)만 지원해요.')
+    spine=spines[0]
+    if set(spine.attrib)-{'name','lane'} or spine.get('lane','0')!='0':
+        raise ValueError('기본 스토리라인에 배치 이동이나 추가 레인이 있어요.')
+    resources=root.findall('resources'); index={}
+    if len(resources)!=1:raise ValueError('FCPXML의 resources가 한 개 필요해요.')
+    for node in resources[0]:
+        rid=node.get('id')
+        if rid:
+            if not ID.fullmatch(rid) or rid in index:raise ValueError('FCPXML 리소스 ID가 잘못됐거나 중복돼요.')
+            index[rid]=node
+    f=index.get(seq.get('format'));fps=frame_rate(f,'sequence')
+    check_format(f,'sequence')
+    wh=(f.get('width'),f.get('height'))
+    if not all(isinstance(x,str) and re.fullmatch(r'[0-9]{2,4}',x) for x in wh):
+        raise ValueError('FCPXML format에 가로·세로 해상도가 필요해요.')
+    width,height=map(int,wh)
+    if (width,height) not in PROFILES:raise ValueError('이 해상도는 컷 스튜디오에서 자동 변환하지 않아요.')
+    offset_base=rational(seq.get('tcStart','0s'),'sequence tcStart')
+    declared=frame_exact(rational(seq.get('duration'),'sequence duration'),fps,'sequence duration') if seq.get('duration') is not None else None
+    if declared is not None and not 0<declared<=fps*1800:raise ValueError('FCPXML 시퀀스 길이는 30분 이하여야 해요.')
+    frame_exact(offset_base,fps,'sequence tcStart')
+    ids=payload.get('assetIds')
+    if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(i,str) and ID.fullmatch(i) for i in ids):
+        raise ValueError('미디어 목록이 올바르지 않아요.')
+    lookup=defaultdict(set);infos={};media_by_ref={}
+    for aid in set(ids):
+        raw,path=read_asset(aid)
+        if raw['type']!='video':continue
+        infos[aid]=raw
+        for key in {_name(raw.get('name')),_name(path.name)}-{''}:
+            lookup[key].add(aid)
+
+    def media(ref):
+        if ref in media_by_ref:return media_by_ref[ref]
+        asset=index.get(ref)
+        if asset is None or asset.tag!='asset' or asset.get('hasVideo','1')!='1':
+            raise ValueError('FCPXML 영상 컷이 asset 리소스를 참조하지 않아요: '+_text(ref))
+        fmt=asset.get('format')
+        if fmt:
+            src_format=index.get(fmt)
+            if frame_rate(src_format,'asset '+_text(ref))!=fps:
+                raise ValueError('FCPXML의 소스 FPS와 프로젝트 FPS가 달라요: '+_text(ref))
+            check_format(src_format,'asset '+_text(ref))
+        original=[m for m in asset.findall('media-rep') if m.get('kind')=='original-media']
+        if len(original)>1 or (not original and asset.findall('media-rep') and not asset.get('src')):
+            raise ValueError('프록시만 있거나 원본 참조가 여럿인 FCPXML 리소스는 지원하지 않아요.')
+        src=original[0].get('src') if original else asset.get('src')
+        if original and not src:raise ValueError('FCPXML 원본 파일 참조에 이름이 없어요.')
+        key=_name(src,url=True) if src else _name(asset.get('name'))
+        candidates=lookup.get(key,set())
+        if len(candidates)>1:
+            raise ValueError('프로젝트에 동일한 이름의 원본 영상이 여럿 있어요: '+_text(key))
+        if len(candidates)!=1:
+            raise ValueError('현재 프로젝트에 원본 영상을 먼저 가져오세요: '+_text(key or ref))
+        (aid,)=candidates
+        source_base=rational(asset.get('start','0s'),'asset start')
+        frame_exact(source_base,fps,'asset start')
+        d=rational(asset.get('duration'),'asset duration') if asset.get('duration') is not None else None
+        if d is not None and d<=0:raise ValueError('FCPXML 원본의 길이가 올바르지 않아요.')
+        media_by_ref[ref]=(aid,asset,source_base,d)
+        return media_by_ref[ref]
+
+    clips=[];used=set();last=0;warnings={'mutedAudio':0,'omittedRoles':0,'omittedMetadata':sum(c.tag in METADATA for c in seq),'explicitGaps':0}
+    for i,node in enumerate(spine,1):
+        kind=node.tag;where=f'스토리라인 {i}'
+        if kind not in ('asset-clip','gap'):
+            raise ValueError(f'FCPXML {where}: {kind}는 지원하지 않아요. 기본 영상 컷과 빈 구간만 가져올 수 있어요.')
+        if node.get('lane','0')!='0' or node.get('enabled','1')!='1':
+            raise ValueError(f'FCPXML {where}: 추가 레인이나 비활성 클립은 지원하지 않아요.')
+        unknown=set(node.attrib)-(CLIP_ATTRS if kind=='asset-clip' else GAP_ATTRS)
+        if unknown:raise ValueError(f'FCPXML {where}: 지원하지 않는 설정 '+', '.join(sorted(unknown))[:160])
+        for child in node:
+            if child.tag in METADATA:warnings['omittedMetadata']+=1
+            elif kind=='asset-clip' and child.tag in ('audio-channel-source','adjust-volume','filter-audio'):
+                # All inherited source audio is intentionally muted; report omitted roles/routing.
+                warnings['omittedRoles']+=1
+            else:
+                raise ValueError(f'FCPXML {where}: {child.tag}는 가져오지 않아요. 효과·전환·연결 클립을 제거한 버전을 사용하세요.')
+        raw_offset=node.get('offset')
+        if raw_offset is None and (i!=1 or offset_base!=0):
+            raise ValueError(f'FCPXML {where}: 정확한 위치를 위해 offset이 필요해요.')
+        start=frame_exact(rational(raw_offset or '0s',where+' offset')-offset_base,fps,where+' offset')
+        if start<last or start<0:
+            raise ValueError(f'FCPXML {where}: 편집이 겹치거나 시퀀스 시작 전이에요.')
+        if kind=='asset-clip':
+            if len(clips)>=MAX_CUTS:raise ValueError('FCPXML 영상 컷은 최대 180개만 지원해요.')
+            aid,asset,source_base,source_duration=media(node.get('ref'))
+            fmt=node.get('format')
+            if fmt:
+                clip_format=index.get(fmt)
+                if frame_rate(clip_format,where)!=fps:raise ValueError(f'FCPXML {where}: 개별 컷 FPS 변경은 지원하지 않아요.')
+                check_format(clip_format,where)
+            if node.get('srcEnable','all') not in ('all','video'):
+                raise ValueError(f'FCPXML {where}: 오디오 전용 컷은 지원하지 않아요.')
+            src=frame_exact(rational(node.get('start','0s'),where+' start')-source_base,fps,where+' source start')
+            if src<0:raise ValueError(f'FCPXML {where}: 영상 구간이 원본 타임코드보다 앞이에요.')
+            if node.get('duration') is None and source_duration is not None:
+                length=frame_exact(source_duration,fps,where+' asset duration')
+            else:length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')
+            limit=Fraction(str(infos[aid]['duration']))*fps
+            # File probe stores six decimals; tolerate a single microsecond, not a partial frame.
+            if src+length>limit+Fraction(fps,1_000_000) or (
+                    source_duration is not None and Fraction(src+length,fps)>source_duration):
+                raise ValueError(f'FCPXML {where}: 영상 구간이 원본 파일의 길이를 넘어요.')
+            if node.get('srcEnable','all')=='all' and (infos[aid].get('hasAudio') or asset.get('hasAudio')=='1'):
+                warnings['mutedAudio']+=1
+            if any(k in node.attrib for k in ('audioRole','audio-role','videoRole','video-role','audioStart','audioDuration')):
+                warnings['omittedRoles']+=1
+            clips.append({'id':uuid.uuid4().hex,'trackId':'fcpxml-v1','assetId':aid,'kind':'video','start':start/fps,
+                          'duration':length/fps,'sourceIn':src/fps,'volume':0})
+            used.add(aid)
+        else:
+            length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')
+            warnings['explicitGaps']+=1
+        last=start+length
+        if length<=0 or last>fps*1800 or (declared is not None and last>declared):
+            raise ValueError(f'FCPXML {where}: 컷 길이가 시퀀스 허용 범위를 벗어났어요.')
+    if not clips:raise ValueError('FCPXML에 가져올 영상 컷이 없어요.')
+    tail=round((clips[-1]['start']+clips[-1]['duration'])*fps)
+    if max(last,declared or 0)>tail:
+        raise ValueError('FCPXML 끝의 빈 구간은 보존할 수 없어요. 원본에서 제거한 뒤 다시 시도하세요.')
+    raw={'version':1,'id':uuid.uuid4().hex,'name':_text(project.get('name')) or 'FCPXML import',
+         'width':width,'height':height,'fps':fps,'tracks':[{'id':'fcpxml-v1','type':'visual','name':'FCPXML V1'}],
+         'assets':[{'id':aid} for aid in sorted(used)],'clips':clips}
+    verified=validate(raw)
+    got={c['id']:c for c in verified['clips']}
+    for clip in clips:
+        current=got.get(clip['id'],{})
+        if any(key not in current or round(current[key]*fps)!=round(clip[key]*fps) for key in ('start','duration','sourceIn')):
+            raise ValueError('컷을 프레임 단위로 보존할 수 없어 가져오기를 중단했어요.')
+    return {'project':verified,'cuts':len(clips),'version':root.get('version'),'warnings':warnings}

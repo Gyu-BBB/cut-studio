@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.14">
+  <resources>
+    <format id="r1" name="FFVideoFormat720p25" frameDuration="1/25s" width="1280" height="720" colorSpace="1-1-1 (Rec. 709)"/>
+    <asset id="r2" name="Source Label" start="8s" duration="3s" hasVideo="1" hasAudio="1" format="r1">
+      <media-rep kind="original-media" src="https://never-contact.invalid/Source%20A.mp4"/>
+      <media-rep kind="proxy-media" src="file:///tmp/Alternate.mp4"/>
+    </asset>
+  </resources>
+  <library>
+    <event name="Synthetic Event">
+      <project name="FCPXML synthetic cut">
+        <sequence format="r1" duration="6/5s" tcStart="3600s" tcFormat="NDF" audioLayout="stereo">
+          <spine>
+            <asset-clip name="First" ref="r2" offset="90002/25s" start="212/25s" duration="13/25s" audioRole="dialogue">
+              <marker start="212/25s" duration="1/25s" value="Synthetic marker"/>
+            </asset-clip>
+            <gap name="Pause" offset="90015/25s" duration="1/5s"/>
+            <asset-clip name="Second" ref="r2" offset="90020/25s" start="239/25s" duration="2/5s" srcEnable="video"/>
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>

@@ -125,4 +125,36 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     }catch(e){issue.textContent=e?.message||String(e);}
     finally{busy=false;apply.disabled=false;}
   });
+  const fcpButton=document.createElement('button');fcpButton.type='button';fcpButton.dataset.action='import-fcpxml';
+  const fcpFile=document.createElement('input');fcpFile.type='file';fcpFile.accept='.fcpxml,.xml,text/xml,application/xml';fcpFile.hidden=true;
+  list.append(fcpButton);host.append(fcpFile);
+  const refreshFCP=()=>{
+    fcpButton.textContent=tr('Final Cut 영상 컷 가져오기','Import Final Cut video cuts');
+    fcpButton.title=tr('FCPXML 1.9~1.14. 번들은 패키지 내용의 Info.fcpxml을 선택하세요.',
+      'FCPXML 1.9–1.14. For bundles, pick Info.fcpxml from the package contents.');
+    summary.title=tr('프로젝트 교환 (XML / EDL / FCPXML)','Project exchange (XML / EDL / FCPXML)');
+  };
+  refreshFCP();window.addEventListener('cutstudio:language',refreshFCP);
+  fcpButton.addEventListener('click',()=>{if(!busy){host.open=false;fcpFile.click();}});
+  fcpFile.addEventListener('change',async()=>{
+    const file=fcpFile.files?.[0];fcpFile.value='';if(!file||busy)return;
+    if(file.size>1_000_000){notify(tr('FCPXML 파일은 1MB 이하만 지원해요.','FCPXML must be no larger than 1 MB.'),true);return;}
+    busy=true;
+    try{
+      const p=getProject();
+      const result=await json('/api/exchange/fcpxml/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id)});
+      if(getProject().id!==p.id)return;
+      const warnings=result.warnings||{};
+      const report=[tr(
+        '기본 스토리라인의 영상 컷과 간격만 별도 무음 프로젝트로 가져와요. 원본 프로젝트는 그대로 둡니다.',
+        'Import only main-storyline video cuts and gaps into a new silent project. The original project is kept.')];
+      if(warnings.mutedAudio)report.push(tr('소스 오디오를 제외한 컷: ','Cuts with source audio omitted: ')+warnings.mutedAudio);
+      if(warnings.omittedRoles)report.push(tr('제외한 역할·오디오 편집 또는 설정: ','Omitted roles, audio edits or settings: ')+warnings.omittedRoles);
+      if(warnings.omittedMetadata)report.push(tr('제외한 마커·메타데이터: ','Omitted markers and metadata: ')+warnings.omittedMetadata);
+      if(!window.confirm(report.join('\n'))||!safeToChange())return;
+      const saved=await json('/api/save',result.project);loadProject(saved.project);
+      notify(tr('Final Cut 영상 컷을 새 프로젝트로 가져왔어요.','Imported Final Cut video cuts as a new project.'));
+    }catch(e){handleError(e);}
+    finally{busy=false;}
+  });
 }});
