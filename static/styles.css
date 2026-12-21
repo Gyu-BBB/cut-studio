@@ -189,3 +189,23 @@
 .ase-swatches-select { min-width:0;max-width:100%; }
 
 .transport .transport-readout{display:flex;min-width:0;flex-direction:column;align-items:flex-end;justify-content:center;gap:3px}.transport #playback-rate{font-size:9px;color:#e2d7ff}.transport #playback-rate[data-direction=stopped]{color:var(--muted,#b7bcce)}
+
+#lut-library-dialog{width:min(700px,calc(100vw - 24px));max-height:82vh;padding:0;color:var(--text);background:#1e1f27;border:1px solid #4b465b;border-radius:14px}
+#lut-library-dialog::backdrop{background:#08090cb3;backdrop-filter:blur(3px)}
+#lut-library-dialog input:not([type=file]),#lut-library-dialog select{min-height:34px;width:100%;padding:5px 8px;border:1px solid #434654;border-radius:7px;background:#15171d;color:inherit;font:inherit}
+#lut-library-dialog label{display:grid;gap:4px;min-width:0}
+#lut-library-dialog label span{color:var(--muted);font-size:12px}
+.lut-library-body{display:grid;gap:12px;padding:15px 18px}
+.lut-library-tools{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.lut-library-content{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px}
+#lut-library-list{max-height:35vh;min-height:100px;overflow:auto;display:grid;align-content:start;gap:5px}
+#lut-library-list button{text-align:left;display:grid;justify-items:start;white-space:normal;gap:3px;overflow-wrap:anywhere}
+#lut-library-list button[aria-pressed=true]{outline:1px solid #ac98f5;background:#3a3156}
+#lut-library-list button small,.lut-library-hint,.lut-library-footer small{color:var(--muted)}
+#lut-library-details{padding:10px;border:1px solid var(--line);border-radius:9px;display:grid;align-content:start;gap:8px}
+#lut-library-details[hidden]{display:none}
+.lut-library-actions,.lut-library-footer{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+#lut-library-status{min-height:1.1em;color:var(--muted);overflow-wrap:anywhere}
+#lut-library-status[data-error=true]{color:#ffb9a9}
+#open-lut-library{margin:0 8px 6px;width:calc(100% - 16px)}
+@media(max-width:605px){.lut-library-tools,.lut-library-content{grid-template-columns:1fr}.lut-library-body{padding:10px}.lut-library-tools{gap:5px}#lut-library-list{max-height:22vh;min-height:64px}}

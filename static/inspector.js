@@ -2,6 +2,8 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+"LUT 라이브러리":"LUT Library","이름·분류 검색":"Search by name or category","LUT 검색":"Search LUTs","분류":"Category",".cube 파일 추가":"Add .cube File","저장된 LUT":"Saved LUTs","LUT 이름":"LUT Name","이름·분류 저장":"Save name and category","목록에서 제거":"Remove from library","선택 클립에 적용":"Apply to selected clip","목록에서 제거해도 프로젝트가 쓰는 LUT 원본은 유지돼요.":"Removing a library entry keeps the LUT files used by projects.","이 클립의 LUT 등록":"Add this clip’s LUT","모든 분류":"All categories","미분류":"Uncategorized","파일 없음":"File missing","{0}³ · {1}":"{0}³ · {1}","조건에 맞는 LUT가 없어요.":"No matching LUTs.","아직 라이브러리에 LUT가 없어요.":"The LUT library is empty.","적용 대상: {0}":"Apply to: {0}","영상이나 이미지를 선택하면 이 LUT를 적용할 수 있어요.":"Select a video or image clip to apply a LUT.","잠긴 트랙에는 적용할 수 없어요.":"A LUT cannot be applied to a locked track.","LUT를 라이브러리에 추가했어요.":"Added LUT to the library.","같은 데이터의 LUT가 이미 있어 기존 항목을 표시했어요.":"This LUT already exists. Showing the existing entry.","LUT 이름과 분류를 저장했어요.":"Saved the LUT name and category.","라이브러리에서만 제거할까요? 이 LUT를 쓰는 저장본·복구 사본·프리셋은 그대로 유지돼요.":"Remove only the library entry? Saved projects, recovery drafts, and presets keep their LUT.","LUT 원본은 보존하고 라이브러리에서만 제거했어요.":"Removed only the library entry; the LUT file was kept.","적용할 클립이 바뀌어 LUT를 적용하지 않았어요.":"The selected clip changed; the LUT was not applied.","같은 이름의 LUT가 이미 있어요.":"A LUT with that name already exists.","LUT 보관함 위치가 올바르지 않아요.":"The LUT storage location is invalid.","LUT 라이브러리 파일의 크기나 형식이 올바르지 않아요.":"The LUT library file size or format is invalid.","LUT 라이브러리 목록을 읽지 못했어요.":"Could not read the LUT catalog.","LUT 원본 파일이 없어요.":"The LUT source file is missing.","LUT 원본의 내용이 다르거나 손상됐어요.":"The LUT data does not match its ID or is damaged.","LUT 라이브러리에는 500개까지 등록할 수 있어요.":"The LUT library can hold up to 500 entries.","LUT 라이브러리 요청이 올바르지 않아요.":"Invalid LUT library request.","LUT가 라이브러리에 없어요.":"The LUT is not in the library.","LUT 이름을 입력하세요.":"Enter a LUT name.","확인 중…":"Checking…",
+
   "영상·오디오 링크": "Video / audio link",
   "오디오 분리 · 새 트랙": "Detach audio to new track",
   "링크 해제": "Unlink",
@@ -603,7 +605,10 @@ window.CutStudioLocale = (() => {
     const lutPick=make('input');lutPick.type='file';lutPick.accept='.cube';lutPick.hidden=true;lutPick.id='clip-lut-file';
     const lutLabel=make('p','ceiHint ceiSpan');
     const lutImport=make('button',null,tr('3D LUT 가져오기')),lutClear=make('button',null,tr('LUT 제거'));
-    lutImport.type=lutClear.type='button';tone.grid.append(lutImport,lutClear,lutLabel,lutPick);
+    const lutBrowse=make('button','ceiSpan',tr('LUT 라이브러리'));lutBrowse.id='browse-clip-lut';lutBrowse.type='button';
+    lutBrowse.setAttribute('aria-haspopup','dialog');
+    lutBrowse.addEventListener('click',()=>{if(clip)actions.openLutLibrary?.(clip.id);});
+    lutImport.type=lutClear.type='button';tone.grid.append(lutImport,lutClear,lutBrowse,lutLabel,lutPick);
     lutImport.addEventListener('click',()=>lutPick.click());
     lutPick.addEventListener('change',()=>{const f=lutPick.files?.[0];if(f&&clip)actions.importLut?.(clip.id,f);lutPick.value='';});
     lutClear.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{lutId:null,lutName:null});});

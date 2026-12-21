@@ -1,0 +1,101 @@
+const {launch,settleDownload}=require(process.env.CUT_LUT_HELPER||'/tmp/cut-edl-browser-helper.cjs');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const cp=require('node:child_process'),assert=require('node:assert/strict');
+(async()=>{
+ const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'cut-lut-library-probe-'));
+ const image=path.join(scratch,'Synthetic Red.png'),cube=path.join(scratch,'Synthetic Invert.cube'),same=path.join(scratch,'Duplicate values.cube');
+ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
+ cp.execFileSync(ff,['-v','error','-y','-f','lavfi','-i','color=c=red:s=320x180:d=1','-frames:v','1','-threads','1',image]);
+ const values=[];for(let b=0;b<2;b++)for(let g=0;g<2;g++)for(let r=0;r<2;r++)values.push([1-r,1-g,1-b].join(' '));
+ fs.writeFileSync(cube,'LUT_3D_SIZE 2\n'+values.join('\n')+'\n');
+ fs.writeFileSync(same,'TITLE "same numeric values"\n'+fs.readFileSync(cube,'utf8'));
+ const c=await launch(),p=c.page;
+ const status=txt=>p.waitForFunction(t=>document.querySelector('#lut-library-status').textContent.includes(t),{timeout:20000},txt);
+ const editorStatus=txt=>p.waitForFunction(t=>document.querySelector('#project-status').textContent.includes(t),{timeout:20000},txt);
+ const fill=async(sel,val)=>{await p.$eval(sel,e=>{e.focus();e.select();});await p.keyboard.press('Backspace');if(val)await p.type(sel,val);};
+ const paint=cyan=>p.waitForFunction(expect=>{
+   const cv=document.querySelector('#viewer-canvas'),px=cv.getContext('2d').getImageData(cv.width>>1,cv.height>>1,1,1).data;
+   return expect?(px[0]<32&&px[1]>200&&px[2]>200):(px[0]>200&&px[1]<32&&px[2]<32);
+ },{timeout:20000},cyan);
+ const current=()=>p.evaluate(()=>localStorage.getItem('cutStudioLast'));
+ const load=id=>JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json'),'utf8'));
+ const fresh=async(name)=>{
+   await p.click('#project-new');await p.waitForSelector('#new-overlay[open]');
+   await fill('#new-project-form [name=name]',name);await p.select('#new-project-form [name=profile]','1280x720');
+   await p.click('#new-project-form button[type=submit]');
+ };
+ const clip=async()=>{
+   await (await p.$('#media-input')).uploadFile(image);
+   await p.waitForSelector('.asset-card .asset-add');await p.click('.asset-card .asset-add');
+   await p.waitForSelector('.tl-clip[data-kind=image].is-selected');await paint(false);
+ };
+ const modal=async(trigger)=>{
+   await p.click(trigger);await p.waitForSelector('#lut-library-dialog[open]');await p.waitForFunction(()=>document.querySelector('#lut-library-dialog').getAttribute('aria-busy')==='false');
+ };
+ const dialogs=[];p.on('dialog',d=>dialogs.push(d.message()));
+ try{
+   await p.goto(c.info,{waitUntil:'networkidle0'});
+   await fresh('LUT Catalog A');
+   await clip();
+   await modal('#browse-clip-lut');
+   await (await p.$('#lut-library-file')).uploadFile(cube);
+   await status('라이브러리에 추가했어요');
+   assert.equal(await p.$$eval('#lut-library-list button',xs=>xs.length),1);
+   await (await p.$('#lut-library-file')).uploadFile(same);
+   await status('같은 데이터');
+   assert.equal(await p.$$eval('#lut-library-list button',xs=>xs.length),1);
+   await fill('#lut-library-name','Cyan synthetic');
+   await fill('#lut-library-category','QA classification');
+   await p.click('#lut-library-save');
+   await status('이름과 분류를 저장');
+   await p.select('#lut-library-filter','category:QA classification');
+   await fill('#lut-library-search','unmatched');
+   assert.equal(await p.$$eval('#lut-library-list button',xs=>xs.length),0);
+   await fill('#lut-library-search','cyan');
+   assert.equal(await p.$$eval('#lut-library-list button',xs=>xs.length),1);
+   await p.click('#lut-library-apply');await p.waitForFunction(()=>!document.querySelector('#lut-library-dialog').open);
+   await paint(true);
+   await p.click('#project-save');await editorStatus('저장했어요');
+   const idA=await current(),projectA=load(idA),lutId=projectA.clips[0].lutId;
+   assert.ok(/^[0-9a-f]{64}$/.test(lutId));assert.equal(projectA.clips[0].lutName,'Cyan synthetic');
+   const assetBytes=fs.readFileSync(path.join(c.store,'luts',lutId+'.cube'));
+   assert.equal(fs.readdirSync(path.join(c.store,'luts')).filter(p=>p.endsWith('.cube')).length,1);
+   await fresh('LUT Catalog B');
+   await modal('#open-lut-library');
+   assert.ok(await p.$eval('#lut-library-apply',e=>e.disabled));
+   assert.match(await p.$eval('#lut-library-list',e=>e.textContent),/Cyan synthetic/);
+   await p.click('#close-lut-library');
+   await clip();
+   await modal('#browse-clip-lut');
+   await p.click('#lut-library-apply');
+   await paint(true);
+   await p.click('#project-save');await editorStatus('저장했어요');
+   const idB=await current(),projectB=load(idB);
+   assert.notEqual(idB,idA);assert.equal(projectB.clips[0].lutId,lutId);
+   const draftId=await p.evaluate(async project=>{
+      const res=await fetch('/api/recovery',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
+         body:JSON.stringify({writer:'11111111111111111111111111111111',project})});
+      if(!res.ok)throw Error(await res.text());return (await res.json()).draft.id;
+   },projectB);
+   const draftPath=path.join(c.store,'recovery',draftId+'.json'),prior=fs.readFileSync(draftPath);
+   await modal('#browse-clip-lut');
+   await p.click('#lut-library-remove');await status('원본은 보존');
+   assert.ok(dialogs.some(d=>d.includes('복구 사본')));
+   assert.equal(await p.$$eval('#lut-library-list button',xs=>xs.length),0);
+   assert.deepEqual(fs.readFileSync(path.join(c.store,'luts',lutId+'.cube')),assetBytes);
+   assert.deepEqual(fs.readFileSync(draftPath),prior);
+   assert.equal(load(idA).clips[0].lutId,lutId);
+   await p.click('#close-lut-library');await paint(true);
+   await p.reload({waitUntil:'networkidle0'});
+   await p.waitForSelector('.tl-clip[data-kind=image]');await paint(true);
+   await p.select('#ui-language','en');
+   assert.equal(await p.$eval('#open-lut-library',e=>e.textContent),'LUT Library');
+   await p.click('#project-export');
+   await p.waitForSelector('#export-link:not([hidden])',{timeout:30000});await p.click('#export-link');
+   const rendered=await settleDownload(c.downloads,[]);
+   const bytes=cp.execFileSync(ff,['-v','error','-i',rendered,'-frames:v','1','-vf','scale=1:1,format=rgb24','-f','rawvideo','-']);
+   assert.ok(bytes[0]<32&&bytes[1]>200&&bytes[2]>200,'decoded rendered RGB '+[...bytes]);
+   assert.deepEqual(c.errors,[]);
+   console.log('PASS: real Chrome import/deduplicate/search/category/rename, second project reapply and preview, catalog-only removal protects saved/draft/data, reload and decoded MP4 color', [...bytes]);
+ }finally{await c.cleanup();fs.rmSync(scratch,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1});

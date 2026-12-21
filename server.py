@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
+import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
@@ -29,7 +29,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {
@@ -900,12 +900,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'project':d})
             if route.startswith('/media/'):
                 _,path=read_asset(route.split('/')[-1]);return self.file(path)
+            if route=='/api/lut-library':
+                return self.payload(200,lut_library.entries(DATA))
             if route.startswith('/api/lut/'):
-                id_=cleanid(route.split('/')[-1])
-                if not id_:raise ValueError('유효하지 않은 LUT예요.')
-                p=DATA/'luts'/(id_+'.cube')
-                if p.is_symlink():raise ValueError('유효하지 않은 LUT예요.')
-                size,rows=lut_io.parse_cube(p.read_text(encoding='ascii'))
+                size,rows=lut_library.read_profile(DATA,route.split('/')[-1])
                 return self.payload(200,{'size':size,'values':[v for row in rows for v in row]})
             if route.startswith('/api/waveform/'):
                 asset,path=read_asset(route.rsplit('/',1)[-1])
@@ -971,20 +969,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,exchange.export_xml(exchange_project(json.loads(self.data(2*1024**2))),read_asset))
             if self.path=='/api/exchange/import':
                 return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate))
+            if self.path=='/api/lut-library':
+                return self.payload(200,lut_library.handle(DATA,json.loads(self.data(2*1024**2))))
             if self.path=='/api/lut':
-                d=json.loads(self.data(2*1024**2))
-                if not isinstance(d,dict) or not isinstance(d.get('cube'),str):raise ValueError('유효하지 않은 LUT예요.')
-                size,rows=lut_io.parse_cube(d['cube'])
-                safe='LUT_3D_SIZE '+str(size)+'\n'+'\n'.join(' '.join(f'{v:.8f}' for v in row) for row in rows)+'\n'
-                id_=hashlib.sha256(safe.encode()).hexdigest()
-                folder=DATA/'luts';folder.mkdir(exist_ok=True)
-                p=folder/(id_+'.cube')
-                if not p.is_file() or p.is_symlink():
-                    tmp=folder/('.'+uuid.uuid4().hex+'.cube')
-                    try:tmp.write_text(safe,encoding='ascii');os.replace(tmp,p)
-                    finally:
-                        with contextlib.suppress(FileNotFoundError):tmp.unlink()
-                return self.payload(201,{'id':id_,'name':slug(d.get('name'),'LUT')})
+                result=lut_library.upload(DATA,json.loads(self.data(2*1024**2)))
+                return self.payload(201,result['item']|{'duplicate':result['duplicate']})
             if self.path=='/api/mask-track':
                 q=json.loads(self.data(4096))
                 if not isinstance(q,dict):raise ValueError('미디어 ID가 잘못됐어요.')
