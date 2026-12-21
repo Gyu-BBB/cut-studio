@@ -1,0 +1,210 @@
+(() => {
+  'use strict';
+  const MAX_BYTES=2*1024**2, MAX_BLOCKS=2048, MAX_COLORS=512, MAX_NAME=120, MAX_NESTING=8;
+  const decoder=new TextDecoder('utf-16be',{fatal:true}), clean=x=>x.replace(/[\u0000-\u001F\u007F-\u009F]/gu,' ').trim();
+  class Reader{
+    constructor(bytes){this.bytes=bytes;this.view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);this.p=0;}
+    space(){return this.bytes.length-this.p;}
+    take(n){if(n<0||n>this.space())throw Error('truncated');const start=this.p;this.p+=n;return this.bytes.subarray(start,this.p);}
+    u16(){const pos=this.p;this.take(2);return this.view.getUint16(pos);}
+    u32(){const pos=this.p;this.take(4);return this.view.getUint32(pos);}
+    f32(){const pos=this.p;this.take(4);return this.view.getFloat32(pos);}
+    ascii(n){return String.fromCharCode(...this.take(n));}
+    name(){
+      const n=this.u16();if(n<1||n>MAX_NAME+1)throw Error('name');
+      const b=this.take(n*2);if(b[n*2-1]||b[n*2-2])throw Error('name');
+      try{return clean(decoder.decode(b.subarray(0,-2)));}catch{throw Error('name');}
+    }
+  }
+  function parse(raw){
+    const bytes=raw instanceof Uint8Array?raw:new Uint8Array(raw);
+    if(bytes.length>MAX_BYTES)throw Error('limit');
+    const r=new Reader(bytes);
+    if(r.ascii(4)!=='ASEF')throw Error('signature');
+    if(r.u16()!==1||r.u16()!==0)throw Error('version');
+    const count=r.u32();if(count>MAX_BLOCKS)throw Error('limit');
+    const items=[],warnings=[],path=[], groups=[];
+    let swatches=0,more=0;
+    const warn=(code,name='',model='')=>{if(warnings.length<128)warnings.push({code,name,model});else more++;};
+    for(let n=0;n<count;n++){
+      const type=r.u16(), q=new Reader(r.take(r.u32()));
+      if(type===0xc001){
+        if(path.length>=MAX_NESTING)throw Error('limit');
+        const group={id:n+1,name:q.name(),parent:path.at(-1)?.id??0};
+        path.push(group);groups.push(group);
+      }else if(type===0xc002){
+        if(!path.length)throw Error('groups');
+        path.pop();
+      }else if(type===1){
+        if(++swatches>MAX_COLORS)throw Error('limit');
+        const name=q.name(),model=q.ascii(4);
+        const dims={'RGB ':3,Gray:1,CMYK:4,'LAB ':3}[model];
+        if(!dims){warn('unsupported',name,clean(model));continue;}
+        const components=Array.from({length:dims},()=>q.f32());
+        if(!components.every(Number.isFinite))throw Error('channel');
+        const kind=q.u16();
+        if(model==='CMYK'||model==='LAB '){warn('unsupported',name,model.trim());}
+        else{
+          if(components.some(c=>c<0||c>1))throw Error('channel');
+          if(kind===1){warn('spot',name,model.trim());}
+          else if(kind!==0&&kind!==2)warn('unknownType',name,String(kind));
+          else{
+            if(kind===0)warn('global',name,model.trim());
+            const hex='#'+(dims===1?[components[0],components[0],components[0]]:components)
+                        .map(c=>Math.round(c*255).toString(16).padStart(2,'0')).join('');
+            items.push({name,hex,group:path.at(-1)?.id??0});
+          }
+        }
+      }else{
+        warn('block', '', '0x'+type.toString(16).padStart(4,'0'));continue;
+      }
+      if(q.space())throw Error(type===0xc002?'groups':'blockLength');
+    }
+    if(r.space())throw Error('blockLength');
+    if(path.length)throw Error('groups');
+    return {groups,items,warnings,more};
+  }
+  const words={
+    ko:{open:'ASE 스와치',heading:'Adobe ASE 스와치',load:'ASE 파일 열기',close:'닫기',cancel:'취소',use:'지원되는 색상 사용',apply:'ASE 색상 선택',unnamed:'이름 없는 색상',group:'그룹',
+      none:'가져올 기존 또는 선택된 팔레트가 없어요.',loaded:'스와치 {0}개를 읽었어요.',saved:'이 브라우저에 팔레트를 저장했어요.',
+      mem:'현재 창에만 팔레트를 보관했어요.',limits:'지원: RGB와 Gray. 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
+      unsupported:'{0}: {1} 색 모델은 제외했어요.',spot:'{0}: 스폿 색은 제외했어요.',unknownType:'{0}: 지원하지 않는 색 유형이어서 제외했어요.',
+      global:'{0}: 글로벌 연결 없이 고정 색상으로 가져옵니다.',block:'알 수 없는 데이터 블록 {1}은 제외했어요.',more:'다른 안내 {0}개',
+      limit:'ASE 파일 또는 색상 수가 앱의 한도를 넘어요.',truncated:'ASE 파일이 잘렸거나 손상됐어요.',signature:'Adobe ASE 파일이 아니에요.',version:'ASE 1.0만 지원해요.',
+      name:'일부 색상·그룹 이름의 형식이 올바르지 않아요.',groups:'ASE 그룹의 시작과 끝이 맞지 않아요.',channel:'색상 값이 올바르지 않아요.',blockLength:'ASE 데이터 길이가 맞지 않아요.',
+      noSupported:'사용 가능한 RGB/Gray 색상이 없어요. 기존 팔레트는 바뀌지 않았어요.',emptyGroup:'이름 없는 그룹'
+    },
+    en:{open:'ASE Swatches',heading:'Adobe ASE Swatches',load:'Open ASE file',close:'Close',cancel:'Cancel',use:'Use supported colors',apply:'Choose ASE color',unnamed:'Unnamed color',group:'Group',
+      none:'No saved or selected palette.',loaded:'Read {0} swatches.',saved:'Palette saved in this browser.',
+      mem:'Palette is available in this window only.',limits:'Supported: RGB and Gray. Spot colors are skipped; global colors are imported as fixed colors.',
+      unsupported:'{0}: skipped unsupported {1} color model.',spot:'{0}: skipped a spot color.',unknownType:'{0}: skipped an unsupported color type.',
+      global:'{0}: imported as a fixed color without global linking.',block:'Skipped unknown data block {1}.',more:'{0} additional notices',
+      limit:'The ASE file or number of colors is over the limit.',truncated:'The ASE file is incomplete or corrupted.',signature:'The file is not an Adobe ASE swatch file.',version:'Only ASE 1.0 is supported.',
+      name:'A swatch or group name is malformed.',groups:'ASE group boundaries do not match.',channel:'Invalid color channel value.',blockLength:'An ASE block has an invalid length.',
+      noSupported:'No supported RGB/Gray swatches. The existing palette was not changed.',emptyGroup:'Unnamed group'
+    }
+  };
+  const storeKey='cutStudioAsePaletteV1';
+  const namesafe=v=>typeof v==='string'?clean(v).slice(0,MAX_NAME):'';
+  function safe(value){
+    if(!value||!Array.isArray(value.groups)||value.groups.length>MAX_BLOCKS||!Array.isArray(value.items)||value.items.length>MAX_COLORS)return null;
+    const seen=new Set([0]), groups=[];
+    for(const g of value.groups){
+      if(!g||!Number.isInteger(g.id)||g.id<1||g.id>MAX_BLOCKS||seen.has(g.id)||!seen.has(g.parent))return null;
+      seen.add(g.id);groups.push({id:g.id,name:namesafe(g.name),parent:g.parent});
+    }
+    const items=[];
+    for(const c of value.items){
+      if(!c||typeof c.hex!=='string'||!/^#[\da-f]{6}$/i.test(c.hex)||!seen.has(c.group))return null;
+      items.push({name:namesafe(c.name),hex:c.hex,group:c.group});
+    }
+    const warnings=Array.isArray(value.warnings)?value.warnings.slice(0,128).filter(x=>x&&['unsupported','spot','unknownType','global','block'].includes(x.code))
+                  .map(x=>({code:x.code,name:namesafe(x.name),model:namesafe(x.model)})):[];
+    return {groups,items,warnings,source:namesafe(value.source),more:Number.isInteger(value.more)?Math.max(0,Math.min(MAX_BLOCKS,value.more)):0};
+  }
+  let palette=null, mounted=false;
+  function language(){return words[document.documentElement.lang==='en'?'en':'ko'];}
+  function text(key,...args){const word=language()[key];return (typeof word==='string'?word:language().truncated).replace(/\{([0-9])\}/g,(_,i)=>String(args[i]??''));}
+  function node(tag,text){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x;}
+  function pathFor(groups,id){
+    const names=[];
+    for(let n=0;n<MAX_NESTING&&id;n++){
+      const g=groups.get(id);if(!g)break;
+      names.unshift(g.name||text('emptyGroup'));id=g.parent;
+    }
+    return names.join(' / ');
+  }
+  function rebuild(select){
+    select.replaceChildren();
+    select.setAttribute('aria-label',text('apply'));
+    const first=node('option',text('apply'));first.value='';select.append(first);
+    select.hidden=!palette?.items.length;
+    if(!palette?.items.length)return;
+    const groups=new Map(palette.groups.map(g=>[g.id,g]));
+    let last=-1,target=select;
+    palette.items.forEach((c,i)=>{
+      if(c.group!==last){
+        target=select;last=c.group;
+        if(c.group){target=node('optgroup');target.label=pathFor(groups,c.group);select.append(target);}
+      }
+      const option=node('option',(c.name||text('unnamed'))+' · '+c.hex.toUpperCase());option.value=String(i);target.append(option);
+    });
+  }
+  function bind(input,target=input.parentElement){
+    if(!input||!target)return;
+    const select=node('select');select.className='ase-swatches-select';select.dataset.aseFor=input.id||input.dataset.clipField||'color';
+    select.addEventListener('change',()=>{
+      const item=select.value===''?null:palette?.items[Number(select.value)];
+      if(!item)return;
+      input.value=item.hex;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
+      select.value='';
+    });
+    target.append(select);rebuild(select);
+  }
+  function mount(){
+    if(mounted)return;
+    const toolbar=document.querySelector('.media-toolbar');
+    if(!toolbar)return;
+    mounted=true;
+    try{const str=localStorage.getItem(storeKey);if(str&&str.length<=MAX_BYTES)palette=safe(JSON.parse(str));}catch{}
+    const button=node('button');button.id='ase-swatches';button.type='button';toolbar.append(button);
+    const dialog=node('dialog');dialog.className='ase-swatches-dialog';dialog.setAttribute('aria-labelledby','ase-swatches-title');
+    const heading=node('h2');heading.id='ase-swatches-title';
+    const summary=node('p');summary.setAttribute('role','status');
+    const limits=node('p'), list=node('ul'), restrictions=node('ul'), actions=node('div');actions.className='ase-swatches-actions';
+    const file=node('input');file.id='ase-swatches-file';file.type='file';file.accept='.ase,application/octet-stream';file.hidden=true;
+    const load=node('button'),close=node('button'),apply=node('button');
+    load.id='ase-swatches-load';close.id='ase-swatches-close';apply.id='ase-swatches-apply';
+    for(const b of [load,close,apply])b.type='button';
+    actions.append(load,close,apply,file);dialog.append(heading,summary,limits,list,restrictions,actions);document.body.append(dialog);
+    let selected=null,error='',status='',fetchId=0;
+    function refresh(){
+      button.textContent=text('open');heading.textContent=text('heading');limits.textContent=text('limits');
+      load.textContent=text('load');close.textContent=text(selected?'cancel':'close');apply.textContent=text('use');
+      apply.hidden=!selected;apply.disabled=!selected?.items.length;
+      const view=selected||palette;
+      summary.textContent=error?text(error):status?text(status):view?(view.source?view.source+' · ':'')+text('loaded',view.items.length):text('none');
+      list.replaceChildren();restrictions.replaceChildren();
+      if(!view)return;
+      const groups=new Map(view.groups.map(g=>[g.id,g]));
+      for(const item of view.items){
+        const path=pathFor(groups,item.group), li=node('li'), swatch=node('span');
+        swatch.className='ase-sample';swatch.style.setProperty('--ase-color',item.hex);swatch.setAttribute('aria-hidden','true');
+        li.append(swatch,document.createTextNode((path?path+' / ':'')+(item.name||text('unnamed'))+' · '+item.hex.toUpperCase()));
+        list.append(li);
+      }
+      for(const w of view.warnings)restrictions.append(node('li',text(w.code,w.name||text('unnamed'),w.model)));
+      if(view.more)restrictions.append(node('li',text('more',view.more)));
+    }
+    function update(){for(const s of document.querySelectorAll('.ase-swatches-select'))rebuild(s);refresh();}
+    button.addEventListener('click',()=>{if(dialog.open)return;selected=null;error=status='';refresh();dialog.showModal();});
+    load.addEventListener('click',()=>file.click());
+    close.addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('close',()=>{fetchId++;selected=null;error=status='';file.value='';});
+    file.addEventListener('change',async()=>{
+      const f=file.files?.[0];file.value='';if(!f)return;
+      const current=++fetchId;selected=null;error=status='';
+      try{
+        if(f.size>MAX_BYTES)throw Error('limit');
+        const parsed=parse(await f.arrayBuffer());
+        if(current!==fetchId)return;
+        selected={...parsed,source:namesafe(f.name)};
+        if(!selected.items.length)error='noSupported';
+      }catch(e){
+        if(current!==fetchId)return;
+        error=e.message;
+      }
+      refresh();
+    });
+    apply.addEventListener('click',()=>{
+      if(!selected?.items.length)return;
+      palette=selected;selected=null;error='';status='saved';
+      try{localStorage.setItem(storeKey,JSON.stringify(palette));}catch{status='mem';}
+      update();
+    });
+    new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+    update();
+  }
+  const api=Object.freeze({parse,bind,mount});
+  if(typeof window==='undefined'){if(typeof module!=='undefined')module.exports=api;}else window.CutStudioASE=api;
+})();

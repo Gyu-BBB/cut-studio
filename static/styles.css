@@ -177,3 +177,13 @@
 .tl-clip[data-av-linked=true] .tl-clip-label::before{content:"↔";margin-right:4px}
 #av-link-controls button,#av-link-controls select{margin:5px 4px 2px 0}
 #av-link-controls select{max-width:100%;padding:4px;background:#14151c;border:1px solid var(--line);color:var(--text);border-radius:5px}
+
+.ase-swatches-dialog { width:min(39rem,calc(100vw - 2rem));max-height:85vh;overflow:auto;background:#1e1f27;color:var(--text);border:1px solid var(--line);border-radius:12px; }
+.ase-swatches-dialog::backdrop { background:#08090cbe; }
+.ase-swatches-dialog h2 { white-space:normal; }
+.ase-swatches-dialog p { margin:.6rem 0; }
+.ase-swatches-dialog ul { padding-inline-start:1.3rem; }
+.ase-swatches-dialog li { padding:.2rem 0;overflow-wrap:anywhere; }
+.ase-swatches-actions { display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.45rem;margin-top:1rem; }
+.ase-sample { display:inline-block;width:1rem;height:1rem;margin-inline-end:.4rem;vertical-align:text-bottom;border:1px solid var(--line);background:var(--ase-color);border-radius:3px; }
+.ase-swatches-select { min-width:0;max-width:100%; }

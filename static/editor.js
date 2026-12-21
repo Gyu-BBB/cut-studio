@@ -1394,6 +1394,8 @@
     const dialog=$('paint-dialog'), ink=$('paint-ink'), bg=$('paint-backdrop');
     const brush=ink.getContext('2d'), under=bg.getContext('2d');
     const size=$('paint-size'), eraser=$('paint-eraser'), color=$('paint-color');
+    window.CutStudioASE?.bind(color);
+    window.CutStudioASE?.mount();
     const add=$('paint-add'), undoStroke=$('paint-undo'), status=$('paint-status');
     let strokes=[], current=null, pending=false, openedTime=0, openedProject=null;
     const update=()=>{undoStroke.disabled=pending||!strokes.length;add.disabled=pending||!strokes.some(s=>!s.erase);};

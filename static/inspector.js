@@ -572,6 +572,7 @@ window.CutStudioLocale = (() => {
         if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='number'){e.preventDefault();e.target.blur();}
         if(e.key==='Escape'){e.preventDefault();e.target.value=display(key,opt);e.target.blur();}
       });
+      if(opt.type==='color'&&key==='color')window.CutStudioASE?.bind(input,wrapper);
       return wrapper;
     }
     const timing=group(tr('타임라인'));
