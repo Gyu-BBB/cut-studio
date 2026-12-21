@@ -157,4 +157,34 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     }catch(e){handleError(e);}
     finally{busy=false;}
   });
+  const fcpExport=document.createElement('button');fcpExport.type='button';fcpExport.dataset.action='export-fcpxml';list.insertBefore(fcpExport,fcpButton);
+  const refreshFCPExport=()=>{
+    fcpExport.textContent=tr('Final Cut 영상 컷 내보내기','Export Final Cut video cuts');
+    fcpExport.title=tr('FCPXML 1.14: 한 트랙의 컷과 빈 구간만, 원본 파일은 포함하지 않아요.',
+      'FCPXML 1.14: cuts and gaps from one video track; media files are not bundled.');
+  };
+  refreshFCPExport();window.addEventListener('cutstudio:language',refreshFCPExport);
+  fcpExport.addEventListener('click',async()=>{
+    if(busy)return;host.open=false;busy=true;
+    try{
+      const p=getProject(), result=await json('/api/exchange/fcpxml/export',p);
+      if(getProject().id!==p.id)return;
+      const report=[tr(
+        '한 영상 트랙의 컷과 간격만 FCPXML로 내보냅니다. 이 맥에 보관된 원본의 로컬 파일 주소가 기록되지만 원본 파일은 포함되지 않습니다.',
+        'Export cuts and gaps from one video track. FCPXML records local source file addresses on this Mac, but the media files are not included.')];
+      if(result.omittedClips)report.push(tr('제외한 다른 트랙·이미지·텍스트·오디오 클립: ','Other track, image, text and audio clips omitted: ')+result.omittedClips);
+      if(result.omittedEffects)report.push(tr('영상 효과·전환이 빠진 컷: ','Cuts with visual effects or transitions omitted: ')+result.omittedEffects);
+      if(result.omittedAudioCuts||result.omittedAudioEdits)report.push(tr(
+        '영상의 내장 오디오와 믹스·페이드 설정은 포함되지 않습니다.',
+        'Embedded source audio, mix settings and audio fades are not included.'));
+      if(result.omittedMarkers||result.ignoredRange)report.push(tr('마커와 별도 내보내기 범위는 포함되지 않습니다.','Markers and the export range are not included.'));
+      if(!window.confirm(report.join('\n')))return;
+      const blob=new Blob([result.xml],{type:'application/xml;charset=utf-8'});
+      const url=URL.createObjectURL(blob);const a=document.createElement('a');
+      a.download=safeFilename(p.name)+'-cuts.fcpxml';a.href=url;a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify(tr('Final Cut 영상 컷을 내보냈어요.','Final Cut video cuts exported.'));
+    }catch(e){handleError(e);}
+    finally{busy=false;}
+  });
 }});

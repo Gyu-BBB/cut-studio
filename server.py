@@ -7,7 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, edl, fcpxml_import, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from motion import normalize_motion, overlay_position
@@ -317,6 +317,14 @@ def queue_proxy(id_):
 def file_input(ext):
     if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
     return ['-protocol_whitelist','file','-f',PROBE_FMT[ext]]
+
+def inspect_fcpxml_asset(path, deadline):
+    remaining=deadline-time.monotonic()
+    if remaining<=0:raise ValueError('FCPXML 원본 확인 시간이 초과됐어요. 영상 수를 줄여주세요.')
+    result=subprocess.run([FFPROBE,'-v','error',*file_input(path.suffix.lower()),'-show_streams',
+                           '-show_format','-of','json',str(path)],capture_output=True,timeout=min(remaining,8))
+    if result.returncode or len(result.stdout)>1024**2:raise ValueError('FCPXML에 필요한 원본 영상 정보를 확인할 수 없어요.')
+    return json.loads(result.stdout)
 
 def store_media(source,id_,name):
     ext=Path(name).suffix.lower()
@@ -894,6 +902,9 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media)
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
+            if self.path=='/api/exchange/fcpxml/export':
+                project=validate(json.loads(self.data(2*1024**2)));deadline=time.monotonic()+15
+                return self.payload(200,fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline)))
             if self.path=='/api/exchange/fcpxml/import':
                 return self.payload(200,fcpxml_import.import_fcpxml(json.loads(self.data(6*1024**2)),read_asset,validate))
             if self.path=='/api/exchange/edl/export':

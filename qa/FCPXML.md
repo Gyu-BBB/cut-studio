@@ -6,7 +6,7 @@
 - 지원하는 해상도와 정수 24/25/30/50/60fps만 허용합니다. `1/25s`와 같은 초 값을 정수 분수로 읽어 시퀀스의 `tcStart`를 배치 위치에서, 자산의 `start`를 소스 위치에서 빼고 전체 프레임 위치를 복원합니다. 반 프레임이나 분수 FPS, 드롭 프레임, 명시된 소스와 시퀀스의 서로 다른 FPS, 범위 밖 값은 반올림하거나 바꾸지 않고 거절합니다. 프로젝트의 지원 해상도와 일반 Rec.709·정사각 프로그레시브 범위 밖도 가져오지 않습니다.
 - `original-media` 파일명(또는 오래된 `src`/이름)을 이미 추가한 영상의 고유 이름과 비교합니다. 원본 URL을 열거나 다운로드하거나 자동 파일 연결하지 않습니다. 누락, 동일 이름 충돌, 프록시만 있는 자산은 오류로 알립니다.
 - 컴파운드·멀티캠·연결 클립, 추가·비활성 레인, 전환, 영상 효과, 리타이밍, 별도 오디오 컷, 마지막 검은 구간은 조용히 누락하지 않고 가져오기를 중단합니다. 원래 소스의 음성 및 오디오 역할·믹스, 마커와 기타 메타데이터는 모두 제외합니다. 해당 제외는 저장 전 확인창에 표시합니다. 편집 컷 레이블·타임코드 표시 형식과 렌더 설정은 교환하지 않습니다. 최대 1MB, 영상 컷 180개, 30분 범위입니다.
-- FCPXML 내보내기, 전체 프로젝트 교환, 실제 Final Cut Pro 앱에서 만든 프로젝트의 왕복 검증은 이번 범위에 포함되지 않습니다. Apple 공식 문서에 맞춘 합성 FCPXML과 독립 Mac Chrome에서 검증했습니다.
+- 전체 프로젝트 교환과 실제 Final Cut Pro 앱에서 만든 프로젝트의 왕복 검증은 이번 범위에 포함되지 않습니다. Apple 공식 문서에 맞춘 합성 FCPXML과 독립 Mac Chrome에서 검증했습니다.
 
 공식 참고: [Apple FCPXML 미디어 샘플](https://developer.apple.com/documentation/professional-video-applications/describing-final-cut-pro-items-in-fcpxml), [시간 속성](https://developer.apple.com/documentation/professional-video-applications/timing-attributes), [FCPXML 번들](https://developer.apple.com/documentation/professional-video-applications/fcpxml-bundle-reference), [Final Cut Pro 릴리스 노트](https://support.apple.com/en-us/102825).
 
@@ -14,3 +14,15 @@
 
 - `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_fcpxml.py` (9건) 및 기존 XML(5건)·EDL(6건) 테스트를 통과했습니다.
 - `CUT_EDL_APP="$PWD" node qa/browser_fcpxml.cjs` (Mac QA 환경의 독립 Chrome 헬퍼 경로를 `CUT_FCP_HELPER`로 변경 가능): 자동 합성 영상을 가져와 잘못된 전환을 먼저 거절한 다음 실제 파일 선택기로 FCPXML 1.14를 가져왔습니다. 음성·마커 제외 경고, 정확한 간격·소스 프레임, 새 프로젝트 저장·재열기, 원래 프로젝트 유지, 영어 메뉴, 네트워크 경로에 대한 요청 없음까지 확인했습니다.
+
+## FCPXML 영상 컷 내보내기
+
+**교환 → Final Cut 영상 컷 내보내기**로 활성 영상 트랙 하나의 컷과 간격을 저장합니다. 다운로드는 일반 텍스트 `.fcpxml` (1.14)이며 `.fcpxmld` 번들이 아닙니다. 오디오 및 효과 생략이나 이 Mac의 원본 위치가 포함된다는 점을 확인한 뒤에만 파일이 내려받아집니다.
+
+- 프로젝트 시작과 소스 시작을 0초로 두고, 컷 시작·길이·소스 인점과 앞/중간 빈 구간을 프레임으로 계산해 `7/25s`처럼 정확한 분수로 씁니다. 영상 클립끼리 겹치거나 활성 영상 트랙이 여러 개면 내보내기를 중단합니다. 영상 아닌 요소가 이어지는 끝부분의 길이는 따로 보존하지 않습니다.
+- 이름은 이미 가져온 원본의 표시 이름을 유지합니다. URI는 컷 스튜디오가 이 Mac의 보관함에 저장해 둔 실제 원본 복사본의 절대 `file://` 주소입니다. 프록시를 쓰지 않으며 파일을 복사, 이동 또는 포장하지 않습니다. 주소는 다운로드 문서에 들어가므로 외부 공유 전 확인하고 다른 장치에서는 원본을 다시 연결해야 할 수 있습니다.
+- 한 영상 스트림의 표시/평균 FPS가 타임라인의 지원 정수 FPS(24/25/30/50/60)와 같고 정사각 픽셀·비인터레이스인 영상만 받습니다. 비디오 스트림 길이를 확인하고, 0이 아닌 시작 PTS/내장 타임코드, 회전 메타데이터, HDR·BT.2020, 소스 범위 잘림이 필요한 경우는 명확히 거절합니다. 원본을 내보내기 중 다시 인코딩하지 않습니다. 프레임 속도는 파일의 스트림 메타데이터로 확인하며 전체 영상의 가변 프레임을 분석하지는 않습니다.
+- 오디오·믹스, 다른 트랙·정지 이미지·제목, 효과·전환·마커·선택 내보내기 구간은 다른 편집기에 전달하지 않습니다. 이 단계에서 실제 영상이나 소리는 렌더링되지 않습니다.
+- Cut Studio → Cut Studio 다운로드/재가져오기는 Mac Chrome에서 검증했습니다. Final Cut Pro가 이 Mac의 애플리케이션 목록에 없어 외부 앱에서 열기·다른 장치 재연결은 검증하지 않았습니다.
+
+추가 QA: `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_fcpxml_export.py` 5건, 기존 FCPXML 가져오기 9건·FCP 7 XML 5건·EDL 6건. 실제 Chrome: `CUT_EDL_APP="$PWD" node qa/browser_fcpxml_export.cjs`. 취소 시 다운로드 없음, 파일 선택기로 다운로드 XML 재가져오기 시 미디어 ID 및 각 컷의 프레임 시작/길이/소스 인점 일치, 원래 저장 프로젝트의 바이트 유지, 새 프로젝트 재열기와 영어 메뉴 검증.
