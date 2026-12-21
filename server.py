@@ -11,7 +11,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur
+import sampled_blur, sdr_grade
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -134,7 +134,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur'}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -144,6 +144,11 @@ def normalize_effects(items):
         t=item.get('type')
         if not isinstance(t,str) or t not in SUPPORTED_EFFECTS:continue
         e={'type':t,'enabled':item.get('enabled',True) is not False}
+        if t==sdr_grade.TYPE:
+            e.update(exposure=round(number(item.get('exposure'),0,-3,3),1),
+                     temperature=round(number(item.get('temperature'),0,-100,100)),
+                     tint=round(number(item.get('tint'),0,-100,100)),
+                     highlights=round(number(item.get('highlights'),0,-100,100)))
         if t=='gaussianBlur':
             e.update(x=number(item.get('x'),4,0,24),y=number(item.get('y'),4,0,24))
         if t=='directionalBlur':
@@ -569,6 +574,7 @@ def render(project, token, region=None, export_format='mp4'):
         with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
+            grade_luts={}
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 keys=c.get('transformKeys',{})
@@ -595,7 +601,7 @@ def render(project, token, region=None, export_format='mp4'):
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
                     if kind!='text':
-                        static_effect=kind=='image' and any(sampled_blur.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(sdr_grade.active(fx) or sampled_blur.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -616,6 +622,9 @@ def render(project, token, region=None, export_format='mp4'):
                                 chain += [sharpen_filter(fx)]
                             if fx['type']=='chromaKey':
                                 chain += [chroma_key_filter(fx)]
+                            if sdr_grade.active(fx):
+                                cube=sdr_grade.get_cube(fx,temp,grade_luts)
+                                chain += [f"lut3d=file={localpath(cube)}:interp=trilinear",'format=rgba']
                             if sampled_blur.active(fx):
                                 blur=sampled_blur.plan(fx,cw,ch)
                                 blur_samples+=blur.samples_per_frame*(1 if kind=='image' else max(1,round(d*fps)))

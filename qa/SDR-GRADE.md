@@ -1,0 +1,11 @@
+# COL-06: basic SDR color correction
+
+A reorderable visual clip stack effect with exposure ±3 EV (steps of 0.1), relative temperature and tint ±100, and highlight strength ±100. Zero or unchecked is a bypass. On the rendered display RGB, the effect uses the sRGB transfer curve, gains normalized by relative Rec.709-weighted luminance, exposure multiplication, and a smooth highlight weighting. Positive temperature favors warm colors, positive tint favors magenta. SD/HD camera profiles are not interpreted; these are relative colors, not camera white-balance / Kelvin settings or HDR controls.
+
+Source .cube LUT runs before the user effect stack (as before); the SDR grade can be reordered against color and blur effects in the stack. Existing clip transform/color controls retain their pipeline position. Alpha is unchanged by the grade. Preview and frame PNG calculate the local WebGL expression; the FFmpeg export uses an ephemeral deterministic 33³ RGB LUT with trilinear interpolation. Small code-value differences are expected, especially near clipping/strong settings. Export aborts with a clear localized message if more than 64 distinct active SDR grades would require different generated tables. A still is graded once before timed options; moving video remains per-frame.
+
+Verification on Mac:
+- `PUPPETEER_CORE=/path/to/puppeteer-core node qa/sdr_grade_browser.cjs`: actual Mac Chrome app, colored and gray patches, disabled/zero byte-equal PNG, +1 EV using independent standard sRGB transfer math, warm/tint and selective highlight changes, ProRes 4444 alpha, noncommuting effect order, existing LUT before grade, project save/reopen, and English UI. Gray 128 and alpha 180 at +1 EV decoded as PNG [176,176,176,180] and MOV [175,175,175,181]. The swap-LUT + warmth patch was PNG [180,127,67] and MOV [179,126,66]; existing LUT was demonstrably first.
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s qa -p 'test_sdr_grade.py' -v`: actual FFmpeg tested exposure, warm/cool, green/magenta, highlight selectivity and exact RGBA alpha passthrough before container encoding; malformed setting normalization, preset round-trip and same-grade cache. Existing sampled-blur and chroma-key tests passed.
+
+Long 4K performance and HDR, ICC-managed, or camera raw workflows were not tested.
