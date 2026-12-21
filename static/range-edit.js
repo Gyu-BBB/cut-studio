@@ -49,6 +49,7 @@
           edit=parts.length?{kind:'slice',parts}:{kind:'remove'};
         }
         if(c.avPeerId&&(edit.kind!=='whole'||edit.delta))return error('linked');
+        if(edit.kind==='slice'&&(c.freezeAt!=null||(c.ratePercent??100)!==100))return error('retimed');
         if(edit.kind==='slice'&&(c.transition||c.audioCrossfade))return error('transition');
         if(edit.kind==='slice'&&timeDependent(c))return error('effects');
       }

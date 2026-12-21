@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence
-import audio_crossfade
+import audio_crossfade, clip_retime
 import hardware_diagnostics
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin
@@ -31,7 +31,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -268,7 +268,7 @@ def relink_copy(q):
             raise ValueError('대체 파일의 미디어 유형·크기·오디오 구성이 원본과 달라요.')
         if old['type'] in ('video','audio'):
             fps=int(number(p.get('fps'),30,24,60))
-            needed=max((c['sourceIn']+c['duration'] for c in p['clips'] if c.get('assetId')==aid),default=0)
+            needed=max((clip_retime.source_end(c,fps) for c in p['clips'] if c.get('assetId')==aid),default=0)
             if (abs(new['duration']-old['duration'])>0.49/fps
                 or math.floor(new['duration']*fps+1e-6)<math.floor(needed*fps+.5+1e-8)):
                 raise ValueError('대체 파일의 길이가 원본과 달라요.')
@@ -341,6 +341,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
+        raise ValueError('속도·정지 프레임을 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
         raise ValueError('분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.')
     return project
@@ -442,17 +444,21 @@ def validate(d, *, isolated_assets=None):
             return math.floor(number(value,default,0,maximum)*fps+.5+1e-8)
         start_f=min(max_frame-1,frame_of(c.get('start'),0))
         source_f=0
+        source_end=0
         max_length=max_frame-start_f
         if a and kind in ('video','audio'):
             source_end=max(1,math.floor(a['duration']*fps+1e-6))
             source_f=min(source_end-1,frame_of(c.get('sourceIn'),0,a['duration']))
             max_length=min(max_length,source_end-source_f)
-        length_f=min(max_length,max(1,frame_of(c.get('duration'),5)))
+        requested=max(1,frame_of(c.get('duration'),5))
+        retime=clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested)
+        length_f=retime[0] if retime else min(max_length,requested)
         start,src,dur=start_f/fps,source_f/fps,length_f/fps
         patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if retime:patch.update(retime[1])
         for k in ('cropLeft','cropRight','cropTop','cropBottom'):
             patch[k]=number(c.get(k),0,0,.45)
         patch['maskShape']=c.get('maskShape') if c.get('maskShape') in ('rectangle','ellipse') else 'none'
@@ -607,6 +613,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             grade_luts={}
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
+                rate=c.get('ratePercent',100); hold=c.get('freezeAt'); read_source=source if hold is None else hold
                 if sequence and (kind=='audio' or start>=sequence.end/fps):continue
                 keys=c.get('transformKeys',{})
                 scale=1 if 'scale' in keys else c['scale']
@@ -620,8 +627,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     args+=file_input(path.suffix.lower())
                     if isolated_assets is not None:args+=['-enable_drefs','0','-use_absolute_path','0','-c:v','h264','-c:a','aac']
                     if kind=='image':args+=['-loop','1','-framerate',str(fps)]
-                    elif source>0:args+=['-ss',f'{source:.6f}']
-                    args+=['-t',f'{d+.12:.6f}','-i',str(path)]
+                    elif read_source>0:args+=['-ss',f'{read_source:.6f}']
+                    read_len=(max(.25,2/fps) if hold is not None else d*rate/100+.12)
+                    args+=['-t',f'{read_len:.6f}','-i',str(path)]
                 if kind=='text':
                     px=max(9,math.floor(c['fontSize']*scale+.5))
                     layout=','.join(title_typography.filters(c,temp,i,px,localpath))
@@ -633,6 +641,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+                    if kind=='video' and (rate!=100 or hold is not None):
+                        chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
                         static_effect=kind=='image' and any(sdr_grade.active(fx) or sampled_blur.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
@@ -741,7 +751,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
-                if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached'):
+                if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached') and hold is None:
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
@@ -749,7 +759,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     overlap_fades=crossfades.get(c['id'],[])
                     fades+=audio_crossfade.filter_suffix(overlap_fades)
                     delay=f'{round(start*48000)}S' if overlap_fades else str(round(start*1000))
-                    graph.append(f'[{j}:a]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
+                    tempo=(f'atrim=duration={d*rate/100:.6f},asetpts=PTS-STARTPTS,atempo={rate/100:.2f},apad,' if rate!=100 else '')
+                    graph.append(f'[{j}:a]{tempo}atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
                     aud.append(f'a{i}')
             vtrim=atrim=''
             if region:
@@ -1045,6 +1056,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/mask-track':
                 q=json.loads(self.data(4096))
                 if not isinstance(q,dict):raise ValueError('미디어 ID가 잘못됐어요.')
+                if q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None:raise ValueError(clip_retime.INVALID)
                 a,p=read_asset(q.get('assetId'))
                 if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
                 src=number(q.get('sourceIn'),0,0,a['duration'])

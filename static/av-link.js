@@ -11,6 +11,7 @@
   function compatible(video,audio,fps){
     return video?.kind==='video'&&video.audioDetached===true&&audio?.kind==='audio'&&audio.audioFromVideo===true
       &&audio.avOriginId===video.id&&audio.assetId===video.assetId
+      &&video.freezeAt==null&&(video.ratePercent??100)===100&&(audio.ratePercent??100)===100
       &&f(audio.duration,fps)===f(video.duration,fps)&&f(audio.sourceIn,fps)===f(video.sourceIn,fps);
   }
   function prelink(video,audio,clips,tracks,fps,maxFrame){

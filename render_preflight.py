@@ -12,6 +12,8 @@ from transitions import SPATIAL, active_transition, has_lower_visual, normalize_
 FPS = frozenset((24, 25, 30, 50, 60))
 PROFILES = frozenset(((1280, 720), (720, 1280), (720, 720), (1920, 1080),
                       (1080, 1920), (1080, 1080), (3840, 2160), (2160, 3840)))
+import clip_retime
+
 PRESETS = {
     'mp4': ('.mp4', 'video/mp4', 'h264', 'aac'),
     'prores422': ('.mov', 'video/quicktime', 'prores422', 'pcm_s24le'),
@@ -113,6 +115,8 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
         start_f,duration_f=(_frame(c.get(k),fps) for k in ('start','duration'))
         if start_f is None or duration_f is None or duration_f<1 or start_f+duration_f>fps*MAX_SECONDS:
             return _failure('BAD_SNAPSHOT')
+        try:rate,hold=clip_retime.spec(c,kind)
+        except ValueError:return _failure('UNSUPPORTED_CLIP_FEATURE')
         opacity,volume=c.get('opacity',1),c.get('volume',1)
         keys=c.get('transformKeys',{})
         if (not _number(opacity) or not 0<=opacity<=1 or not _number(volume) or not 0<=volume<=2
@@ -137,7 +141,9 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
                 if not _number(length) or not 0<length<=10**7:
                     return _failure('SOURCE_WINDOW_INVALID')
                 source=_frame(c.get('sourceIn'),fps,length)
-                if source is None or source+duration_f>math.floor(length*fps+1e-6):
+                cap=math.floor(length*fps+1e-6)
+                if (source is None or source+clip_retime.source_frames(duration_f,rate)>cap
+                    or hold is not None and (_frame(hold,fps,length) is None or _frame(hold,fps,length)>=cap)):
                     return _failure('SOURCE_WINDOW_INVALID')
         projected.append((c,asset,start_f,start_f+duration_f))
     if not projected:
@@ -156,7 +162,7 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
         visual=c['kind']!='audio' and _opacity(c) and (c['kind']!='text' or bool(c.get('text','').strip()))
         audio=(asset is not None and c['kind'] in ('audio','video')
                and (asset.get('hasAudio') is True or c['kind']=='audio' and 'hasAudio' not in asset)
-               and (not solo or tid in solo) and c.get('volume',1)>0 and not c.get('audioDetached',False))
+               and (not solo or tid in solo) and c.get('volume',1)>0 and not c.get('audioDetached',False) and c.get('freezeAt') is None)
         ready+=bool(visual or audio)
         video_count+=bool(visual)
         audio_count+=bool(audio)

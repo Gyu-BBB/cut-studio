@@ -295,9 +295,9 @@
 #processing-diagnostics dd span{display:block}
 #processing-diagnostics p{margin:.55em 0;color:var(--muted);line-height:1.42}
 
-#precision-edit-dialog{width:min(610px,calc(100vw - 24px));max-height:90dvh;background:#1e1f27;color:var(--text);border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 22px 75px #09050d99}
-#precision-edit-dialog::backdrop{background:#08090cb3;backdrop-filter:blur(3px)}
-#precision-edit-form{padding:14px 17px 16px;display:grid;gap:8px}
+#precision-edit-dialog,#clip-retime-dialog{width:min(610px,calc(100vw - 24px));max-height:90dvh;background:#1e1f27;color:var(--text);border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 22px 75px #09050d99}
+#precision-edit-dialog::backdrop,#clip-retime-dialog::backdrop{background:#08090cb3;backdrop-filter:blur(3px)}
+#precision-edit-form,#clip-retime-dialog form{padding:14px 17px 16px;display:grid;gap:8px}
 #precision-edit-target{font-weight:650;overflow-wrap:anywhere}
 .precision-edit-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
 .precision-edit-row label{font-size:11px;color:var(--muted);display:grid;gap:4px}
@@ -308,3 +308,8 @@
 #precision-edit-preview{display:grid;gap:4px;max-height:33vh;overflow:auto}
 #precision-edit-preview section{min-width:0;overflow-wrap:anywhere;border:1px solid #4a445d;border-radius:6px;background:#20212b;padding:5px 7px;font-size:11px;font-variant-numeric:tabular-nums}
 #precision-edit-preview section>strong{font-size:11px}
+
+#clip-retime-dialog form>p{margin:0;overflow-wrap:anywhere}
+#clip-retime-dialog .precision-edit-row{grid-template-columns:minmax(0,1fr)}
+#clip-retime-status{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+#clip-retime-status:not([data-error=""]){color:#ffbcbc}

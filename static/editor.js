@@ -135,12 +135,14 @@
   }
   button('manage-tracks',trackSettings);button('tracks-close',()=>$('tracks-overlay').close());
   function label(c) {return c.kind==='text' ? c.text || tr('텍스트') : sourceOf(c)?.name || c.kind;}
+  const retimed=c=>window.CutStudioRetime?.active(c);
+  const retimeBlocked=()=>notify(window.CutStudioRetime.words().restricted,true);
   function normaliseClip(c) {
     const a = sourceOf(c), fps=project.fps, maxFrame=UPPER_TIME*fps;
     const start=limit(frameCount(Number(c.start)||0),0,maxFrame-1);
     const timed=a&&(c.kind==='audio'||c.kind==='video');
     const source=timed?limit(frameCount(Number(c.sourceIn)||0),0,availableFrames(a)-1):0;
-    const maxLength=Math.min(maxFrame-start,timed?availableFrames(a)-source:maxFrame-start);
+    const maxLength=Math.min(maxFrame-start,timed?Math.floor((availableFrames(a)-source)*100/(c.ratePercent??100)):maxFrame-start);
     const length=limit(frameCount(Number(c.duration)||1/fps),1,maxLength);
     c.start=start/fps;c.sourceIn=source/fps;c.duration=length/fps;
     for(const k of ['fadeIn','fadeOut','audioFadeIn','audioFadeOut'])if(c[k]!=null)c[k]=Math.min(c[k],c.duration/2);
@@ -201,6 +203,7 @@
   function detachAudio(id){
     const video=project.clips.find(x=>x.id===id), asset=video&&sourceOf(video);
     if(video?.kind!=='video'||video.audioDetached||!asset?.hasAudio||clipLocked(video))return;
+    if(retimed(video)){retimeBlocked();return;}
     if(project.tracks.length>=16){notify('트랙은 16개까지 추가할 수 있어요.',true);return;}
     if(project.clips.length>=180){notify('클립은 최대 180개까지 사용할 수 있어요.',true);return;}
     const srcTrack=project.tracks.find(t=>t.id===video.trackId);
@@ -277,6 +280,7 @@
   }
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
+    if(retimed(c)&&['duration','sourceIn'].some(k=>Object.hasOwn(patch,k))){retimeBlocked();return;}
     if(c.avPeerId&&['start','duration','sourceIn','trackId'].some(k=>Object.hasOwn(patch,k))){
       if(Object.keys(patch).length!==1||!Object.hasOwn(patch,'start')){notify(avError.linked,true);return;}
       const mate=peerOf(c), at=frameCount(patch.start), error=linkedError(c,mate,at);
@@ -304,6 +308,7 @@
   const trackingMasks=new Set();
   async function trackMask(id){
     const c=project.clips.find(x=>x.id===id);if(!c||c.kind!=='video'||trackingMasks.has(id))return;
+    if(retimed(c)){retimeBlocked();return;}
     const snapshot=JSON.stringify(c),pid=project.id;
     trackingMasks.add(id);notify('마스크 추적 중…');
     try{
@@ -342,7 +347,7 @@
     polygon={id,media:el,points:clone(c.maskPath||[])};
     if(c.kind==='video'){
       el.preload='auto';el.muted=true;
-      el.addEventListener('loadedmetadata',()=>{el.currentTime=Math.min(a.duration-1/project.fps,Math.max(0,c.sourceIn+limit(playhead-c.start,0,c.duration-1/project.fps)));});
+      el.addEventListener('loadedmetadata',()=>{el.currentTime=mediaTime(a,c,c.start+limit(playhead-c.start,0,c.duration-1/project.fps));});
       el.addEventListener('loadeddata',paintPolygon);el.addEventListener('seeked',paintPolygon);
     }else el.addEventListener('load',paintPolygon);
     el.src=previewSource(a);
@@ -419,6 +424,7 @@
   function splitClip() {
     const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
     if(c?.avPeerId){notify(avError.linked,true);return;}
+    if(retimed(c)){retimeBlocked();return;}
     const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,frameCount(playhead),fps);
     if(!edit){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
     mutate(()=>{
@@ -724,6 +730,7 @@
       clips:project.clips,targetId,mode,start:at,length,fps:project.fps,maxFrame:UPPER_TIME*project.fps,newId:uid
     });
     if(!plan)return fail('요청을 마치지 못했어요.');
+    if(plan.error==='retimed')return fail(window.CutStudioRetime.words().restricted);
     if(plan.error)return fail(rangeErrors[plan.error]);
     const fps=project.fps;
     const cut=normaliseClip({...baseClip(),id:uid(),trackId:targetId,assetId:asset.id,kind:asset.type,start:at/fps,
@@ -826,12 +833,13 @@
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
-        clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)),el('i','tl-edge end'));
+        const suffix=c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+        clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         clip.addEventListener('dblclick',()=>setTime(c.start));
         clip.addEventListener('pointerdown',ev=>beginClipDrag(ev,c,clip));
         track.append(clip);
-        window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
+        if(!retimed(c))window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
       }
       row.append(head,track);root.append(row);
     }
@@ -842,6 +850,7 @@
     if(ev.button!==0||drag)return;
     ev.preventDefault();ev.stopPropagation();stop();select(c.id);if(clipLocked(c))return;
     const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
+    if(mode!=='move'&&retimed(c)){retimeBlocked();return;}
     const mate=peerOf(c), mateStart=mate?.start;
     if(c.avPeerId){
       if(mode!=='move'){notify(avError.linked,true);return;}
@@ -966,7 +975,7 @@
     const fi=Math.min(c[head]||0,c.duration/2), fo=Math.min(c[tail]||0,c.duration/2);
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
-  const mediaTime=(asset,clip,t)=>Math.max(0,Math.min((asset.duration||0)-.016,clip.sourceIn+(t-clip.start)));
+  const mediaTime=(asset,clip,t)=>Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),window.CutStudioRetime.time(clip,t)));
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
@@ -1007,16 +1016,16 @@
       if(!snap && media && media instanceof HTMLMediaElement){
         active.add(c.id);
         const desired=mediaTime(a,c,t);
-        const audible=playing&&transportRate===1&&a.hasAudio&&!c.audioDetached&&c.volume>0;
+        const audible=playing&&transportRate===1&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
         // Browsers do not reliably support negative playbackRate. Reverse uses paused
         // video seeks; silence audio-only assets when shuttling above ordinary speed.
-        let native=playing&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
-        const nativeRate=native?transportRate:1;
+        let native=playing&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
+        const nativeRate=native?transportRate*window.CutStudioRetime.rate(c):1;
         if(media.playbackRate!==nativeRate){
           try{media.playbackRate=nativeRate;}catch{native=false;}
         }
         if(!native&&!media.paused)media.pause();
-        const threshold=native&&!force?Math.max(.12,.11*transportRate):.5/project.fps;
+        const threshold=native&&!force?Math.max(.12,.11*nativeRate):(retimed(c) ? .003 : .5/project.fps);
         if(!reverse&&media.readyState>0&&!media.seeking&&Math.abs(media.currentTime-desired)>threshold){
           try{media.currentTime=desired;}catch{}
         }
@@ -1117,7 +1126,7 @@
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
-          const at=limit(c.sourceIn+time-c.start,0,Math.max(0,m.duration-.001));
+          const at=limit(window.CutStudioRetime.time(c,time),0,Math.max(0,m.duration-.001));
           m.currentTime=at;
           await wait(m,()=>m.readyState>=2&&!m.seeking&&Math.abs(m.currentTime-at)<.075,['loadeddata','seeked','canplay']);
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);
@@ -1534,6 +1543,18 @@
       });
     },
     notify:key=>notify(key==='precisionDone'?'프레임 편집을 적용했어요. 실행 취소로 되돌릴 수 있습니다.':'먼저 타임라인에서 편집할 클립을 선택하세요.',key!=='precisionDone')
+  });
+  window.CutStudioRetime?.mount({
+    get:()=>{const clip=project.clips.find(c=>c.id===selected);return {
+      clip,asset:clip&&sourceOf(clip),locked:clip&&clipLocked(clip),playhead,fps:project.fps,projectId:project.id,label:clip&&label(clip)
+    };},
+    stop,notify,apply:(id,setting)=>mutate(()=>{
+      const c=project.clips.find(c=>c.id===id);if(!c)return;
+      delete c.ratePercent;delete c.freezeAt;
+      if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
+      else if(setting.percent!==100)c.ratePercent=setting.percent;
+      releaseAll();
+    })
   });
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());

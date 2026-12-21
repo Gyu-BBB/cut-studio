@@ -17,6 +17,7 @@ _MESSAGES = {
     'STALE_REVISION': 'The snapshot changed. Read the project again and request a new preview.',
     'CLIP_UNKNOWN': 'The clip ID is not in this snapshot.',
     'TRACK_LOCKED': 'The clip is on a locked track.',
+    'RETIME_UNSUPPORTED': 'Reset speed or freeze frame before splitting this clip.',
     'LINKED_MEDIA': 'Linked, detached, or extracted audio/video is outside this preview prototype.',
     'UNSUPPORTED_KIND': 'Only plain time-based video or audio is supported by this preview.',
     'TRANSITION_UNSUPPORTED': 'The clip participates in a transition, crossfade, or overlap dissolve.',
@@ -147,6 +148,8 @@ def preview_split(project, request):
     if (any(clip.get(k) for k in ('avPeerId','audioFromVideo','audioDetached','avOriginId')) or
         any(p.get('avPeerId')==clip['id'] or p.get('avOriginId')==clip['id'] for p in clips.values())):
         return _error('LINKED_MEDIA')
+    if clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None:
+        return _error('RETIME_UNSUPPORTED')
     kind = clip.get('kind')
     if kind not in ('video','audio'):
         return _error('UNSUPPORTED_KIND')
