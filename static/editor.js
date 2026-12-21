@@ -280,6 +280,8 @@
   }
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
+    const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
+    if(nextBlend&&nextBlend!=='normal'&&nextTransition){notify('혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.',true);return;}
     if(retimed(c)&&['duration','sourceIn'].some(k=>Object.hasOwn(patch,k))){retimeBlocked();return;}
     if(c.avPeerId&&['start','duration','sourceIn','trackId'].some(k=>Object.hasOwn(patch,k))){
       if(Object.keys(patch).length!==1||!Object.hasOwn(patch,'start')){notify(avError.linked,true);return;}
@@ -1061,6 +1063,7 @@
       const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks);
       if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
       draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
+      if(c.kind==='image'&&['multiply','screen','overlay'].includes(c.blendMode))draw.globalCompositeOperation=c.blendMode;
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));
         const font=availableTitleFonts.includes(c.fontFamily)?c.fontFamily:availableTitleFonts[0];
@@ -1124,6 +1127,7 @@
     if(window.CutStudioTransitions?.spatialAt(live,time))
       throw Error(stillCanvas?message('푸시·슬라이드 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push or slide transitions.'):tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
     const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
+    if(!single&&active.some(c=>c.blendMode&&c.blendMode!=='normal'))throw Error(tr('혼합 모드는 레이어 PSD로 보존할 수 없어요. 합성 PNG를 저장하세요.'));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
     if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));
     if(active.filter(c=>c.kind!=='text').length>24||(single?1:tracks.length+1)*width*height*4>96*1024**2)

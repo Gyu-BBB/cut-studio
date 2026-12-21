@@ -2,6 +2,16 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "혼합 모드": "Blend mode",
+  "보통": "Normal",
+  "곱하기": "Multiply",
+  "스크린": "Screen",
+  "오버레이": "Overlay",
+  "혼합 모드는 이미지 클립에서만 사용할 수 있어요.": "Blend modes are only available for image clips.",
+  "혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.": "Blend modes cannot be combined with a transition on the same image. Choose Normal or remove the transition.",
+  "혼합 모드 렌더링 한도를 넘었어요. 프로젝트 크기나 전체 길이를 줄이세요.": "The blend render budget was exceeded. Reduce the project resolution or total duration.",
+  "혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.": "This interchange format cannot preserve blend modes. Use video or a native Cut Studio project.",
+  "혼합 모드는 레이어 PSD로 보존할 수 없어요. 합성 PNG를 저장하세요.": "Layered PSD cannot preserve blend modes. Save a composite PNG instead.",
   "지원하지 않는 영상 인코딩 가속 설정이에요.": "Unsupported video encoding acceleration setting.",
   "이 FFmpeg에 HEVC 하드웨어 인코더가 없어요. 자동 또는 끔을 선택하세요.": "This FFmpeg has no HEVC hardware encoder. Choose Auto or Off.",
   "이 FFmpeg에 소프트웨어 HEVC 인코더가 없어요.": "This FFmpeg has no software HEVC encoder.",
@@ -630,6 +640,7 @@ window.CutStudioLocale = (() => {
     field(transform.grid,tr('크기 (%)'),'scale',{bounds:[5,400],step:1,def:1,factor:100});
     field(transform.grid,tr('회전 (°)'),'rotation',{bounds:[-180,180],step:1,def:0});
     field(transform.grid,tr('불투명도 (%)'),'opacity',{bounds:[0,100],step:1,def:1,factor:100});
+    field(transform.grid,tr('혼합 모드'),'blendMode',{def:'normal',options:[['normal','보통'],['multiply','곱하기'],['screen','스크린'],['overlay','오버레이']]});
     const motion=group(tr('위치 애니메이션'));
     const toggleLabel=make('label','ceiSwitch ceiSpan'), toggle=make('input');
     toggle.type='checkbox';toggle.dataset.clipField='positionMotion';toggleLabel.append(toggle,document.createTextNode(tr('종료 위치 사용')));motion.grid.append(toggleLabel);
@@ -748,6 +759,7 @@ window.CutStudioLocale = (() => {
       const visual=clip.kind!=='audio', media=clip.kind==='audio'||clip.kind==='video';
       const animated=Number.isFinite(clip.endX)&&Number.isFinite(clip.endY);
       all.get('sourceIn').wrapper.hidden=!media;
+      all.get('blendMode').wrapper.hidden=clip.kind!=='image';
       transform.section.hidden=!visual;motion.section.hidden=!visual;
       crop.section.hidden=!['video','image'].includes(clip.kind);
       mask.section.hidden=!['video','image'].includes(clip.kind);

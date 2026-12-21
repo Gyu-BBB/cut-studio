@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence
-import audio_crossfade, clip_retime
+import audio_crossfade, clip_retime, graphic_blend
 import hardware_diagnostics, encode_policy
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin
@@ -341,6 +341,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('blendMode') for c in project['clips']):
+        raise ValueError('혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
         raise ValueError('속도·정지 프레임을 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
@@ -484,7 +486,11 @@ def validate(d, *, isolated_assets=None):
         if kind in ('audio','video') and isinstance(c.get('audioFX'),dict):patch['audioFX']=audio_fx.normalize(c['audioFX'])
         cross=audio_crossfade.normalize(c.get('audioCrossfade'))
         if cross and kind=='audio':patch['audioCrossfade']=cross
+        blend=graphic_blend.normalize(c,kind)
         tr=normalize_transition(c.get('transition'))
+        if blend!='normal':
+            if tr:raise ValueError(graphic_blend.TRANSITION)
+            patch['blendMode']=blend
         if tr and kind in ('image','video'):patch['transition']=tr
         effects=normalize_effects(c.get('effects'))
         if effects and kind in ('image','video'):patch['effects']=effects
@@ -602,6 +608,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         enabled=[c for c in ordered if c['trackId'] not in muted]
+        blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
+        if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
+            raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
@@ -749,6 +758,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     elif transition:
                         parts,visual=wrap_transition(visual,overlay_line,i,transition,start,transparent=transparent)
                         graph.extend(parts)
+                    elif c.get('blendMode'):
+                        clear=nxt;nxt+=1
+                        args+=['-f','lavfi','-i',f'color=c=black@0:s={w}x{h}:r={fps}:d={duration:.6f},format=rgba']
+                        front=(overlay_line.replace(f'[{visual}][clip{i}]',f'[{clear}:v][clip{i}]',1)
+                               .removesuffix(f'[v{i}]').removesuffix(':alpha=straight')+f':alpha=straight[gbfront{i}]')
+                        graph.append(front)
+                        graph.extend(graphic_blend.render_filters(visual,i,c['blendMode'],start,d,transparent))
+                        visual=f'v{i}'
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
