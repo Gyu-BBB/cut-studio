@@ -13,5 +13,5 @@
 ## 실제 검증
 
 - `node qa/still_formats_check.cjs --unit`: TIFF 헤더, 338번 비결합 알파 태그, 단일 스트립 바이트, 비정상 크기 거절.
-- Mac Chrome `CUT_EDL_APP="$PWD" node qa/still_formats_check.cjs`: 실제 편집기에 합성 투명 이미지를 넣고 PNG·TIFF·JPEG를 다운로드. 1280×720 PNG와 TIFF 디코딩 RGBA가 모든 픽셀에서 일치했습니다. 사용자 지정 배경 JPEG는 투명·반투명·불투명 픽셀을 기대값 오차 9 이내로 합성했습니다. TIFF와 JPEG를 실제 편집기로 다시 가져왔고 TIFF→PNG도 RGBA 전체가 일치했습니다. 한·영 전환 및 빈 타임라인 거절을 확인했습니다.
+- Mac Chrome `node qa/still_formats_check.cjs`: 실제 편집기에 합성 투명 이미지를 넣고 PNG·TIFF·JPEG를 다운로드. 1280×720 PNG와 TIFF 디코딩 RGBA가 모든 픽셀에서 일치했습니다. 사용자 지정 배경 JPEG는 투명·반투명·불투명 픽셀을 기대값 오차 9 이내로 합성했습니다. TIFF와 JPEG를 실제 편집기로 다시 가져왔고 TIFF→PNG도 RGBA 전체가 일치했습니다. 한·영 전환 및 빈 타임라인 거절을 확인했습니다.
 - 별도 macOS `sips` 검사에서 TIFF의 알파는 `yes`, JPEG는 `no`로 확인했습니다. 합성 자료만 사용했습니다.
