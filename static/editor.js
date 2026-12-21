@@ -1617,12 +1617,13 @@
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const encoderPolicy=window.CutStudioEncodePolicy?.mount(formatForm,formatDialog);
+  const exportPresets=window.CutStudioExportPresets?.mount(formatForm,formatDialog);
   window.CutStudioHardwareDiagnostics?.mount(()=>Boolean(context));
   button('export-format-open',()=>{
     if(exporting||formatDialog.open)return;
     formatForm.elements.format.value=exportFormat;
     formatDialog.showModal();
-    encoderPolicy?.open();
+    encoderPolicy?.open();exportPresets?.open();
   });
   button('export-format-close',()=>formatDialog.close());
   formatForm.addEventListener('submit',ev=>{

@@ -324,3 +324,10 @@
 .proxy-batch{padding:0 9px 6px}.proxy-batch-actions{display:flex;flex-wrap:wrap;gap:4px}.proxy-batch button{padding:3px 6px;font-size:11px}.proxy-batch output{display:block;color:var(--muted);font-size:10px;margin-top:3px}.proxy-batch output:empty{display:none}
 .asset-card:has(.proxy-batch-pick){grid-template-columns:auto minmax(0,1fr) auto auto auto}.proxy-batch-pick{margin:0;accent-color:var(--accent)}
 #proxy-batch-queued{list-style:none;padding:0;margin:3px 0 0;max-height:78px;overflow:auto;font-size:10px}#proxy-batch-queued:empty{display:none}#proxy-batch-queued li{display:flex;align-items:center;justify-content:space-between;gap:4px}#proxy-batch-queued span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+#export-presets{border:1px solid #393746;border-radius:8px;padding:8px 10px}
+#export-presets summary{cursor:pointer}
+.export-preset-fields{display:grid;gap:8px;margin-top:8px}
+.export-preset-fields p{margin:0;color:var(--muted);font-size:12px}
+.export-preset-fields label{display:grid;gap:4px}
+.export-preset-buttons{display:flex;flex-wrap:wrap;gap:6px}
