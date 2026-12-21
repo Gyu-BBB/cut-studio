@@ -2,6 +2,22 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "시작 프레임": "In frame",
+  "끝 프레임 (미포함)": "Out frame (exclusive)",
+  "삽입": "Insert",
+  "덮어쓰기": "Overwrite",
+  "선택 {0}프레임 · 시퀀스 {1}fps": "{0} selected frames · sequence {1} fps",
+  "대상: {0} · 시퀀스 재생 위치 {1}": "Target: {0} · sequence playhead {1}",
+  "삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.": "Select a compatible target track before using Insert or Overwrite.",
+  "대상 트랙이 잠겨 있어 편집하지 않았어요.": "The target track is locked. No edit was made.",
+  "이 경계에 키프레임, 페이드 또는 오디오 효과가 있어 그대로 잘라낼 수 없어요. 편집하지 않았어요.": "This boundary would split keyframes, fades, or audio effects. No edit was made.",
+  "이 편집은 전환이나 크로스페이드 연결을 끊을 수 있어 적용하지 않았어요.": "This edit would break a transition or crossfade. No edit was made.",
+  "편집 결과가 프로젝트 시간 범위를 벗어나요.": "The result would exceed the project time limit.",
+  "편집 결과가 프로젝트 클립 한도를 넘어요.": "The result would exceed the project clip limit.",
+  "{0}프레임을 삽입했어요. 대상 트랙의 뒤 클립만 이동했어요.": "Inserted {0} frames and moved later material on this track only.",
+  "{0}프레임을 덮어썼어요. 다른 구간은 그대로예요.": "Overwrote {0} frames and left other material in place.",
+  "닫았다가 소스 모니터를 다시 여세요.": "Close and reopen the Source Monitor.",
+
   "지원하지 않는 프리셋 형식이에요.": "Unsupported preset format.",
   "프리셋에 지원하지 않는 항목이 있어요.": "The preset contains unsupported settings.",
   "프리셋의 설정값이 허용 범위를 넘어요.": "A preset setting is out of range.",

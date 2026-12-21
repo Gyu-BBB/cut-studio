@@ -149,3 +149,10 @@
 .psd-import-report li { padding:.2rem 0; overflow-wrap:anywhere; }
 .psd-import-report .psd-blocker { color:#ffb9a9; }
 .psd-report-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.5rem; margin-top:1rem; }
+
+.source-exact{display:flex;flex-wrap:wrap;align-items:end;gap:8px;color:var(--text)}
+.source-exact label{display:grid;gap:4px;font-size:11px}
+.source-exact input{width:9em;padding:5px;background:#14151c;border:1px solid var(--line);color:var(--text);border-radius:5px}
+#source-frame-count,#source-edit-target{font-size:11px;color:var(--muted)}
+.source-edit-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.source-edit-actions [hidden],.source-exact[hidden]{display:none!important}

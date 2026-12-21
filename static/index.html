@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/editor.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/editor.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -103,8 +103,18 @@
       <label>끝 (초)<input id="source-out" type="number" min="0" step="0.001"></label>
       <button id="source-mark-out" type="button">현재 위치를 끝점으로</button>
     </div>
+    <div id="source-exact" class="source-exact">
+      <label>시작 프레임<input id="source-in-frame" type="number" min="0" step="1"></label>
+      <label>끝 프레임 (미포함)<input id="source-out-frame" type="number" min="0" step="1"></label>
+      <span id="source-frame-count"></span>
+    </div>
+    <p id="source-edit-target"></p>
     <p id="source-error" role="status"></p>
-    <button id="source-add" class="primary" type="button">선택 구간을 타임라인에 추가</button>
+    <div class="source-edit-actions">
+      <button id="source-add" type="button">선택 구간을 타임라인에 추가</button>
+      <button id="source-insert" type="button" class="primary">삽입</button>
+      <button id="source-overwrite" type="button">덮어쓰기</button>
+    </div>
   </div>
 </dialog>
 <dialog id="paint-dialog" aria-labelledby="paint-heading">

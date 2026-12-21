@@ -419,6 +419,34 @@
     }
   }
   let sourceSession=null;
+  const unitFrames=a=>Math.max(0,Math.floor(a.duration*project.fps+1e-6));
+  const sourceIsTimed=a=>a?.type==='video'||a?.type==='audio';
+  function rangeStatus(){
+    const a=$('source-in-frame').valueAsNumber,b=$('source-out-frame').valueAsNumber;
+    $('source-frame-count').textContent=Number.isInteger(a)&&Number.isInteger(b)&&b>a?tr('선택 {0}프레임 · 시퀀스 {1}fps',b-a,project.fps):'';
+  }
+  function setSourceFrame(part,value){
+    const valid=Number.isInteger(value)&&value>=0&&value<=unitFrames(sourceSession.asset);
+    $('source-'+part+'-frame').value=valid?value:'';
+    $('source-'+part).value=valid?String((value/project.fps).toFixed(6)):'';
+    rangeStatus();
+  }
+  for(const part of ['in','out']){
+    $('source-'+part).addEventListener('input',()=>{
+      if(!sourceIsTimed(sourceSession?.asset))return;
+      const raw=$('source-'+part).valueAsNumber,n=frameCount(raw);
+      $('source-'+part+'-frame').value=Number.isInteger(n)&&n>=0&&n<=unitFrames(sourceSession.asset)&&raw>=0?n:'';
+      rangeStatus();
+    });
+    $('source-'+part+'-frame').addEventListener('input',ev=>{
+      if(!sourceIsTimed(sourceSession?.asset))return;
+      const value=ev.target.valueAsNumber;
+      const valid=Number.isInteger(value)&&value>=0&&value<=unitFrames(sourceSession.asset);
+      $('source-'+part).value=valid?String((value/project.fps).toFixed(6)):'';
+      rangeStatus();
+    });
+  }
+
   function openSource(id){
     const asset=project.assets.find(a=>a.id===id), dialog=$('source-overlay');
     if(!asset||!dialog||dialog.open)return;
@@ -427,12 +455,23 @@
     if(node instanceof HTMLMediaElement){node.controls=true;node.preload='metadata';node.playsInline=true;}
     else node.alt=asset.name;
     const a=$('source-in'), b=$('source-out'), err=$('source-error');
-    a.value='0';b.value=String((asset.duration||0).toFixed(3));
+    a.step=b.step='any';
     a.max=b.max=String(asset.duration||0);
     $('source-range').hidden=asset.type==='image';
     $('source-name').textContent=asset.name;err.textContent='';
     node.addEventListener('error',()=>{if(sourceSession?.node===node)err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');});
-    sourceSession={asset,node};node.src=previewSource(asset);
+    const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
+    sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
+    $('source-exact').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=!timed;
+    if(timed){
+      const n=unitFrames(asset);
+      $('source-in-frame').max=$('source-out-frame').max=n;
+      setSourceFrame('in',0);setSourceFrame('out',n);
+      $('source-edit-target').textContent=target?.locked?tr('대상 트랙이 잠겨 있어 편집하지 않았어요.'):
+        !matchTrack(target,asset.type)||target.role==='caption'?tr('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.'):
+          tr('대상: {0} · 시퀀스 재생 위치 {1}',target.name,timecode(sourceSession.at/project.fps));
+    }
+    node.src=previewSource(asset);
     $('source-screen').replaceChildren(node);
     dialog.showModal();
   }
@@ -443,7 +482,7 @@
     $('source-screen').replaceChildren();
   });
   for(const part of ['in','out'])button('source-mark-'+part,()=>{
-    if(sourceSession?.node instanceof HTMLMediaElement)$('source-'+part).value=String(frame(sourceSession.node.currentTime).toFixed(3));
+    if(sourceSession?.node instanceof HTMLMediaElement)setSourceFrame(part,Math.min(unitFrames(sourceSession.asset),frameCount(sourceSession.node.currentTime)));
   });
   button('source-add',()=>{
     if(!sourceSession)return;
@@ -463,6 +502,48 @@
     }
     const time=playhead; $('source-overlay').close(); addAsset(asset.id,time,null,range);
   });
+  const rangeErrors={
+    outside:'편집 결과가 프로젝트 시간 범위를 벗어나요.',
+    effects:'이 경계에 키프레임, 페이드 또는 오디오 효과가 있어 그대로 잘라낼 수 없어요. 편집하지 않았어요.',
+    transition:'이 편집은 전환이나 크로스페이드 연결을 끊을 수 있어 적용하지 않았어요.',
+    limit:'편집 결과가 프로젝트 클립 한도를 넘어요.'
+  };
+  function editSourceRange(mode){
+    const session=sourceSession;
+    if(!session||!sourceIsTimed(session.asset))return;
+    const fail=key=>{$('source-error').textContent=tr(key);};
+    const {asset,at,targetId}=session;
+    if(project.id!==session.projectId)return fail('닫았다가 소스 모니터를 다시 여세요.');
+    const target=project.tracks.find(t=>t.id===targetId);
+    if(target?.locked)return fail('대상 트랙이 잠겨 있어 편집하지 않았어요.');
+    if(!matchTrack(target,asset.type)||target.role==='caption')return fail('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.');
+    const srcRaw=$('source-in').valueAsNumber,outRaw=$('source-out').valueAsNumber;
+    const src=frameCount(srcRaw), out=frameCount(outRaw);
+    if(!Number.isInteger(src)||!Number.isInteger(out)||srcRaw<0||outRaw<0||out>unitFrames(asset)||out<=src)
+      return fail('시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.');
+    const length=out-src;
+    const plan=window.CutStudioRangeEdit?.plan({
+      clips:project.clips,targetId,mode,start:at,length,fps:project.fps,maxFrame:UPPER_TIME*project.fps,newId:uid
+    });
+    if(!plan)return fail('요청을 마치지 못했어요.');
+    if(plan.error)return fail(rangeErrors[plan.error]);
+    const fps=project.fps;
+    const cut=normaliseClip({...baseClip(),id:uid(),trackId:targetId,assetId:asset.id,kind:asset.type,start:at/fps,
+       sourceIn:src/fps,duration:length/fps});
+    if(frameCount(cut.duration)!==length||frameCount(cut.sourceIn)!==src||frameCount(cut.start)!==at)return fail(rangeErrors.outside);
+    $('source-overlay').close();
+    // Retained IDs can point at a different source position; let the next preview acquire fresh media.
+    const prior=new Map(project.clips.filter(c=>c.trackId===targetId).map(c=>[c.id,c]));
+    for(const c of plan.clips){
+      const old=prior.get(c.id), media=mediaByClip.get(c.id);
+      if(old&&media&&old.sourceIn!==c.sourceIn){releaseItem(media);mediaByClip.delete(c.id);failed.delete(c.id);}
+    }
+    mutate(()=>{project.clips=[...plan.clips,cut];selected=cut.id;activeTrack=targetId;});
+    setTime(at/fps);
+    notify(mode==='insert'?'{0}프레임을 삽입했어요. 대상 트랙의 뒤 클립만 이동했어요.':'{0}프레임을 덮어썼어요. 다른 구간은 그대로예요.',false,length);
+  }
+  button('source-insert',()=>editSourceRange('insert'));
+  button('source-overwrite',()=>editSourceRange('overwrite'));
   function setTime(t) {
     playhead=limit(t,0,Math.min(UPPER_TIME,desiredExtent())); if(playing){clockStart=performance.now();clockOffset=playhead;}
     moveMarker();syncAndDraw(true);
