@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
+import png_sequence
 import audio_crossfade
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin
@@ -30,7 +31,7 @@ IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 UI_ASSETS = {'panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
-HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
+HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
@@ -555,8 +556,12 @@ def render(project, token, region=None, export_format='mp4'):
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0):return
     try:
-        extension,pixel_format,codec_args=EXPORT_PROFILES[export_format]
-        transparent=export_format=='prores4444Alpha'
+        sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
+        if sequence:
+            extension,pixel_format,codec_args='.zip','rgba',()
+        else:
+            extension,pixel_format,codec_args=EXPORT_PROFILES[export_format]
+        transparent=bool(sequence) or export_format=='prores4444Alpha'
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=max(c['start']+c['duration'] for c in project['clips'])
         fps=project['fps']; duration=round(duration*fps)/fps
@@ -578,14 +583,19 @@ def render(project, token, region=None, export_format='mp4'):
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         enabled=[c for c in ordered if c['trackId'] not in muted]
-        crossfades=audio_crossfade.intervals(enabled)
+        crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0
-        with tempfile.TemporaryDirectory(prefix='cut-export-') as temp:
+        with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
+            frames=None
+            if sequence:
+                if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
+                frames=temp/'frames';frames.mkdir(mode=0o700)
             grade_luts={}
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
+                if sequence and (kind=='audio' or start>=sequence.end/fps):continue
                 keys=c.get('transformKeys',{})
                 scale=1 if 'scale' in keys else c['scale']
                 visible=c['opacity']>0 or 'opacity' in keys
@@ -701,9 +711,11 @@ def render(project, token, region=None, export_format='mp4'):
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
                         overlay_line=overlay_line.removesuffix(f'[v{i}]')+f':alpha=straight[v{i}]'
                     transition=active_transition(c,enabled)
-                    if transition and transition['kind'] in SPATIAL and region and (
+                    if transition and (sequence or transition['kind'] in SPATIAL) and region and (
                             start>=region[1]/fps or start+transition['duration']<=region[0]/fps):
                         transition=None
+                    if sequence and transition and not transition['kind'].startswith('wipe'):
+                        raise ValueError(png_sequence.UNSUPPORTED)
                     if transition and transition['kind'] in SPATIAL:
                         if transparent:raise ValueError('투명 MOV는 푸시·슬라이드 전환을 지원하지 않아요. 불투명 형식을 선택하세요.')
                         if has_lower_visual(c,transition,enabled,ts):
@@ -716,7 +728,7 @@ def render(project, token, region=None, export_format='mp4'):
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
-                if j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached'):
+                if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached'):
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
@@ -733,11 +745,17 @@ def render(project, token, region=None, export_format='mp4'):
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
             graph.append(f'[{visual}]{vtrim}format={pixel_format}[outv]')
-            graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
+            if not sequence:
+                graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
             filters.write_text(';'.join(graph),encoding='utf-8')
-            args+=['-/filter_complex',str(filters),'-map','[outv]','-map','[outa]','-t',f'{effective:.6f}','-r',str(fps),
-                   *codec_args,str(result)]
+            args+=['-/filter_complex',str(filters),'-map','[outv]']
+            if sequence:
+                args+=['-an','-frames:v',str(sequence.count),'-c:v','png','-threads','2',
+                       '-compression_level','6','-fps_mode','passthrough','-start_number',str(sequence.start),
+                       '-f','image2',str(frames/'frame_%08d.png')]
+            else:
+                args+=['-map','[outa]','-t',f'{effective:.6f}','-r',str(fps),*codec_args,str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
                 with LOCK:
                     already_cancelled=TASKS[token]['state']=='cancelled'
@@ -749,7 +767,11 @@ def render(project, token, region=None, export_format='mp4'):
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:
-                        if line.startswith('out_time_us='):
+                        if sequence:
+                            if line.startswith('frame='):
+                                n=number(line.split('=',1)[-1].strip(),0,0,sequence.count)
+                                progress(percent=min(94,round(n/sequence.count*94)))
+                        elif line.startswith('out_time_us='):
                             us=number(line.split('=',1)[-1].strip(),0,0,effective*1e6)
                             progress(percent=max(0,min(98,round(us/1e6/effective*100))))
                     code=proc.wait()
@@ -758,15 +780,22 @@ def render(project, token, region=None, export_format='mp4'):
                     with LOCK:ACTIVE_RENDER.pop(token,None)
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
-                if code or not result.is_file() or result.stat().st_size<1000:
+                if code or not sequence and (not result.is_file() or result.stat().st_size<1000):
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
-                format_label=' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
-                filename=slug(project['name'])+format_label+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
+                if sequence:
+                    if not progress(percent=94,phase='packaging'):return
+                    if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
+                format_label=' · PNG sequence' if sequence else ' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
+                title=slug(project['name'])
+                if sequence:
+                    title=title.encode('utf-8')[:150].decode('utf-8','ignore').rstrip(' .') or 'PNG'
+                filename=title+format_label+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+(token if sequence else token[:6])+extension
                 output=EXPORTS/filename
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
-                    shutil.move(result,output)
+                    if sequence:png_sequence.publish(result,output)
+                    else:shutil.move(result,output)
                     TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,size=output.stat().st_size)
     except Exception as e:
         progress(state='failed', error=str(e)[:1900])
@@ -932,7 +961,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(MEDIA/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
-                if name!=Path(name).name or not name.endswith(('.mp4','.mov')):raise ValueError('잘못된 파일 이름이에요.')
+                if name!=Path(name).name or not (name.endswith(('.mp4','.mov')) or
+                        re.fullmatch(r'.+ · PNG sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
+                    raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
             if route.startswith('/api/render/'):
                 token=route.split('/')[-1]
@@ -1042,7 +1073,7 @@ class Handler(BaseHTTPRequestHandler):
                     write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
                     return self.payload(200,{'project':d})
                 export_format=request.get('exportFormat','mp4')
-                if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES:
+                if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format!=png_sequence.PRESET:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')
                 region=None
                 if self.path=='/api/render-range':
@@ -1054,6 +1085,7 @@ class Handler(BaseHTTPRequestHandler):
                     region=(round(bounds['in']*fps),round(bounds['out']*fps))
                     if not 0<=region[0]<region[1]<=end:
                         raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
+                if export_format==png_sequence.PRESET:png_sequence.plan(region,d['width'],d['height'])
                 with LOCK:
                     if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                     token=uuid.uuid4().hex

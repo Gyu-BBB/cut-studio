@@ -1401,7 +1401,7 @@
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
     for(const k of ['in','out'])$('range-'+k+'-value').textContent=Number.isFinite(bounds[k])?timecode(bounds[k]):tr('지정하지 않음');
-    $('range-export').disabled=!rangeOk()||exporting;
+    $('range-export').disabled=$('range-png-sequence').disabled=!rangeOk()||exporting;
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
@@ -1426,6 +1426,9 @@
   });
   button('range-clear',()=>{mutate(()=>{project.exportRange={};});refreshMarkers();});
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
+  button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
+  const sequenceFormat={start:'이 맥에서 PNG 시퀀스 렌더링을 시작했어요.',finished:'PNG 시퀀스 ZIP을 만들었어요.',
+                        saved:'PNG 시퀀스를 저장했어요: {0}',download:'PNG 시퀀스 ZIP 열기'};
   const renderFormats={
     mp4:{full:'MP4 내보내기',range:'구간 MP4 내보내기',start:'이 맥에서 MP4 렌더링을 시작했어요.',finished:'MP4 내보내기를 완료했어요.',saved:'MP4를 저장했어요: {0}',download:'MP4 열기'},
     hevc:{full:'HEVC 내보내기',range:'구간 HEVC 내보내기',start:'이 맥에서 HEVC 렌더링을 시작했어요.',finished:'HEVC 내보내기를 완료했어요.',saved:'HEVC MP4를 저장했어요: {0}',download:'HEVC 파일 열기'},
@@ -1442,7 +1445,7 @@
     const full=tr(fmt.full);
     b.querySelector('span').textContent=full;b.title=full;b.setAttribute('aria-label',full);
     $('range-export').textContent=tr(fmt.range);
-    if(completedFormat)$('export-link').textContent=tr(renderFormats[completedFormat].download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   button('export-format-open',()=>{
@@ -1469,12 +1472,13 @@
     try{await json('/api/render-cancel',{id});}
     catch(e){if(renderId===id){alertError(e);btn.disabled=false;}}
   });
-  async function exportProject(range=false) {
+  async function exportProject(range=false,override=null) {
     if(exporting)return;
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
-    const formatButton=$('export-format-open'), selectedFormat=exportFormat, fmt=renderFormats[selectedFormat];
+    const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
+          fmt=selectedFormat==='pngSequence'?sequenceFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
@@ -1494,7 +1498,7 @@
           if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
           notify(fmt.saved,false,r.filename);break;
         }
-        setExportStatus('렌더링 {0}%',r.percent);
+        setExportStatus(r.phase==='packaging'?'PNG 묶는 중 {0}%':'렌더링 {0}%',r.percent);
       }
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
