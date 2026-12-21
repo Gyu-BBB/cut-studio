@@ -52,7 +52,7 @@ const url=new Promise((resolve,reject)=>{
    await p.click('#export-format-form button[type=submit]');
    assert.equal(await p.$eval('#export-format-dialog',e=>e.open),false);
   };
-  const saveAs=async(id, ext, mime, duration)=>{
+  const saveAs=async(id, ext, mime, duration, hevc=false)=>{
    const before=new Set(fs.readdirSync(downloads));
    await p.click(id);
    await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status')?.dataset.state==='error',{timeout:60000});
@@ -71,7 +71,8 @@ const url=new Promise((resolve,reject)=>{
    assert.ok(v&&a);
    assert.equal(v.width,1280);assert.equal(v.height,720);assert.equal(v.avg_frame_rate,'30/1');
    assert.ok(Math.abs(Number(metadata.format.duration)-duration)<0.06,metadata.format.duration);
-   const actual=ext==='.mov'?['prores','Standard','apcn','yuv422p10le','pcm_s24le']:['h264','High','avc1','yuv420p','aac'];
+   if(hevc)assert.match(info.name,/ · HEVC/);
+   const actual=hevc?['hevc','Main','hvc1','yuv420p','aac']:ext==='.mov'?['prores','Standard','apcn','yuv422p10le','pcm_s24le']:['h264','High','avc1','yuv420p','aac'];
    assert.deepEqual([v.codec_name,v.profile,v.codec_tag_string,v.pix_fmt,a.codec_name],actual);
    assert.equal(a.sample_rate,'48000');assert.equal(a.channels,2);
    execFileSync(ff,['-v','error','-xerror','-i',dest,'-f','null','-']);
@@ -85,6 +86,8 @@ const url=new Promise((resolve,reject)=>{
   await p.select('#ui-language','en');assert.equal(await head(),'Export MOV');
   const language=await p.$eval('#export-format-open',e=>e.getAttribute('aria-label'));assert.equal(language,'Export format');
   await saveAs('#project-export','.mov','video/quicktime',2);
+  await choice('hevc');assert.equal(await head(),'Export HEVC');
+  await saveAs('#project-export','.mp4','video/mp4',2,true);
   await choice('mp4');assert.equal(await head(),'Export MP4');
   await p.click('#seek-start');
   for(let i=0;i<15;i++)await p.keyboard.press('ArrowRight');
@@ -96,6 +99,9 @@ const url=new Promise((resolve,reject)=>{
   await choice('prores422');await p.click('#sequence-marks');
   assert.equal(await p.$eval('#range-export',e=>e.textContent),'Export range to MOV');
   await saveAs('#range-export','.mov','video/quicktime',1);
+  await choice('hevc');await p.click('#sequence-marks');
+  assert.equal(await p.$eval('#range-export',e=>e.textContent),'Export range to HEVC');
+  await saveAs('#range-export','.mp4','video/mp4',1,true);
   const invalidStatus=await p.evaluate(async()=>{
     await fetch('/api/health');
     const action=document.querySelector('#project-save');
@@ -110,8 +116,8 @@ const url=new Promise((resolve,reject)=>{
   });
   assert.equal(invalidStatus,400);
   assert.deepEqual(errors,[]);
-  await p.reload({waitUntil:'networkidle0'});assert.equal(await head(),'Export MOV');
-  console.log('PASS real Chrome default MP4, selected MOV, both range paths, rejected unknown export, preference after reload and no JS exceptions.');
+  await p.reload({waitUntil:'networkidle0'});assert.equal(await head(),'Export HEVC');
+  console.log('PASS real Chrome H.264 MP4, ProRes MOV, HEVC MP4, full/range, rejected unknown export, preference and no JS errors.');
  }finally{
   if(browser)await browser.close();
   if(server.exitCode===null){const closed=new Promise(r=>server.once('exit',r));server.kill('SIGINT');await closed;}

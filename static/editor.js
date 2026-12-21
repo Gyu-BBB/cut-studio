@@ -981,10 +981,14 @@
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
   const renderFormats={
     mp4:{full:'MP4 내보내기',range:'구간 MP4 내보내기',start:'이 맥에서 MP4 렌더링을 시작했어요.',finished:'MP4 내보내기를 완료했어요.',saved:'MP4를 저장했어요: {0}',download:'MP4 열기'},
+    hevc:{full:'HEVC 내보내기',range:'구간 HEVC 내보내기',start:'이 맥에서 HEVC 렌더링을 시작했어요.',finished:'HEVC 내보내기를 완료했어요.',saved:'HEVC MP4를 저장했어요: {0}',download:'HEVC 파일 열기'},
     prores422:{full:'MOV 내보내기',range:'구간 MOV 내보내기',start:'이 맥에서 ProRes 렌더링을 시작했어요.',finished:'MOV 내보내기를 완료했어요.',saved:'MOV를 저장했어요: {0}',download:'MOV 열기'}
   };
   let exportFormat='mp4', completedFormat=null;
-  try{if(localStorage.getItem('cut-studio-export-format')==='prores422')exportFormat='prores422';}catch{}
+  try{
+    const storedFormat=localStorage.getItem('cut-studio-export-format');
+    if(Object.hasOwn(renderFormats,storedFormat))exportFormat=storedFormat;
+  }catch{}
   function showExportFormat(){
     const b=$('project-export'), fmt=renderFormats[exportFormat];
     const full=tr(fmt.full);

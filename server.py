@@ -33,6 +33,9 @@ EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
         '-c:a','aac','-b:a','192k','-movflags','+faststart')),
+    'hevc': ('.mp4', 'yuv420p', (
+        '-c:v','hevc_videotoolbox','-allow_sw','0','-profile:v','main',
+        '-q:v','65','-tag:v','hvc1','-c:a','aac','-b:a','192k','-movflags','+faststart')),
     'prores422': ('.mov', 'yuv422p10le', (
         '-c:v','prores_ks','-profile:v','2','-tag:v','apcn','-threads','4',
         '-c:a','pcm_s24le','-movflags','+faststart')),
@@ -650,7 +653,7 @@ def render(project, token, region=None, export_format='mp4'):
                 if code or not result.is_file() or result.stat().st_size<1000:
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
-                filename=slug(project['name'])+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
+                filename=slug(project['name'])+(' · HEVC' if export_format=='hevc' else '')+(' · range' if region else '')+' · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:6]+extension
                 output=EXPORTS/filename
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
