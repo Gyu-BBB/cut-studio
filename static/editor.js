@@ -1229,7 +1229,14 @@
     stop();releaseAll();project=p;past=[];future=[];dirty=false;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
     localStorage.setItem('cutStudioLast',p.id);
   }
+  function commitFocusedInlineEdit(){
+    // Native reload/close can check beforeunload without dispatching the focused
+    // input's change. Use the same blur/commit path as normal keyboard editing.
+    const field=document.activeElement;
+    if(field?.matches('#project-name, #inspector [data-clip-field]'))field.blur();
+  }
   function safeToChange(){
+    commitFocusedInlineEdit();
     if(!dirty)return true;
     if(!window.confirm(tr('저장하지 않은 변경이 있어요. 이 프로젝트를 닫을까요?')))return false;
     flushDraft();return true;
@@ -1569,7 +1576,7 @@
     });
   })();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft();});
-  window.addEventListener('beforeunload',ev=>{if(!dirty)return;flushDraft();ev.preventDefault();ev.returnValue='';});
+  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();if(!dirty)return;flushDraft();ev.preventDefault();ev.returnValue='';});
   window.addEventListener('resize',()=>{renderTimeline();syncAndDraw(true);});
   window.addEventListener('cutstudio:language',()=>{
     inspector = mountInspector();
