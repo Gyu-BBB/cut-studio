@@ -73,6 +73,27 @@ class Timeline(TypedDict):
     totalClipsInRange: int
     nextOffset: int | None
 
+class PreviewRow(TypedDict):
+    role: Literal['original','left','right']
+    clipId: str | None
+    kind: Literal['video','audio']
+    trackId: str
+    sequenceInFrame: int
+    sequenceOutFrame: int
+    sourceInFrame: int
+    sourceOutFrame: int
+
+class SplitPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['split_preview']
+    projectId: str
+    revision: str
+    clipId: str
+    atFrame: int
+    fps: int
+    before: PreviewRow
+    changes: list[PreviewRow]
+
 def create_server(store:ProjectStore):
     server=MCPServer('Cut Studio Read Only',version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.')
@@ -90,6 +111,17 @@ def create_server(store:ProjectStore):
         """Read saved tracks and time windows. Frames are zero-based and ranges are [start, end)."""
         try:return store.get_timeline(project_id,start_frame,end_frame_exclusive,limit,offset,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def preview_split(project_id:ProjectId,clip_id:ProjectId,at_frame:Frame,
+                      expected_revision:Revision)->SplitPreview:
+        """Preview a guarded split of saved local media. Does not write or apply an edit."""
+        try:result=store.preview_split(project_id,clip_id,at_frame,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+        if not result['ok']:
+            error=result['error']  # Fixed, non-sensitive planner contract.
+            raise ToolError(error['code']+': '+error['message'])
+        return result
 
     return server
 

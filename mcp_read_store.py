@@ -64,7 +64,7 @@ def snapshot_revision(project):
     if len(canonical)>4*1024**2:_fault('INVALID_PROJECT')
     return 'sha256:'+hashlib.sha256(canonical).hexdigest()
 
-def _snapshot(raw, ident):
+def _snapshot(raw, ident, *, include_project=False):
     try:project=json.loads(raw.decode('utf-8'),object_pairs_hook=_pairs,parse_constant=_unknown_constant)
     except (ValueError,RecursionError,UnicodeError):_fault('INVALID_PROJECT')
     if not isinstance(project,dict) or type(project.get('version')) is not int or project['version']!=1 or project.get('id')!=ident:
@@ -109,7 +109,8 @@ def _snapshot(raw, ident):
              'trackCount':len(track_out),'clipCount':len(projected),
              'videoClipCount':counts['video'],'audioClipCount':counts['audio'],
              'imageClipCount':counts['image'],'textClipCount':counts['text']}
-    return summary,track_out,projected
+    result=(summary,track_out,projected)
+    return (*result,project) if include_project else result
 
 class ProjectStore:
     """Pin a trusted operator-selected data root and its projects directory by descriptors."""
@@ -129,7 +130,7 @@ class ProjectStore:
             if self._fd is not None:
                 os.close(self._fd);self._fd=None
 
-    def _read(self,ident):
+    def _read(self,ident, *, include_project=False):
         _id(ident)
         if self._fd is None:_fault('PROJECT_ROOT_UNAVAILABLE')
         try:
@@ -144,7 +145,7 @@ class ProjectStore:
                 if len(raw)!=initial.st_size or len(raw)>MAX_BYTES or initial.st_mtime_ns!=final.st_mtime_ns:
                     _fault('PROJECT_CHANGED_DURING_READ')
         except OSError:_fault('PROJECT_UNAVAILABLE')
-        return _snapshot(raw,ident)
+        return _snapshot(raw,ident,include_project=include_project)
 
     def list_projects(self,limit=10,after_project_id=None):
         _int(limit,1,MAX_LIST_PAGE)
@@ -201,3 +202,24 @@ class ProjectStore:
                 'width':summary['width'],'height':summary['height'],'durationFrames':available,
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
+
+    def preview_split(self, project_id, clip_id, at_frame, expected_revision):
+        """Apply no mutation; expose only the already-approved technical projection."""
+        from edit_preflight import preview_split
+        _id(project_id);_id(clip_id);_int(at_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_split(project,{
+            'projectId':project_id,'clipId':clip_id,'atFrame':at_frame,'expectedRevision':expected_revision})
+        if not result['ok']:
+            return result
+        # Asset identifiers are intentionally excluded from all MCP responses.
+        def public_row(row):
+            return {k:row[k] for k in ('role','clipId','kind','trackId','sequenceInFrame',
+                                      'sequenceOutFrame','sourceInFrame','sourceOutFrame')}
+        return {**result,'before':public_row(result['before']),
+                'changes':[public_row(row) for row in result['changes']]}

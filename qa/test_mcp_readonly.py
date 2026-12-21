@@ -8,9 +8,15 @@ import sys
 import tempfile
 import unittest
 
-from mcp.client.session import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
-from mcp.shared.exceptions import MCPError
+try:
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from mcp.shared.exceptions import MCPError
+except ModuleNotFoundError as exc:
+    if exc.name != 'mcp':
+        raise
+    raise unittest.SkipTest('Opt-in MCP tests require requirements-mcp.txt.') from None
+
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -23,7 +29,7 @@ def project(id):
     return {'version':1,'id':id,'name':'Experimental '+SECRET,'fps':30,'width':1280,'height':720,
             'tokens':{'secret':SECRET},'nameEmbeddedPath':PRIVATE_PATH,
             'tracks':[{'id':'v1','name':SECRET,'type':'visual','locked':True},{'id':'a1','type':'audio','muted':True}],
-            'assets':[{'id':'synthetic-asset','name':SECRET,'path':PRIVATE_PATH,'filename':PRIVATE_PATH}],
+            'assets':[{'id':'synthetic-asset','type':'video','duration':3.0,'name':SECRET,'path':PRIVATE_PATH,'filename':PRIVATE_PATH}],
             'clips':[{'id':'clip-video','trackId':'v1','kind':'video','start':0,'duration':.5,'sourceIn':1,'assetId':'synthetic-asset'},
                      {'id':'clip-title','trackId':'v1','kind':'text','text':SECRET,'start':.5,'duration':.5},
                      {'id':'clip-audio','trackId':'a1','kind':'audio','start':.2,'duration':.5,'sourceIn':2}],
@@ -104,7 +110,7 @@ class ProtocolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             base=Path(td);data=base/'data';projects=data/'projects'
             projects.mkdir(parents=True)
-            alpha=write(projects,'alpha');write(projects,'delta')
+            alpha=write(projects,'alpha');write(projects,'delta',project('delta')|{'tracks':[{'id':'v1','type':'visual'},{'id':'a1','type':'audio','muted':True}]})
             outside=write(base,'linked');(projects/('linked.cutstudio.json')).symlink_to(outside)
             hard=write(base,'hard');os.link(hard, projects/'hard.cutstudio.json')
             os.mkfifo(projects/'fifo.cutstudio.json')
@@ -123,12 +129,12 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(init.server_info.name,'Cut Studio Read Only')
                         self.assertTrue(init.protocol_version)
                         listed=await client.list_tools()
-                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline'})
+                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','preview_split'})
                         for t in listed.tools:
                             self.assertTrue(t.annotations.read_only_hint)
                             self.assertFalse(t.annotations.open_world_hint)
                             self.assertIn('properties',t.input_schema)
-                            self.assertIn('properties',t.output_schema)
+                            self.assertTrue('properties' in t.output_schema or 'anyOf' in t.output_schema or '$ref' in t.output_schema)
                         async def call(tool,**kwargs):
                             result=await client.call_tool(tool,kwargs)
                             self.assertFalse(result.is_error,result)
@@ -159,6 +165,16 @@ class ProtocolTest(unittest.TestCase):
                                         offset=page['nextOffset'],expected_revision=rev)
                         self.assertEqual([c['clipId'] for c in tail['clips']],['clip-title'])
                         self.assertEqual((await call('get_timeline',project_id='alpha',start_frame=15,end_frame_exclusive=15))['clips'],[])
+                        await expect_error('preview_split','TRACK_LOCKED',project_id='alpha',
+                                           clip_id='clip-video',at_frame=6,expected_revision=rev)
+                        other=(await call('get_timeline',project_id='delta'))['revision']
+                        await expect_error('preview_split','REVISION_MISMATCH',project_id='delta',
+                                           clip_id='clip-video',at_frame=6,expected_revision=rev)
+                        good=await call('preview_split',project_id='delta',clip_id='clip-video',
+                                        at_frame=6,expected_revision=other)
+                        self.assertEqual([q['sequenceInFrame'] for q in good['changes']],[0,6])
+                        self.assertEqual([q['sourceInFrame'] for q in good['changes']],[30,36])
+                        self.assertFalse(any('assetId' in q for q in [good['before'],*good['changes']]))
                         for invalid in ('../../../id','%2E%2E','/etc/passwd','..\\hidden','alpha.json'):
                             await expect_error('get_timeline',project_id=invalid)
                         for inaccessible in ('linked','hard','fifo','recovery','missing'):
