@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in Cut Studio MCP read server using the official stdio transport."""
+"""Cut Studio local stdio MCP: read-only by default."""
 import argparse
 import logging
 import sys
@@ -9,7 +9,7 @@ from typing_extensions import TypedDict
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, TypeAdapter, ValidationError
 
 from mcp_read_store import ProjectStore, ReadFault
 
@@ -94,9 +94,49 @@ class SplitPreview(TypedDict):
     before: PreviewRow
     changes: list[PreviewRow]
 
-def create_server(store:ProjectStore):
-    server=MCPServer('Cut Studio Read Only',version='1.0',log_level=None,
-        instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.')
+class SplitCopy(TypedDict):
+    ok: Literal[True]
+    kind: Literal['split_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    projectId: str
+    revision: str
+    clipId: str
+    atFrame: int
+    fps: int
+    before: PreviewRow
+    changes: list[PreviewRow]
+
+
+class ApprovedCopyArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    at_frame: Frame
+    expected_revision: Revision
+
+
+class ApprovedCopyServer(MCPServer):
+    """Reject unknown fields and keep SDK validation from echoing arguments."""
+    _copy_args = TypeAdapter(ApprovedCopyArguments)
+    _copy_keys = frozenset(ApprovedCopyArguments.__required_keys__)
+
+    async def call_tool(self, name, arguments, context=None):
+        if name == 'apply_approved_split_copy':
+            if not isinstance(arguments, dict) or arguments.keys() != self._copy_keys:
+                raise ToolError('INVALID_COPY_ARGUMENTS')
+            try:
+                arguments = self._copy_args.validate_python(arguments)
+            except ValidationError:
+                raise ToolError('INVALID_COPY_ARGUMENTS') from None
+        return await super().call_tool(name, arguments, context)
+
+
+def create_server(store:ProjectStore, *, allow_split_copy=False):
+    server_class = ApprovedCopyServer if allow_split_copy else MCPServer
+    server=server_class('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Read Only',
+        version='1.0',log_level=None,
+        instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
+          + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
 
     @server.tool(annotations=safety)
@@ -123,18 +163,45 @@ def create_server(store:ProjectStore):
             raise ToolError(error['code']+': '+error['message'])
         return result
 
+    if allow_split_copy:
+        from mcp_split_copy_store import ApprovedSplitCopyStore
+        if not isinstance(store, ApprovedSplitCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_split_copy(project_id:ProjectId,clip_id:ProjectId,at_frame:Frame,
+                                      expected_revision:Revision)->SplitCopy:
+            """Create one native copy of the exact split approved by the local operator at launch."""
+            try:return store.apply_approved_split_copy(project_id,clip_id,at_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     return server
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
+    parser.add_argument('--approve-split-copy',nargs=4,action='append',
+                        metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
+                        help='Local operator approval for exactly one saved-revision split copy (off by default).')
     args=parser.parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
-    try:store=ProjectStore(args.data_root)
-    except ReadFault:
-        print('Cut Studio MCP: PROJECT_ROOT_UNAVAILABLE',file=sys.stderr)
+    approvals=args.approve_split_copy
+    try:
+        if approvals is None:
+            store=ProjectStore(args.data_root)
+        else:
+            from mcp_split_copy_store import ApprovedSplitCopyStore
+            if len(approvals)!=1:
+                raise ReadFault('INVALID_APPROVAL')
+            project_id,clip_id,frame,revision=approvals[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>6:
+                raise ReadFault('INVALID_APPROVAL')
+            store=ApprovedSplitCopyStore(args.data_root,(project_id,clip_id,int(frame),revision))
+    except ReadFault as exc:
+        print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store).run(transport='stdio')
+    try:create_server(store,allow_split_copy=approvals is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
