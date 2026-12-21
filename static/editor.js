@@ -971,6 +971,7 @@
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
     const t=snap?.time??playhead, active=new Set();
+    let diagnostics=0;
     const tracks=Object.fromEntries(project.tracks.map((tr,i)=>[tr.id,{...tr,order:i}]));
     const trScene=project.clips.filter(c=>!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
     const view=project.clips.filter(c=>t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
@@ -1061,12 +1062,18 @@
             const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah);
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
+          if(!snap){
+            if(c.lutId)diagnostics|=graded!==media?1:4;
+            if(colored!==graded)diagnostics|=2;
+            else if(c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false))diagnostics|=8;
+          }
         }catch{if(snap)snap.incomplete=true;}
       }
       draw.restore();
       window.CutStudioTransitions?.end(draw,transitionState,w,h);
     }
     if(snap){draw.restore();return;}
+    window.CutStudioHardwareDiagnostics?.observe(diagnostics);
     for(const [id,m] of mediaByClip)if(!active.has(id)&&m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();
     draw.restore();
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
@@ -1448,6 +1455,7 @@
     if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
+  window.CutStudioHardwareDiagnostics?.mount(()=>Boolean(context));
   button('export-format-open',()=>{
     if(exporting||formatDialog.open)return;
     formatForm.elements.format.value=exportFormat;

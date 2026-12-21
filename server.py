@@ -11,6 +11,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence
 import audio_crossfade
+import hardware_diagnostics
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin
 from motion import normalize_motion, overlay_position
@@ -30,7 +31,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -554,7 +555,7 @@ def localpath(value):
 
 def render(project, token, region=None, export_format='mp4'):
     progress=lambda **data: update_task(token,**data)
-    if not progress(state='rendering', percent=0):return
+    if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
         sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
         if sequence:
@@ -562,6 +563,7 @@ def render(project, token, region=None, export_format='mp4'):
         else:
             extension,pixel_format,codec_args=EXPORT_PROFILES[export_format]
         transparent=bool(sequence) or export_format=='prores4444Alpha'
+        observed_codec,observed_path=hardware_diagnostics.media_encoder(codec_args)
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=max(c['start']+c['duration'] for c in project['clips'])
         fps=project['fps']; duration=round(duration*fps)/fps
@@ -796,7 +798,8 @@ def render(project, token, region=None, export_format='mp4'):
                     if TASKS[token]['state']=='cancelled':return
                     if sequence:png_sequence.publish(result,output)
                     else:shutil.move(result,output)
-                    TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,size=output.stat().st_size)
+                    TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
+                                        size=output.stat().st_size,encoderCodec=observed_codec,encoderPath=observed_path)
     except Exception as e:
         progress(state='failed', error=str(e)[:1900])
 
@@ -905,6 +908,11 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-22'})
+            if route=='/api/hardware-diagnostics':
+                with LOCK:
+                    jobs=[{k:job[k] for k in ('renderFormat','encoderCodec','encoderPath','state') if k in job}
+                          for job in TASKS.values()]
+                return self.payload(200,hardware_diagnostics.report(FFMPEG,EXPORT_PROFILES,jobs))
             if route=='/api/title-fonts':return self.payload(200,{'fonts':title_typography.available_fonts()})
             if route=='/api/projects':
                 entries=[]
@@ -1089,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                     token=uuid.uuid4().hex
-                    TASKS[token]={'state':'queued','percent':0}
+                    TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                 POOL.submit(render,d,token,region,export_format)
                 return self.payload(202,{'id':token})
             self.close_connection=True

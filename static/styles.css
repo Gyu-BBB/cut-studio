@@ -284,3 +284,13 @@
   .top-actions button{flex-shrink:0}
   #ui-language{margin-inline-start:auto}
 }
+
+#export-format-dialog{max-height:calc(100dvh - 20px);overflow:auto}
+#processing-diagnostics{border:1px solid var(--line);border-radius:7px;padding:9px;background:#25262e;min-width:0}
+#processing-diagnostics>summary{cursor:pointer;font-weight:650}
+#processing-diagnostics h3{font-size:1em;margin:.75em 0 .25em}
+#processing-diagnostics dl{margin:.55em 0;display:grid;grid-template-columns:minmax(115px,1fr) minmax(0,2fr);gap:.4em .65em}
+#processing-diagnostics dt{color:var(--muted)}
+#processing-diagnostics dd{margin:0;overflow-wrap:anywhere}
+#processing-diagnostics dd span{display:block}
+#processing-diagnostics p{margin:.55em 0;color:var(--muted);line-height:1.42}

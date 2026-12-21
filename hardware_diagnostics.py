@@ -1,0 +1,61 @@
+"""Read-only observations of this application's configured and actual encoding paths."""
+
+import re
+import subprocess
+import threading
+import time
+
+_CACHE={}
+_LOCK=threading.Lock()
+_ENCODER=re.compile(r'^\s*V[A-Z.]{5}\s+(\S+)',re.MULTILINE)
+_TTL=120
+
+
+def parse_build(out):
+    # A successful command without an encoder table is unknown, not absent.
+    if not re.search(r'^\s*Encoders:\s*$',out,re.MULTILINE):
+        return None
+    return set(_ENCODER.findall(out))-{'='}
+
+
+def build_encoders(ffmpeg):
+    with _LOCK:
+        now=time.monotonic()
+        cached=_CACHE.get(ffmpeg)
+        if cached and cached[0]>now:
+            return cached[1]
+        try:
+            result=subprocess.run([ffmpeg,'-hide_banner','-encoders'],capture_output=True,timeout=2.4,
+                                  stdin=subprocess.DEVNULL,check=False)
+            entries=parse_build(result.stdout.decode('utf-8','replace')) if not result.returncode else None
+        except (OSError,subprocess.SubprocessError):
+            entries=None
+        _CACHE.clear()
+        _CACHE[ffmpeg]=(now+(_TTL if entries is not None else 10),entries)
+        return entries
+
+
+def media_encoder(args):
+    def value(name):
+        try:return args[args.index(name)+1]
+        except (IndexError,ValueError):return None
+    codec=value('-c:v')
+    if codec in ('libx264','prores_ks'):
+        return codec,'software'
+    if codec=='hevc_videotoolbox':
+        return codec,'videotoolbox-nosw' if value('-allow_sw')=='0' else 'videotoolbox'
+    return None,'unknown'
+
+
+def report(ffmpeg,profiles,jobs):
+    listed=build_encoders(ffmpeg)
+    outputs={}
+    for name,(_,_,opts) in profiles.items():
+        codec,path=media_encoder(opts)
+        build='unknown' if listed is None or not codec else 'listed' if codec in listed else 'not-listed'
+        recent=next((item.get('state') for item in reversed(jobs) if item.get('renderFormat')==name),None)
+        completed=any(item.get('renderFormat')==name and item.get('state')=='complete' and
+                      item.get('encoderPath')==path and item.get('encoderCodec')==codec
+                      for item in jobs)
+        outputs[name]={'encoder':codec,'path':path,'build':build,'lastState':recent or 'none','completed':completed}
+    return {'profiles':outputs}
