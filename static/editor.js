@@ -256,7 +256,7 @@
     const overlap=frame(under.start+under.duration-c.start);
     if(overlap>c.duration/2+.00001){notify('겹치는 길이를 뒤 클립의 절반 이하로 줄여주세요.',true);return;}
     mutate(()=>{
-      c.fadeIn=overlap;
+      c.fadeIn=overlap;delete c.transition;
       const i=project.clips.indexOf(c);project.clips.splice(i,1);
       project.clips.splice(project.clips.indexOf(under)+1,0,c);
     });
@@ -594,6 +594,7 @@
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
+    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip);
   }
   function renderAll(){
     if(preview.width!==project.width)preview.width=project.width;
@@ -632,6 +633,7 @@
     if(!draw)return;
     const t=snap?.time??playhead, active=new Set();
     const tracks=Object.fromEntries(project.tracks.map((tr,i)=>[tr.id,{...tr,order:i}]));
+    const trScene=project.clips.filter(c=>!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
     const view=project.clips.filter(c=>t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
     draw.save();
@@ -656,6 +658,8 @@
         if(!playing&&!media.paused)media.pause();
       }
       if(c.kind==='audio')continue;
+      const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h);
+      if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
       draw.save();draw.translate(x,y);draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));
@@ -688,6 +692,7 @@
         try{draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);}catch{if(snap)snap.incomplete=true;}
       }
       draw.restore();
+      window.CutStudioTransitions?.end(draw,transitionState,w,h);
     }
     if(snap){draw.restore();return;}
     for(const [id,m] of mediaByClip)if(!active.has(id)&&m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();

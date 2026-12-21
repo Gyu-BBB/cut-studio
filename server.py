@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets
+from transitions import normalize_transition, active_transition, wrap_transition
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -24,7 +25,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','transitions.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 TASKS: dict[str,dict] = {}
@@ -363,6 +364,8 @@ def validate(d):
             lp=DATA/'luts'/(lut_id+'.cube')
             if lp.is_file() and not lp.is_symlink():
                 patch['lutId']=lut_id;patch['lutName']=slug(c.get('lutName'),'LUT')
+        tr=normalize_transition(c.get('transition'))
+        if tr and kind in ('image','video'):patch['transition']=tr
         effects=normalize_effects(c.get('effects'))
         if effects and kind in ('image','video'):patch['effects']=effects
         mask_points=normalize_motion(c.get('maskKeys'))
@@ -527,8 +530,14 @@ def render(project, token, region=None):
                     x=f'(main_w*({x0:.6f}+({x1-x0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_w/2)'
                     y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
                     if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
-                    graph.append(f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{start:.6f})*lt(t,{start+d:.6f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]')
-                    visual=f'v{i}'
+                    overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{start:.6f})*lt(t,{start+d:.6f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
+                    transition=active_transition(c,enabled)
+                    if transition:
+                        parts,visual=wrap_transition(visual,overlay_line,i,transition,start)
+                        graph.extend(parts)
+                    else:
+                        graph.append(overlay_line)
+                        visual=f'v{i}'
                 if j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0:
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
