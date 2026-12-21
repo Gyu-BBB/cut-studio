@@ -606,7 +606,7 @@
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
-    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip);
+    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
   }
   function renderAll(){
@@ -674,9 +674,9 @@
         if(!playing&&!media.paused)media.pause();
       }
       if(c.kind==='audio')continue;
-      const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h);
+      const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks);
       if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
-      draw.save();draw.translate(x,y);draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
+      draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));
         draw.font=px+'px "Apple SD Gothic Neo", sans-serif';draw.textAlign='center';draw.textBaseline='middle';draw.fillStyle=c.color;
@@ -724,6 +724,9 @@
     const pid=project.id, rev=revision, fps=project.fps, width=project.width,height=project.height;
     const end=frameCount(anim()), time=Math.min(frameCount(playhead),end-1)/fps;
     if(end<1)throw Error(message('내보낼 타임라인이 비어 있어요.','There is nothing on the timeline to export.'));
+    const live=project.clips.filter(c=>project.tracks.some(t=>t.id===c.trackId&&!t.muted));
+    if(window.CutStudioTransitions?.spatialAt(live,time))
+      throw Error(tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
     const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
     if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));

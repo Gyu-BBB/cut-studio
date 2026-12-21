@@ -1,9 +1,16 @@
-/* Same-track, screen-space wipes and color dips. Non-destructive metadata only. */
+/* Same-track wipes, color dips and spatial transitions. Non-destructive metadata only. */
 (() => {
 'use strict';
 const kinds={wipeLeft:['왼쪽에서 와이프','Wipe from left'],wipeRight:['오른쪽에서 와이프','Wipe from right'],
              wipeUp:['아래에서 위로 와이프','Wipe upward'],wipeDown:['위에서 아래로 와이프','Wipe downward'],
              dipBlack:['검정으로 전환','Dip to black'],dipWhite:['흰색으로 전환','Dip to white']};
+const directions={Left:[-1,0,'왼쪽에서','from left'],Right:[1,0,'오른쪽에서','from right'],
+                  Up:[0,1,'아래에서 위로','upward'],Down:[0,-1,'위에서 아래로','downward']};
+for(const [d,[,,ko,en]] of Object.entries(directions)){
+ kinds['push'+d]=[ko+' 푸시','Push '+en];
+ kinds['slide'+d]=[ko+' 슬라이드','Slide '+en];
+}
+const spatial=kind=>typeof kind==='string'&&(/^(push|slide)(Left|Right|Up|Down)$/).test(kind);
 const opaque=(c)=>c.opacity>0||c.opacity==null||c.transformKeys?.opacity?.length;
 const visual=(c)=>c&&['image','video'].includes(c.kind);
 const eps=.0001;
@@ -23,14 +30,46 @@ function active(clip,clips){
  const partner=overlap(clip,clips,clips.find(c=>c.id===item.fromId));
  return partner&&Math.abs(partner.duration-item.duration)<eps?item:null;
 }
+const orderOf=tracks=>Object.fromEntries(tracks.map((t,i)=>[t.id,{...t,order:i}]));
+function lowerVisual(clip,transition,clips,tracks){
+ const order=tracks?.[clip.trackId]?.order;
+ const start=clip.start,end=start+transition.duration;
+ return clips.some(c=>c.kind!=='audio'&&!tracks?.[c.trackId]?.muted&&tracks?.[c.trackId]?.order<order&&opaque(c)&&
+   c.start<end-eps&&c.start+c.duration>start+eps);
+}
+function spatialAt(clips,t){
+ return clips.some(c=>spatial(c.transition?.kind)&&t>=c.start-eps&&t<c.start+c.transition.duration-eps&&active(c,clips));
+}
+let copyCanvas,copyCtx;
+function shiftScene(draw,dx,dy,w,h){
+ if(!dx&&!dy)return;
+ if(!copyCanvas){
+  copyCanvas=document.createElement('canvas');copyCtx=copyCanvas.getContext('2d');
+ }
+ if(!copyCtx)return;
+ if(copyCanvas.width!==w)copyCanvas.width=w;
+ if(copyCanvas.height!==h)copyCanvas.height=h;
+ copyCtx.clearRect(0,0,w,h);
+ copyCtx.drawImage(draw.canvas,0,0);
+ draw.save();
+ draw.fillStyle='#000';draw.fillRect(0,0,w,h);
+ draw.drawImage(copyCanvas,dx,dy);
+ draw.restore();
+}
 function wash(draw, color, amount, w,h){
  if(amount<=0)return;
  draw.save();draw.globalAlpha=Math.min(1,amount);draw.fillStyle=color;draw.fillRect(0,0,w,h);draw.restore();
 }
-function begin(draw,clip,enabled,t,w,h){
+function begin(draw,clip,enabled,t,w,h,tracks){
  const transition=active(clip,enabled);
  if(!transition || t<clip.start-eps||t>=clip.start+transition.duration)return null;
  const k=transition.kind,p=Math.max(0,Math.min(1,(t-clip.start)/transition.duration));
+ if(spatial(k)){
+  if(lowerVisual(clip,transition,enabled,tracks))return null;
+  const push=k.startsWith('push'),[dx,dy]=directions[k.slice(push?4:5)];
+  if(push)shiftScene(draw,Math.round(-dx*w*p),Math.round(-dy*h*p),w,h);
+  return {offsetX:Math.round(dx*w*(1-p)),offsetY:Math.round(dy*h*(1-p))};
+ }
  if(k.startsWith('wipe')){
   draw.save();draw.beginPath();
   if(k==='wipeLeft')draw.rect(0,0,w*p,h);
@@ -50,7 +89,7 @@ function end(draw,state,w,h){
 }
 const el=(tag,s)=>{const n=document.createElement(tag);if(s)n.textContent=s;return n;};
 const btn=(s,f)=>{const n=el('button',s);n.type='button';n.addEventListener('click',f);return n;};
-function render(root,clip,clips,update){
+function render(root,clip,clips,update,allTracks=[]){
  if(!root)return;
  let section=root.querySelector('#cut-transitions');
  if(!visual(clip)){section?.remove();return;}
@@ -66,25 +105,27 @@ function render(root,clip,clips,update){
  }
  const choice=clips.map(c=>overlap(clip,clips,c)).find(Boolean);
  const locale=window.CutStudioLocale?.locale?.();
- const signature=JSON.stringify([clip.id,clip.fadeIn,choice,clip.transition,locale]);
+ const blocked=Boolean(choice&&lowerVisual(clip,choice,clips,orderOf(allTracks)));
+ const signature=JSON.stringify([clip.id,clip.fadeIn,choice,clip.transition,locale,blocked]);
  if(section.dataset.signature===signature)return;
  section.dataset.signature=signature;
  const current=active(clip,clips);
- const title=el('h3',word('와이프·디프 전환','Wipe & dip transitions'));
+ const title=el('h3',word('겹침 전환','Overlap transitions'));
  const hint=el('p');hint.className='ceiHint';
  hint.textContent=!choice?word('같은 트랙의 앞 클립과 겹치세요. 겹침은 두 사진·영상만, 최대 8초입니다.','Overlap with one earlier clip on the same track, up to eight seconds.')
   :word('겹침 길이: ','Overlap: ')+choice.duration.toFixed(2)+word('초',' s');
+ if(blocked)hint.textContent+=' '+word('아래 영상 트랙과 겹쳐 푸시·슬라이드를 사용할 수 없어요.','Push and slide are unavailable where a lower visual layer overlaps.');
  if(clip.transition&&!current)hint.textContent+=' '+word('기존 전환은 현재 배치에서 재생하지 않습니다.','The previous transition no longer matches this edit.');
  const row=el('div');row.className='trs-row';
  const select=el('select');select.id='cut-transition-kind';select.disabled=!choice;
  select.setAttribute('aria-label',word('전환 종류','Transition type'));
  for(const [kind,labels] of Object.entries(kinds)){
-  const option=el('option',word(...labels));option.value=kind;select.append(option);
+  const option=el('option',word(...labels));option.value=kind;option.disabled=blocked&&spatial(kind);select.append(option);
  }
- if(current)select.value=current.kind;
+ if(current&&!(blocked&&spatial(current.kind)))select.value=current.kind;
  const actions=el('div');actions.className='trs-actions';
  const apply=btn(word('선택한 전환 적용','Apply transition'),()=>{
-  if(!choice||!Object.hasOwn(kinds,select.value))return;
+  if(!choice||!Object.hasOwn(kinds,select.value)||blocked&&spatial(select.value))return;
   update(clip.id,{transition:{kind:select.value,fromId:choice.id,duration:choice.duration},fadeIn:0});
  });
  apply.id='cut-transition-apply';apply.disabled=!choice;
@@ -95,5 +136,5 @@ function render(root,clip,clips,update){
  }
  row.append(select,actions);section.replaceChildren(title,hint,row);
 }
-window.CutStudioTransitions=Object.freeze({active,begin,end,render});
+window.CutStudioTransitions=Object.freeze({active,begin,end,render,spatialAt});
 })();

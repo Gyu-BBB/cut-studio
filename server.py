@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_io, audio_wave, multicam_sync, visual_presets, audio_fx
-from transitions import normalize_transition, active_transition, wrap_transition
+from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import audio_crossfade
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
@@ -627,7 +627,16 @@ def render(project, token, region=None, export_format='mp4'):
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
                         overlay_line=overlay_line.removesuffix(f'[v{i}]')+f':alpha=straight[v{i}]'
                     transition=active_transition(c,enabled)
-                    if transition:
+                    if transition and transition['kind'] in SPATIAL and region and (
+                            start>=region[1]/fps or start+transition['duration']<=region[0]/fps):
+                        transition=None
+                    if transition and transition['kind'] in SPATIAL:
+                        if transparent:raise ValueError('투명 MOV는 푸시·슬라이드 전환을 지원하지 않아요. 불투명 형식을 선택하세요.')
+                        if has_lower_visual(c,transition,enabled,ts):
+                            raise ValueError('푸시·슬라이드 전환과 아래 영상 트랙이 겹쳐요. 아래 트랙을 숨기거나 전환을 바꾸세요.')
+                        parts,visual=wrap_spatial_transition(visual,i,c,transition,x,y)
+                        graph.extend(parts)
+                    elif transition:
                         parts,visual=wrap_transition(visual,overlay_line,i,transition,start,transparent=transparent)
                         graph.extend(parts)
                     else:

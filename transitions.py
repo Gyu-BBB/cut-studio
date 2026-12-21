@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 import re
 
-KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite'}
+DIRECTIONS={'Left':(-1,0),'Right':(1,0),'Up':(0,1),'Down':(0,-1)}
+SPATIAL={kind+direction for kind in ('push','slide') for direction in DIRECTIONS}
+KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite'} | SPATIAL
 _VISUAL={'video','image'}
 _ID=re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _EPS=0.0001
@@ -71,3 +73,43 @@ def wrap_transition(visual, overlay_line, index, transition, start, transparent=
             f'[{old_branch}]format={planes}[{old_branch}rgb]',
             f'[{current}][{old_branch}rgb]blend=all_expr=\'{expr}\':enable=\'gte(t,{start:.12f})*lt(t,{end:.12f})\'[{output}]'
             ], output
+
+def has_lower_visual(clip, transition, enabled, track_order):
+    order=track_order[clip['trackId']]
+    start=clip['start']
+    end=start+transition['duration']
+    return any(c['kind']!='audio' and track_order[c['trackId']]<order
+               and (c.get('opacity',1)>0 or c.get('transformKeys',{}).get('opacity'))
+               and c['start']<end-_EPS and c['start']+c['duration']>start+_EPS for c in enabled)
+
+
+def wrap_spatial_transition(visual, index, clip, transition, x, y):
+    """Move only the two isolated-scene layers. Do not use on a visible lower layer."""
+    start=clip['start']
+    dur=transition['duration']
+    end=start+dur
+    kind=transition['kind']
+    push=kind.startswith('push')
+    nx,ny=DIRECTIONS[kind[4 if push else 5:]]
+    on=f'gte(t,{start:.12f})*lt(t,{end:.12f})'
+    u=f'clip((t-{start:.12f})/{dur:.12f},0,1)'
+    def shift(axis, units, sign, phase):
+        dim='main_w' if axis=='x' else 'main_h'
+        return f'round({sign}*if({on},{units}*{dim}*({phase}),0))' if units else '0'
+    pieces=[]
+    backdrop=visual
+    if push:
+        backdrop=f'trpush{index}'
+        sx=shift('x',nx,-1,u)
+        sy=shift('y',ny,-1,u)
+        pieces.extend([
+            f'[{visual}]split=2[trpushbg{index}][trpushold{index}]',
+            f'[trpushbg{index}]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[trblank{index}]',
+            f"[trblank{index}][trpushold{index}]overlay=x='{sx}':y='{sy}':eof_action=pass:repeatlast=0:format=auto[{backdrop}]",
+        ])
+    sx=shift('x',nx,1,f'1-{u}')
+    sy=shift('y',ny,1,f'1-{u}')
+    stop=start+clip['duration']
+    output=f'v{index}'
+    pieces.append(f"[{backdrop}][clip{index}]overlay=x='({x})+{sx}':y='({y})+{sy}':enable='gte(t,{start:.6f})*lt(t,{stop:.6f})':eof_action=pass:repeatlast=0:format=auto[{output}]")
+    return pieces,output
