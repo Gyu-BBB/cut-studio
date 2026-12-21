@@ -99,7 +99,7 @@
     });
   }
   function mount(clipNode,clip,asset){
-    if(!asset?.hasAudio||!['video','audio'].includes(clip.kind))return;
+    if(!asset?.hasAudio||clip.audioDetached||!['video','audio'].includes(clip.kind))return;
     const start=round(Number(clip.sourceIn||0)), duration=round(Number(clip.duration));
     if(!Number.isFinite(start)||!Number.isFinite(duration)||start<0||duration<=0)return;
     const svg=document.createElementNS(SVG,'svg');

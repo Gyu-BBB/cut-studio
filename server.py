@@ -29,7 +29,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.webm','.avi','.mpg','.mpeg','.mp3','.w
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js'}
+UI_ASSETS = {'index.html','styles.css','editor.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','mask-refinement.js','av-link.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4'}
 FONT = '/System/Library/Fonts/AppleSDGothicNeo.ttc'
 EXPORT_PROFILES = {
@@ -326,6 +326,12 @@ def file_input(ext):
     if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
     return ['-protocol_whitelist','file','-f',PROBE_FMT[ext]]
 
+def exchange_project(raw):
+    project=validate(raw)
+    if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
+        raise ValueError('분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.')
+    return project
+
 def inspect_fcpxml_asset(path, deadline):
     remaining=deadline-time.monotonic()
     if remaining<=0:raise ValueError('FCPXML 원본 확인 시간이 초과됐어요. 영상 수를 줄여주세요.')
@@ -413,7 +419,8 @@ def validate(d):
         if kind not in ('image','video','audio','text') or (tracks[c['trackId']]['type']=='audio') != (kind=='audio'):
             raise ValueError('선택한 미디어의 트랙 유형이 맞지 않아요.')
         a=assets.get(c.get('assetId'))
-        if kind!='text' and (not a or a['type']!=kind):raise ValueError('클립에 필요한 미디어가 없어요.')
+        extracted=bool(kind=='audio' and a and a['type']=='video' and a['hasAudio'] and c.get('audioFromVideo') is True)
+        if kind!='text' and (not a or (a['type']!=kind and not extracted)):raise ValueError('클립에 필요한 미디어가 없어요.')
         max_frame=int(MAX_TIME*fps)
         def frame_of(value,default,maximum=MAX_TIME):
             return math.floor(number(value,default,0,maximum)*fps+.5+1e-8)
@@ -470,7 +477,26 @@ def validate(d):
             patch['fontSize']=round(number(c.get('fontSize'),90,16,240))
             patch['color']=c.get('color') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(c.get('color',''))) else '#ffffff'
         else: patch['assetId']=a['id']
+        if extracted:
+            origin=cleanid(c.get('avOriginId'))
+            if not origin:raise ValueError('분리 오디오의 원본 영상 정보를 확인하지 못했어요.')
+            patch.update(audioFromVideo=True,avOriginId=origin)
+        if kind=='video' and a['hasAudio'] and c.get('audioDetached') is True:
+            patch['audioDetached']=True
+        if c.get('avPeerId') is not None:
+            peer=cleanid(c.get('avPeerId'))
+            if not peer:raise ValueError('영상·오디오 링크가 일치하지 않아요.')
+            patch['avPeerId']=peer
         clips[c['id']]=patch
+    for c in clips.values():
+        if 'avPeerId' not in c:continue
+        mate=clips.get(c['avPeerId'])
+        if not mate or mate.get('avPeerId')!=c['id'] or {c['kind'],mate['kind']}!={'video','audio'}:
+            raise ValueError('영상·오디오 링크가 일치하지 않아요.')
+        video,audio=(c,mate) if c['kind']=='video' else (mate,c)
+        if (not video.get('audioDetached') or not audio.get('audioFromVideo') or audio.get('avOriginId')!=video['id']
+            or any(video[k]!=audio[k] for k in ('assetId','start','duration','sourceIn'))):
+            raise ValueError('영상·오디오 링크가 일치하지 않아요.')
     markers={}
     for item in (d.get('markers') if isinstance(d.get('markers'),list) else [])[:100]:
         if not isinstance(item,dict) or not cleanid(item.get('id')):continue
@@ -671,7 +697,7 @@ def render(project, token, region=None, export_format='mp4'):
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
-                if j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0:
+                if j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached'):
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
@@ -924,16 +950,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
             if self.path=='/api/exchange/fcpxml/export':
-                project=validate(json.loads(self.data(2*1024**2)));deadline=time.monotonic()+15
+                project=exchange_project(json.loads(self.data(2*1024**2)));deadline=time.monotonic()+15
                 return self.payload(200,fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline)))
             if self.path=='/api/exchange/fcpxml/import':
                 return self.payload(200,fcpxml_import.import_fcpxml(json.loads(self.data(6*1024**2)),read_asset,validate))
             if self.path=='/api/exchange/edl/export':
-                return self.payload(200,edl.export_edl(validate(json.loads(self.data(2*1024**2))),read_asset))
+                return self.payload(200,edl.export_edl(exchange_project(json.loads(self.data(2*1024**2))),read_asset))
             if self.path=='/api/exchange/edl/import':
                 return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
             if self.path=='/api/exchange/export':
-                return self.payload(200,exchange.export_xml(validate(json.loads(self.data(2*1024**2))),read_asset))
+                return self.payload(200,exchange.export_xml(exchange_project(json.loads(self.data(2*1024**2))),read_asset))
             if self.path=='/api/exchange/import':
                 return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate))
             if self.path=='/api/lut':

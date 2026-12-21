@@ -2,6 +2,29 @@
 window.CutStudioLocale = (() => {
   'use strict';
   const english = {
+  "영상·오디오 링크": "Video / audio link",
+  "오디오 분리 · 새 트랙": "Detach audio to new track",
+  "링크 해제": "Unlink",
+  "다시 링크하고 동기화": "Relink and synchronize",
+  "같은 소스의 분리 오디오 선택": "Choose audio extracted from this source",
+  "오디오를 분리한 영상에 다시 링크해요.": "Relink to the video this audio was extracted from.",
+  "영상의 내장 오디오는 꺼져 있어요.": "The video’s embedded audio is disabled.",
+  "함께 이동하는 클립: {0}": "Moves with: {0}",
+  "다른 편집을 하려면 먼저 영상·오디오 링크를 해제하세요.": "Unlink video and audio before this edit.",
+  "영상·오디오 링크 중 잠긴 트랙이 있어요.": "A track in the linked video/audio pair is locked.",
+  "링크된 클립은 원래 트랙에서만 함께 이동할 수 있어요.": "Linked clips can only move together on their current tracks.",
+  "옮기면 같은 트랙의 다른 클립과 겹쳐요.": "Moving would overlap another clip on the same track.",
+  "같은 원본·소스 In/Out의 영상과 오디오를 선택하세요.": "Choose video and audio with the same original source and In/Out points.",
+  "영상·오디오 이동 범위가 시퀀스를 벗어나요.": "The video/audio move exceeds the sequence limits.",
+  "영상·오디오를 함께 이동했어요.": "Moved video and audio together.",
+  "영상과 오디오를 다시 링크했어요.": "Relinked and synchronized video and audio.",
+  "링크를 해제했어요. 두 클립을 따로 이동할 수 있어요.": "Unlinked. You can now move each clip independently.",
+  "같은 소스의 오디오를 새 트랙에 분리하고 영상을 링크했어요.": "Detached the source audio to a new track and linked it to the video.",
+  "분리 오디오": "Detached audio",
+  "분리 오디오의 원본 영상 정보를 확인하지 못했어요.": "The original video for the detached audio could not be verified.",
+  "영상·오디오 링크가 일치하지 않아요.": "The video/audio link is inconsistent.",
+  "분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.": "This interchange format cannot preserve detached audio. Use MP4 or the native Cut Studio project.",
+
   "세 점 편집·트랙 타깃": "Three-point editing and track targeting",
   "세 점을 지정하면 나머지 한 점을 계산해요. 두 Out 프레임은 범위에 포함하지 않아요.": "Set three points to calculate the fourth. Both Out frames are exclusive.",
   "편집 기준": "Edit points",
@@ -686,7 +709,7 @@ window.CutStudioLocale = (() => {
       tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
       lutClear.disabled=!clip.lutId;lutLabel.textContent=clip.lutName||'';
       typ.section.hidden=clip.kind!=='text';
-      audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio);
+      audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio&&!clip.audioDetached);
       audioFx?.render(clip,audio.section.hidden);
       toggle.checked=animated;all.get('endX').wrapper.hidden=!animated;all.get('endY').wrapper.hidden=!animated;
       for(const [key,{input,opt}] of all)if(changed||document.activeElement!==input)input.value=display(key,opt);

@@ -172,3 +172,8 @@
 /* Keep source edit buttons steady while video metadata loads. */
 #source-screen:has(>video){height:clamp(125px,29vh,275px);display:grid;place-items:center}
 #source-screen>video{height:100%;min-height:0;max-height:100%;object-fit:contain}
+
+.tl-clip.is-av-partner{outline:1px dashed #f3e3a4;outline-offset:-2px}
+.tl-clip[data-av-linked=true] .tl-clip-label::before{content:"↔";margin-right:4px}
+#av-link-controls button,#av-link-controls select{margin:5px 4px 2px 0}
+#av-link-controls select{max-width:100%;padding:4px;background:#14151c;border:1px solid var(--line);color:var(--text);border-radius:5px}
