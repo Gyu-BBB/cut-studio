@@ -218,6 +218,28 @@ class ProjectStore:
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
 
+    def get_clip_details(self, project_id, clip_id, expected_revision):
+        """Read technical context for one clip at an exact saved revision."""
+        _id(project_id);_id(clip_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,tracks,clips=self._read(project_id)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        selected=next((c for c in clips if c['clipId']==clip_id),None)
+        if selected is None:_fault('CLIP_UNAVAILABLE')
+        track=next(t for t in tracks if t['trackId']==selected['trackId'])
+        start,end=selected['startFrame'],selected['endFrameExclusive']
+        peers=[c for c in clips if c['trackId']==track['trackId'] and c['clipId']!=clip_id]
+        prior=max((c['endFrameExclusive'] for c in peers if c['endFrameExclusive']<=start),default=None)
+        following=min((c['startFrame'] for c in peers if c['startFrame']>=end),default=None)
+        overlap=sum(c['startFrame']<end and c['endFrameExclusive']>start for c in peers)
+        return {'schemaVersion':1,'projectId':project_id,'revision':summary['revision'],
+                'fps':summary['fps'],'clip':selected,'track':track,
+                'priorClipEndFrameExclusive':prior,'nextClipStartFrame':following,
+                'overlappingClipsOnTrack':overlap}
+
     def preview_split(self, project_id, clip_id, at_frame, expected_revision):
         """Apply no mutation; expose only the already-approved technical projection."""
         from edit_preflight import preview_split

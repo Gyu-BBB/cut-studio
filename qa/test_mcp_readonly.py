@@ -84,6 +84,23 @@ class StoreTest(unittest.TestCase):
                     with self.assertRaisesRegex(ReadFault,'INVALID_PROJECT'):store.get_timeline('abc')
                 finally:store.close()
 
+    def test_clip_details_overlap_is_same_track_and_half_open(self):
+        fixture=project('overlap')
+        fixture['clips'] += [{'id':'clip-overlay','trackId':'v1','kind':'text','start':.4,'duration':.2}]
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);projects=root/'projects';projects.mkdir()
+            write(projects,'overlap',fixture)
+            store=ProjectStore(root)
+            try:
+                rev=snapshot_revision(fixture)
+                video=store.get_clip_details('overlap','clip-video',rev)
+                self.assertEqual(video['overlappingClipsOnTrack'],1)
+                self.assertEqual(video['nextClipStartFrame'],15)
+                audio=store.get_clip_details('overlap','clip-audio',rev)
+                self.assertEqual(audio['overlappingClipsOnTrack'],0)
+                self.assertTrue(audio['track']['muted'])
+            finally:store.close()
+
     def test_canonical_hash_contract(self):
         p=project('ver-1')
         self.assertEqual(snapshot_revision(p),snapshot_revision(dict(reversed(list(p.items())))))
@@ -129,7 +146,7 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(init.server_info.name,'Cut Studio Read Only')
                         self.assertTrue(init.protocol_version)
                         listed=await client.list_tools()
-                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','preview_split'})
+                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_clip_details','preview_split'})
                         for t in listed.tools:
                             self.assertTrue(t.annotations.read_only_hint)
                             self.assertFalse(t.annotations.open_world_hint)
@@ -165,6 +182,22 @@ class ProtocolTest(unittest.TestCase):
                                         offset=page['nextOffset'],expected_revision=rev)
                         self.assertEqual([c['clipId'] for c in tail['clips']],['clip-title'])
                         self.assertEqual((await call('get_timeline',project_id='alpha',start_frame=15,end_frame_exclusive=15))['clips'],[])
+                        detail=await call('get_clip_details',project_id='alpha',clip_id='clip-video',expected_revision=rev)
+                        self.assertEqual(detail,{'schemaVersion':1,'projectId':'alpha','revision':rev,'fps':30,
+                            'clip':{'clipId':'clip-video','trackId':'v1','kind':'video','startFrame':0,
+                                    'endFrameExclusive':15,'durationFrames':15,'sourceInFrame':30},
+                            'track':{'trackId':'v1','type':'visual','locked':True,'muted':False},
+                            'priorClipEndFrameExclusive':None,'nextClipStartFrame':15,'overlappingClipsOnTrack':0})
+                        title=await call('get_clip_details',project_id='alpha',clip_id='clip-title',expected_revision=rev)
+                        self.assertEqual(title['priorClipEndFrameExclusive'],15)
+                        self.assertIsNone(title['nextClipStartFrame'])
+                        self.assertEqual(title['overlappingClipsOnTrack'],0)
+                        await expect_error('get_clip_details','CLIP_UNAVAILABLE',project_id='alpha',
+                                           clip_id='missing',expected_revision=rev)
+                        await expect_error('get_clip_details','REVISION_MISMATCH',project_id='delta',
+                                           clip_id='missing',expected_revision=rev)
+                        await expect_error('get_clip_details','PROJECT_UNAVAILABLE',project_id='linked',
+                                           clip_id='clip-video',expected_revision=rev)
                         await expect_error('preview_split','TRACK_LOCKED',project_id='alpha',
                                            clip_id='clip-video',at_frame=6,expected_revision=rev)
                         other=(await call('get_timeline',project_id='delta'))['revision']

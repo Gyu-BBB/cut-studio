@@ -73,6 +73,17 @@ class Timeline(TypedDict):
     totalClipsInRange: int
     nextOffset: int | None
 
+class ClipDetails(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    fps: int
+    clip: Clip
+    track: Track
+    priorClipEndFrameExclusive: int | None
+    nextClipStartFrame: int | None
+    overlappingClipsOnTrack: int
+
 class PreviewRow(TypedDict):
     role: Literal['original','left','right']
     clipId: str | None
@@ -230,6 +241,12 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                      limit:ClipLimit=50,offset:ClipOffset=0,expected_revision:Revision|None=None)->Timeline:
         """Read saved tracks and time windows. Frames are zero-based and ranges are [start, end)."""
         try:return store.get_timeline(project_id,start_frame,end_frame_exclusive,limit,offset,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def get_clip_details(project_id:ProjectId,clip_id:ProjectId,expected_revision:Revision)->ClipDetails:
+        """Read one saved clip, track flags and neighboring boundaries at an exact revision. No media is opened."""
+        try:return store.get_clip_details(project_id,clip_id,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
     @server.tool(annotations=safety)
