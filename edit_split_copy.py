@@ -1,0 +1,91 @@
+"""Build a non-destructive split-copy payload; no writer or transport hooks."""
+from copy import deepcopy
+from hashlib import sha256
+import json
+
+from edit_preflight import _canonical, _id, preview_split
+
+_MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
+_COPY_ERRORS = {
+    'BAD_SNAPSHOT': 'The supplied Cut Studio project snapshot is malformed or beyond the preview limits.',
+    'BAD_COPY_IDS': 'Supply valid new project and right clip IDs.',
+    'ID_COLLISION': 'The new IDs must be distinct and not used or referenced in the source project.',
+    'COPY_TOO_LARGE': 'The resulting project exceeds the compact project payload limit.',
+}
+
+
+def _error(code):
+    return {'ok': False, 'error': {'code': code, 'message': _COPY_ERRORS[code]}}
+
+
+def _reserved_ids(project):
+    """Reserve original identities and even currently dangling native clip references."""
+    reserved = {project['id']}
+    for family in ('tracks', 'assets', 'clips', 'markers'):
+        rows = project.get(family, [])
+        if isinstance(rows, list):
+            reserved.update(row['id'] for row in rows
+                            if isinstance(row, dict) and _id(row.get('id')))
+    for clip in project['clips']:
+        for key in ('trackId', 'assetId', 'lutId', 'avPeerId', 'avOriginId'):
+            ref = clip.get(key)
+            if _id(ref):
+                reserved.add(ref)
+        for key in ('transition', 'audioCrossfade'):
+            relation = clip.get(key)
+            if isinstance(relation, dict) and _id(relation.get('fromId')):
+                reserved.add(relation['fromId'])
+    return reserved
+
+
+def split_copy(project, request, *, new_project_id=None, right_clip_id=None):
+    """Recheck a guarded split and build a changed copy in memory.
+
+    The caller supplies an authorized saved project snapshot and the exact
+    reviewed preflight request, plus two fresh IDs. This function neither
+    authorizes an action nor calls a filesystem, subprocess, renderer, or
+    transport. Results do not alias any nested part of the caller's project.
+    """
+    try:
+        result_project = json.loads(_canonical(project))
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check = preview_split(result_project, request.copy() if type(request) is dict else request)
+    if check['ok'] is not True:
+        return check
+    if not _id(new_project_id) or not _id(right_clip_id):
+        return _error('BAD_COPY_IDS')
+    reserved = _reserved_ids(result_project)
+    if new_project_id == right_clip_id or new_project_id in reserved or right_clip_id in reserved:
+        return _error('ID_COLLISION')
+
+    fps = check['fps']
+    left, proposed_right = check['changes']
+    right = proposed_right | {'clipId': right_clip_id}
+    clips = result_project['clips']
+    index = next(i for i, c in enumerate(clips) if c['id'] == check['clipId'])
+    original = clips[index]
+
+    def piece(row):
+        # Native fields are seconds; derive them once from the approved integer table.
+        clip = deepcopy(original)
+        clip.update(id=row['clipId'], start=row['sequenceInFrame']/fps,
+                    sourceIn=row['sourceInFrame']/fps,
+                    duration=(row['sequenceOutFrame']-row['sequenceInFrame'])/fps)
+        return clip
+
+    clips[index:index+1] = [piece(left), piece(right)]
+    result_project['id'] = new_project_id
+    try:
+        result_bytes = _canonical(result_project)
+    except (ValueError, RecursionError, OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(result_bytes) > _MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return {
+        'ok': True, 'kind': 'split_copy',
+        'sourceProjectId': check['projectId'], 'sourceRevision': check['revision'],
+        'projectId': new_project_id, 'revision': 'sha256:' + sha256(result_bytes).hexdigest(),
+        'clipId': check['clipId'], 'atFrame': check['atFrame'], 'fps': fps,
+        'before': check['before'], 'changes': [left, right], 'project': result_project,
+    }
