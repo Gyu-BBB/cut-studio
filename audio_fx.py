@@ -28,12 +28,12 @@ def normalize(value):
                       'gain':_bounded(e.get('gain'),0,-18,18)})
     comp=_obj(params.get('compressor'));lim=_obj(params.get('limiter'))
     return {'eq':{'enabled':eq.get('enabled') is True,'bands':bands},
-            'compressor':{'enabled':False,
+            'compressor':{'enabled':comp.get('enabled') is True,
                           'threshold':_bounded(comp.get('threshold'),-18,-48,0),
                           'ratio':_bounded(comp.get('ratio'),3,1,20),
                           'attack':_bounded(comp.get('attack'),12,1,100),
                           'release':_bounded(comp.get('release'),130,20,1000)},
-            'limiter':{'enabled':False,
+            'limiter':{'enabled':lim.get('enabled') is True,
                        'ceiling':_bounded(lim.get('ceiling'),-1,-18,0)}}
 
 def filter_suffix(raw):

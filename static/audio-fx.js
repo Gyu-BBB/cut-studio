@@ -22,9 +22,9 @@
           const b=obj(Array.isArray(e.bands)?e.bands[i]:null);
           return {frequency:safe(b.frequency,f,30,16000),q:safe(b.q,1,.2,10),gain:safe(b.gain,0,-18,18)};
         })},
-        compressor:{enabled:false,threshold:safe(c.threshold,-18,-48,0),ratio:safe(c.ratio,3,1,20),
+        compressor:{enabled:c.enabled===true,threshold:safe(c.threshold,-18,-48,0),ratio:safe(c.ratio,3,1,20),
                     attack:safe(c.attack,12,1,100),release:safe(c.release,130,20,1000)},
-        limiter:{enabled:false,ceiling:safe(l.ceiling,-1,-18,0)}};
+        limiter:{enabled:l.enabled===true,ceiling:safe(l.ceiling,-1,-18,0)}};
   }
   const states=new WeakMap();
   function release(m){
@@ -139,7 +139,6 @@
     const limiter=group(t.lim,'limiter'), lg=make('div',limiter.details,null,'cs-afx-grid');
     entry(lg,['limiter','ceiling'],t.ceiling,{range:[-18,0,.1]});
     make('p',limiter.details,t.hard);
-    comp.details.hidden=true;limiter.details.hidden=true;
     function render(c,hidden=false){
       clip=c;section.hidden=hidden||!c;if(!c)return;
       state=normalize(c.audioFX);
