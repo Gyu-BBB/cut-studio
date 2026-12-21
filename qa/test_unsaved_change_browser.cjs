@@ -95,4 +95,3 @@ const {launch}=require('./test_audio_meter_browser.cjs');
     console.log('PASS: real Chrome dirty Open/New, clean switches/reloads, native reload/close cancel/accept, focused title/text edits',seen.map(x=>x.type));
   }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
-
