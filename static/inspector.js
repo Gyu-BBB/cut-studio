@@ -524,6 +524,7 @@ window.CutStudioLocale = (() => {
     field(typ.grid,tr('글자 크기 (px)'),'fontSize',{bounds:[16,240],step:1,def:64});
     field(typ.grid,tr('글자색'),'color',{type:'color',def:'#ffffff'});
     const audio=group(tr('오디오'));
+    const audioFx=window.CutStudioAudioFX?.mount(audio.section,actions.updateClip);
     field(audio.grid,tr('볼륨 (%)'),'volume',{bounds:[0,200],step:1,def:1,factor:100});
     for(const [key,label] of [['audioFadeIn','페이드 인 (초)'],['audioFadeOut','페이드 아웃 (초)']])
       field(audio.grid,tr(label),key,{bounds:[0,900],step:.01,def:0});
@@ -602,6 +603,7 @@ window.CutStudioLocale = (() => {
       lutClear.disabled=!clip.lutId;lutLabel.textContent=clip.lutName||'';
       typ.section.hidden=clip.kind!=='text';
       audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio);
+      audioFx?.render(clip,audio.section.hidden);
       toggle.checked=animated;all.get('endX').wrapper.hidden=!animated;all.get('endY').wrapper.hidden=!animated;
       for(const [key,{input,opt}] of all)if(changed||document.activeElement!==input)input.value=display(key,opt);
     }

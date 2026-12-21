@@ -606,7 +606,7 @@
     if(!(el instanceof HTMLImageElement)){el.pause();el.removeAttribute('src');el.load();}
     else el.removeAttribute('src');
   }
-  function releaseItem(m){m.input?.disconnect();m.gain?.disconnect();release(m.el);}
+  function releaseItem(m){window.CutStudioAudioFX?.release(m);m.input?.disconnect();m.gain?.disconnect();release(m.el);}
   function releaseAll(){for(const m of mediaByClip.values())releaseItem(m);mediaByClip.clear();failed.clear();}
   function cleanupMedia(){
     const ids=new Set(project.clips.map(c=>c.id));
@@ -771,7 +771,7 @@
     if(audioContext && m && !m.gain){
       try{m.input=audioContext.createMediaElementSource(media);m.gain=audioContext.createGain();m.input.connect(m.gain);m.gain.connect(audioContext.destination);}catch{}
     }
-    if (m?.gain){media.volume=1;m.gain.gain.value=c.volume*fade;}
+    if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=c.volume*fade;}
     else media.volume=limit(c.volume*fade,0,1);
   }
   function togglePlayback(){

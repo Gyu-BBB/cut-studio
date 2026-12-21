@@ -124,3 +124,5 @@
 .tl-marker-pin{position:absolute;bottom:0;width:9px;height:9px;min-height:0;transform:translateX(-4px);padding:0;border:1px solid #ffecbc;border-radius:2px;background:#ffba57;z-index:2}
 .tl-marker-pin:hover{background:#ffe0a1}
 .tl-range{position:absolute;inset-block:0;background:#77deb533;pointer-events:none}
+
+#effect-presets #preset-title{width:100%;padding:6px;color:inherit;background:#171a21;border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
