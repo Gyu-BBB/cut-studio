@@ -3,6 +3,8 @@ const {spawn,execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), os=require('node:os'), path=require('node:path');
 const puppeteer=require(process.env.PUPPETEER_CORE||'puppeteer-core');
+const verticalFps=process.env.CUT_STUDIO_QA_VERTICAL_FPS;
+if(verticalFps&&!['30','60'].includes(verticalFps))throw new Error('Expected CUT_STUDIO_QA_VERTICAL_FPS=30 or 60.');
 const cwd=path.resolve(__dirname,'..'), tmp=fs.mkdtempSync(path.join(os.tmpdir(),'cs-prores-qa-'));
 const data=path.join(tmp,'data'), profile=path.join(tmp,'chrome'), downloads=path.join(tmp,'downloads');
 fs.mkdirSync(downloads);
@@ -37,12 +39,14 @@ const url=new Promise((resolve,reject)=>{
   await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads,eventsEnabled:true});
   await p.goto(base,{waitUntil:'networkidle0'});
   await p.click('#project-new');
-  await p.select('#new-project-form [name=profile]','1280x720');
+  await p.select('#new-project-form [name=profile]',verticalFps?'2160x3840':'1280x720');
+  if(verticalFps)await p.select('#new-project-form [name=fps]',verticalFps);
   await p.click('#new-project-form button[type=submit]');
   await (await p.$('#media-input')).uploadFile(clip);
   await p.waitForFunction(()=>document.querySelector('.asset-name')?.textContent==='generated.mp4');
   await p.click('.asset-card .asset-add');
   await p.waitForSelector('.tl-clip.kind-video');
+  if(verticalFps)await p.$eval('[data-clip-field=duration]',e=>{e.value='0.5';e.dispatchEvent(new Event('change',{bubbles:true}));});
   const head=()=>p.$eval('#project-export',e=>e.getAttribute('aria-label'));
   assert.equal(await head(),'MP4 내보내기');
   const choice=async mode=>{
@@ -69,7 +73,10 @@ const url=new Promise((resolve,reject)=>{
    const metadata=JSON.parse(execFileSync(probe,['-v','error','-show_streams','-show_format','-of','json',dest]));
    const v=metadata.streams.find(s=>s.codec_type==='video'), a=metadata.streams.find(s=>s.codec_type==='audio');
    assert.ok(v&&a);
-   assert.equal(v.width,1280);assert.equal(v.height,720);assert.equal(v.avg_frame_rate,'30/1');
+   assert.equal(v.width,verticalFps?2160:1280);
+   assert.equal(v.height,verticalFps?3840:720);
+   assert.equal(v.avg_frame_rate,(verticalFps||'30')+'/1');
+   assert.equal(Number(v.nb_frames),Number(verticalFps||'30')*duration);
    assert.ok(Math.abs(Number(metadata.format.duration)-duration)<0.06,metadata.format.duration);
    if(hevc)assert.match(info.name,/ · HEVC/);
    const actual=hevc?['hevc','Main','hvc1','yuv420p','aac']:ext==='.mov'?['prores','Standard','apcn','yuv422p10le','pcm_s24le']:['h264','High','avc1','yuv420p','aac'];
@@ -80,6 +87,12 @@ const url=new Promise((resolve,reject)=>{
    assert.ok(sample.some(byte=>byte!==0),'expected non-silent decoded output');
    console.log('Output OK',ext,id,v.codec_name,v.profile,v.pix_fmt,a.codec_name,metadata.format.duration);
   };
+  if(verticalFps){
+   await saveAs('#project-export','.mp4','video/mp4',0.5);
+   assert.deepEqual(errors,[]);
+   console.log('PASS 2160x3840 '+verticalFps+'fps');
+   return;
+  }
   await saveAs('#project-export','.mp4','video/mp4',2);
   await choice('prores422');assert.equal(await head(),'MOV 내보내기');
   assert.equal(await p.$eval('#export-link',e=>e.textContent),'MP4 열기');
