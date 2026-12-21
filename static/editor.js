@@ -415,20 +415,20 @@
   function splitClip() {
     const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
     if(c?.avPeerId){notify(avError.linked,true);return;}
-    const at=frame(playhead), step=1/project.fps;
-    if(!c || at<c.start+step*.95 || at>c.start+c.duration-step*.95){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
+    const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,frameCount(playhead),fps);
+    if(!edit){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
     mutate(()=>{
-      const old=c.duration, before=at-c.start, after=c.start+old-at;
-      const other={...c,id:uid(),start:at,duration:after,sourceIn:(c.kind==='audio'||c.kind==='video')?c.sourceIn+before:0};
+      const before=edit.leftFrames/fps, ratio=edit.fraction;
+      const other={...c,id:uid(),start:edit.atFrame/fps,duration:edit.rightFrames/fps,sourceIn:edit.rightSourceInFrame/fps};
       if(c.endX!=null || c.endY!=null){
-        other.x=c.x+((c.endX??c.x)-c.x)*before/old; other.y=c.y+((c.endY??c.y)-c.y)*before/old;
+        other.x=c.x+((c.endX??c.x)-c.x)*ratio; other.y=c.y+((c.endY??c.y)-c.y)*ratio;
         c.endX=other.x; c.endY=other.y;
       }
-      const positions=window.CutStudioMotion?.split(c.motionKeys,before/old);
+      const positions=window.CutStudioMotion?.split(c.motionKeys,ratio);
       if(positions)[c.motionKeys,other.motionKeys]=positions;
-      const transformSplit=window.CutStudioTransformKeys?.split(c.transformKeys,before/old);
+      const transformSplit=window.CutStudioTransformKeys?.split(c.transformKeys,ratio);
       if(transformSplit)[c.transformKeys,other.transformKeys]=transformSplit;
-      const maskPositions=window.CutStudioMotion?.split(c.maskKeys,before/old);
+      const maskPositions=window.CutStudioMotion?.split(c.maskKeys,ratio);
       if(maskPositions)[c.maskKeys,other.maskKeys]=maskPositions;
       c.duration=before; project.clips.splice(project.clips.indexOf(c)+1,0,normaliseClip(other));selected=other.id;
     });

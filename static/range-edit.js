@@ -4,6 +4,17 @@
   const on=(a,b,c,d)=>a<d&&b>c;
   const visual=c=>c.kind!=='audio';
   const timed=c=>c.kind==='audio'||c.kind==='video';
+  const frameOf=(n,fps)=>Math.floor(Number(n)*fps+.5+1e-8);
+  function splitGeometry(clip,atFrame,fps){
+    if(!clip||!Number.isInteger(atFrame)||!Number.isInteger(fps)||fps<1)return null;
+    const start=frameOf(clip.start,fps), length=frameOf(clip.duration,fps), end=start+length;
+    if(!Number.isInteger(start)||!Number.isInteger(length)||start<0||length<1||!(start<atFrame&&atFrame<end))return null;
+    const source=timed(clip)?frameOf(clip.sourceIn,fps):0;
+    if(!Number.isInteger(source)||source<0)return null;
+    const left=atFrame-start, right=end-atFrame;
+    return {atFrame,start,end,leftFrames:left,rightFrames:right,sourceInFrame:source,
+      rightSourceInFrame:timed(clip)?source+left:0,fraction:left/length};
+  }
   const hasKeys=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'&&Object.values(value).some(a=>Array.isArray(a)&&a.length);
   function timeDependent(clip){
     return clip.endX!=null||clip.endY!=null||hasKeys(clip.motionKeys)||hasKeys(clip.transformKeys)||hasKeys(clip.maskKeys)
@@ -15,7 +26,7 @@
     const error=key=>({error:key});
     if(!['insert','overwrite'].includes(mode)||!Number.isInteger(fps)||fps<1||!Number.isInteger(start)||!Number.isInteger(length)
        ||start<0||length<1||start+length>maxFrame||!Array.isArray(clips)||typeof newId!=='function')return error('outside');
-    const frame=n=>Math.floor(Number(n)*fps+.5+1e-8);
+    const frame=n=>frameOf(n,fps);
     const end=start+length, byId=new Map(), actions=new Map();
     for(const c of clips){
       const left=frame(c.start), right=left+frame(c.duration);
@@ -107,7 +118,7 @@
       return {error:'threeOutside'};
     return {...solved,length,computed:missing[0]};
   }
-  const api=Object.freeze({plan,threePoint});
+  const api=Object.freeze({plan,threePoint,splitGeometry});
   if(typeof window==='object')window.CutStudioRangeEdit=api;
   if(typeof module==='object')module.exports=api;
 })();

@@ -1,0 +1,190 @@
+"""Pure prototype for a guarded, read-only split preview. No app or transport imports."""
+from hashlib import sha256
+import json
+import math
+import re
+
+_MAX_JSON = 4 * 1024 * 1024
+_MAX_SECONDS = 1800
+_FPS = frozenset((24, 25, 30, 50, 60))
+_ID = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
+_REV = re.compile(r'sha256:[a-f0-9]{64}\Z')
+_FIELDS = frozenset(('projectId', 'clipId', 'atFrame', 'expectedRevision'))
+_MESSAGES = {
+    'BAD_REQUEST': 'Supply the exact project ID, clip ID, integer frame, and expected snapshot revision.',
+    'BAD_SNAPSHOT': 'The supplied Cut Studio project snapshot is malformed or beyond the preview limits.',
+    'PROJECT_MISMATCH': 'The requested project does not match the supplied snapshot.',
+    'STALE_REVISION': 'The snapshot changed. Read the project again and request a new preview.',
+    'CLIP_UNKNOWN': 'The clip ID is not in this snapshot.',
+    'TRACK_LOCKED': 'The clip is on a locked track.',
+    'LINKED_MEDIA': 'Linked, detached, or extracted audio/video is outside this preview prototype.',
+    'UNSUPPORTED_KIND': 'Only plain time-based video or audio is supported by this preview.',
+    'TRANSITION_UNSUPPORTED': 'The clip participates in a transition, crossfade, or overlap dissolve.',
+    'KEYFRAMES_UNSUPPORTED': 'This preview cannot preserve time-dependent clip properties.',
+    'FADES_UNSUPPORTED': 'This preview cannot preserve clip fades.',
+    'AUDIO_EFFECT_UNSUPPORTED': 'This preview cannot preserve the clip audio effects.',
+    'FRAME_NOT_INTERIOR': 'The split frame must be strictly between the clip In and Out.',
+    'SOURCE_WINDOW_INVALID': 'The clip has no usable frame-aligned source window.',
+    'CLIP_LIMIT': 'A split would exceed the 180-clip project limit.',
+}
+
+
+def _error(code):
+    return {'ok': False, 'error': {'code': code, 'message': _MESSAGES[code]}}
+
+
+def _canonical(project):
+    if type(project) is not dict:
+        raise ValueError('Project snapshot must be an object.')
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    out = bytearray()
+    try:
+        for chunk in encoder.iterencode(project):
+            out.extend(chunk.encode('utf-8'))
+            if len(out) > _MAX_JSON:
+                raise ValueError('Project snapshot exceeds the preview limit.')
+    except (TypeError, RuntimeError, UnicodeError) as exc:
+        raise ValueError('Project snapshot is not canonical JSON.') from exc
+    return bytes(out)
+
+
+def snapshot_revision(project):
+    """Opaque SHA-256 of canonical JSON for *this exact authorized snapshot*."""
+    return 'sha256:' + sha256(_canonical(project)).hexdigest()
+
+
+def _number(n):
+    if type(n) not in (int, float):
+        return False
+    try:
+        return math.isfinite(n)
+    except OverflowError:
+        return False
+
+
+def _frame(seconds, fps, maximum=_MAX_SECONDS):
+    if not _number(seconds) or not 0 <= seconds <= maximum:
+        return None
+    scaled = seconds * fps
+    nearest = math.floor(scaled + .5 + 1e-8)
+    return nearest if abs(scaled - nearest) <= 1e-6 else None
+
+
+def _id(value):
+    return type(value) is str and _ID.fullmatch(value) is not None
+
+
+def _index(rows, limit, minimum=0):
+    if not isinstance(rows,list) or not minimum <= len(rows) <= limit:
+        return None
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict) or not _id(row.get('id')) or row['id'] in out:
+            return None
+        out[row['id']] = row
+    return out
+
+
+def _uses_transition(c, clips, fps, start, end):
+    if c.get('transition') or c.get('audioCrossfade'):
+        return True
+    for peer in clips:
+        if peer is c:
+            continue
+        for key in ('transition','audioCrossfade'):
+            effect = peer.get(key)
+            if isinstance(effect,dict) and effect.get('fromId') == c['id']:
+                return True
+        # Legacy dissolve stores only the upper clip's visual fadeIn.
+        if c['kind'] == 'video' and peer.get('kind') in ('image','video','text') and peer.get('trackId') == c['trackId']:
+            fade = peer.get('fadeIn')
+            pstart = _frame(peer.get('start'),fps)
+            if _number(fade) and fade > 0 and pstart is not None and start < pstart < end:
+                return True
+    return False
+
+
+def preview_split(project, request):
+    """Predict a single split; never execute, render, load, write, or allocate an ID.
+
+    Both arguments are plain JSON values. The caller supplies an authorized
+    project snapshot and obtains expectedRevision from that snapshot's reader.
+    """
+    if (type(request) is not dict or set(request) != _FIELDS or not _id(request.get('projectId'))
+        or not _id(request.get('clipId')) or type(request.get('atFrame')) is not int
+        or not 0 <= request['atFrame'] <= _MAX_SECONDS*max(_FPS)
+        or type(request.get('expectedRevision')) is not str
+        or not _REV.fullmatch(request['expectedRevision'])):
+        return _error('BAD_REQUEST')
+    try:
+        data = _canonical(project)
+        canonical = json.loads(data)
+        revision = 'sha256:' + sha256(data).hexdigest()
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    fps = canonical.get('fps')
+    if (type(canonical.get('version')) is not int or canonical['version'] != 1
+        or type(fps) is not int or fps not in _FPS or not _id(canonical.get('id'))):
+        return _error('BAD_SNAPSHOT')
+    if request['projectId'] != canonical['id']:
+        return _error('PROJECT_MISMATCH')
+    if request['expectedRevision'] != revision:
+        return _error('STALE_REVISION')
+    clips = _index(canonical.get('clips'),180)
+    tracks = _index(canonical.get('tracks'),16,1)
+    assets = _index(canonical.get('assets'),500)
+    if clips is None or tracks is None or assets is None:
+        return _error('BAD_SNAPSHOT')
+    clip = clips.get(request['clipId'])
+    if clip is None:
+        return _error('CLIP_UNKNOWN')
+    tid = clip.get('trackId')
+    track = tracks.get(tid) if _id(tid) else None
+    if not track or track.get('type') not in ('audio','visual'):
+        return _error('BAD_SNAPSHOT')
+    if track.get('locked') is True:
+        return _error('TRACK_LOCKED')
+    if (any(clip.get(k) for k in ('avPeerId','audioFromVideo','audioDetached','avOriginId')) or
+        any(p.get('avPeerId')==clip['id'] or p.get('avOriginId')==clip['id'] for p in clips.values())):
+        return _error('LINKED_MEDIA')
+    kind = clip.get('kind')
+    if kind not in ('video','audio'):
+        return _error('UNSUPPORTED_KIND')
+    if (track['type']=='audio') != (kind=='audio'):
+        return _error('BAD_SNAPSHOT')
+    aid = clip.get('assetId')
+    asset = assets.get(aid) if _id(aid) else None
+    duration = asset.get('duration') if asset else None
+    if not asset or asset.get('type') != kind or not _number(duration) or not 0 < duration <= 10**7:
+        return _error('SOURCE_WINDOW_INVALID')
+    start, length = (_frame(clip.get(k),fps) for k in ('start','duration'))
+    source = _frame(clip.get('sourceIn'),fps,duration)
+    if start is None or length is None or length < 1 or source is None:
+        return _error('SOURCE_WINDOW_INVALID')
+    end = start + length
+    if end > _MAX_SECONDS*fps or source+length > math.floor(duration*fps+1e-6):
+        return _error('SOURCE_WINDOW_INVALID')
+    at = request['atFrame']
+    if not start < at < end:
+        return _error('FRAME_NOT_INTERIOR')
+    if _uses_transition(clip, clips.values(), fps, start, end):
+        return _error('TRANSITION_UNSUPPORTED')
+    if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys'))
+        or clip.get('endX') is not None or clip.get('endY') is not None):
+        return _error('KEYFRAMES_UNSUPPORTED')
+    if any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut')):
+        return _error('FADES_UNSUPPORTED')
+    audio_fx=clip.get('audioFX')
+    if audio_fx and (not isinstance(audio_fx,dict) or
+       any(not isinstance(options,dict) or options.get('enabled') is True for options in audio_fx.values())):
+        return _error('AUDIO_EFFECT_UNSUPPORTED')
+    if len(clips)>=180:
+        return _error('CLIP_LIMIT')
+
+    def row(role, identifier, a, b, s):
+        return {'role':role,'clipId':identifier,'kind':kind,'trackId':tid,'assetId':aid,
+                'sequenceInFrame':a,'sequenceOutFrame':b,'sourceInFrame':s,'sourceOutFrame':s+b-a}
+
+    return {'ok':True,'kind':'split_preview','projectId':canonical['id'],'revision':revision,
+            'clipId':clip['id'],'atFrame':at,'fps':fps,'before':row('original',clip['id'],start,end,source),
+            'changes':[row('left',clip['id'],start,at,source),row('right',None,at,end,source+at-start)]}

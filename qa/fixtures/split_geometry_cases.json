@@ -1,0 +1,126 @@
+[
+  {
+    "fps": 24,
+    "kind": "video",
+    "start": 7,
+    "length": 11,
+    "source": 38,
+    "at": 8,
+    "expect": {
+      "left": [
+        7,
+        8,
+        38,
+        39
+      ],
+      "right": [
+        8,
+        18,
+        39,
+        49
+      ]
+    }
+  },
+  {
+    "fps": 30,
+    "kind": "video",
+    "start": 11,
+    "length": 65,
+    "source": 23,
+    "at": 38,
+    "expect": {
+      "left": [
+        11,
+        38,
+        23,
+        50
+      ],
+      "right": [
+        38,
+        76,
+        50,
+        88
+      ]
+    }
+  },
+  {
+    "fps": 25,
+    "kind": "audio",
+    "start": 0,
+    "length": 3,
+    "source": 0,
+    "at": 2,
+    "expect": {
+      "left": [
+        0,
+        2,
+        0,
+        2
+      ],
+      "right": [
+        2,
+        3,
+        2,
+        3
+      ]
+    }
+  },
+  {
+    "fps": 50,
+    "kind": "audio",
+    "start": 89990,
+    "length": 10,
+    "source": 175005,
+    "at": 89999,
+    "expect": {
+      "left": [
+        89990,
+        89999,
+        175005,
+        175014
+      ],
+      "right": [
+        89999,
+        90000,
+        175014,
+        175015
+      ]
+    }
+  },
+  {
+    "fps": 60,
+    "kind": "video",
+    "start": 21061,
+    "length": 412,
+    "source": 500,
+    "at": 21061,
+    "expect": null
+  },
+  {
+    "fps": 60,
+    "kind": "video",
+    "start": 21061,
+    "length": 412,
+    "source": 500,
+    "at": 21473,
+    "expect": null
+  },
+  {
+    "fps": 30,
+    "kind": "audio",
+    "start": 6,
+    "length": 1,
+    "source": 12,
+    "at": 6,
+    "expect": null
+  },
+  {
+    "fps": 25,
+    "kind": "audio",
+    "start": 0,
+    "length": 8,
+    "source": 210,
+    "at": 7.5,
+    "expect": null
+  }
+]
