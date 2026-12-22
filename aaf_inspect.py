@@ -215,16 +215,23 @@ def offline_document(aaf2,p):
                 return {'key':f'{key}-{len(sources)+1}','sourceTotal':full,'slot':ms.slot_id,'id':ref}
             unit=clock//fps
             check(clock%fps==0)
-            cuts=[];cursor=0;gap=False
+            cuts=[];cursor=0;gap=False;dissolve=None
             for item in parts:
                 check(item.media_kind==kind)
                 span=bounded(item.length,1)
                 if type(item) is c.Filler:
-                    check(not gap and span%unit==0)
+                    check(not gap and dissolve is None and span%unit==0)
                     gap=True;cursor+=span;continue
+                if type(item) is c.Transition:
+                    check(key=='audio' and track_gain is None and dissolve is None and not gap and len(cuts)==1 and
+                          'linearGainPpm' not in cuts[0] and 768<=span<=120*clock and
+                          span%unit==0 and span<cuts[0]['length'])
+                    aaf_gain.check_dissolve(item,check)
+                    dissolve=span;cursor-=span
+                    continue
                 gain=None
                 if type(item) is c.OperationGroup:
-                    check(key=='audio')
+                    check(key=='audio' and dissolve is None)
                     item,gain=aaf_gain.unwrap(item,check)
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
                 check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<2)
@@ -234,12 +241,16 @@ def offline_document(aaf2,p):
                 check(item.slot_id==source['slot'])
                 start=bounded(item.start)
                 check(start+span<=source['sourceTotal'] and start%unit==0 and span%unit==0)
+                if dissolve is not None:check(len(cuts)==1 and span>dissolve)
                 if key=='audio':check((cursor//unit)*1000%fps==0)
                 cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':source['key']})
                 if gain is not None:cuts[-1]['linearGainPpm']=gain
                 cursor+=span;gap=False
             check(cuts and not gap and cursor==seq.length)
             base={'editRate':[clock,1],'unit':unit}
+            if dissolve is not None:
+                check(len(cuts)==2)
+                base['linearDissolveSamples']=dissolve
             if track_gain is not None:base['trackGainPpm']=track_gain
             if len(sources)==1:
                 source=next(iter(sources.values()))

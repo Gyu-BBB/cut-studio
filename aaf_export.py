@@ -79,6 +79,7 @@ def ready(raw,validate):
             track_gain=aaf_gain.track_ppm(round(db*10))
     for c in items:
         for key,value in c.items():
+            if key=='audioCrossfade' and c['kind']=='audio':continue
             if key=='volume' and c['kind']=='audio':
                 try:aaf_gain.ppm(value)
                 except ValueError as exc:raise ExportError('unsupported') from exc
@@ -92,6 +93,27 @@ def ready(raw,validate):
     assets={a['id']:a for a in project['assets']}
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
+    transition=None
+    raw_fades=[c for c in items if 'audioCrossfade' in c]
+    if raw_fades:
+        if len(raw_fades)!=1 or track_gain is not None:raise ExportError('unsupported')
+        audio=sorted([c for c in project['clips'] if c['kind']=='audio'],key=lambda c:c['start'])
+        if len(audio)!=2 or raw_fades[0]['id']!=audio[1]['id']:raise ExportError('unsupported')
+        out,inc=audio
+        fade=inc.get('audioCrossfade')
+        raw_fade=raw_fades[0]['audioCrossfade']
+        if (type(raw_fade) is not dict or set(raw_fade)!={'fromId','kind','duration'} or not fade or
+            fade['kind']!='gain' or fade['fromId']!=out['id'] or
+            any(a['volume']!=1 or assets[a['assetId']].get('aafMonoSource') is not True for a in audio)):
+            raise ExportError('unsupported')
+        u=RATE//fps
+        start=round(inc['start']*fps)*u
+        span=(round((out['start']+out['duration'])*fps)-round(inc['start']*fps))*u
+        if (not 768<=span<=120*RATE or abs(raw_fade['duration']-span/RATE)>1e-8 or
+            not round(out['start']*fps)*u<start or
+            span>=min(round(out['duration']*fps)*u,round(inc['duration']*fps)*u)):
+            raise ExportError('timing')
+        transition=(start,span)
     for c in project['clips']:
         old=by_id[c['id']]
         for k in ('start','sourceIn','duration'):
@@ -125,12 +147,14 @@ def ready(raw,validate):
     for kind,group in answer['tracks'].items():
         sources={};cuts=[];cursor=0
         for at,start,length,aid,full,gain in sorted(group):
-            if at<cursor:raise ExportError('timing')
+            if at<cursor and not (kind=='audio' and transition==(at,cursor-at) and len(cuts)==1):
+                raise ExportError('timing')
             cursor=at+length
             index,old_full=sources.setdefault(aid,(len(sources),full))
             if full!=old_full:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
+    if transition is not None:answer['tracks']['audio']['linearDissolveSamples']=transition[1]
     if track_gain is not None:answer['tracks']['audio']['trackGainPpm']=track_gain
     return answer
 
@@ -187,6 +211,7 @@ def write(aaf2,plan,target):
             cursor=0
             for at,start,length,*ref in spec['cuts']:
                 if at>cursor:sequence.components.append(f.create.Filler(medium,at-cursor))
+                if at<cursor:sequence.components.append(aaf_gain.dissolve(f,spec['linearDissolveSamples']))
                 master=masters[ref[0] if ref else 0]
                 clip=master.create_source_clip(1,start=start,length=length)
                 sequence.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)

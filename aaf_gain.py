@@ -78,3 +78,38 @@ def unwrap(group,check,*,track=False):
     clip=next(iter(group.segments))
     check(type(clip) is (c.Sequence if track else c.SourceClip) and clip.length==group.length and clip.media_kind=='Sound')
     return clip,value.numerator
+
+
+# AS-01 §12.19: omitted Level means the canonical linear 0→1 ramp.
+DISSOLVE='0c3bea41-fc05-11d2-8a29-0050040ef7d2'
+LEVEL='e4962320-2267-11d3-8a4c-0050040ef7d2'
+
+
+def dissolve(f,span):
+    from aaf2.auid import AUID
+    level=f.create.ParameterDef(AUID(LEVEL),'Level',typedef='Rational')
+    f.dictionary.register_def(level)
+    op=f.create.OperationDef(AUID(DISSOLVE),'Mono Audio Dissolve')
+    op.media_kind='Sound'
+    op.number_inputs=2
+    op['IsTimeWarp'].value=False
+    op.parameters.append(level)
+    f.dictionary.register_def(op)
+    transition=f.create.Transition('Sound',span)
+    transition.cutpoint=span//2
+    transition['OperationGroup'].value=f.create.OperationGroup(AUID(DISSOLVE),span,'Sound')
+    return transition
+
+
+def check_dissolve(transition,check):
+    from aaf2.components import OperationGroup
+    group=transition['OperationGroup'].value
+    check(type(group) is OperationGroup and group.media_kind=='Sound' and group.length==transition.length and
+          transition.cutpoint==transition.length//2 and all(group.get(k,allkeys=False) is None for k in
+              ('InputSegments','Parameters','Rendering','BypassOverride')))
+    op=group.operation
+    check(str(op.auid)==DISSOLVE and op.media_kind=='Sound' and op.number_inputs==2 and
+          op['IsTimeWarp'].value is False and op.get('Bypass',allkeys=False) is None and
+          op.get('DegradeTo',allkeys=False) is None and len(op.parameters)==1)
+    level=next(iter(op.parameters))
+    check(str(level.auid)==LEVEL and str(level.typedef.auid)==RATIONAL)

@@ -50,15 +50,18 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
                        asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
-                if 'trackGainPpm' in info or any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
+                if 'trackGainPpm' in info or 'linearDissolveSamples' in info or any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
                     valid=valid and asset.get('aafMonoSource') is True
             if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps
-        for cut in info.get('cuts',[info]):
+        for index,cut in enumerate(info.get('cuts',[info])):
+            fade=({'audioCrossfade':{'fromId':clips[-1]['id'],'kind':'gain',
+                                     'duration':round(info['linearDissolveSamples']/48_000,8)}}
+                  if index==1 and 'linearDissolveSamples' in info else {})
             aid=mapping[cut.get('sourceKey',kind+'-1')]
             gain=cut.get('linearGainPpm',aaf_gain.SCALE)/aaf_gain.SCALE
             clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
-                          'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit,'volume':gain})
+                          'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit,'volume':gain,**fade})
     width,height=map(int,size.split('x'))
     tracks=[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}]
     track_gain=report['tracks']['audio'].get('trackGainPpm')
@@ -72,6 +75,6 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
         raise aaf_inspect.InspectorError('timing')
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
     for original,checked in zip(clips,out['clips'],strict=True):
-        if any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind','volume')):
+        if original.get('audioCrossfade')!=checked.get('audioCrossfade') or any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind','volume')):
             raise aaf_inspect.InspectorError('timing')
     return out

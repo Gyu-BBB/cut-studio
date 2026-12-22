@@ -5,6 +5,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', python=process.env.CUT_
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{timeout:15000});
 const gain=process.env.CUT_STUDIO_QA_AAF_MONO_GAIN==='1';
 const trackGain=process.env.CUT_STUDIO_QA_AAF_TRACK_GAIN==='1';
+const dissolve=process.env.CUT_STUDIO_QA_AAF_MONO_DISSOLVE==='1';
 const multi=process.env.CUT_STUDIO_QA_AAF_DISTINCT_SOURCES==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
@@ -46,6 +47,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
           clip('a1','audio','a',audio,2,1,2),clip('v1','video','v',video,1,2,2)]};
   if(gain){assert.equal(audio.aafMonoSource,true);project.clips[1].volume=.5;project.clips[2].volume=1.25;}
   if(trackGain){assert.ok(audio.aafMonoSource);project.tracks[1].audioGainDb=-2;}
+  if(dissolve){
+   assert.ok(!gain&&!trackGain&&audio.aafMonoSource);
+   project.clips[1].start=5/25;project.clips[2].duration=5/25;
+   project.clips[1].audioCrossfade={fromId:'a1',kind:'gain',duration:2/25};
+  }
   const route='exchange/aaf/export-offline';
   for(const [change,reason] of [
     [d=>{d.tracks.push({type:'visual',id:'v-other'});d.clips[0].trackId='v-other';},'scope'],
@@ -58,7 +64,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    const bad=await post(route,{project:draft,acknowledgeOffline:true});
    assert.equal(bad.status,422,await bad.clone().text());assert.equal((await bad.json()).reason,reason);
   }
-  if(gain||trackGain){
+  if(gain||trackGain||dissolve){
    const stereoFile=path.join(root,'stereo.wav');
    run(['-f','lavfi','-i','sine=f=523:sample_rate=48000','-t','1','-ac','2','-c:a','pcm_s16le',stereoFile]);
    const stereo=await register(stereoFile);assert.equal(stereo.aafMonoSource,undefined);
@@ -66,6 +72,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     clips:project.clips.map(x=>x.kind==='audio'?{...x,assetId:stereo.id}:x)};
    const refused=await post(route,{project:stereoProject,acknowledgeOffline:true});
    assert.equal(refused.status,422);assert.equal((await refused.json()).reason,'unsupported');
+   if(dissolve){
+    for(const patch of [{kind:'power'},{duration:3/25},{fromId:'v1'}]){
+     const draft=structuredClone(project);Object.assign(draft.clips[1].audioCrossfade,patch);
+     const invalid=await post(route,{project:draft,acknowledgeOffline:true});
+     assert.equal(invalid.status,422);
+    }
+   }
    for(const [db,volume] of [[-2,.750001],[12,2]]){
     const trackProject=structuredClone(project);
     trackProject.tracks[1].audioGainDb=db;trackProject.clips[1].volume=volume;
@@ -120,6 +133,13 @@ with aaf2.open(sys.argv[1], 'r') as f:
      from fractions import Fraction
      assert p.value * Fraction(99291,125000) in (Fraction(99291,100000),Fraction(99291,250000))
     rows.append([type(k).__name__,k.length,k.segments[0].start,p.value.numerator,p.value.denominator])
+   elif type(k).__name__=='Transition':
+    assert sys.argv[3]=='dissolve' and k.media_kind=='Sound'
+    g=k['OperationGroup'].value
+    assert str(g.operation.auid)=='0c3bea41-fc05-11d2-8a29-0050040ef7d2' and g.operation.number_inputs==2
+    assert str(next(iter(g.operation.parameters)).auid)=='e4962320-2267-11d3-8a4c-0050040ef7d2'
+    assert len(g.parameters)==len(g.segments)==0 and g.length==k.length
+    rows.append(['Transition',k.length,k.cutpoint])
    else: rows.append([type(k).__name__,k.length,getattr(k,'start',None)])
   return rows
  assert len(f.content.mobs)==1+4*count and not list(f.content.essencedata)
@@ -129,18 +149,25 @@ with aaf2.open(sys.argv[1], 'r') as f:
          if type(k).__name__ in ('SourceClip','OperationGroup')]
   assert len({str(k.mob_id) for k in cuts})==count
  print(json.dumps([lane(c.slots[0]),lane(c.slots[1]),c.slots[2].segment.length]))
-`,offline,multi?'2':'1',gain&&trackGain?'stack':gain?'gain':trackGain?'track':'flat'],{encoding:'utf8'}));
+`,offline,multi?'2':'1',dissolve?'dissolve':gain&&trackGain?'stack':gain?'gain':trackGain?'track':'flat'],{encoding:'utf8'}));
   assert.deepEqual(parsed,[
    [['Filler',1,null],['SourceClip',2,2],['Filler',4,null],['SourceClip',4,8]],
-   [['Filler',3840,null],(gain?['OperationGroup',3840,1920,5,4]:['SourceClip',3840,1920]),['Filler',9600,null],(gain?['OperationGroup',9600,9600,1,2]:['SourceClip',9600,9600])],14]);
+   dissolve?[['Filler',3840,null],['SourceClip',9600,1920],['Transition',3840,1920],['SourceClip',9600,9600]]:
+   [['Filler',3840,null],(gain?['OperationGroup',3840,1920,5,4]:['SourceClip',3840,1920]),['Filler',9600,null],(gain?['OperationGroup',9600,9600,1,2]:['SourceClip',9600,9600])],dissolve?11:14]);
   await p.click('#aaf-export-timing');
   const csv=fs.readFileSync(await download('cut-studio-offline-aaf-timing.csv'),'utf8');
   assert.deepEqual(csv.trim().split('\r\n').slice(1).map(r=>r.split(',').slice(0,10)),[
     ['video','frame','25','1','1','3','2','4','2','25'],
     ['video','frame','25','1','7','11','8','12','4','25'],
-    ['audio','sample','48000','1','3840','7680','1920','5760','3840','48000'],
-    ['audio','sample','48000','1','17280','26880','9600','19200','9600','48000'],
+    dissolve?['audio','sample','48000','1','3840','13440','1920','11520','9600','48000']:
+      ['audio','sample','48000','1','3840','7680','1920','5760','3840','48000'],
+    dissolve?['audio','sample','48000','1','9600','19200','9600','19200','9600','48000']:
+      ['audio','sample','48000','1','17280','26880','9600','19200','9600','48000'],
   ]);
+  if(dissolve){
+   assert.match(csv,/linear_dissolve_samples/);
+   assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['','3840']);
+  }
   if(gain){
    assert.match(csv,/linear_gain_ppm/);
    assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(trackGain?-2:-1)),['1250000','500000']);
@@ -150,7 +177,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
    assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['794328','794328']);
   }
   if(multi&&!gain&&!trackGain){
-   assert.deepEqual(csv.trim().split('\r\n').map(row=>row.split(',').at(-1)),
+   assert.deepEqual(csv.trim().split('\r\n').map(row=>row.split(',').at(dissolve?-2:-1)),
       ['source_key','video-1','video-2','audio-1','audio-2']);
    const raw=fs.readFileSync(offline);
    const checked=await post('exchange/aaf/relink-check',raw);
@@ -173,7 +200,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
   await p.click('#aaf-export-close');await p.click('#aaf-relink-open');
   await (await p.$('#aaf-relink-file')).uploadFile(offline);
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-video-info').textContent.includes('[2]'));
-  assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/\[2\].*17280.*9600/);
+  assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),dissolve?/\[2\].*9600.*선형 오디오 전환 3840/:/\[2\].*17280.*9600/);
   if(gain)assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/×1.25.*×0.5/);
   if(trackGain)assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/트랙 음량 ×0.794328/);
   assert.equal(await p.$eval('#aaf-relink-apply',n=>n.disabled),true);
@@ -193,9 +220,10 @@ with aaf2.open(sys.argv[1], 'r') as f:
   assert.notEqual(outId,id);assert.equal(draft.fps,25);
   assert.deepEqual(draft.clips.map(x=>[x.assetId,x.start,x.sourceIn,x.duration]),[
    [video.id,1/25,2/25,2/25],[videoB.id,7/25,8/25,4/25],
-   [audio.id,2/25,1/25,2/25],[audioB.id,9/25,5/25,5/25],
+   [audio.id,2/25,1/25,dissolve?5/25:2/25],[audioB.id,dissolve?5/25:9/25,5/25,5/25],
   ]);
-  if(gain||trackGain){
+  if(gain||trackGain||dissolve){
+   if(dissolve)assert.deepEqual(draft.clips[3].audioCrossfade,{fromId:draft.clips[2].id,kind:'gain',duration:.08});
    assert.deepEqual(draft.clips.map(x=>x.volume),gain?[1,1,1.25,.5]:[1,1,1,1]);
    assert.equal(draft.tracks[1].audioGainDb,trackGain?-2:undefined);
    async function pcm(proj){
@@ -209,12 +237,24 @@ with aaf2.open(sys.argv[1], 'r') as f:
     } throw Error('audio export timeout');
    }
    const original=await pcm(project),relinked=await pcm(draft);
-   assert.deepEqual(relinked,original);assert.equal(relinked.length,26880*6);
+   assert.deepEqual(relinked,original);assert.equal(relinked.length,(dissolve?21120:26880)*6);
+   if(dissolve){
+    const mono=run(['-i',a,'-f','s16le','-']);
+    const incoming=multi?run(['-i',a2,'-f','s16le','-']):mono;
+    const stereoWeight=Math.SQRT1_2/.97;
+    for(let n=9600;n<13440;n++){
+     const t=(n-9600)/3840;
+     const A=mono.readInt16LE((1920+n-3840)*2),B=incoming.readInt16LE((9600+n-9600)*2);
+     const expected=(A*(1-t)+B*t)*256*stereoWeight;
+     for(let ch=0;ch<2;ch++)assert.ok(Math.abs(relinked.readIntLE(n*6+ch*3,3)-expected)<3);
+    }
+   }else{
    const unity=structuredClone(project);for(const x of unity.clips)x.volume=1;delete unity.tracks[1].audioGainDb;
    const ref=await pcm(unity);
    for(const [begin,end,mul] of [[3840,7680,(trackGain ? .794328 : 1)*(gain?1.25:1)],[17280,26880,(trackGain ? .794328 : 1)*(gain ? .5 : 1)]]){
     assert.ok(relinked.subarray(begin*6,end*6).some(x=>x!==0));
     for(let k=begin*6;k<end*6;k+=3)assert.ok(Math.abs(relinked.readIntLE(k,3)-ref.readIntLE(k,3)*mul)<2);
+   }
    }
   }
   await p.reload({waitUntil:'networkidle0'});
@@ -222,8 +262,8 @@ with aaf2.open(sys.argv[1], 'r') as f:
   assert.equal(await p.evaluate(()=>localStorage.getItem('cutStudioLast')),outId);
   assert.deepEqual(fs.readFileSync(saved),before);
   assert.deepEqual(inputs.map(x=>fs.readFileSync(x)),src);
-  if(!gain&&!trackGain)assert.deepEqual(fs.readdirSync(exports),exportsBefore);
+  if(!gain&&!trackGain&&!dissolve)assert.deepEqual(fs.readdirSync(exports),exportsBefore);
   assert.deepEqual(c.errors,[]);
-  console.log('Offline AAF '+(multi?'distinct sources':'same sources')+': verified fillers, frame/sample intervals, CSV, approved relink and safe refusals.'+(gain||trackGain?' Both gain cuts are sample-identical after relink and match independent gain ratios.':' No timeline media render run.'));
+  console.log('Offline AAF '+(multi?'distinct sources':'same sources')+': verified fillers, frame/sample intervals, CSV, approved relink and safe refusals.'+(dissolve?' Linear dissolve verified independently and sample-identical after relink.':gain||trackGain?' Both gain cuts are sample-identical after relink and match independent gain ratios.':' No timeline media render run.'));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

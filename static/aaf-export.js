@@ -4,7 +4,7 @@
     ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
-      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 다른 효과·전환은 허용하지 않아요.',
+      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
@@ -19,7 +19,7 @@
     en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
-      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. Other effects and transitions are rejected.',
+      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
@@ -50,6 +50,11 @@
       if(!good(trackGain)||trackGain<15849||trackGain>3981072)throw Error('structure');
       rows[0].push('track_gain_ppm');
     }
+    const dissolve=tracks?.audio?.linearDissolveSamples;
+    if(dissolve!==undefined){
+      if(!good(dissolve)||dissolve<768||dissolve>5760000||hasGain||trackGain!==undefined)throw Error('structure');
+      rows[0].push('linear_dissolve_samples');
+    }
     let max=0;
     for(const [kind,unit,rate] of [['video','frame',fps],['audio','sample',48000]]){
       const t=tracks?.[kind],perFrame=rate/fps;
@@ -58,17 +63,19 @@
       const cuts=t.cuts??[t],sources=t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal}];
       if(!Array.isArray(cuts)||cuts.length<1||cuts.length>2||!Array.isArray(sources)||sources.length<1||sources.length>2||
          sources.some((src,i)=>!src||src.key!==kind+'-'+(i+1)||!good(src.sourceTotal)))throw Error('structure');
-      let cursor=0;
+      let cursor=0,index=0,priorSpan=0;
       for(const {offset,sourceStart,length:span,sourceKey=kind+'-1',linearGainPpm} of cuts){
         if(linearGainPpm!==undefined&&(kind!=='audio'||!good(linearGainPpm)||linearGainPpm>2000000))throw Error('structure');
         const sourceTotal=sources.find(src=>src.key===sourceKey)?.sourceTotal;
-        if(!good(sourceTotal)||![offset,sourceStart,span].every(good)||!span||offset<cursor||
+        const overlap=kind==='audio'&&dissolve!==undefined&&index===1;
+        if(overlap&&(offset!==cursor-dissolve||dissolve>=Math.min(priorSpan,span)))throw Error('structure');
+        if(!good(sourceTotal)||![offset,sourceStart,span].every(good)||!span||(!overlap&&offset<cursor)||
            [offset,sourceStart,span].some(v=>v%perFrame!==0))throw Error('structure');
         const end=offset+span,sourceEnd=sourceStart+span;
         if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
-        cursor=end;max=Math.max(max,end/perFrame);
+        cursor=end;priorSpan=span;index++;max=Math.max(max,end/perFrame);
         rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
-                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[])]);
+                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[])]);
       }
     }
     if(max!==length)throw Error('structure');
