@@ -2848,6 +2848,38 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+class SourceInsertArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    destination_start_frame: Frame
+    shot: ShotInput
+    expected_revision: Revision
+
+
+class SourceInsertFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    fps: int
+    inserted: ShotPlanRow
+    shiftByFrames: int
+    shifted: list[RippleDeleteShift]
+    filesVerified: Literal[False]
+    sourceUnchanged: Literal[True]
+
+
+class SourceInsertPreview(SourceInsertFields):
+    kind: Literal['source_insert_preview']
+
+
+class SourceInsertCopy(SourceInsertFields):
+    kind: Literal['source_insert_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    createdClipId: str
+
+
 class ShotSequenceFields(TypedDict):
     ok: Literal[True]
     projectId: str
@@ -3200,6 +3232,10 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_source_insert': (TypeAdapter(SourceInsertArguments),
+            SourceInsertArguments.__required_keys__, 'INVALID_SOURCE_INSERT_ARGUMENTS'),
+        'apply_approved_source_insert_copy': (TypeAdapter(SourceInsertArguments),
+            SourceInsertArguments.__required_keys__, 'INVALID_SOURCE_INSERT_ARGUMENTS'),
         'preview_shot_sequence': (TypeAdapter(ShotPlanArguments),
             ShotPlanArguments.__required_keys__, 'INVALID_SHOT_SEQUENCE_ARGUMENTS'),
         'apply_approved_shot_sequence_copy': (TypeAdapter(ShotPlanArguments),
@@ -3349,6 +3385,8 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_source_insert_preview=False,
+    allow_source_insert_copy=False,
     allow_shot_preview=False,
     allow_shot_copy=False,
     allow_pcm_preview=False,
@@ -3489,6 +3527,8 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_source_insert_preview,
+        allow_source_insert_copy,
         allow_shot_preview,
         allow_shot_copy,
         allow_pcm_preview,
@@ -3606,6 +3646,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
         'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else
         'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else
         'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else
@@ -4340,6 +4381,29 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_source_insert_preview or allow_source_insert_copy:
+        from mcp_source_insert import SourceInsertStore
+        if not isinstance(store,SourceInsertStore):raise TypeError('Explicit source insert preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_source_insert(project_id:ProjectId,track_id:ProjectId,destination_start_frame:Frame,
+                                   shot:ShotInput,expected_revision:Revision)->SourceInsertPreview:
+            """Preview exact native insertion of one registered video window at an existing boundary."""
+            try:return store.preview_source_insert(project_id,track_id,destination_start_frame,shot,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_source_insert_copy:
+        from mcp_source_insert import ApprovedSourceInsertStore
+        if not isinstance(store,ApprovedSourceInsertStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_source_insert_copy(project_id:ProjectId,track_id:ProjectId,destination_start_frame:Frame,
+                                               shot:ShotInput,expected_revision:Revision)->SourceInsertCopy:
+            """Publish one exactly approved source insertion in a distinct private copy."""
+            try:return store.apply_approved_source_insert_copy(project_id,track_id,destination_start_frame,shot,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shot_preview or allow_shot_copy or allow_av_preview or allow_av_copy:
@@ -5542,6 +5606,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--enable-source-insert-preview',action='store_true',help='Preview native hard-cut boundary source insertion.')
+    modes.add_argument('--approve-source-insert-copy',nargs=5,action='append',
+                       metavar=('PROJECT','TRACK','FRAME','SHOT_JSON','REVISION'),help='Approve one native boundary insert in a private copy.')
     modes.add_argument('--enable-shot-sequence-preview',action='store_true',
                        help='Read saved silent source slots and preview an independent hard-cut assembly.')
     modes.add_argument('--approve-shot-sequence-copy',nargs=5,action='append',
@@ -6037,6 +6104,18 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.enable_source_insert_preview:
+            from mcp_source_insert import SourceInsertStore
+            store=SourceInsertStore(args.data_root)
+        elif args.approve_source_insert_copy is not None:
+            from mcp_source_insert import ApprovedSourceInsertStore
+            if len(args.approve_source_insert_copy)!=1:
+                raise ReadFault('INVALID_SOURCE_INSERT_APPROVAL')
+            pid,tid,frame,encoded,rev=args.approve_source_insert_copy[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>7:
+                raise ReadFault('INVALID_SOURCE_INSERT_APPROVAL')
+            shot=_approved_edit_list(encoded,ShotInput,'INVALID_SOURCE_INSERT_APPROVAL')
+            store=ApprovedSourceInsertStore(args.data_root,(pid,tid,int(frame),shot,rev))
         elif args.enable_shot_sequence_preview:
             from mcp_shot_assembly import ShotAssemblyStore
             store=ShotAssemblyStore(args.data_root)
@@ -6484,6 +6563,8 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_source_insert_preview=args.enable_source_insert_preview,
+                      allow_source_insert_copy=args.approve_source_insert_copy is not None,
                       allow_shot_preview=args.enable_shot_sequence_preview,
                       allow_shot_copy=args.approve_shot_sequence_copy is not None,
                       allow_pcm_preview=args.enable_pcm_placement_preview,

@@ -37,6 +37,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
+                '--approve-source-insert-copy':('project','v1','12','{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":6}',rev),
                 '--approve-shot-sequence-copy':('project','v1','0',rev,'[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}]'),
                 '--approve-mixed-transaction-copy':('project',rev,'{"cuts":[{"op":"delete","clip_id":"omit"}],"properties":[{"op":"opacity","clip_id":"clip","track_id":"v1","opacity_percent":24}]}'),
                 '--approve-property-batch-copy':('project',rev,'[{"op":"opacity","clip_id":"clip","track_id":"v1","opacity_percent":24}]'),
@@ -126,6 +127,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(set(rows),set(args)|{
                     FLAG,
                     '--enable-analysis-window',
+                    '--enable-source-insert-preview',
                     '--enable-shot-sequence-preview',
                     '--enable-pcm-placement-preview',
                     '--enable-av-assembly-preview',
@@ -212,6 +214,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
+                self.assertEqual(gaps['native_source_insert'],'bounded')
                 self.assertEqual(gaps['native_sync_ripple_trim'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_trim'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_delete'],'bounded')
