@@ -48,6 +48,7 @@ STALE='다른 편집에서 이미 저장했어요. 다시 열고 수정하세요
 BUSY='다른 실험 프로젝트를 확인하거나 출력 중이에요.'
 ID=re.compile(r'[a-f0-9]{32}')
 ASSET=re.compile(r'[A-Za-z0-9_-]{1,64}')
+REEL=re.compile(r'[A-Z0-9_][A-Z0-9_.-]{0,7}')
 LOCK=threading.RLock()
 WORK=threading.BoundedSemaphore(1)
 
@@ -58,7 +59,7 @@ def _id(value,pattern):
 
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
-    if (type(raw) is not dict or set(raw)-{'startTimecode'}!=keys
+    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels'}!=keys
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or type(raw['width']) is not int or type(raw['height']) is not int
@@ -76,6 +77,12 @@ def validate(raw):
             raise ValueError(ERROR)
         length+=c['lengthFrames']
     if length>MAX_FRAMES:raise ValueError(ERROR)
+    if 'edlReels' in raw:
+        reels=raw['edlReels']
+        ids={c['assetId'] for c in raw['cuts']}
+        if (raw['frameRate']!=PROFILE or not isinstance(reels,dict) or not 1<=len(reels)<=4
+            or set(reels)!=ids or any(not _id(r,REEL) or r in ('BL','BLACK') for r in reels.values())
+            or len(set(reels.values()))!=len(reels)):raise ValueError(ERROR)
     return raw
 
 

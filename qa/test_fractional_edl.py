@@ -28,3 +28,20 @@ class NativeEdl(unittest.TestCase):
                 editing.composition(data+'\n'+other)
         for name in ('BLACK','BL'):
             with self.assertRaises(ValueError):editing.composition(data.replace('CAMERA',name))
+
+
+    def test_multi_reel_scan_all_four_and_refuse_ambiguous_clocks(self):
+        body='FCM: DROP FRAME\n'+''.join(
+            f'{i+1:03} CAM{i+1} V C 00:00:00;00 00:00:00;01 00:00:00;{i:02} 00:00:00;{i+1:02}\n'
+            for i in range(4))
+        scan=editing.scan({'edl':body})
+        self.assertEqual(scan,{'reels':['CAM1','CAM2','CAM3','CAM4'],'startTimecode':'00:00:00;00',
+                               'cuts':4,'declaredClocks':{}})
+        for tail in ('005 CAM5 V C 00:00:00;00 00:00:00;01 00:00:00;04 00:00:00;05',
+                     '* CUT STUDIO REEL CAM1 ORIGIN: 00:00:00;00',
+                     '* CUT STUDIO SOURCE ORIGIN: 00:00:00;00',
+                     '* CUT STUDIO REEL CAM5 ORIGIN: 00:00:00;00'):
+            with self.subTest(tail=tail),self.assertRaises(ValueError):
+                editing.scan({'edl':body+tail})
+        with self.assertRaises(ValueError):
+            editing.composition(body)

@@ -159,8 +159,8 @@ labels are skipped and exports the five physical frames the user marked.
 It independently verifies the 60,000 Hz video track, zero-start DF
 timecode and 4,004 PCM stereo samples identical to the selected decoded
 source segment at sample offset 4,004. The silent MP4 path is checked too.
-EDL is a separate experiment gated to 29.97 DF, single registered tagged
-silent source; it is not exposed at 23.976 or 59.94. See
+EDL is a separate experiment gated to 29.97 DF, with up to four explicitly
+linked registered, tagged silent sources; it is not exposed at 23.976 or 59.94. See
 [FRACTIONAL-EDL-EXPERIMENT.md](FRACTIONAL-EDL-EXPERIMENT.md).
 
 ```sh

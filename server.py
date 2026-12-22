@@ -2336,6 +2336,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'source':fractional_project.inspect_source(raw,read_asset,FFPROBE,file_input)})
                 if self.path=='/api/fractional/new':
                     return self.payload(201,{'project':fractional_project.new_project(DATA,raw,write_json)})
+                if self.path=='/api/fractional/edl-scan':
+                    import fractional_edl
+                    return self.payload(200,fractional_edl.scan_project(DATA,raw))
                 if self.path in ('/api/fractional/edl-preview','/api/fractional/edl-export'):
                     import fractional_edl
                     exchange_edl=fractional_edl.incoming if self.path.endswith('preview') else fractional_edl.outgoing

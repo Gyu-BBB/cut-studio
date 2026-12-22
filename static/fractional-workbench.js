@@ -2,9 +2,10 @@
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
  const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
-  edlTitle:'29.97 DF cut exchange (one silent source)',edlHint:'Import the original to link first. In an empty project, check the EDL before adding cuts, then save separately. No names, paths, audio, effects or transitions are exchanged.',
-  edlFile:'Check DF EDL',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
- let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,projects=[];
+  edlTitle:'29.97 DF cut exchange (up to four silent sources)',edlHint:'Import the originals to link first. In an empty project, check the EDL, explicitly select an original per reel, then add cuts and save separately. No names, paths, audio, effects or transitions are exchanged.',
+  edlFile:'Check DF EDL',edlCheckReels:'Verify sources and cuts for every reel',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
+ let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,edlScan=null,projects=[];
+ const edlCandidates=new Map();
  const tc=window.CutStudioTimecode;
  const rates={
   '60000/1001':{mode:'5994-df',type:'DF',zero:'00:00:00;00',last:'23:59:59;59',ticks:60000,short:'5994',name:'59.94'},
@@ -29,18 +30,56 @@
   $('download').removeAttribute('href');$('download').hidden=true;
   if(result)URL.revokeObjectURL(result);result=null;
  }
- function changed(){dirty=true;edlPlan=null;videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');}
+ function changed(){
+  dirty=true;edlPlan=null;edlScan=null;updateReelInputs();
+  // A manual import of a previously unmapped source invalidates the complete
+  // reel map; removing/reordering mapped cuts keeps the remaining assignments.
+  if(project?.edlReels){
+   const aids=[...new Set(project.cuts.map(c=>c.assetId))];
+   if(aids.length&&aids.every(id=>Object.hasOwn(project.edlReels,id)))
+    project.edlReels=Object.fromEntries(aids.map(id=>[id,project.edlReels[id]]));
+   else delete project.edlReels;
+  }
+  videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');
+ }
+ function cutSources(){return [...new Set(project?.cuts.map(c=>c.assetId)??[])];}
+ function pickedReels(){
+  return Object.fromEntries([...$('edl-picks').querySelectorAll('select')].map(e=>[e.dataset.reel,e.value]));
+ }
+ function canMapReels(){
+  if(!edlScan)return false;
+  const choices=Object.values(pickedReels());
+  return choices.length===edlScan.reels.length&&choices.every(Boolean)&&new Set(choices).size===choices.length;
+ }
+ function updateReelInputs(){
+  const prior=pickedReels(),host=$('edl-picks');host.replaceChildren();
+  if(!edlScan)return;
+  for(const reel of edlScan.reels){
+   const label=document.createElement('label'),select=document.createElement('select');
+   label.textContent=reel+' ';select.dataset.reel=reel;
+   select.append(new Option(w('원본을 선택하세요','Select original'),''));
+   for(const [id,choice] of edlCandidates)
+    select.append(new Option(choice.name+' · '+choice.clock+' · '+id.slice(0,8),id));
+   select.value=edlCandidates.has(prior[reel])?prior[reel]:'';
+   select.onchange=()=>{edlPlan=null;drawEdl();};
+   label.append(select);host.append(label);
+  }
+ }
  function drawEdl(){
-  const enabled=project?.frameRate==='30000/1001';
-  const canImport=enabled&&!dirty&&project.cuts.length===0&&source?.proof?.startTimecode&&!source.proof.hasAudio;
+  const enabled=project?.frameRate==='30000/1001',ids=cutSources();
+  const canImport=enabled&&!dirty&&project.cuts.length===0&&edlCandidates.size>0;
   $('edl-tools').hidden=!enabled;
   $('edl-input').disabled=busy||!canImport;
+  $('edl-bindings').hidden=!edlScan;
+  $('edl-check-bindings').disabled=busy||!canImport||!canMapReels();
+  for(const e of $('edl-picks').querySelectorAll('select'))e.disabled=busy;
   $('edl-apply').disabled=busy||!canImport||!edlPlan;
-  $('edl-export').disabled=busy||!enabled||dirty||!project?.cuts.length;
-  $('edl-reel').disabled=!enabled||busy;
+  $('edl-export').disabled=busy||!enabled||dirty||!ids.length||ids.length>1&&!project.edlReels;
+  $('edl-single-label').hidden=ids.length>1;
+  $('edl-reel').disabled=!enabled||busy||ids.length>1;
   $('edl-plan').textContent=edlPlan?
-   edlPlan.reel+' · '+edlPlan.sourceStartTimecode+' → '+edlPlan.startTimecode+' · '+
-   edlPlan.cuts.map(c=>c.sourceInFrame+'+'+c.lengthFrames).join(', '):'';
+   (edlPlan.sourceClocks?.map(r=>r.reel+' '+r.clock).join(' · ')??edlPlan.reel+' · '+edlPlan.sourceStartTimecode)+
+   ' → '+edlPlan.startTimecode+' · '+edlPlan.cuts.map(c=>c.sourceInFrame+'+'+c.lengthFrames).join(', '):'';
  }
  function controls(){
   for(const key of ['new','open','id','name','size','rate','list','refresh'])$(key).disabled=busy;
@@ -188,7 +227,7 @@
  }
  $('list').onchange=()=>{if($('list').value)$('id').value=$('list').value;};
  function replace(p){
-  videoClear();closeSource();project=p;dirty=false;$('edl-reel').value='FRAC001';$('id').value=p.id;$('rate').value=p.frameRate;
+  videoClear();closeSource();edlCandidates.clear();edlScan=null;updateReelInputs();project=p;dirty=false;$('edl-reel').value=Object.values(p.edlReels??{})[0]??'FRAC001';$('id').value=p.id;$('rate').value=p.frameRate;
   history.replaceState(null,'','?id='+encodeURIComponent(p.id));draw();
  }
  function run(action){return async()=>{
@@ -213,23 +252,37 @@
  $('refresh').onclick=run(refresh);
  $('edl-input').onchange=run(async()=>{
   const file=$('edl-input').files[0];$('edl-input').value='';
-  edlPlan=null;drawEdl();
-  if(!file||project?.frameRate!=='30000/1001'||dirty||project.cuts.length||!source?.proof.startTimecode||source.proof.hasAudio)return;
+  edlPlan=null;edlScan=null;updateReelInputs();drawEdl();
+  if(!file||project?.frameRate!=='30000/1001'||dirty||project.cuts.length||!edlCandidates.size)return;
   if(file.size>3000)throw Error(w('3KB 이하의 단순 EDL만 지원해요.','This workflow supports simple EDL files up to 3KB.'));
   const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-  edlPlan=await request('edl-preview',{id:project.id,revision:project.revision,assetId:source.proof.assetId,edl:text});
-  $('edl-reel').value=edlPlan.reel;
-  status('컷을 검사했어요. 추가하기 전에는 아무것도 변경하지 않아요.','Cuts checked. Nothing changes until you add them.');
+  const scan=await request('edl-scan',{id:project.id,revision:project.revision,edl:text});
+  if(scan.reels.length===1&&source?.proof.startTimecode&&!source.proof.hasAudio&&edlCandidates.size===1){
+   edlPlan=await request('edl-preview',{id:project.id,revision:project.revision,assetId:source.proof.assetId,edl:text});
+   $('edl-reel').value=edlPlan.reel;
+   status('컷을 검사했어요. 추가하기 전에는 아무것도 변경하지 않아요.','Cuts checked. Nothing changes until you add them.');
+  }else{
+   edlScan={...scan,text};updateReelInputs();
+   status('릴마다 해당 원본을 선택한 뒤 검증하세요.','Choose the matching original for each reel, then verify.');
+  }
+ });
+ $('edl-check-bindings').onclick=run(async()=>{
+  if(!edlScan||!canMapReels()||dirty||project.cuts.length)return;
+  edlPlan=null;
+  edlPlan=await request('edl-preview',{id:project.id,revision:project.revision,sources:pickedReels(),edl:edlScan.text});
+  status('릴별 원본과 컷을 확인했어요. 추가하기 전에는 아무것도 변경하지 않아요.','Verified each reel and its cuts. Nothing changes until you add them.');
  });
  $('edl-apply').onclick=()=>{
   if($('edl-apply').disabled||!edlPlan)return;
   project.cuts=edlPlan.cuts;project.startTimecode=edlPlan.startTimecode;
+  project.edlReels=edlPlan.edlReels??{[edlPlan.cuts[0].assetId]:edlPlan.reel};
+  $('edl-reel').value=Object.values(project.edlReels)[0];
   changed();draw();status('컷을 추가했어요. 아직 저장하지 않았어요.','Cuts added to draft, not saved.');
  };
  $('edl-export').onclick=run(async()=>{
   if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length)return;
   const reel=$('edl-reel').value.trim().toUpperCase();
-  const reply=await request('edl-export',{id:project.id,revision:project.revision,reel});
+  const reply=await request('edl-export',{id:project.id,revision:project.revision,...(cutSources().length===1?{reel}:{})});
   const url=URL.createObjectURL(new Blob([reply.edl],{type:'text/plain'}));
   const link=document.createElement('a');link.href=url;link.download='cut-studio-2997-native.edl';
   link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -250,6 +303,9 @@
    'Content-Type':'application/octet-stream'},body:file});
   const data=await response.json();if(!response.ok)throw Error(data.error);
   await showSource(data.asset.id);
+  if(source?.proof.frameRate==='30000/1001'&&source.proof.startTimecode&&!source.proof.hasAudio){
+   edlCandidates.set(data.asset.id,{name:file.name,clock:source.proof.startTimecode});updateReelInputs();
+  }
   status(w('미디어 등록: ','Media registered: ')+file.name+w(' · 컷 추가 후 저장하면 정속·색상·오디오 범위를 검증해요.',' · adding and saving a cut verifies rate, color and audio bounds.'));
  });
  $('add').onclick=()=>{
