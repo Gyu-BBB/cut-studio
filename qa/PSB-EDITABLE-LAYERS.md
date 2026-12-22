@@ -63,3 +63,27 @@ a translucent lower layer was refused. Focused writer tests also cover
 all one-to-three layer counts, profile and exact native RAW bank lengths. The original
 external PackBits input test still passes. This is not a Photoshop-host
 claim.
+
+### Incremental PackBits decode and editable raster budget
+
+Editable PSB inspection now retains each PackBits plane as a read-only view
+over the compressed upload with compact unsigned row offsets. It validates
+every row before consent (even when opacity is zero), then reconstructs and
+compares the embedded composite one row at a time. Writing independent native
+RGBA PNG assets also expands only the requested row; it does not concatenate
+the full expanded layer planes. RAW planes keep the existing zero-copy view
+path. This change does not stream the upload itself, expand the maximum
+document size, nor measure browser/OS process memory.
+
+The report displays the modeled full-canvas layer-plus-composite raster bytes
+and the existing 22,000,000-byte budget. An over-budget editable document is
+blocked before channel decoding; the size-limited embedded flat-composite
+route remains separate (it discards editable layers and effects). Legitimate
+unsupported Photoshop hierarchy, masks, effects, profiles and higher precision
+remain outside this RGB8 subset.
+
+Mac Chrome checks a 1500×1000 three-layer file against the actual editable
+budget (blocked, no assets), then the 720×720 three-layer RAW edit/reopen/
+download/reimport cycle and a pinned independent 101×55 PackBits source
+against macOS sips. Unit coverage proves compressed row views still point into
+the uploaded bytes; a budget refusal does not call plane decoding.

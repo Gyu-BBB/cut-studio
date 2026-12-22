@@ -1,5 +1,6 @@
 """Editable PSB v2 subset: opaque ordinary RGB8 base and up to two normal overlays."""
 import struct
+from array import array
 import tempfile
 import threading
 import uuid
@@ -20,6 +21,48 @@ ERROR='This PSB does not match the verified one- to three-layer raster subset.'
 ANNOTATION_SIZES={b'lyid':4,b'lnsr':4,b'lclr':8,b'fxrp':16,b'lspf':4,
                   b'clbl':4,b'infx':4,b'knko':4}
 TIME_PREFIX=bytes.fromhex('000000013842494d63757374000000000000003400000010000000010000000000086d6574616461746100000001000000096c6179657254696d65646f7562')
+
+
+class MemoryBudget(ValueError):
+    def __init__(self,w,h,layers):
+        super().__init__(ERROR)
+        self.estimate=w*h*(4*layers+3)
+
+
+class PackedPlane:
+    """Retain packed rows backed by the upload; expand at most one row per read."""
+    def __init__(self, image, sizes, width):
+        self.width=width
+        self.image=image
+        self.bounds=array('I',[0])
+        for (n,) in struct.iter_unpack('>I',sizes):
+            end=self.bounds[-1]+n
+            if not 1<=n<=2*width+16 or end>len(image):
+                raise ValueError(ERROR)
+            self.bounds.append(end)
+        if self.bounds[-1]!=len(image):
+            raise ValueError(ERROR)
+        # Prevalidate every row, including alpha/zero-opacity color planes that
+        # the current composite might not consume, before publishing any asset.
+        for y in range(len(self.bounds)-1):
+            self.row(y)
+
+    def row(self, y):
+        return packbits(self.image[self.bounds[y]:self.bounds[y+1]],self.width)
+
+    def __iter__(self):
+        for y in range(len(self.bounds)-1):
+            yield from self.row(y)
+
+    def __getitem__(self, region):
+        if (not isinstance(region,slice) or region.step is not None or type(region.start) is not int
+                or type(region.stop) is not int or not 0<=region.start<region.stop<=self.width*(len(self.bounds)-1)):
+            raise ValueError(ERROR)
+        first,left=divmod(region.start,self.width)
+        last= (region.stop-1)//self.width
+        if first!=last:
+            raise ValueError(ERROR)
+        return self.row(first)[left:left+region.stop-region.start]
 
 
 def section64(r):
@@ -93,14 +136,7 @@ def decode(desc,w,h):
     if compression!=1:
         raise ValueError(ERROR)
     sizes=r.take(4*h)
-    return decode_rle_rows(r,sizes,w)
-
-
-def decode_rle_rows(r,sizes,w):
-    lengths=[n for (n,) in struct.iter_unpack('>I',sizes)]
-    if any(not 1<=n<=2*w+16 for n in lengths) or sum(lengths)!=r.remaining():
-        raise ValueError(ERROR)
-    return b''.join(packbits(r.take(n),w) for n in lengths)
+    return PackedPlane(r.take(r.remaining()),sizes,w)
 
 
 def budget(w,h,layer_count):
@@ -122,13 +158,12 @@ def composite_rows(records,w,h):
                     continue
                 src=(y-t)*sw
                 plane=overlay['channels']
-                layer_alpha=plane.get(-1)
+                layer_alpha=plane[-1][src:src+sw] if -1 in plane else bytes([255])*sw
                 op=overlay['opacity']
-                for x in range(sw):
-                    p=src+x
-                    a=(layer_alpha[p] if layer_alpha is not None else 255)*op
+                for x,(color,alpha) in enumerate(zip(plane[k][src:src+sw],layer_alpha,strict=True)):
+                    a=alpha*op
                     dst=actual[l+x]
-                    actual[l+x]=(dst*65025+(plane[k][p]-dst)*a+32512)//65025
+                    actual[l+x]=(dst*65025+(color-dst)*a+32512)//65025
             yield actual
 
 
@@ -148,8 +183,6 @@ def read(body, capacity):
         raise ValueError(ERROR)
     merged=psb_composite.inspect(body)
     w,h=merged.width,merged.height
-    if w*h>MAX_PIXELS:
-        raise ValueError(ERROR)
     r=Reader(body);r.take(HEADER.size)
     if r.section().remaining():
         raise ValueError(ERROR)
@@ -159,8 +192,10 @@ def read(body, capacity):
     profile=profile_for(resources)
     layers=section64(r); info=section64(layers)
     n=info.n('h')
-    if not n<=capacity or not budget(w,h,n) or layers.n('I'):
+    if not 1<=n<=MAX_LAYERS or not n<=capacity or layers.n('I'):
         raise ValueError(ERROR)
+    if not budget(w,h,n):
+        raise MemoryBudget(w,h,n)
     seen=set()
     # No alternate layer metadata, real patterns or filter data. These
     # bounded document annotations are not used for any rendering decision.
@@ -214,11 +249,16 @@ def dispatch(handler,store_media):
 def confirmed(handler,store_media,body):
     try:
         w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')))
+    except MemoryBudget as e:
+        return handler.payload(422,{'error':ERROR,'report':{
+            'format':'PSB','editableRasterBytes':e.estimate,'editableRasterLimit':MAX_DECODED_BYTES,
+            'issues':[{'code':'psb_editable_memory','level':'block'}]}})
     except ValueError:
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'psb_editable_block','level':'block'}]}})
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
         return handler.payload(409,{'report':{'format':'PSB','mode':'RGB','width':w,'height':h,'depth':8,
-          'layerCount':len(records),'issues':[{'code':'psb_editable_confirm','level':'notice'}]}})
+          'layerCount':len(records),'editableRasterBytes':w*h*(4*len(records)+3),'editableRasterLimit':MAX_DECODED_BYTES,
+          'issues':[{'code':'psb_editable_confirm','level':'notice'}]}})
     with tempfile.TemporaryDirectory(prefix='cut-psb-layers-') as tmp:
         out=[]
         for i,record in enumerate(records):

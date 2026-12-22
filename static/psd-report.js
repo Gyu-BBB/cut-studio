@@ -24,6 +24,8 @@
       folder_unsupported:'보이는 통과 혼합 폴더 하나와 일반 픽셀 하위 레이어만 지원해요. 문서와 프로젝트 크기가 같아야 해요.',
       folder_flatten_hierarchy:'하위 픽셀 레이어와 순서는 각각 보존하지만 폴더 이름과 계층은 유지하지 않아요.',
       psb_editable_block:'기본 RGB8 픽셀 레이어 한 장에서 세 장까지, 내장 합성과 일치하는 PSB만 지원해요.',
+      psb_editable_memory:'편집 가능한 레이어의 픽셀 예산을 초과했어요. 합성 이미지로 가져오는 방법을 확인하세요.',
+      psb_editable_estimate:'레이어·합성 픽셀 추정 {0} MiB / 작업 한도 {1} MiB (실제 메모리와 다를 수 있음).',
       psb_editable_confirm:'픽셀 레이어와 위치·불투명도를 각각 가져와 빈 캔버스에 같은 비율로 맞춰요. 문서 설정·잠금은 유지하지 않아요.',
       blend_pair_unsupported:'같은 크기의 캔버스에서 네이티브 sRGB 곱하기·스크린 쌍만 가져올 수 있어요.',
       blend_pair_ready:'두 픽셀 레이어와 위 레이어의 혼합 모드를 보존해요.',
@@ -66,6 +68,8 @@
       folder_unsupported:'Requires one visible Pass Through folder containing ordinary pixel layers, and matching canvas size.',
       folder_flatten_hierarchy:'Child raster layers and their order are retained. The folder name and hierarchy are not retained.',
       psb_editable_block:'Requires one to three basic RGB8 pixel layers whose composition matches the embedded PSB preview.',
+      psb_editable_memory:'Editable layer raster budget exceeded. Consider importing the composite image.',
+      psb_editable_estimate:'Estimated layer and composite pixels: {0} MiB / {1} MiB budget (not process memory).',
       psb_editable_confirm:'Pixel layers keep their placement and opacity and fit together on the empty canvas. Document settings and locks are not retained.',
       blend_pair_unsupported:'Only the native sRGB Multiply/Screen pair on a matching canvas can be imported.',
       blend_pair_ready:'Both raster layers and the upper blend mode will be preserved.',
@@ -140,6 +144,10 @@
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
       }
       d.append(title,stats);if(color)d.append(color);d.append(intro);
+      if(Number.isSafeInteger(report.editableRasterBytes)&&Number.isSafeInteger(report.editableRasterLimit)){
+        const mib=n=>(n/1048576).toLocaleString(undefined,{maximumFractionDigits:2});
+        d.append(el('p',t.psb_editable_estimate.replace('{0}',mib(report.editableRasterBytes)).replace('{1}',mib(report.editableRasterLimit))));
+      }
       if(Number.isSafeInteger(report.estimatedRgbaBytes))d.append(el('p',t.psb_memory.replace('{0}',Math.ceil(report.estimatedRgbaBytes/(1024**2)).toLocaleString())));if(report.structureInventory)d.append(structurePanel(report.structureInventory,t));d.append(list);
       if(mode==='layers'&&issue&&report.canFlatten)d.append(el('p',t.possible+' '+t.flat));
       d.append(controls);document.body.append(d);

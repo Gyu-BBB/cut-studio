@@ -2,11 +2,12 @@ import hashlib
 import os
 import struct
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from psd_io import HEADER
 from psd_export_layers import label_bytes
-from psb_layers import read, budget, MAX_DECODED_BYTES
+from psb_layers import read, budget, MemoryBudget, PackedPlane, MAX_DECODED_BYTES
 
 
 def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False):
@@ -78,7 +79,22 @@ class PsbLayers(unittest.TestCase):
         self.assertEqual((w,h,profile),(101,55,None))
         self.assertEqual([r['name'] for r in records],['Фон','Слой'])
         self.assertEqual(records[1]['bounds'],(8,4,85,46))
-        self.assertGreater(len(set(records[1]['channels'][-1])),1)
+        plane=records[1]['channels'][-1]
+        self.assertIsInstance(plane,PackedPlane)
+        self.assertIs(plane.image.obj,b)
+        self.assertEqual(len(plane.bounds),47)
+        self.assertEqual(plane[3*85:4*85],plane.row(3))
+        self.assertGreater(len(set(plane)),1)
+        with self.assertRaises(ValueError):
+            _=plane[84:87]
+
+    def test_editable_budget_rejects_before_any_layer_channel_decode(self):
+        body=fixture(750,750,third=True)
+        with patch('psb_layers.MAX_DECODED_BYTES',8_000_000), patch('psb_layers.decode') as decode:
+            with self.assertRaises(MemoryBudget) as refused:
+                read(body,3)
+            self.assertEqual(refused.exception.estimate,750*750*15)
+            decode.assert_not_called()
 
 
 if __name__=='__main__':
