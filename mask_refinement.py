@@ -12,7 +12,7 @@ def feather_amount(value):
     return min(MAX_FEATHER,max(0,amount)) if isfinite(amount) else 0
 
 
-def alpha_filter(clip,cx,cy,shape,geometry=None,polygon_shift=None):
+def alpha_filter(clip,cx,cy,shape,geometry=None,polygon_shift=None,source_clock=None):
     feather=clip.get('maskFeather',0)
     inverted=clip.get('maskInvert') is True
     prep,dx,dy=geometry or ([],None,None)
@@ -58,5 +58,7 @@ def alpha_filter(clip,cx,cy,shape,geometry=None,polygon_shift=None):
         smooth='ld(5)*ld(5)*(3-2*ld(5))'
         if inverted:smooth=f'1-({smooth})'
         alpha=';'.join(steps+[f'floor(alpha(X,Y)*({smooth})+.5)'])
+    if source_clock is not None:
+        prep=[f'st(6,{source_clock})',*prep]
     alpha=";".join([*prep,alpha])
     return f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha}':interpolation=nearest"

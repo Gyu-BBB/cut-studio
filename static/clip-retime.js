@@ -8,11 +8,28 @@
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
   const CURVE='linear-150-50';
-  const curveConflict=c=>['transition','audioCrossfade','audioFX','maskKeys','maskFrameEdits','maskSimilarity','maskCompound',
+  const curveMask=c=>{
+    const keys=c.maskKeys;
+    if(!['rectangle','ellipse'].includes(c.maskShape)||c.maskFeather||c.maskInvert||
+       ['cropLeft','cropRight','cropTop','cropBottom'].some(k=>c[k])||
+       !Array.isArray(keys)||keys.length<2||keys.length>16)return false;
+    let last=-1;
+    return keys.every(k=>{
+      if(!k||(k.ease??'linear')!=='linear'||!['t','x','y'].every(name=>Number.isFinite(k[name])&&k[name]>=0&&k[name]<=1)||k.t<=last)return false;
+      last=k.t;return true;
+    });
+  };
+  const curveMaskFits=(clip,asset,w,h,len)=>{
+    if(!clip.maskKeys?.length)return true;
+    if(!(asset?.width>0&&asset?.height>0&&w>0&&h>0))return false;
+    const scale=Math.min(w/asset.width,h/asset.height)*(clip.scale??1);
+    return Math.max(2,Math.ceil(asset.width*scale/2)*2)*Math.max(2,Math.ceil(asset.height*scale/2)*2)*len<=90_000_000;
+  };
+  const curveConflict=c=>['transition','audioCrossfade','audioFX','maskFrameEdits','maskSimilarity','maskCompound',
     'stabilization','motionKeys','transformKeys','multicamGroup','trackMatte','effects','lutId','blendMode','avPeerId',
     'audioDetached','audioFromVideo','fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>{
       const v=c[k];return v&&v!=='normal'&&(typeof v!=='object'||Object.keys(v).length>0);
-    })||(c.maskShape??'none')!=='none'||c.endX!=null||c.endY!=null;
+    })||(((c.maskShape??'none')!=='none'||c.maskKeys?.length)&&!curveMask(c))||c.endX!=null||c.endY!=null;
   const curveFrame=(step,length)=>{
     const j=Math.max(0,Math.min(step,length-1));
     return Math.floor((3*length*j-j*j)/(2*length));
@@ -28,6 +45,10 @@
     if(centerCfr&&rate(c)!==1)return (frame(c.sourceIn,fps)+Math.floor(frame(elapsed,fps)*(c.ratePercent??100)/100)+.5)/fps;
     return c.sourceIn+elapsed*rate(c);
   };
+  const curveMaskFraction=(clip,t,fps)=>{
+    const len=frame(clip.duration,fps);
+    return curveFrame(frame(t-clip.start,fps),len)/len;
+  };
   const sourceFrames=(length,percent)=>Math.ceil(length*percent/100);
   const ko={name:'속도 · 정지 프레임',selection:'타임라인에서 영상 또는 오디오를 선택하세요.',locked:'잠긴 트랙은 변경할 수 없어요.',
     linked:'분리되거나 링크된 영상·오디오는 지원하지 않아요.',available:'이 속도로 재생할 원본 프레임이 부족해요.',
@@ -41,7 +62,7 @@
     curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
     curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 낮춥니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
     curveLimit:'시퀀스와 같은 프레임률의 호환 MP4/M4V만 사용할 수 있어요. 최소 8프레임, 최대 3초이며 프레임 크기도 제한됩니다.',
-    curveConflict:'속도 곡선과 함께 쓸 수 없는 연결 미디어, 마스크, 효과 또는 전환을 먼저 해제하세요.',
+    curveConflict:'기존 사각형·타원형 위치 추적만 속도 곡선과 함께 쓸 수 있어요. 다른 마스크, 연결 미디어, 효과 또는 전환은 먼저 해제하세요.',
     reverse:'1× 역재생 (무음)',reverseLimit:'시퀀스와 프레임률이 같은 호환 MP4/M4V의 짧은 구간만 역재생할 수 있어요.',
     position:'재생 위치의 프레임 고정 (무음)',fixed:'타임라인 시작점과 길이는 유지돼요. 속도를 바꾸면 같은 길이에 쓰는 원본 구간이 달라져요.',
     setting:'설정', apply:'적용',changed:'클립 속도 또는 정지 프레임을 적용했어요.',
@@ -59,24 +80,25 @@
     curveDone:'Applied a silent speed curve without changing clip duration.',
     curveNote:'Gradually slows playback without changing In, Out, or clip duration. This clip is muted in preview and output.',
     curveLimit:'Use compatible MP4/M4V matching the sequence frame rate, at least 8 frames, up to 3 seconds and within the frame-size limit.',
-    curveConflict:'Remove incompatible linked media, masks, effects, or transitions before applying the speed curve.',
+    curveConflict:'Only existing rectangle or ellipse position tracking works with this curve. Remove other masks, linked media, effects, or transitions first.',
     reverse:'1× Reverse (silent)',reverseLimit:'Reverse needs a short span of compatible MP4/M4V matching the sequence frame rate.',
     position:'Freeze frame at playhead (silent)',fixed:'Timeline start and duration stay fixed. Changing speed changes how much of the source is used.',
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
     restricted:'Set the clip back to 1× before using this edit.'};
   const words=()=>document.documentElement.lang==='en'?en:ko;
-  function plan(c,a,locked,fps,playhead,mode,neighbors=[]){
+  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null){
     const error=key=>({error:key});
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
-    if(mode!=='100'&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
+    if(mode!=='100'&&mode!==CURVE&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(mode===CURVE){
       if(c.speedCurve===CURVE)return error('unchanged');
       if(active(c)||curveConflict(c))return error('curveConflict');
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>3*fps||
-         src+len>Math.min(limit,a.reverseSource.frames)||a.width*a.height*(len+src%fps)>90_000_000)return error('curveLimit');
+         src+len>Math.min(limit,a.reverseSource.frames)||a.width*a.height*(len+src%fps)>90_000_000||
+         profile&&!curveMaskFits(c,a,profile.width,profile.height,len))return error('curveLimit');
       return {speedCurve:CURVE,source:[src,src+len]};
     }
     if(c.speedCurve&&mode!=='100')return error('curveConflict');
@@ -139,7 +161,7 @@
     let id, projectId;
     function status(){
       const t=words(),x=get(), valid=x.clip?.id===id&&x.projectId===projectId;
-      const out=valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors):{error:'selection'};
+      const out=valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
       note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:t.fixed;
@@ -173,7 +195,7 @@
     });
     window.addEventListener('cutstudio:language',localize);localize();
   }
-  const api={active,rate,time,plan,sourceFrames,curveConflict,words,mount};
+  const api={active,rate,time,plan,sourceFrames,curveConflict,curveMaskFits,curveMaskFraction,words,mount};
   if(typeof module==='object')module.exports=api;
   else window.CutStudioRetime=api;
 })();

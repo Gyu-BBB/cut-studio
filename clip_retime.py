@@ -1,5 +1,5 @@
 """Bounded positive clip speed and silent single-frame video holds."""
-from math import floor, isfinite
+from math import floor, isfinite, ceil
 import re
 
 RATES = (50, 75, 100, 125, 150, 200)
@@ -8,14 +8,41 @@ REVERSE_LIMIT = '역재생은 시퀀스와 같은 정수 프레임률로 가져�
 MAX_REVERSE_PIXELS=90_000_000
 LINEAR_CURVE = 'linear-150-50'
 CURVE_LIMIT = '속도 곡선은 시퀀스와 같은 프레임률의 3초 이하 호환 MP4/M4V 영상만 지원해요.'
-CURVE_CONFLICT = '속도 곡선의 배속·추적·마스크·효과 또는 연결된 미디어를 먼저 해제하세요.'
+CURVE_CONFLICT = '이 속도 곡선은 기존 사각형·타원형 위치 추적만 지원해요. 다른 추적·마스크·효과나 미디어 연결은 먼저 해제하세요.'
+CURVE_MASK_PIXELS = 90_000_000
+
+def curve_mask(clip):
+    keys=clip.get('maskKeys')
+    if (clip.get('maskShape') not in ('rectangle','ellipse') or clip.get('maskFeather') or clip.get('maskInvert')
+        or any(clip.get(k) for k in ('cropLeft','cropRight','cropTop','cropBottom'))
+        or not isinstance(keys,list) or not 2<=len(keys)<=16):
+        return False
+    last=-1
+    for k in keys:
+        if (not isinstance(k,dict) or k.get('ease','linear')!='linear' or
+            any(type(k.get(name)) not in (int,float) or not 0<=k[name]<=1 for name in ('t','x','y')) or k['t']<=last):
+            return False
+        last=k['t']
+    return True
+
+def curve_mask_cost(asset, width, height, scale, length):
+    fit=min(width/asset['width'],height/asset['height'])*scale
+    return max(2,ceil(asset['width']*fit/2)*2)*max(2,ceil(asset['height']*fit/2)*2)*length
+
+def curve_source_clock(clip, fps):
+    # T is the timeline PTS of the exact retimed video frame from video_filters().
+    start=round(clip['start']*fps)
+    length=round(clip['duration']*fps)
+    j=f'clip(floor(T*{fps}-{start}+0.5),0,{length-1})'
+    return f'(({start}+floor((3*{length}*({j})-({j})*({j}))/{2*length}))/{fps})'
+
 
 def curve_conflict(clip):
-    return (any(clip.get(k) for k in ('transition','audioCrossfade','audioFX','maskKeys',
+    return (any(clip.get(k) for k in ('transition','audioCrossfade','audioFX',
         'maskFrameEdits','maskSimilarity','maskCompound','stabilization','motionKeys','transformKeys',
         'multicamGroup','trackMatte','effects','lutId','avPeerId','audioDetached','audioFromVideo',
         'fadeIn','fadeOut','audioFadeIn','audioFadeOut')) or
-        (clip.get('maskShape') or 'none')!='none' or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
+        (((clip.get('maskShape') or 'none')!='none' or clip.get('maskKeys')) and not curve_mask(clip)) or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
 
 def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, length):
     if raw.get('speedCurve')!=LINEAR_CURVE or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:

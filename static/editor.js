@@ -401,8 +401,14 @@
   const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
-    if(c.speedCurve&&window.CutStudioRetime.curveConflict({...c,...patch})){
-      notify(window.CutStudioRetime.words().curveConflict,true);return;
+    if(c.speedCurve){
+      const retime=window.CutStudioRetime, next={...c,...patch};
+      if(retime.curveConflict(next)||c.maskKeys?.length&&Object.keys(patch).some(k=>k.startsWith('mask'))){
+        notify(retime.words().curveConflict,true);return;
+      }
+      if(c.maskKeys?.length&&!retime.curveMaskFits(next,sourceOf(c),project.width,project.height,frameCount(c.duration))){
+        notify(retime.words().curveLimit,true);return;
+      }
     }
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
     if(nextBlend&&nextBlend!=='normal'&&nextTransition){notify('혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.',true);return;}
@@ -1593,7 +1599,9 @@
         const aw=media.naturalWidth||media.videoWidth,ah=media.naturalHeight||media.videoHeight, size=Math.min(w/aw,h/ah)*(viz.scale??c.scale);
         const l=aw*(c.cropLeft||0),r=aw*(c.cropRight||0),top=ah*(c.cropTop||0), bottom=ah*(c.cropBottom||0);
         const sw=aw-l-r,sh=ah-top-bottom;
-        const mask=window.CutStudioMask, tracked=window.CutStudioMotion?.sample(c.maskKeys,fraction);
+        const mask=window.CutStudioMask;
+        const maskTime=c.speedCurve&&c.maskKeys?.length?window.CutStudioRetime.curveMaskFraction(c,t,project.fps):fraction;
+        const tracked=window.CutStudioMotion?.sample(c.maskKeys,maskTime);
         const combined=c.maskCompound&&window.CutStudioCompoundMask;
         const hasMask=!combined&&((c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape));
         const corrected=window.CutStudioMaskFrames?.at(c,t,project.fps);
@@ -2348,7 +2356,7 @@
   });
   window.CutStudioRetime?.mount({
     get:()=>{const clip=project.clips.find(c=>c.id===selected);return {
-      clip,neighbors:clip?project.clips.filter(c=>c.id!==clip.id&&c.trackId===clip.trackId):[],asset:clip&&sourceOf(clip),locked:clip&&clipLocked(clip),playhead,fps:project.fps,projectId:project.id,label:clip&&label(clip)
+      clip,neighbors:clip?project.clips.filter(c=>c.id!==clip.id&&c.trackId===clip.trackId):[],asset:clip&&sourceOf(clip),locked:clip&&clipLocked(clip),playhead,fps:project.fps,profile:{width:project.width,height:project.height},projectId:project.id,label:clip&&label(clip)
     };},
     stop,notify,apply:(id,setting)=>mutate(()=>{
       const c=project.clips.find(c=>c.id===id);if(!c)return;

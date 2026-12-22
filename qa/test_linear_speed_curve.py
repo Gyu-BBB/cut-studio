@@ -36,3 +36,19 @@ class LinearSpeedCurve(unittest.TestCase):
         for overrides in ({'kind':'image'},{'fps':25},{'length':91},{'source':70},{'asset':{**asset,'width':3840,'height':2160}}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 cr.validate_curve(raw,**dict(dict(asset=asset,fps=30,start=3,source=37,limit=120,kind='video',max_frame=300,length=61),**overrides))
+
+    def test_only_existing_linear_rectangle_ellipse_track_is_eligible(self):
+        keys=[{'t':0,'x':.2,'y':.3,'ease':'linear'},{'t':1,'x':.7,'y':.5,'ease':'linear'}]
+        for shape in ('rectangle','ellipse'):
+            clip={'speedCurve':cr.LINEAR_CURVE,'maskShape':shape,'maskKeys':keys}
+            self.assertTrue(cr.curve_mask(clip))
+            self.assertFalse(cr.curve_conflict(clip))
+            for patch in ({'maskInvert':True},{'maskFeather':1},{'maskShape':'polygon'},
+                          {'cropTop':.1},{'maskFrameEdits':[{}]},{'maskSimilarity':[{}]},
+                          {'maskKeys':keys[::-1]},
+                          {'maskKeys':[dict(keys[0],ease='smooth'),keys[1]]}):
+                with self.subTest(shape=shape,patch=patch):
+                    self.assertTrue(cr.curve_conflict({**clip,**patch}))
+        asset={'width':160,'height':90}
+        self.assertEqual(cr.curve_mask_cost(asset,1280,720,.25,49),320*180*49)
+        self.assertGreater(cr.curve_mask_cost(asset,3840,2160,4,49),cr.CURVE_MASK_PIXELS)

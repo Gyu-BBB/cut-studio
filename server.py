@@ -686,6 +686,9 @@ def validate(d, *, isolated_assets=None):
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)
         length_f=retime[0] if retime else min(max_length,requested)
         start,src,dur=start_f/fps,source_f/fps,length_f/fps
+        if (c.get('speedCurve') and c.get('maskKeys') and
+            clip_retime.curve_mask_cost(a,*frame,number(c.get('scale'),1,.05,4),length_f)>clip_retime.CURVE_MASK_PIXELS):
+            raise ValueError(clip_retime.CURVE_LIMIT)
         patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
@@ -1170,11 +1173,17 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain=[f'[cmout{i}]format=rgba']
                         elif c['maskShape']!='none':
                             mx,my=f"{c['maskX']:.6f}",f"{c['maskY']:.6f}"
-                            polygon_shift=None
+                            polygon_shift=None;source_clock=None
                             if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse','polygon'):
                                 mx,my=overlay_position(c['maskKeys'],start,d)
-                                mx=re.sub(r'\bt\b','T',mx).replace('main_w','1').replace('overlay_w','0')
-                                my=re.sub(r'\bt\b','T',my).replace('main_h','1').replace('overlay_h','0')
+                                if speed_curve:
+                                    if not clip_retime.curve_mask(c):raise ValueError(clip_retime.CURVE_CONFLICT)
+                                    similarity_pixels+=cw*ch*round(d*fps)
+                                    if similarity_pixels>clip_retime.CURVE_MASK_PIXELS:raise ValueError(clip_retime.CURVE_LIMIT)
+                                    source_clock=clip_retime.curve_source_clock(c,fps)
+                                clock='ld(6)' if source_clock else 'T'
+                                mx=re.sub(r'\bt\b',clock,mx).replace('main_w','1').replace('overlay_w','0')
+                                my=re.sub(r'\bt\b',clock,my).replace('main_h','1').replace('overlay_h','0')
                                 if c['maskShape']=='polygon':
                                     origin=c['maskKeys'][0]
                                     polygon_shift=(f'({mx})-{origin["x"]:.12f}',f'({my})-{origin["y"]:.12f}')
@@ -1198,7 +1207,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 if similarity_pixels>mask_similarity.MAX_RENDER_PIXELS:
                                     raise ValueError('회전·크기 마스크 추적의 출력 계산량이 너무 커요. 해상도, 추적 클립 수 또는 길이를 줄이세요.')
                             geometry=mask_similarity.alpha_coordinates(keys,start,d,mx,my) if keys else None
-                            chain += [alpha_filter(c,mx,my,shape,geometry,polygon_shift)]
+                            chain += [alpha_filter(c,mx,my,shape,geometry,polygon_shift,source_clock)]
                         if static_refined_mask:
                             # Cache the fully masked still once; fades and transform keyframes remain timed.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']

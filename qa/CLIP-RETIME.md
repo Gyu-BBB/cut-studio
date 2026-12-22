@@ -96,8 +96,9 @@ The existing fixed-rate audio tempo filter cannot implement a continuous
 time curve with verified pitch/sync, and browser preview seeks individual
 frames instead of playing natively at a changing rate; continuous
 real-time playback smoothness is not certified. Other tracks keep their
-audio. No linked media, transitions, tracking, masks or timed effects with
-this curve. Native project reopening preserves it; unsupported external
+audio. No linked media, transitions, complex masks or timed effects with
+this curve. Existing hard rectangle/ellipse position tracks are supported
+as described below. Native project reopening preserves it; unsupported external
 edit interchange and MCP rendering reject it, rather than quietly rendering
 1×. Source must match the timeline’s integer FPS per the conservative
 H.264 MP4/M4V source metadata check, 8 frames to 3 seconds, with the bounded
@@ -116,3 +117,33 @@ start and duration. Sampled IDs were 37, 57, 74, 87, 97. A real AAC tone
 peaked at 8,360 before retiming and decoded to exactly zero for the curved
 clip, and original bytes remained unchanged. An invalid saved curve
 identifier is rejected without changing the existing project.
+
+### Existing mask tracking under the continuous curve
+
+First run ordinary **position mask tracking at 1×** (or open a project
+with the existing keys), then select the silent continuous curve. A hard
+rectangle or ellipse mask with 2–16 ordered linear position keys keeps its
+original source-relative anchors. The compositor evaluates the mask at the
+exact selected source frame, including at held/repeated source frames.
+Restoring 1× uses the same untouched keys at their original times. To
+change tracking or mask geometry, return to 1× first.
+
+Polygon/feather/invert, source crop, nonlinear mask interpolation,
+similarity/scale/rotation tracking and individual mask frame corrections
+are deliberately excluded. A 90-million working-mask pixel-frame budget
+limits the tracked layer (and the renderer's total tracked-mask work).
+The underlying retime speed, silent audio and source restrictions stay
+unchanged; this does not claim uninterrupted real-time playback.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_curve_mask_sync_browser.cjs
+
+In Mac Chrome, known source-relative keys followed a generated moving
+marker through separate rectangle and ellipse projects. For each shape,
+all 49 frames in each baseline and retimed 30 fps H.264 export matched
+the original frame identities, and mask centers aligned to the visible
+markers within 3 px. Ten preview positions per shape matched after
+save/reopen, with all original position keys preserved. At output frame
+24 the decoded source marker is frame 39; the ROI mask center was 181 px
+instead of the 157.5 px expected if it had incorrectly followed timeline
+time. This verifies application of known keys, not tracker accuracy on
+real footage.
