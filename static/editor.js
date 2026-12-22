@@ -3618,6 +3618,9 @@
       mutate(()=>project.assets.push(asset));return true;
     },
     addLayers:(layers,pid,mode)=>{
+      if(mode==='smart-raster'&&(project.clips.length||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
+          !Number.isSafeInteger(layers[0]?.asset?.width)||!Number.isSafeInteger(layers[0]?.asset?.height)||
+          Math.max(layers[0].asset.width,layers[0].asset.height)>512||layers[0]?.matteAsset))return false;
       if(mode==='invert-adjustment'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.tracks.length>14||
           layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||layers[0]?.matteAsset||
           typeof layers[0]?.adjustmentName!=='string'||typeof layers[0]?.adjustmentEnabled!=='boolean'||
@@ -3675,6 +3678,7 @@
                     scale:Math.max(width/project.width,height/project.height)};
           })():{};
           const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...place,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...((mode==='blend-pair'||mode==='masked-blend'||mode==='rgb16-copy')&&l.blendMode&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
+          if(mode==='smart-raster')c.linkedSource={version:1,originalId:l.asset.id};
           project.clips.push(c);
           if(mode==='invert-adjustment'){
             const ownerId=uid();

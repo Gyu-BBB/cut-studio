@@ -2753,6 +2753,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/invert':
                 import psd_invert_import
                 return psd_invert_import.dispatch(self,store_media)
+            if self.path=='/api/psd/smart-raster':
+                import psd_smart_raster
+                return psd_smart_raster.dispatch(self,store_media,FFMPEG)
             if self.path=='/api/psd/folder-children':
                 import psd_group_import
                 return psd_group_import.dispatch(self,store_media)
