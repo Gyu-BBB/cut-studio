@@ -1,0 +1,95 @@
+"""Bounded native single-track ripple deletion in a fresh private project."""
+from uuid import uuid4
+
+from edit_preflight import _frame, preview_delete_clip, snapshot_revision
+from edit_split_copy import _reserved_ids
+from mcp_read_store import REVISION, ProjectStore, ReadFault, _id
+from mcp_split_copy_store import PrivateApprovedCopyPublisher, _validated_result
+
+MAX_SHIFTED_CLIPS=8
+
+
+def _validate(project_id,clip_id,track_id,expected_revision):
+    for ident in (project_id,clip_id,track_id):_id(ident)
+    if type(expected_revision) is not str or not REVISION.fullmatch(expected_revision):
+        raise ReadFault('INVALID_REVISION')
+
+
+class RippleDeleteStore(ProjectStore):
+    def _plan_ripple_delete(self,project_id,clip_id,track_id,expected_revision):
+        _validate(project_id,clip_id,track_id,expected_revision)
+        summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:raise ReadFault('REVISION_MISMATCH')
+        def native(ident):
+            check=preview_delete_clip(project,{'projectId':project_id,'clipId':ident,
+                                                'expectedRevision':expected_revision})
+            if not check['ok']:raise ReadFault(check['error']['code'])
+            return check['before']
+        removed=native(clip_id)
+        if removed['trackId']!=track_id:raise ReadFault('RIPPLE_DELETE_TRACK_MISMATCH')
+        for t in project['tracks']:
+            if t['id']==track_id and t.get('role'):raise ReadFault('RIPPLE_DELETE_SPECIAL_ROLE')
+            if t['id']!=track_id and t.get('syncRipple'):raise ReadFault('RIPPLE_DELETE_SYNC_TRACK')
+        fps=summary['fps']
+        left,pivot=removed['sequenceInFrame'],removed['sequenceOutFrame']
+        delta=pivot-left
+        shifted=[]
+        for c in project['clips']:
+            matte=c.get('trackMatte')
+            if matte and (type(matte) is not dict or c['trackId']==track_id or matte.get('track')==track_id):
+                raise ReadFault('RIPPLE_DELETE_MATTE')
+            if c['id']==clip_id or c['trackId']!=track_id:continue
+            at,length=(_frame(c.get(k),fps) for k in ('start','duration'))
+            if at is None or length is None or length<1:raise ReadFault('BAD_SNAPSHOT')
+            if at<pivot and at+length>left:raise ReadFault('RIPPLE_DELETE_OVERLAP')
+            if at>=pivot:shifted.append((at,at+length,c['id']))
+        if len(shifted)>MAX_SHIFTED_CLIPS:raise ReadFault('RIPPLE_DELETE_LIMIT')
+        shifted.sort()
+        for a,b in zip(shifted,shifted[1:]):
+            if b[0]<a[1]:raise ReadFault('RIPPLE_DELETE_OVERLAP')
+        changes=[]
+        for at,end,ident in shifted:
+            before=native(ident)
+            changes.append({'clipId':ident,'fromFrame':at,'toFrame':at-delta,
+                'endFrameExclusive':end-delta,'sourceInFrame':before['sourceInFrame'],
+                'sourceOutFrameExclusive':before['sourceOutFrame']})
+        return {'ok':True,'kind':'ripple_delete_preview','projectId':project_id,'revision':expected_revision,
+            'clipId':clip_id,'trackId':track_id,'fps':fps,'removeStartFrame':left,
+            'removeEndFrameExclusive':pivot,'shiftByFrames':-delta,'shifted':changes,
+            'sourceUnchanged':True},project
+
+    def preview_ripple_delete(self,project_id,clip_id,track_id,expected_revision):
+        with self._lock:
+            plan,_=self._plan_ripple_delete(project_id,clip_id,track_id,expected_revision)
+            return plan
+
+
+class ApprovedRippleDeleteStore(PrivateApprovedCopyPublisher,RippleDeleteStore):
+    def __init__(self,data_root,approval):
+        _validate(*approval)
+        super().__init__(data_root)
+        try:self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_ripple_delete_copy(self,project_id,clip_id,track_id,expected_revision):
+        args=(project_id,clip_id,track_id,expected_revision)
+        _validate(*args)
+        if args!=self._approval:raise ReadFault('RIPPLE_DELETE_NOT_APPROVED')
+        with self._lock:
+            if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            plan,project=self._plan_ripple_delete(*args)
+            pid=uuid4().hex
+            if pid in _reserved_ids(project):raise ReadFault('ID_COLLISION')
+            moves={row['clipId']:row['toFrame']/plan['fps'] for row in plan['shifted']}
+            project['id']=pid
+            project['clips']=[c|{'start':moves[c['id']]} if c['id'] in moves else c
+                              for c in project['clips'] if c['id']!=clip_id]
+            result,payload=_validated_result(plan|{'kind':'ripple_delete_copy','sourceProjectId':project_id,
+                'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),'project':project})
+            self._publish(payload,pid,project_id,expected_revision)
+            return {k:v for k,v in result.items() if k!='project'}

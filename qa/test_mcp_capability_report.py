@@ -19,6 +19,7 @@ class CapabilityReportQA(unittest.TestCase):
             # Non-persisted placeholders: constructors validate shape only; no
             # approved tools are called. Every host starts with no media/project.
             args={
+                '--approve-ripple-delete-copy':('project','clip','v1',rev),
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-track-insert-copy':('project','audio',rev),
@@ -96,7 +97,7 @@ class CapabilityReportQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,msg)
 
                 rows={m['startupFlag']:m for m in report['availableModes']}
-                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-track-order-preview','--enable-cross-track-move-preview','--enable-clip-audio-eq-preview','--enable-clip-compressor-preview','--enable-clip-limiter-preview','--enable-frame-addresses','--enable-source-status',
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-track-order-preview','--enable-cross-track-move-preview','--enable-ripple-delete-preview','--enable-clip-audio-eq-preview','--enable-clip-compressor-preview','--enable-clip-limiter-preview','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-alignment-preview','--enable-title-spacing-preview','--enable-title-font-preview','--enable-sdr-exposure-preview','--enable-sdr-white-balance-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
@@ -116,6 +117,7 @@ class CapabilityReportQA(unittest.TestCase):
                             'full_editor_feature_parity','remote_agent_and_provider_integration'):
                     self.assertEqual(gaps[key],'unavailable')
                 self.assertEqual(gaps['marker_edit'],'bounded')
+                self.assertEqual(gaps['single_track_ripple_delete'],'bounded')
                 self.assertEqual(gaps['cross_track_clip_move'],'bounded')
                 self.assertEqual(gaps['empty_track_reorder'],'bounded')
                 self.assertEqual(gaps['empty_track_insertion'],'bounded')
