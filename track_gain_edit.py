@@ -21,7 +21,7 @@ def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
-def _mixer_snapshot(project,request,fields):
+def _mixer_snapshot(project,request,fields,*,allow_caption=False):
     if (type(request) is not dict or set(request)!=fields
         or not _id(request['projectId']) or not _id(request['trackId'])
         or type(request['expectedRevision']) is not str or not _REV.fullmatch(request['expectedRevision'])):
@@ -45,7 +45,7 @@ def _mixer_snapshot(project,request,fields):
         return None,_error('TRACK_UNAVAILABLE')
     if track.get('type') not in ('visual','audio') or ('locked' in track and type(track['locked']) is not bool):
         return None,_error('BAD_SNAPSHOT')
-    if track.get('role')=='caption':
+    if track.get('role')=='caption' and not allow_caption:
         return None,_error('CAPTION_TRACK_UNSUPPORTED')
     if track.get('locked'):
         return None,_error('TRACK_LOCKED')
@@ -137,3 +137,34 @@ def track_solo_copy(project,request,*,new_project_id):
         return check
     return _publishable_copy(saved,check,new_project_id,'audioSolo',
                              True if check['targetAudioSolo'] else None,'track_solo_copy')
+
+_MUTE_FIELDS={'projectId','trackId','muted','expectedRevision'}
+
+
+def _mute_preview(project,request):
+    if type(request) is not dict or type(request.get('muted')) is not bool:
+        return None,_error('BAD_TRACK_MUTE_REQUEST')
+    state,error=_mixer_snapshot(project,request,_MUTE_FIELDS,allow_caption=True)
+    if error:
+        return None,_error('BAD_TRACK_MUTE_REQUEST') if error['error']['code']=='BAD_TRACK_MIX_REQUEST' else error
+    saved,revision,track=state
+    before=track.get('muted',False)
+    if type(before) is not bool:
+        return None,_error('BAD_SNAPSHOT')
+    target=request['muted']
+    if target==before:
+        return None,_error('TRACK_MUTE_NO_CHANGE')
+    kind='caption' if track['type']=='visual' and track.get('role')=='caption' else track['type']
+    return saved,{'ok':True,'kind':'track_mute_preview','projectId':saved['id'],'revision':revision,
+                  'trackId':track['id'],'trackKind':kind,'beforeMuted':before,'targetMuted':target}
+
+
+def preview_track_mute(project,request):
+    return _mute_preview(project,request)[1]
+
+
+def track_mute_copy(project,request,*,new_project_id):
+    saved,check=_mute_preview(project,request)
+    if not check['ok']:
+        return check
+    return _publishable_copy(saved,check,new_project_id,'muted',check['targetMuted'],'track_mute_copy')

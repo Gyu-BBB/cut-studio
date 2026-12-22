@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-track-mute-preview',('preview_track_mute',),'read_only',False,False,'Exact saved Boolean track mute/visibility preview for audio, visual or caption track.'),
+    ('--approve-track-mute-copy',('preview_track_mute','apply_approved_track_mute_copy'),'approved_copy_only',True,False,'One approved native track mute/visibility flag in a new project only.'),
     ('--enable-track-solo-preview',('preview_track_solo',),'read_only',False,False,'Exact saved boolean solo preview for one unlocked non-caption track.'),
     ('--approve-track-solo-copy',('preview_track_solo','apply_approved_track_solo_copy'),'approved_copy_only',True,False,'One approved mixer solo flag in a new native project only.'),
     ('--enable-track-gain-preview',('preview_track_gain',),'read_only',False,False,'Exact saved mixer gain preview on one unlocked non-caption track; no audio analysis.'),

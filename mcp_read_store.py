@@ -9,7 +9,7 @@ import re
 import stat
 import threading
 
-from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS, stored_gain_tenths, preview_track_gain, preview_track_solo
+from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS, stored_gain_tenths, preview_track_gain, preview_track_solo, preview_track_mute
 from marker_placement import MAX_MARKERS, preview_marker_placement, preview_marker_move, preview_marker_omission
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
@@ -374,6 +374,22 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_track_solo(project,{'projectId':project_id,'trackId':track_id,
             'audioSolo':audio_solo,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_track_mute(self,project_id,track_id,muted,expected_revision):
+        _id(project_id); _id(track_id)
+        if type(muted) is not bool:
+            _fault('BAD_TRACK_MUTE_REQUEST')
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_track_mute(project,{'projectId':project_id,'trackId':track_id,
+            'muted':muted,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

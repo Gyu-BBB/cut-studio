@@ -23,6 +23,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-trim-copy':('project','clip','2','7',rev),
                 '--approve-move-copy':('project','clip','v1','7',rev),
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
+                '--approve-track-mute-copy':('project','a1','true',rev),
                 '--approve-track-solo-copy':('project','a1','true',rev),
                 '--approve-track-gain-copy':('project','a1','-65',rev),
                 '--approve-slide-copy':('project','left','center','right','v1','-2',rev),
@@ -68,7 +69,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{FLAG,'--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
-                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview'})
+                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))

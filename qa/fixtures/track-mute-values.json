@@ -1,0 +1,8 @@
+[
+  {"track":"v1","muted":true,"soloActive":false,"audioInMix":true},
+  {"track":"caption","muted":true,"soloActive":false,"audioInMix":true},
+  {"track":"a1","muted":true,"soloActive":false,"audioInMix":false},
+  {"track":"v1","muted":false,"soloActive":true,"audioInMix":false},
+  {"track":"a1","muted":false,"soloActive":true,"audioInMix":false},
+  {"track":"caption","muted":false,"soloActive":true,"audioInMix":false}
+]

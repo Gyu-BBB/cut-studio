@@ -324,3 +324,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 Use `true` or `false` exactly as the startup argument. The exclusive host can call `apply_approved_track_solo_copy` with the same exact reviewed project, track, Boolean and revision. It only changes the copied track's native `audioSolo` value: `true` is saved and `false` removes the override. One atomic new project ID is published under owner-only pinned storage; no original write, mute, gain, effect, media or export changes. The browser mixer already uses this storage behavior.
+
+### Track mute/visibility in a new project copy
+
+\`--enable-track-mute-preview\` exposes \`preview_track_mute(project_id, track_id, muted, expected_revision)\`. It requires a strict JSON Boolean and an unlocked saved audio, visual or caption track. A no-op is rejected. The editor's own meaning of the native field is preserved: it mutes an audio track, hides a visual track and gates its audio, or hides a caption track. Solo and gain are not changed. Muting a track with a solo flag can change which tracks are effectively heard, without clearing that solo flag.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-track-mute-copy SOURCE_ID TRACK_ID true sha256:REVIEWED_REVISION
+\`\`\`
+
+Use \`true\` or \`false\` literally. The exclusive mode also exposes \`apply_approved_track_mute_copy\` with the exact approved project, track, Boolean and saved revision. One owner-only pinned UUID copy is published without replacing existing files. The only selected track value changed is its explicit native \`muted\` Boolean; project identity changes for the copy. Responses do not include names or media. There is no original write, audio processing or concealment of any copied source asset.
