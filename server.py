@@ -1982,6 +1982,9 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media,allow_mask=True)
             if self.path=='/api/psd/layers':
                 return psd_layers.dispatch(self,store_media)
+            if self.path=='/api/psb/export-layers':
+                import psb_export
+                return psb_export.dispatch(self,validate,read_asset,FFMPEG)
             if self.path=='/api/psb/editable-layers':
                 import psb_layers
                 return psb_layers.dispatch(self,store_media)

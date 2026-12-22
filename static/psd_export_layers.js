@@ -68,6 +68,25 @@
         finally{matte.disabled=false;}
       });
     }
+    if(getMatteRequest){
+      const psb=document.createElement('button');psb.type='button';psb.id='psb-layered-export';viewer.append(psb);
+      const words=()=>document.documentElement.lang==='en'?['Layered PSB','One or two full-canvas RGBA PNGs, with an opaque lower layer','This frame needs an opaque ordinary PNG base and at most one unmodified PNG overlay for editable PSB export.','Saved editable PSB raster layers.']:
+        ['레이어 PSB','불투명한 아래 레이어와 전체 크기 RGBA PNG 최대 두 장','편집 가능한 PSB는 불투명한 기본 PNG와 효과 없는 PNG 오버레이 한 장까지만 지원해요.','편집 가능한 PSB 픽셀 레이어를 저장했어요.'];
+      const refreshPsb=()=>{[psb.textContent,psb.title]=words();};refreshPsb();
+      new MutationObserver(refreshPsb).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      psb.addEventListener('click',async()=>{
+        if(psb.disabled)return;
+        psb.disabled=true;
+        try{
+          const response=await fetch('/api/psb/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()), a=document.createElement('a');
+          a.href=url;a.download='cut-studio-layers.psb';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);notify(words()[3]);
+        }catch{notify(words()[2],true);}
+        finally{psb.disabled=false;}
+      });
+    }
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }

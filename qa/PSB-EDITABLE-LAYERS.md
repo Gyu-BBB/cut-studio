@@ -33,8 +33,29 @@ is a positive 101×55 PackBits example: both source PNG layers preserve their
 different alpha/placement and Cyrillic names, independent composition of
 decoded assets matched all pixels of the actual macOS `sips` reference,
 and saved timeline reopened and exported. The source file hash stayed put.
-No Adobe host and no native PSB export claimed.
+No Adobe host; a limited native PSB export is described below.
 
 `CUT_STUDIO_PSB_LAYER_FIXTURE=/tmp/psb-fixtures/2layers.psb python3 -B -m unittest qa.test_psb_layers qa.test_psb_composite`
 
 `CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSB_LAYER_FIXTURE=/tmp/psb-fixtures/2layers.psb node qa/test_psb_layers_browser.cjs`
+
+
+## Editable native PSB export
+**Layered PSB** explicitly downloads a PSB v2 RAW snapshot of one normal,
+opaque, unmodified full-canvas RGBA PNG and optionally one centered RGBA PNG
+overlay. Both are in source-project raster geometry; the alpha and record
+opacity of the upper layer remain separately editable. Output uses native
+64-bit section and channel lengths, RGB8 planar composite and exact local
+sRGB ICC. It retains the existing 2M-pixel / one-operation scope, has no
+layer mask/effects/timeline exchange or large-document promise, and never
+falls back to a Composite PNG or Layered PSD. Unsupported inputs refuse.
+
+Mac browser proof: re-exported the synthetic loose two-layer import as a
+downloadable PSB, decoded it independently through macOS sips and FFmpeg
+with pixel-exact agreement to the ordinary editor PNG, imported the PSB
+again into a fresh project and independently decoded both separate RGBA
+assets byte-for-byte. Names, layer opacity and preview survived save/reopen;
+a translucent lower layer was refused. Focused writer tests also cover the
+one-layer route, profile and exact native RAW bank lengths. The original
+external PackBits input test still passes. This is not a Photoshop-host
+claim.

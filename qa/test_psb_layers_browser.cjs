@@ -68,10 +68,43 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const pix=(buf,x,y)=>[...buf.subarray(4*(y*720+x),4*(y*720+x)+4)];
   assert.deepEqual(pix(program,10,10),[255,0,0,255]);
   assert.deepEqual(pix(program,120,120),[159,96,0,255]);
+
+  const sourceDoc=id, original=doc;
+  const exportPsb=async()=>{
+   const out=fs.mkdtempSync(path.join(c.store,'psb-raw-'));
+   await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:out});
+   const reply=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/psb/export-layers');
+   await p.click('#psb-layered-export');
+   const response=await reply;if(!response.ok())throw Error(await response.text());
+   for(let i=0;i<120;i++){
+    const n=fs.readdirSync(out).find(f=>f.endsWith('.psb'));
+    if(n)return path.join(out,n);
+    await new Promise(r=>setTimeout(r,50));
+   }
+   throw Error('Expected actual PSB download');
+  };
+  const exported=await exportPsb();
+  const nativePsb=fs.readFileSync(exported);
+  const flat=exported+'.png';
+  cp.execFileSync('/usr/bin/sips',['-s','format','png',exported,'--out',flat]);assert.deepEqual(decode(flat),program);
+  id='psb-export-roundtrip';await init();await reopen(0);
+  await upload(exported);await settle('last');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  const roundtrip=await save();
+  assert.deepEqual(roundtrip.tracks.map(x=>x.name),original.tracks.map(x=>x.name));
+  assert.deepEqual(roundtrip.clips.map(x=>x.opacity),original.clips.map(x=>x.opacity));
+  for(const [i,clip] of roundtrip.clips.entries()){
+   assert.deepEqual(decode(actualSource(clip.assetId)),decode(actualSource(original.clips[i].assetId)));
+  }
+  await reopen(2);assert.deepEqual(await download(),program);assert.deepEqual(fs.readFileSync(exported),nativePsb);
+  id=sourceDoc;await reopen(2);
   await p.$eval('.tl-clip[data-clip-id="'+doc.clips[1].id+'"]',n=>n.focus());await p.keyboard.press('Enter');
   await p.$eval('#inspector [data-clip-field=opacity]',n=>{n.value='0';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));});
   assert.equal((await save()).clips[1].opacity,0);
   await reopen(2);program=await download();assert.deepEqual(pix(program,120,120),[255,0,0,255]);
+
+  const invalid={...doc,clips:doc.clips.map((r,i)=>i===0?{...r,opacity:.5}:r)};
+  const refusal=await fetch(c.info+'api/psb/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify({project:invalid,frame:0})});
+  assert.equal(refusal.status,400);
   if(process.env.CUT_STUDIO_PSB_LAYER_FIXTURE){
    const real=process.env.CUT_STUDIO_PSB_LAYER_FIXTURE;
    const sha=()=>crypto.createHash('sha256').update(fs.readFileSync(real)).digest('hex');
@@ -93,6 +126,6 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
    assert.equal(sha(),'863c51eb4d4e72214a3cbdf06a0594c485e4262d899318b1ba914d4c848382ab');
   }
   assert.deepEqual(c.errors,[]);
-  console.log('Editable PSB: strict consent/refusal, native layers and edits survive reopen, exact synthetic PNG and pinned actual independent sips composite.');
+  console.log('Editable PSB: strict consent/refusal, native layers and edits survive reopen, PSB native export/sips/reimport exact, synthetic PNG and pinned actual independent sips composite.');
  }finally{await c.cleanup();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
