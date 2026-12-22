@@ -1,7 +1,15 @@
-# FX-10: Noise reduction and film grain
+# FX-10 · 노이즈 감소 및 고정 시드 그레인
 
-Use the Noise reduction and film grain entry in the Effects stack on image/video clips. Noise reduction blends compatible adjacent RGB pixels; a 28-level RGB difference gate keeps high-contrast detail from being averaged across strong edges. Low-contrast fine detail can still soften. Grain strength and seed are independent of reduction. At full strength the seeded monochrome pattern spans up to ±24 8-bit levels. It is a stationary deterministic pattern, not animated or a camera/film stock simulation; changing the seed changes the texture. Both strengths zero bypass processing.
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_noise_grain_browser.cjs
+```
 
-WebGL and FFmpeg implement the same bounded SDR filter, preserving alpha; preview at a different resolution and lossy output can change the appearance. No temporal denoising, automatic noise estimation, HDR, or interchange effect preservation. The combined render budget is 75 million affected pixels for the stack (one frame per still image, each affected frame for video); at 720p this allows about 2.7 seconds at 30 fps for one effect. Longer or higher-resolution work can hit the limit. Existing files and saved clips are not overwritten.
+Mac mini의 실제 Chrome에서 합성 SDR 사진과 H.264 영상(1280×720, 30fps, 2프레임)을 검사합니다. 평탄한 회색에 ±12 밝기 잡음을 더하고, 다른 부분에는 폭 1픽셀의 고대비 수직선과 단일 밝은 픽셀을 배치합니다. 같은 원본을 효과 없이 먼저 내보낸 뒤, 노이즈 감소 75%에서 다시 내보냅니다. 디코딩 RGB의 회색 성분을 잡음 없는 기준과 대조하여, 평탄 영역과 세부 영역의 각 16×16 픽셀을 프레임마다 독립 채점합니다.
 
-Run `PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_noise_grain_browser.cjs`. In real Mac Chrome and the PNG output, a flat checker noise fixture dropped from 12 to 6 RMS at the default strength, while the high-contrast 240 detail sample stayed 240 and the measured step stayed 82. Same-seed repeated PNG export decoded to identical RGBA bytes; another seed changed texture, and reopening kept it. Test also samples decoded MP4 vs preview, confirms transparent source pixels; native save/reopen, English label, zero reduction bypass, and rejection of unsupported interchange.
+- 평탄 무늬의 기준 오차 RMS: 두 영상 프레임 모두 10.834 → 6.391, 약 41% 감소.
+- 1픽셀 세로줄 영역의 기준 오차 RMS: 두 영상 프레임 모두 2.703 → 1.510. 이 고대비 무늬에서 세부 손실은 관찰되지 않음.
+- 그레인 강도 80%, 시드 23으로 두 번 내보낸 영상은 두 프레임의 디코딩 RGBA가 동일. MP4 컨테이너 바이트 동일성을 뜻하지 않음.
+- 스틸 PNG도 반복 렌더링 시 디코딩 RGBA 전체가 동일하며 투명 픽셀의 알파 유지. 시드를 24로 바꾸면 미리보기 패턴 변화. 저장했던 프로젝트를 다시 열면 시드 23의 미리보기 복원.
+- 미리보기와 압축 출력은 같은 샘플 위치를 비교하되, MP4 압축 및 색 변환 허용 오차를 적용. 측정된 영상 노이즈 감소의 미리보기와 MP4 최대 차이는 8비트 기준 3. PNG의 표본 미리보기 일치도 별도 확인.
+
+공간 기반 SDR 처리의 합성 샘플 검증입니다. 실제 센서 잡음 전반, 낮은 대비의 세부, 시간축 노이즈 제거, 움직이거나 크기를 조절할 수 있는 그레인, 긴 영상 처리, Adobe 효과 프리셋 호환은 증명하지 않습니다.
