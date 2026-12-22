@@ -21,3 +21,10 @@ class CloneStampTest(unittest.TestCase):
                 clone_stamp.normalize(dict(self.doc,**patch),'r',self.assets)
         self.assets['r']['height']=179
         with self.assertRaises(ValueError):clone_stamp.normalize(self.doc,'r',self.assets)
+
+    def test_validate_exact_healing_recipe_and_minimum_radius(self):
+        healing=dict(self.doc,version=2,mode='healing')
+        self.assertEqual(clone_stamp.normalize(healing,'r',self.assets),healing)
+        for patch in (dict(mode='clone'),dict(version=1),dict(mode=[]),dict(radius=3)):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                clone_stamp.normalize(dict(healing,**patch),'r',self.assets)

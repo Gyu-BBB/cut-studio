@@ -1239,7 +1239,7 @@
       const b=el('button','edit-brush-layer',stampEditor.label());
       b.id='stamp-edit';b.type='button';b.addEventListener('click',()=>stampEditor.open(clip.id));$('inspector').append(b);
       if(clip.stampDocument){
-        const toggle=el('button','edit-brush-layer',stampEditor.toggle(clip.stampDocument.enabled));
+        const toggle=el('button','edit-brush-layer',stampEditor.toggle(clip.stampDocument));
         toggle.id='stamp-toggle';toggle.type='button';toggle.addEventListener('click',()=>{
           const current=project.clips.find(x=>x.id===clip.id);
           if(!current?.stampDocument||clipLocked(current))return;
@@ -2186,7 +2186,7 @@
       const old=ctx.doc?.rasterId;
       const replace=old&&!project.clips.some(c=>c!==clip&&(c.assetId===old||c.regionDocument?.originalId===old||stampRef(c,old)));
       if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
-      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent('Clone stamp.png')});
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===2?'Healing.png':'Clone stamp.png')});
       if(!same())throw Error(tr('편집하는 동안 클립이 변경됐어요.'));
       mutate(()=>{
         project.assets.push(asset);clip.stampDocument={...doc,rasterId:asset.id};clip.assetId=asset.id;
