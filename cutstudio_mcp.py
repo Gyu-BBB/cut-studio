@@ -4886,6 +4886,19 @@ class ApprovedGRDPreview(TypedDict):
     registeredInEditor: Literal[False]
 
 
+class ApprovedABRLayout(TypedDict):
+    kind: Literal['approved_abr_geometric_layout']
+    tipWidth: Annotated[int, Field(strict=True, ge=1, le=32)]
+    tipHeight: Annotated[int, Field(strict=True, ge=1, le=32)]
+    diameterPx: Annotated[int, Field(strict=True, ge=2, le=64)]
+    spacingPercent: Annotated[int, Field(strict=True, ge=5, le=100)]
+    dabWidth: Annotated[int, Field(strict=True, ge=1, le=64)]
+    dabHeight: Annotated[int, Field(strict=True, ge=1, le=64)]
+    visibleWidth: Annotated[int, Field(strict=True, ge=1, le=32)]
+    visibleHeight: Annotated[int, Field(strict=True, ge=1, le=32)]
+    installedInEditor: Literal[False]
+
+
 PATScale=Annotated[int,Field(strict=True,ge=1,le=8)]
 PATRepeat=Annotated[int,Field(strict=True,ge=1,le=16)]
 
@@ -5036,6 +5049,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
+        'get_approved_abr_layout': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_ABR_LAYOUT_ARGUMENTS'),
         'get_approved_pat_layout': (TypeAdapter(ApprovedPATLayoutArguments),
             ApprovedPATLayoutArguments.__required_keys__, 'INVALID_PAT_LAYOUT_ARGUMENTS'),
         'get_approved_ase_palette': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5584,6 +5599,7 @@ def create_server(
     allow_edl=False,
     allow_package=False,
     allow_grd_preview=False,
+    allow_abr_layout=False,
     allow_pat_layout=False,
     allow_ase_palette=False,
     allow_audio_import=False,
@@ -5836,6 +5852,7 @@ def create_server(
         allow_edl,
         allow_package,
         allow_grd_preview,
+        allow_abr_layout,
         allow_pat_layout,
         allow_ase_palette,
         allow_audio_import,
@@ -5955,6 +5972,7 @@ def create_server(
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
+        'Cut Studio Approved ABR Layout' if allow_abr_layout else
         'Cut Studio Approved PAT Layout' if allow_pat_layout else
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
@@ -6549,6 +6567,16 @@ def create_server(
                                      opacity_percent:GRDOpacity)->ApprovedGRDPreview:
             """Inspect exact staged linear GRD endpoints and native application geometry without registering a layer."""
             try:return store.get_approved_grd_preview(approval_id,width,height,angle,opacity_percent)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_abr_layout:
+        from mcp_approved_abr_layout import ApprovedABRLayoutStore
+        if not isinstance(store,ApprovedABRLayoutStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_abr_layout(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedABRLayout:
+            """Measure one exact approved private tiny geometric native ABR brush without installing it."""
+            try:return store.get_approved_abr_layout(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_pat_layout:
@@ -9216,6 +9244,8 @@ def main():
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
     modes.add_argument('--approve-grd-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect exact staged simple linear two-endpoint RGB and alpha GRD (up to 4 KiB).')
+    modes.add_argument('--approve-abr-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Read only one exact private staged tiny native ABR geometric bitmap tip layout.')
     modes.add_argument('--approve-pat-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only exact staged opaque raw RGB8 PAT (16 KiB / 64px tile) and native layout bounds.')
     modes.add_argument('--approve-ase-palette',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -9864,6 +9894,10 @@ def main():
             from mcp_grd_preview import ApprovedGRDPreviewStore
             if len(args.approve_grd_preview)!=1:raise ReadFault('INVALID_GRD_PREVIEW_APPROVAL')
             store=ApprovedGRDPreviewStore(args.data_root,tuple(args.approve_grd_preview[0]))
+        elif args.approve_abr_layout is not None:
+            from mcp_approved_abr_layout import ApprovedABRLayoutStore
+            if len(args.approve_abr_layout)!=1:raise ReadFault('INVALID_ABR_LAYOUT_APPROVAL')
+            store=ApprovedABRLayoutStore(args.data_root,tuple(args.approve_abr_layout[0]))
         elif args.approve_pat_layout is not None:
             from mcp_approved_pat_layout import ApprovedPATLayoutStore
             if len(args.approve_pat_layout)!=1:raise ReadFault('INVALID_PAT_LAYOUT_APPROVAL')
@@ -10908,6 +10942,7 @@ def main():
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
+                      allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,
                       allow_audio_import=args.approve_audio_import is not None,

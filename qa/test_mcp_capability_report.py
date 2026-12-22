@@ -11,6 +11,7 @@ from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
     '--approve-psd-pixel-layers',
+    '--approve-abr-layout',
     '--approve-psd-composite-import',
     '--approve-stamp-clone-copy',
     '--approve-brush-dab-add-copy',
@@ -65,6 +66,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-grd-preview':('1'*32,'2'*64),
+                '--approve-abr-layout':('1'*32,'2'*64),
                 '--approve-pat-layout':('1'*32,'2'*64),
                 '--approve-ase-palette':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
