@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 5,
+  "id": "com.cutstudio.premiere-cut-handoff",
+  "name": "Cut Studio Cut Handoff",
+  "version": "0.1.0",
+  "main": "index.html",
+  "host": {"app": "premierepro", "minVersion": "26.2.0"},
+  "entrypoints": [{"type": "panel", "id": "cutHandoff", "label": "Cut Studio Cut Handoff"}],
+  "requiredPermissions": {"localFileSystem": "request"}
+}
