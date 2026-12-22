@@ -2277,6 +2277,32 @@ class NativeMaskTrackCopy(TypedDict):
     sourceVerified: Literal[True]
 
 
+class NativePolygonTrackArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+    source_sha256: NativeMaskTrackDigest
+    points: PolygonMaskPoints
+
+
+class NativePolygonTrackCopy(TypedDict):
+    ok: Literal[True]
+    kind: Literal['native_polygon_track_copy']
+    projectId: str
+    revision: str
+    sourceProjectId: str
+    sourceRevision: str
+    clipId: str
+    trackId: str
+    fps: Literal[24,25,30]
+    frames: Annotated[int,Field(ge=12,le=60)]
+    keys: Annotated[list[NativeMaskTrackKey],Field(min_length=3,max_length=12)]
+    sampleRate: Literal[6]
+    sourceVerified: Literal[True]
+    pointsPercent: PolygonMaskPoints
+
+
 class SilentReverseArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -5280,6 +5306,7 @@ class ScopedToolServer(MCPServer):
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
         'apply_approved_native_stabilization': (TypeAdapter(NativeStabilizationArguments),NativeStabilizationArguments.__required_keys__, 'INVALID_NATIVE_STABILIZATION_ARGUMENTS'),
         'apply_approved_native_mask_track': (TypeAdapter(NativeMaskTrackArguments),NativeMaskTrackArguments.__required_keys__, 'INVALID_NATIVE_MASK_TRACK_ARGUMENTS'),
+        'apply_approved_native_polygon_track': (TypeAdapter(NativePolygonTrackArguments),NativePolygonTrackArguments.__required_keys__, 'INVALID_NATIVE_POLYGON_TRACK_ARGUMENTS'),
         'preview_silent_reverse': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_PREVIEW_ARGUMENTS'),
         'apply_approved_silent_reverse_copy': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_COPY_ARGUMENTS'),
         'preview_rotation_keys': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_PREVIEW_ARGUMENTS'),
@@ -5838,6 +5865,7 @@ def create_server(
     allow_scale_keys_copy=False,
     allow_native_stabilization=False,
     allow_native_mask_track=False,
+    allow_native_polygon_track=False,
     allow_silent_reverse_preview=False,
     allow_silent_reverse_copy=False,
     allow_rotation_keys_preview=False,
@@ -6100,6 +6128,7 @@ def create_server(
         allow_scale_keys_copy,
         allow_native_stabilization,
         allow_native_mask_track,
+        allow_native_polygon_track,
         allow_silent_reverse_preview,
         allow_silent_reverse_copy,
         allow_rotation_keys_preview,
@@ -6126,6 +6155,7 @@ def create_server(
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
         'Cut Studio Approved Native Stabilization Copy' if allow_native_stabilization else
         'Cut Studio Approved Native Mask Track Copy' if allow_native_mask_track else
+        'Cut Studio Approved Native Polygon Track Copy' if allow_native_polygon_track else
         'Cut Studio Approved Silent Reverse Copy' if allow_silent_reverse_copy else
         'Cut Studio Approved Rotation Keys Copy' if allow_rotation_keys_copy else
         'Cut Studio Approved Position Bézier Copy' if allow_position_bezier_copy else
@@ -7980,6 +8010,19 @@ def create_server(
             try:return store.apply_approved_native_mask_track(project_id,clip_id,track_id,expected_revision,source_sha256)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_native_polygon_track:
+        from mcp_native_polygon_track import ApprovedNativePolygonTrackStore
+        if not isinstance(store,ApprovedNativePolygonTrackStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_native_polygon_track(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                expected_revision:Revision,source_sha256:NativeMaskTrackDigest,points:PolygonMaskPoints)->NativePolygonTrackCopy:
+            """Analyze one approved short native source privately and add the exact approved polygon translation mask in a new project."""
+            try:return store.apply_approved_native_polygon_track(project_id,clip_id,track_id,expected_revision,source_sha256,points)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_silent_reverse_preview or allow_silent_reverse_copy:
         from mcp_silent_reverse import preview_saved
 
@@ -9808,6 +9851,9 @@ def main():
     modes.add_argument('--approve-native-mask-track',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SOURCE_SHA256'),
                        help='Analyze one exact approved short source and only save a new private project with a centered quarter-size translation rectangle.')
+    modes.add_argument('--approve-native-polygon-track',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SOURCE_SHA256','POINTS_JSON'),
+                       help='Analyze one exact approved short source and only save a new private project with the exact approved polygon translation mask.')
     modes.add_argument('--enable-silent-reverse-preview',action='store_true',
                        help='Enable read-only exact-revision existing native silent video reverse preview.')
     modes.add_argument('--approve-silent-reverse-copy',nargs=4,action='append',
@@ -10858,6 +10904,17 @@ def main():
             if len(args.approve_native_mask_track)!=1:
                 raise ReadFault('INVALID_NATIVE_MASK_TRACK_APPROVAL')
             store=ApprovedNativeMaskTrackStore(args.data_root,tuple(args.approve_native_mask_track[0]))
+        elif args.approve_native_polygon_track is not None:
+            from mcp_native_polygon_track import ApprovedNativePolygonTrackStore
+            if len(args.approve_native_polygon_track)!=1:
+                raise ReadFault('INVALID_NATIVE_POLYGON_TRACK_APPROVAL')
+            pid,cid,tid,revision,digest,encoded=args.approve_native_polygon_track[0]
+            if len(encoded)>128:
+                raise ReadFault('INVALID_NATIVE_POLYGON_TRACK_APPROVAL')
+            try:points=json.loads(encoded)
+            except (ValueError,RecursionError):
+                raise ReadFault('INVALID_NATIVE_POLYGON_TRACK_APPROVAL') from None
+            store=ApprovedNativePolygonTrackStore(args.data_root,(pid,cid,tid,revision,digest),points)
         elif args.approve_silent_reverse_copy is not None:
             from mcp_silent_reverse import ApprovedSilentReverseCopyStore
             if len(args.approve_silent_reverse_copy)!=1:
@@ -11432,6 +11489,7 @@ def main():
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
                       allow_native_stabilization=args.approve_native_stabilization is not None,
                       allow_native_mask_track=args.approve_native_mask_track is not None,
+                      allow_native_polygon_track=args.approve_native_polygon_track is not None,
                       allow_silent_reverse_preview=args.enable_silent_reverse_preview,
                       allow_silent_reverse_copy=args.approve_silent_reverse_copy is not None,
                       allow_rotation_keys_preview=args.enable_rotation_keys_preview,
