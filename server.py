@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
-import rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import nested_preview, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity, range_prefix
@@ -1723,6 +1723,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.payload(200,{'ok':True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
+            if self.path=='/api/nested-preview':
+                request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
+                snapshot,revision=nested_preview.project(request,read_asset)
+                return self.payload(200,{'project':validate(snapshot),'graphRevision':revision,'previewOnly':True})
             if self.path in ('/api/save','/api/render','/api/render-range'):
                 request=json.loads(self.data(2*1024**2))
                 d=validate(request)

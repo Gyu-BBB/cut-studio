@@ -37,3 +37,36 @@ Synthetic tests cover boundary windows and gaps, two linked instances
 reflecting an edited grandchild, optimistic revision and strict shape
 validation, malformed JSON, fan-out limits, and per-frame agreement with
 an independent reference resolver.
+
+## Read-only preview-to-export milestone
+
+The local `POST /api/nested-preview` bridge accepts
+`{graph, assetIds, width, height}` and returns
+`{project, graphRevision, previewOnly: true}`. It does not write or
+modify projects. The returned **ordinary** timeline has a locked visual
+track and materializes the current graph revision for existing native
+preview and H.264 rendering. A downstream caller may explicitly create
+a separate snapshot; it must not replace a user's original project.
+Child edits require rendering a fresh snapshot. Snapshot IDs incorporate
+the graph revision and dimensions; item IDs remain stable across edits
+that retain the same parent/child instance path.
+
+This tranche accepts a same-FPS, one-lane graph of registered static PNG
+stills only. Video, audio, APNG, other image codecs, trailing blank root
+tails, unsupported dimensions, nested timelines with effects or child
+overlap, and external paths are rejected, not silently omitted. The
+profile is limited to the supported HD/square/portrait presets; this is
+not a 4K benchmark. It creates no new nested fields in native project
+files, and there is still no product timeline nest editing UI. Snapshot
+locks prevent ordinary timeline edits but are not access control.
+
+`node qa/test_nested_preview_browser.cjs` keeps a synthetic graph in a
+separate JSON file, opens a snapshot in the real Mac editor, renders
+ordinary H.264, then revision-checks a shared child edit and repeats.
+Both fixed parent placements update; intro, internal blank interval,
+and end card remain unchanged. The read-only API leaves current project
+files alone; the QA harness explicitly saves and reopens disposable
+copies through the existing app path. Prior snapshot and original PNG
+bytes remain unchanged. `qa.test_nested_preview` checks input
+provenance, duplicate JSON members, animated PNG rejection, and
+boundary conditions.
