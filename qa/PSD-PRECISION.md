@@ -109,3 +109,25 @@ The rule uses [W3C Multiply and source-over](https://www.w3.org/TR/compositing-1
 Strict subset: PSD v1 Lr32, 2 raster layers, <=8 MiB, <=262,144 pixels, longest edge <=1024, structural metadata limited to the recognized RGB profile (exact Apple sRGB or exact pinned Adobe linear ICC) and layer names; no masks, effects, external links, adjustment layers, blend modes other than normal, custom gamma settings, scene/HDR metadata or arbitrary ICC. Only finite sampled RGB and normalized alpha are accepted. The tool refuses to open a layer stack if the existing merged pixels differ from the supported straight-alpha source-over result; it does not infer unverified Photoshop behavior. For Apple sRGB the calculation uses native encoded values, not a conversion into linear light. The base must stay visible. Layer edits preserve underlying negative/HDR/transparent samples, rather than attempting to reconstruct them from a preview.
 
 Reproduce the installed Mac Chrome test with `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_psd_float_edit_browser.cjs`. Add `CUT_STUDIO_FLOAT_PSD=/path/to/pinned/32bit5x5.psd` to use the known Adobe linear ICC from that fixture for the authorized synthetic document; the public fixture's entire layer setup is not accepted by this edit tool. The test compares raw layer words and original ICC in PSD with a separately authored structure/float reader, checks both visibility states and re-enabling after reopening, and checks the composite IEEE bits through independent libtiff TIFF decode. macOS sips/FFmpeg do not provide a demonstrated independent Float32 PSD decoder here, so this is not a Photoshop or Apple PSD host-compatibility claim. The editor's working preview remains 8-bit.
+
+### Approved local original-layer RGB16 proof via MCP (XCH-17)
+
+Stage an owner-private 0600 `mcp-media-import/<32-hex-token>.psd`. Start
+local stdio with `--approve-psd16-source-layer APPROVAL_ID LAYER_INDEX PSD_SHA256`
+and call `export_approved_psd16_source_layer` with the token only. Index is
+zero-based in bottom-to-top layer order and approved by the operator,
+not picked by the caller at runtime. The native PSD v1 Lr16 parser must
+accept a document of at most 2 MiB with a 1280×720 canvas, up to three
+ordinary layers, and the exact installed Apple sRGB or Display P3 profile.
+The selected normal-blend source rectangle must be at most 256×256.
+
+The native original-layer writer publishes a private 0600 RGBA16 PNG under
+`mcp-render-output`. Pixels are original straight source-layer samples
+(including hidden color/alpha), with exact embedded ICC and source rectangle,
+opacity and visibility metadata. Neither project data nor the staged source is
+changed. The receipt has only an opaque output ID and bounded technical fields.
+No edited layer/composite, CMYK, arbitrary profiles, Photoshop host, or any
+ability to edit 16-bit pixels in the 8-bit workbench is claimed.
+
+Focused Mac QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_psd16_layer_browser.cjs`
+with the official SDK interpreter set in `CUT_STUDIO_MCP_QA_PYTHON`.

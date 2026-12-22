@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_psb_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_proxy_batch_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_psd16_layer_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_psb_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_proxy_batch_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -58,6 +58,7 @@ MODES=(
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
     ('--approve-psd-pixel-layers',('import_approved_psd_pixel_layers',),'approved_new_project_only',True,True,'One or two exact approved simple PSD pixel layers as editable native tracks in a new private 720p30 project.'),
+    ('--approve-psd16-source-layer',('export_approved_psd16_source_layer',),'approved_psd16_layer_output_only',True,True,'Exact staged native RGB16 PSD source and index, private original RGBA16 PNG with pinned profile; no edited composite.'),
     ('--approve-psb-composite-import',('import_approved_psb_composite',),'approved_psb_composite_import_only',True,True,'Exact private tiny opaque PSB v2 raw or PackBits composite into a pixel-verified native PNG; no layers or large-document claim.'),
     ('--approve-psd-composite-import',('import_approved_psd_composite',),'approved_psd_composite_import_only',True,True,'One exact raw layerless RGB8 PSD converted to a pixel-verified private registered PNG; no user paths or image returned.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
@@ -318,6 +319,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('original_psd16_layer_proof','bounded','One exact approved ordinary PSD RGB16 source layer with original samples, known sRGB/Display P3 profile and crop metadata in a private PNG16.'),
     ('native_v4_output_preset_render','bounded','One exact native v4 JSON and tiny registered H.264 source, same-size/cadence software render with verified bitrate selection; no Adobe EPR.'),
     ('native_psb_composite_import','bounded','One exact small flat PSB v2 raw or PackBits opaque RGB8 into a pixel-verified registered PNG; no layers, metadata, Photoshop host or large-file claim.'),
     ('native_aaf_offline_import','bounded','One tiny locator-free AAF with one 25 fps picture cut and one mono PCM audio cut, locally mapped to exact approved registered sources in a new private project.'),

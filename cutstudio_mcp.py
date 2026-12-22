@@ -4951,6 +4951,21 @@ class ApprovedPsdRasterLayersReceipt(TypedDict):
     sourceHeight: int
 
 
+class ApprovedPsd16LayerReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_original_psd16_layer']
+    outputId: ProjectId
+    layerIndex: int
+    bitDepth: Literal[16]
+    profile: Literal['srgb','display_p3']
+    width: int
+    height: int
+    left: int
+    top: int
+    opacityByte: int
+    visible: bool
+
+
 class ApprovedPngImportReceipt(TypedDict):
     id: ProjectId
     width: int
@@ -5453,6 +5468,8 @@ class ScopedToolServer(MCPServer):
             MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
         'import_approved_psd_pixel_layers': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_RASTER_LAYERS_ARGUMENTS'),
+        'export_approved_psd16_source_layer': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD16_LAYER_ARGUMENTS'),
         'import_approved_psb_composite': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSB_COMPOSITE_ARGUMENTS'),
         'import_approved_psd_composite': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6059,6 +6076,7 @@ def create_server(
     allow_speed_curve_map=False,
     allow_mask_track_report=False,
     allow_psd_raster_layers=False,
+    allow_psd16_layer=False,
     allow_psb_composite=False,
     allow_psd_composite=False,
     allow_png_import=False,
@@ -6331,6 +6349,7 @@ def create_server(
         allow_speed_curve_map,
         allow_mask_track_report,
         allow_psd_raster_layers,
+        allow_psd16_layer,
         allow_psb_composite,
         allow_psd_composite,
         allow_png_import,
@@ -6449,6 +6468,7 @@ def create_server(
         'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Sequence' if allow_png_sequence else
         'Cut Studio Approved PSD Raster Layer Import' if allow_psd_raster_layers else
+        'Cut Studio Approved Original PSD16 Layer' if allow_psd16_layer else
         'Cut Studio Approved PSB Composite Import' if allow_psb_composite else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
@@ -7021,6 +7041,17 @@ def create_server(
         @server.tool(annotations=writes)
         def import_approved_psd_pixel_layers(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPsdRasterLayersReceipt:
             """Open one exact staged plain RGB8 PSD as a private editable native layer project."""
+            try:return store.apply(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_psd16_layer:
+        from mcp_approved_psd16_layer import ApprovedPsd16LayerStore
+        if not isinstance(store,ApprovedPsd16LayerStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def export_approved_psd16_source_layer(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPsd16LayerReceipt:
+            """Write one original profile-tagged RGBA16 raster from an exact approved PSD layer."""
             try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
@@ -9964,6 +9995,9 @@ def main():
     modes.add_argument('--approve-psd-pixel-layers',nargs=2,action='append',
                        metavar=('APPROVAL_ID','PSD_SHA256'),
                        help='Approve a tiny plain raw layered PSD as a new private editable native project.')
+    modes.add_argument('--approve-psd16-source-layer',nargs=3,action='append',
+                       metavar=('APPROVAL_ID','LAYER_INDEX','PSD_SHA256'),
+                       help='Approve one original native PSD16 source layer for a private tagged PNG16.')
     modes.add_argument('--approve-psb-composite-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','PSB_SHA256'),
                        help='Approve one exact small raw or RLE opaque PSB v2 composite.')
@@ -10667,6 +10701,12 @@ def main():
             from mcp_approved_psd_raster_layers import ApprovedPsdRasterLayersStore
             if len(args.approve_psd_pixel_layers)!=1:raise ReadFault('INVALID_PSD_RASTER_LAYERS_APPROVAL')
             store=ApprovedPsdRasterLayersStore(args.data_root,tuple(args.approve_psd_pixel_layers[0]))
+        elif args.approve_psd16_source_layer is not None:
+            from mcp_approved_psd16_layer import ApprovedPsd16LayerStore
+            if len(args.approve_psd16_source_layer)!=1:raise ReadFault('INVALID_PSD16_LAYER_APPROVAL')
+            token,index,digest=args.approve_psd16_source_layer[0]
+            if index not in ('0','1','2'):raise ReadFault('INVALID_PSD16_LAYER_APPROVAL')
+            store=ApprovedPsd16LayerStore(args.data_root,(token,int(index),digest))
         elif args.approve_psb_composite_import is not None:
             from mcp_approved_psb_composite import ApprovedPsbCompositeStore
             if len(args.approve_psb_composite_import)!=1:raise ReadFault('INVALID_PSB_COMPOSITE_APPROVAL')
@@ -11808,6 +11848,7 @@ def main():
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
                       allow_psd_raster_layers=args.approve_psd_pixel_layers is not None,
+                      allow_psd16_layer=args.approve_psd16_source_layer is not None,
                       allow_psb_composite=args.approve_psb_composite_import is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
