@@ -28,6 +28,16 @@ BAD = '지원하지 않는 효과 패키지 명세예요. 내장 영상·오디�
 LOCK = threading.Lock()
 
 
+FILTER_NAME = re.compile(r'[A-Za-z][A-Za-z0-9]{0,47}')
+
+
+class MissingBuiltinFilters(ValueError):
+    def __init__(self, contract, filters):
+        super().__init__(BAD)
+        self.contract = contract
+        self.filters = filters
+
+
 def _keys(item, fields):
     if not isinstance(item, dict) or set(item) != fields:
         raise ValueError(BAD)
@@ -83,6 +93,19 @@ def _verify(doc):
                 or not minimum <= lo < hi <= maximum or not lo <= selected <= hi):
             raise ValueError(BAD)
         specs[key] = (lo,hi)
+    # This diagnostic does not expand the allowlist or resolve anything
+    # externally. Validate the shape and display only short ASCII identifiers,
+    # never arbitrary manifest values, settings, paths, or URLs.
+    names = []
+    for item in doc['filters']:
+        _keys(item, {'type','settings'})
+        kind = item['type']
+        if not isinstance(kind,str) or not FILTER_NAME.fullmatch(kind) or not isinstance(item['settings'],dict):
+            raise ValueError(BAD)
+        names.append(kind)
+    missing = sorted(set(names) - filters.keys())
+    if missing:
+        raise MissingBuiltinFilters(doc['contract'], missing)
     used = set()
     types = set()
     for item in doc['filters']:
@@ -219,6 +242,9 @@ def _batch_rows(manifests, items):
     for text in manifests:
         try:
             doc = _manifest(text)
+        except MissingBuiltinFilters as e:
+            rows.append({'action':'missing','contract':e.contract,'filters':e.filters})
+            continue
         except ValueError:
             rows.append({'action':'invalid'})
             continue
@@ -227,7 +253,8 @@ def _batch_rows(manifests, items):
         summary = _summary({'manifest':doc,'enabled':False})
         action = 'install' if not installed else 'unchanged' if revision==summary['revision'] else 'update'
         rows.append({'action':action,'item':summary,'expectedRevision':revision,
-                     'expectedEnabled':installed['enabled'] if installed else None})
+                     'expectedEnabled':installed['enabled'] if installed else None,
+                     **({'installedFilters':_summary(installed)['filters']} if action=='update' else {})})
     counts = {}
     for row in rows:
         if 'item' in row:

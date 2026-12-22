@@ -108,3 +108,17 @@ retry, simultaneous stale commit rejection, real mixed-format browser review,
 cancellation, stale-state retry and unchanged saved project bytes. There is
 no per-package worker to watch: package data compiles synchronously to at most
 three bounded built-in nodes and no imported program is ever run.
+
+### Batch availability checks
+
+Batch inspection of a native v1 manifest reports short built-in filter identifiers
+that are not available for its declared video or audio contract. The row cannot
+be selected; there is no automatic fetching or installation of a dependency.
+Malformed identifiers, formats, and schema versions still fail validation.
+For a selectable package update, the inspector and confirmation show the
+installed filter list before → the selected file's filter list after.
+Inspection does not change the installed list, the clip, or any asset files.
+A missing row does not block separate checked, valid rows; stale revision checks
+and all-or-nothing storage of the chosen valid rows remain in force.
+The filename is the local input name, not an authenticated publisher.
+This does not cover external presets, templates, plugins, or a package catalog.

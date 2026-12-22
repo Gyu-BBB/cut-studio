@@ -58,6 +58,26 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(new[0]['name'],'Soft Mono Revision')
         self.assertEqual(new[1]['contract'],'audio-clip')
 
+    def test_missing_builtins_do_not_become_install_candidates(self):
+        self.handle('install',manifest=VIS)
+        doc=json.loads(VIS)
+        doc['filters'][1]['type']='futureNativeBlur'
+        untrusted=json.dumps(doc)
+        missing,valid=self.plan(untrusted,AUD)
+        self.assertEqual(missing,dict(action='missing',contract='visual-clip',filters=['futureNativeBlur']))
+        self.assertEqual(valid['action'],'install')
+        orig=self.registry.read_bytes()
+        with self.assertRaises(ValueError):
+            self.handle('install',manifest=untrusted)
+        with self.assertRaises(ValueError):
+            self.commit((valid,untrusted))
+        self.assertEqual(self.registry.read_bytes(),orig)
+        doc['filters'][1]['type']='https://example.invalid/plugin'
+        self.assertEqual(self.plan(json.dumps(doc)),[dict(action='invalid')])
+        doc['filters'][1]['type']='eq' # built-in audio, not part of the visual contract
+        self.assertEqual(self.plan(json.dumps(doc))[0]['filters'],['eq'])
+        self.assertEqual(self.commit((valid,AUD)),dict(installed=1,updated=0))
+
     def test_stale_and_race_reject_entire_batch(self):
         self.handle('install',manifest=VIS)
         changed=json.dumps(json.loads(VIS)|{'name':'New Soft Mono'})

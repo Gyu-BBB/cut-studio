@@ -96,6 +96,13 @@ window.CutStudioEffectPackages=(()=>{
       unchanged:tr('같은 내용이 이미 설치됨','Identical package installed'),
       collision:tr('선택 파일의 패키지 ID 중복','Package ID repeats in this selection')
     };
+    const dependencies=row=>{
+      if(row.action==='missing')return tr('현재 앱에 없는 내장 효과','Built-in filters unavailable in this app')+
+        ' ('+row.contract+'): '+row.filters.join(', ');
+      if(row.action==='update')return tr('내장 효과 변경','Built-in filters before → after')+': '+
+        row.installedFilters.join(', ')+' → '+row.item.filters.join(', ');
+      return row.item?tr('내장 효과','Built-in filters')+': '+row.item.filters.join(', '):'';
+    };
     batchOpen.addEventListener('click',()=>batchPicker.click());
     batchPicker.addEventListener('change',()=>{
       const files=[...batchPicker.files];batchPicker.value='';if(!files.length)return;
@@ -119,7 +126,8 @@ window.CutStudioEffectPackages=(()=>{
           const name=row.item?' · '+row.item.name+' ('+row.item.id+') · '+row.item.contract+' · v'+row.item.version:'';
           const revision=row.item?' · '+(row.action==='update'?row.expectedRevision.slice(0,8)+' → ':'')+
             row.item.revision.slice(0,8):'';
-          const line=make('span',files[i].name+name+revision+' · '+rowLabel[row.action]);
+          const dep=dependencies(row);
+          const line=make('span',files[i].name+name+revision+(rowLabel[row.action]?' · '+rowLabel[row.action]:'')+(dep?' · '+dep:''));
           if(['install','update'].includes(row.action)){
             const check=make('input');check.type='checkbox';
             const label=make('label');label.append(check,line);li.append(label);
@@ -134,7 +142,7 @@ window.CutStudioEffectPackages=(()=>{
     batchCommit.addEventListener('click',()=>perform(async()=>{
       const chosen=candidates.filter(x=>x.check.checked);
       if(!box.isConnected||!chosen.length)return;
-      const titles=chosen.map(x=>x.row.item.name+' · '+rowLabel[x.row.action]);
+      const titles=chosen.map(x=>x.row.item.name+' · '+rowLabel[x.row.action]+' · '+dependencies(x.row));
       const intro=tr('선택 항목을 한 번에 저장할까요? 신규·업데이트 모두 비활성 상태로 저장되며 클립은 변경하지 않아요.',
         'Save selected changes atomically? New or updated packages are disabled; clips do not change.');
       if(!confirm(intro+'\n'+titles.join('\n')))return;
