@@ -73,3 +73,46 @@ An exploratory 1× baseline at timeline frame 2 of a 30 fps edit exposed
 a pre-existing missing first visible frame on the ordinary renderer;
 at frame 3 the unretimed reference and complete decoded sequence passed.
 This feature does not change the ordinary renderer or that boundary case.
+
+### Fixed continuous speed curve (silent)
+
+In Speed / Freeze Frame, choose **1.5× → 0.5× continuous speed curve
+(silent)**. The instantaneous speed decreases linearly over the range,
+while clip duration, timeline position, and source In/Out remain unchanged.
+This is one native editable clip (restore **1×** or undo), not a hidden
+series of constant-rate cuts. It uses existing source frames: the first
+half can skip frames and the final half can repeat them. It does not
+synthesize intervening frames or add an interactive curve editor.
+
+For a clip with N timeline frames, cumulative source distance at local
+frame j is S(j) = (3Nj − j²)/(2N). Both preview and export choose source
+In + floor(S(j)). Since S(0) = 0 and S(N) = N, total source use is unchanged.
+FFmpeg assigns source-frame timestamps using the inverse of the curve
+after an integer-second input seek and exact decode-frame trim. This
+after-decode sample/hold mapping is independent of the two preset rates.
+
+The chosen clip is intentionally silent both in preview and export.
+The existing fixed-rate audio tempo filter cannot implement a continuous
+time curve with verified pitch/sync, and browser preview seeks individual
+frames instead of playing natively at a changing rate; continuous
+real-time playback smoothness is not certified. Other tracks keep their
+audio. No linked media, transitions, tracking, masks or timed effects with
+this curve. Native project reopening preserves it; unsupported external
+edit interchange and MCP rendering reject it, rather than quietly rendering
+1×. Source must match the timeline’s integer FPS per the conservative
+H.264 MP4/M4V source metadata check, 8 frames to 3 seconds, with the bounded
+decoded pixel budget; the flag does not prove all camera footage is CFR.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_linear_speed_curve qa.test_clip_retime
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_linear_speed_curve_browser.cjs
+
+The raw FFmpeg filter test checks every source identity in 20 fixtures
+covering 24/25/30/50/60 fps, short/odd spans, three-second cases and
+source-frame offsets. The actual 30 fps Mac Chrome test checks baseline
+normal playback, applying the curve, undo/redo, save/reopen, and actual
+MP4. It compares all 61 decoded source identities and 11 browser preview
+positions from source In 37 to Out 98 (exclusive), with unchanged timeline
+start and duration. Sampled IDs were 37, 57, 74, 87, 97. A real AAC tone
+peaked at 8,360 before retiming and decoded to exactly zero for the curved
+clip, and original bytes remained unchanged. An invalid saved curve
+identifier is rejected without changing the existing project.

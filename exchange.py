@@ -28,7 +28,7 @@ ALIGNMENT = {'left': 1, 'center': 2, 'right': 3}
 TITLE_STYLE = {'fontFamily': 'Apple SD Gothic Neo', 'fontSize': 64, 'textAlign': 'center', 'color': '#ffffff'}
 EXTRA_EFFECTS = {'audioFX': None, 'transformKeys': None, 'maskKeys': None, 'maskFeather': 0, 'maskInvert': False,
                  'lutId': None, 'exposure': 0, 'temperature': 0, 'tint': 0, 'blendMode': 'normal',
-                 'transition': None, 'audioCrossfade': None, 'ratePercent': 100, 'freezeFrame': None}
+                 'transition': None, 'audioCrossfade': None, 'ratePercent': 100, 'speedCurve':None, 'freezeFrame': None}
 
 def nondefault(c, defaults):
     return any(c.get(k, default)!=default and (default is not None or bool(c.get(k))) for k,default in defaults.items())

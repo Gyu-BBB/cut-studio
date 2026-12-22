@@ -34,7 +34,7 @@
    const group=[...(needLeft?[previous]:[]),target,...(needRight?[next]:[])];
    if(group.some(row=>!allowed(row.c)))return error('kind');
    const ids=new Set(group.map(row=>row.c.id));
-   if(group.some(row=>row.c.reverseVideo||row.c.freezeAt!=null||(row.c.ratePercent??100)!==100))return error('effects');
+   if(group.some(row=>row.c.speedCurve||row.c.reverseVideo||row.c.freezeAt!=null||(row.c.ratePercent??100)!==100))return error('effects');
    if(group.some(row=>row.c.avPeerId))return error('link');
    if(clips.some(c=>['transition','audioCrossfade'].some(k=>c[k]&&(ids.has(c.id)||ids.has(c[k].fromId)))))
      return error('transition');

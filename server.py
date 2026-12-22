@@ -532,7 +532,7 @@ def exchange_project(raw):
         raise ValueError(color_curves.INTERCHANGE)
     if any(c.get('blendMode') for c in project['clips']):
         raise ValueError('혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
-    if any(c.get('reverseVideo') or c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
+    if any(c.get('speedCurve') or c.get('reverseVideo') or c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
         raise ValueError('속도·정지 프레임을 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
         raise ValueError('분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.')
@@ -679,7 +679,8 @@ def validate(d, *, isolated_assets=None):
             source_f=min(source_end-1,frame_of(c.get('sourceIn'),0,a['duration']))
             max_length=min(max_length,source_end-source_f)
         requested=max(1,frame_of(c.get('duration'),5))
-        retime=clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested)
+        retime=(clip_retime.validate_curve(c,a,fps,start_f,source_f,source_end,kind,max_frame,requested)
+                if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested))
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)
         length_f=retime[0] if retime else min(max_length,requested)
         start,src,dur=start_f/fps,source_f/fps,length_f/fps
@@ -856,7 +857,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
-        if isolated_assets is not None:layer_shadow.require_video_supported(project,region)
+        if isolated_assets is not None:
+            if any(c.get('speedCurve') for c in project['clips']):raise ValueError(clip_retime.INVALID)
+            layer_shadow.require_video_supported(project,region)
         sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
         if sequence:
             extension,pixel_format,codec_args='.zip','rgba',()
@@ -931,7 +934,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
-                exact_bounds=(kind=='video' and rate==100 and hold is None and not reversed_video and
+                speed_curve=c.get('speedCurve')==clip_retime.LINEAR_CURVE
+                exact_bounds=(kind=='video' and rate==100 and hold is None and not reversed_video and not speed_curve and
                               isolated_assets is None and not transparent and not sequence and not has_transitions and
                               c['maskShape']=='none' and not any(c.get(k) for k in
                                   ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
@@ -971,18 +975,23 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
-                    if reversed_video:
-                        reverse_pixels+=srcw*srch*round(d*fps)
-                        if reverse_pixels>2*clip_retime.MAX_REVERSE_PIXELS:raise ValueError(clip_retime.REVERSE_LIMIT)
+                    if reversed_video or speed_curve:
+                        reverse_pixels+=srcw*srch*(round(d*fps)+(round(source*fps)%fps if speed_curve else 0))
+                        if reverse_pixels>2*clip_retime.MAX_REVERSE_PIXELS:
+                            raise ValueError(clip_retime.CURVE_LIMIT if speed_curve else clip_retime.REVERSE_LIMIT)
                     args+=file_input(path.suffix.lower())
                     if isolated_assets is not None:args+=['-enable_drefs','0','-use_absolute_path','0','-c:v','h264','-c:a','aac']
                     # Keep a bounded prior frame when the requested source-in
                     # falls between VFR timestamps. Apply only to normal video.
-                    if kind=='video' and isolated_assets is None and rate==100 and hold is None and not reversed_video and read_source>0:
+                    if kind=='video' and isolated_assets is None and rate==100 and hold is None and not reversed_video and not speed_curve and read_source>0:
                         preroll=min(.25,read_source)
-                    if kind=='image':args+=['-loop','1','-framerate',str(fps)]
-                    elif read_source>preroll:args+=['-ss',f'{read_source-preroll:.6f}']
-                    read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
+                    if speed_curve:
+                        seek,read_len,_=clip_retime.curve_input(c,fps)
+                        if seek:args+=['-ss',str(seek)]
+                    else:
+                        if kind=='image':args+=['-loop','1','-framerate',str(fps)]
+                        elif read_source>preroll:args+=['-ss',f'{read_source-preroll:.6f}']
+                        read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
                 if kind=='text':
                     px=max(9,math.floor(c['fontSize']*scale+.5))
@@ -1003,7 +1012,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
                         offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
                         chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
-                    if kind=='video' and (rate!=100 or hold is not None or reversed_video):
+                    if kind=='video' and (rate!=100 or hold is not None or reversed_video or speed_curve):
                         chain=clip_retime.video_filters(src,c,fps)
                     if c.get('stabilization') and any(x or y for x,y in c['stabilization']['offsets']):
                         chain+=['setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=up',
@@ -1201,8 +1210,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     # input. A half-open frame interval includes the first frame
                     # and cannot accidentally include or exclude a cut boundary
                     # by rounding its fractional seconds (e.g. frame 2 at 30fps).
-                    visible_at=start-1e-7 if reversed_video or rate!=100 else round(start,6)
-                    visible_until=start+d-1e-7 if reversed_video or rate!=100 else round(start+d,6)
+                    visible_at=start-1e-7 if reversed_video or speed_curve or rate!=100 else round(start,6)
+                    visible_until=start+d-1e-7 if reversed_video or speed_curve or rate!=100 else round(start+d,6)
                     visibility=f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})"
                     if exact_bounds:
                         visibility=f"gte(n,{first})*lt(n,{first+count})"
@@ -1239,7 +1248,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
-                if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached') and hold is None and not reversed_video:
+                if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached') and hold is None and not reversed_video and not speed_curve:
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
@@ -1613,7 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(q,dict) or type(q.get('fps')) is not int or q['fps'] not in stabilization.RATES:
                     raise ValueError(stabilization.INVALID)
                 a,p=read_asset(q.get('assetId'))
-                if a.get('type')!='video' or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None or q.get('reverseVideo'):
+                if a.get('type')!='video' or q.get('speedCurve') or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None or q.get('reverseVideo'):
                     raise ValueError(stabilization.INVALID)
                 src=number(q.get('sourceIn'),0,0,a['duration'])
                 d=number(q.get('duration'),0,0,3)
@@ -1625,7 +1634,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/mask-track':
                 q=json.loads(self.data(4096))
                 if not isinstance(q,dict):raise ValueError('미디어 ID가 잘못됐어요.')
-                if q.get('reverseVideo') or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None:raise ValueError(clip_retime.INVALID)
+                if q.get('speedCurve') or q.get('reverseVideo') or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None:raise ValueError(clip_retime.INVALID)
                 a,p=read_asset(q.get('assetId'))
                 if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
                 src=number(q.get('sourceIn'),0,0,a['duration'])

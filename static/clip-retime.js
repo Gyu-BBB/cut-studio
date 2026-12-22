@@ -7,11 +7,22 @@
     ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
-  const active=c=>!!c&&(c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
+  const CURVE='linear-150-50';
+  const curveConflict=c=>['transition','audioCrossfade','audioFX','maskKeys','maskFrameEdits','maskSimilarity','maskCompound',
+    'stabilization','motionKeys','transformKeys','multicamGroup','trackMatte','effects','lutId','blendMode','avPeerId',
+    'audioDetached','audioFromVideo','fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>{
+      const v=c[k];return v&&v!=='normal'&&(typeof v!=='object'||Object.keys(v).length>0);
+    })||(c.maskShape??'none')!=='none'||c.endX!=null||c.endY!=null;
+  const curveFrame=(step,length)=>{
+    const j=Math.max(0,Math.min(step,length-1));
+    return Math.floor((3*length*j-j*j)/(2*length));
+  };
+  const active=c=>!!c&&(!!c.speedCurve||c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
   const frame=(n,fps)=>Math.floor(n*fps+.5+1e-8);
   const time=(c,t,fps,centerCfr=false)=>{
     const elapsed=Math.max(0,t-c.start);
+    if(c.speedCurve===CURVE)return (frame(c.sourceIn,fps)+curveFrame(frame(elapsed,fps),frame(c.duration,fps))+.5)/fps;
     if(c.reverseVideo)return (frame(c.sourceIn,fps)+Math.max(0,frame(c.duration,fps)-1-frame(elapsed,fps))+.5)/fps;
     if(c.freezeAt!=null)return c.freezeAt;
     if(centerCfr&&rate(c)!==1)return (frame(c.sourceIn,fps)+Math.floor(frame(elapsed,fps)*(c.ratePercent??100)/100)+.5)/fps;
@@ -26,6 +37,11 @@
     twoStepPlain:'기본 영상 클립에서만 적용할 수 있어요. 배속·전환·추적·키프레임 또는 같은 트랙의 겹침을 먼저 제거하세요.',
     twoStepNote:'원본 구간과 전체 길이를 유지하고, 두 배속 클립으로 나눕니다. 부드러운 속도 램프는 아닙니다.',
     twoStepDone:'원본 구간과 전체 길이를 유지한 두 단계 배속을 적용했어요.',
+    curve:'1.5× → 0.5× 연속 속도 곡선 (무음)',
+    curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
+    curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 낮춥니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
+    curveLimit:'시퀀스와 같은 프레임률의 호환 MP4/M4V만 사용할 수 있어요. 최소 8프레임, 최대 3초이며 프레임 크기도 제한됩니다.',
+    curveConflict:'속도 곡선과 함께 쓸 수 없는 연결 미디어, 마스크, 효과 또는 전환을 먼저 해제하세요.',
     reverse:'1× 역재생 (무음)',reverseLimit:'시퀀스와 프레임률이 같은 호환 MP4/M4V의 짧은 구간만 역재생할 수 있어요.',
     position:'재생 위치의 프레임 고정 (무음)',fixed:'타임라인 시작점과 길이는 유지돼요. 속도를 바꾸면 같은 길이에 쓰는 원본 구간이 달라져요.',
     setting:'설정', apply:'적용',changed:'클립 속도 또는 정지 프레임을 적용했어요.',
@@ -39,6 +55,11 @@
     twoStepPlain:'Use a plain video clip without retiming, transitions, tracking, keyframes or overlapping clips on the same track.',
     twoStepNote:'Keep the source span and total duration. Creates two speed segments, not a continuous ramp.',
     twoStepDone:'Applied two speed segments without changing the source span or total duration.',
+    curve:'1.5× → 0.5× continuous speed curve (silent)',
+    curveDone:'Applied a silent speed curve without changing clip duration.',
+    curveNote:'Gradually slows playback without changing In, Out, or clip duration. This clip is muted in preview and output.',
+    curveLimit:'Use compatible MP4/M4V matching the sequence frame rate, at least 8 frames, up to 3 seconds and within the frame-size limit.',
+    curveConflict:'Remove incompatible linked media, masks, effects, or transitions before applying the speed curve.',
     reverse:'1× Reverse (silent)',reverseLimit:'Reverse needs a short span of compatible MP4/M4V matching the sequence frame rate.',
     position:'Freeze frame at playhead (silent)',fixed:'Timeline start and duration stay fixed. Changing speed changes how much of the source is used.',
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
@@ -51,6 +72,14 @@
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
+    if(mode===CURVE){
+      if(c.speedCurve===CURVE)return error('unchanged');
+      if(active(c)||curveConflict(c))return error('curveConflict');
+      if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>3*fps||
+         src+len>Math.min(limit,a.reverseSource.frames)||a.width*a.height*(len+src%fps)>90_000_000)return error('curveLimit');
+      return {speedCurve:CURVE,source:[src,src+len]};
+    }
+    if(c.speedCurve&&mode!=='100')return error('curveConflict');
     const two=twoSteps.get(mode);
     if(two){
       const start=frame(c.start,fps),end=start+len,[fast,slow]=two.rates;
@@ -101,6 +130,7 @@
     const wrap=node('label',row),name=node('span',wrap),select=node('select',wrap,'clip-retime-mode');
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
     const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
+    const curve=node('option',select);curve.value=CURVE;
     const reverse=node('option',select);reverse.value='reverse';
     const freeze=node('option',select);freeze.value='freeze';
     const result=node('p',form,'clip-retime-status');result.setAttribute('role','status');
@@ -112,7 +142,7 @@
       const out=valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
-      note.textContent=twoSteps.has(select.value)?t.twoStepNote:t.fixed;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
         (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
@@ -125,25 +155,25 @@
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
-      reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      curve.textContent=t.curve;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=curve.disabled=x.clip?.kind!=='video';
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
-      select.value=x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100);
+      select.value=x.clip?.speedCurve??(x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
       dialog.showModal();localize();select.focus();
     });
     select.addEventListener('change',status);
     close.addEventListener('click',()=>dialog.close());
     form.addEventListener('submit',ev=>{
       ev.preventDefault();const out=status();if(out.error)return;
-      apply(id,out);dialog.close();notify(out.twoStep?words().twoStepDone:words().changed);
+      apply(id,out);dialog.close();notify(out.twoStep?words().twoStepDone:out.speedCurve?words().curveDone:words().changed);
     });
     window.addEventListener('cutstudio:language',localize);localize();
   }
-  const api={active,rate,time,plan,sourceFrames,words,mount};
+  const api={active,rate,time,plan,sourceFrames,curveConflict,words,mount};
   if(typeof module==='object')module.exports=api;
   else window.CutStudioRetime=api;
 })();

@@ -401,6 +401,9 @@
   const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
+    if(c.speedCurve&&window.CutStudioRetime.curveConflict({...c,...patch})){
+      notify(window.CutStudioRetime.words().curveConflict,true);return;
+    }
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
     if(nextBlend&&nextBlend!=='normal'&&nextTransition){notify('혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.',true);return;}
     if(blockFrameMask(c)&&['sourceIn','duration','maskShape'].some(k=>Object.hasOwn(patch,k))){warnFrameMask();return;}
@@ -1143,7 +1146,7 @@
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
-        const suffix=c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+        const suffix=c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
         clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         clip.addEventListener('dblclick',()=>setTime(c.start));
@@ -1479,9 +1482,9 @@
     n.addEventListener('error',()=>{failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
     for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{
       if(!playing)syncAndDraw(false);
-      else if(c.reverseVideo||transportRate<0)syncAndDraw(false,null,true);
+      else if(c.reverseVideo||c.speedCurve||transportRate<0)syncAndDraw(false,null,true);
     });
-    n.src=c.reverseVideo?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
+    n.src=(c.reverseVideo||c.speedCurve)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
     const elapsed=t-c.start, left=c.duration-elapsed;
@@ -1509,13 +1512,13 @@
     const view=project.clips.filter(c=>!matteTracks.has(c.trackId)&&t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
     const reverse=!snap&&playing&&transportRate<0;
-    if(reverse||!snap&&view.some(c=>c.reverseVideo)){
+    if(reverse||!snap&&view.some(c=>c.reverseVideo||c.speedCurve)){
       // Seeking invalidates the current video frame. Keep the preceding canvas
       // until every active clip has decoded a usable frame, then repaint without
       // queuing a new seek in the same callback.
       let waiting=false;
       for(const c of view){
-        if(c.kind!=='video'||failed.has(c.id)||!reverse&&!c.reverseVideo)continue;
+        if(c.kind!=='video'||failed.has(c.id)||!reverse&&!c.reverseVideo&&!c.speedCurve)continue;
         const media=sourceMedia(c), asset=sourceOf(c);
         if(!media||!asset)continue;
         if(media.seeking||media.readyState===0){waiting=true;continue;}
@@ -1539,10 +1542,10 @@
       if(!snap && media && media instanceof HTMLMediaElement){
         active.add(c.id);
         const desired=mediaTime(a,c,t);
-        const audible=playing&&transportRate===1&&!c.reverseVideo&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
+        const audible=playing&&transportRate===1&&!c.reverseVideo&&!c.speedCurve&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
         // Browsers do not reliably support negative playbackRate. Reverse uses paused
         // video seeks; silence audio-only assets when shuttling above ordinary speed.
-        let native=playing&&!c.reverseVideo&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
+        let native=playing&&!c.reverseVideo&&!c.speedCurve&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
         const nativeRate=native?transportRate*window.CutStudioRetime.rate(c):1;
         if(media.playbackRate!==nativeRate){
           try{media.playbackRate=nativeRate;}catch{native=false;}
@@ -1766,7 +1769,7 @@
         if(c.kind==='text')continue;
         const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');
-        cleanup.push(m);m.src=c.reverseVideo?a.url:a.previewUrl||a.url;
+        cleanup.push(m);m.src=(c.reverseVideo||c.speedCurve)?a.url:a.previewUrl||a.url;
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
@@ -2354,8 +2357,9 @@
         selected=right.id;
         releaseAll();return;
       }
-      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;
-      if(setting.reverseVideo)c.reverseVideo=true;
+      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;delete c.speedCurve;
+      if(setting.speedCurve)c.speedCurve=setting.speedCurve;
+      else if(setting.reverseVideo)c.reverseVideo=true;
       else if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
       else if(setting.percent!==100)c.ratePercent=setting.percent;
       releaseAll();

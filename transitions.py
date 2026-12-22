@@ -138,7 +138,7 @@ def motion_match_supported(clip,old,assets,w,h):
     defaults={'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':1,'brightness':0,'saturation':1,'contrast':1,
               'maskShape':'none','ratePercent':100,'freezeAt':None,'endX':None,'endY':None}
     blocked=('effects','lutId','motionKeys','transformKeys','maskKeys','maskSimilarity','maskFrameEdits',
-              'maskCompound','trackMatte','blendMode','stabilization','reverseVideo',
+              'maskCompound','trackMatte','blendMode','stabilization','reverseVideo','speedCurve',
               'cropLeft','cropRight','cropTop','cropBottom','fadeIn','fadeOut')
     for c in (clip,old):
         if not c:return False

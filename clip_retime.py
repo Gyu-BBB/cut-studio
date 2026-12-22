@@ -6,6 +6,36 @@ RATES = (50, 75, 100, 125, 150, 200)
 INVALID = '이 클립의 속도 또는 정지 프레임 설정을 사용할 수 없어요.'
 REVERSE_LIMIT = '역재생은 시퀀스와 같은 정수 프레임률로 가져온 호환 MP4/M4V 영상의 짧은 구간만 지원해요.'
 MAX_REVERSE_PIXELS=90_000_000
+LINEAR_CURVE = 'linear-150-50'
+CURVE_LIMIT = '속도 곡선은 시퀀스와 같은 프레임률의 3초 이하 호환 MP4/M4V 영상만 지원해요.'
+CURVE_CONFLICT = '속도 곡선의 배속·추적·마스크·효과 또는 연결된 미디어를 먼저 해제하세요.'
+
+def curve_conflict(clip):
+    return (any(clip.get(k) for k in ('transition','audioCrossfade','audioFX','maskKeys',
+        'maskFrameEdits','maskSimilarity','maskCompound','stabilization','motionKeys','transformKeys',
+        'multicamGroup','trackMatte','effects','lutId','avPeerId','audioDetached','audioFromVideo',
+        'fadeIn','fadeOut','audioFadeIn','audioFadeOut')) or
+        (clip.get('maskShape') or 'none')!='none' or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
+
+def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, length):
+    if raw.get('speedCurve')!=LINEAR_CURVE or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
+        raise ValueError(INVALID)
+    if curve_conflict(raw):
+        raise ValueError(CURVE_CONFLICT)
+    info=(asset or {}).get('reverseSource') or {}
+    if (info.get('fps')!=fps or not 8<=length<=3*fps or start+length>max_frame
+        or source+length>min(limit,info.get('frames',0))
+        or asset['width']*asset['height']*(length+source%fps)>MAX_REVERSE_PIXELS):
+        raise ValueError(CURVE_LIMIT)
+    return length,{'speedCurve':LINEAR_CURVE}
+
+def curve_input(clip, fps):
+    # Seek to a whole second, then trim exact decoded frames in the bounded filter.
+    source=round(clip['sourceIn']*fps)
+    length=round(clip['duration']*fps)
+    whole,offset=divmod(source,fps)
+    return whole,(length+offset)/fps+.12,offset
+
 
 def reverse_source_info(stream, ext, audio_ok):
     rate=stream.get('r_frame_rate')
@@ -78,6 +108,16 @@ def validate_explicit(raw, fps, start, source, source_cap, kind, max_frame, leng
 
 def video_filters(src, clip, fps):
     duration, start = clip['duration'], clip['start']
+    if clip.get('speedCurve')==LINEAR_CURVE:
+        length=round(duration*fps)
+        _,_,offset=curve_input(clip,fps)
+        # S(j)=(3*L*j-j*j)/(2*L). Map each kth source frame to the
+        # earliest j with S(j)>=k. fps selects the newest frame at a repeated
+        # timestamp and holds it across gaps, guaranteeing floor(S(j)).
+        inv=f'ceil((3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2-0.00000001)'
+        return [f'{src}trim=start_frame={offset}:end_frame={offset+length}',f'settb=1/{fps}',f'setpts={inv}',
+                f'fps={fps}:start_time=0:round=near',f'tpad=stop_mode=clone:stop={length}',
+                f'trim=end_frame={length}',f'settb=1/{fps}',f'setpts=N+{round(start*fps)}']
     if clip.get('freezeAt') is not None:
         # Repeat the first decoded frame before the normal alpha/color/transform pipeline.
         init = f'{src}trim=end_frame=1,loop=loop=-1:size=1:start=0'

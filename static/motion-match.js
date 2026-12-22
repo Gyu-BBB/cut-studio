@@ -6,7 +6,7 @@ const warning=()=>word('모션 연결은 화면 비율이 같은 불투명 JPEG�
 function supported(c,old,project){
  const defaults={x:.5,y:.5,scale:1,rotation:0,opacity:1,brightness:0,saturation:1,contrast:1,maskShape:'none',ratePercent:100};
  const blocked=['effects','lutId','motionKeys','transformKeys','maskKeys','maskSimilarity','maskFrameEdits',
-                'maskCompound','trackMatte','blendMode','stabilization','reverseVideo','cropLeft','cropRight','cropTop','cropBottom','fadeIn','fadeOut'];
+                'maskCompound','trackMatte','blendMode','stabilization','reverseVideo','speedCurve','cropLeft','cropRight','cropTop','cropBottom','fadeIn','fadeOut'];
  return !!old&&!old.transition&&[c,old].every(clip=>{
   const a=project.assets.find(a=>a.id===clip.assetId);
   const nondefault=k=>Array.isArray(clip[k])?clip[k].length:Object.hasOwn(defaults,k)?clip[k]!==defaults[k]:!!clip[k]&&clip[k]!=='normal';

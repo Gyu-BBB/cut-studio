@@ -18,7 +18,7 @@ def normalize(data,clip,fps):
     if data is None:return None
     span=round(clip['duration']*fps)
     if (not isinstance(data,dict) or clip['kind']!='video' or fps not in RATES or
-        not .5<=clip['duration']<=2 or clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None or clip.get('reverseVideo')
+        not .5<=clip['duration']<=2 or clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None or clip.get('reverseVideo') or clip.get('speedCurve')
         or data.get('fps')!=fps or data.get('assetId')!=clip.get('assetId') or data.get('sourceIn')!=clip['sourceIn']):
         raise ValueError(INVALID)
     offsets=data.get('offsets')
