@@ -44,7 +44,7 @@ function bands(file,isStill){
   await p.click('#new-project-form button[type=submit]');
   await p.click('#add-text');await p.waitForSelector(field('text'));
   assert.match(await p.$eval(field('fontFamily'),e=>e.parentNode.textContent),/제목 글꼴/);
-  assert.deepEqual(await p.$$eval(field('fontFamily')+' option',o=>o.map(e=>e.value)),['Apple SD Gothic Neo','AppleGothic','AppleMyungjo']);
+  assert.deepEqual(await p.$$eval(field('fontFamily')+' option',o=>o.map(e=>e.value)),['Apple SD Gothic Neo','AppleGothic','AppleMyungjo','Arial','Georgia','Times New Roman']);
   await set('text','한글 Title %{}\n짧은 글');
   await set('fontSize','70');
   await set('duration','0.5');

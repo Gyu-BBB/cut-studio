@@ -9,7 +9,10 @@ class TitleTypographyTests(unittest.TestCase):
         self.assertEqual(title.normalize({}), {'fontFamily':'Apple SD Gothic Neo','textAlign':'center','lineSpacing':8})
         self.assertEqual(title.normalize({'fontFamily':'/tmp/private.woff','lineSpacing':10**1000,'textAlign':[]}),title.normalize({}))
         with patch.object(title,'available_fonts',return_value=['AppleGothic']):
-            self.assertEqual(title.resolve_font('/private/font'),title.FONTS['AppleGothic'])
+            self.assertIsNone(title.resolve_font('/private/font'))
+            self.assertIsNone(title.resolve_font('Missing Studio Serif'))
+            self.assertEqual(title.normalize({'fontFamily':'Missing Studio Serif'})['fontFamily'],'Missing Studio Serif')
+            self.assertEqual(title.resolve_font('AppleGothic'),title.FONTS['AppleGothic'])
         with patch.object(title,'available_fonts',return_value=[]):
             self.assertIsNone(title.resolve_font('AppleGothic'))
 

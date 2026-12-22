@@ -222,6 +222,10 @@ window.CutStudioLocale = (() => {
   "누락 미디어: {0}": "Missing media: {0}",
   "읽을 수 없는 미디어: {0}": "Unreadable media: {0}",
   "누락 글꼴: {0}": "Missing font: {0}",
+  "글꼴을 교체할 사본 열기": "Open a copy to replace fonts",
+  "내보내기 전에 누락 글꼴을 선택해 교체하세요.": "Choose a replacement for missing fonts before exporting.",
+  "누락 글꼴은 그대로예요. 속성에서 대체 글꼴을 직접 선택하세요.": "Missing fonts are preserved. Select a replacement in the Inspector.",
+  "임시 대체 글꼴로 미리 보고 있어요. 글꼴을 고르면 줄 너비가 달라질 수 있어요.": "Preview uses a temporary font. Choosing a replacement may change line widths.",
   "누락 LUT: {0}": "Missing LUT: {0}",
   "지원하지 않는 효과: {0}": "Unsupported effect: {0}",
   "지원하지 않는 프로젝트 포맷: {0}": "Unsupported project format: {0}",
@@ -767,7 +771,9 @@ window.CutStudioLocale = (() => {
       field(fade.grid,tr(label),key,{bounds:[0,900],step:.01,def:0});
     const typ=group(tr('텍스트'));
     field(typ.grid,tr('문구'),'text',{type:'textarea',wide:true,def:''});
-    field(typ.grid,tr('제목 글꼴'),'fontFamily',{wide:true,def:actions.titleFonts?.[0],options:(actions.titleFonts??[]).map(f=>[f,f])});
+    field(typ.grid,tr('제목 글꼴'),'fontFamily',{wide:true,def:'Apple SD Gothic Neo',options:(actions.titleFonts??[]).map(f=>[f,f])});
+    const fontWarning=make('p','ceiHint ceiSpan',tr('임시 대체 글꼴로 미리 보고 있어요. 글꼴을 고르면 줄 너비가 달라질 수 있어요.'));
+    fontWarning.setAttribute('role','status');typ.grid.append(fontWarning);
     field(typ.grid,tr('제목 정렬'),'textAlign',{def:'center',options:[['left','왼쪽 정렬'],['center','가운데 정렬'],['right','오른쪽 정렬']]});
     field(typ.grid,tr('줄 간격 (px)'),'lineSpacing',{bounds:[0,120],step:1,def:8});
     typ.grid.append(make('p','ceiHint ceiSpan',tr('X 위치는 정렬 기준점이에요. 문구는 최대 16줄이에요.')));
@@ -855,6 +861,16 @@ window.CutStudioLocale = (() => {
       tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
       lutClear.disabled=!clip.lutId;lutLabel.textContent=clip.lutName||'';
       typ.section.hidden=clip.kind!=='text';
+      const fontInput=all.get('fontFamily').input;
+      const requested=clip.fontFamily??'Apple SD Gothic Neo';
+      const unavailable=clip.kind==='text'&&!actions.titleFonts?.includes(requested);
+      fontWarning.hidden=!unavailable;
+      fontInput.querySelector('[data-missing-font]')?.remove();
+      if(unavailable){
+        const placeholder=make('option',null,tr('누락 글꼴: {0}',requested));
+        placeholder.value=requested;placeholder.disabled=true;placeholder.dataset.missingFont='true';
+        fontInput.prepend(placeholder);
+      }
       audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio&&!clip.audioDetached);
       audioFx?.render(clip,audio.section.hidden);
       toggle.checked=animated;all.get('endX').wrapper.hidden=!animated;all.get('endY').wrapper.hidden=!animated;

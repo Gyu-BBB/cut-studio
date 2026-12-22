@@ -1386,6 +1386,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=='/api/save':
                     write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
                     return self.payload(200,{'project':d})
+                muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
+                if any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
+                    raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
                 export_format=request.get('exportFormat','mp4')
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format!=png_sequence.PRESET:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')

@@ -44,7 +44,7 @@
   let preview = $('viewer-canvas'), context = preview.getContext('2d',{alpha:false});
   let mediaByClip = new Map(), failed = new Set(), audioContext = null;
   const audioMeter=window.CutStudioAudioMeter?.mount(document.querySelector('.viewer-panel'),updateTrackMix);
-  const titleFonts=['Apple SD Gothic Neo','AppleGothic','AppleMyungjo'];
+  const titleFonts=['Apple SD Gothic Neo','AppleGothic','AppleMyungjo','Arial','Georgia','Times New Roman'];
   let availableTitleFonts=[titleFonts[0]];
   const mountInspector = () => window.CutStudioInspector?.mount($('inspector'),{updateClip,removeClip,duplicateClip,rippleDelete,dissolveOverlap,openPolygon,trackMask,importLut,openLutLibrary,titleFonts:availableTitleFonts});
   let inspector = mountInspector();
@@ -1305,6 +1305,7 @@
     if(window.CutStudioTransitions?.spatialAt(live,time))
       throw Error(stillCanvas?message('푸시·슬라이드 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push or slide transitions.'):tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
     const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
+    if(active.some(c=>c.kind==='text'&&!availableTitleFonts.includes(c.fontFamily??titleFonts[0])))throw Error(tr('내보내기 전에 누락 글꼴을 선택해 교체하세요.'));
     if(!single&&active.some(c=>c.blendMode&&c.blendMode!=='normal'))throw Error(tr('혼합 모드는 레이어 PSD로 보존할 수 없어요. 합성 PNG를 저장하세요.'));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
     if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));
@@ -1565,7 +1566,7 @@
     for(const item of missing)list.append(el('li',null,tr('누락 미디어: {0}',item.name)));
     for(const item of issues)list.append(el('li',item.block?'blocking':'',tr(issueNames[item.kind]||issueNames.effect,item.name)+(item.clipId?' ('+item.clipId+')':'')));
     go.disabled=false;go.hidden=issues.some(i=>i.block);
-    go.textContent=tr(missing.length?'검수 후 미디어 다시 연결':'빠진 항목을 제외한 사본 열기');
+    go.textContent=tr(missing.length?'검수 후 미디어 다시 연결':issues.every(i=>i.kind==='font')?'글꼴을 교체할 사본 열기':'빠진 항목을 제외한 사본 열기');
     if($('open-overlay').open)$('open-overlay').close();
     if(!overlay.open)overlay.showModal();
   }
@@ -1581,7 +1582,11 @@
       if(result.id===p.id)throw Error('열기 전 검수에서 빠진 항목을 확인하세요.');
       loadProject({...result,name:result.name.slice(0,65)+' ('+tr('검수 사본')+')'});
       changed();updateTitle();$('preflight-overlay').close();
-      notify('빠진 항목을 제외한 사본을 열었어요. 정식 저장본은 그대로입니다.');
+      if(p.issues.every(i=>i.kind==='font')){
+        const clip=project.clips.find(c=>c.id===p.issues[0]?.clipId);
+        if(clip){selected=clip.id;activeTrack=clip.trackId;playhead=clip.start;renderAll();}
+        notify('누락 글꼴은 그대로예요. 속성에서 대체 글꼴을 직접 선택하세요.');
+      }else notify('빠진 항목을 제외한 사본을 열었어요. 정식 저장본은 그대로입니다.');
     }catch(e){$('preflight-error').textContent=translateError(e.message);}
     finally{b.disabled=false;}
   });

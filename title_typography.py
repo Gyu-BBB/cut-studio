@@ -1,11 +1,15 @@
 '''Allowlisted Mac title fonts and bounded, literal FFmpeg line layout.'''
 import math
+import re
 from pathlib import Path
 
 FONTS = {
     'Apple SD Gothic Neo': '/System/Library/Fonts/AppleSDGothicNeo.ttc',
     'AppleGothic': '/System/Library/Fonts/Supplemental/AppleGothic.ttf',
     'AppleMyungjo': '/System/Library/Fonts/Supplemental/AppleMyungjo.ttf',
+    'Arial': '/System/Library/Fonts/Supplemental/Arial.ttf',
+    'Georgia': '/System/Library/Fonts/Supplemental/Georgia.ttf',
+    'Times New Roman': '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
 }
 DEFAULT_FONT = next(iter(FONTS))
 MAX_LINES = 16
@@ -13,11 +17,15 @@ MAX_LINES = 16
 def available_fonts():
     return [name for name, path in FONTS.items() if Path(path).is_file()]
 
+def family_name(value):
+    # A requested font is a family label, never a filename or a path.
+    if isinstance(value, str) and len(value)<=80 and re.fullmatch(r"[^\W_][\w .,'()+\-]{0,79}", value.strip()):
+        return value.strip()
+    return DEFAULT_FONT
+
 def resolve_font(value):
-    live = available_fonts()
-    if isinstance(value, str) and value in live:
-        return FONTS[value]
-    return FONTS[live[0]] if live else None
+    family = family_name(value)
+    return FONTS.get(family) if family in available_fonts() else None
 
 def normalize(clip):
     font = clip.get('fontFamily')
@@ -26,7 +34,7 @@ def normalize(clip):
     if isinstance(spacing, bool) or not isinstance(spacing, (float, int)) or not 0 <= spacing <= 120:
         spacing = 8
     return {
-        'fontFamily': font if isinstance(font, str) and font in FONTS else DEFAULT_FONT,
+        'fontFamily': family_name(font),
         'textAlign': align if align in ('left', 'center', 'right') else 'center',
         'lineSpacing': math.floor(spacing + .5),
     }
@@ -39,7 +47,7 @@ def filters(clip, directory, index, px, quote_path):
     prefs = normalize(clip)
     font = resolve_font(prefs['fontFamily'])
     if not font:
-        raise ValueError('이 Mac에서 지원하는 제목 글꼴을 찾을 수 없어요.')
+        raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
     x = {'left':'w/2', 'center':'(w-tw)/2', 'right':'w/2-tw'}[prefs['textAlign']]
     rows = lines(clip['text'])
     for row, line in enumerate(rows):
