@@ -66,27 +66,27 @@ def preview_saved(store,project_id,clip_id,track_id,bounds,color_hex,source_sha2
         return _plan(store,request,bounds,color_hex)[1]
 
 
-def _registered_png(fd,asset,digest=None):
+def _registered_png(fd,asset,digest=None,*,opaque=True,max_edge=MAX_EDGE,max_pixels=MAX_EDGE**2,error_tag="REGION_RECT"):
     aid=asset['id'];stem=aid+'.png';side=aid+'.json'
     side_stat=os.stat(side,dir_fd=fd,follow_symlinks=False)
     meta=_source_metadata(fd,aid)
     if (meta.get('filename')!=stem or _technical_fields(meta)!=_technical_fields(asset)
         or meta.get('hasAudio') is not False or any(meta.get(k)!=asset.get(k) for k in ('sourceMetadata','sourceColor'))
         or {'previewFilename','previewUrl','colorConversion','nativeHdr10'}&meta.keys()):
-        raise ReadFault('REGION_RECT_SOURCE_METADATA_MISMATCH')
+        raise ReadFault(error_tag+'_SOURCE_METADATA_MISMATCH')
     st=os.stat(stem,dir_fd=fd,follow_symlinks=False)
     if (not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_uid!=os.geteuid()
-        or not 0<st.st_size<=MAX_BYTES):raise ReadFault('REGION_RECT_SOURCE_UNAVAILABLE')
+        or not 0<st.st_size<=MAX_BYTES):raise ReadFault(error_tag+'_SOURCE_UNAVAILABLE')
     with os.fdopen(os.open(stem,READ_FLAGS,dir_fd=fd),'rb') as stream:
-        if _signature(os.fstat(stream.fileno()))!=_signature(st):raise ReadFault('REGION_RECT_SOURCE_CHANGED')
+        if _signature(os.fstat(stream.fileno()))!=_signature(st):raise ReadFault(error_tag+'_SOURCE_CHANGED')
         raw=stream.read(MAX_BYTES+1)
-        if len(raw)!=st.st_size or _signature(os.fstat(stream.fileno()))!=_signature(st):raise ReadFault('REGION_RECT_SOURCE_CHANGED')
+        if len(raw)!=st.st_size or _signature(os.fstat(stream.fileno()))!=_signature(st):raise ReadFault(error_tag+'_SOURCE_CHANGED')
     if digest is not None and not compare_digest(sha256(raw).hexdigest(),digest):
-        raise ReadFault('REGION_RECT_SOURCE_DIGEST_MISMATCH')
-    try:w,h,profile,pixels=decode(raw)
-    except ToneError:raise ReadFault('REGION_RECT_SOURCE_UNSUPPORTED_PNG') from None
-    if (w,h)!=(asset['width'],asset['height']) or any(a!=255 for a in pixels[3::4]):
-        raise ReadFault('REGION_RECT_SOURCE_NOT_OPAQUE')
+        raise ReadFault(error_tag+'_SOURCE_DIGEST_MISMATCH')
+    try:w,h,profile,pixels=decode(raw,max_edge=max_edge,max_pixels=max_pixels)
+    except ToneError:raise ReadFault(error_tag+'_SOURCE_UNSUPPORTED_PNG') from None
+    if (w,h)!=(asset['width'],asset['height']) or (opaque and any(a!=255 for a in pixels[3::4])):
+        raise ReadFault(error_tag+'_SOURCE_NOT_OPAQUE')
     return (w,h,profile,pixels),{stem:_signature(st),side:_signature(side_stat)}
 
 

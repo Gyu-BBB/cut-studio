@@ -39,7 +39,7 @@ def _paeth(a,b,c):
     return b if db<=dc else c
 
 
-def decode(png):
+def decode(png, *, max_edge=MAX_EDGE, max_pixels=MAX_EDGE**2):
     if not png.startswith(SIGNATURE) or not len(png)<=MAX_BYTES:raise ToneError('format')
     pos=8
     width=height=bpp=0
@@ -58,7 +58,7 @@ def decode(png):
         if not i:
             if tag!=b'IHDR' or size!=13:raise ToneError('format')
             width,height,depth,mode,method,filter_,interlace=struct.unpack('>IIBBBBB',payload)
-            if not (1<=width<=MAX_EDGE and 1<=height<=MAX_EDGE):raise ToneError('size')
+            if not (1<=width<=max_edge and 1<=height<=max_edge and width*height<=max_pixels):raise ToneError('size')
             if depth!=8 or mode not in (2,6) or method or filter_ or interlace:raise ToneError('format')
             bpp=3 if mode==2 else 4
         elif tag==b'IDAT':

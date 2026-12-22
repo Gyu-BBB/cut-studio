@@ -9,6 +9,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
+    '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
     '--approve-proxy-original-render',
     '--approve-vector-rectangle-bounds-copy',
@@ -116,6 +117,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-title-motion-recipe-copy':('project','clip','v1','lower','36',rev),
                 '--approve-linked-raster-source-copy':('project','clip','v1','asset','0'*64,rev),
                 '--approve-vector-rectangle-bounds-copy':('project','clip','v1','{"x":2500,"y":2500,"width":2500,"height":2500}',rev),
+                '--approve-brush-dab-remove-copy':('project','clip','v1','1','0'*64,rev),
                 '--approve-region-rectangle-fill-copy':('project','clip','v1','{"x":2500,"y":2500,"width":5000,"height":5000}','#219bea','0'*64,rev),
                 '--approve-solid-fill-color-copy':('project','clip','v1','#219bea',rev),
                 '--approve-title-text-copy':('project','clip','v1','sha256:'+'0'*64,rev),
@@ -251,6 +253,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-title-motion-recipe-preview',
                     '--enable-linked-raster-source-preview',
                     '--enable-vector-rectangle-bounds-preview',
+                    '--enable-brush-dab-remove-preview',
                     '--enable-region-rectangle-fill-preview',
                     '--enable-solid-fill-color-preview',
                     '--enable-title-text-preview',

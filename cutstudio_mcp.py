@@ -2327,6 +2327,39 @@ class VectorRectangleCopy(VectorRectangleFields):
     sourceRevision: str
 
 
+BrushDabNumber = Annotated[int, Field(strict=True, ge=1, le=8)]
+
+
+class BrushDabRemoveArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    stroke_number: BrushDabNumber
+    source_sha256: LinkedRasterDigest
+    expected_revision: Revision
+
+
+class BrushDabRemoveFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    strokeNumber: int
+    remainingStrokeCount: int
+    filesVerified: bool
+
+
+class BrushDabRemovePreview(BrushDabRemoveFields):
+    kind: Literal['brush_dab_remove_preview']
+
+
+class BrushDabRemoveCopy(BrushDabRemoveFields):
+    kind: Literal['brush_dab_remove_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class RegionRectangleFillArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -4309,6 +4342,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_linked_raster_source_copy': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_COPY_ARGUMENTS'),
         'preview_vector_rectangle_bounds': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_PREVIEW_ARGUMENTS'),
         'apply_approved_vector_rectangle_bounds_copy': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_COPY_ARGUMENTS'),
+        'preview_brush_dab_remove': (TypeAdapter(BrushDabRemoveArguments),BrushDabRemoveArguments.__required_keys__, 'INVALID_BRUSH_DAB_ARGUMENTS'),
+        'apply_approved_brush_dab_remove_copy': (TypeAdapter(BrushDabRemoveArguments),BrushDabRemoveArguments.__required_keys__, 'INVALID_BRUSH_DAB_ARGUMENTS'),
         'preview_region_rectangle_fill': (TypeAdapter(RegionRectangleFillArguments),RegionRectangleFillArguments.__required_keys__, 'INVALID_REGION_RECT_PREVIEW_ARGUMENTS'),
         'apply_approved_region_rectangle_fill_copy': (TypeAdapter(RegionRectangleFillArguments),RegionRectangleFillArguments.__required_keys__, 'INVALID_REGION_RECT_COPY_ARGUMENTS'),
         'preview_solid_fill_color': (TypeAdapter(SolidFillColorArguments),SolidFillColorArguments.__required_keys__, 'INVALID_SOLID_FILL_COLOR_PREVIEW_ARGUMENTS'),
@@ -4680,6 +4715,8 @@ def create_server(
     allow_linked_raster_source_copy=False,
     allow_vector_rectangle_bounds_preview=False,
     allow_vector_rectangle_bounds_copy=False,
+    allow_brush_dab_remove_preview=False,
+    allow_brush_dab_remove_copy=False,
     allow_region_rectangle_fill_preview=False,
     allow_region_rectangle_fill_copy=False,
     allow_solid_fill_color_preview=False,
@@ -4886,6 +4923,8 @@ def create_server(
         allow_linked_raster_source_copy,
         allow_vector_rectangle_bounds_preview,
         allow_vector_rectangle_bounds_copy,
+        allow_brush_dab_remove_preview,
+        allow_brush_dab_remove_copy,
         allow_region_rectangle_fill_preview,
         allow_region_rectangle_fill_copy,
         allow_solid_fill_color_preview,
@@ -5013,6 +5052,7 @@ def create_server(
         'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
         'Cut Studio Approved Linked Raster Source Copy' if allow_linked_raster_source_copy else
         'Cut Studio Approved Vector Rectangle Bounds Copy' if allow_vector_rectangle_bounds_copy else
+        'Cut Studio Approved Brush Dab Remove Copy' if allow_brush_dab_remove_copy else
         'Cut Studio Approved Region Rectangle Fill Copy' if allow_region_rectangle_fill_copy else
         'Cut Studio Approved Solid Fill Color Copy' if allow_solid_fill_color_copy else
         'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
@@ -6762,6 +6802,30 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,bounds,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_brush_dab_remove_preview or allow_brush_dab_remove_copy:
+        from mcp_brush_dab_remove import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_brush_dab_remove(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,stroke_number:BrushDabNumber,
+                                     source_sha256:LinkedRasterDigest,expected_revision:Revision)->BrushDabRemovePreview:
+            """Check one isolated dab in native transparent brush artwork; no files read."""
+            try:return preview_saved(store,project_id,clip_id,track_id,stroke_number,source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_brush_dab_remove_copy:
+        from mcp_brush_dab_remove import ApprovedBrushDabRemoveCopyStore
+        if not isinstance(store,ApprovedBrushDabRemoveCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_brush_dab_remove_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                 stroke_number:BrushDabNumber,source_sha256:LinkedRasterDigest,
+                                                 expected_revision:Revision)->BrushDabRemoveCopy:
+            """Remove exactly one approved isolated native artwork dab in a private project copy."""
+            try:return store.apply(project_id,clip_id,track_id,stroke_number,source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_region_rectangle_fill_preview or allow_region_rectangle_fill_copy:
         from mcp_region_rectangle_fill import preview_saved
 
@@ -7958,6 +8022,11 @@ def main():
     modes.add_argument('--approve-vector-rectangle-bounds-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','BOUNDS_JSON','REVISION'),
                        help='Approve exact native vector rectangle bounds in hundredths of a percent, private copy only.')
+    modes.add_argument('--enable-brush-dab-remove-preview',action='store_true',
+                       help='Preview eligibility for removing an isolated native brush dab.')
+    modes.add_argument('--approve-brush-dab-remove-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','STROKE_NUMBER','PNG_SHA256','REVISION'),
+                       help='Approve one isolated native brush dab removal in a private new copy.')
     modes.add_argument('--enable-region-rectangle-fill-preview',action='store_true',
                        help='Preview recoloring an exact existing pixel-aligned rectangle with unchanged bounds.')
     modes.add_argument('--approve-region-rectangle-fill-copy',nargs=7,action='append',
@@ -8785,6 +8854,13 @@ def main():
             pid,cid,tid,raw,rev=args.approve_vector_rectangle_bounds_copy[0]
             bounds=_approved_edit_list(raw,VectorRectBounds,'INVALID_VECTOR_RECT_COPY_APPROVAL')
             store=ApprovedVectorRectangleBoundsCopyStore(args.data_root,(pid,cid,tid,bounds,rev))
+        elif args.approve_brush_dab_remove_copy is not None:
+            from mcp_brush_dab_remove import ApprovedBrushDabRemoveCopyStore
+            if len(args.approve_brush_dab_remove_copy)!=1:
+                raise ReadFault('INVALID_BRUSH_DAB_COPY_APPROVAL')
+            pid,cid,tid,number,digest,rev=args.approve_brush_dab_remove_copy[0]
+            if number not in '12345678' or len(number)!=1:raise ReadFault('INVALID_BRUSH_DAB_COPY_APPROVAL')
+            store=ApprovedBrushDabRemoveCopyStore(args.data_root,(pid,cid,tid,int(number),digest,rev))
         elif args.approve_region_rectangle_fill_copy is not None:
             from mcp_region_rectangle_fill import ApprovedRegionRectangleFillCopyStore
             if len(args.approve_region_rectangle_fill_copy)!=1:
@@ -9179,6 +9255,8 @@ def main():
                       allow_linked_raster_source_copy=args.approve_linked_raster_source_copy is not None,
                       allow_vector_rectangle_bounds_preview=args.enable_vector_rectangle_bounds_preview,
                       allow_vector_rectangle_bounds_copy=args.approve_vector_rectangle_bounds_copy is not None,
+                      allow_brush_dab_remove_preview=args.enable_brush_dab_remove_preview,
+                      allow_brush_dab_remove_copy=args.approve_brush_dab_remove_copy is not None,
                       allow_region_rectangle_fill_preview=args.enable_region_rectangle_fill_preview,
                       allow_region_rectangle_fill_copy=args.approve_region_rectangle_fill_copy is not None,
                       allow_solid_fill_color_preview=args.enable_solid_fill_color_preview,
