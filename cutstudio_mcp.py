@@ -1875,6 +1875,41 @@ class CaptionStyleCopy(CaptionStyleFields):
 ReplacementTitleText=Annotated[str,Field(min_length=1,max_length=240,strict=True)]
 
 
+TitleMotionRecipe=Literal['title','lower','intro']
+TitleMotionDuration=Annotated[int,Field(ge=1,le=600,strict=True)]
+
+
+class TitleMotionRecipeArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    recipe: TitleMotionRecipe
+    duration_frames: TitleMotionDuration
+    expected_revision: Revision
+
+
+class TitleMotionRecipeFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeRecipe: TitleMotionRecipe
+    targetRecipe: TitleMotionRecipe
+    beforeDurationFrames: int
+    targetDurationFrames: TitleMotionDuration
+
+
+class TitleMotionRecipePreview(TitleMotionRecipeFields):
+    kind: Literal['title_motion_recipe_preview']
+
+
+class TitleMotionRecipeCopy(TitleMotionRecipeFields):
+    kind: Literal['title_motion_recipe_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class TitleTextArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3431,6 +3466,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_ARGUMENTS'),
         'preview_caption_style': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_PREVIEW_ARGUMENTS'),
         'apply_approved_caption_style_copy': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_COPY_ARGUMENTS'),
+        'preview_title_motion_recipe': (TypeAdapter(TitleMotionRecipeArguments),TitleMotionRecipeArguments.__required_keys__, 'INVALID_TITLE_MOTION_PREVIEW_ARGUMENTS'),
+        'apply_approved_title_motion_recipe_copy': (TypeAdapter(TitleMotionRecipeArguments),TitleMotionRecipeArguments.__required_keys__, 'INVALID_TITLE_MOTION_COPY_ARGUMENTS'),
         'preview_title_text': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_PREVIEW_ARGUMENTS'),
         'apply_approved_title_text_copy': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_COPY_ARGUMENTS'),
         'preview_title_spacing': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_PREVIEW_ARGUMENTS'),
@@ -3751,6 +3788,8 @@ def create_server(
     allow_srt_export=False,
     allow_caption_style_preview=False,
     allow_caption_style_copy=False,
+    allow_title_motion_recipe_preview=False,
+    allow_title_motion_recipe_copy=False,
     allow_title_text_preview=False,
     allow_title_text_copy=False,
     allow_title_spacing_preview=False,
@@ -3912,6 +3951,8 @@ def create_server(
         allow_srt_export,
         allow_caption_style_preview,
         allow_caption_style_copy,
+        allow_title_motion_recipe_preview,
+        allow_title_motion_recipe_copy,
         allow_title_text_preview,
         allow_title_text_copy,
         allow_title_spacing_preview,
@@ -3997,6 +4038,7 @@ def create_server(
         'Cut Studio Approved SRT Import Copy' if allow_srt_import_copy else
         'Cut Studio Approved SRT Export' if allow_srt_export else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
+        'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
         'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
         'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else
         'Cut Studio Approved Title Alignment Copy' if allow_title_alignment_copy else
@@ -5336,6 +5378,29 @@ def create_server(
             try:return store.apply(project_id,track_id,style,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_title_motion_recipe_preview or allow_title_motion_recipe_copy:
+        from mcp_title_motion_recipe import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_title_motion_recipe(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,recipe:TitleMotionRecipe,
+                                        duration_frames:TitleMotionDuration,expected_revision:Revision)->TitleMotionRecipePreview:
+            """Preview one existing native built-in title animation and frame duration change without showing the title."""
+            try:return preview_saved(store,project_id,clip_id,track_id,recipe,duration_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_title_motion_recipe_copy:
+        from mcp_title_motion_recipe import ApprovedTitleMotionRecipeCopyStore
+        if not isinstance(store,ApprovedTitleMotionRecipeCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_title_motion_recipe_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,recipe:TitleMotionRecipe,
+                                                    duration_frames:TitleMotionDuration,expected_revision:Revision)->TitleMotionRecipeCopy:
+            """Set one exact operator-approved built-in title recipe and duration in a private copy; keep title text."""
+            try:return store.apply(project_id,clip_id,track_id,recipe,duration_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_title_text_preview or allow_title_text_copy:
         from mcp_title_text import preview_saved
 
@@ -6316,6 +6381,11 @@ def main():
     modes.add_argument('--approve-caption-style-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','TRACK_ID','REVISION','STYLE_JSON'),
                        help='Allow one exact six-field caption style in a new private project only.')
+    modes.add_argument('--enable-title-motion-recipe-preview',action='store_true',
+                       help='Preview one existing built-in title animation replacement and frame duration.')
+    modes.add_argument('--approve-title-motion-recipe-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','RECIPE','DURATION_FRAMES','REVISION'),
+                       help='Approve one exact existing built-in title animation and frame duration in a new private project.')
     modes.add_argument('--enable-title-text-preview',action='store_true',
                        help='Preview exact revision native title text replacement eligibility without echoing content.')
     modes.add_argument('--approve-title-text-copy',nargs=5,action='append',
@@ -6943,6 +7013,14 @@ def main():
             pid,tid,rev,raw=args.approve_caption_style_copy[0]
             style=_approved_edit_list(raw,CaptionTrackStyle,'INVALID_CAPTION_STYLE_COPY_APPROVAL')
             store=ApprovedCaptionStyleCopyStore(args.data_root,(pid,tid,style,rev))
+        elif args.approve_title_motion_recipe_copy is not None:
+            from mcp_title_motion_recipe import ApprovedTitleMotionRecipeCopyStore
+            if len(args.approve_title_motion_recipe_copy)!=1:
+                raise ReadFault('INVALID_TITLE_MOTION_COPY_APPROVAL')
+            pid,cid,tid,recipe,raw,rev=args.approve_title_motion_recipe_copy[0]
+            if raw not in {str(value) for value in range(1,601)}:
+                raise ReadFault('INVALID_TITLE_MOTION_COPY_APPROVAL')
+            store=ApprovedTitleMotionRecipeCopyStore(args.data_root,(pid,cid,tid,recipe,int(raw),rev))
         elif args.approve_title_text_copy is not None:
             from mcp_title_text import ApprovedTitleTextCopyStore
             if len(args.approve_title_text_copy)!=1:
@@ -7275,6 +7353,8 @@ def main():
                       allow_srt_export=args.approve_srt_export is not None,
                       allow_caption_style_preview=args.enable_caption_style_preview,
                       allow_caption_style_copy=args.approve_caption_style_copy is not None,
+                      allow_title_motion_recipe_preview=args.enable_title_motion_recipe_preview,
+                      allow_title_motion_recipe_copy=args.approve_title_motion_recipe_copy is not None,
                       allow_title_text_preview=args.enable_title_text_preview,
                       allow_title_text_copy=args.approve_title_text_copy is not None,
                       allow_title_spacing_preview=args.enable_title_spacing_preview,

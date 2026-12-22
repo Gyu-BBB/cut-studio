@@ -90,6 +90,8 @@ MODES=(
     ('--approve-srt-export',('preview_srt_export','apply_approved_srt_export'),'approved_srt_output_only',True,False,'Write one native SRT for every caption track, including muted or locked tracks, in private local output; no returned text or paths.'),
     ('--enable-caption-style-preview',('preview_caption_style',),'read_only',False,False,'Preview native caption track styling and cue counts without revealing the cue text.'),
     ('--approve-caption-style-copy',('preview_caption_style','apply_approved_caption_style_copy'),'approved_copy_only',True,False,'Apply one exact native caption style command in a private copy without changing cue text or timing.'),
+    ('--enable-title-motion-recipe-preview',('preview_title_motion_recipe',),'read_only',False,False,'Preview one existing native built-in title recipe and frame duration change without showing title contents.'),
+    ('--approve-title-motion-recipe-copy',('preview_title_motion_recipe','apply_approved_title_motion_recipe_copy'),'approved_copy_only',True,False,'Change one exact existing native built-in title recipe and frame duration in a new private copy without changing the wording.'),
     ('--enable-title-text-preview',('preview_title_text',),'read_only',False,False,'Preview literal title replacement eligibility and proposed length, without exposing title text.'),
     ('--approve-title-text-copy',('preview_title_text','apply_approved_title_text_copy'),'approved_copy_only',True,False,'Set one exact digest-approved literal title replacement in a private copy, without echoing text.'),
     ('--enable-title-spacing-preview',('preview_title_spacing',),'read_only',False,False,'Exact native title line spacing preview (integer 0–120 px), without disclosing text.'),
