@@ -17,3 +17,48 @@ Correction: normal-speed video exports with nonzero Source In read up to 250 ms 
 - Existing CFR proxy-original full/range export, MOV/MXF multicam, and clip retime/freeze browser regressions pass.
 
 These are synthetic H.264/AAC video and ordinary 30 fps MP4 cuts, not actual phone-native files, HEVC, fractional rates, intentional stream offsets, or gaps longer than the available preroll. Geometry and A/V beyond this tested scope are not guaranteed.
+
+## Five-minute variable-duration source with a 700 ms late hold
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_vfr_long_hold_browser.cjs
+
+Set REQUIRE_MED10_LONG_HOLD=1 to make the one-frame acceptance checks fail
+the command. The ordinary command remains a diagnostic until this case
+is fixed. It uses no user or external media and commits no fixture binary.
+
+A separate neutral synthetic input has 3,926 displayed H.264 frames
+(two B-frames enabled) and AAC at 44.1 kHz. Decoded PTS spacings vary from
+8 ms to 700 ms. Two short cuts from this five-minute source are placed
+adjacently in a 30 fps project through the actual Mac Chrome UI, then saved,
+reopened and exported to H.264. The second source In is 299.333333 s.
+The reference comes from independently pairing decoded source RGB with
+its per-frame PTS, not from assuming average FPS or trusting a browser
+seek. A last magenta frame at 298.900 s is still the correct image at
+Source In; lime begins at 299.600 s. An independent cyan/800 Hz cue at
+299.800 s checks late A/V alignment. Browser original and proxy are
+also sampled against the same source decode.
+
+Mac M1 Chrome baseline 0.62.0:
+
+- Original and generated proxy match all 3,926 displayed PTS exactly.
+  Chrome displays magenta at Source In on both; decoded source/proxy
+  audio onset both measure 299.79975 s.
+- The exported clip switches to the second cut at the correct timeline
+  frame 15, but begins with lime instead of the held magenta. All eight
+  required magenta frames (15–22) are missing; lime appears 8 frames
+  ahead of its expected frame 23. This is localized export-frame
+  selection failure, not a change in the cut position or a proxy glitch.
+- Cyan appears at expected frame 29 and audio onset is 0.966375 s.
+  Their alignment error is only 0.00875 frames. A single end-of-source
+  audio check would therefore miss the eight bad visual frames.
+- The source predecessor is 433.3 ms older than Source In, outside the
+  renderer's current 250 ms read window; the ordinary route is consistent
+  with seeking past that frame. No renderer is altered by this probe.
+
+This deliberately difficult fixture is not the output of a native phone
+or screen recorder. Research found an FFmpeg [iOS simulator reproduction
+without a qualifying source file](https://trac.ffmpeg.org/ticket/10529)
+and a [Chrome screen capture repro](https://github.com/trms/mediabunny-screen-capture)
+that reports long source gaps, but neither supplied a provenance-verified
+five-minute phone file and an independent A/V reference used here.
+Phone-native acceptance remains open.
