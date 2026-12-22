@@ -319,7 +319,7 @@ class DuplicateClipRow(TypedDict):
     sourceOutFrame: int
 
 
-class DuplicateClipPreview(TypedDict):
+class DuplicateClipStepPreview(TypedDict):
     ok: Literal[True]
     kind: Literal['duplicate_clip_preview']
     projectId: str
@@ -329,6 +329,39 @@ class DuplicateClipPreview(TypedDict):
     ripple: Literal[False]
     before: DuplicateClipRow
     changes: list[DuplicateClipRow]
+
+
+
+class DuplicateClipPreview(DuplicateClipStepPreview):
+    clipCountBefore: int
+    plannedClipCount: int
+    durationFramesBefore: int
+    plannedDurationFrames: int
+
+
+class DuplicateClipBatchStep(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    clip_id: ProjectId
+    target_start_frame: Frame
+
+
+DuplicateClipBatchSteps=Annotated[list[DuplicateClipBatchStep],Field(min_length=1,max_length=8)]
+
+
+class DuplicateClipBatchArguments(TypedDict):
+    project_id: ProjectId
+    copies: DuplicateClipBatchSteps
+    expected_revision: Revision
+
+
+class DuplicateClipBatchPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['duplicate_clip_batch_preview']
+    projectId: str
+    revision: str
+    fps: int
+    ripple: Literal[False]
+    plans: list[DuplicateClipStepPreview]
     clipCountBefore: int
     plannedClipCount: int
     durationFramesBefore: int
@@ -420,6 +453,8 @@ class ScopedToolServer(MCPServer):
     _contracts = {
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
+        'preview_duplicate_clip_batch': (TypeAdapter(DuplicateClipBatchArguments),
+            DuplicateClipBatchArguments.__required_keys__, 'INVALID_DUPLICATE_BATCH_ARGUMENTS'),
         'preview_duplicate_clip': (TypeAdapter(MoveClipArguments),
             MoveClipArguments.__required_keys__, 'INVALID_DUPLICATE_PREVIEW_ARGUMENTS'),
         'preview_move_clip': (TypeAdapter(MoveClipArguments),
@@ -534,6 +569,13 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         except ReadFault as exc:raise ToolError(str(exc)) from None
         if not result['ok']:raise ToolError(result['error']['code'])
         return result
+
+    @server.tool(annotations=safety)
+    def preview_duplicate_clip_batch(project_id:ProjectId,copies:DuplicateClipBatchSteps,
+                                     expected_revision:Revision)->DuplicateClipBatchPreview:
+        """Preview 1–8 noncolliding same-track copies at an exact revision. No edits, IDs or media opens."""
+        try:return store.preview_duplicate_clip_batch(project_id,copies,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
 
     @server.tool(annotations=safety)
     def preview_delete_clip(project_id:ProjectId,clip_id:ProjectId,expected_revision:Revision)->DeleteClipPreview:

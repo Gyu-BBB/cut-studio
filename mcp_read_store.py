@@ -379,6 +379,43 @@ class ProjectStore:
                 'durationFramesBefore':summary['durationFrames'],
                 'plannedDurationFrames':max(summary['durationFrames'],result['changes'][0]['sequenceOutFrame'])}
 
+    def preview_duplicate_clip_batch(self, project_id, copies, expected_revision):
+        """Validate copies against the saved layout and against earlier proposed copies."""
+        from edit_preflight import preview_duplicate_clip
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        if type(copies) is not list or not 1<=len(copies)<=8:
+            _fault('INVALID_DUPLICATE_BATCH_ARGUMENTS')
+        for copy in copies:
+            if type(copy) is not dict or set(copy)!={'clip_id','target_start_frame'}:
+                _fault('INVALID_DUPLICATE_BATCH_ARGUMENTS')
+            _id(copy['clip_id']);_int(copy['target_start_frame'],0,MAX_SECONDS*max(FPS))
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        if summary['clipCount']+len(copies)>180:
+            _fault('DUPLICATE_BATCH_CLIP_LIMIT')
+        plans=[]
+        intervals=[]
+        for i,copy in enumerate(copies,1):
+            result=preview_duplicate_clip(project,{'projectId':project_id,'clipId':copy['clip_id'],
+                'targetStartFrame':copy['target_start_frame'],'expectedRevision':expected_revision})
+            if not result['ok']:
+                _fault(f"DUPLICATE_BATCH_ITEM_REJECTED:{i}:{result['error']['code']}")
+            row=result['changes'][0];track=row['trackId']
+            start,end=row['sequenceInFrame'],row['sequenceOutFrame']
+            if any(track==t and start<b and a<end for t,a,b in intervals):
+                _fault(f'DUPLICATE_BATCH_ITEM_REJECTED:{i}:PROPOSED_OVERLAP')
+            plans.append(_public_edit(result))
+            intervals.append((track,start,end))
+        before=summary['durationFrames']
+        return {'ok':True,'kind':'duplicate_clip_batch_preview','projectId':project_id,
+                'revision':expected_revision,'fps':summary['fps'],'ripple':False,'plans':plans,
+                'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']+len(plans),
+                'durationFramesBefore':before,'plannedDurationFrames':max(before,*(b for _,_,b in intervals))}
+
     def preview_delete_clip(self, project_id, clip_id, expected_revision):
         """Predict removing one clip instance, without moving peers or removing media."""
         from edit_preflight import preview_delete_clip
