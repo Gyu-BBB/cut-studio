@@ -48,11 +48,27 @@ const fixture={type:'highlightGlow',enabled:true,glowThreshold:62,glowRadius:14,
   await load(docs[0]);await glowAt(50);
   const sourcePixel=await read(653,340);
   const sourceBytes=await exported();
+  const presetFile=path.join(c.store,'fixture.cutpreset.json');
+  if(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'){
+   await p.evaluate(()=>{window.testPresetBlob=null;const original=URL.createObjectURL;
+     URL.createObjectURL=function(blob){window.testPresetBlob=blob;return original.call(this,blob);};});
+   await p.click('#preset-export');
+   await p.waitForFunction(()=>window.testPresetBlob instanceof Blob);
+   const exportedPreset=await p.evaluate(()=>window.testPresetBlob?.text());
+   assert.ok(exportedPreset);fs.writeFileSync(presetFile,exportedPreset);
+  }
   await p.type('#preset-title',name);await p.click('#preset-save-named');await selectPreset(name);
   assert.deepEqual(await p.$$eval('#preset-library option',xs=>xs.map(o=>o.value)),['',name]);
   await p.click('#preset-save-named');await waitNotice('같은 이름');
   await load(docs[1]);assert.equal(await p.$('[data-fx-type=highlightGlow]'),null);
   const targetBase=await read(653,340);assert.ok(sourcePixel[0]-targetBase[0]>15,{sourcePixel,targetBase});
+  if(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'){
+   await (await p.$('#preset-file')).uploadFile(presetFile);
+   await glowAt(50);
+   assert.deepEqual(await read(653,340),sourcePixel);
+   assert.deepEqual(await exported(),sourceBytes);
+   await load(docs[1]);assert.deepEqual(await read(653,340),targetBase);
+  }
   await selectPreset(name);allowConfirm=false;await p.click('#preset-load-named');
   await p.waitForFunction(()=>!document.querySelector('#preset-load-named').disabled);
   assert.deepEqual(await read(653,340),targetBase);

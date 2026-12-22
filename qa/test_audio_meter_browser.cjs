@@ -10,12 +10,14 @@ async function launch(){
   });
   server.stderr.pipe(process.stderr);
   let browser;
+  const externalRequests=new Set();
   const cleanup=async()=>{
     if(browser)await browser.close();
     if(server.exitCode===null&&server.signalCode===null){
       await new Promise(resolve=>{server.once('close',resolve);server.kill('SIGINT');});
     }
     fs.rmSync(store,{recursive:true,force:true});
+    assert.deepEqual([...externalRequests],[], "Editor page attempted to contact a nonlocal origin");
   };
   try{
     const info=await new Promise((resolve,reject)=>{
@@ -35,6 +37,19 @@ async function launch(){
       args:['--disable-background-networking','--disable-component-update']
     });
     const page=await browser.newPage(),errors=[];
+    if(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'){
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+      const origin=new URL(info).origin;
+      page.on('request',r=>{
+        const url=new URL(r.url());
+        if(url.origin===origin||url.protocol==='data:'||url.href==='about:blank'){
+          return r.continue();
+        }
+        externalRequests.add(url.protocol+'//'+url.host);
+        return r.abort('blockedbyclient');
+      });
+    }
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
     await page.setViewport({width:1480,height:920});
