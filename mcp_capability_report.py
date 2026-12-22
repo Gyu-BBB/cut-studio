@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -122,6 +122,8 @@ MODES=(
     ('--approve-srt-import-copy',('preview_srt_import','apply_approved_srt_import_copy'),'approved_copy_only',True,False,'Append one caption track in a private copy from the exact approved literal UTF-8 SRT digest.'),
     ('--enable-native-visual-preset-preview',('preview_native_visual_preset',),'read_only',False,False,'Check eligibility of one native visual preset from an ordinary saved clip without returning settings or opening assets.'),
     ('--approve-native-visual-preset',('preview_native_visual_preset','apply_approved_native_visual_preset'),'approved_native_preset_output_only',True,False,'Write one native data-only effect preset to private local output, without media, plugins, or returning raw preset data.'),
+    ('--enable-still-psd-export-preview',('preview_still_psd_export',),'read_only',False,False,'Check eligibility for one still layered PSD without opening PNG files.'),
+    ('--approve-still-psd-export',('preview_still_psd_export','apply_approved_still_psd_export'),'approved_still_psd_output_only',True,True,'Write one exact native layered PSD from pinned approved original PNGs to private local output.'),
     ('--enable-srt-export-preview',('preview_srt_export',),'read_only',False,False,'Count cues across all caption tracks without revealing text or paths.'),
     ('--approve-srt-export',('preview_srt_export','apply_approved_srt_export'),'approved_srt_output_only',True,False,'Write one native SRT for every caption track, including muted or locked tracks, in private local output; no returned text or paths.'),
     ('--enable-caption-style-preview',('preview_caption_style',),'read_only',False,False,'Preview native caption track styling and cue counts without revealing the cue text.'),

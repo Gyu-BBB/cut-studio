@@ -1,5 +1,6 @@
 """Compare the stated catalog with actual pinned SDK stdio servers."""
 import asyncio
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-psd-pixel-layers',
     '--approve-psd-composite-import',
     '--approve-brush-dab-add-copy',
+    '--approve-still-psd-export',
     '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
     '--approve-fcp7-relink-import',
@@ -128,6 +130,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-title-alignment-copy':('project','clip','v1','right',rev),
                 '--approve-srt-import-copy':('project','new_caption_track','sha256:'+'0'*64,rev),
                 '--approve-native-visual-preset':('project','clip','v1',rev),
+                '--approve-still-psd-export':('project','0',json.dumps(['0'*64]),rev),
                 '--approve-srt-export':('project','all_caption_tracks',rev),
                 '--approve-caption-style-copy':('project','v1',rev,'{"font_size_px":64,"x_percent":60,"y_percent":30,"line_spacing_px":17,"color_hex":"#00ff00","alignment":"left"}'),
                 '--approve-title-motion-recipe-copy':('project','clip','v1','lower','36',rev),
@@ -278,6 +281,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-title-alignment-preview',
                     '--enable-srt-import-preview',
                     '--enable-native-visual-preset-preview',
+                    '--enable-still-psd-export-preview',
                     '--enable-srt-export-preview',
                     '--enable-caption-style-preview',
                     '--enable-title-motion-recipe-preview',
