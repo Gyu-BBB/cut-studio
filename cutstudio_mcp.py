@@ -13,6 +13,7 @@ from mcp.types import TextContent, ToolAnnotations
 from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
+from mcp_shot_assembly import MAX_CATALOG_PAGE, MAX_SHOTS, MAX_SOURCE_SLOTS
 from mcp_analysis_window import AnalysisWindow, MAX_ANALYSIS_ROWS
 from mcp_frame_source_address import MAX_FRAMES
 from title_color_edit import TITLE_COLOR_PATTERN
@@ -1407,6 +1408,90 @@ class ReduceBatchCopy(ReduceBatchFields):
     sourceRevision: str
 
 
+ShotSourceSlot=Annotated[int,Field(ge=1,le=MAX_SOURCE_SLOTS,strict=True)]
+ShotSourceFrame=Annotated[int,Field(ge=0,le=999_999_999,strict=True)]
+ShotCatalogLimit=Annotated[int,Field(ge=1,le=MAX_CATALOG_PAGE,strict=True)]
+ShotCatalogOffset=Annotated[int,Field(ge=0,le=MAX_SOURCE_SLOTS,strict=True)]
+
+
+class ShotInput(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    source_slot: ShotSourceSlot
+    source_in_frame: ShotSourceFrame
+    source_out_frame_exclusive: ShotSourceFrame
+
+
+ShotInputs=Annotated[list[ShotInput],Field(min_length=1,max_length=MAX_SHOTS)]
+
+
+class ShotPlanArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    destination_start_frame: Frame
+    shots: ShotInputs
+    expected_revision: Revision
+
+
+class ShotCatalogArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+    limit: NotRequired[ShotCatalogLimit]
+    offset: NotRequired[ShotCatalogOffset]
+
+
+class ShotCatalogRow(TypedDict):
+    sourceSlot: int
+    availableSourceFrames: int
+    width: int
+    height: int
+    savedSilent: Literal[True]
+
+
+class ShotCatalog(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    fps: int
+    eligibleSourceCount: int
+    sources: list[ShotCatalogRow]
+    filesVerified: Literal[False]
+    nextOffset: int|None
+
+
+class ShotPlanRow(TypedDict):
+    sourceSlot: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+
+
+class ShotSequenceFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    fps: int
+    shots: list[ShotPlanRow]
+    plannedClipCount: int
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    plannedDurationFrames: int
+    filesVerified: Literal[False]
+    ripple: Literal[False]
+
+
+class ShotSequencePreview(ShotSequenceFields):
+    kind: Literal['shot_sequence_preview']
+
+
+class ShotSequenceCopy(ShotSequenceFields):
+    kind: Literal['shot_sequence_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    createdClipIds: list[str]
+
+
 class MixedEditPlan(TypedDict):
     __pydantic_config__=ConfigDict(extra='forbid')
     cuts: ReduceSteps
@@ -1539,6 +1624,12 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
+            ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_shot_sequence': (TypeAdapter(ShotPlanArguments),
+            ShotPlanArguments.__required_keys__, 'INVALID_SHOT_SEQUENCE_ARGUMENTS'),
+        'apply_approved_shot_sequence_copy': (TypeAdapter(ShotPlanArguments),
+            ShotPlanArguments.__required_keys__, 'INVALID_SHOT_SEQUENCE_ARGUMENTS'),
         'preview_mixed_transaction': (TypeAdapter(MixedTransactionArguments),
             MixedTransactionArguments.__required_keys__, 'INVALID_MIXED_TRANSACTION_ARGUMENTS'),
         'apply_approved_mixed_transaction_copy': (TypeAdapter(MixedTransactionArguments),
@@ -1600,7 +1691,8 @@ class ScopedToolServer(MCPServer):
             RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
     }
 
-    _optional_contract_keys={'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__}
+    _optional_contract_keys={'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__,
+                             'list_shot_sources':ShotCatalogArguments.__optional_keys__}
 
     async def call_tool(self, name, arguments, context=None):
         if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
@@ -1617,14 +1709,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One exact silent shot assembly may produce a private new project only.' if allow_shot_copy else '')
           + (' One exact independent cut/transform/mix transaction can produce a new project copy only.' if allow_mixed_transaction_copy else '')
           + (' One reviewed transform/mix batch can change a new project copy only.' if allow_property_batch_copy else '')
           + (' One reviewed ordered trim/omission batch may be applied to a new project only.' if allow_reduce_batch_copy else '')
@@ -1902,6 +1995,36 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                            font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
             """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
             try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_shot_preview or allow_shot_copy:
+        from mcp_shot_assembly import ShotAssemblyStore
+        if not isinstance(store,ShotAssemblyStore):raise TypeError('Explicit local shot opt-in required')
+
+        @server.tool(annotations=safety)
+        def list_shot_sources(project_id:ProjectId,expected_revision:Revision,limit:ShotCatalogLimit=16,
+                              offset:ShotCatalogOffset=0)->ShotCatalog:
+            """List saved silent same-rate eligible source slots without paths, asset IDs or source reads."""
+            try:return store.list_shot_sources(project_id,expected_revision,limit,offset)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=safety)
+        def preview_shot_sequence(project_id:ProjectId,track_id:ProjectId,destination_start_frame:Frame,
+                                  shots:ShotInputs,expected_revision:Revision)->ShotSequencePreview:
+            """Plan an ordered run of fresh silent hard cuts in a free visual interval without writing."""
+            try:return store.preview_shot_sequence(project_id,track_id,destination_start_frame,shots,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_shot_copy:
+        from mcp_shot_assembly import ApprovedShotSequenceStore
+        if not isinstance(store,ApprovedShotSequenceStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_shot_sequence_copy(project_id:ProjectId,track_id:ProjectId,destination_start_frame:Frame,
+                                               shots:ShotInputs,expected_revision:Revision)->ShotSequenceCopy:
+            """Create one new private project with the exact approved native hard-cut sequence."""
+            try:return store.apply_approved_shot_sequence_copy(project_id,track_id,destination_start_frame,shots,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_mixed_transaction_preview or allow_mixed_transaction_copy:
@@ -2469,6 +2592,11 @@ def main():
     modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
                        help='Allow one exact title font size in a new project only.')
+    modes.add_argument('--enable-shot-sequence-preview',action='store_true',
+                       help='Read saved silent source slots and preview an independent hard-cut assembly.')
+    modes.add_argument('--approve-shot-sequence-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','TRACK_ID','DESTINATION_FRAME','REVISION','SHOTS_JSON'),
+                       help='Allow one exact silent shot sequence in a new project only.')
     modes.add_argument('--enable-mixed-transaction-preview',action='store_true',
                        help='Read-only preview of one bounded independent cuts plus property plan.')
     modes.add_argument('--approve-mixed-transaction-copy',nargs=3,action='append',
@@ -2664,6 +2792,18 @@ def main():
             if not size.isascii() or not size.isdecimal() or len(size)>3:
                 raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
             store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
+        elif args.enable_shot_sequence_preview:
+            from mcp_shot_assembly import ShotAssemblyStore
+            store=ShotAssemblyStore(args.data_root)
+        elif args.approve_shot_sequence_copy is not None:
+            from mcp_shot_assembly import ApprovedShotSequenceStore
+            if len(args.approve_shot_sequence_copy)!=1:
+                raise ReadFault('INVALID_SHOT_SEQUENCE_APPROVAL')
+            pid,tid,at,rev,raw=args.approve_shot_sequence_copy[0]
+            if not at.isascii() or not at.isdecimal() or len(at)>6:
+                raise ReadFault('INVALID_SHOT_SEQUENCE_APPROVAL')
+            shots=_approved_edit_list(raw,ShotInputs,'INVALID_SHOT_SEQUENCE_APPROVAL')
+            store=ApprovedShotSequenceStore(args.data_root,pid,tid,int(at),shots,rev)
         elif args.approve_mixed_transaction_copy is not None:
             from mcp_split_copy_store import ApprovedMixedTransactionStore
             if len(args.approve_mixed_transaction_copy)!=1:
@@ -2879,7 +3019,9 @@ def main():
                       allow_property_batch_preview=args.enable_property_batch_preview,
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
-                      allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None).run(transport='stdio')
+                      allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_shot_preview=args.enable_shot_sequence_preview,
+                      allow_shot_copy=args.approve_shot_sequence_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
