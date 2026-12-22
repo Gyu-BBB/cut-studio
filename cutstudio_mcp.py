@@ -2100,6 +2100,42 @@ class PolygonMaskAddCopy(PolygonMaskAddFields):
 
 
 
+CompoundMaskCoordinate=Annotated[int,Field(ge=0,le=100,strict=True)]
+CompoundMaskPoint=Annotated[list[CompoundMaskCoordinate],Field(min_length=6,max_length=6,strict=True)]
+CompoundMaskPath=Annotated[list[CompoundMaskPoint],Field(min_length=3,max_length=6,strict=True)]
+CompoundMaskPaths=Annotated[list[CompoundMaskPath],Field(min_length=2,max_length=2,strict=True)]
+
+
+class CompoundMaskAddArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    paths: CompoundMaskPaths
+    expected_revision: Revision
+
+
+class CompoundMaskAddFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    operation: Literal['add_compound_intersection']
+    pathsPercent: CompoundMaskPaths
+    filesVerified: Literal[False]
+
+
+class CompoundMaskAddPreview(CompoundMaskAddFields):
+    kind: Literal['compound_mask_add_preview']
+
+
+class CompoundMaskAddCopy(CompoundMaskAddFields):
+    kind: Literal['compound_mask_add_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
+
 ScaleKeyPercent=Annotated[int,Field(ge=5,le=100,strict=True)]
 
 
@@ -5066,7 +5102,9 @@ class ScopedToolServer(MCPServer):
         'preview_privacy_mosaic_add': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_PREVIEW_ARGUMENTS'),
         'apply_approved_privacy_mosaic_add_copy': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_COPY_ARGUMENTS'),
         'preview_polygon_mask_add': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_PREVIEW_ARGUMENTS'),
+        'preview_compound_mask_add': (TypeAdapter(CompoundMaskAddArguments),CompoundMaskAddArguments.__required_keys__, 'INVALID_COMPOUND_MASK_ADD_PREVIEW_ARGUMENTS'),
         'apply_approved_polygon_mask_add_copy': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_COPY_ARGUMENTS'),
+        'apply_approved_compound_mask_add_copy': (TypeAdapter(CompoundMaskAddArguments),CompoundMaskAddArguments.__required_keys__, 'INVALID_COMPOUND_MASK_ADD_COPY_ARGUMENTS'),
         'preview_scale_keys': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
         'preview_silent_reverse': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_PREVIEW_ARGUMENTS'),
@@ -5610,7 +5648,9 @@ def create_server(
     allow_privacy_mosaic_add_preview=False,
     allow_privacy_mosaic_add_copy=False,
     allow_polygon_mask_add_preview=False,
+    allow_compound_mask_add_preview=False,
     allow_polygon_mask_add_copy=False,
+    allow_compound_mask_add_copy=False,
     allow_scale_keys_preview=False,
     allow_scale_keys_copy=False,
     allow_silent_reverse_preview=False,
@@ -5860,7 +5900,9 @@ def create_server(
         allow_privacy_mosaic_add_preview,
         allow_privacy_mosaic_add_copy,
         allow_polygon_mask_add_preview,
+        allow_compound_mask_add_preview,
         allow_polygon_mask_add_copy,
+        allow_compound_mask_add_copy,
         allow_scale_keys_preview,
         allow_scale_keys_copy,
         allow_silent_reverse_preview,
@@ -5884,6 +5926,7 @@ def create_server(
         'Cut Studio Approved Edge Crop Copy' if allow_edge_crop_copy else
         'Cut Studio Approved Privacy Mosaic Add Copy' if allow_privacy_mosaic_add_copy else
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
+        'Cut Studio Approved Compound Mask Add Copy' if allow_compound_mask_add_copy else
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
         'Cut Studio Approved Silent Reverse Copy' if allow_silent_reverse_copy else
         'Cut Studio Approved Rotation Keys Copy' if allow_rotation_keys_copy else
@@ -7584,6 +7627,29 @@ def create_server(
                                             points:PolygonMaskPoints,expected_revision:Revision)->PolygonMaskAddCopy:
             """Set one approved native static polygon mask addition in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,points,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_compound_mask_add_preview or allow_compound_mask_add_copy:
+        from mcp_compound_mask_add import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_compound_mask_add(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 paths:CompoundMaskPaths,expected_revision:Revision)->CompoundMaskAddPreview:
+            """Preview exactly two native cubic contours intersected on an otherwise untouched still."""
+            try:return preview_saved(store,project_id,clip_id,track_id,paths,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_compound_mask_add_copy:
+        from mcp_compound_mask_add import ApprovedCompoundMaskAddCopyStore
+        if not isinstance(store,ApprovedCompoundMaskAddCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_compound_mask_add_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            paths:CompoundMaskPaths,expected_revision:Revision)->CompoundMaskAddCopy:
+            """Set one approved native compound Bézier intersection addition in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,paths,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_scale_keys_preview or allow_scale_keys_copy:
@@ -9394,6 +9460,11 @@ def main():
     modes.add_argument('--approve-polygon-mask-add-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','POINTS_JSON','REVISION'),
                        help='Allow one exact native static polygon mask addition in a new project only.')
+    modes.add_argument('--enable-compound-mask-add-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native compound Bézier intersection addition preview.')
+    modes.add_argument('--approve-compound-mask-add-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','PATHS_JSON','REVISION'),
+                       help='Allow one exact native compound Bézier intersection addition in a new project only.')
     modes.add_argument('--enable-scale-keys-preview',action='store_true',
                        help='Enable read-only exact-revision existing native linear native scale key pair preview.')
     modes.add_argument('--approve-scale-keys-copy',nargs=6,action='append',
@@ -10387,6 +10458,17 @@ def main():
             except (ValueError,RecursionError):
                 raise ReadFault('INVALID_POLYGON_MASK_ADD_COPY_APPROVAL') from None
             store=ApprovedPolygonMaskAddCopyStore(args.data_root,(pid,cid,tid,points,rev))
+        elif args.approve_compound_mask_add_copy is not None:
+            from mcp_compound_mask_add import ApprovedCompoundMaskAddCopyStore
+            if len(args.approve_compound_mask_add_copy)!=1:
+                raise ReadFault('INVALID_COMPOUND_MASK_ADD_COPY_APPROVAL')
+            pid,cid,tid,encoded,rev=args.approve_compound_mask_add_copy[0]
+            if len(encoded)>400:
+                raise ReadFault('INVALID_COMPOUND_MASK_ADD_COPY_APPROVAL')
+            try: paths=json.loads(encoded)
+            except (ValueError,RecursionError):
+                raise ReadFault('INVALID_COMPOUND_MASK_ADD_COPY_APPROVAL') from None
+            store=ApprovedCompoundMaskAddCopyStore(args.data_root,(pid,cid,tid,paths,rev))
         elif args.approve_scale_keys_copy is not None:
             from mcp_scale_keys import ApprovedScaleKeysCopyStore
             if len(args.approve_scale_keys_copy)!=1:
@@ -10954,7 +11036,9 @@ def main():
                       allow_privacy_mosaic_add_preview=args.enable_privacy_mosaic_add_preview,
                       allow_privacy_mosaic_add_copy=args.approve_privacy_mosaic_add_copy is not None,
                       allow_polygon_mask_add_preview=args.enable_polygon_mask_add_preview,
+                      allow_compound_mask_add_preview=args.enable_compound_mask_add_preview,
                       allow_polygon_mask_add_copy=args.approve_polygon_mask_add_copy is not None,
+                      allow_compound_mask_add_copy=args.approve_compound_mask_add_copy is not None,
                       allow_scale_keys_preview=args.enable_scale_keys_preview,
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
                       allow_silent_reverse_preview=args.enable_silent_reverse_preview,
