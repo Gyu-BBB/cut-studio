@@ -506,7 +506,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const checkBody=document.createElement('div');checkBody.className='exchange-preflight-body';
   const checkLabel=document.createElement('label');checkLabel.htmlFor='exchange-preflight-format';
   const checkFormat=document.createElement('select');checkFormat.id='exchange-preflight-format';
-  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL'],['otio','OpenTimelineIO']])
+  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL'],['otio','OpenTimelineIO'],['aaf','AAF'],['aaf-stereo','AAF · L/R']])
     checkFormat.append(new Option(label,key));
   const checkNote=document.createElement('p');
   const checkRun=document.createElement('button');checkRun.type='button';checkRun.id='exchange-preflight-run';
@@ -521,6 +521,25 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     checkNote.textContent=tr('현재 프로젝트와 로컬 원본을 점검할 뿐, 파일을 만들거나 다른 편집기 호환을 확인하지는 않습니다.',
       'Checks the current project and local source media. It creates no file and does not verify compatibility in another editor.');
     checkRun.textContent=tr('점검 시작','Run check');
+  }
+  const aafReasons={
+    scope:['영상과 WAV 컷의 수·트랙 또는 프로젝트 FPS가 오프라인 AAF 지원 범위를 벗어났어요.','The cuts, track layout or project frame rate are outside the offline AAF scope.'],
+    unsupported:['오프라인 AAF가 보존할 수 없는 효과, 믹스, 레이어, 마커 또는 구간이 있어요.','Offline AAF cannot preserve these effects, mix settings, layers, markers or range.'],
+    video:['프로젝트와 FPS가 같은 검증된 무음 BT.709 H.264 원본을 사용하세요.','Use a verified silent BT.709 H.264 source at the project frame rate.'],
+    audio:['별도 오디오 컷에 지원되는 48kHz PCM16 WAV 원본을 다시 연결하거나 가져오세요.','Relink or import a supported 48 kHz PCM16 WAV source for the separate audio cuts.'],
+    timing:['원본 구간 또는 타임라인의 프레임·샘플 위치를 그대로 보존할 수 없어요.','The source ranges or timeline frame/sample positions cannot be preserved.'],
+    pairedStereo:['좌우 분리 AAF에는 검증된 스테레오 WAV 원본만 사용할 수 있어요.','Paired L/R AAF requires verified stereo WAV sources.'],
+    parser:['별도 로컬 AAF 작업기가 설정되지 않았거나 실행 파일에 접근할 수 없어요. 자동 설치하지 않아요.','The local AAF worker is not configured or executable. Nothing is installed automatically.'],
+  };
+  function showAafCheck(result){
+    const blocked=result.status==='blocked',reason=aafReasons[result.reason]??aafReasons.scope;
+    checkStatus.textContent=blocked?tr(...reason):tr('컷 계획 검증을 통과했어요. 작업기의 설정만 확인했으며 실제 AAF를 생성하지 않았어요.','Cut planning passed. The worker configuration was checked without launching it or creating an AAF.');
+    const notices=[];
+    if(Number.isInteger(result.videoCuts)&&Number.isInteger(result.audioCuts))
+      notices.push(tr('영상 컷 ','Video cuts: ')+result.videoCuts+' · '+tr('오디오 컷 ','Audio cuts: ')+result.audioCuts);
+    if(result.manualRelink)
+      notices.push(tr('대상 편집기에서 원본을 수동으로 연결해야 해요. AAF에는 미디어와 파일 경로가 포함되지 않아요.','Relink the originals manually in the destination editor. This AAF contains no media or file paths.'));
+    for(const text of notices){const li=document.createElement('li');li.textContent=text;checkList.append(li);}
   }
   languageCheck();window.addEventListener('cutstudio:language',languageCheck);
   function resetCheck(){serial++;checkRun.disabled=false;checkStatus.textContent='';checkList.replaceChildren();}
@@ -538,6 +557,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     try{
       const result=await json('/api/exchange/preflight',{format:checkFormat.value,project});
       if(!current())return;
+      if(result.format==='aaf'||result.format==='aaf-stereo'){showAafCheck(result);return;}
       const cuts=Number.isInteger(result.cuts)?' · '+tr('영상 컷 ','Video cuts: ')+result.cuts:'';
       if(result.status==='blocked'){
         checkStatus.textContent=tr('내보낼 수 없어요: ','Cannot export: ')+(window.CutStudioLocale?.error(result.issue)??result.issue);return;

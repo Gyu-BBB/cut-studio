@@ -2,6 +2,7 @@
 import re
 import subprocess
 
+AAF_FORMATS=frozenset(('aaf','aaf-stereo'))
 FORMATS=frozenset(('xml','edl','fcpxml','otio'))
 BAD_REQUEST='점검할 프로젝트와 교환 형식을 선택하세요.'
 CHECK_FAILED='원본을 확인하지 못했어요. 파일과 접근 권한을 확인한 뒤 다시 시도하세요.'
@@ -18,12 +19,15 @@ VIDEO_WARNINGS={
 }
 
 
-def check(request,export):
+def check(request,export,aaf=None):
     if type(request) is not dict or set(request)!= {'format','project'}:
         raise ValueError(BAD_REQUEST)
     form,project=request['format'],request['project']
-    if type(form) is not str or form not in FORMATS or type(project) is not dict:
+    if type(form) is not str or form not in FORMATS|AAF_FORMATS or type(project) is not dict:
         raise ValueError(BAD_REQUEST)
+    if form in AAF_FORMATS:
+        if aaf is None:raise ValueError(BAD_REQUEST)
+        return {'format':form,**aaf(project,form=='aaf-stereo')}
     try:
         result=export(form,project)
     except FileNotFoundError:

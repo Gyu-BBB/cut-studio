@@ -2603,7 +2603,8 @@ class Handler(BaseHTTPRequestHandler):
                 request=json.loads(self.data(6*effect_packages.LIMIT))
                 return self.payload(200,effect_packages.handle(request,DATA,write_effect_registry,normalize_effects))
             if self.path=='/api/exchange/preflight':
-                return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export))
+                return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export,
+                    lambda raw,paired:aaf_export.preflight(raw,validate,paired)))
             if self.path=='/api/exchange/fcpxml/export-with-wav':
                 return self.payload(200,run_exchange_export('fcpxml-with-wav',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export':

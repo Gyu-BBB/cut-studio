@@ -201,12 +201,35 @@ def ready(raw,validate,paired_stereo=False):
     return answer
 
 
-def export(plan):
-    from aaf_inspect import LOCK
+def configured_worker():
+    """Return the explicitly configured local executable, without running it."""
     configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
     if not configured:raise ExportError('parser')
     python=Path(configured)
-    if not python.is_absolute() or not python.is_file():raise ExportError('parser')
+    if not python.is_absolute() or not python.is_file() or not os.access(python,os.X_OK):
+        raise ExportError('parser')
+    return python
+
+
+def preflight(raw,validate,paired_stereo=False):
+    """Use export's plan checks, without generating a file or invoking the worker."""
+    reasons={'scope','unsupported','video','audio','timing','pairedStereo'}
+    try:
+        plan=ready(raw,validate,paired_stereo)
+    except ExportError as exc:
+        reason=str(exc)
+        return {'status':'blocked','reason':reason if reason in reasons else 'scope'}
+    summary={'videoCuts':len(plan['tracks']['video']['cuts']),
+             'audioCuts':len(plan['tracks']['audio']['cuts']),
+             'manualRelink':True}
+    try:configured_worker()
+    except ExportError:return {'status':'blocked','reason':'parser',**summary}
+    return {'status':'review','worker':'configured-not-tested',**summary}
+
+
+def export(plan):
+    from aaf_inspect import LOCK
+    python=configured_worker()
     if not LOCK.acquire(blocking=False):raise ExportError('limit')
     try:
         with tempfile.TemporaryDirectory(prefix='cut-aaf-export-') as d:
