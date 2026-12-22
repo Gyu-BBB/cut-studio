@@ -13,6 +13,7 @@ from mcp.types import TextContent, ToolAnnotations
 from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
+from mcp_pcm_placement import MAX_SOURCE_SAMPLES
 from mcp_shot_assembly import MAX_CATALOG_PAGE, MAX_SHOTS, MAX_SOURCE_SLOTS
 from mcp_analysis_window import AnalysisWindow, MAX_ANALYSIS_ROWS
 from mcp_frame_source_address import MAX_FRAMES
@@ -1414,6 +1415,70 @@ ShotCatalogLimit=Annotated[int,Field(ge=1,le=MAX_CATALOG_PAGE,strict=True)]
 ShotCatalogOffset=Annotated[int,Field(ge=0,le=MAX_SOURCE_SLOTS,strict=True)]
 
 
+PcmSourceSample=Annotated[int,Field(ge=0,le=MAX_SOURCE_SAMPLES,strict=True)]
+
+
+class PcmPlacementArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    source_slot: ShotSourceSlot
+    source_in_sample: PcmSourceSample
+    source_out_sample_exclusive: PcmSourceSample
+    destination_start_frame: Frame
+    expected_revision: Revision
+
+
+class PcmCatalogRow(TypedDict):
+    sourceSlot: int
+    sampleRate: Literal[48000]
+    channels: Literal[1,2]
+    codec: Literal['pcm_s16le','pcm_s24le','pcm_s32le','pcm_f32le','pcm_u8']
+    storedSamples: int
+    addressableSamplesExclusive: int
+    samplesPerTimelineFrame: int
+
+
+class PcmCatalog(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    fps: int
+    sources: list[PcmCatalogRow]
+    eligibleSourceCount: int
+    filesVerified: Literal[False]
+    nextOffset: int|None
+
+
+class PcmPlacementFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    sourceSlot: int
+    fps: int
+    sampleRate: Literal[48000]
+    samplesPerTimelineFrame: int
+    sourceInSample: int
+    sourceOutSampleExclusive: int
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    plannedDurationFrames: int
+    plannedClipCount: int
+    filesVerified: Literal[False]
+    ripple: Literal[False]
+
+
+class PcmPlacementPreview(PcmPlacementFields):
+    kind: Literal['pcm_placement_preview']
+
+
+class PcmPlacementCopy(PcmPlacementFields):
+    kind: Literal['pcm_placement_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    createdClipId: str
+
+
 class ShotInput(TypedDict):
     __pydantic_config__=ConfigDict(extra='forbid')
     source_slot: ShotSourceSlot
@@ -1624,6 +1689,12 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'list_pcm_placement_sources': (TypeAdapter(ShotCatalogArguments),
+            ShotCatalogArguments.__required_keys__, 'INVALID_PCM_SOURCE_ARGUMENTS'),
+        'preview_pcm_placement': (TypeAdapter(PcmPlacementArguments),
+            PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
+        'apply_approved_pcm_placement_copy': (TypeAdapter(PcmPlacementArguments),
+            PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
         'preview_shot_sequence': (TypeAdapter(ShotPlanArguments),
@@ -1692,7 +1763,8 @@ class ScopedToolServer(MCPServer):
     }
 
     _optional_contract_keys={'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__,
-                             'list_shot_sources':ShotCatalogArguments.__optional_keys__}
+                             'list_shot_sources':ShotCatalogArguments.__optional_keys__,
+                             'list_pcm_placement_sources':ShotCatalogArguments.__optional_keys__}
 
     async def call_tool(self, name, arguments, context=None):
         if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
@@ -1709,14 +1781,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False, allow_pcm_preview=False, allow_pcm_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy,allow_pcm_preview,allow_pcm_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else 'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One exact PCM audio placement may produce a private new project only.' if allow_pcm_copy else '')
           + (' One exact silent shot assembly may produce a private new project only.' if allow_shot_copy else '')
           + (' One exact independent cut/transform/mix transaction can produce a new project copy only.' if allow_mixed_transaction_copy else '')
           + (' One reviewed transform/mix batch can change a new project copy only.' if allow_property_batch_copy else '')
@@ -1995,6 +2068,40 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                            font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
             """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
             try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_pcm_preview or allow_pcm_copy:
+        from mcp_pcm_placement import PcmPlacementStore
+        if not isinstance(store,PcmPlacementStore):raise TypeError('Explicit local PCM opt-in required')
+
+        @server.tool(annotations=safety)
+        def list_pcm_placement_sources(project_id:ProjectId,expected_revision:Revision,limit:ShotCatalogLimit=16,
+                                       offset:ShotCatalogOffset=0)->PcmCatalog:
+            """List saved 48 kHz PCM WAV source slots with frame-grid bounds; no media reads."""
+            try:return store.list_pcm_placement_sources(project_id,expected_revision,limit,offset)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=safety)
+        def preview_pcm_placement(project_id:ProjectId,track_id:ProjectId,source_slot:ShotSourceSlot,
+                                  source_in_sample:PcmSourceSample,source_out_sample_exclusive:PcmSourceSample,
+                                  destination_start_frame:Frame,expected_revision:Revision)->PcmPlacementPreview:
+            """Preview one exact frame-aligned PCM sample window in a free audio-track interval."""
+            try:return store.preview_pcm_placement(project_id,track_id,source_slot,source_in_sample,
+                source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_pcm_copy:
+        from mcp_pcm_placement import ApprovedPcmPlacementStore
+        if not isinstance(store,ApprovedPcmPlacementStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_pcm_placement_copy(project_id:ProjectId,track_id:ProjectId,source_slot:ShotSourceSlot,
+                                               source_in_sample:PcmSourceSample,source_out_sample_exclusive:PcmSourceSample,
+                                               destination_start_frame:Frame,expected_revision:Revision)->PcmPlacementCopy:
+            """Create one new native private project with an exact approved PCM placement."""
+            try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
+                source_out_sample_exclusive,destination_start_frame,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shot_preview or allow_shot_copy:
@@ -2592,6 +2699,11 @@ def main():
     modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
                        help='Allow one exact title font size in a new project only.')
+    modes.add_argument('--enable-pcm-placement-preview',action='store_true',
+                       help='List saved PCM source slots and preview one exact free-track placement.')
+    modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
+                       'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
+                       help='Allow one exact frame-aligned PCM placement in a private new project only.')
     modes.add_argument('--enable-shot-sequence-preview',action='store_true',
                        help='Read saved silent source slots and preview an independent hard-cut assembly.')
     modes.add_argument('--approve-shot-sequence-copy',nargs=5,action='append',
@@ -2792,6 +2904,17 @@ def main():
             if not size.isascii() or not size.isdecimal() or len(size)>3:
                 raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
             store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
+        elif args.enable_pcm_placement_preview:
+            from mcp_pcm_placement import PcmPlacementStore
+            store=PcmPlacementStore(args.data_root)
+        elif args.approve_pcm_placement_copy is not None:
+            from mcp_pcm_placement import ApprovedPcmPlacementStore
+            if len(args.approve_pcm_placement_copy)!=1:
+                raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
+            pid,tid,slot,start,end,at,rev=args.approve_pcm_placement_copy[0]
+            if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
+                raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
+            store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
         elif args.enable_shot_sequence_preview:
             from mcp_shot_assembly import ShotAssemblyStore
             store=ShotAssemblyStore(args.data_root)
@@ -3021,7 +3144,9 @@ def main():
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
                       allow_shot_preview=args.enable_shot_sequence_preview,
-                      allow_shot_copy=args.approve_shot_sequence_copy is not None).run(transport='stdio')
+                      allow_shot_copy=args.approve_shot_sequence_copy is not None,
+                      allow_pcm_preview=args.enable_pcm_placement_preview,
+                      allow_pcm_copy=args.approve_pcm_placement_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
