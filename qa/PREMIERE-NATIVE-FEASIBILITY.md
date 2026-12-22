@@ -1,0 +1,48 @@
+# XCH-04: Premiere 네이티브 .prproj 지원 가능성
+
+**판정: 미구현.** 지원이 문서화된 독립 파일 리더/라이터 계약과
+Premiere가 설치된 테스트 환경을 확인하지 못했습니다. 아래의 헤더 확인을
+프로젝트 가져오기, 편집 가능한 데이터 복구, 또는 왕복 성공으로 세지 않습니다.
+XCH-15의 역방향 저장도 별도 미검증입니다.
+
+## 확인한 공개 자료
+
+- Adobe의 [Premiere 프로젝트 UXP 레퍼런스](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/project)는
+  `Project.open`과 `project.saveAs`를 설명합니다. 이것은
+  [Premiere 호스트의 도구 API](https://developer.adobe.com/premiere/uxp/ppro-reference/)이며,
+  Cut Studio에서 동일한 파일을 직접 열고 쓰는 파일 형식 명세가 아닙니다.
+- Adobe의 [25.6.0 호환 문제 안내](https://helpx.adobe.com/premiere/desktop/troubleshooting/limitations-and-known-issues/cannot-open-25-6-projects-in-25-x.html)는
+  파일 형식 변경으로 같은 25.x 계열끼리도 문제가 생긴 경우를 기록합니다.
+  Adobe의 [이전 버전 호환 일반 안내](https://helpx.adobe.com/ca/premiere/desktop/organize-media/create-projects/backward-compatibility-of-projects.html)는
+  이전 버전 작업을 위해 XML 교환을 안내합니다. 기존 Cut Studio XML
+  경로는 자체적으로 검증한 컷 범위만 지원하며, 이것을 Adobe 앱
+  왕복 완료로 해석하지 않습니다.
+
+## 제공된 프로젝트 2개의 헤더 관찰 (메타데이터 한정)
+
+| 출처 | 원본 길이 | SHA-256 | 관찰된 마커 |
+|---|---:|---|---|
+| Adobe [공식 템플릿 튜토리얼](https://helpx.adobe.com/premiere/desktop/organize-media/create-projects/create-your-own-project-templates.html)의 다운로드 ZIP 내부 Template project.prproj | 84,492 B | 1c5589eb9ac04c7f3e8cbc8197a6391ad86efe43fd4213aa050831f18be1a525 | gzip, PremiereData 3, Project 37 |
+| CC0 [test.prproj](https://github.com/sergeiventurinov/PRPROJ-READER/blob/a51a2a5b1095b8bdead114c812e85132a5eb26e0/test.prproj) / [고정 라이선스](https://github.com/sergeiventurinov/PRPROJ-READER/blob/a51a2a5b1095b8bdead114c812e85132a5eb26e0/LICENSE) | 38,177 B | 1ef53506bc881ca5df3e73e75abc7e7a1aa949183148071e7017a99a98d26687 | gzip, PremiereData 3, Project 38 |
+
+통상 gzip 표시와 해제한 선두 최대 1 KiB에서 루트 및 Project의 숫자
+표시만 확인했습니다. 숫자는 파일에서 관찰한 값이며 제품 버전이나 지원
+등급으로 해석할 근거가 아닙니다. 두 표본의 내용, 외부 미디어 연결,
+프로젝트 그래프, 스크립트는 열지 않았고 원본 파일도 저장소에 넣지
+않았습니다. 대상 맥의 표준 앱 설치 위치에서 Premiere를 발견하지
+못했고 앱 실행/설치, 계정 연결, 호환성 테스트를 하지 않았습니다.
+
+## 재개 조건
+
+1. 명확히 허가된 Premiere 호스트와 고정된 두 제품 빌드, 각각에서 생성하고
+   다시 여는 데 문제가 없는 테스트 프로젝트 및 로컬 테스트 미디어.
+2. 원본마다 시퀀스 타임베이스, 소스와 레코드 인·아웃, A/V 트랙,
+   링크 상태, 마커, 효과·전환 등 보존 필드와 허용되지 않는 손실 목록.
+   어도비가 제공하는 프로젝트 API 또는 문서화된 교환 표면에서 이 값을
+   독립적으로 확인할 수 있어야 합니다.
+3. 프로젝트 원본을 수정하지 않는 시험 복사본으로 두 버전에서
+   열기→편집→별도 저장→다시 열기, 위 보존 필드와 실제 프레임·오디오
+   비교. 잘못된 버전 및 손실 항목은 묵시적으로 가져오지 않고 알립니다.
+
+호스트 확보 전에는 두 헤더에서 읽은 값으로 가져오기 메뉴, 독립 파서 또는
+라이터를 추가하지 않습니다.
