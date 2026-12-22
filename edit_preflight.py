@@ -10,7 +10,10 @@ _FPS = frozenset((24, 25, 30, 50, 60))
 _ID = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 _REV = re.compile(r'sha256:[a-f0-9]{64}\Z')
 _FIELDS = frozenset(('projectId', 'clipId', 'atFrame', 'expectedRevision'))
+_TRIM_FIELDS = frozenset(('projectId','clipId','startFrame','endFrameExclusive','expectedRevision'))
 _MESSAGES = {
+    'BAD_TRIM_REQUEST': 'Supply the exact project ID, clip ID, two integer frame bounds, and expected snapshot revision.',
+    'TRIM_RANGE_INVALID': 'A shortening trim must retain a nonempty subrange strictly smaller than the saved clip.',
     'BAD_REQUEST': 'Supply the exact project ID, clip ID, integer frame, and expected snapshot revision.',
     'BAD_SNAPSHOT': 'The supplied Cut Studio project snapshot is malformed or beyond the preview limits.',
     'PROJECT_MISMATCH': 'The requested project does not match the supplied snapshot.',
@@ -111,12 +114,23 @@ def preview_split(project, request):
     Both arguments are plain JSON values. The caller supplies an authorized
     project snapshot and obtains expectedRevision from that snapshot's reader.
     """
-    if (type(request) is not dict or set(request) != _FIELDS or not _id(request.get('projectId'))
-        or not _id(request.get('clipId')) or type(request.get('atFrame')) is not int
-        or not 0 <= request['atFrame'] <= _MAX_SECONDS*max(_FPS)
+    return _preview_media_edit(project, request, trim=False)
+
+
+def preview_trim(project, request):
+    """Retain a strict nonempty subrange of one clip, without moving other clips."""
+    return _preview_media_edit(project, request, trim=True)
+
+
+def _preview_media_edit(project, request, *, trim):
+    fields = _TRIM_FIELDS if trim else _FIELDS
+    bounds = ('startFrame', 'endFrameExclusive') if trim else ('atFrame',)
+    if (type(request) is not dict or set(request) != fields or not _id(request.get('projectId'))
+        or not _id(request.get('clipId'))
+        or any(type(request[k]) is not int or not 0 <= request[k] <= _MAX_SECONDS*max(_FPS) for k in bounds)
         or type(request.get('expectedRevision')) is not str
         or not _REV.fullmatch(request['expectedRevision'])):
-        return _error('BAD_REQUEST')
+        return _error('BAD_TRIM_REQUEST' if trim else 'BAD_REQUEST')
     try:
         data = _canonical(project)
         canonical = json.loads(data)
@@ -167,9 +181,14 @@ def preview_split(project, request):
     end = start + length
     if end > _MAX_SECONDS*fps or source+length > math.floor(duration*fps+1e-6):
         return _error('SOURCE_WINDOW_INVALID')
-    at = request['atFrame']
-    if not start < at < end:
-        return _error('FRAME_NOT_INTERIOR')
+    if trim:
+        kept_in, kept_out = request['startFrame'], request['endFrameExclusive']
+        if not start <= kept_in < kept_out <= end or (kept_in, kept_out) == (start, end):
+            return _error('TRIM_RANGE_INVALID')
+    else:
+        at = request['atFrame']
+        if not start < at < end:
+            return _error('FRAME_NOT_INTERIOR')
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
     if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys'))
@@ -181,12 +200,18 @@ def preview_split(project, request):
     if audio_fx and (not isinstance(audio_fx,dict) or
        any(not isinstance(options,dict) or options.get('enabled') is True for options in audio_fx.values())):
         return _error('AUDIO_EFFECT_UNSUPPORTED')
-    if len(clips)>=180:
+    if not trim and len(clips)>=180:
         return _error('CLIP_LIMIT')
 
     def row(role, identifier, a, b, s):
         return {'role':role,'clipId':identifier,'kind':kind,'trackId':tid,'assetId':aid,
                 'sequenceInFrame':a,'sequenceOutFrame':b,'sourceInFrame':s,'sourceOutFrame':s+b-a}
+
+    if trim:
+        return {'ok':True,'kind':'trim_preview','projectId':canonical['id'],'revision':revision,
+                'clipId':clip['id'],'fps':fps,'ripple':False,
+                'before':row('original',clip['id'],start,end,source),
+                'changes':[row('retained',clip['id'],kept_in,kept_out,source+kept_in-start)]}
 
     return {'ok':True,'kind':'split_preview','projectId':canonical['id'],'revision':revision,
             'clipId':clip['id'],'atFrame':at,'fps':fps,'before':row('original',clip['id'],start,end,source),

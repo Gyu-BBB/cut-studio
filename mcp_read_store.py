@@ -114,7 +114,7 @@ def _snapshot(raw, ident, *, include_project=False):
     result=(summary,track_out,projected)
     return (*result,project) if include_project else result
 
-def _public_split(result):
+def _public_edit(result):
     # Asset identifiers are intentionally excluded from all MCP responses.
     def public_row(row):
         return {k:row[k] for k in ('role','clipId','kind','trackId','sequenceInFrame',
@@ -295,7 +295,23 @@ class ProjectStore:
             'projectId':project_id,'clipId':clip_id,'atFrame':at_frame,'expectedRevision':expected_revision})
         if not result['ok']:
             return result
-        return _public_split(result)
+        return _public_edit(result)
+
+    def preview_trim(self, project_id, clip_id, start_frame, end_frame_exclusive, expected_revision):
+        """Predict a shortening non-ripple trim of an exact saved snapshot."""
+        from edit_preflight import preview_trim
+        _id(project_id);_id(clip_id)
+        _int(start_frame,0,MAX_SECONDS*max(FPS));_int(end_frame_exclusive,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_trim(project,{'projectId':project_id,'clipId':clip_id,
+                            'startFrame':start_frame,'endFrameExclusive':end_frame_exclusive,
+                            'expectedRevision':expected_revision})
+        return _public_edit(result) if result['ok'] else result
 
     def preview_split_batch(self, project_id, splits, expected_revision):
         """Preview one split each for up to eight distinct clips on one saved snapshot."""
@@ -328,7 +344,7 @@ class ProjectStore:
                 'expectedRevision':expected_revision})
             if not result['ok']:
                 _fault(f"SPLIT_BATCH_ITEM_REJECTED:{i}:{result['error']['code']}")
-            plans.append(_public_split(result))
+            plans.append(_public_edit(result))
         return {'ok':True,'kind':'split_batch_preview','projectId':project_id,
                 'revision':expected_revision,'fps':summary['fps'],'plans':plans,
                 'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']+len(plans)}

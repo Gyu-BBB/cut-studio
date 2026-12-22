@@ -228,6 +228,37 @@ class ApprovedRenderOutput(TypedDict):
     sizeBytes: int
 
 
+class TrimArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+
+
+class TrimRow(TypedDict):
+    role: Literal['original','retained']
+    clipId: str
+    kind: Literal['video','audio']
+    trackId: str
+    sequenceInFrame: int
+    sequenceOutFrame: int
+    sourceInFrame: int
+    sourceOutFrame: int
+
+
+class TrimPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['trim_preview']
+    projectId: str
+    revision: str
+    clipId: str
+    fps: int
+    ripple: Literal[False]
+    before: TrimRow
+    changes: list[TrimRow]
+
+
 class SplitBatchStep(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
 
@@ -260,6 +291,7 @@ class ScopedToolServer(MCPServer):
     _contracts = {
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
+        'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_timeline_guides': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_GUIDES_ARGUMENTS'),
         'preview_split_batch': (TypeAdapter(SplitBatchArguments),
@@ -329,6 +361,15 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         if not result['ok']:
             error=result['error']  # Fixed, non-sensitive planner contract.
             raise ToolError(error['code']+': '+error['message'])
+        return result
+
+    @server.tool(annotations=safety)
+    def preview_trim(project_id:ProjectId,clip_id:ProjectId,start_frame:Frame,
+                     end_frame_exclusive:Frame,expected_revision:Revision)->TrimPreview:
+        """Preview a shortening single-clip non-ripple trim in integer timeline frames; no writes."""
+        try:result=store.preview_trim(project_id,clip_id,start_frame,end_frame_exclusive,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+        if not result['ok']:raise ToolError(result['error']['code'])
         return result
 
     @server.tool(annotations=safety)
