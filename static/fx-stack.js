@@ -1,7 +1,11 @@
 
 window.CutStudioFx=(()=>{
   'use strict';
-  const K={title:['효과 스택','Effect stack'],add:['효과 추가','Add effect'],gaussianBlur:['가우시안 블러','Gaussian Blur'],posterize:['포스터화','Posterize'],sharpen:['선명하게 (언샵 마스크)','Sharpen (unsharp mask)'],
+  const K={search:['효과 검색','Search effects'],searchHint:['한글·영문·별칭으로 검색','Search Korean, English, or aliases'],
+    favoritesOnly:['즐겨찾기만','Favorites only'],favorite:['즐겨찾기에 추가','Add to favorites'],unfavorite:['즐겨찾기에서 제거','Remove from favorites'],
+    empty:['일치하는 효과가 없어요.','No matching effects.'],results:['검색 결과','Results'],
+    storageWarning:['즐겨찾기를 이 세션에만 저장했어요.','Favorites saved for this session only.'],
+    title:['효과 스택','Effect stack'],add:['효과 추가','Add effect'],gaussianBlur:['가우시안 블러','Gaussian Blur'],posterize:['포스터화','Posterize'],sharpen:['선명하게 (언샵 마스크)','Sharpen (unsharp mask)'],
     privacyMosaic:['모자이크 (프라이버시)','Mosaic (privacy)'],
     mosaicSize:['블록 크기 (짧은 변 %)', 'Block size (short side %)'],
     mosaicLeft:['영역 왼쪽 (%)','Region left (%)'],mosaicTop:['영역 위쪽 (%)','Region top (%)'],
@@ -41,22 +45,81 @@ window.CutStudioFx=(()=>{
     f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey','privacyMosaic'].includes(f.type)));
   const tr=k=>K[k][document.documentElement.lang==='en'?1:0];
   const el=(tag,label)=>{const n=document.createElement(tag);if(label)n.textContent=label;return n;};
+  const aliases=Object.freeze({
+    lensWarp:'렌즈 보정 배럴 핀쿠션 radial distortion barrel pincushion',
+    privacyMosaic:'마스킹 픽셀화 검열 pixelate pixelation censor masking',
+    highlightGlow:'광선 발광 빛 번짐 블룸 bloom halo light diffusion',
+    gaussianBlur:'가우시안 흐림 소프트 포커스 soften soft focus',
+    sdrGrade:'색보정 노출 화이트 밸런스 컬러 그레이딩 color grading colour exposure white balance tint',
+    directionalBlur:'모션 블러 움직임 motion blur streak',
+    radialBlur:'줌 블러 초점 확대 zoom blur zooming',
+    posterize:'포스터 포스터라이즈 색상 단계 posterise color steps colour steps',
+    sharpen:'샤프닝 샤픈 언샵 디테일 sharpness unsharp detail',
+    chromaKey:'그린스크린 녹색 배경 제거 블루스크린 green screen green-screen blue screen keying',
+  });
+  const preferenceKey='cutStudioEffectFavoritesV1';
+  const favoriteTypes=new Set();
+  try{
+    const saved=JSON.parse(localStorage.getItem(preferenceKey)||'[]');
+    if(Array.isArray(saved)) for(const type of saved)if(Object.hasOwn(options,type))favoriteTypes.add(type);
+  }catch{}
+  const words=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const searchIndex=Object.fromEntries(Object.keys(options).map(type=>[type,words([...K[type],aliases[type]??'',type].join(' '))]));
+  function matches(type,query){
+    const terms=words(query),index=searchIndex[type];
+    return !terms||terms.split(' ').every(term=>index.includes(term))||index.replaceAll(' ','').includes(terms.replaceAll(' ',''));
+  }
+
   function render(root,c,update){
     if(!root)return;
     root.querySelector('#fx-stack')?.remove();
     if(!c||!['video','image'].includes(c.kind))return;
     const choices=c.effects||[], panel=el('section');panel.className='ceiSection';panel.id='fx-stack';
     panel.append(el('h3',tr('title')));
+    const browser=el('div');browser.className='fx-browser';
+    const searchLabel=el('label',tr('search'));searchLabel.htmlFor='fx-search';
+    const search=el('input');search.id='fx-search';search.type='search';search.maxLength=96;search.placeholder=tr('searchHint');search.autocomplete='off';
+    const filterLabel=el('label',tr('favoritesOnly'));
+    const filter=el('input');filter.id='fx-favorites-only';filter.type='checkbox';filterLabel.prepend(filter);
     const line=el('div');line.className='ceiActions';
     const pick=el('select');pick.id='fx-type';pick.setAttribute('aria-label',tr('add'));
-    for(const k of Object.keys(options)){const o=el('option',tr(k));o.value=k;pick.append(o);}
-    const push=el('button',tr('add'));push.type='button';push.id='fx-add';push.disabled=choices.length>=8;
+    const star=el('button');star.type='button';star.id='fx-favorite';
+    const push=el('button',tr('add'));push.type='button';push.id='fx-add';
+    const status=el('p');status.className='ceiHint';status.id='fx-search-status';status.setAttribute('role','status');
+    let sessionOnly=false;
+    const syncButtons=()=>{
+      const visible=Object.hasOwn(options,pick.value),fav=favoriteTypes.has(pick.value);
+      push.disabled=!visible||choices.length>=8;
+      star.disabled=!visible;
+      star.textContent=fav?'★':'☆';star.setAttribute('aria-pressed',String(fav));
+      star.title=tr(fav?'unfavorite':'favorite');star.setAttribute('aria-label',star.title);
+    };
+    const refresh=()=>{
+      const selected=pick.value;
+      const found=Object.keys(options).filter(type=>(!filter.checked||favoriteTypes.has(type))&&matches(type,search.value));
+      const visible=found.includes(selected)?selected:found[0];
+      pick.replaceChildren();
+      for(const type of found){const o=el('option',tr(type));o.value=type;pick.append(o);}
+      if(!found.length){const o=el('option',tr('empty'));o.value='';pick.append(o);}
+      pick.disabled=!found.length;
+      pick.value=visible||'';
+      status.textContent=(found.length?`${tr('results')}: ${found.length}`:tr('empty'))+(sessionOnly?' '+tr('storageWarning'):'');
+      syncButtons();
+    };
+    search.addEventListener('input',refresh);filter.addEventListener('change',refresh);pick.addEventListener('change',syncButtons);
+    star.addEventListener('click',()=>{
+      const type=pick.value;if(!Object.hasOwn(options,type))return;
+      if(favoriteTypes.has(type))favoriteTypes.delete(type);else favoriteTypes.add(type);
+      try{localStorage.setItem(preferenceKey,JSON.stringify([...favoriteTypes]));sessionOnly=false;}catch{sessionOnly=true;}
+      refresh();
+    });
     push.addEventListener('click',()=>{
-      if(!Object.hasOwn(options,pick.value))return;
+      if(choices.length>=8||!Object.hasOwn(options,pick.value))return;
       const params=Object.fromEntries(Object.entries(options[pick.value]).map(([key,[,,value]])=>[key,value]));
       update(c.id,{effects:[...choices,{type:pick.value,enabled:true,...params}]});
     });
-    line.append(pick,push);panel.append(line);
+    line.append(pick,star,push);browser.append(searchLabel,search,filterLabel,line,status);panel.append(browser);
+    refresh();
     for(const [i,f] of choices.entries()){
       if(!Object.hasOwn(options,f.type))continue;
       const row=el('fieldset');row.className='fx-row';row.dataset.fxType=f.type;
