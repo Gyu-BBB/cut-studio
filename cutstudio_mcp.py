@@ -545,6 +545,55 @@ class AudioCrossfadeCopy(AudioCrossfadeFields):
     sourceRevision: str
 
 
+class ClipDehumSetting(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    enabled: Annotated[bool,Field(strict=True)]
+    frequency: Annotated[int,Field(ge=50,le=60,strict=True,json_schema_extra={'enum':[50,60]})]
+
+
+class ClipDeesserSetting(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    enabled: Annotated[bool,Field(strict=True)]
+    frequency: Annotated[float,Field(ge=4500,le=9500,strict=True,allow_inf_nan=False)]
+    threshold: Annotated[float,Field(ge=-36,le=-8,strict=True,allow_inf_nan=False)]
+    depth: Annotated[float,Field(ge=1,le=15,strict=True,allow_inf_nan=False)]
+
+
+class ClipDialogueCleanupSetting(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    dehum: ClipDehumSetting
+    deesser: ClipDeesserSetting
+
+
+class ClipDialogueCleanupArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    setting: ClipDialogueCleanupSetting
+    expected_revision: Revision
+
+
+class ClipDialogueCleanupFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    savedDialogueCleanup: ClipDialogueCleanupSetting
+    plannedDialogueCleanup: ClipDialogueCleanupSetting
+    filesVerified: Literal[False]
+
+
+class ClipDialogueCleanupPreview(ClipDialogueCleanupFields):
+    kind: Literal['clip_dialogue_cleanup_preview']
+
+
+class ClipDialogueCleanupCopy(ClipDialogueCleanupFields):
+    kind: Literal['clip_dialogue_cleanup_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class ClipNoiseReductionSetting(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
     enabled: Annotated[bool,Field(strict=True)]
@@ -2850,6 +2899,10 @@ class ScopedToolServer(MCPServer):
             AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
         'apply_approved_audio_crossfade_copy': (TypeAdapter(AudioCrossfadeArguments),
             AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
+        'preview_clip_dialogue_cleanup': (TypeAdapter(ClipDialogueCleanupArguments),
+            ClipDialogueCleanupArguments.__required_keys__, 'INVALID_CLIP_DIALOGUE_CLEANUP_ARGUMENTS'),
+        'apply_approved_clip_dialogue_cleanup_copy': (TypeAdapter(ClipDialogueCleanupArguments),
+            ClipDialogueCleanupArguments.__required_keys__, 'INVALID_CLIP_DIALOGUE_CLEANUP_ARGUMENTS'),
         'preview_clip_noise_reduction': (TypeAdapter(ClipNoiseReductionArguments),
             ClipNoiseReductionArguments.__required_keys__, 'INVALID_CLIP_NOISE_REDUCTION_ARGUMENTS'),
         'apply_approved_clip_noise_reduction_copy': (TypeAdapter(ClipNoiseReductionArguments),
@@ -3053,8 +3106,10 @@ def create_server(
     allow_clip_compressor_copy=False,
     allow_clip_limiter_preview=False,
     allow_clip_noise_reduction_preview=False,
+    allow_clip_dialogue_cleanup_preview=False,
     allow_clip_limiter_copy=False,
     allow_clip_noise_reduction_copy=False,
+    allow_clip_dialogue_cleanup_copy=False,
     allow_title_alignment_preview=False,
     allow_title_alignment_copy=False,
     allow_caption_style_preview=False,
@@ -3176,8 +3231,10 @@ def create_server(
         allow_clip_compressor_copy,
         allow_clip_limiter_preview,
         allow_clip_noise_reduction_preview,
+        allow_clip_dialogue_cleanup_preview,
         allow_clip_limiter_copy,
         allow_clip_noise_reduction_copy,
+        allow_clip_dialogue_cleanup_copy,
         allow_title_alignment_preview,
         allow_title_alignment_copy,
         allow_caption_style_preview,
@@ -3244,6 +3301,7 @@ def create_server(
         'Cut Studio Approved Clip Compressor Copy' if allow_clip_compressor_copy else
         'Cut Studio Approved Clip Limiter Copy' if allow_clip_limiter_copy else
         'Cut Studio Approved Clip Noise Reduction Copy' if allow_clip_noise_reduction_copy else
+        'Cut Studio Approved Clip Dialogue Cleanup Copy' if allow_clip_dialogue_cleanup_copy else
         'Cut Studio Approved Cross Track Move Copy' if allow_cross_track_copy else
         'Cut Studio Approved Track Order Copy' if allow_track_order_copy else
         'Cut Studio Approved Track Insert Copy' if allow_track_insert_copy else
@@ -3752,6 +3810,29 @@ def create_server(
                                                 expected_revision:Revision)->AudioCrossfadeCopy:
             """Set one exact approved native crossfade in a private new project; never move either clip."""
             try:return store.apply_approved_audio_crossfade_copy(project_id,left_clip_id,right_clip_id,track_id,overlap_frames,curve,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_dialogue_cleanup_preview or allow_clip_dialogue_cleanup_copy:
+        from mcp_clip_dialogue_cleanup import ClipDialogueCleanupStore
+        if not isinstance(store,ClipDialogueCleanupStore):raise TypeError('Explicit saved clip de-esser/dehum opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_clip_dialogue_cleanup(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                  setting:ClipDialogueCleanupSetting,expected_revision:Revision)->ClipDialogueCleanupPreview:
+            """Read an exact native hard peak limiter setting plan on one ordinary audio clip, without media access."""
+            try:return store.preview_clip_dialogue_cleanup(project_id,clip_id,track_id,setting,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_dialogue_cleanup_copy:
+        from mcp_clip_dialogue_cleanup import ApprovedClipDialogueCleanupStore
+        if not isinstance(store,ApprovedClipDialogueCleanupStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_clip_dialogue_cleanup_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              setting:ClipDialogueCleanupSetting,expected_revision:Revision)->ClipDialogueCleanupCopy:
+            """Set one exact approved de-esser and dehum blocks in a distinct private project; keep other effects unchanged."""
+            try:return store.apply_approved_clip_dialogue_cleanup_copy(project_id,clip_id,track_id,setting,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_clip_noise_reduction_preview or allow_clip_noise_reduction_copy:
@@ -4937,6 +5018,11 @@ def main():
     modes.add_argument('--approve-audio-crossfade-copy',nargs=7,action='append',
                        metavar=('SOURCE_ID','LEFT_CLIP_ID','RIGHT_CLIP_ID','TRACK_ID','OVERLAP_FRAMES','CURVE','REVISION'),
                        help='Apply one exact gain/power crossfade to a private new project.')
+    modes.add_argument('--enable-clip-dialogue-cleanup-preview',action='store_true',
+                       help='Preview exact saved clip de-esser/dehum without reading media.')
+    modes.add_argument('--approve-clip-dialogue-cleanup-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SETTING_JSON'),
+                       help='Allow one exact native clip de-esser/dehum in a private new project.')
     modes.add_argument('--enable-clip-noise-reduction-preview',action='store_true',
                        help='Preview exact saved clip noise reduction without reading media.')
     modes.add_argument('--approve-clip-noise-reduction-copy',nargs=5,action='append',
@@ -5327,6 +5413,16 @@ def main():
             if not overlap.isascii() or not overlap.isdecimal() or len(overlap)>4:
                 raise ReadFault('INVALID_AUDIO_CROSSFADE_APPROVAL')
             store=ApprovedAudioCrossfadeStore(args.data_root,pid,left,right,tid,int(overlap),curve,rev)
+        elif args.enable_clip_dialogue_cleanup_preview:
+            from mcp_clip_dialogue_cleanup import ClipDialogueCleanupStore
+            store=ClipDialogueCleanupStore(args.data_root)
+        elif args.approve_clip_dialogue_cleanup_copy is not None:
+            from mcp_clip_dialogue_cleanup import ApprovedClipDialogueCleanupStore
+            if len(args.approve_clip_dialogue_cleanup_copy)!=1:
+                raise ReadFault('INVALID_CLIP_DIALOGUE_CLEANUP_APPROVAL')
+            pid,cid,tid,rev,raw=args.approve_clip_dialogue_cleanup_copy[0]
+            setting=_approved_edit_list(raw,ClipDialogueCleanupSetting,'INVALID_CLIP_DIALOGUE_CLEANUP_APPROVAL')
+            store=ApprovedClipDialogueCleanupStore(args.data_root,pid,cid,tid,setting,rev)
         elif args.enable_clip_noise_reduction_preview:
             from mcp_clip_noise_reduction import ClipNoiseReductionStore
             store=ClipNoiseReductionStore(args.data_root)
@@ -5819,6 +5915,8 @@ def main():
                       allow_audio_crossfade_copy=args.approve_audio_crossfade_copy is not None,
                       allow_clip_limiter_preview=args.enable_clip_limiter_preview,
                       allow_clip_noise_reduction_preview=args.enable_clip_noise_reduction_preview,
+                      allow_clip_dialogue_cleanup_preview=args.enable_clip_dialogue_cleanup_preview,
+                      allow_clip_dialogue_cleanup_copy=args.approve_clip_dialogue_cleanup_copy is not None,
                       allow_clip_noise_reduction_copy=args.approve_clip_noise_reduction_copy is not None,
                       allow_clip_limiter_copy=args.approve_clip_limiter_copy is not None,
                       allow_clip_compressor_preview=args.enable_clip_compressor_preview,

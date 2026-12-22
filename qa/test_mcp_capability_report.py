@@ -27,6 +27,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-new-project':('720p30',),
                 '--approve-track-insert-copy':('project','audio',rev),
                 '--approve-audio-crossfade-copy':('project','left','right','a1','5','gain',rev),
+                '--approve-clip-dialogue-cleanup-copy':('project','clip','a1',rev,'{"dehum":{"enabled":true,"frequency":60},"deesser":{"enabled":true,"frequency":6500,"threshold":-20,"depth":8}}'),
                 '--approve-clip-noise-reduction-copy':('project','clip','a1',rev,'{"enabled":true,"threshold":-36,"depth":12}'),
                 '--approve-clip-limiter-copy':('project','clip','a1',rev,'{"enabled":true,"ceiling":-12}'),
                 '--approve-clip-compressor-copy':('project','clip','a1',rev,'{"enabled":true,"threshold":-22,"ratio":4,"attack":8,"release":75}'),
@@ -129,7 +130,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-ripple-delete-preview',
                     '--enable-clip-audio-eq-preview',
                     '--enable-clip-compressor-preview',
-                    '--enable-clip-limiter-preview','--enable-clip-noise-reduction-preview',
+                    '--enable-clip-limiter-preview','--enable-clip-noise-reduction-preview','--enable-clip-dialogue-cleanup-preview',
                     '--enable-audio-crossfade-preview',
                     '--enable-frame-addresses',
                     '--enable-source-status',
@@ -201,6 +202,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['empty_track_reorder'],'bounded')
                 self.assertEqual(gaps['empty_track_insertion'],'bounded')
                 self.assertEqual(gaps['ordinary_audio_crossfade'],'bounded')
+                self.assertEqual(gaps['ordinary_clip_dialogue_cleanup'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_noise_reduction'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_limiter'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_compressor'],'bounded')

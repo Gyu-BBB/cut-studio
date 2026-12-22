@@ -38,11 +38,12 @@ def _review(project,request,spec):
     fx=audio_fx.normalize(old)
     if 'audioFX' in clip and (type(old) is not dict or old!=fx):
         return None,_error('BAD_SNAPSHOT'),None
-    if fx[spec.effect]==setting:
+    previous=spec.read_effect(fx)
+    if previous==setting:
         return None,_error(spec.error+'_NO_CHANGE'),None
     result={'ok':True,'kind':spec.kind+'_preview','projectId':saved['id'],'revision':revision,
-            'clipId':clip['id'],'trackId':track['id'],'saved'+spec.result_label:fx[spec.effect],'planned'+spec.result_label:setting,'filesVerified':False}
-    return saved,result,{'audioFX':fx|{spec.effect:setting}}
+            'clipId':clip['id'],'trackId':track['id'],'saved'+spec.result_label:previous,'planned'+spec.result_label:setting,'filesVerified':False}
+    return saved,result,{'audioFX':fx|spec.write_effect(setting)}
 
 
 def _validate(spec,project_id,clip_id,track_id,setting,expected_revision):
@@ -52,6 +53,12 @@ def _validate(spec,project_id,clip_id,track_id,setting,expected_revision):
 
 
 class NativeClipAudioEffectStore(ProjectStore):
+    def read_effect(self,fx):
+        return fx[self.effect]
+
+    def write_effect(self,setting):
+        return {self.effect:setting}
+
     def _preflight_effect(self,project_id,clip_id,track_id,setting,expected_revision):
         setting=_validate(self,project_id,clip_id,track_id,setting,expected_revision)
         summary,_,_,project=self._read(project_id,include_project=True)
