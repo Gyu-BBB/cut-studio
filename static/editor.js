@@ -2356,6 +2356,28 @@
       return true;
     }
   });
+  window.CutStudioPatternImport?.mount({
+    notify,
+    get:()=>{
+      const track=project.tracks.find(t=>t.id===activeTrack&&t.type==='visual'&&t.role!=='caption'&&!t.locked&&!t.muted)
+        ??[...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked&&!t.muted);
+      if(!track){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return null;}
+      stop();
+      return {projectId:project.id,trackId:track.id,time:frame(playhead)};
+    },
+    commit:async (ctx,blob)=>{
+      const ok=()=>project.id===ctx.projectId&&project.tracks.some(t=>t.id===ctx.trackId&&t.type==='visual'&&t.role!=='caption'&&!t.locked&&!t.muted)
+        &&project.assets.length<500&&project.clips.length<180&&ctx.time+1/project.fps<=UPPER_TIME;
+      if(!ok())throw Error(tr('패턴 레이어를 추가할 트랙과 프로젝트 한도를 확인하세요.'));
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent('PAT pattern.png')});
+      if(!ok())throw Error(tr('패턴 레이어를 추가할 트랙과 프로젝트 한도를 확인하세요.'));
+      mutate(()=>{
+        project.assets.push(asset);
+        const c=normaliseClip({...baseClip(),id:uid(),trackId:ctx.trackId,assetId:asset.id,kind:'image',start:ctx.time,duration:4});
+        project.clips.push(c);selected=c.id;activeTrack=ctx.trackId;
+      });
+    }
+  });
   fillEditor=window.CutStudioFillLayer?.mount({
     notify,
     get:id=>{
