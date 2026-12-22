@@ -10,9 +10,8 @@
  const clone=x=>JSON.parse(JSON.stringify(x));
  const unit=x=>Math.round(Math.max(0,Math.min(1,x))*10000)/10000;
  const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
- function paint(canvas,d){
-   const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
-   g.clearRect(0,0,w,h);g.beginPath();
+ function trace(g,d,w,h){
+   g.beginPath();
    const [x,y,bw,bh]=d.bounds;
    if(d.kind==='ellipse')g.ellipse((x+bw/2)*w,(y+bh/2)*h,bw*w/2,bh*h/2,0,0,2*Math.PI);
    else if(d.kind==='rectangle')g.rect(x*w,y*h,bw*w,bh*h);
@@ -26,6 +25,33 @@
    }
    if(d.fill&&(d.kind!=='pen'||d.closed)){g.fillStyle=d.fill;g.fill();}
    if(d.stroke){g.strokeStyle=d.stroke;g.lineWidth=Math.min(w,h)*d.strokeWidth;g.lineJoin=g.lineCap='round';g.stroke();}
+ }
+ function paint(canvas,d){
+   const g=canvas.getContext('2d');
+   g.clearRect(0,0,canvas.width,canvas.height);
+   trace(g,d,canvas.width,canvas.height);
+ }
+ // Draw directly into the destination resolution after normal image placement.
+ // Keep the stored raster for video rendering and the full effect/mask pipeline.
+ function drawPlain(g,c,project,w,h,state){
+   const d=c.vectorDocument;
+   if(!d||c.kind!=='image'||c.opacity!==1||state||c.transition||c.rotation||
+      c.motionKeys?.length||Object.keys(c.transformKeys||{}).length||
+      c.endX!=null||c.endY!=null||c.fadeIn||c.fadeOut||c.blendMode||g.globalAlpha!==1||
+      g.globalCompositeOperation!=='source-over'||g.filter!=='none'||
+      c.cropLeft||c.cropRight||c.cropTop||c.cropBottom||c.maskCompound||
+      (c.maskShape&&c.maskShape!=='none')||c.trackMatte||c.lutId||
+      c.effects?.length||c.stabilization||c.brightness||(c.contrast??1)!==1||(c.saturation??1)!==1||
+      c.layerShadow||c.layerOutline||c.layerGloss||project.trackAdjustment)
+      return false;
+   const fit=Math.min(w/d.width,h/d.height)*c.scale, width=d.width*fit,height=d.height*fit;
+   g.save();
+   try{
+     g.translate(-width/2,-height/2);
+     g.beginPath();g.rect(0,0,width,height);g.clip();
+     trace(g,d,width,height);
+   }finally{g.restore();}
+   return true;
  }
  function mount({get,commit,notify}){
    const dialog=$('vector-dialog'), preview=$('vector-canvas'),form=$('vector-form'), save=$('vector-save');
@@ -117,5 +143,5 @@
    window.addEventListener('cutstudio:language',()=>{if(dialog.open)nodes();});
    return {open,editLabel:()=>tr('edit')};
  }
- window.CutStudioVector={mount};
+ window.CutStudioVector={mount,drawPlain};
 })();

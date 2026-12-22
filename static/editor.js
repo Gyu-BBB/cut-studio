@@ -1581,6 +1581,8 @@
         draw.font=font?px+'px "'+font+'"':px+'px sans-serif';draw.textAlign=['left','center','right'].includes(c.textAlign)?c.textAlign:'center';draw.textBaseline='alphabetic';draw.fillStyle=c.color;
         const lines=c.text.replaceAll('\t','    ').split('\n',16),spacing=c.lineSpacing??8;
         lines.forEach((line,i)=>draw.fillText(line,0,px*.32+(i-(lines.length-1)/2)*(px+spacing)));
+      }else if((!snap||snap.nativeVector)&&window.CutStudioVector?.drawPlain(draw,c,project,w,h,transitionState)){
+        // Native shape traced directly at viewer/still output resolution.
       }else if(media && ((media instanceof HTMLImageElement && media.complete && media.naturalWidth)||
                            (media instanceof HTMLVideoElement && media.readyState>=2 && media.videoWidth))){
         const aw=media.naturalWidth||media.videoWidth,ah=media.naturalHeight||media.videoHeight, size=Math.min(w/aw,h/ah)*(viz.scale??c.scale);
@@ -1778,7 +1780,7 @@
       const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       async function capture(trackId){
-        const snap={ctx,media,time,trackId,transparent:single,incomplete:false};
+        const snap={ctx,media,time,trackId,transparent:single,nativeVector:png,incomplete:false};
         for(let i=0;i<24;i++){
           snap.incomplete=false;syncAndDraw(true,snap);
           if(!snap.incomplete)return single?null:ctx.getImageData(0,0,width,height).data;
