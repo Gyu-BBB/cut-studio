@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity
@@ -35,7 +35,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -302,6 +302,11 @@ def relink_copy(q):
         selection=c.get('regionDocument')
         if isinstance(selection,dict) and cleanid(selection.get('originalId')) and selection['originalId'] in mapping:
             selection['originalId']=mapping[selection['originalId']]
+        stamp=c.get('stampDocument')
+        if isinstance(stamp,dict):
+            for key in clone_stamp.REFERENCES:
+                val=stamp.get(key)
+                if cleanid(val) and val in mapping:stamp[key]=mapping[val]
     bin_=p.get('mediaBin')
     if isinstance(bin_,dict) and isinstance(bin_.get('assignments'),dict):
         assignments=bin_['assignments']
@@ -481,6 +486,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('stampDocument') for c in project['clips']):
+        raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
         raise ValueError(mask_compound.INTERCHANGE)
@@ -653,6 +660,9 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'stampDocument' in c:
+            if kind!='image' or any(k in c for k in ('fillDocument','brushDocument','vectorDocument','regionDocument')):raise ValueError(clone_stamp.INVALID)
+            patch['stampDocument']=clone_stamp.normalize(c['stampDocument'],c.get('assetId'),assets)
         if 'fillDocument' in c:
             if kind!='image' or any(k in c for k in ('brushDocument','vectorDocument','regionDocument')):raise ValueError(fill_layers.INVALID)
             patch['fillDocument']=fill_layers.normalize(c['fillDocument'],a)

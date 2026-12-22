@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/styles.css">
 <script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script>
 <script defer src="/compound-mask.js"></script>
-<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/fill-layer.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/fill-layer.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -222,6 +222,17 @@
   <div class="form-actions"><button id="fill-layer-save" type="submit" class="primary">채우기 적용</button></div>
 </form>
 </dialog>
+<dialog id="stamp-dialog" aria-labelledby="stamp-heading">
+<header class="modal-head"><h2 id="stamp-heading">복제 스탬프</h2><button id="stamp-close" type="button" aria-label="닫기">×</button></header>
+<form id="stamp-form">
+  <p>이미지 안의 샘플과 대상을 클릭하세요. 두 원이 이미지 안에 들어와야 합니다.</p>
+  <label>선택 도구<select id="stamp-point"><option value="source">샘플 위치</option><option value="target">대상 위치</option></select></label>
+  <label>반경 (px)<input id="stamp-radius" type="number" min="1" max="128" step="1"></label>
+  <label><input id="stamp-before" type="checkbox">원본 미리보기</label>
+  <canvas id="stamp-canvas" aria-label="복제 스탬프 미리보기" style="display:block;max-width:100%;max-height:52vh;width:auto;height:auto;cursor:crosshair"></canvas>
+  <p id="stamp-points"></p><p id="stamp-status" role="status"></p>
+  <button id="stamp-save" class="primary" type="submit" disabled>복제 스탬프 적용</button>
+</form></dialog>
 <dialog id="region-dialog" aria-labelledby="region-heading">
 <header class="modal-head"><h2 id="region-heading">선택 영역 채우기</h2><button id="region-close" type="button" aria-label="닫기" title="닫기">×</button></header>
 <form id="region-form">

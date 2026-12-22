@@ -127,6 +127,13 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             project['assets']=[{'id':v} for v in replacements.values()]
             for clip in project['clips']:
                 if 'assetId' in clip:clip['assetId']=replacements[clip['assetId']]
+                if 'stampDocument' in clip:
+                    stamp=clip['stampDocument']
+                    if not isinstance(stamp,dict):raise ValueError(BAD)
+                    for key in ('originalId','rasterId'):
+                        ident=stamp.get(key)
+                        if not isinstance(ident,str) or ident not in replacements:raise ValueError(BAD)
+                        stamp[key]=replacements[ident]
                 if 'regionDocument' in clip:clip['regionDocument']['originalId']=replacements[clip['regionDocument']['originalId']]
             if project.get('mediaBin',{}).get('assignments'):
                 old=project['mediaBin']['assignments']
