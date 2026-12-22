@@ -123,6 +123,79 @@ class StoreTest(unittest.TestCase):
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_sdk_saved_guides_are_revision_pinned_and_redacted(self):
+        with tempfile.TemporaryDirectory() as td:
+            data=Path(td);projects=data/'projects';projects.mkdir()
+            def fixture(ident, fps=30):
+                p=project(ident)|{'fps':fps}
+                p['clips'][2]['start']=6/fps
+                p['markers']=[{'id':SECRET,'name':PRIVATE_PATH,'time':1.5},
+                              {'id':'m2','name':SECRET,'time':3/fps},
+                              {'id':'m3','text':SECRET,'time':3/fps}]
+                p['exportRange']={'in':3/fps,'out':1}
+                return p
+            cases=[fixture('rate-'+str(fps),fps) for fps in (24,30,60)]
+            ranges={
+                'unset': ({},None,None,'unset'),
+                'in-only': ({'in':0},0,None,'incomplete'),
+                'out-only': ({'out':1},None,30,'incomplete'),
+                'inverted': ({'in':.5,'out':0},15,0,'invalid'),
+                'equal': ({'in':0,'out':0},0,0,'invalid'),
+                'past-end': ({'in':.5,'out':1.5},15,45,'invalid'),
+            }
+            cases += [fixture(key)|{'exportRange':value[0]} for key,value in ranges.items()]
+            cases.extend((fixture('bad-marker')|{'markers':[{'time':.001,'name':SECRET}]},
+                          fixture('bad-range')|{'exportRange':{'in':True}},
+                          fixture('too-many')|{'markers':[{'time':0,'name':SECRET}]*101}))
+            for p in cases:write(projects,p['id'],p)
+            legacy=project('legacy');del legacy['markers']
+            write(projects,'legacy',legacy)
+            target=data/'outside.json';target.write_text(json.dumps(fixture('alias')))
+            (projects/'alias.cutstudio.json').symlink_to(target)
+            before={f.name:f.read_bytes() for f in projects.iterdir() if not f.is_symlink()}
+            args=StdioServerParameters(command=sys.executable,args=['-B',str(ROOT/'cutstudio_mcp.py'),'--data-root',str(data)])
+
+            async def run():
+                async with stdio_client(args) as (read,send):
+                    async with ClientSession(read,send,read_timeout_seconds=5) as client:
+                        await client.initialize()
+                        tool=next(t for t in (await client.list_tools()).tools if t.name=='get_timeline_guides')
+                        self.assertTrue(tool.annotations.read_only_hint)
+                        self.assertFalse(tool.annotations.open_world_hint)
+                        async def query(id,rev=None,error=None,**extra):
+                            if rev is None:
+                                rev=snapshot_revision(next((p for p in cases+[legacy] if p['id']==id),fixture(id)))
+                            out=await client.call_tool(tool.name,{'project_id':id,'expected_revision':rev,**extra})
+                            wire=out.model_dump_json()
+                            self.assertNotIn(SECRET,wire);self.assertNotIn(PRIVATE_PATH,wire)
+                            if error:
+                                self.assertTrue(out.is_error,wire)
+                                self.assertIn(error,wire)
+                            else:
+                                self.assertFalse(out.is_error,wire)
+                                return out.structured_content
+                        for fps in (24,30,60):
+                            ident='rate-'+str(fps);out=await query(ident)
+                            self.assertEqual(out,{'schemaVersion':1,'projectId':ident,'fps':fps,
+                                'revision':snapshot_revision(fixture(ident,fps)),'durationFrames':fps,
+                                'markerFrames':[3,3,3*fps//2],
+                                'exportRange':{'startFrame':3,'endFrameExclusive':fps,'status':'ready'}})
+                        for key,(_,start,end,status) in ranges.items():
+                            self.assertEqual((await query(key))['exportRange'],
+                                {'startFrame':start,'endFrameExclusive':end,'status':status})
+                        self.assertEqual((await query('legacy'))['markerFrames'],[])
+                        self.assertEqual((await query('legacy'))['exportRange']['status'],'unset')
+                        await query('rate-30',snapshot_revision(fixture('rate-30')|{'name':'different'}),
+                                    'REVISION_MISMATCH')
+                        await query('rate-30',SECRET,'INVALID_GUIDES_ARGUMENTS')
+                        await query('rate-30',error='INVALID_GUIDES_ARGUMENTS',private=SECRET)
+                        await query('alias',error='PROJECT_UNAVAILABLE')
+                        for key in ('bad-marker','bad-range','too-many'):
+                            await query(key,error='INVALID_PROJECT')
+            asyncio.run(run())
+            self.assertEqual({f.name:f.read_bytes() for f in projects.iterdir() if not f.is_symlink()},before)
+            self.assertEqual({f.name for f in data.iterdir()},{'projects','outside.json'})
+
     def test_sdk_split_batch_exact_geometry_and_atomic_rejection(self):
         with tempfile.TemporaryDirectory() as td:
             data=Path(td);projects=data/'projects';projects.mkdir()
@@ -220,7 +293,7 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(init.server_info.name,'Cut Studio Read Only')
                         self.assertTrue(init.protocol_version)
                         listed=await client.list_tools()
-                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_clip_details','preview_split','preview_split_batch'})
+                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_timeline_guides','get_clip_details','preview_split','preview_split_batch'})
                         for t in listed.tools:
                             self.assertTrue(t.annotations.read_only_hint)
                             self.assertFalse(t.annotations.open_world_hint)

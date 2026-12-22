@@ -19,6 +19,7 @@ MAX_LIST_READS=64
 MAX_LIST_PAGE=25
 MAX_CLIP_PAGE=100
 MAX_SPLIT_BATCH=8
+MAX_MARKERS=100
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
 DIR_FLAGS=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
@@ -227,6 +228,36 @@ class ProjectStore:
                 'width':summary['width'],'height':summary['height'],'durationFrames':available,
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
+
+    def get_timeline_guides(self, project_id, expected_revision):
+        """Read marker positions and authored export bounds without exposing labels."""
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        fps=summary['fps']
+        duration=summary['durationFrames']
+        markers=project.get('markers',[])
+        bounds=project.get('exportRange',{})
+        if (type(markers) is not list or len(markers)>MAX_MARKERS
+                or type(bounds) is not dict or not bounds.keys()<={'in','out'}):
+            _fault('INVALID_PROJECT')
+        frames=[]
+        for marker in markers:
+            if type(marker) is not dict:_fault('INVALID_PROJECT')
+            frames.append(_score(marker.get('time'),fps,MAX_SECONDS))
+        start=_score(bounds['in'],fps,MAX_SECONDS) if 'in' in bounds else None
+        end=_score(bounds['out'],fps,MAX_SECONDS) if 'out' in bounds else None
+        if start is None and end is None:status='unset'
+        elif start is None or end is None:status='incomplete'
+        elif start<end<=duration:status='ready'
+        else:status='invalid'
+        return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,
+                'fps':fps,'durationFrames':duration,'markerFrames':sorted(frames),
+                'exportRange':{'startFrame':start,'endFrameExclusive':end,'status':status}}
 
     def get_clip_details(self, project_id, clip_id, expected_revision):
         """Read technical context for one clip at an exact saved revision."""
