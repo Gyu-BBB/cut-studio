@@ -118,4 +118,3 @@ class ApprovedAudioImportStore(ProjectStore):
             except (ValueError,KeyError,TypeError,OverflowError,OSError,subprocess.SubprocessError):
                 raise ReadFault('AUDIO_IMPORT_UNSUPPORTED_OR_UNAVAILABLE') from None
             return {'id':aid,'duration':asset['duration'],'channels':channels,'sampleRate':48000,'bitsPerSample':bits}
-
