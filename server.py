@@ -1901,7 +1901,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-101'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-102'})
             if route=='/api/assets/apple-eq':return self.payload(200,{'available':apple_eq_local.available()})
             if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
             if route=='/api/hardware-diagnostics':
