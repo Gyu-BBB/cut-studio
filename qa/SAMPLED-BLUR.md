@@ -21,3 +21,29 @@ and decoded ProRes 4444 measured alpha 26 there; off-arc and invisible
 background stayed transparent. Center adjustment, zero-angle bypass, and
 save/reopen were exercised in the real UI. The long-moving-video cost
 limit above is shared, not a claim of new realtime GPU/export throughput.
+
+## Local MCP: directional blur only (FX-08 partial MCP)
+
+Use `--enable-directional-blur-preview` for read-only
+`preview_directional_blur`, or launch with
+`--approve-directional-blur-copy SOURCE_ID CLIP_ID TRACK_ID ANGLE LENGTH REVISION`
+to expose one exact `apply_approved_directional_blur_copy`. Angles are integer
+0–179°; lengths are integer 0–72 scaled-layer pixels (0 bypass). This
+edits only an existing enabled canonical Directional blur effect on an
+ordinary visual clip. The old and proposed pair and row index are reported.
+Preview does not verify source files or renderability. Apply writes a new
+private project once; it never overwrites a project or edits media. Existing
+static mirror, posterize and gray companion rows retain their order and
+values. Ambiguous stacks, known HDR, masks, links, transitions and retimes
+are out of scope. Radial zoom and spin are not included.
+
+`qa/test_mcp_directional_blur.py` exercises the official SDK, exact paired
+authorization, revision changes, and unchanged originals.
+`qa/test_mcp_directional_blur_browser.cjs` uses a generated still on a
+three-frame synthetic timeline. Actual Mac Chrome inspector edits and
+the MCP copy agree byte-for-byte within decoded PNG and ProRes 4444 RGBA
+after save/reopen (not a claim that PNG and ProRes are identical to each
+other). Changing 15°/9 px to 65°/42 px affected 17,412 resulting PNG pixels
+by at least four RGB levels, including changes of at least ten; raw
+registered media stayed byte-identical. High-cost moving-footage projects,
+MCP rendering, and external-host parity were not part of this test.
