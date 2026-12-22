@@ -14,10 +14,10 @@ _SPECIAL=('effects','lutId','motionKeys','transformKeys','maskKeys','maskFrameEd
           'fillDocument','brushDocument','vectorDocument','regionDocument','stampDocument')
 
 
-def ordinary_visual_error(saved,clip,track,clips,assets):
+def ordinary_visual_error(saved,clip,track,clips,assets,*,kinds=('image','video')):
     """Reject nonordinary clips where a base scalar is not sufficient to describe the operation."""
     kind=clip.get('kind')
-    if kind not in ('image','video') or track['type']!='visual' or track.get('role')=='caption':
+    if kind not in kinds or track['type']!='visual' or track.get('role')=='caption':
         return _error('UNSUPPORTED_KIND')
     if (any(clip.get(k) for k in ('avPeerId','audioFromVideo','audioDetached','avOriginId'))
         or any(p.get('avPeerId')==clip['id'] or p.get('avOriginId')==clip['id'] for p in clips.values())):
@@ -26,7 +26,10 @@ def ordinary_visual_error(saved,clip,track,clips,assets):
         return _error('RETIME_UNSUPPORTED')
     aid=clip.get('assetId')
     asset=assets.get(aid) if _id(aid) else None
-    if not asset or asset.get('type')!=kind:
+    if kind=='text':
+        if aid is not None:
+            return _error('BAD_SNAPSHOT')
+    elif not asset or asset.get('type')!=kind:
         return _error('CLIP_VISUAL_UNAVAILABLE')
     if (saved.get('trackAdjustment') or saved.get('trackColorAdjustment') or any(clip.get(k) for k in _SPECIAL) or clip.get('maskShape','none')!='none'
         or clip.get('endX') is not None or clip.get('endY') is not None

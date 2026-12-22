@@ -412,3 +412,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 The separate approved host exposes \`apply_approved_audio_fades_copy\` with the exact same reviewed pair. A pinned owner-only UUID copy changes only the selected clip's \`audioFadeIn\` and \`audioFadeOut\` seconds plus the new project ID. Nothing is read from audio or rendered by MCP, no crossfade is applied, no destination is accepted, and original projects, media, clip timing and other settings stay unchanged.
+
+### Ordinary title font size in a new project copy
+
+\`--enable-title-size-preview\` exposes \`preview_title_size(project_id, clip_id, track_id, font_size_px, expected_revision)\`. It accepts 16–240 whole native pixels, matching the title inspector range. An explicit saved native size is required to avoid guessing a default. Only ordinary text titles on the exact unlocked non-caption visual track qualify; masked, composited, overlapped, keyframed and other unsupported cases are refused. Caption styling is separate. The tool never accepts title text or reports a title, label, font name or result pixels.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-title-size-copy SOURCE_ID CLIP_ID TRACK_ID FONT_SIZE_PX sha256:REVIEWED_REVISION
+\`\`\`
+
+This separate approved mode adds \`apply_approved_title_size_copy\` for the exact same reviewed fields. One private pinned new UUID project preserves the internally stored title text, color, font, alignment, line spacing and timing and changes just the selected \`fontSize\` field. The old project is unchanged, no destination path is accepted, and neither preview nor apply performs rendering or font-file/media reads. The result reports only the redacted title size plan and project/clip identities.

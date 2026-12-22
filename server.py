@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import program_loudness
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
+from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, NATIVE_FONT_SIZE_DEFAULT
 from audio_fade_edit import fade_max_seconds
 from clip_position_edit import POSITION_MIN, POSITION_MAX, POSITION_DEFAULT
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, ROTATION_DEFAULT
@@ -935,7 +936,7 @@ def validate(d, *, isolated_assets=None):
         if points and kind!='audio':patch['motionKeys']=points
         if kind=='text':
             patch['text']=''.join(x for x in str(c.get('text',''))[:240] if ord(x)>=32 or x in '\n\t')
-            patch['fontSize']=round(number(c.get('fontSize'),90,16,240))
+            patch['fontSize']=round(number(c.get('fontSize'),NATIVE_FONT_SIZE_DEFAULT,FONT_SIZE_MIN,FONT_SIZE_MAX))
             patch.update(title_typography.normalize(c))
             patch['color']=c.get('color') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(c.get('color',''))) else '#ffffff'
         else: patch['assetId']=a['id']

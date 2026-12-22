@@ -14,6 +14,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from mcp_frame_source_address import MAX_FRAMES
+from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX
 from audio_fade_edit import MAX_FADE_FRAMES
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX
@@ -587,6 +588,37 @@ class ClipScalePreview(ClipScaleFields):
 
 class ClipScaleCopy(ClipScaleFields):
     kind: Literal['clip_scale_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
+TitleSizePx=Annotated[int,Field(ge=FONT_SIZE_MIN,le=FONT_SIZE_MAX,strict=True)]
+
+
+class TitleSizeArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    font_size_px: TitleSizePx
+    expected_revision: Revision
+
+
+class TitleSizeFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeFontSizePx: int
+    targetFontSizePx: int
+
+
+class TitleSizePreview(TitleSizeFields):
+    kind: Literal['title_size_preview']
+
+
+class TitleSizeCopy(TitleSizeFields):
+    kind: Literal['title_size_copy']
     sourceProjectId: str
     sourceRevision: str
 
@@ -1284,6 +1316,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_clip_brightness_copy': (TypeAdapter(ClipBrightnessArguments),ClipBrightnessArguments.__required_keys__, 'INVALID_CLIP_BRIGHTNESS_COPY_ARGUMENTS'),
         'preview_clip_scale': (TypeAdapter(ClipScaleArguments),ClipScaleArguments.__required_keys__, 'INVALID_CLIP_SCALE_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_scale_copy': (TypeAdapter(ClipScaleArguments),ClipScaleArguments.__required_keys__, 'INVALID_CLIP_SCALE_COPY_ARGUMENTS'),
+        'preview_title_size': (TypeAdapter(TitleSizeArguments),TitleSizeArguments.__required_keys__, 'INVALID_TITLE_SIZE_PREVIEW_ARGUMENTS'),
+        'apply_approved_title_size_copy': (TypeAdapter(TitleSizeArguments),TitleSizeArguments.__required_keys__, 'INVALID_TITLE_SIZE_COPY_ARGUMENTS'),
         'preview_audio_fades': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_PREVIEW_ARGUMENTS'),
         'apply_approved_audio_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_COPY_ARGUMENTS'),
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
@@ -1361,14 +1395,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One reviewed title size may change in a new project only; text is never disclosed.' if allow_title_size_copy else '')
           + (' One reviewed audio fade pair may change in a new project only.' if allow_audio_fades_copy else '')
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
@@ -1619,6 +1654,27 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                             scale_percent:ScalePercent,expected_revision:Revision)->ClipScaleCopy:
             """Set one reviewed uniform scale value in a new native project only; never touch media."""
             try:return store.apply_approved_clip_scale_copy(project_id,clip_id,track_id,scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_title_size_preview or allow_title_size_copy:
+        @server.tool(annotations=safety)
+        def preview_title_size(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                               font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizePreview:
+            """Preview a saved ordinary title's exact native pixel size; no text or media reads in the response."""
+            try:return store.preview_title_size(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_title_size_copy:
+        from mcp_split_copy_store import ApprovedTitleSizeCopyStore
+        if not isinstance(store,ApprovedTitleSizeCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_title_size_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                           font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
+            """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
+            try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_audio_fades_preview or allow_audio_fades_copy:
@@ -2051,6 +2107,11 @@ def main():
     modes.add_argument('--approve-clip-scale-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SCALE_PERCENT','REVISION'),
                        help='Allow one exact clip scale value in a new project only.')
+    modes.add_argument('--enable-title-size-preview',action='store_true',
+                       help='Enable read-only exact-revision ordinary title size preview, without text.')
+    modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
+                       help='Allow one exact title font size in a new project only.')
     modes.add_argument('--enable-audio-fades-preview',action='store_true',
                        help='Enable read-only exact-revision single-audio-clip fade preview.')
     modes.add_argument('--approve-audio-fades-copy',nargs=6,action='append',
@@ -2210,6 +2271,14 @@ def main():
             if not scale.isascii() or not scale.isdecimal() or len(scale)>3:
                 raise ReadFault('INVALID_CLIP_SCALE_COPY_APPROVAL')
             store=ApprovedClipScaleCopyStore(args.data_root,(pid,cid,tid,int(scale),rev))
+        elif args.approve_title_size_copy is not None:
+            from mcp_split_copy_store import ApprovedTitleSizeCopyStore
+            if len(args.approve_title_size_copy)!=1:
+                raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
+            pid,cid,tid,size,rev=args.approve_title_size_copy[0]
+            if not size.isascii() or not size.isdecimal() or len(size)>3:
+                raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
+            store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
         elif args.approve_audio_fades_copy is not None:
             from mcp_split_copy_store import ApprovedAudioFadesCopyStore
             if len(args.approve_audio_fades_copy)!=1:
@@ -2388,7 +2457,9 @@ def main():
                       allow_clip_position_preview=args.enable_clip_position_preview,
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,
-                      allow_audio_fades_copy=args.approve_audio_fades_copy is not None).run(transport='stdio')
+                      allow_audio_fades_copy=args.approve_audio_fades_copy is not None,
+                      allow_title_size_preview=args.enable_title_size_preview,
+                      allow_title_size_copy=args.approve_title_size_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
