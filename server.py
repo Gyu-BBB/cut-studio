@@ -616,7 +616,7 @@ def run_exchange_export(kind,raw):
     if kind=='otio':
         deadline=time.monotonic()+15
         return otio_export.export_otio(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
-    if kind=='edl':return edl.export_edl(project,read_asset)
+    if kind=='edl':return edl.export_edl(project,read_asset,df_source=edl_df_source_verifier())
     if kind=='xml-linked':
         clips={c['id']:c for c in project['clips']}
         assets={c['assetId'] for c in project['clips'] if c.get('audioFromVideo')}
@@ -637,6 +637,36 @@ def inspect_fcpxml_asset(path, deadline):
                            '-show_format','-of','json',str(path)],capture_output=True,timeout=min(remaining,8))
     if result.returncode or len(result.stdout)>1024**2:raise ValueError('FCPXML에 필요한 원본 영상 정보를 확인할 수 없어요.')
     return json.loads(result.stdout)
+
+def edl_df_source_verifier():
+    from fractions import Fraction
+    from multicam_timecode import contiguous_frames
+    deadline=time.monotonic()+15
+    def verify(asset,path):
+        ext=path.suffix.lower()
+        remaining=deadline-time.monotonic()
+        if (remaining<=0 or asset.get('hasAudio') or ext not in ('.mp4','.m4v','.mov')
+                or not 0<asset.get('duration',0)<=180):
+            raise ValueError(edl.DF_PROOF)
+        try:
+            result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-enable_drefs','0','-use_absolute_path','0',
+               '-read_intervals','%+#5401','-show_streams','-show_packets','-show_entries',
+               'stream=codec_type,codec_name,disposition,pix_fmt,field_order,height,width,start_pts,avg_frame_rate,r_frame_rate,time_base,duration_ts,nb_frames:stream_disposition=attached_pic:stream_side_data=rotation:packet=pts,duration',
+               '-of','json',str(path)],capture_output=True,check=True,timeout=min(8,remaining))
+            if result.stderr or len(result.stdout)>2*1024**2:raise ValueError(edl.DF_PROOF)
+            info=json.loads(result.stdout)
+            if len(info['streams'])!=1:raise ValueError(edl.DF_PROOF)
+            s=info['streams'][0]
+            count=contiguous_frames(info,30)
+            if (not count or count!=int(s.get('nb_frames',0)) or Fraction(s['duration_ts'])*Fraction(s['time_base'])!=Fraction(count,30)
+                or s['codec_type']!='video' or s['codec_name']!='h264' or s['pix_fmt']!='yuv420p' or
+                s['field_order']!='progressive' or s.get('disposition',{}).get('attached_pic') or s.get('side_data_list')):
+                raise ValueError(edl.DF_PROOF)
+            return count
+        except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError,ZeroDivisionError) as exc:
+            raise ValueError(edl.DF_PROOF) from exc
+    return verify
+
 
 def linked_xml_source_verifier():
     from fractions import Fraction
@@ -985,7 +1015,11 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
-    if meta:=edl.exchange_meta(d.get('edlExchange'),fps,assets):result['edlExchange']=meta
+    raw_edl=d.get('edlExchange')
+    meta=edl.exchange_meta(raw_edl,fps,assets)
+    if isinstance(raw_edl,dict) and raw_edl.get('dfConform') is True and not meta:
+        raise ValueError(edl.DF_EXPORT)
+    if meta:result['edlExchange']=meta
     if 'trackAdjustment' in d:
         result['trackAdjustment']=adjustment_layers.normalize(d['trackAdjustment'],tracks)
     if 'trackColorAdjustment' in d:
@@ -2489,7 +2523,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/exchange/edl/inspect-reels':
                 return self.payload(200,edl.inspect_reels(json.loads(self.data(1400000))))
             if self.path=='/api/exchange/edl/import':
-                return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
+                return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate,df_source=edl_df_source_verifier()))
             if self.path=='/api/exchange/export-linked':
                 return self.payload(200,run_exchange_export('xml-linked',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/export':

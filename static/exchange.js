@@ -246,6 +246,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     const input=field(key,document.createElement('input'));input.type='text';input.maxLength=11;input.pattern='[0-9]{2}:[0-9]{2}:[0-9]{2}:[0-9]{2}';return input;
   };
   const rec=timeField('recordOrigin'),src=timeField('sourceOrigin');
+  const dfConfirm=document.createElement('label'),dfAgree=document.createElement('input'),dfConfirmText=document.createElement('span');
+  dfAgree.id='edl-df-conform-confirm';dfAgree.type='checkbox';dfConfirm.append(dfAgree,dfConfirmText);dfConfirm.hidden=true;
+
   const reelButton=document.createElement('button');reelButton.type='button';reelButton.id='edl-link-reels';
   const reelFields=document.createElement('div');reelFields.id='edl-reel-fields';
   reelFields.style.cssText='display:grid;gap:5px;margin:8px 0;max-height:32vh;overflow:auto';
@@ -253,7 +256,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const actions=document.createElement('div');actions.style.cssText='display:flex;justify-content:flex-end;gap:6px';
   const cancel=document.createElement('button');cancel.type='button';cancel.addEventListener('click',()=>panel.close());
   const apply=document.createElement('button');apply.type='submit';actions.append(cancel,apply);
-  form.append(lines,reelButton,reelFields,issue,actions);panel.append(heading,help,form);document.body.append(panel);
+  form.append(lines,dfConfirm,reelButton,reelFields,issue,actions);panel.append(heading,help,form);document.body.append(panel);
   const dfPanel=document.createElement('dialog');dfPanel.id='edl-df-report';dfPanel.setAttribute('aria-labelledby','edl-df-title');
   dfPanel.style.cssText='width:min(780px,95vw);max-height:84vh;color:#e9edf3;background:#1e1f27;border:1px solid #494855;border-radius:9px;padding:17px';
   const dfTitle=document.createElement('h2');dfTitle.id='edl-df-title';
@@ -261,18 +264,24 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const dfStatus=document.createElement('p');dfStatus.id='edl-df-status';dfStatus.setAttribute('role','status');
   const dfTable=document.createElement('table');dfTable.id='edl-df-rows';dfTable.style.cssText='width:100%;border-spacing:8px 5px;text-align:left';
   const dfHead=dfTable.createTHead().insertRow(),dfBody=dfTable.createTBody();
-  const dfClose=document.createElement('button');dfClose.type='button';dfClose.addEventListener('click',()=>dfPanel.close());
+  const dfClose=document.createElement('button');dfClose.id='edl-df-close';dfClose.type='button';dfClose.addEventListener('click',()=>dfPanel.close());
   const dfSave=document.createElement('button');dfSave.id='edl-df-save-timing';dfSave.type='button';dfSave.disabled=true;
-  let dfTiming=null;
-  function clearDFTiming(){dfTiming=null;dfSave.disabled=true;}
+  const dfImport=document.createElement('button');dfImport.id='edl-df-conform-open';dfImport.type='button';dfImport.disabled=true;
+  let dfTiming=null,dfInput=null;
+  function clearDFTiming(){dfTiming=null;dfInput=null;dfSave.disabled=true;dfImport.disabled=true;}
+  dfImport.addEventListener('click',()=>{
+    if(!dfInput||!dfPanel.open||busy)return;
+    const original=dfInput;dfPanel.close();openImport(original,true);
+  });
   dfPanel.addEventListener('close',clearDFTiming);
   dfSave.addEventListener('click',()=>{if(dfPanel.open&&dfTiming)saveDownload(dfTiming,'cut-studio','-df-timing-only.edl');});
-  dfPanel.append(dfTitle,dfNotice,dfStatus,dfTable,dfClose,dfSave);document.body.append(dfPanel);
+  dfPanel.append(dfTitle,dfNotice,dfStatus,dfTable,dfClose,dfSave,dfImport);document.body.append(dfPanel);
   const dfWords=()=>{
     dfTitle.textContent=tr('29.97 드롭 프레임 EDL 검사','Inspect 29.97 drop-frame EDL');
     dfNotice.textContent=tr(
       '읽기 전용입니다. 프로젝트에 가져오지 않았어요. 소스와 레코드 모두 30000/1001 DF로 보고, 끝을 포함하지 않는 절대 프레임 번호를 표시합니다. 사본에는 컷의 타임코드와 릴만 남으며 원본 이름·경로는 제외돼요.',
       'Read only. Nothing was imported. Source and record are both treated as 30000/1001 DF. Absolute frame indices exclude the end. The copy keeps cut timing and reel IDs, not source names or paths.');
+    dfImport.textContent=tr('30fps 변환 소스로 편집용 가져오기','Import with conformed 30 fps media');
     dfClose.textContent=tr('닫기','Close');
     dfSave.textContent=tr('타임코드만 담은 EDL 사본 저장','Save timing-only EDL copy');
     dfSave.title=tr('릴과 타임코드만 담아요. 원본 이름과 경로는 저장하지 않아요.',
@@ -299,7 +308,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       }
       dfTable.hidden=false;
       if(typeof report.timingOnlyEdl==='string'&&report.rate==='30000/1001'){
-        dfTiming=report.timingOnlyEdl;dfSave.disabled=false;
+        dfTiming=report.timingOnlyEdl;dfInput=data;dfSave.disabled=false;dfImport.disabled=false;
       }
       dfStatus.textContent=tr('영상 컷 또는 블랙 구간: ','Video cuts or black gaps: ')+report.rows.length;
     }catch(e){
@@ -311,7 +320,11 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     edlButtons[0].textContent=tr('영상 컷 EDL 내보내기','Export video cuts EDL');
     edlButtons[1].textContent=tr('영상 컷 EDL 가져오기','Import video cuts EDL');
     dfWords();
-    heading.textContent=tr('CMX3600 EDL 가져오기','Import CMX3600 EDL');
+    heading.textContent=pendingEdl?.df?tr('29.97 DF 영상 컷 가져오기','Import 29.97 DF picture cuts'):tr('CMX3600 EDL 가져오기','Import CMX3600 EDL');
+    dfConfirmText.textContent=tr(
+      '이미 29.97 원본을 프레임 1:1로 시간만 변환한 30fps 무음 영상을 연결합니다. 이 프로젝트는 실제 시간으로 약 0.1% 빠르며, EDL은 DF 라벨을 유지합니다.',
+      'I am using silent 30 fps sources already conformed frame-for-frame from 29.97. This local project runs about 0.1% faster in real time; its EDL keeps DF labels.');
+
     help.textContent=tr('원본 영상은 현재 프로젝트에 먼저 가져오세요. 한 영상 트랙의 논드롭 컷과 제한된 디졸브를 지원합니다. 시작값은 EDL 작성 시의 타임코드와 맞춰야 하며, 모든 소스에 하나의 소스 시작값을 적용합니다.',
       'Import source videos into the current project first. One non-drop video track with cuts and limited dissolves is supported. Set the original timecode origins; one source origin applies to all media.');
     groups[0].textContent=tr('프레임 속도','Frame rate');groups[1].textContent=tr('타임라인 시작값','Timeline origin');groups[2].textContent=tr('소스 시작값','Source origin');
@@ -338,7 +351,10 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       if(omitted.length&&!window.confirm(tr(
         'EDL에는 활성 영상 트랙 하나의 컷과 제한된 디졸브만 담겨요. 다음 항목을 제외하고 저장할까요?',
         'EDL carries cuts and limited dissolves from one enabled video track. Download without these items?')+'\n'+omitted.join('\n')))return;
-      saveDownload(reply.edl,p.name);notify(tr('영상 컷 EDL을 내보냈어요.','Video cuts EDL exported.'));
+      if(reply.dfConform&&!window.confirm(tr(
+        '30fps 편집본의 프레임 순서를 29.97 DF 라벨로 기록합니다. 원래 29.97 원본의 프레임과 1:1일 때만 사용하세요. 저장할까요?',
+        'Write 29.97 DF labels for the 30 fps edit. Use only when each frame corresponds one-for-one to the original 29.97 media. Save the EDL?')))return;
+      saveDownload(reply.edl,p.name,reply.dfConform?'-df-cuts.edl':'-cuts.edl');notify(tr('영상 컷 EDL을 내보냈어요.','Video cuts EDL exported.'));
     }catch(e){handleError(e);}finally{busy=false;}
   });
   edlButtons[1].addEventListener('click',()=>{if(!busy){host.open=false;edlPicker.click();}});
@@ -350,15 +366,20 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       if(/^\s*FCM:\s*DROP FRAME\s*$/im.test(data)){
         await showDropFrameReport(data);return;
       }
-      const p=getProject();
-      const custom=key=>data.match(new RegExp('^\\s*\\*\\s*CUT STUDIO '+key+':\\s*([^\\r\\n]*)','im'))?.[1]?.trim();
-      const origin=key=>custom(key)||'00:00:00:00';
-      const fcm=String(p.fps);
-      rates.value=custom('FPS')||(['24','25','30'].includes(fcm)?fcm:'30');
-      rec.value=origin('RECORD ORIGIN');src.value=origin('SOURCE ORIGIN');
-      pendingEdl={data,projectId:p.id};reelFields.replaceChildren();issue.textContent='';panel.showModal();
+      openImport(data,false);
     }catch(e){handleError(e);}
   });
+  function openImport(data,df){
+      const p=getProject();
+      const custom=key=>data.match(new RegExp('^\\s*\\*\\s*CUT STUDIO '+key+':\\s*([^\\r\\n]*)','im'))?.[1]?.trim();
+      const origin=key=>custom(key)||(df?'00:00:00;00':'00:00:00:00');
+      const fcm=String(p.fps);
+      rates.value=df?'30':custom('FPS')||(['24','25','30'].includes(fcm)?fcm:'30');
+      rates.disabled=df;dfAgree.required=df;dfAgree.checked=false;dfConfirm.hidden=!df;
+      rec.value=origin('RECORD ORIGIN');src.value=origin('SOURCE ORIGIN');
+      rec.pattern=src.pattern=df?'[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}':'[0-9]{2}:[0-9]{2}:[0-9]{2}:[0-9]{2}';
+      pendingEdl={data,projectId:p.id,df};reelFields.replaceChildren();issue.textContent='';refreshEDL();panel.showModal();
+  }
   reelButton.addEventListener('click',async()=>{
     if(!pendingEdl||busy)return;
     const pending=pendingEdl,p=getProject();
@@ -386,11 +407,12 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   });
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();if(!pendingEdl||busy)return;
+    if(pendingEdl.df&&!dfAgree.checked)return;
     const p=getProject();if(pendingEdl.projectId!==p.id){panel.close();return;}
     busy=true;apply.disabled=true;issue.textContent='';
     try{
       const result=await json('/api/exchange/edl/import',{edl:pendingEdl.data,fps:Number(rates.value),
-        recordOrigin:rec.value,sourceOrigin:src.value,width:p.width,height:p.height,assetIds:p.assets.map(a=>a.id),
+        recordOrigin:rec.value,sourceOrigin:src.value,...(pendingEdl.df?{conform29df:true}:{}),width:p.width,height:p.height,assetIds:p.assets.map(a=>a.id),
         reelAssets:Object.fromEntries([...reelFields.querySelectorAll('select')].filter(s=>s.value).map(s=>[s.dataset.reel,s.value]))});
       if(!safeToChange())return;
       const saved=await json('/api/save',result.project);

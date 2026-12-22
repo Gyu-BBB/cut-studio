@@ -20,6 +20,9 @@ DF_CODE=r'[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}'
 DF_TC=re.compile(DF_CODE+r'\Z')
 DF_EVENT=_event_pattern(DF_CODE)
 DF_RATE='30000/1001'
+DF_CONFORM='29.97 DF는 프레임 순서를 유지해 30fps로 준비한 무음 CFR 영상만 연결할 수 있어요.'
+DF_PROOF='연결한 영상에서 30fps 프레임 순서를 검증하지 못했어요. 29.97 원본이 아닌 30fps conform 파일을 선택하세요.'
+DF_EXPORT='29.97 DF 내보내기는 검증한 영상만 있는 단일 트랙의 일반 하드컷을 지원해요.'
 REEL=re.compile(r'[A-Z0-9_][A-Z0-9_.-]{0,7}\Z')
 D_EVENT=re.compile(r'(\d{1,3})\s+([A-Z0-9_][A-Z0-9_.-]{0,7})\s+V\s+D\s+(\d{3})\s+'+
                    r'\s+'.join([f'({CODE})']*4)+r'\Z',re.ASCII|re.I)
@@ -58,7 +61,10 @@ def exchange_meta(value,fps,assets):
     if not isinstance(value,dict) or value.get('fps')!=fps:return None
     if not isinstance(value.get('reels'),dict) or len(value['reels'])>MAX_EVENTS:return None
     rec,src=value.get('recordOrigin'),value.get('sourceOrigin')
-    try:tc_parse(rec,fps);tc_parse(src,fps)
+    df=value.get('dfConform') is True
+    if df and fps!=30:return None
+    parse=(lambda code:df_frame(code)) if df else (lambda code:tc_parse(code,fps))
+    try:parse(rec);parse(src)
     except ValueError:return None
     reels={}
     for aid,reel in value['reels'].items():
@@ -66,11 +72,12 @@ def exchange_meta(value,fps,assets):
         if not isinstance(reel,str) or not REEL.fullmatch(reel) or reel in ('BL','BLACK') or reel in reels.values():
             return None
         reels[aid]=reel
-    return {'fps':fps,'recordOrigin':rec,'sourceOrigin':src,'reels':reels}
+    return {'fps':fps,'recordOrigin':semicolon(rec) if df else rec,'sourceOrigin':semicolon(src) if df else src,
+            'reels':reels,**({'dfConform':True} if df else {})}
 
 
-def export_edl(project,read_asset):
-    """One NDF lane, plain cuts and isolated two-clip dissolve pairs."""
+def export_edl(project,read_asset,*,df_source=None):
+    """One NDF lane, or attested DF frame-count conform with hard cuts only."""
     from transitions import active_transition
     fps=project['fps']
     if fps not in RATES:raise ValueError('EDL은 논드롭 정수 24/25/30fps만 지원해요.')
@@ -82,26 +89,32 @@ def export_edl(project,read_asset):
         raise ValueError('EDL은 활성 영상 트랙 하나만 지원해요. 필요한 트랙만 활성화하세요.')
     if len(videos)>MAX_EVENTS:raise ValueError('EDL은 최대 180개 컷을 지원해요.')
     meta=exchange_meta(project.get('edlExchange'),fps,{c['assetId'] for c in videos}) or {}
+    df=meta.get('dfConform') is True
+    parse=df_frame if df else lambda code:tc_parse(code,fps)
+    format_frame=df_label if df else lambda count:tc(count,fps)
     rec=meta.get('recordOrigin','00:00:00:00');src=meta.get('sourceOrigin','00:00:00:00')
-    rec_f,src_f=tc_parse(rec,fps),tc_parse(src,fps)
+    rec_f,src_f=parse(rec),parse(src)
     reels=dict(meta.get('reels',{}))
-    lines=['TITLE: '+(clean_text(project.get('name')) or 'Cut Studio'),'FCM: NON-DROP FRAME','',
-           f'* CUT STUDIO FPS: {fps}',f'* CUT STUDIO RECORD ORIGIN: {rec}',f'* CUT STUDIO SOURCE ORIGIN: {src}','']
+    lines=['TITLE: '+(clean_text(project.get('name')) or 'Cut Studio'),'FCM: DROP FRAME' if df else 'FCM: NON-DROP FRAME','',
+           f'* CUT STUDIO FPS: {DF_RATE if df else fps}',f'* CUT STUDIO RECORD ORIGIN: {rec}',f'* CUT STUDIO SOURCE ORIGIN: {src}','']
     sv=sorted(videos,key=lambda c:c['start'])
     spans=[[round(c[k]*fps) for k in ('start','duration','sourceIn')] for c in sv]
+    if df and (df_source is None or not reels or any(c['assetId'] not in reels or modifiers(c) for c in sv)):
+        raise ValueError(DF_EXPORT)
     outs={};ins={};last=0
     for i,(c,(start,length,source)) in enumerate(zip(sv,spans)):
         t=active_transition(c,videos)
         if start<last or c.get('transition'):
+            if df:raise ValueError(DF_EXPORT)
             n=last-start
             if (i<1 or not t or t['kind']!='dissolve' or t['fromId']!=sv[i-1]['id'] or not 1<=n<=length
                 or abs(t['duration']*fps-n)>.00001 or i-1 in ins):
                 raise ValueError('EDL은 두 클립의 겹친 구간에 적용된 일반 디졸브만 지원해요.')
             outs[i-1]=ins[i]=n
         last=start+length
-    labels={};infos={}
+    labels={};infos={};lengths={}
     def line(index,reel,op,si,so,ri,ro):
-        return f'{index:03}  {reel} V     {op:<8} {tc(si+src_f,fps)} {tc(so+src_f,fps)} {tc(ri+rec_f,fps)} {tc(ro+rec_f,fps)}'
+        return f'{index:03}  {reel} V     {op:<8} {format_frame(si+src_f)} {format_frame(so+src_f)} {format_frame(ri+rec_f)} {format_frame(ro+rec_f)}'
     def label(clip):return clean_text(infos[clip['assetId']]['name'])
     issued=0
     native_audio=0; audio_edits=0
@@ -109,7 +122,8 @@ def export_edl(project,read_asset):
     for i,(c,(start,length,source)) in enumerate(zip(sv,spans)):
         aid=c['assetId']
         if aid not in infos:
-            infos[aid]=read_asset(aid)[0]
+            asset,path=read_asset(aid);infos[aid]=asset
+            lengths[aid]=df_source(asset,path) if df else math.floor(asset['duration']*fps+1e-6)
             key=_label(label(c))
             if not key or key in labels:raise ValueError('EDL의 원본 이름이 같거나 비어 있어요.')
             labels[key]=aid
@@ -119,7 +133,7 @@ def export_edl(project,read_asset):
                     if proposed not in reels.values():break
                 reels[aid]=proposed
         n=length-outs.get(i,0)
-        if n<=0 or source+length>math.floor(infos[aid]['duration']*fps+1e-6):
+        if n<=0 or source+length>lengths[aid]:
             raise ValueError('검증된 컷과 디졸브에 필요한 원본 여유가 부족해요.')
         if i in ins:
             previous=sv[i-1]
@@ -136,7 +150,7 @@ def export_edl(project,read_asset):
             audio_edits+=bool(c.get('volume',1)!=1 or any(c.get(k) for k in (
                 'audioFadeIn','audioFadeOut','audioFX','audioCrossfade'))
                 or track.get('audioGainDb') or any_solo)
-    return {'edl':'\r\n'.join(lines),'cuts':len(videos),'dissolves':len(ins),
+    return {'edl':'\r\n'.join(lines),'dfConform':df,'cuts':len(videos),'dissolves':len(ins),
             'omittedClips':len(project['clips'])-len(videos),
             'omittedEffects':sum(bool(modifiers({k:v for k,v in c.items() if k!='transition'})) for c in videos),
             'omittedSourceAudio':native_audio,'omittedAudioEdits':audio_edits,'omittedMarkers':len(project.get('markers',[])),
@@ -163,7 +177,7 @@ def _parse(text, *, drop_report=False):
             if mode is not None:raise ValueError('EDL FCM 선언은 하나만 지원해요.')
             mode=line.split(':',1)[1].strip().upper()
             if drop_report and mode!='DROP FRAME':raise ValueError('검사하려면 FCM: DROP FRAME을 명시하세요.')
-            if not drop_report and mode!='NON-DROP FRAME':raise ValueError('드롭 프레임 EDL은 타임라인에 가져올 수 없어요. 읽기 전용 검사만 지원해요.')
+            if not drop_report and mode!='NON-DROP FRAME':raise ValueError('드롭 프레임 EDL은 별도의 30fps 변환 소스 가져오기를 선택하세요.')
             continue
         mm=METADATA.fullmatch(line)
         if mm:
@@ -218,6 +232,19 @@ def df_frame(label):
     return ((minutes*60+s)*30+f)-2*(minutes-minutes//10)
 
 
+def semicolon(label):
+    return label[:8]+';'+label[9:]
+
+
+def df_label(index):
+    """Inverse ST 12-1 label transform; input is actual zero-based frame ordinal."""
+    if type(index) is not int or not 0<=index<24*6*17982:
+        raise ValueError('EDL 타임코드는 24시간을 넘을 수 없어요.')
+    block,within=divmod(index,17982)
+    skipped=block*18+2*(max(0,within-2)//1798)
+    return semicolon(tc(index+skipped,30))
+
+
 def inspect_drop_frame(payload):
     """Read only; report absolute 30000/1001 frame indices. Never read or connect media."""
     if not isinstance(payload,dict) or set(payload)!={'edl'}:
@@ -237,7 +264,6 @@ def inspect_drop_frame(payload):
             df_frame(value)
     canonical=['TITLE: Cut Studio DF timing-only copy','FCM: DROP FRAME','',
                f'* CUT STUDIO FPS: {DF_RATE}','* TIMING ONLY - SOURCE NAMES AND PATHS OMITTED']
-    def semicolon(value):return value[:8]+';'+value[9:]
     for key in ('RECORD ORIGIN','SOURCE ORIGIN'):
         if key in metadata:
             canonical.append(f'* CUT STUDIO {key}: {semicolon(metadata[key])}')
@@ -277,31 +303,38 @@ def _plain_reels(events):
 
 
 def inspect_reels(payload):
-    if not isinstance(payload,dict) or set(payload)!={'edl'}:
+    if not isinstance(payload,dict) or set(payload)!={'edl'} or not isinstance(payload['edl'],str):
         raise ValueError(RELINK_INVALID)
-    _,_,events=_parse(payload['edl'])
+    df=bool(re.search(r'^\s*FCM:\s*DROP FRAME\s*$',payload['edl'],re.M|re.I))
+    if df:inspect_drop_frame(payload)
+    _,_,events=_parse(payload['edl'],drop_report=df)
     return {'reels':list(_plain_reels(events).values())}
 
 
-def import_edl(payload,read_asset,validate):
+def import_edl(payload,read_asset,validate,*,df_source=None):
     if not isinstance(payload,dict):raise ValueError('올바른 EDL 요청이 아니에요.')
-    title,metadata,events=_parse(payload.get('edl'))
+    df=payload.get('conform29df') is True
+    if df:
+        if df_source is None or payload.get('fps')!=30:raise ValueError(DF_CONFORM)
+        inspect_drop_frame({'edl':payload.get('edl')})
+    title,metadata,events=_parse(payload.get('edl'),drop_report=df)
     fps=payload.get('fps')
     if type(fps) is not int or fps not in RATES:raise ValueError('24/25/30fps를 직접 선택하세요.')
-    if 'FPS' in metadata and metadata['FPS']!=str(fps):raise ValueError('선택한 프레임 속도와 EDL의 프레임 속도가 달라요.')
+    if not df and 'FPS' in metadata and metadata['FPS']!=str(fps):raise ValueError('선택한 프레임 속도와 EDL의 프레임 속도가 달라요.')
     rec_value=payload.get('recordOrigin','00:00:00:00')
     src_value=payload.get('sourceOrigin','00:00:00:00')
-    rec_start,src_start=tc_parse(rec_value,fps),tc_parse(src_value,fps)
+    parse=df_frame if df else lambda code:tc_parse(code,fps)
+    rec_start,src_start=parse(rec_value),parse(src_value)
     for key,choice in [('RECORD ORIGIN',rec_value),('SOURCE ORIGIN',src_value)]:
-        if key in metadata and metadata[key]!=choice:raise ValueError('선택한 타임코드 시작값과 EDL 값이 달라요: '+key)
+        if key in metadata and parse(metadata[key])!=parse(choice):raise ValueError('선택한 타임코드 시작값과 EDL 값이 달라요: '+key)
     ids=payload.get('assetIds')
     if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(i,str) and ID.fullmatch(i) for i in ids):
         raise ValueError('미디어 목록이 올바르지 않아요.')
-    named=defaultdict(set);shortened=defaultdict(set); infos={}
+    named=defaultdict(set);shortened=defaultdict(set); infos={}; paths={}; lengths={}
     for aid in set(ids):
         asset,path=read_asset(aid)
         if asset['type']!='video':continue
-        infos[aid]=asset
+        infos[aid]=asset;paths[aid]=path
         for name in (asset.get('name'),path.name):
             if not name:continue
             key=_label(name)
@@ -318,8 +351,9 @@ def import_edl(payload,read_asset,validate):
     last_reel=None
     for line,(reel,si,so,ri,ro),hints in events:
         hints=dict(hints)
+        hints.pop('__event',None)
         paired=hints.pop('__dissolve',None)
-        si,so,ri,ro=(tc_parse(x,fps) for x in (si,so,ri,ro))
+        si,so,ri,ro=(parse(x) for x in (si,so,ri,ro))
         start,end=ri-rec_start,ro-rec_start
         length=end-start
         if length<=0 or start<last or not 0<=start<end<=fps*1800 or so-si!=length:
@@ -373,7 +407,8 @@ def import_edl(payload,read_asset,validate):
             raise ValueError(f'EDL {line}행의 원본을 현재 프로젝트에 먼저 가져오세요: {clean_text(hint)}')
         (aid,)=matches;ids_by_reel[reel]=aid
         src=si-src_start;end_src=so-src_start
-        if src<0 or end_src>math.floor(infos[aid]['duration']*fps+1e-6):
+        if aid not in lengths:lengths[aid]=df_source(infos[aid],paths[aid]) if df else math.floor(infos[aid]['duration']*fps+1e-6)
+        if src<0 or end_src>lengths[aid]:
             raise ValueError(f'EDL {line}행의 소스 구간이 원본 길이를 벗어났어요. 소스 타임코드 시작값을 확인하세요.')
         clip={'id':uuid.uuid4().hex,'trackId':'edl-video','assetId':aid,'kind':'video','start':start/fps,
               'duration':length/fps,'sourceIn':src/fps,'volume':0}
@@ -391,5 +426,5 @@ def import_edl(payload,read_asset,validate):
     return {'project':validate({'version':1,'id':uuid.uuid4().hex,'name':title,'width':payload.get('width',1920),
                'height':payload.get('height',1080),'fps':fps,'tracks':[{'id':'edl-video','type':'visual','name':'EDL V1'}],
                'assets':[{'id':aid} for aid in sorted({c['assetId'] for c in clips})],'clips':clips,
-               'edlExchange':{'fps':fps,'recordOrigin':rec_value,'sourceOrigin':src_value,'reels':by_asset}}),
+               'edlExchange':{'fps':fps,'recordOrigin':rec_value,'sourceOrigin':src_value,'reels':by_asset,**({'dfConform':True} if df else {})}}),
             'cuts':len(clips),'blackGaps':black,'dissolves':dissolves}

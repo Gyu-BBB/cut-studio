@@ -42,7 +42,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
    ['00:09:59;29 → 00:10:00;00 (17981 → 17982)','00:09:59;29 → 00:10:00;00 (17981 → 17982)','1'],
    ['00:59:59;29 → 01:00:00;00 (107891 → 107892)','00:59:59;29 → 01:00:00;00 (107891 → 107892)','1']
   ]);
-  const close=()=>p.click('#edl-df-report button:not(#edl-df-save-timing)');
+  const close=()=>p.click('#edl-df-close');
   const dl=path.join(c.store,'downloads');fs.mkdirSync(dl);
   const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
   assert.deepEqual(fs.readdirSync(dl),[]);

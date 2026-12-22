@@ -1,5 +1,5 @@
 import unittest
-from edl import df_frame, inspect_drop_frame
+from edl import df_frame, df_label, inspect_drop_frame
 
 HEADER='TITLE: private source\nFCM: DROP FRAME\n'
 ROW='001 REEL V C 00:00:59;29 00:01:00;02 00:09:59;29 00:10:00;00'
@@ -17,6 +17,21 @@ class DropFrameInspection(unittest.TestCase):
                          'sourceFrames':[1799,1800],'recordFrames':[17981,17982],'frames':1})
         self.assertFalse('sensitive' in str(got) or 'private source' in str(got))
         self.assertEqual(inspect_drop_frame({'edl':HEADER+ROW.replace(';',':')})['rows'][0]['frames'],1)
+
+    def test_exact_label_writer_against_enumerated_nominal_clock(self):
+        # Independently enumerate every valid label across 12 minutes, including
+        # omitted numbers; never use production frame decoding as the oracle.
+        ordinal=0
+        for minute in range(12):
+            for sec in range(60):
+                for f in range(30):
+                    if minute%10 and sec==0 and f<2:continue
+                    self.assertEqual(df_label(ordinal),f'00:{minute:02}:{sec:02};{f:02}')
+                    ordinal+=1
+        self.assertEqual(df_label(107892),'01:00:00;00')
+        self.assertEqual(df_label(2589407),'23:59:59;29')
+        for invalid in (-1,2589408,1.5,True):
+            with self.assertRaises(ValueError):df_label(invalid)
 
     def test_normalized_timing_copy_round_trip_preserves_exact_30000_over_1001(self):
         orig=(HEADER+'* CUT STUDIO FPS: 29.97\n* CUT STUDIO RECORD ORIGIN: 00:09:59:29\n'
