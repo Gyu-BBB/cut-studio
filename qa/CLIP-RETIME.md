@@ -148,14 +148,14 @@ instead of the 157.5 px expected if it had incorrectly followed timeline
 time. This verifies application of known keys, not tracker accuracy on
 real footage.
 
-### Optional 0.5× motion interpolation (full H.264 export only)
+### Optional 0.5× motion interpolation (H.264 full and In/Out exports)
 
 Choose **0.5× Motion interpolation (export only)** in Speed / Freeze Frame.
 It preserves ordinary 0.5× clip and source ranges and uses the exact same
 pitch-preserving audio path. The browser preview still repeats source frames;
-the scene-aware optical interpolation is in full H.264 MP4 output at the
-sequence frame rate. Other video formats, changing output FPS and range export
-are rejected with a message; the named option never silently falls back to
+the scene-aware optical interpolation is in full or In/Out H.264 MP4 output at
+the sequence frame rate. Other video formats and changing output FPS remain
+unsupported, as does MCP approved rendering; the named option never silently falls back to
 nearest in an unsupported video export. A host without FFmpeg minterpolate
 cannot apply the option. Switch back to ordinary 0.5× or, where source length
 allows, 1× before using a conflicting retime. Ordinary still previews are not
@@ -174,7 +174,12 @@ The MPEG input for the audio chain is unchanged. An independent video input
 seeks to a whole second and trims the exact selected source frames before
 FFmpeg motion-compensated interpolation with frame-difference scene detection.
 Only in-range endpoint clones are used for interpolation context; exact output
-PTS trimming drops the padding and retains the selected first/final signatures.
+PTS trimming drops the padding and retains the selected first/final signatures. In/Out trims the
+composited project video at frame indices and audio at 48 kHz sample indices
+after interpolation and mixing, not at the interpolator input. This preserves
+context outside the In/Out span within the original chosen clip and lets a
+range begin at an intermediate (generated) frame or have an odd frame count.
+No generated frame is represented as an alternate original.
 
     PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_motion_interpolation qa.test_clip_retime qa.test_render_preflight
     PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_motion_interpolation_browser.cjs
@@ -191,6 +196,15 @@ decoded to exactly the same 139,264 PCM bytes as the ordinary 0.5× reference.
 Actual browser check was 30 fps; 15 raw FFmpeg timing/anchor cases separately
 passed at 24/25/30/50/60 fps. This does not certify browser preview parity or
 whole-editor optical flow.
+The same Mac fixture also exported two actual In/Out selections from the app,
+8 and 17 frames long. Both begin on generated midpoints; the second starts
+immediately before a hard cut and ends with the last source anchor hold.
+Decoded first/interior/last signatures match the full interpolated export
+within H.264 tolerance (exact frame counts). The first range's opening motion
+marker was 46.5 px, versus the held 43.5 px in the ordinary range; the second
+has no blue/magenta adjacent-source bleed. Both range outputs' decoded AAC PCM
+exactly matched the corresponding ordinary 0.5× range. MOV and a changed FPS
+are rejected before queueing.
 
 ### One genuine held section inside the silent continuous curve
 

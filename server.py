@@ -888,8 +888,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
-        if any(c.get('frameInterpolation') for c in project['clips']):
-            if isolated_assets is not None or region or export_format!='mp4' or output_fps not in (None,project['fps']):
+        interpolated=any(c.get('frameInterpolation') for c in project['clips'])
+        if interpolated:
+            if isolated_assets is not None or export_format!='mp4' or output_fps not in (None,project['fps']):
                 raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
             if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
         if isolated_assets is not None:
@@ -912,7 +913,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
-        prefix=None if isolated_assets is not None else range_prefix.plan(project,region,export_format)
+        # Keep the full selected clip's optical context and original audio clock.
+        # Only the final composited picture and audio are trimmed to the range.
+        prefix=None if isolated_assets is not None or interpolated else range_prefix.plan(project,region,export_format)
         if prefix:
             project={**project,'clips':prefix.clips}
             region=prefix.region
@@ -1979,7 +1982,7 @@ class Handler(BaseHTTPRequestHandler):
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 if any(c.get('frameInterpolation') for c in d['clips']):
-                    if region or export_format!='mp4' or output_fps not in (None,project_fps):
+                    if export_format!='mp4' or output_fps not in (None,project_fps):
                         raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
                     if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))

@@ -55,7 +55,7 @@ function position(row){
     plan({...c,frameInterpolation:'motion'},a,'reverse').error,
     plan({...c,frameInterpolation:'motion'},a,'linear-150-50').error,
     plan({...c,frameInterpolation:'motion'},a,'50').percent,
-    plan({...c,frameInterpolation:'motion'},a,'100').error,
+    plan({...c,frameInterpolation:'motion'},{...a,duration:a.reverseSource.frames/30},'100').error,
     plan({...c,sourceIn:6/30,frameInterpolation:'motion'},a,'100').percent];
   },{c:clip,a:asset});
   assert.deepEqual(guards,['halfMotionLimit','halfMotionLimit','halfMotionLimit','halfMotionConflict','halfMotionConflict',50,'available',100]);
@@ -117,12 +117,61 @@ function position(row){
   rgbClose(atColor(out.rows[n-1]),atColor(plain.rows[n-1]));
   rgbClose(atColor(out.rows[n-1]),atColor(out.rows[n-2]));
   assert.ok(atColor(out.rows[0])[2]<60&&atColor(out.rows[n-1])[2]<100); // neither adjacent out-of-range blue or magenta
+  async function exportSpan(inFrame,outFrame,motion){
+   const span=outFrame-inFrame;
+   const snapshot={...json,clips:json.clips.map(c=>{
+     const cloned={...c};if(!motion)delete cloned.frameInterpolation;return cloned;
+   }),exportRange:{in:inFrame/fps,out:outFrame/fps}};
+   await post('api/save',snapshot);await reload();
+   const before=await p.$eval('#export-link',el=>el.getAttribute('href'));
+   await p.click('#sequence-marks');
+   const [response]=await Promise.all([
+    p.waitForResponse(r=>new URL(r.url()).pathname==='/api/render-range'&&r.request().method()==='POST'),
+    p.click('#range-export')
+   ]);
+   assert.equal(response.status(),202,await response.text());
+   await p.waitForFunction(old=>{const el=document.querySelector('#export-link');return !el.hidden&&el.getAttribute('href')!==old;},{timeout:45000},before);
+   const file=path.join(c.store,'exports',await p.$eval('#export-link',el=>el.download));
+   const metadata=JSON.parse(execFileSync(ff.replace(/ffmpeg$/,'ffprobe'),['-v','error','-show_streams','-of','json',file])).streams;
+   assert.equal(metadata[0].avg_frame_rate,'30/1');assert.equal(metadata[0].codec_name,'h264');assert.equal(+metadata[0].nb_frames,span);
+   assert.ok(Math.abs(+metadata[1].duration-span/fps)<.002);
+   const pixels=execFileSync(ff,['-v','error','-i',file,'-vf','format=rgb24,crop=160:1:560:360','-threads','1','-f','rawvideo','-']);
+   assert.equal(pixels.length,span*w*3);
+   const rows=Array.from({length:span},(_,i)=>pixels.subarray(i*w*3,(i+1)*w*3));
+   const pcm=execFileSync(ff,['-v','error','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-']);
+   await p.keyboard.press('Escape');
+   return {rows,pcm};
+  }
+  for(const [first,last] of [[7,15],[2*cut-1,n]]){
+   const baseline=await exportSpan(at+first,at+last,false);
+   const range=await exportSpan(at+first,at+last,true);
+   assert.deepEqual(range.pcm,baseline.pcm);
+   assert.ok(range.pcm.some(x=>x));
+   for(const [ix,row] of range.rows.entries()){
+    const full=out.rows[first+ix];
+    rgbClose(atColor(row),atColor(full),5);
+    if(position(full)!==null)near(position(row),position(full),1);
+   }
+   if(first===7){
+    assert.ok(position(range.rows[0])-position(baseline.rows[0])>=2);
+    near(position(range.rows[0]),46.5,1);
+   }else{
+    rgbClose(atColor(range.rows[0]),lastBefore);
+    rgbClose(atColor(range.rows[1]),firstAfter);
+    rgbClose(atColor(range.rows.at(-1)),atColor(out.rows[n-1]));
+   }
+  }
+  for(const extra of [{exportFormat:'prores422'},{outputFps:60}]){
+   const wrong=await fetch(c.info+'api/render-range',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
+    body:JSON.stringify({...json,exportRange:{in:(at+7)/fps,out:(at+15)/fps},...extra})});
+   assert.equal(wrong.status,400,await wrong.clone().text());assert.match(await wrong.text(),/모션 보간/);
+  }
   const denied=await fetch(c.info+'api/render',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
    body:JSON.stringify({...json,exportFormat:'prores422'})});
   assert.equal(denied.status,400);
   assert.match(await denied.text(),/모션 보간/);
   assert.deepEqual(Buffer.from(await (await fetch(c.info.replace(/\/$/,'')+asset.url)).arrayBuffer()),bytes);
   assert.deepEqual(c.errors,[]);
-  console.log('0.5× actual motion interpolation:',JSON.stringify({frames:out.rows.length,anchor:position(out.rows[0]),mid:position(out.rows[1]),next:position(out.rows[2]),previewOdd,cut:[lastBefore,cutMid,firstAfter],last:atColor(out.rows[n-1]),pcmBytes:out.pcm.length}));
+  console.log('0.5× actual full and In/Out motion interpolation (8 and 17 frames; plain-range audio match):',JSON.stringify({frames:out.rows.length,anchor:position(out.rows[0]),mid:position(out.rows[1]),next:position(out.rows[2]),previewOdd,cut:[lastBefore,cutMid,firstAfter],last:atColor(out.rows[n-1]),pcmBytes:out.pcm.length}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});
