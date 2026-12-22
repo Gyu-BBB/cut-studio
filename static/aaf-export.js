@@ -1,7 +1,9 @@
 (() => {
   'use strict';
   const words={
-    ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',
+    ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
+      timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
+      timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 무음 원본 영상 컷 하나와 48kHz PCM16 WAV 컷 하나만 지원해요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 효과·전환·음량 조절은 허용하지 않아요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
@@ -14,7 +16,9 @@
       parser:'별도의 로컬 AAF 작업기가 설정되지 않았거나 실행하지 못했어요. 자동 설치하지 않습니다.',
       limit:'다른 AAF 작업이 실행 중이거나 시간 한도를 넘었어요.',structure:'AAF 파일을 만들지 못했어요.',
     },
-    en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',
+    en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
+      timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
+      timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports one verified silent video cut and one 48 kHz PCM16 WAV cut. At 24/25/30 fps it records cut timing, source extent and available handles only. Effects, transitions, and gain are not accepted.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
@@ -29,38 +33,89 @@
     },
   };
   const $=id=>document.getElementById('aaf-export-'+id);
+  function timingCsv(data){
+    const good=n=>Number.isSafeInteger(n)&&n>=0;
+    const {mode,fps,length,tracks,revision}=data;
+    if(mode!=='offline-cuts'||![24,25,30].includes(fps)||!good(length)||length<1||length>fps*1800||
+       typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision))throw Error('structure');
+    const rows=[['track','unit','edit_rate_num','edit_rate_den','timeline_start','timeline_end_exclusive',
+                 'source_start','source_end_exclusive','duration','source_total','handle_before',
+                 'handle_after','composition_frames','composition_fps','aaf_sha256']];
+    let max=0;
+    for(const [kind,unit,rate] of [['video','frame',fps],['audio','sample',48000]]){
+      const t=tracks?.[kind],perFrame=rate/fps;
+      if(!t||!Array.isArray(t.editRate)||t.editRate.length!==2||t.editRate[0]!==rate||t.editRate[1]!==1||
+         t.unit!==perFrame)throw Error('structure');
+      const {offset,sourceStart,length:span,sourceTotal}=t;
+      if(![offset,sourceStart,span,sourceTotal].every(good)||!span||
+         [offset,sourceStart,span].some(v=>v%perFrame!==0))throw Error('structure');
+      const end=offset+span,sourceEnd=sourceStart+span;
+      if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
+      max=Math.max(max,end/perFrame);
+      rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
+                 sourceTotal-sourceEnd,length,fps,'sha256:'+revision]);
+    }
+    if(max!==length)throw Error('structure');
+    // No fields are copied from arbitrary AAF strings, selected assets or user labels.
+    return rows.map(r=>r.join(',')).join('\r\n')+'\r\n';
+  }
+  function saveBlob(body,name){
+    const u=URL.createObjectURL(body),link=document.createElement('a');link.href=u;link.download=name;
+    link.click();setTimeout(()=>URL.revokeObjectURL(u),3000);
+  }
   function mount(getProject){
     const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
-    let ticket=0,msg=null;
+    let ticket=0,msg=null,latest=null,busy=false;
     function tell(m){msg=m;$('status').textContent=m?w()[m]||w().structure:'';}
     function labels(){
       $('open').textContent=$('heading').textContent=w().title;
       $('note').textContent=w().note;$('ack').textContent=w().ack;
-      $('save').textContent=w().save;$('close').setAttribute('aria-label',w().close);tell(msg);
+      $('save').textContent=w().save;
+      $('timing').textContent=w().timing;$('timing').title=w().timingHint;$('close').setAttribute('aria-label',w().close);tell(msg);
+    }
+    function buttons(){
+      $('approved').disabled=busy;
+      $('save').disabled=busy||!$('approved').checked;
+      $('timing').disabled=busy||!latest;
     }
     $('open').addEventListener('click',()=>{
-      ticket++;$('approved').checked=false;$('save').disabled=true;tell(null);$('dialog').showModal();
+      ticket++;latest=null;busy=false;$('approved').checked=false;buttons();tell(null);$('dialog').showModal();
     });
     $('close').addEventListener('click',()=>$('dialog').close());
-    $('dialog').addEventListener('close',()=>ticket++);
-    $('approved').addEventListener('change',()=>$('save').disabled=!$('approved').checked);
+    $('dialog').addEventListener('close',()=>{ticket++;latest=null;busy=false;buttons();});
+    $('approved').addEventListener('change',buttons);
     $('save').addEventListener('click',async()=>{
       if(!$('approved').checked||$('save').disabled)return;
       const current=++ticket;
-      $('save').disabled=true;$('approved').disabled=true;tell('busy');
+      latest=null;busy=true;buttons();tell('busy');
       try{
         const response=await fetch('/api/exchange/aaf/export-offline',{method:'POST',headers:{
           'X-Cut-Studio':'local','Content-Type':'application/json',
         },body:JSON.stringify({project:getProject(),acknowledgeOffline:true})});
         if(!response.ok){const data=await response.json();if(current===ticket)tell(data.reason||'structure');return;}
-        const body=await response.blob();if(current!==ticket)return;
-        const u=URL.createObjectURL(body),link=document.createElement('a');
-        link.href=u;link.download='cut-studio-offline-cuts.aaf';link.click();setTimeout(()=>URL.revokeObjectURL(u),3000);
+        const body=await response.blob();if(current!==ticket||!$('dialog').open)return;
+        latest=body;saveBlob(body,'cut-studio-offline-cuts.aaf');
         tell('done');
       }catch{if(current===ticket)tell('structure');}
-      finally{if(current===ticket){$('approved').disabled=false;$('save').disabled=!$('approved').checked;}}
+      finally{if(current===ticket){busy=false;buttons();}}
     });
-    $('dialog').addEventListener('close',()=>$('approved').disabled=false);
+    $('timing').addEventListener('click',async()=>{
+      if(busy||!latest||!$('dialog').open)return;
+      const current=++ticket;
+      busy=true;buttons();tell('timingBusy');
+      try{
+        const response=await fetch('/api/exchange/aaf/relink-check',{method:'POST',headers:{
+          'X-Cut-Studio':'local','Content-Type':'application/octet-stream',
+        },body:latest});
+        const data=await response.json();
+        if(current!==ticket||!$('dialog').open)return;
+        if(!response.ok){tell(data.reason||'structure');return;}
+        const csv=timingCsv(data);
+        saveBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'cut-studio-offline-aaf-timing.csv');
+        tell('timingDone');
+      }catch{if(current===ticket)tell('structure');}
+      finally{if(current===ticket){busy=false;buttons();}}
+    });
     window.addEventListener('cutstudio:language',labels);labels();
   }
   window.CutStudioAAFExport=Object.freeze({mount});

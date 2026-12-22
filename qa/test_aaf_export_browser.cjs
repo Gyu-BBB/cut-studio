@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process'),{launch}=require('./test_audio_meter_browser.cjs');
+const {createHash}=require('node:crypto');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 const python=process.env.CUT_STUDIO_AAF_PYTHON;
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{timeout:40000,maxBuffer:8*1024*1024});
@@ -39,6 +40,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
    await p.click('#aaf-export-open');
    assert.equal(await p.$eval('#aaf-export-save',e=>e.disabled),true);
+   assert.equal(await p.$eval('#aaf-export-timing',e=>e.disabled),true);
    assert.match(await p.$eval('#aaf-export-ack',e=>e.textContent),/수동으로 연결/);
    const route='api/exchange/aaf/export-offline';
    let denied=await call(route,{project,acknowledgeOffline:false});
@@ -63,6 +65,19 @@ with aaf2.open(sys.argv[1],'r') as f:
    assert.deepEqual(details.time,[0,13]);
    assert.equal(details.essence,0);assert.deepEqual(details.locator,[0,0]);
    assert.ok(details.names.every(n=>!n.includes('private')));
+   assert.deepEqual(fs.readdirSync(fixtureDir),['cut-studio-offline-cuts.aaf']);
+   await p.click('#aaf-export-timing');
+   const csvFile=path.join(fixtureDir,'cut-studio-offline-aaf-timing.csv');
+   for(let i=0;i<60&&!fs.existsSync(csvFile);i++)await new Promise(r=>setTimeout(r,100));
+   const csv=fs.readFileSync(csvFile,'utf8');
+   const digest='sha256:'+createHash('sha256').update(fs.readFileSync(output)).digest('hex');
+   const [csvHead,picture,sound]=csv.trim().split('\r\n').map(line=>line.split(','));
+   assert.equal(csvHead.length,15);
+   assert.deepEqual(picture,['video','frame','25','1','2','13','4','15','11','25','4','10','13','25',digest]);
+   assert.deepEqual(sound,['audio','sample','48000','1','5760','23040','9600','26880','17280','48000','9600','21120','13','25',digest]);
+   assert.doesNotMatch(csv,/private|\.mp4|\.wav|\/|urn:/i);
+   assert.deepEqual(fs.readFileSync(saved),projectBefore);
+   assert.deepEqual(inv(),mediaBefore);
    for(const [mutate,reason] of [
      [d=>d.clips[1].volume=.8,'unsupported'],[d=>d.tracks[1].audioSolo=true,'unsupported'],
      [d=>d.clips[0].effects=[{type:'gaussianBlur',radius:2}],'unsupported'],
@@ -74,6 +89,9 @@ with aaf2.open(sys.argv[1],'r') as f:
      denied=await call(route,{project:draft,acknowledgeOffline:true});
      assert.equal(denied.status,422);assert.equal((await denied.json()).reason,reason);
    }
+   await p.click('#aaf-export-close');
+   await p.click('#aaf-export-open');
+   assert.equal(await p.$eval('#aaf-export-timing',e=>e.disabled),true);
    await p.click('#aaf-export-close');
    if(process.env.CUT_STUDIO_QA_AAF_RELINK==='1'){
      mediaBefore=await require('./aaf_relink_cases.cjs')({c,p,call,project,assets,output,video,wav});
@@ -119,6 +137,6 @@ with aaf2.open(sys.argv[1],'r') as f:
    assert.deepEqual(inv(),mediaBefore);
    assert.deepEqual([video,wav].map(f=>fs.readFileSync(f)),originals);
    assert.deepEqual(c.errors,[]);
-   console.log('Offline AAF verified: exact video frame and WAV sample cut/handle positions, true Cut Studio MP4 and exact PCM timing, no locators or essence, seven explicit refusals, original unchanged.');
+   console.log('Offline AAF verified: exact video frame and WAV sample cut/handle positions, true Cut Studio MP4 and exact PCM timing, no locators or essence, 2-row digest-bound timing CSV over readback, seven explicit refusals, original unchanged.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
