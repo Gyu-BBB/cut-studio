@@ -79,6 +79,13 @@ def main():
     assert host=='Apple M1',host
     repeats=int(os.environ.get('CUT_STUDIO_4K_REPEATS','3'))
     assert 1<=repeats<=5
+    case=os.environ.get('CUT_STUDIO_4K_CASE','integer-seconds')
+    cut,first_in,second_in={
+        'integer-seconds':(60,0,60),
+        'frame-59':(59,0,59),
+        'frame-61':(61,0,61),
+        'source-seek':(73,12,0),
+    }[case]
     with tempfile.TemporaryDirectory(prefix='cut-4k-overhead-') as folder:
         work=Path(folder)
         os.environ['CUT_STUDIO_DATA']=str(work/'app')
@@ -92,8 +99,8 @@ def main():
         _,source=server.read_asset('fixture-4k')
         project=server.validate({'version':1,'name':'4k-overhead','width':W,'height':H,'fps':FPS,'id':'benchmark',
           'tracks':[{'id':'v1','type':'visual','muted':False}],'assets':[{'id':'fixture-4k'}],
-          'clips':[{'id':'c1','trackId':'v1','kind':'video','assetId':'fixture-4k','start':0,'sourceIn':0,'duration':2},
-                   {'id':'c2','trackId':'v1','kind':'video','assetId':'fixture-4k','start':2,'sourceIn':2,'duration':2,'brightness':.1}]})
+          'clips':[{'id':'c1','trackId':'v1','kind':'video','assetId':'fixture-4k','start':0,'sourceIn':first_in/FPS,'duration':cut/FPS},
+                   {'id':'c2','trackId':'v1','kind':'video','assetId':'fixture-4k','start':cut/FPS,'sourceIn':second_in/FPS,'duration':(D*FPS-cut)/FPS,'brightness':.1}]})
         durations={k:[] for k in ('current','hardware','fullFrameConcat','graphNull','decodeOnly')}
         paths={}
         actual=[]
@@ -141,7 +148,7 @@ def main():
         hardware_equal=all(v==first for k,v in verified.items() if not k.startswith('fullFrameConcat'))
         concat_equal=all(v==first for k,v in verified.items() if k.startswith('fullFrameConcat'))
         print(json.dumps({'git':cmd(['/usr/bin/git','-C',ROOT,'rev-parse','--short','HEAD']).decode().strip(),
-            'host':host,'seconds':D,'width':W,'height':H,'fps':FPS,'repeats':repeats,
+            'host':host,'case':case,'seconds':D,'width':W,'height':H,'fps':FPS,'repeats':repeats,
             'medians':{k:round(statistics.median(v),3) for k,v in durations.items()},
             'samples':{k:[round(x,3) for x in v] for k,v in durations.items()},
             'hardwareDecodedVideoAndPcmHashesEqual':hardware_equal,'concatDecodedVideoAndPcmHashesEqual':concat_equal,
