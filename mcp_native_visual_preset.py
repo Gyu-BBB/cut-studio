@@ -1,5 +1,6 @@
 """FX-04 one bounded native data-only visual preset export to private storage."""
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import stat
@@ -14,7 +15,7 @@ NAME='컷 스튜디오 효과 프리셋'
 SUFFIX='.cutpreset.json'
 ENCODER=Path(__file__).resolve().parent/'static'/'native-preset-codec.js'
 _FIELDS={'projectId','clipId','trackId','expectedRevision'}
-_PARAM={'sharpen':{'amount','radius','threshold'},'posterize':{'levels'},
+_PARAM={'gaussianBlur':{'x','y'},'sharpen':{'amount','radius','threshold'},'posterize':{'levels'},
         'photoGray':set(),'mirrorHorizontal':set(),'mirrorVertical':set()}
 
 
@@ -25,7 +26,19 @@ def checked(project_id,clip_id,track_id,expected_revision):
     return {'projectId':project_id,'clipId':clip_id,'trackId':track_id,'expectedRevision':expected_revision}
 
 
-def _plan(store,request):
+def _release(value):
+    if value is not None and (type(value) is not int or not 1<=value<=9999):
+        raise ReadFault('VISUAL_PRESET_INVALID_RELEASE')
+
+
+def _effect_params_valid(row,params):
+    if row['type']=='gaussianBlur':
+        # Native units are independent pixel radii, not rounded integers.
+        return all(type(row[k]) in (int,float) and 0<=row[k]<=24 and isfinite(row[k]) for k in params)
+    return all(type(row[k]) is int for k in params)
+
+
+def _plan(store,request,release=None):
     from server import normalize_effects
     from visual_presets import export_preset,validate_preset
     summary,_,_,project=store._read(request['projectId'],include_project=True)
@@ -39,7 +52,7 @@ def _plan(store,request):
         raise ReadFault('VISUAL_PRESET_UNSUPPORTED_CLIP' if code=='OPACITY_COMPOSITE_UNSUPPORTED' else code)
     source=assets[clip['assetId']]
     color=source.get('sourceColor')
-    if source.get('nativeHdr10') or (type(color) is dict and color.get('color_transfer') in ('smpte2084','arib-std-b67')):
+    if any(clip.get(k) for k in ('frei0rStillInvert','frei0rVideoInvert','frameInterpolation','maskSourceSpan')) or source.get('nativeHdr10') or (type(color) is dict and color.get('color_transfer') in ('smpte2084','arib-std-b67')):
         raise ReadFault('VISUAL_PRESET_UNSUPPORTED_CLIP')
     effects=clip.get('effects')
     if type(effects) is not list or not 1<=len(effects)<=4:
@@ -49,24 +62,25 @@ def _plan(store,request):
             raise ReadFault('VISUAL_PRESET_UNSUPPORTED_STACK')
         params=_PARAM.get(row['type'])
         if (params is None or set(row)!=params|{'type','enabled'} or type(row['enabled']) is not bool
-            or any(type(row[k]) is not int for k in params)):
+            or not _effect_params_valid(row,params)):
             raise ReadFault('VISUAL_PRESET_UNSUPPORTED_STACK')
     if not any(row['enabled'] for row in effects) or normalize_effects(effects)!=effects:
         raise ReadFault('VISUAL_PRESET_UNSUPPORTED_STACK')
     try:
         # No LUTs are admitted by ordinary_visual_error. Do not supply a filesystem root to the native serializer.
-        preset=export_preset({'clip':clip,'name':NAME},None,normalize_effects)
+        preset=export_preset({'clip':clip,'name':NAME,**({'release':release} if release is not None else {})},None,normalize_effects)
         validate_preset(preset,normalize_effects)
     except (ValueError,TypeError,KeyError):
         raise ReadFault('VISUAL_PRESET_UNSUPPORTED_CLIP') from None
     return {'ok':True,'kind':'visual_preset_export_preview','projectId':saved['id'],'revision':revision,
-            'clipId':clip['id'],'trackId':track['id'],'effectCount':len(effects),'formatVersion':1},preset
+            'clipId':clip['id'],'trackId':track['id'],'effectCount':len(effects),'formatVersion':1,**({'release':release} if release is not None else {})},preset
 
 
-def preview_saved(store,project_id,clip_id,track_id,expected_revision):
+def preview_saved(store,project_id,clip_id,track_id,expected_revision,release=None):
     request=checked(project_id,clip_id,track_id,expected_revision)
+    _release(release)
     with store._lock:
-        return _plan(store,request)[0]
+        return _plan(store,request,release)[0]
 
 
 def _serialize(preset):
@@ -85,28 +99,30 @@ def _serialize(preset):
 
 class ApprovedNativeVisualPresetStore(ProjectStore):
     """One exact native stack export; source project and media are never changed."""
-    def __init__(self,data_root,approval):
+    def __init__(self,data_root,approval,release=None):
         checked(*approval)
+        _release(release)
         super().__init__(data_root,pin_render_output=True)
         try:self._private()
         except ReadFault:
             self.close()
             raise
-        self._approval=approval;self._used=False
+        self._approval=(*approval,release);self._used=False
 
     def _private(self):
         info=os.fstat(self._render_output_fd)
         if info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700:
             raise ReadFault('VISUAL_PRESET_ROOT_NOT_PRIVATE')
 
-    def apply(self,project_id,clip_id,track_id,expected_revision):
+    def apply(self,project_id,clip_id,track_id,expected_revision,release=None):
         request=checked(project_id,clip_id,track_id,expected_revision)
-        if (project_id,clip_id,track_id,expected_revision)!=self._approval:
+        _release(release)
+        if (project_id,clip_id,track_id,expected_revision,release)!=self._approval:
             raise ReadFault('VISUAL_PRESET_EXPORT_NOT_APPROVED')
         with self._lock:
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._private()
-            plan,preset=_plan(self,request)
+            plan,preset=_plan(self,request,release)
             data=_serialize(preset)
             ident=uuid4().hex
             temp='.'+uuid4().hex+'.pending'

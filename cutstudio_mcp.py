@@ -2721,11 +2721,15 @@ class NativeVisualPresetImportCopy(NativeVisualPresetImportFields):
     sourceRevision: str
 
 
+NativeVisualPresetRelease = Annotated[int,Field(strict=True,ge=1,le=9999)]
+
+
 class NativeVisualPresetArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
     track_id: ProjectId
     expected_revision: Revision
+    release: NotRequired[NativeVisualPresetRelease | None]
 
 
 class NativeVisualPresetFields(TypedDict):
@@ -2736,6 +2740,7 @@ class NativeVisualPresetFields(TypedDict):
     trackId: str
     effectCount: int
     formatVersion: Literal[1]
+    release: NotRequired[NativeVisualPresetRelease]
 
 
 class NativeVisualPresetPreview(NativeVisualPresetFields):
@@ -5803,7 +5808,9 @@ class ScopedToolServer(MCPServer):
             RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
     }
 
-    _optional_contract_keys={'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__,
+    _optional_contract_keys={'preview_native_visual_preset':NativeVisualPresetArguments.__optional_keys__,
+                             'apply_approved_native_visual_preset':NativeVisualPresetArguments.__optional_keys__,
+                             'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__,
                              'list_shot_sources':ShotCatalogArguments.__optional_keys__,
                              'list_pcm_placement_sources':ShotCatalogArguments.__optional_keys__}
 
@@ -8543,9 +8550,9 @@ def create_server(
 
         @server.tool(annotations=safety)
         def preview_native_visual_preset(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
-                                         expected_revision:Revision)->NativeVisualPresetPreview:
+                                         expected_revision:Revision,release:NativeVisualPresetRelease|None=None)->NativeVisualPresetPreview:
             """Check one supported existing native effect stack without returning settings, paths or media."""
-            try:return preview_saved(store,project_id,clip_id,track_id,expected_revision)
+            try:return preview_saved(store,project_id,clip_id,track_id,expected_revision,release)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_native_visual_preset:
@@ -8556,9 +8563,9 @@ def create_server(
 
         @server.tool(annotations=writes)
         def apply_approved_native_visual_preset(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
-                                                expected_revision:Revision)->NativeVisualPresetReceipt:
+                                                expected_revision:Revision,release:NativeVisualPresetRelease|None=None)->NativeVisualPresetReceipt:
             """Export one approved native data-only effect preset privately; return a receipt rather than JSON or paths."""
-            try:return store.apply(project_id,clip_id,track_id,expected_revision)
+            try:return store.apply(project_id,clip_id,track_id,expected_revision,release)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_still_psd_export_preview or allow_still_psd_export:
@@ -10254,6 +10261,9 @@ def main():
                        help='Apply one exact staged native data-only Posterize preset in a private plain still project copy.')
     modes.add_argument('--enable-native-visual-preset-preview',action='store_true',
                        help='Preview native data-only preset eligibility of one exact saved clip.')
+    modes.add_argument('--approve-native-visual-preset-release',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','RELEASE'),
+                       help='Approve one native visual preset with an exact private release number.')
     modes.add_argument('--approve-native-visual-preset',nargs=4,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Approve one exact saved ordinary clip as a private native visual preset.')
@@ -11367,6 +11377,13 @@ def main():
             from mcp_native_visual_preset_import import ApprovedVisualPresetImportStore
             if len(args.approve_native_visual_preset_import_copy)!=1:raise ReadFault('INVALID_VISUAL_PRESET_IMPORT_APPROVAL')
             store=ApprovedVisualPresetImportStore(args.data_root,tuple(args.approve_native_visual_preset_import_copy[0]))
+        elif args.approve_native_visual_preset_release is not None:
+            from mcp_native_visual_preset import ApprovedNativeVisualPresetStore
+            if len(args.approve_native_visual_preset_release)!=1:raise ReadFault('INVALID_VISUAL_PRESET_EXPORT_APPROVAL')
+            pid,cid,tid,rev,release=args.approve_native_visual_preset_release[0]
+            if not (1<=len(release)<=4 and release.isascii() and release.isdigit()):
+                raise ReadFault('INVALID_VISUAL_PRESET_EXPORT_APPROVAL')
+            store=ApprovedNativeVisualPresetStore(args.data_root,(pid,cid,tid,rev),int(release))
         elif args.approve_native_visual_preset is not None:
             from mcp_native_visual_preset import ApprovedNativeVisualPresetStore
             if len(args.approve_native_visual_preset)!=1:
@@ -11911,7 +11928,7 @@ def main():
                       allow_srt_import_copy=args.approve_srt_import_copy is not None,
                       allow_native_visual_preset_import_copy=args.approve_native_visual_preset_import_copy is not None,
                       allow_native_visual_preset_preview=args.enable_native_visual_preset_preview,
-                      allow_native_visual_preset=args.approve_native_visual_preset is not None,
+                      allow_native_visual_preset=(args.approve_native_visual_preset is not None or args.approve_native_visual_preset_release is not None),
                       allow_still_psd_export_preview=args.enable_still_psd_export_preview,
                       allow_still_psd_export=args.approve_still_psd_export is not None,
                       allow_srt_export_preview=args.enable_srt_export_preview,

@@ -156,6 +156,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-title-alignment-copy':('project','clip','v1','right',rev),
                 '--approve-srt-import-copy':('project','new_caption_track','sha256:'+'0'*64,rev),
                 '--approve-native-visual-preset-import-copy':('1'*32,'2'*64,'project','clip','v1',rev),
+                '--approve-native-visual-preset-release':('project','clip','v1',rev,'7'),
                 '--approve-native-visual-preset':('project','clip','v1',rev),
                 '--approve-still-psd-export':('project','0',json.dumps(['0'*64]),rev),
                 '--approve-srt-export':('project','all_caption_tracks',rev),
