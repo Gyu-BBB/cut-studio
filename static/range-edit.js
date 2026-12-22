@@ -17,7 +17,7 @@
   }
   const hasKeys=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'&&Object.values(value).some(a=>Array.isArray(a)&&a.length);
   function timeDependent(clip){
-    return clip.endX!=null||clip.endY!=null||hasKeys(clip.motionKeys)||hasKeys(clip.transformKeys)||hasKeys(clip.maskKeys)||hasKeys(clip.maskFrameEdits)
+    return !!clip.stabilization||clip.endX!=null||clip.endY!=null||hasKeys(clip.motionKeys)||hasKeys(clip.transformKeys)||hasKeys(clip.maskKeys)||hasKeys(clip.maskFrameEdits)
       ||['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>clip[k]>0)
       ||(timed(clip)&&(clip.audioFX?.compressor?.enabled===true||clip.audioFX?.dehum?.enabled===true||clip.audioFX?.deesser?.enabled===true||clip.audioFX?.noiseReduction?.enabled===true||
         (clip.audioFX?.eq?.enabled===true&&clip.audioFX.eq.bands?.some(b=>b.gain))));

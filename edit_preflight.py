@@ -234,7 +234,7 @@ def _preview_media_edit(project, request, *, mode):
                 return _error('MOVE_OVERLAP' if mode=='move' else 'DUPLICATE_OVERLAP')
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
-    if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys','maskFrameEdits'))
+    if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys','maskFrameEdits','stabilization'))
         or clip.get('endX') is not None or clip.get('endY') is not None):
         return _error('KEYFRAMES_UNSUPPORTED')
     if any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut')):

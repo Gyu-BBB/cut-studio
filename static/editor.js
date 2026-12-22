@@ -374,6 +374,7 @@
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
     if(nextBlend&&nextBlend!=='normal'&&nextTransition){notify('혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.',true);return;}
     if(blockFrameMask(c)&&['sourceIn','duration','maskShape'].some(k=>Object.hasOwn(patch,k))){warnFrameMask();return;}
+    if(c.stabilization&&['sourceIn','duration','assetId','ratePercent','freezeAt'].some(k=>Object.hasOwn(patch,k))){preserveStabilization();return;}
     if(retimed(c)&&['duration','sourceIn'].some(k=>Object.hasOwn(patch,k))){retimeBlocked();return;}
     if(c.avPeerId&&['start','duration','sourceIn','trackId'].some(k=>Object.hasOwn(patch,k))){
       if(Object.keys(patch).length!==1||!Object.hasOwn(patch,'start')){notify(avError.linked,true);return;}
@@ -414,6 +415,19 @@
     }catch(e){alertError(e);}
     finally{trackingMasks.delete(id);}
   }
+  const analyzingStabilization=new Set();
+  async function stabilizeClip(id){
+    const c=project.clips.find(x=>x.id===id);if(!c||c.kind!=='video'||clipLocked(c)||analyzingStabilization.has(id))return;
+    const pid=project.id, fps=project.fps, signature=JSON.stringify(c);
+    analyzingStabilization.add(id);notify('흔들림 분석 중…');
+    try{
+      const {stabilization}=await json('/api/stabilize',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,fps});
+      if(project.id!==pid||project.fps!==fps||JSON.stringify(project.clips.find(x=>x.id===id))!==signature)return;
+      updateClip(id,{stabilization});notify('흔들림 안정화를 적용했어요.');
+    }catch(err){alertError(err);}
+    finally{analyzingStabilization.delete(id);}
+  }
+  const preserveStabilization=()=>notify('구간이나 배속을 바꾸기 전에 안정화를 해제하세요.',true);
   let polygon=null;
   function paintPolygon(){
     const canvas=$('poly-canvas'),p=polygon;if(!p)return;
@@ -519,6 +533,7 @@
     const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
     if(c?.avPeerId){notify(avError.linked,true);return;}
     if(retimed(c)){retimeBlocked();return;}
+    if(c.stabilization){preserveStabilization();return;}
     if(blockFrameMask(c)){warnFrameMask();return;}
     const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,frameCount(playhead),fps);
     if(!edit){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
@@ -1116,6 +1131,7 @@
     ev.preventDefault();ev.stopPropagation();stop();select(c.id);
     if(clipLocked(c)){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
+    if(mode!=='move'&&c.stabilization){preserveStabilization();return;}
     if(mode!=='move'&&blockFrameMask(c)){warnFrameMask();return;}
     if(mode!=='move'&&retimed(c)){retimeBlocked();return;}
     const mate=peerOf(c), mateStart=mate?.start;
@@ -1299,6 +1315,7 @@
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
+    window.CutStudioStabilization.render($('inspector'),clip,project.fps,stabilizeClip,updateClip);
     window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
@@ -1378,7 +1395,14 @@
     const fi=Math.min(c[head]||0,c.duration/2), fo=Math.min(c[tail]||0,c.duration/2);
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
-  const mediaTime=(asset,clip,t)=>Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),window.CutStudioRetime.time(clip,t)));
+  function mediaTime(asset,clip,t){
+    const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t);
+    if(stabilized){
+      const n=Math.min(stabilized.offsets.length-1,Math.max(0,Math.floor((time-clip.sourceIn)*stabilized.fps+1e-5)));
+      return Math.max(0,Math.min((asset.duration||0)-.001,clip.sourceIn+(n+.5)/stabilized.fps));
+    }
+    return Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),time));
+  }
   const mosaicWarned=new Set();
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
@@ -1430,7 +1454,7 @@
           try{media.playbackRate=nativeRate;}catch{native=false;}
         }
         if(!native&&!media.paused)media.pause();
-        const threshold=native&&!force?Math.max(.12,.11*nativeRate):(retimed(c) ? .003 : .5/project.fps);
+        const threshold=native&&!force?Math.max(.12,.11*nativeRate):((retimed(c)||c.stabilization) ? .003 : .5/project.fps);
         if(!reverse&&media.readyState>0&&!media.seeking&&Math.abs(media.currentTime-desired)>threshold){
           try{media.currentTime=desired;}catch{}
         }
@@ -1474,7 +1498,10 @@
         if(brightness||(c.contrast??1)!==1||saturation!==1)
           draw.filter='brightness('+(1+brightness)+') saturate('+saturation+') contrast('+(c.contrast??1)+')';
         let adjusted;
-        try{adjusted=window.CutStudioAdjustment?.apply(project,c,media,aw,ah)??media;}
+        try{
+          const stable=c.stabilization?window.CutStudioStabilization.apply(media,c.stabilization,t-c.start,aw,ah):media;
+          adjusted=window.CutStudioAdjustment?.apply(project,c,stable,aw,ah)??stable;
+        }
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
         const filters=viz.softFocus>0?[...(c.effects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:c.effects;
@@ -1572,7 +1599,7 @@
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
-          const at=limit(window.CutStudioRetime.time(c,time),0,Math.max(0,m.duration-.001));
+          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time),0,Math.max(0,m.duration-.001));
           m.currentTime=at;
           await wait(m,()=>m.readyState>=2&&!m.seeking&&Math.abs(m.currentTime-at)<.075,['loadeddata','seeked','canplay']);
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);

@@ -35,7 +35,7 @@ def _bounded_project(project):
         or not 1<=len(tracks)<=2 or not 1<=len(clips)<=4
         or any(t['type']!='visual' or t.get('role')=='caption' for t in tracks)):
         raise ReadFault('RENDER_PROTOTYPE_SCOPE')
-    blocked=('transition','effects','lutId','maskKeys','maskSimilarity','maskPath','maskCompound','trackMatte','motionKeys','transformKeys',
+    blocked=('transition','effects','lutId','maskKeys','maskSimilarity','maskPath','maskCompound','trackMatte','stabilization','motionKeys','transformKeys',
              'audioFX','audioCrossfade','avPeerId','audioDetached','audioFromVideo','avOriginId')
     for clip in clips:
         if (clip['kind']!='video' or any(clip.get(key) for key in blocked)

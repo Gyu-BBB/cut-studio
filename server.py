@@ -36,8 +36,9 @@ IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 import track_matte
+import stabilization
 
-UI_ASSETS = {'track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -504,6 +505,7 @@ def exchange_project(raw):
     if any(c.get('stampDocument') for c in project['clips']):
         raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
+    if any(c.get('stabilization') for c in project['clips']):raise ValueError(stabilization.INTERCHANGE)
     if any(c.get('trackMatte') for c in project['clips']):raise ValueError(track_matte.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
         raise ValueError(mask_compound.INTERCHANGE)
@@ -770,6 +772,8 @@ def validate(d, *, isolated_assets=None):
             if kind not in ('image','video') or not isinstance(matte,dict) or not cleanid(matte.get('track')) or matte.get('mode') not in ('alpha','luma'):
                 raise ValueError(track_matte.ERROR)
             patch['trackMatte']={'track':matte['track'],'mode':matte['mode']}
+        stab=stabilization.normalize(c.get('stabilization'),patch,fps)
+        if stab:patch['stabilization']=stab
         clips[c['id']]=patch
     for c in clips.values():
         if 'avPeerId' not in c:continue
@@ -924,6 +928,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',f'trim=duration={d:.6f}',f'setpts=PTS+{start:.6f}/TB']
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
+                    if c.get('stabilization') and any(x or y for x,y in c['stabilization']['offsets']):
+                        chain+=['setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=up',
+                                stabilization.crop(c['stabilization']['offsets']),f'setpts=PTS+{start:.6f}/TB']
                     if kind!='text':
                         adjust=kind=='image' and routed and c['trackId'] in adjustment_layers.targets(routed) and adjustment_layers.supported(a)
                         if adjust:
@@ -1510,6 +1517,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/lut':
                 result=lut_library.upload(DATA,json.loads(self.data(2*1024**2)))
                 return self.payload(201,result['item']|{'duplicate':result['duplicate']})
+            if self.path=='/api/stabilize':
+                q=json.loads(self.data(2048))
+                if not isinstance(q,dict) or type(q.get('fps')) is not int or q['fps'] not in stabilization.RATES:
+                    raise ValueError(stabilization.INVALID)
+                a,p=read_asset(q.get('assetId'))
+                if a.get('type')!='video' or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None:
+                    raise ValueError(stabilization.INVALID)
+                src=number(q.get('sourceIn'),0,0,a['duration'])
+                d=number(q.get('duration'),0,0,3)
+                if src+d>a['duration']+1e-5:raise ValueError(stabilization.INVALID)
+                options=file_input(p.suffix.lower())
+                stabilization.require_frame_rate(FFPROBE,p,options,q['fps'])
+                shifts=stabilization.analyze(FFMPEG,p,options,src,d,q['fps'])
+                return self.payload(200,{'stabilization':{'assetId':a['id'],'sourceIn':src,'fps':q['fps'],'offsets':shifts}})
             if self.path=='/api/mask-track':
                 q=json.loads(self.data(4096))
                 if not isinstance(q,dict):raise ValueError('미디어 ID가 잘못됐어요.')
