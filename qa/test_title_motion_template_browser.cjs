@@ -20,7 +20,7 @@ const {launch}=require('./test_audio_meter_browser.cjs');
    const font=await p.$$eval('#title-motion-font option',v=>(v[1]??v[0]).value);await p.select('#title-motion-font',font);
    await set('title-motion-text','First clip');await set('title-motion-color','#00ccff');await set('title-motion-duration',1.2);
    await set('title-motion-name','Motion shared');await p.click('#title-motion-store');
-   assert.equal(await p.$eval('#title-motion-library',e=>e.value),'0');
+   await p.waitForFunction(()=>document.querySelector('#title-motion-library').value==='0');
    await p.click('#title-motion-add');await p.waitForSelector('.tl-clip[data-kind=text]');
    const first=await save('Motion first'), a=first.clips[0];
    assert.equal(a.text,'First clip');assert.equal(a.textAlign,'left');

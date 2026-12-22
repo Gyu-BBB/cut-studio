@@ -252,6 +252,14 @@
       <button id="title-motion-load" type="button">불러오기</button>
       <button id="title-motion-delete" type="button">저장본 삭제</button>
     </fieldset>
+    <fieldset>
+      <legend id="title-motion-portable-label">컷 스튜디오 제목 템플릿 파일</legend>
+      <label><span id="title-motion-revision-label">내보낼 개정 번호</span><input id="title-motion-revision" form="" type="number" min="1" max="9999" step="1" value="1"></label>
+      <button id="title-motion-download" type="button">현재 설정을 JSON으로 저장</button>
+      <label><span id="title-motion-inspect-label">파일 검사 (최대 10개)</span><input id="title-motion-files" type="file" accept=".json,application/json" multiple></label>
+      <ul id="title-motion-results" aria-live="polite"></ul>
+      <button id="title-motion-import" type="button" disabled>선택 항목을 라이브러리에 저장</button>
+    </fieldset>
     <p id="title-motion-status" role="status"></p>
     <div class="form-actions"><button id="title-motion-add" type="submit" class="primary">편집 가능한 제목 추가</button></div>
   </form>
