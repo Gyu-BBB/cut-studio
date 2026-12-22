@@ -1,4 +1,4 @@
-"""Opt-in RGB8 PSD pass-through folder flattening into editable child tracks."""
+"""Opt-in RGB8 PSD pass-through folder disassembly into editable raster tracks."""
 import tempfile
 import uuid
 from pathlib import Path
@@ -7,7 +7,7 @@ import psd_icc
 from psd_io import HEADER, MAX_PSD, inspect_psd
 from psd_layers import Reader, DEFAULT_RANGE, MAX_RENDERED_PIXELS, clean_name, decode_channel, image
 
-ERROR='Only a visible full-opacity pass-through PSD folder with ordinary raster children is supported.'
+ERROR='Only visible full-opacity pass-through PSD folders and ordinary raster layers on one level are supported.'
 LABELS={b'lnsr',b'lyid',b'lclr',b'fxrp'}
 
 
@@ -80,14 +80,31 @@ def read(data,capacity,geometry):
     layers=doc.section()
     info=layers.section()
     n=abs(info.n('h'))
-    if not 3<=n<=min(16,capacity)+2 or (n-2)*w*h>MAX_RENDERED_PIXELS:
+    if not 3<=n<=3*min(16,capacity):
         raise ValueError(ERROR)
     if layers.n('I') or layers.remaining():
         raise ValueError(ERROR)
     records=[record(info,w,h) for _ in range(n)]
-    # Documented marker kinds; serialized order checked independently
-    # against psd-tools/pinned group.psd (bounding marker, children, folder).
-    if records[0].get('marker')!='boundary' or records[-1].get('marker')!='folder' or any('marker' in r for r in records[1:-1]):
+    # Serialized order is bottom-to-top; each folder boundary comes before
+    # its children and its closing record. Keep loose layers in that order.
+    layers_out=[]
+    folders=0
+    child_start=None
+    for r in records:
+        marker=r.get('marker')
+        if marker=='boundary':
+            if child_start is not None:
+                raise ValueError(ERROR)
+            child_start=len(layers_out)
+        elif marker=='folder':
+            if child_start is None or child_start==len(layers_out):
+                raise ValueError(ERROR)
+            child_start=None
+            folders+=1
+        else:
+            layers_out.append(r)
+    if (child_start is not None or not folders or len(layers_out)>min(16,capacity)
+        or len(layers_out)*w*h>MAX_RENDERED_PIXELS):
         raise ValueError(ERROR)
     for r in records:
         if 'marker' in r:
@@ -98,7 +115,7 @@ def read(data,capacity,geometry):
             r['channels']={k:decode_channel(info.take(size),rw,rh) for k,size in r['planes']}
     if info.remaining()>1 or any(info.take(info.remaining())):
         raise ValueError(ERROR)
-    return w,h,profile,records[1:-1]
+    return w,h,profile,layers_out
 
 
 def dispatch(handler,store_media):

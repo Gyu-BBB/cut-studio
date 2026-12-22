@@ -52,8 +52,8 @@
       sourceButton.textContent=en()?'Download unchanged RGB16 PSD source':'편집 전 RGB16 PSD 원본 받기';
       sourceButton.title=en()?'Downloads the original bytes, not an edited PSD export':'편집 결과가 아니라 가져온 원본 파일을 그대로 받습니다.';
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
-      folderButton.textContent=en()?'Import PSD folder children':'PSD 폴더의 하위 레이어 가져오기';
-      folderButton.title=en()?'Imports raster children as separate tracks, not a Photoshop folder':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
+      folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
+      folderButton.title=en()?'Imports raster layers inside and outside folders as separate tracks, without the folder structure':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
       psbButton.textContent=en()?'Import PSB raster layers':'PSB 픽셀 레이어 가져오기';
       psbButton.title=en()?'One to three verified RGB8 pixel layers, not the flattened composite':'합성 이미지가 아닌 검증 가능한 RGB 8비트 픽셀 레이어 최대 세 장';
       blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';
