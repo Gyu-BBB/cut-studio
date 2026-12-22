@@ -9,6 +9,11 @@ function section(v,swatches){
 const colors=[[row(0,0,32768,65535,0),'컬러 🌈'],[row(2,0,65535,0,65535),'CMYK']];
 const aco=Buffer.concat([section(1,colors),section(2,colors)]);
 if(require.main===module){
+ const hsb=parseAco(section(2,[[row(1,0,65535,65535,0),'red'],[row(1,21845,65535,65535,0),'green'],
+   [row(1,43691,65535,65535,0),'blue'],[row(1,65535,65535,65535,0),'wrap'],[row(1,12345,0,32768,0),'neutral']]));
+ assert.deepEqual(hsb.items.map(x=>x.hex),['#ff0000','#00ff00','#0000ff','#ff0000','#808080']);
+ assert.equal(hsb.warnings.filter(x=>x.code==='hsbFixed').length,5);
+ assert.throws(()=>parseAco(section(2,[[row(1,0,0,0,1),'HSB']])),/channel/);
  const expected={groups:[],items:[{name:'컬러 🌈',hex:'#0080ff',group:0}],
   warnings:[{code:'unsupported',name:'CMYK',model:'CMYK'}],more:0};
  assert.deepEqual(parseAco(aco),expected);

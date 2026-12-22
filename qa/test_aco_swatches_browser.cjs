@@ -1,4 +1,5 @@
 const {launch}=require('./test_audio_meter_browser.cjs');
+const {parseAco}=require('../static/ase-swatches.js');
 const {aco,section,row}=require('./aco_swatches_check.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),cp=require('node:child_process');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -44,6 +45,19 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    await close('#ase-swatches-apply');await close('#ase-swatches-close');
    const loaded=JSON.parse(await store());assert.equal(loaded.items.length,12);
    assert.equal(loaded.items[5].hex,'#f2777a');color='#f2777a';swatch=5;
+  }
+  if(process.env.CUT_STUDIO_HSB_ACO){
+   const hsb=process.env.CUT_STUDIO_HSB_ACO,rgb=process.env.CUT_STUDIO_HSB_REFERENCE;
+   const pins=[['8491aabcf2b0604315c7c53135a3637b0626368472301cfbef735bcd10710bcb',hsb],
+     ['75c4770ddaa25ba372b9a32ed8e21cdb08b16951453a0d9c24f4a5f8e85feefe',rgb]];
+   for(const [digest,path] of pins)assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path)).digest('hex'),digest);
+   const expected=parseAco(fs.readFileSync(rgb)).items.map(x=>x.hex);
+   assert.equal(expected.length,14);
+   await read(hsb,'#F27A2A');
+   assert.match(await p.$eval(dialog,e=>e.innerText),/HSB를 고정 sRGB/);
+   await close('#ase-swatches-apply');await close('#ase-swatches-close');
+   assert.deepEqual(JSON.parse(await store()).items.map(x=>x.hex),expected);
+   color='#f27a2a';swatch=3;
   }
   assert.deepEqual(requests,[]);record=false;
   await p.click('#add-text');

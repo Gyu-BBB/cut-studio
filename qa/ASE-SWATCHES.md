@@ -32,3 +32,12 @@ imports six-digit red #F2777A; an actual saved/reopened title PNG contains
 unsupported-only/inconsistent source cannot replace a previous palette.
 No browser request occurs during inspection or palette import. Photoshop
 editing or Premiere effects are not part of this check.
+
+
+## ACO HSB as fixed sRGB
+
+Color model ID 1 is now supported for the same standalone/paired ACO layouts and bounds. The [Adobe Photoshop color swatch specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) defines the unsigned 16-bit HSB triple. Following [GIMP’s uint16 normalization](https://github.com/GNOME/gimp/blob/master/app/core/gimppalette-load.c), each channel is divided by 65536, the six HSV sectors convert to encoded sRGB, and then the channels are rounded to 8 bits. The UI discloses a conversion to fixed sRGB; no profile is inferred, and Photoshop color-management parity is not claimed. Gray, Lab, CMYK and spot records are not converted. In particular, the ACO Gray specification does not specify endpoint polarity, and independent writer/reader examples disagree.
+
+Independent GPLv3 samples (not committed here): [HSB](https://github.com/behreajj/AsepriteSwatchExchange/blob/259cdba4936005e59d6103c0b196fea683c8ff28/samples/aco/sampleHsb.aco) SHA-256 `8491aabcf2b0604315c7c53135a3637b0626368472301cfbef735bcd10710bcb`; [RGB](https://github.com/behreajj/AsepriteSwatchExchange/blob/259cdba4936005e59d6103c0b196fea683c8ff28/samples/aco/sampleRgb.aco) SHA-256 `75c4770ddaa25ba372b9a32ed8e21cdb08b16951453a0d9c24f4a5f8e85feefe`. All 14 resulting colors exactly matched the paired RGB samples and an independent Python `colorsys` comparison. Actual Chrome chose the imported orange swatch, saved/reopened the title, and decoded 5,290 opaque pixels exactly RGB (242,122,42). No network requests were made by the palette UI, and no Adobe host was executed.
+
+Run with `CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_HSB_ACO=/path/to/sampleHsb.aco CUT_STUDIO_HSB_REFERENCE=/path/to/sampleRgb.aco node qa/test_aco_swatches_browser.cjs`.

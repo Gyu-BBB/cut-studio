@@ -99,12 +99,21 @@
     let more=0;
     const models={1:'HSB',2:'CMYK',7:'Lab',8:'Gray',9:'Wide CMYK'};
     for(const {fields:[space,red,green,blue,reserved],name} of colors){
-      if(space!==0){
+      if(space!==0&&space!==1){
         if(warnings.length<128)warnings.push({code:'unsupported',name,model:models[space]||'ID '+space});else more++;
         continue;
       }
       if(reserved)throw Error('channel');
-      const hex='#'+[red,green,blue].map(n=>Math.round(n/257).toString(16).padStart(2,'0')).join('');
+      let channels=[red,green,blue].map(n=>n/65535);
+      if(space===1){
+        // ACO stores HSB as an untagged unsigned 16-bit triple. Map normalized
+        // HSV to encoded sRGB swatch values; do not infer an ICC profile.
+        const h=red*6/65536,s=green/65536,v=blue/65536,c=v*s;
+        const x=c*(1-Math.abs(h%2-1)),m=v-c;
+        channels=[[c,x,0],[x,c,0],[0,c,x],[0,x,c],[x,0,c],[c,0,x]][Math.floor(h)].map(n=>n+m);
+        if(warnings.length<128)warnings.push({code:'hsbFixed',name,model:'HSB'});else more++;
+      }
+      const hex='#'+channels.map(n=>Math.round(n*255).toString(16).padStart(2,'0')).join('');
       items.push({name,hex,group:0});
     }
     return {groups:[],items,warnings,more};
@@ -112,21 +121,21 @@
   const words={
     ko:{open:'Adobe 스와치',heading:'Adobe ASE·ACO 스와치',load:'ASE 또는 ACO 파일 열기',close:'닫기',cancel:'취소',use:'지원되는 색상 사용',apply:'팔레트 색상 선택',unnamed:'이름 없는 색상',group:'그룹',
       none:'가져올 기존 또는 선택된 팔레트가 없어요.',loaded:'스와치 {0}개를 읽었어요.',saved:'이 브라우저에 팔레트를 저장했어요.',
-      mem:'현재 창에만 팔레트를 보관했어요.',limits:'ASE: RGB와 Gray. ACO: RGB만. 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
+      mem:'현재 창에만 팔레트를 보관했어요.',limits:'ASE: RGB와 Gray. ACO: RGB와 HSB(고정 sRGB로 변환). 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
       unsupported:'{0}: {1} 색 모델은 제외했어요.',spot:'{0}: 스폿 색은 제외했어요.',unknownType:'{0}: 지원하지 않는 색 유형이어서 제외했어요.',
-      global:'{0}: 글로벌 연결 없이 고정 색상으로 가져옵니다.',block:'알 수 없는 데이터 블록 {1}은 제외했어요.',more:'다른 안내 {0}개',
+      hsbFixed:'{0}: HSB를 고정 sRGB 색상으로 변환했어요.',global:'{0}: 글로벌 연결 없이 고정 색상으로 가져옵니다.',block:'알 수 없는 데이터 블록 {1}은 제외했어요.',more:'다른 안내 {0}개',
       limit:'파일 또는 색상 수가 앱의 한도를 넘어요.',truncated:'스와치 파일이 잘렸거나 손상됐어요.',signature:'Adobe ASE 파일이 아니에요.',version:'ASE 1.0만 지원해요.',acoVersion:'ACO 버전 1과 2만 지원해요.',acoSections:'ACO 색상 섹션이 서로 다르거나 뒷부분 형식을 읽을 수 없어요.',
       name:'일부 색상·그룹 이름의 형식이 올바르지 않아요.',groups:'ASE 그룹의 시작과 끝이 맞지 않아요.',channel:'색상 값이 올바르지 않아요.',blockLength:'ASE 데이터 길이가 맞지 않아요.',
-      noSupported:'사용 가능한 RGB/Gray 색상이 없어요. 기존 팔레트는 바뀌지 않았어요.',emptyGroup:'이름 없는 그룹'
+      noSupported:'사용 가능한 RGB/Gray/HSB 색상이 없어요. 기존 팔레트는 바뀌지 않았어요.',emptyGroup:'이름 없는 그룹'
     },
     en:{open:'Adobe Swatches',heading:'Adobe ASE / ACO Swatches',load:'Open ASE or ACO file',close:'Close',cancel:'Cancel',use:'Use supported colors',apply:'Choose palette color',unnamed:'Unnamed color',group:'Group',
       none:'No saved or selected palette.',loaded:'Read {0} swatches.',saved:'Palette saved in this browser.',
-      mem:'Palette is available in this window only.',limits:'ASE: RGB and Gray. ACO: RGB only. Spot colors are skipped; global colors are imported as fixed colors.',
+      mem:'Palette is available in this window only.',limits:'ASE: RGB and Gray. ACO: RGB and HSB (converted to fixed sRGB). Spot colors are skipped; global colors are imported as fixed colors.',
       unsupported:'{0}: skipped unsupported {1} color model.',spot:'{0}: skipped a spot color.',unknownType:'{0}: skipped an unsupported color type.',
-      global:'{0}: imported as a fixed color without global linking.',block:'Skipped unknown data block {1}.',more:'{0} additional notices',
+      hsbFixed:'{0}: HSB converted to a fixed sRGB color.',global:'{0}: imported as a fixed color without global linking.',block:'Skipped unknown data block {1}.',more:'{0} additional notices',
       limit:'The swatch file or number of colors is over the limit.',truncated:'The swatch file is incomplete or corrupted.',signature:'The file is not an Adobe ASE swatch file.',version:'Only ASE 1.0 is supported.',acoVersion:'Only ACO versions 1 and 2 are supported.',acoSections:'ACO color sections differ or contain unsupported trailing data.',
       name:'A swatch or group name is malformed.',groups:'ASE group boundaries do not match.',channel:'Invalid color channel value.',blockLength:'An ASE block has an invalid length.',
-      noSupported:'No supported RGB/Gray swatches. The existing palette was not changed.',emptyGroup:'Unnamed group'
+      noSupported:'No supported RGB/Gray/HSB swatches. The existing palette was not changed.',emptyGroup:'Unnamed group'
     }
   };
   const storeKey='cutStudioAsePaletteV1';
@@ -143,7 +152,7 @@
       if(!c||typeof c.hex!=='string'||!/^#[\da-f]{6}$/i.test(c.hex)||!seen.has(c.group))return null;
       items.push({name:namesafe(c.name),hex:c.hex,group:c.group});
     }
-    const warnings=Array.isArray(value.warnings)?value.warnings.slice(0,128).filter(x=>x&&['unsupported','spot','unknownType','global','block'].includes(x.code))
+    const warnings=Array.isArray(value.warnings)?value.warnings.slice(0,128).filter(x=>x&&['unsupported','spot','unknownType','global','block','hsbFixed'].includes(x.code))
                   .map(x=>({code:x.code,name:namesafe(x.name),model:namesafe(x.model)})):[];
     return {groups,items,warnings,source:namesafe(value.source),more:Number.isInteger(value.more)?Math.max(0,Math.min(MAX_BLOCKS,value.more)):0};
   }
