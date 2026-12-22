@@ -79,7 +79,7 @@ def stereo_pcm_source(asset):
 def ready(raw,validate,paired_stereo=False):
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
-    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
+    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
     if not isinstance(items,list) or not 2<=len(items)<=sum(MAX_CUTS.values()) or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
@@ -125,6 +125,12 @@ def ready(raw,validate,paired_stereo=False):
     assets={a['id']:a for a in project['assets']}
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
+    origin=project.get('aafTimecode')
+    if origin:
+        start=origin['startFrame']
+        if start+max(round((c['start']+c['duration'])*fps) for c in project['clips'])>86400*fps:
+            raise ExportError('timing')
+        answer['compositionStartFrame']=start
     long_audio=sum(c['kind']=='audio' for c in items)>2
     transition=None
     raw_fades=[c for c in items if 'audioCrossfade' in c]
@@ -289,6 +295,9 @@ def write(aaf2,plan,target):
             last=max(last,cursor*fps//clock)
         timecode=comp.create_timeline_slot(fps)
         timecode.segment=f.create.Timecode(fps,False,last)
+        start=plan.get('compositionStartFrame',0)
+        if type(start) is not int or not 0<=start or start+last>86400*fps:raise ExportError('timing')
+        timecode.segment.start=start
 
 
 if __name__=='__main__':

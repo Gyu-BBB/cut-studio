@@ -280,8 +280,11 @@ def offline_document(aaf2,p):
                    for v in metas.values() for cuts in [v.get('cuts',[v])])
         check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])
         stamp=tc.segment
-        check(type(stamp) is c.Timecode and stamp.start==0 and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
-        return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending}
+        check(type(stamp) is c.Timecode and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
+        start=bounded(stamp.start)
+        check(start+ending<=86400*fps)
+        return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
+                **({'compositionStartFrame':start} if start else {})}
 
 
 if __name__=='__main__':

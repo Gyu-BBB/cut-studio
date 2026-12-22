@@ -71,11 +71,14 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
     tracks=[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}]
     track_gain=report['tracks']['audio'].get('trackGainPpm')
     if track_gain is not None:tracks[1]['audioGainDb']=aaf_gain.TRACK_GAINS[track_gain]/10
+    start=report.get('compositionStartFrame')
+    clock={'aafTimecode':{'fps':fps,'startFrame':start}} if start is not None else {}
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
                       'tracks':tracks,
-                      'assets':[{'id':aid} for aid in mapping.values()],'clips':clips})
+                      'assets':[{'id':aid} for aid in mapping.values()],'clips':clips,**clock})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
+    if out.get('aafTimecode')!=clock.get('aafTimecode'):raise aaf_inspect.InspectorError('timing')
     if track_gain is not None and out['tracks'][1].get('audioGainDb',0)!=tracks[1]['audioGainDb']:
         raise aaf_inspect.InspectorError('timing')
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')

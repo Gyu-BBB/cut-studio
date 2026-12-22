@@ -112,3 +112,38 @@ PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin \
 않는지 확인합니다. 일반 모노·분리 스테레오 컷 계획, 잘못된 스테레오 원본,
 밝기 변경이 실제 내보내기에서도 거부되는지, 실행 권한 없는 작업기, 원본과
 프로젝트가 변하지 않고 출력 파일이 없는지를 Chrome에서 확인합니다.
+
+## Composition timecode (integer NDF relink/re-export)
+
+The supported offline AAF profile now preserves a nonzero **CompositionMob**
+Timecode Segment start at 24, 25 or 30 fps non-drop-frame. The timecode
+TimelineMobSlot remains zero-origin, with integer edit rate matching the
+picture slot and exact composition length. The segment's Start is a label
+for timeline frame zero, not a cut delay or a source timecode. Timecode
+must stay within one 24-hour day; drop-frame, rollover and mismatched rate
+are refused. The accepted data type/property interpretation is documented in
+the [AAF Object Specification Timecode table](https://aafassociation.org/html/specs/AAFSpecDR4.pdf#page=156).
+
+The explicit relink dialog and subsequent AAF export label show the origin
+(or omit the label for ordinary zero-origin projects). The saved native
+project retains a separate frame count and rate; elapsed timeline positions,
+source trims and ordinary video/audio outputs remain unchanged. Re-export
+writes the exact Timecode Start and known NDF type back to a CompositionMob
+slot. The timing report appends `composition_start_frame_ndf` for the nonzero
+origin only, keeping zero-origin CSV columns unchanged. This does not add
+container timecode to ordinary MP4/MOV exports or convert the origin into
+other interchange formats. No source locators, essence, Adobe/Avid host
+behavior or general timecode metadata are implied.
+
+A separate pyaaf2 fixture defines `01:02:04:03` at 25 fps (93,103
+absolute composition frames), with leading video/audio gaps. The actual Mac
+browser test relinks approved registered files into a new project, reopens
+and saves it, checks both UI labels and the CSV, and independently inspects
+the re-exported AAF Timecode fields and original video frames/audio samples.
+Decoded native MP4 and PCM MOV confirm that source and elapsed cut timing
+did not move. It also refuses drop-frame, an inconsistent timecode rate,
+one-frame past 24-hour rollover and a mismatched stored project rate.
+
+    CUT_STUDIO_AAF_PYTHON=/absolute/path/to/pinned/pyaaf2/python CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
+      CUT_STUDIO_QA_AAF_RELINK=1 CUT_STUDIO_QA_AAF_NDF_ORIGIN=1 \
+      nice -n 18 node qa/test_aaf_export_browser.cjs

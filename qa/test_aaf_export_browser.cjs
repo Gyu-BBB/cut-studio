@@ -8,6 +8,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
 (async()=>{
  assert.ok(python,'Isolated pyaaf2 worker required');
  const c=await launch(),p=c.page;
+ await p.setViewport({width:1480,height:1200});
  try{
    const video=path.join(c.store,'private-video-path.mp4'),wav=path.join(c.store,'private-audio-path.wav');
    run(['-f','lavfi','-i','testsrc2=size=320x180:rate=25','-an','-vf','setsar=1','-t','1.00','-pix_fmt','yuv420p',

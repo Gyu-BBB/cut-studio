@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const words={
-    ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
+    ko:{origin:'컴포지션 시작 타임코드 (NDF, 컷 위치와 별도)',title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 원본은 트랙당 두 개까지 연결해요. 영상 컷은 두 개, 48kHz PCM16 WAV는 모노만 사용하면 네 개까지 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
@@ -18,7 +18,7 @@
       parser:'별도의 로컬 AAF 작업기가 설정되지 않았거나 실행하지 못했어요. 자동 설치하지 않습니다.',
       limit:'다른 AAF 작업이 실행 중이거나 시간 한도를 넘었어요.',structure:'AAF 파일을 만들지 못했어요.',
     },
-    en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
+    en:{origin:'Composition start timecode (NDF, separate from cut positions)',title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports two silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
@@ -39,12 +39,16 @@
   const $=id=>document.getElementById('aaf-export-'+id);
   function timingCsv(data){
     const good=n=>Number.isSafeInteger(n)&&n>=0;
-    const {mode,fps,length,tracks,revision}=data;
+    const {mode,fps,length,tracks,revision,compositionStartFrame}=data;
     if(mode!=='offline-cuts'||![24,25,30].includes(fps)||!good(length)||length<1||length>fps*1800||
        typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision))throw Error('structure');
     const rows=[['track','unit','edit_rate_num','edit_rate_den','timeline_start','timeline_end_exclusive',
                  'source_start','source_end_exclusive','duration','source_total','handle_before',
                  'handle_after','composition_frames','composition_fps','aaf_sha256']];
+    if(compositionStartFrame!==undefined){
+      if(!good(compositionStartFrame)||!compositionStartFrame||compositionStartFrame+length>fps*86400)throw Error('structure');
+      rows[0].push('composition_start_frame_ndf');
+    }
     const multi=Object.values(tracks??{}).some(t=>Array.isArray(t?.sources));
     if(multi)rows[0].push('source_key');
     const hasGain=(tracks?.audio?.cuts??[tracks?.audio]).some(c=>c?.linearGainPpm!==undefined);
@@ -82,7 +86,7 @@
         if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
         cursor=end;priorSpan=span;index++;max=Math.max(max,end/perFrame);
         rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
-                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[]),...(paired?kind==='audio'?['L/R',source.sourceBits]:['','']:[])]);
+                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(compositionStartFrame!==undefined?[compositionStartFrame]:[]),...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[]),...(paired?kind==='audio'?['L/R',source.sourceBits]:['','']:[])]);
       }
     }
     if(max!==length)throw Error('structure');
@@ -93,11 +97,20 @@
     const u=URL.createObjectURL(body),link=document.createElement('a');link.href=u;link.download=name;
     link.click();setTimeout(()=>URL.revokeObjectURL(u),3000);
   }
+  function showOrigin(node,start,fps,label){
+    node.hidden=!Number.isSafeInteger(start)||start<=0||![24,25,30].includes(fps)||start>=86400*fps;
+    if(node.hidden){node.textContent='';return;}
+    const seconds=Math.floor(start/fps);
+    const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60,start%fps].map(n=>String(n).padStart(2,'0')).join(':');
+    node.textContent=label+': '+time+' · '+fps+' fps';
+  }
   function mount(getProject){
     const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
     let ticket=0,msg=null,latest=null,busy=false;
     function tell(m){msg=m;$('status').textContent=m?w()[m]||w().structure:'';}
     function labels(){
+      const stamp=getProject()?.aafTimecode;
+      showOrigin($('origin'),stamp?.startFrame,stamp?.fps,w().origin);
       $('open').textContent=$('heading').textContent=w().title;
       $('note').textContent=w().note;$('ack').textContent=w().ack;
       $('save').textContent=w().save;$('stereo-label').textContent=w().stereo;
@@ -109,7 +122,7 @@
       $('timing').disabled=busy||!latest;
     }
     $('open').addEventListener('click',()=>{
-      ticket++;latest=null;busy=false;$('approved').checked=false;buttons();tell(null);$('dialog').showModal();
+      ticket++;latest=null;busy=false;$('approved').checked=false;buttons();tell(null);labels();$('dialog').showModal();
     });
     $('close').addEventListener('click',()=>$('dialog').close());
     $('dialog').addEventListener('close',()=>{ticket++;latest=null;busy=false;buttons();});

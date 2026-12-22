@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const words={
-    ko:{title:'오프라인 AAF 원본 연결',note:'컷 스튜디오가 쓰는 단순 오프라인 AAF만 지원해요. 현재 미디어에서 AAF에 표시한 영상·WAV 원본별로 등록한 파일을 직접 선택하세요. 경로·내장 미디어는 읽지 않으며 현재 화면 크기로 새 프로젝트를 만듭니다.',
+    ko:{origin:'컴포지션 시작 타임코드 (NDF, 컷 위치와 별도)',title:'오프라인 AAF 원본 연결',note:'컷 스튜디오가 쓰는 단순 오프라인 AAF만 지원해요. 현재 미디어에서 AAF에 표시한 영상·WAV 원본별로 등록한 파일을 직접 선택하세요. 경로·내장 미디어는 읽지 않으며 현재 화면 크기로 새 프로젝트를 만듭니다.',
       label:'오프라인 AAF 파일',close:'닫기',apply:'새 프로젝트 만들기',ack:'선택한 파일이 각 원본 번호와 올바르게 연결됐는지 확인했어요. 파일의 실제 내용은 자동으로 확인하지 않습니다.',
       videoLabel:'영상 원본',audioLabel:'WAV 원본',choose:'원본 선택',none:'조건에 맞는 등록 원본이 없어요.',
       stereo:'좌·우 채널 (등록 스테레오 원본)',dissolve:'선형 오디오 전환',gain:'클립 음량',trackGain:'트랙 음량',videoInfo:'영상 (프레임)',audioInfo:'오디오 (48kHz 샘플)',offset:'타임라인 시작',start:'원본 시작',length:'길이',total:'원본 전체 길이',
@@ -11,7 +11,7 @@
       selection:'등록된 원본이나 캔버스 크기를 확인하세요.',revision:'검사한 파일과 다릅니다. 파일을 다시 열어 확인하세요.',
       video:'선택한 영상의 프레임 속도나 총 프레임 수가 맞지 않아요.',audio:'선택한 WAV의 전체 샘플 수가 맞지 않아요.',
       timing:'편집점이 프로젝트 프레임에 정확히 맞지 않아요.',consent:'원본을 확인하고 동의란을 선택하세요.'},
-    en:{title:'Relink offline AAF cuts',note:'Only Cut Studio’s simple offline AAF structure is supported. Choose a registered file explicitly for each video/WAV source shown. Paths and embedded media are not opened. A new project uses the current canvas size.',
+    en:{origin:'Composition start timecode (NDF, separate from cut positions)',title:'Relink offline AAF cuts',note:'Only Cut Studio’s simple offline AAF structure is supported. Choose a registered file explicitly for each video/WAV source shown. Paths and embedded media are not opened. A new project uses the current canvas size.',
       label:'Offline AAF file',close:'Close',apply:'Create new project',ack:'I verified each numbered source is mapped to the correct file. Matching content is not automatically verified.',
       videoLabel:'Video original',audioLabel:'WAV original',choose:'Select original',none:'No compatible registered source.',
       stereo:'Left/right channels (registered stereo originals)',dissolve:'Linear audio dissolve',gain:'Clip gain',trackGain:'Track gain',videoInfo:'Video (frames)',audioInfo:'Audio (48 kHz samples)',offset:'Timeline start',start:'Source start',length:'Length',total:'Full source length',
@@ -23,6 +23,13 @@
       timing:'The edits do not align exactly to the native frame grid.',consent:'Check the originals and confirm first.'},
   };
   const $=id=>document.getElementById('aaf-relink-'+id);
+  function showOrigin(node,start,fps,label){
+    node.hidden=!Number.isSafeInteger(start)||start<=0||![24,25,30].includes(fps)||start>=86400*fps;
+    if(node.hidden){node.textContent='';return;}
+    const seconds=Math.floor(start/fps);
+    const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60,start%fps].map(n=>String(n).padStart(2,'0')).join(':');
+    node.textContent=label+': '+time+' · '+fps+' fps';
+  }
   function mount({getProject,safeToChange,loadProject,notify,json}){
     let queued=null, report=null, id=null, ticket=0, busy=false, message=null;
     const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
@@ -45,6 +52,7 @@
     }
     function details(){
       const t=w();
+      showOrigin($('origin'),report?.compositionStartFrame,report?.fps,t.origin);
       for(const kind of kinds){
         const k=report?.tracks[kind];const slots=sources(kind);
         if(!k){$(kind+'-info').textContent='';continue;}
@@ -69,7 +77,7 @@
       }
       details();say(message);
     }
-    function reset(){ticket++;queued=null;report=null;busy=false;$('file').value='';$('confirm').checked=false;$('choices').hidden=true;say(null);buttons();}
+    function reset(){ticket++;queued=null;report=null;$('origin').hidden=true;busy=false;$('file').value='';$('confirm').checked=false;$('choices').hidden=true;say(null);buttons();}
     function options(){
       for(const kind of kinds){
         const group=sources(kind);$(kind+'-2-row').hidden=group.length<2;

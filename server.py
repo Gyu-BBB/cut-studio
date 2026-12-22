@@ -1035,6 +1035,13 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if 'aafTimecode' in d:
+        c=d['aafTimecode']
+        if (type(c) is not dict or c.keys()!={'fps','startFrame'} or type(c['fps']) is not int
+                or type(d.get('fps')) is not int or c['fps']!=d['fps'] or c['fps']!=fps or fps not in (24,25,30)
+                or type(c['startFrame']) is not int or not 0<c['startFrame']<86400*fps):
+            raise ValueError('AAF 컴포지션 타임코드의 프레임 속도 또는 시작값이 맞지 않아요.')
+        result['aafTimecode']=dict(c)
     still_color=d.get('stillWorkingColor')
     if still_color is not None:
         if still_color!='srgb-linear-16' or tuple(frame)!=(1280,720):

@@ -54,19 +54,39 @@ with aaf2.open(sys.argv[1],'r+') as f:
  assert.deepEqual(projectFiles(),before);
  const beforeMedia=fs.readdirSync(path.join(c.store,'media')).sort();
  const originalProject=fs.readFileSync(path.join(c.store,'projects',project.id+'.cutstudio.json'));
+ let fixture=output;
+ const ndf=process.env.CUT_STUDIO_QA_AAF_NDF_ORIGIN==='1';
+ if(ndf){
+   fixture=path.join(c.store,'reference-ndf-origin.aaf');
+   execFileSync(process.env.CUT_STUDIO_AAF_PYTHON,['-I','-B',path.join(__dirname,'aaf_ndf_origin_fixture.py'),fixture]);
+   const checked=await call(preview,fs.readFileSync(fixture));assert.equal(checked.status,200,await checked.clone().text());
+   assert.equal((await checked.json()).compositionStartFrame,93103);
+   for(const [field,value] of [['Drop','True'],['Start','25*86400-12'],['FPS','30']]){
+     const invalid=path.join(c.store,'other-clock-'+field+'.aaf');fs.copyFileSync(fixture,invalid);
+     execFileSync(process.env.CUT_STUDIO_AAF_PYTHON,['-I','-B','-c',`
+import aaf2,sys
+with aaf2.open(sys.argv[1],'r+') as f:
+    tc=list(f.content.compositionmobs())[0].slots[-1].segment
+    tc[${JSON.stringify(field)}].value=${value}
+`,invalid]);
+     const rejected=await call(preview,fs.readFileSync(invalid));assert.equal(rejected.status,422);
+     assert.equal((await rejected.json()).reason,'offline');
+   }
+ }
  await p.click('#aaf-relink-open');
- await (await p.$('#aaf-relink-file')).uploadFile(output);
+ await (await p.$('#aaf-relink-file')).uploadFile(fixture);
  await p.waitForSelector('#aaf-relink-choices:not([hidden])');
+ if(ndf)assert.match(await p.$eval('#aaf-relink-origin',e=>e.textContent),/01:02:04:03.*25 fps/);
  assert.equal(await p.$eval('#aaf-relink-video',e=>e.value),'');
  assert.equal(await p.$eval('#aaf-relink-audio',e=>e.value),'');
  assert.equal(await p.$eval('#aaf-relink-apply',e=>e.disabled),true);
- assert.match(await p.$eval('#aaf-relink-audio-info',e=>e.textContent),/5760.*9600.*17280.*48000/);
+ assert.match(await p.$eval('#aaf-relink-audio-info',e=>e.textContent),/48000.*5760.*9600.*17280/);
  await p.select('#aaf-relink-video',assets[0].id);await p.select('#aaf-relink-audio',assets[1].id);
  assert.equal(await p.$eval('#aaf-relink-apply',e=>e.disabled),true);
  assert.deepEqual(projectFiles(),before);
  await p.click('#aaf-relink-close');
  assert.deepEqual(projectFiles(),before);
- await p.click('#aaf-relink-open');await (await p.$('#aaf-relink-file')).uploadFile(output);
+ await p.click('#aaf-relink-open');await (await p.$('#aaf-relink-file')).uploadFile(fixture);
  await p.waitForSelector('#aaf-relink-choices:not([hidden])');
  await p.select('#aaf-relink-video',assets[0].id);await p.select('#aaf-relink-audio',assets[1].id);
  await p.click('#aaf-relink-confirm');await p.click('#aaf-relink-apply');
@@ -84,6 +104,47 @@ with aaf2.open(sys.argv[1],'r+') as f:
    const cv=document.querySelector('#viewer-canvas'),ctx=cv.getContext('2d');
    const values=[...ctx.getImageData(cv.width*.2,cv.height*.2,1,1).data];return values[0]+values[1]+values[2]>50;
  });
+ if(ndf){
+   assert.deepEqual(restored.aafTimecode,{fps:25,startFrame:93103});
+   const pending=p.waitForResponse(r=>r.url()===c.info+'api/save'&&r.request().method()==='POST');
+   await p.click('#project-save');assert.equal((await pending).status(),200);
+   const disk=path.join(c.store,'projects',newId+'.cutstudio.json'),again=JSON.parse(fs.readFileSync(disk));
+   assert.deepEqual(again.aafTimecode,restored.aafTimecode);
+   assert.deepEqual(again.clips.map(snap),project.clips.map(snap));
+   const invalid=await call('api/save',{...again,aafTimecode:{...again.aafTimecode,fps:24}});
+   assert.equal(invalid.status,400);
+   assert.deepEqual(JSON.parse(fs.readFileSync(disk)).aafTimecode,restored.aafTimecode);
+   await p.click('#aaf-export-open');
+   assert.match(await p.$eval('#aaf-export-origin',e=>e.textContent),/01:02:04:03.*25 fps/);
+   const outputDir=path.join(c.store,'ndf-downloads');fs.mkdirSync(outputDir);
+   const session=await p.createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:outputDir});
+   await p.click('#aaf-export-approved');await p.click('#aaf-export-save');
+   await p.waitForFunction(()=>!document.querySelector('#aaf-export-timing').disabled,{timeout:8000});
+   await p.click('#aaf-export-timing');
+   const outputCSV=path.join(outputDir,'cut-studio-offline-aaf-timing.csv');
+   for(let i=0;i<60&&!fs.existsSync(outputCSV);i++)await new Promise(r=>setTimeout(r,100));
+   const [head,...rows]=fs.readFileSync(outputCSV,'utf8').trim().split('\r\n').map(line=>line.split(','));
+   const col=head.indexOf('composition_start_frame_ndf');assert.equal(col,15);
+   assert.deepEqual(rows.map(row=>row[col]),['93103','93103']);
+   await p.click('#aaf-export-close');
+   const handoff=await call('api/exchange/aaf/export-offline',{project:again,acknowledgeOffline:true});
+   assert.equal(handoff.status,200,await handoff.clone().text());
+   const reexport=path.join(c.store,'retained-ndf-origin.aaf');
+   fs.writeFileSync(reexport,Buffer.from(await handoff.arrayBuffer()));
+   const decoded=JSON.parse(execFileSync(process.env.CUT_STUDIO_AAF_PYTHON,['-I','-B','-c',`
+import aaf2,sys,json
+with aaf2.open(sys.argv[1],'r') as f:
+    video,audio,tc=list(f.content.compositionmobs())[0].slots
+    data=[tc.segment.start,tc.segment.fps,tc.segment.drop,tc.segment.length]
+    for lane in (video,audio):
+        gap,cut=lane.segment.components
+        data.append([gap.length,cut.start,cut.length])
+    print(json.dumps(data))
+`,reexport],{encoding:'utf8'}));
+   assert.deepEqual(decoded,[93103,25,false,13,[2,4,11],[5760,9600,17280]]);
+   const checked=await call(preview,fs.readFileSync(reexport));
+   assert.equal((await checked.json()).compositionStartFrame,93103);
+ }
  assert.deepEqual(fs.readFileSync(path.join(c.store,'projects',project.id+'.cutstudio.json')),originalProject);
  assert.deepEqual(fs.readFileSync(output),original);
  assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),beforeMedia);
