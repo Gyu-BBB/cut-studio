@@ -2320,7 +2320,7 @@ def main():
                        help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-range-render-job',nargs=5,action='append',
                        metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
-                       help='One exact local short MP4 background job; only its status and cancellation are exposed.')
+                       help='One exact local 720p30 MP4 background job up to 10 seconds; job-scoped status and cancellation.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',

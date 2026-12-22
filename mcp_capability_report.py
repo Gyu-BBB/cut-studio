@@ -91,7 +91,7 @@ MODES=(
     ('--approve-move-copy',('apply_approved_move_copy',),'approved_copy_only',True,False,'One exact same-track move to a free interval can publish a new native project.'),
     ('--approve-duplicate-copy',('apply_approved_duplicate_copy',),'approved_copy_only',True,False,'One exact same-track duplicate to a free interval can publish a new native project.'),
     ('--approve-delete-copy',('apply_approved_delete_copy',),'approved_copy_only',True,False,'Omit one exact clip in a new native project; does not delete any original.'),
-    ('--approve-range-render-job',('start_approved_range_render_job','get_approved_range_render_job','cancel_approved_range_render_job'),'approved_render_proof',True,True,'One local approved short SDR H.264 job, redacted stage/progress, cancel before verified private publication.'),
+    ('--approve-range-render-job',('start_approved_range_render_job','get_approved_range_render_job','cancel_approved_range_render_job'),'approved_render_proof',True,True,'One exact 720p30 SDR H.264 job up to 300 frames; native progress and cancellation before verified private publication.'),
     ('--approve-range-render',('render_approved_range','get_approved_range_render_status'),'approved_render_proof',True,True,'One short synthetic SDR H.264 MP4 range and in-process publication receipt; no live job progress or cancellation.'),
     ('--approve-source-thumbnail',('get_approved_source_thumbnail',),'approved_thumbnail_proof',True,True,'One exact approved synthetic source frame decoded as small PNG; no composed timeline image.'),
 )
@@ -104,7 +104,7 @@ COVERAGE=(
     ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
     ('marker_edit','bounded','Plain marker placement, move and omission preview with exact approved new-copy application; no arbitrary text, rename, or in-place edits.'),
     ('live_edit_and_history','unavailable','No apply-in-place, undo/redo, general atomic edit transaction or live save-state access.'),
-    ('render_job_control','bounded','One exact local short MP4 job, in-process polling and cancellation before publication; no queue/restart recovery or download.'),
+    ('render_job_control','bounded','One exact local 720p30 MP4 job up to 10 seconds, in-process polling and cancellation before publication; no queue/restart recovery or download.'),
     ('full_editor_feature_parity','unavailable','No general effects, UI automation, project interchange or complete app command surface.'),
     ('remote_agent_and_provider_integration','unavailable','No remote transport, OpenAI/Claude/VLM integration, chatbot or media upload.'),
 )

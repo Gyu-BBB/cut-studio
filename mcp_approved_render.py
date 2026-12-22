@@ -1,4 +1,5 @@
 """One-shot local H.264 proof with pinned native input and output directories."""
+from dataclasses import dataclass
 from fractions import Fraction
 import json
 import math
@@ -14,7 +15,24 @@ from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_
 from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
 from render_preflight import plan_range_render
 
-MAX_FRAMES = 90  # At 30 fps: full project 3 seconds; approved range at most 2.
+@dataclass(frozen=True)
+class RenderProofLimits:
+    project_frames: int
+    range_frames: int
+    asset_seconds: int
+
+    @property
+    def asset_video_packets(self):
+        return self.asset_seconds*60
+
+    @property
+    def asset_audio_packets(self):
+        return self.asset_seconds*100
+
+
+SYNC_LIMITS=RenderProofLimits(project_frames=90,range_frames=60,asset_seconds=6)
+JOB_LIMITS=RenderProofLimits(project_frames=360,range_frames=300,asset_seconds=12)
+
 MAX_ASSET_BYTES = 16*1024**2
 MAX_OUTPUT_BYTES = 16*1024**2
 MAX_ASSETS = 3
@@ -27,7 +45,7 @@ def _private(fd):
     return info.st_uid==os.geteuid() and stat.S_IMODE(info.st_mode)==0o700
 
 
-def _bounded_project(project):
+def _bounded_project(project,limits):
     tracks=project['tracks']
     clips=project['clips']
     assets=project.get('assets')
@@ -43,7 +61,7 @@ def _bounded_project(project):
             or clip.get('maskShape','none')!='none' or clip.get('scale',1)!=1
             or any(clip.get(k) for k in ('maskFeather','maskInvert','rotation','fadeIn','fadeOut','audioFadeIn','audioFadeOut'))
             or any(clip.get(k) is not None for k in ('endX','endY'))
-            or round((clip['start']+clip['duration'])*30)>MAX_FRAMES):
+            or round((clip['start']+clip['duration'])*30)>limits.project_frames):
             raise ReadFault('RENDER_PROTOTYPE_SCOPE')
 
 
@@ -63,7 +81,7 @@ def _copy_bytes(src, target, expected, cap):
         raise ReadFault('RENDER_FILE_CHANGED')
 
 
-def _verify_staged_mp4(path, row):
+def _verify_staged_mp4(path,row,limits):
     """Do not pass sidecar claims alone to the decoder."""
     meta=path.with_suffix('.probe.json')
     try:
@@ -90,16 +108,16 @@ def _verify_staged_mp4(path, row):
         vd=float(v['duration'])
         packets=int(v['nb_read_packets'])
         if (v['codec_name']!='h264' or (v['width'],v['height'])!=(row['width'],row['height'])
-            or not 1<=rate<=60 or not 1<=packets<=360
+            or not 1<=rate<=60 or not 1<=packets<=limits.asset_video_packets
             or not math.isfinite(duration) or not math.isfinite(vd)
-            or not 0<vd<=6.05 or not 0<duration<=6.05 or abs(duration-row['duration'])>.04):
+            or not 0<vd<=limits.asset_seconds+.05 or not 0<duration<=limits.asset_seconds+.05 or abs(duration-row['duration'])>.04):
             raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
         if audio:
             a=audio[0]
             ad=float(a['duration'])
-            if (a['codec_name']!='aac' or not 1<=int(a['nb_read_packets'])<=600
+            if (a['codec_name']!='aac' or not 1<=int(a['nb_read_packets'])<=limits.asset_audio_packets
                 or int(a['sample_rate']) not in (44100,48000) or a['channels'] not in (1,2)
-                or not math.isfinite(ad) or not 0<ad<=6.05):
+                or not math.isfinite(ad) or not 0<ad<=limits.asset_seconds+.05):
                 raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
     except subprocess.TimeoutExpired:
         raise ReadFault('RENDER_SOURCE_PROBE_TIMEOUT') from None
@@ -109,12 +127,14 @@ def _verify_staged_mp4(path, row):
 
 
 class ApprovedRangeRenderStore(RangePlanStore):
+    limits=SYNC_LIMITS
+
     def __init__(self, data_root, approval):
         pid,start,end,preset,rev=approval
         from mcp_read_store import _id, REVISION
         _id(pid)
         if (type(start) is not int or type(end) is not int
-            or not 0<=start<end<=MAX_FRAMES or end-start>60
+            or not 0<=start<end<=self.limits.project_frames or end-start>self.limits.range_frames
             or preset!='mp4' or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
             raise ReadFault('INVALID_RENDER_APPROVAL')
         ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
@@ -136,7 +156,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
         summary,_,_,project=self._read(project_id,include_project=True)
         if summary['revision']!=expected_revision:
             raise ReadFault('REVISION_MISMATCH')
-        _bounded_project(project)
+        _bounded_project(project,self.limits)
         return project
 
     def get_approved_range_render_status(self, project_id, start_frame, end_frame_exclusive, preset, expected_revision):
@@ -193,7 +213,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 if _technical_fields(row)!=_technical_fields(asset):
                     raise ReadFault('SOURCE_METADATA_MISMATCH')
                 name=ident+'.mp4'
-                if (row.get('filename')!=name or row['type']!='video' or row['duration']>6
+                if (row.get('filename')!=name or row['type']!='video' or row['duration']>self.limits.asset_seconds
                     or not 1<=row['width']<=1280 or not 1<=row['height']<=720):
                     raise ReadFault('RENDER_PROTOTYPE_SCOPE')
                 before=os.stat(name,dir_fd=fd,follow_symlinks=False)
@@ -211,7 +231,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                         raise ReadFault('RENDER_FILE_CHANGED')
                 if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before):
                     raise ReadFault('RENDER_FILE_CHANGED')
-                _verify_staged_mp4(path,row)
+                _verify_staged_mp4(path,row,self.limits)
                 checkpoint()
                 resolved[ident]=({k:row[k] for k in ('id','type','width','height','duration','hasAudio')},path)
             except FileNotFoundError:
@@ -297,6 +317,8 @@ def _verify_job_output(path,frame_count):
 
 class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
     """One bounded approved worker; cancellation and publication are mutually exclusive."""
+
+    limits=JOB_LIMITS
 
     def __init__(self,data_root,approval):
         self._worker=None
