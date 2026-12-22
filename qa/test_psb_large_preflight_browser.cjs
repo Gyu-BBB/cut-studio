@@ -74,7 +74,11 @@ const hash=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
     els=>els.find(e=>e.textContent.includes('confirmed-5000x3000')).dataset.assetId);
   const metadata=JSON.parse(fs.readFileSync(path.join(c.store,'media',id+'.json')));
   assert.deepEqual([metadata.width,metadata.height],[5000,3000]);
-  await p.click('.asset-card[data-asset-id="'+id+'"] .asset-info');
+  await p.waitForSelector('.psd-import-report[open]',{hidden:true});
+  const assetButton='.asset-card[data-asset-id="'+id+'"] .asset-info';
+  await p.$eval(assetButton,b=>b.focus());
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('#source-overlay[open] #source-screen img');
   const points=[[0,0],[128,0],[256,1000],[2499,1999],[4999,2999]];
   const pixels=await p.$eval('#source-screen img',async(img,points)=>{
     await img.decode();
