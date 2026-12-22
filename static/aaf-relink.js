@@ -36,7 +36,10 @@
       const t=w();
       for(const kind of ['video','audio']){
         const k=report?.tracks[kind];
-        $(kind+'-info').textContent=k?t[kind+'Info']+': '+[t.offset+' '+k.offset,t.start+' '+k.sourceStart,t.length+' '+k.length,t.total+' '+k.sourceTotal].join(' · '):'';
+        if(!k){$(kind+'-info').textContent='';continue;}
+        const cuts=k.cuts??[k];
+        const positions=cuts.map((c,i)=>'['+(i+1)+'] '+[t.offset+' '+c.offset,t.start+' '+c.sourceStart,t.length+' '+c.length].join(' · '));
+        $(kind+'-info').textContent=t[kind+'Info']+' ('+t.total+' '+k.sourceTotal+'): '+positions.join(' / ');
       }
     }
     function labels(){

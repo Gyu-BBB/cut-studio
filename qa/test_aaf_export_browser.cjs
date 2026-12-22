@@ -82,7 +82,7 @@ with aaf2.open(sys.argv[1],'r') as f:
      [d=>d.clips[1].volume=.8,'unsupported'],[d=>d.tracks[1].audioSolo=true,'unsupported'],
      [d=>d.clips[0].effects=[{type:'gaussianBlur',radius:2}],'unsupported'],
      [d=>d.exportRange={in:0,out:.1},'unsupported'],
-     [d=>d.clips.push({...d.clips[0],id:'extra'}),'scope'],
+     [d=>d.clips.push({...d.clips[0],id:'extra-1'},{...d.clips[0],id:'extra-2'}),'scope'],
      [d=>d.clips[1].duration=1,'timing'],[d=>d.clips[0].translationPreset='invented','unsupported'],
    ]){
      const draft=structuredClone(project);mutate(draft);
@@ -93,6 +93,13 @@ with aaf2.open(sys.argv[1],'r') as f:
    await p.click('#aaf-export-open');
    assert.equal(await p.$eval('#aaf-export-timing',e=>e.disabled),true);
    await p.click('#aaf-export-close');
+   if(process.env.CUT_STUDIO_QA_AAF_METADATA_ONLY==='1'){
+     assert.deepEqual(fs.readFileSync(saved),projectBefore);
+     assert.deepEqual(inv(),mediaBefore);
+     assert.deepEqual(c.errors,[]);
+     console.log('Offline single-cut AAF metadata/CSV verified; timeline render omitted.');
+     return;
+   }
    if(process.env.CUT_STUDIO_QA_AAF_RELINK==='1'){
      mediaBefore=await require('./aaf_relink_cases.cjs')({c,p,call,project,assets,output,video,wav});
    }

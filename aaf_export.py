@@ -44,9 +44,16 @@ def ready(raw,validate):
     fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
-    if not isinstance(items,list) or len(items)!=2 or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
+    if not isinstance(items,list) or not 2<=len(items)<=4 or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
         raise ExportError('scope')
-    if sorted(str(c.get('kind')) for c in items)!=['audio','video']:raise ExportError('scope')
+    for kind in ('video','audio'):
+        group=[c for c in items if c.get('kind')==kind]
+        if not 1<=len(group)<=2 or any(type(c.get('assetId')) is not str for c in group):
+            raise ExportError('scope')
+        if len({(c['assetId'],c['trackId']) for c in group})!=1:raise ExportError('scope')
+    if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
+        raise ExportError('scope')
+    if len({c['id'] for c in items})!=len(items):raise ExportError('scope')
     ts=raw.get('tracks')
     if not isinstance(ts,list) or any(type(t) is not dict or not isinstance(t.get('id'),str) for t in ts):raise ExportError('scope')
     used={c.get('trackId') for c in items if isinstance(c.get('trackId'),str)}
@@ -63,6 +70,7 @@ def ready(raw,validate):
     try:project=validate(raw)
     except ValueError as exc:raise ExportError('scope') from exc
     by_id={c['id']:c for c in items}
+    if {c['id'] for c in project['clips']}!=by_id.keys():raise ExportError('scope')
     assets={a['id']:a for a in project['assets']}
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
@@ -88,7 +96,15 @@ def ready(raw,validate):
             unit,full=RATE//fps,meta['samples']
         if start*unit+length*unit>full or min(at,start)<0 or length<1:
             raise ExportError('timing')
-        answer['tracks'][c['kind']]=[at*unit,start*unit,length*unit,full]
+        track=answer['tracks'].setdefault(c['kind'],{'sourceTotal':full,'cuts':[]})
+        if full!=track['sourceTotal']:raise ExportError('scope')
+        track['cuts'].append([at*unit,start*unit,length*unit])
+    for track in answer['tracks'].values():
+        track['cuts'].sort()
+        cursor=0
+        for at,_,length in track['cuts']:
+            if at<cursor:raise ExportError('timing')
+            cursor=at+length
     return answer
 
 
@@ -123,7 +139,7 @@ def write(aaf2,plan,target):
         comp=f.create.CompositionMob('Cut Studio offline cuts')
         f.content.mobs.append(comp)
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
-            at,start,length,full=plan['tracks'][kind]
+            spec=plan['tracks'][kind];full=spec['sourceTotal']
             source=f.create.SourceMob(label+' essence offline')
             source.descriptor=f.create.ImportDescriptor()
             source_slot=source.create_timeline_slot(clock,1)
@@ -134,10 +150,13 @@ def write(aaf2,plan,target):
             master_slot.segment=source.create_source_clip(1,start=0,length=full)
             f.content.mobs.append(master)
             track=comp.create_empty_sequence_slot(clock,media_kind=medium)
-            if at:track.segment.components.append(f.create.Filler(medium,at))
-            track.segment.components.append(master.create_source_clip(1,start=start,length=length))
-            track.segment.length=at+length
-            last=max(last,(at+length)*fps//clock)
+            cursor=0
+            for at,start,length in spec['cuts']:
+                if at>cursor:track.segment.components.append(f.create.Filler(medium,at-cursor))
+                track.segment.components.append(master.create_source_clip(1,start=start,length=length))
+                cursor=at+length
+            track.segment.length=cursor
+            last=max(last,cursor*fps//clock)
         timecode=comp.create_timeline_slot(fps)
         timecode.segment=f.create.Timecode(fps,False,last)
 

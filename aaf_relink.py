@@ -33,15 +33,17 @@ def relink(data,video,audio,size,revision,read_asset,validate):
             valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':info['sourceTotal']}
         if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps
-        clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
-                      'start':info['offset']/unit,'duration':info['length']/unit,'sourceIn':info['sourceStart']/unit})
+        for cut in info.get('cuts',[info]):
+            clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
+                          'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit})
     width,height=map(int,size.split('x'))
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
                       'tracks':[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}],
                       'assets':[{'id':video},{'id':audio}],'clips':clips})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
-    for original,checked in zip(clips,out['clips']):
+    if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
+    for original,checked in zip(clips,out['clips'],strict=True):
         if any(original[k]!=checked[k] for k in ('start','duration','sourceIn')):
             raise aaf_inspect.InspectorError('timing')
     return out

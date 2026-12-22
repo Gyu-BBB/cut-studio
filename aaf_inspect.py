@@ -178,15 +178,10 @@ def offline_document(aaf2,p):
         for slot,key,kind,clock in [(picture,'video','Picture',fps),(sound,'audio','Sound',48_000)]:
             check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
             seq=slot.segment
-            check(type(seq) is c.Sequence and seq.media_kind==kind and len(seq.components) in (1,2))
+            check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=4)
             parts=list(seq.components)
-            if len(parts)==2:check(type(parts[0]) is c.Filler and parts[0].media_kind==kind)
-            cut=parts[-1]
-            check(type(cut) is c.SourceClip and cut.media_kind==kind)
-            at=bounded(parts[0].length,1) if len(parts)==2 else 0
-            length=bounded(cut.length,1)
-            start=bounded(cut.start)
-            check(at+length==seq.length)
+            cut=next((item for item in parts if type(item) is c.SourceClip),None)
+            check(cut is not None)
             master=cut.mob
             check(type(master) is m.MasterMob and len(master.slots)==1 and uid(master.mob_id) not in seen)
             seen.add(uid(master.mob_id))
@@ -206,14 +201,29 @@ def offline_document(aaf2,p):
             terminal=ss.segment
             check(type(terminal) is c.Filler and terminal.media_kind==kind)
             full=bounded(terminal.length,1)
-            check(link.length==full and start+length<=full)
+            check(link.length==full)
             unit=clock//fps
-            check(clock%fps==0 and all(x%unit==0 for x in (at,start,length)))
-            if key=='audio':check((at//unit)*1000%fps==0)
-            metas[key]={'offset':at,'length':length,'sourceStart':start,'sourceTotal':full,
-                        'editRate':[clock,1],'unit':unit,'sourceId':uid(master.mob_id)}
+            check(clock%fps==0)
+            cuts=[];cursor=0;gap=False
+            for item in parts:
+                check(item.media_kind==kind)
+                span=bounded(item.length,1)
+                if type(item) is c.Filler:
+                    check(not gap and span%unit==0)
+                    gap=True;cursor+=span;continue
+                check(type(item) is c.SourceClip and len(cuts)<2 and item.slot_id==ms.slot_id
+                      and uid(item.mob_id)==uid(master.mob_id))
+                start=bounded(item.start)
+                check(start+span<=full and start%unit==0 and span%unit==0)
+                if key=='audio':check((cursor//unit)*1000%fps==0)
+                cuts.append({'offset':cursor,'length':span,'sourceStart':start})
+                cursor+=span;gap=False
+            check(cuts and not gap and cursor==seq.length)
+            metas[key]={'sourceTotal':full,'editRate':[clock,1],'unit':unit,'sourceId':uid(master.mob_id),
+                        **(cuts[0] if len(cuts)==1 else {'cuts':cuts})}
         check(len(seen)==5)
-        ending=max((v['offset']+v['length'])//v['unit'] for v in metas.values())
+        ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']
+                   for v in metas.values() for cuts in [v.get('cuts',[v])])
         check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])
         stamp=tc.segment
         check(type(stamp) is c.Timecode and stamp.start==0 and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
