@@ -1549,7 +1549,7 @@
     window.CutStudioStabilization.render($('inspector'),clip,project.fps,stabilizeClip,updateClip);
     window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
-    window.CutStudioFx?.render($('inspector'),clip,updateClip);
+    window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip.assetId));
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
     window.CutStudioEffectPackages?.render($('inspector'),clip,updateClip);
@@ -1767,7 +1767,7 @@
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
         const filters=viz.softFocus>0?[...(c.effects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:c.effects;
-        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale))??graded):graded;
+        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale),Math.max(0,Math.round((t-c.start)*project.fps)))??graded):graded;
         if(snap&&(c.lutId&&graded===adjusted||filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         if(colored===graded&&c.effects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
           // Never draw the unfiltered source if this privacy effect fell back.

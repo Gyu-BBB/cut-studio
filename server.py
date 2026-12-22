@@ -193,6 +193,7 @@ def normalize_effects(items):
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in mosaic_effect.PARAMS.items()})
         if t==noise_grain.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in noise_grain.PARAMS.items()})
+            if item.get('grainAnimate') is True:e['grainAnimate']=True
         if t==lens_warp.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in lens_warp.PARAMS.items()})
         if t==highlight_glow.TYPE:
@@ -808,6 +809,8 @@ def validate(d, *, isolated_assets=None):
             patch['blendMode']=blend
         if tr and kind in ('image','video'):patch['transition']=tr
         effects=normalize_effects(c.get('effects'))
+        if any(noise_grain.animated(fx) for fx in effects) and not noise_grain.can_animate(c,a,fps):
+            raise ValueError(noise_grain.ANIMATION_LIMIT)
         if effects and kind in ('image','video'):patch['effects']=effects
         mask_points=normalize_motion(c.get('maskKeys'))
         if mask_points and kind=='video' and patch['maskShape'] in ('ellipse','rectangle','polygon'):
@@ -1010,7 +1013,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                    ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
                                     'stabilization','trackMatte','fadeIn','fadeOut')))
                 exact_still=(kind=='image' and simple_bounds and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
-                exact_bounds=exact_still or (kind=='video' and rate==100 and hold is None and not reversed_video
+                dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
+                exact_bounds=exact_still or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
                                              and not speed_curve and simple_bounds)
                 first=round(start*fps)
                 count=round(d*fps)
@@ -1069,7 +1073,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
                     video_preroll=preroll
-                    if preroll and visible:
+                    if preroll and visible and not dynamic_grain:
                         # Missing held-frame context may require an older
                         # decoded video packet. Do not touch the original
                         # audio decoder or its sample-zero trim.
@@ -1082,6 +1086,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             args+=['-t',f'{(video_preroll+d+.12):.6f}','-i',str(path)]
                             predecessor_adjustments+=1
                             if not progress(heldFramePredecessorAdjustments=predecessor_adjustments):return
+                    if dynamic_grain:
+                        # Read from a whole-second seek and select source video
+                        # by frame index without changing the ordinary audio input.
+                        grain_video=nxt;nxt+=1
+                        seconds,grain_offset=divmod(round(source*fps),fps)
+                        args+=file_input(path.suffix.lower())
+                        if seconds:args+=['-ss',str(seconds)]
+                        args+=['-t',f'{(grain_offset+count+2)/fps:.6f}','-i',str(path)]
                     if interp:
                         # Leave the original constant-speed audio input/seek untouched.
                         # Read video from an independent whole-second decoder
@@ -1103,7 +1115,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     graph.append(base_title+(','+layout if layout else '')+f'[orig{i}]')
                     src=f'[orig{i}]'
                 elif kind in ('video','image'):
-                    src=f'[{interp_video if interp else held_video if held_video is not None else j}:v]'
+                    src=f'[{grain_video if dynamic_grain else interp_video if interp else held_video if held_video is not None else j}:v]'
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
@@ -1119,6 +1131,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
                         offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
                         chain=[f'{src}setpts=PTS-{video_preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
+                    if dynamic_grain:
+                        chain=[f'{src}trim=start_frame={grain_offset}:end_frame={grain_offset+count}',
+                               f'settb=1/{fps}',f'setpts=N+{first}']
                     if interp:
                         chain=clip_retime.interpolation_filters(src,c,fps)
                     elif kind=='video' and (rate!=100 or hold is not None or reversed_video or speed_curve):
@@ -1177,7 +1192,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             if noise_grain.active(fx):
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
-                                chain+=noise_grain.filters(fx)
+                                chain+=noise_grain.filters(fx,fps=fps,start=start)
                             if photo_filters.active(fx):
                                 photo_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if photo_pixels>photo_filters.MAX_PIXELS:raise ValueError(photo_filters.BUDGET)

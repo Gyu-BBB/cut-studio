@@ -74,6 +74,7 @@
     trackedStepLocked:'이 배속이나 마스크를 변경하려면 추적을 끄거나 두 단계 배속을 실행 취소하세요.',
     trackedStepDone:'원본 프레임에 맞춰 기존 마스크 추적도 유지했어요.',
 
+    animatedGrain:'속도를 바꾸기 전에 프레임마다 바뀌는 그레인을 고정하세요.',
     halfMotion:'0.5× 모션 보간 (내보내기 전용)',
     threeQuarterMotion:'0.75× 모션 보간 (내보내기 전용)',
     threeQuarterLimit:'프레임률이 같은 호환 MP4/M4V에서 8프레임 이상, 2초 이하, 4의 배수인 구간을 선택하세요. 0.75×는 계산량 한도가 더 작아요.',
@@ -111,6 +112,7 @@
     trackedStepLocked:'Clear tracking or undo the two-step speed before changing this speed or mask setup.',
     trackedStepDone:'Existing mask tracking stays aligned to the source frames.',
 
+    animatedGrain:'Switch grain to fixed before changing clip speed.',
     halfMotion:'0.5× Motion interpolation (export only)',
     threeQuarterMotion:'0.75× Motion interpolation (export only)',
     threeQuarterLimit:'Use matching-rate compatible MP4/M4V, 8 frames to 2 seconds, divisible by four. 0.75× has a smaller work budget.',
@@ -141,6 +143,7 @@
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
+    if(mode!=='100'&&c.effects?.some(f=>f.type==='noiseGrain'&&f.grainAnimate===true))return error('animatedGrain');
     if(c.maskSourceSpan)return error('trackedStepLocked');
     if(mode!=='100'&&mode!==CURVE&&mode!==HOLD&&
        (c.maskKeys?.length&&mode!=='two-step'||c.maskFrameEdits?.length||c.stabilization))return error('mask');
