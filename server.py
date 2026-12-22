@@ -2285,6 +2285,34 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path=='/api/retime-audition':
+                raw=json.loads(self.data(4096))
+                if (type(raw) is not dict or set(raw)!={'assetId','fps','inFrame','frames','speedCurve'}
+                    or not cleanid(raw['assetId']) or type(raw['fps']) is not int or raw['fps'] not in (24,25,30,50,60)
+                    or type(raw['inFrame']) is not int or not 0<=raw['inFrame']<30*raw['fps']
+                    or type(raw['frames']) is not int or not 8<=raw['frames']<=3*raw['fps']):
+                    raise ValueError(curve_audio.ERROR)
+                try:a,source=read_asset(raw['assetId'])
+                except FileNotFoundError:raise ValueError(curve_audio.ERROR) from None
+                if a.get('type')!='video' or not a.get('hasAudio'):raise ValueError(curve_audio.ERROR)
+                fps,begin,count=raw['fps'],raw['inFrame'],raw['frames']
+                clip_retime.validate_curve({'speedCurve':raw['speedCurve'],'curveAudio':True},
+                    a,fps,0,begin,math.floor(a['duration']*fps+1e-6),'video',3*fps,count)
+                if not curve_audio.AUDITION_GATE.acquire(blocking=False):
+                    return self.payload(409,{'error':curve_audio.BUSY})
+                try:
+                    step=curve_audio.RATE//fps
+                    cmd=curve_audio.decoder_args(FFMPEG,source,file_input(source.suffix.lower()),begin*step,count*step)
+                    try:decoded=subprocess.run(cmd,capture_output=True,check=True,timeout=6)
+                    except (subprocess.SubprocessError,OSError):raise ValueError(curve_audio.ERROR) from None
+                    if decoded.stderr:raise ValueError(curve_audio.ERROR)
+                    output=curve_audio.pitch_follow(decoded.stdout,count*step,clip_retime.curve_start(raw['speedCurve']))
+                finally:curve_audio.AUDITION_GATE.release()
+                self.send_response(200);self.safety();self.send_header('Content-Type','application/octet-stream')
+                self.send_header('Content-Length',str(len(output)));self.end_headers()
+                try:self.wfile.write(output)
+                except (BrokenPipeError,ConnectionResetError):pass
+                return
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
                 if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo'} or type(raw.get('pairedStereo',False)) is not bool:

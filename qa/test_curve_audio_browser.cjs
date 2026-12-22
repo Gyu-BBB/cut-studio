@@ -28,6 +28,27 @@ const run=(...args)=>execFileSync(ff,['-v','error',...args],{maxBuffer:8*1024*10
        {speedCurve:'linear-custom-137',curveAudio:true,curveHold:{frame:8,frames:3}}]){
    const invalid=await call('api/save',{...project,clips:[{...clip,...bad}]});assert.equal(invalid.status,400,await invalid.clone().text());
   }
+  await p.evaluateOnNewDocument(()=>{
+   // Probe actual Web Audio source start/node output on the user playback path.
+   const create=AudioContext.prototype.createBufferSource;
+   window.rampAudition=[];
+   AudioContext.prototype.createBufferSource=function(){
+    const source=create.call(this), begin=source.start.bind(source), stop=source.stop.bind(source);
+    source.start=(when,offset)=>{
+     const analyser=this.createAnalyser();
+     analyser.fftSize=256;source.connect(analyser);
+     const probe={source,analyser,when,offset,time:this.currentTime,stopped:false};
+     window.rampAudition.push(probe);
+     return begin(when,offset);
+    };
+    source.stop=(...args)=>{
+     const probe=window.rampAudition.find(x=>x.source===source);
+     if(probe){probe.stopped=true;source.disconnect(probe.analyser);}
+     return stop(...args);
+    };
+    return source;
+   };
+  });
   await p.goto(lab.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),projectId);
   async function reopen(){
    await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
@@ -85,16 +106,66 @@ const run=(...args)=>execFileSync(ff,['-v','error',...args],{maxBuffer:8*1024*10
   const stems=await exportFile('#export-stems');
   const stemFloat=floatWav(member(stems,'track-01.wav'));
   assert.equal(stemFloat.length,pcm.length);
+  await p.waitForSelector('#prepare-curve-audio');
+  let requests=0;p.on('request',r=>{if(new URL(r.url()).pathname==='/api/retime-audition')requests++;});
+  const toggle=()=>p.$eval('#playback-toggle',e=>e.click());
+  await toggle();await new Promise(r=>setTimeout(r,120));await toggle();
+  assert.equal(requests,0);
+  assert.equal(await p.evaluate(()=>window.rampAudition.length),0);
+  const storeBefore=fs.readdirSync(path.join(lab.store,'exports')).sort();
+  const auditionReply=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/retime-audition'&&r.request().method()==='POST');
+  await p.$eval('#prepare-curve-audio',e=>e.click());
+  const audition=await auditionReply;if(!audition.ok())throw Error(await audition.text());
+  const rendered=await audition.buffer();
+  assert.equal(rendered.length,n*1600*8);
+  assert.deepEqual(rendered,stemFloat.subarray(first*1600*8));
+  try{await p.waitForFunction(()=>document.querySelector('#prepare-curve-audio')?.textContent.includes('준비됨'),{timeout:4000});}
+  catch(e){throw Error(JSON.stringify({ui:await p.evaluate(()=>({label:document.querySelector('#prepare-curve-audio')?.textContent,
+    status:document.querySelector('#project-status').textContent,selected:document.querySelector('.tl-clip.is-selected')?.textContent})),errors:lab.errors}),{cause:e});}
+  assert.equal(requests,1);assert.deepEqual(fs.readdirSync(path.join(lab.store,'exports')).sort(),storeBefore);
+  const seek=async seconds=>{
+   const xy=await p.$eval('.tl-ruler .tl-line',(e,t)=>{
+    const r=e.getBoundingClientRect(),zoom=+document.querySelector('#timeline-zoom').value;
+    return [r.left+t*zoom,r.top+r.height/2];
+   },seconds);
+   await p.mouse.click(...xy);
+  };
+  await seek((first+9)/fps);await toggle();
+  await p.waitForFunction(()=>{
+   const probe=window.rampAudition.at(-1);if(!probe||probe.stopped)return false;
+   const signal=new Float32Array(256);probe.analyser.getFloatTimeDomainData(signal);
+   return signal.some(x=>Math.abs(x)>.02);
+  },{timeout:5000});
+  const state=await p.evaluate(()=>{
+   const {source,offset,when,time}=window.rampAudition.at(-1),buf=source.buffer;
+   return {offset,when,time,r:buf.sampleRate,n:buf.length,
+    left:buf.getChannelData(0)[1200],right:buf.getChannelData(1)[1200]};
+  });
+  assert.equal(state.r,48000);assert.equal(state.n,n*1600);
+  assert.ok(Math.abs(state.offset-9/30)<.045,state);
+  assert.ok(Math.abs(state.when-state.time)<.01,state);
+  assert.equal(state.left,rendered.readFloatLE(1200*8));assert.equal(state.right,rendered.readFloatLE(1200*8+4));
+  await toggle();assert.ok(await p.evaluate(()=>window.rampAudition.at(-1).stopped));
+  const previousCount=await p.evaluate(()=>window.rampAudition.length);
+  await seek((first+18)/fps);await toggle();
+  await p.waitForFunction(n=>window.rampAudition.length===n+1,{},previousCount);
+  assert.ok(await p.evaluate(()=>Math.abs(window.rampAudition.at(-1).offset-.6)<.05));
+  await toggle();assert.equal(requests,1);
+  const invalid=await call('api/retime-audition',{assetId:asset.id,fps:30,inFrame:offset,frames:91,speedCurve:'linear-custom-137'});
+  assert.equal(invalid.status,400);
+
   assert.deepEqual(floatWav(member(stems,'master-reference.wav')),pcm);
   await p.click('#sequence-marks');
   const rangeStems=await exportFile('#range-export-stems');
   assert.deepEqual(floatWav(member(rangeStems,'track-01.wav')),stemFloat.subarray((first+8)*1600*8,(first+24)*1600*8));
   await p.click('#clip-retime');
   await p.click('#clip-curve-audio');await p.click('#clip-retime-apply');
+  assert.equal(await p.$('#prepare-curve-audio'),null);
   await p.click('#export-format-open');const silent=await exportFile('#export-wav');
   assert.ok(run('-i',silent,'-f','f32le','-').every(x=>x===0));
   assert.deepEqual(Buffer.from(await (await fetch(lab.info.replace(/\/$/,'')+asset.url)).arrayBuffer()),original);
   assert.deepEqual(lab.errors,[]);
+  console.log('Prepared PCM = decoded Float32 stem; real destination signal, paused seek offset and manual-only request verified.',state);
   console.log('Mac Chrome curve resample: exact 36 frame IDs, full 62400 stereo samples (4800 silent lead), identical range; WAV + AAC measured frequencies',peaks);
  }finally{await lab.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -93,7 +93,7 @@ after an integer-second input seek and exact decode-frame trim. This
 after-decode sample/hold mapping is independent of the two preset rates.
 
 By default, the chosen clip is silent both in preview and export. A separate
-opt-in for speed-following export is documented below.
+opt-in for speed-following audio and manual preview is documented below.
 The existing fixed-rate audio tempo filter cannot implement a continuous
 time curve with verified pitch/sync, and browser preview seeks individual
 frames instead of playing natively at a changing rate; continuous
@@ -149,8 +149,7 @@ near-flat curves, both slopes and held custom sections.
 
 Use **Include speed-following source audio when exporting** on an
 ordinary/custom continuous curve to output audio that changes pitch with
-playback speed. The default remains silence. Preview and held sections
-remain silent. Track gain/master handling and frame/sample timing apply
+playback speed. The default remains silence. Held sections remain silent. Track gain/master handling and frame/sample timing apply
 as usual; this is pitch following, **not** pitch preservation.
 
 The renderer decodes the registered zero-start **48 kHz stereo AAC**
@@ -171,6 +170,29 @@ synthetic source. It checks decoded video identities and WAV sample counts;
 at three points, independent stereo tone frequencies in both WAV and AAC
 match the expected speed-induced pitch within 5 Hz. It also checks full
 and range WAV/stems clocks, output mute on disabling, and no original change.
+
+### Prepare curve audio preview
+
+For a clip with speed-following audio enabled, select **Prepare curve
+audio preview** in Properties. This runs the same decoder/resampler as
+export once, only on request. The stereo buffer remains in browser
+memory (one clip, at most three seconds), not in the project, exports or
+a reusable cache. Reopening the project clears it; changing its source
+range or curve makes an older buffer invalid. Playback/loading without
+preparation does not launch any audio worker.
+
+Normal forward playback places the prewarped buffer at the clip's timeline
+position. Seeking starts at the corresponding in-clip offset. Pausing,
+reverse and fast shuttle stop the audition; track gain/solo/mute and clip
+volume apply. Since retimed preview picture still uses decoded-frame seeks,
+this is not a claim of smooth playback or calibrated display/audio latency
+under load.
+
+The isolated Chrome regression compares the exact octet response and
+the Web Audio buffer with the corresponding decoded Float32 stem,
+separately samples a nonzero real analyser signal, and verifies two
+different timeline seek offsets, pause, manual-only requests and no
+additional export file.
 
 ### Existing mask tracking under the continuous curve
 

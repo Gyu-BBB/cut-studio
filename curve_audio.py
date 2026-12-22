@@ -4,12 +4,15 @@ from functools import lru_cache
 from math import cos, isfinite, pi, sin
 from pathlib import Path
 from sys import byteorder
+from threading import BoundedSemaphore
 
 RATE=48_000
 PHASES=128
 RADIUS=12
 MAX_CLIP_SAMPLES=3*RATE
 MAX_RENDER_SAMPLES=12*RATE
+AUDITION_GATE=BoundedSemaphore(1)
+BUSY='다른 곡선 소리 미리보기를 준비 중이에요.'
 ERROR='정지 구간과 오디오 효과가 없는 검증된 48 kHz 스테레오 원본만 속도 곡선 소리를 내보낼 수 있어요.'
 
 
@@ -61,13 +64,17 @@ def pitch_follow(raw, n, start_percent, running=lambda:True):
     return result.tobytes()
 
 
-def render(ffmpeg, source, options, out, begin, n, rate, running, read):
-    if not running():return False
+def decoder_args(ffmpeg, source, options, begin, n):
     end=begin+n
-    raw=read([ffmpeg,'-v','error','-nostdin',*options,
+    return [ffmpeg,'-v','error','-nostdin',*options,
         '-enable_drefs','0','-use_absolute_path','0','-vn','-t',f'{end/RATE+.05:.6f}','-i',str(source),
         '-map','0:a:0','-af',f'atrim=start_sample={begin}:end_sample={end}',
-        '-ar',str(RATE),'-ac','2','-c:a','pcm_f32le','-f','f32le','-'])
+        '-ar',str(RATE),'-ac','2','-c:a','pcm_f32le','-f','f32le','-']
+
+
+def render(ffmpeg, source, options, out, begin, n, rate, running, read):
+    if not running():return False
+    raw=read(decoder_args(ffmpeg,source,options,begin,n))
     if raw is None:return False
     output=pitch_follow(raw,n,rate,running)
     if output is None or not running():return False
