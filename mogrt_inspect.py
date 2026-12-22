@@ -88,8 +88,9 @@ def inspect(raw):
         raise ValueError(WARNING) from exc
     except ValueError as exc:
         raise ValueError(WARNING) from exc
-    if type(data) is not dict or data.get('apiVersion') != '1.5' or data.get('authorApp') != 'aefx':
+    if type(data) is not dict or data.get('apiVersion') not in ('1.5','1.7') or data.get('authorApp') != 'aefx':
         reject()
+    version = data['apiVersion']
     controls = data.get('clientControls')
     if type(controls) is not list or len(controls) > 64:
         reject()
@@ -104,6 +105,15 @@ def inspect(raw):
         name = localized(row.get('uiName'), 160)
         if k == 6:
             rows.append({'label': name, 'type': k, 'kind': 'text', 'value': localized(row.get('value'), 8192)})
+        elif k == 4 and version == '1.7':
+            raw_value=row.get('value')
+            if type(raw_value) is not list or len(raw_value)!=4:
+                reject()
+            rgba=[number(component) for component in raw_value]
+            if any(not 0<=v<=1 for v in rgba):
+                reject()
+            swatch='#'+''.join(f'{int(v*255+.5):02x}' for v in rgba[:3])
+            rows.append({'label':name,'type':k,'kind':'declared-color','rgba':rgba,'swatch':swatch})
         elif k == 2:
             low, high, value = (number(row.get(key)) for key in ('min', 'max', 'value'))
             if not low <= value <= high:
@@ -115,7 +125,7 @@ def inspect(raw):
     if type(fonts) is not dict or len(fonts) > 32:
         reject()
     return {
-        'name': string(data.get('capsuleName'), 160), 'apiVersion': '1.5', 'controls': rows,
+        'name': string(data.get('capsuleName'), 160), 'apiVersion': version, 'controls': rows,
         'fonts': sorted({label for ln, labels in fonts.items() if string(ln, 24) for label in strings(labels)}),
         'effects': strings(data.get('usedEffects')), 'fileTypes': strings(data.get('usedFileTypes')),
         'renderers': strings(data.get('usedCompRenderers')), 'mode': 'metadata-only',

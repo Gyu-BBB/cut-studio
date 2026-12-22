@@ -6,11 +6,11 @@
 접근은 하지 않습니다. 신고된 의존성은 함께 보여주지만, 설치 여부나
 실제 필요한 파일명은 확인하지 않습니다.
 
-지원 파일 계열은 Adobe After Effects의 API 1.5 선언이 있는 16 MiB 이하
+지원 파일 계열은 Adobe After Effects의 확인된 API 1.5 또는 1.7 선언이 있는 16 MiB 이하
 ZIP형 MOGRT에 한합니다. 최상위 definition.json(128 KiB 이하)만 메모리로
 읽으며 project.aegraphic 및 미리보기는 열지 않습니다. 멤버 수와 선언된
 비압축 총량(64 MiB)에 상한이 있으며 알 수 없는 구조·버전은 거절합니다.
-알려진 소스 텍스트 기본값과 숫자 슬라이더 값·범위만 보여 줍니다. 이름이
+소스 텍스트 기본값, 숫자 슬라이더 값·범위, 확인된 1.7 RGBA 색상 선언을 보여 줍니다. 이름이
 Color Choice인 값도 실제로 숫자 슬라이더라면 색상이 아닌 슬라이더로
 표시합니다. 미지원 타입은 이름·타입만 남기며 값을 해석하지 않습니다.
 Adobe의 공개 튜토리얼은 동작의 근거이고, 아래 고정 표본의 선언 형태가
@@ -63,3 +63,31 @@ declarations, inserted one as a single native text clip without adding media,
 saved and reopened the exact declared text, edited it normally, and rendered
 the actual changed title to a transparent PNG. The pinned CSV template
 offered no native title action. No Adobe host or package payload was run.
+
+## API 1.7 declared color → optional swatch for a plain title
+
+Adobe’s [replaceable media tutorial](https://helpx.adobe.com/after-effects/desktop/motion-graphics/work-with-motion-graphics-templates/replace-media-motion-graphics-templates.html)
+explicitly provides the [Miami Moon Intro sample ZIP](https://helpx.adobe.com/content/dam/help/en/after-effects/using/replace-media-motion-graphics-templates/jcr_content/main-pars/download_section/download-1/miami_moon_intromogrt.zip). The nested
+MOGRT artifact (not checked in) has SHA-256
+`1f399106d1d2e4b7c0c62e2949879b2cec80cfa7dd46b3b759412b0d830d98e8`.
+The AE 1.7 manifest type-4 Title Color has four finite normalized
+components; their exact declared values are retained for inspection.
+Eight-bit swatches use nearest byte rounding and do not infer the original
+After Effects composition or monitor ICC profile. A new Cut Studio plain
+title defaults to white. The user may explicitly choose any declared
+opaque swatch; numeric sliders, translucent swatches and replaceable-media
+fields never become implicit title colors. The control's authored link to
+its original AE layer is not restored.
+
+The exact chosen color from the official sample is `#e5b5cd`. In isolated
+Mac Chrome, selecting that swatch and the template's Source Text made one
+ordinary editable title without copying template media. After native
+save/reopen and an independent text edit, every opaque decoded PNG glyph
+pixel is [229,181,205,255]. Cancellation/inspection does not change any
+project, media or output files. No AE/Premiere rendering, layout/effects or
+dependency execution. The route still reads only the original bounded
+definition.json member and does not open project.aegraphic or thumbnails.
+
+Run the official sample regression with
+`CUT_STUDIO_ADOBE_MOGRT_COLOR=/path/to/miami_moon_intromogrt.zip
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mogrt_color_browser.cjs`.

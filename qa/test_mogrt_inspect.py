@@ -43,3 +43,15 @@ class MogrtInspectionTest(unittest.TestCase):
                     container(samples()|{'authorApp':'ppro'}), b'not a zip'):
             with self.subTest(raw=raw[:8]), self.assertRaises(ValueError):
                 inspect(raw)
+
+    def test_api17_declaration_only_color(self):
+        d=samples()|{'apiVersion':'1.7'}
+        c={'type':4,'id':'color-true','uiName':d['clientControls'][0]['uiName'],'value':[.9,.7,.8,.5]}
+        d['clientControls'].append(c)
+        color=inspect(container(d))['controls'][-1]
+        self.assertEqual(color,{'label':'Title','type':4,'kind':'declared-color','rgba':[.9,.7,.8,.5],'swatch':'#e6b3cc'})
+        self.assertEqual(inspect(container(d|{'apiVersion':'1.5'}))['controls'][-1]['kind'],'unsupported')
+        for value in ([],[0,0,0],[0,0,-1,1],[0,0,0,1.1],[0,0,True,1]):
+            c['value']=value
+            with self.assertRaises(ValueError):
+                inspect(container(d))

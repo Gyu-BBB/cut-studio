@@ -18,8 +18,8 @@
   };
   by('mogrt-open').addEventListener('click',()=>{
     by('mogrt-title').textContent=lang('MOGRT 템플릿 검사','Inspect MOGRT template');
-    by('mogrt-hint').textContent=lang('템플릿 선언만 검사해요. 원할 때 소스 텍스트만 새 컷 스튜디오 제목으로 넣을 수 있어요. MOGRT는 실행·설치하지 않아요.',
-      'Inspects template declarations. You can optionally add source text as a new Cut Studio title. MOGRTs are never run or installed.');
+    by('mogrt-hint').textContent=lang('템플릿 선언만 검사해요. 소스 텍스트와 직접 고른 색을 새 제목으로 넣을 수 있어요. MOGRT는 실행·설치하지 않아요.',
+      'Inspects template declarations. Optionally create a native title with source text and a swatch you pick. MOGRTs are never run or installed.');
     context=getContext?.();
     by('mogrt-label').textContent=lang('MOGRT 파일','MOGRT file');
     by('mogrt-close').setAttribute('aria-label',lang('닫기','Close'));
@@ -42,27 +42,44 @@
       const data=await response.json();if(request!==current||!dialog.open)return;
       text('h3',data.name+' · API '+data.apiVersion,report);
       const list=text('dl','',report);
+      // Manual selection only. An exposed color is not automatically related to
+      // any particular source text, font, animation or other authored control.
+      const swatches=data.controls.filter(c=>c.kind==='declared-color'&&c.rgba[3]===1&&/^#[a-f0-9]{6}$/.test(c.swatch));
+      let chooseColor;
+      if(swatches.length&&data.controls.some(c=>c.kind==='text'&&nativeText(c.value))){
+        const label=text('label',lang('새 제목의 글자색을 직접 선택: ','Manually choose the new title color: '),report);
+        chooseColor=document.createElement('select');chooseColor.id='mogrt-title-swatch';label.append(chooseColor);
+        chooseColor.append(new Option(lang('흰색 기본값','Default white'),''));
+        swatches.forEach((c,i)=>chooseColor.append(new Option(c.label+' · '+c.swatch,i)));
+        list.before(label);
+      }
       for(const c of data.controls){
         text('dt',c.label||lang('이름 없음','Unnamed control'),list);
         const row=text('dd',c.kind==='text'?c.value:c.kind==='slider'?
           lang('슬라이더','Slider')+' '+c.value+' ('+c.min+'–'+c.max+')':
+          c.kind==='declared-color'?lang('선언 색 ','Declared color ')+c.swatch+' · '+lang('알파 ','alpha ')+c.rgba[3]:
           lang('미지원 타입 ','Unsupported type ')+c.type,list);
+        if(c.kind==='declared-color'&&/^#[a-f0-9]{6}$/.test(c.swatch)){
+          const chip=text('span',' ■',row);chip.style.color=c.swatch;chip.style.opacity=String(c.rgba[3]);chip.setAttribute('aria-hidden','true');
+          row.title='RGBA: '+c.rgba.join(', ');
+        }
         const value=c.kind==='text'?nativeText(c.value):null;
         if(value&&context&&addTitle){
           const action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
           action.type='button';action.dataset.mogrtPlainTitle='1';
-          action.title=lang('텍스트만 가져와요. 디자인, 글꼴, 색, 애니메이션, 효과는 가져오지 않아요.',
-            'Text only. Template layout, font, color, animation and effects are not carried over.');
+          action.title=lang('텍스트와 직접 선택한 글자색만 사용해요. 디자인, 글꼴, 애니메이션, 효과는 가져오지 않아요.',
+            'Uses the text and any manually chosen swatch. Template layout, font, animation, and effects are not carried over.');
           action.addEventListener('click',()=>{
             if(!dialog.open||request!==current)return;
-            if(addTitle(context,value))dialog.close();
+            const swatch=chooseColor?.value?swatches[Number(chooseColor.value)]?.swatch:undefined;
+            if(addTitle(context,value,swatch))dialog.close();
             else notice.textContent=lang('프로젝트가 바뀌었거나 제목을 넣을 자리가 없어요.','The project changed or has no room for this title.');
           });
         }
       }
       if(report.querySelector('[data-mogrt-plain-title]')){
-        const note=text('p',lang('일반 제목은 글자만 사용해요. 원본 레이아웃·글꼴·색상·애니메이션·효과는 포함되지 않아요.',
-          'A plain title uses only the text. Original layout, fonts, colors, animation and effects are not included.'),report);
+        const note=text('p',lang('일반 제목은 글자와 직접 선택한 색만 사용해요. 원본 레이아웃·글꼴·애니메이션·효과는 포함되지 않아요.',
+          'A plain title uses text and an optional manually chosen color. Original layout, fonts, animation, and effects are not included.'),report);
         list.before(note);
       }
       const deps=text('dl','',report);

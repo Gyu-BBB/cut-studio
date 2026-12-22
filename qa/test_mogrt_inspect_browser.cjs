@@ -40,7 +40,7 @@ const external=process.env.CUT_STUDIO_ADOBE_MOGRT_TUTORIAL;
   let report=await p.$eval('#mogrt-report',n=>n.textContent);
   assert.match(report,/Sports Title.*Color Choice슬라이더/);
   assert.equal(await p.$$('#mogrt-report [data-mogrt-plain-title]').then(x=>x.length),external?3:1);
-  assert.match(report,/원본 레이아웃·글꼴·색상·애니메이션·효과는 포함되지/);
+  assert.match(report,/원본 레이아웃·글꼴·애니메이션·효과는 포함되지/);
   if(external){
    assert.match(report,/Text line 1GET TO THE/);assert.match(report,/SolProMedium-Italic/);assert.match(report,/ADBE Box Blur2/);
    assert.equal(await display(filesByName['Sports Lower Third (CSV)'],'2개 컨트롤 선언'),200);
