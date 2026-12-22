@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import marker_placement, apple_eq_local, native_tone
+from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
@@ -682,7 +683,7 @@ def validate(d, *, isolated_assets=None):
         tracks[t['id']]={'id':t['id'],'name':slug(t.get('name'),'트랙'),'type':t['type'],'muted':bool(t.get('muted')),'locked':t.get('locked') is True,'syncRipple':t.get('syncRipple') is True}
         if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
         else:
-            gain=round(number(t.get('audioGainDb'),0,-36,12),1)
+            gain=round(number(t.get('audioGainDb'),0,MIN_GAIN_DB,MAX_GAIN_DB),1)
             if gain:tracks[t['id']]['audioGainDb']=gain
             if t.get('audioSolo') is True:tracks[t['id']]['audioSolo']=True
     assets={}

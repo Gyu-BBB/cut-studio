@@ -9,6 +9,7 @@ import re
 import stat
 import threading
 
+from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS, stored_gain_tenths, preview_track_gain
 from marker_placement import MAX_MARKERS, preview_marker_placement, preview_marker_move, preview_marker_omission
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
@@ -331,7 +332,7 @@ class ProjectStore:
             if any(k in raw and type(raw[k]) is not bool for k in ('audioSolo','syncRipple')):
                 _fault('INVALID_PROJECT')
             gain=raw.get('audioGainDb',0)
-            if type(gain) not in (int,float) or not -36<=gain<=12 or abs(gain-round(gain,1))>1e-8:
+            if stored_gain_tenths(gain) is None:
                 _fault('INVALID_PROJECT')
             # The saved-project normalizer strips mixer controls from caption tracks.
             if is_caption:
@@ -346,6 +347,20 @@ class ProjectStore:
                                    and (not active_solo or row['audioSolo']))
         return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,
                 'audioSoloActive':active_solo,'tracks':rows}
+
+    def preview_track_gain(self,project_id,track_id,gain_tenths_db,expected_revision):
+        _id(project_id); _id(track_id); _int(gain_tenths_db,MIN_GAIN_TENTHS,MAX_GAIN_TENTHS)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_track_gain(project,{'projectId':project_id,'trackId':track_id,
+            'gainTenthsDb':gain_tenths_db,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
 
     def get_timeline_guides(self, project_id, expected_revision):
         """Read marker positions and authored export bounds without exposing labels."""

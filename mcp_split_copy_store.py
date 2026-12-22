@@ -5,6 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS, track_gain_copy
 from edit_slide import slide_copy, public_slide
 from edit_roll import roll_copy, public_roll
 from marker_placement import MARKER_KIND, marker_copy, marker_move_copy, marker_omit_copy
@@ -537,5 +538,38 @@ class ApprovedSlideCopyStore(PrivateApprovedCopyPublisher):
                 'centerClipId':center_clip_id,'rightClipId':right_clip_id,'trackId':track_id,
                 'deltaFrames':delta_frames,'expectedRevision':expected_revision},new_project_id=uuid4().hex))
             response=public_slide(result)
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedTrackGainCopyStore(PrivateApprovedCopyPublisher):
+    """One exact track mixer gain value in a separate approved native copy."""
+
+    def __init__(self,data_root,approval):
+        project_id,track_id,gain,revision=approval
+        _id(project_id); _id(track_id); _int(gain,MIN_GAIN_TENTHS,MAX_GAIN_TENTHS)
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_TRACK_GAIN_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_track_gain_copy(self,project_id,track_id,gain_tenths_db,expected_revision):
+        if type(gain_tenths_db) is not int or (project_id,track_id,gain_tenths_db,expected_revision)!=self._approval:
+            raise ReadFault('TRACK_GAIN_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(track_gain_copy(project,{'projectId':project_id,'trackId':track_id,
+                'gainTenthsDb':gain_tenths_db,'expectedRevision':expected_revision},new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response

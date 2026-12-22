@@ -302,3 +302,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 This exclusive approved mode adds `apply_approved_slide_copy` with identical arguments. Its one approved ordered tuple is checked again against the saved revision. All three geometry changes publish together in a newly generated UUID project in pinned owner-only storage; the old project, all media and every other clip are untouched. The response contains only redacted geometry and revision metadata. This is the narrow saved-snapshot subset of browser CUT-15 Slide, not a generic transaction, linked editing, or arbitrary media/command access mode.
+
+### Track mixer gain in a new project copy
+
+`--enable-track-gain-preview` exposes `preview_track_gain(project_id, track_id, gain_tenths_db, expected_revision)`. The value is an exact signed integer in tenths of a decibel, from −360 to 120 (−36.0 to +12.0 dB), for a single unlocked non-caption audio or visual track. For example, `-65` is −6.5 dB; `0` removes any saved gain override to match the native mixer. Requests outside the range, fractional/bool wire values, no-ops and caption or locked tracks are rejected rather than clamped. The result contains saved and requested gains, not track names, audio meter readings or loudness estimates.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-track-gain-copy SOURCE_ID TRACK_ID SIGNED_GAIN_TENTHS_DB sha256:REVIEWED_REVISION
+```
+
+This exclusive mode adds `apply_approved_track_gain_copy` with the exact same approved fields. Its one atomic UUID publication changes just the selected track's native gain and the project ID in the new copy; mute, solo, other tracks, clip timing, all assets and the original file are unchanged. Neither preview nor application reads or renders audio. This is a saved metadata operation, not an audio effect, render or loudness tool.

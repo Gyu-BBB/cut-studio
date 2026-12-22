@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-track-gain-preview',('preview_track_gain',),'read_only',False,False,'Exact saved mixer gain preview on one unlocked non-caption track; no audio analysis.'),
+    ('--approve-track-gain-copy',('preview_track_gain','apply_approved_track_gain_copy'),'approved_copy_only',True,False,'One approved exact mixer gain value in a new native project only.'),
     ('--enable-slide-preview',('preview_slide_clip',),'read_only',False,False,'Exact saved-revision three-clip slide preflight on one ordered adjacent track.'),
     ('--approve-slide-copy',('preview_slide_clip','apply_approved_slide_copy'),'approved_copy_only',True,False,'One approved atomic adjacent three-clip slide in a new project.'),
     ('--enable-roll-preview',('preview_roll_cut',),'read_only',False,False,'Exact saved-revision shared cut between two ordered adjacent plain A/V clips.'),
