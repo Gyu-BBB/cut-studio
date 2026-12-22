@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/styles.css">
 <script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
 <script defer src="/compound-mask.js"></script>
-<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/fill-layer.js"></script><script defer src="/pat-pattern.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script>
+<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/grd-gradient.js"></script><script defer src="/fill-layer.js"></script><script defer src="/pat-pattern.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -223,15 +223,17 @@
 <dialog id="fill-layer-dialog" aria-labelledby="fill-layer-heading">
 <header class="modal-head"><h2 id="fill-layer-heading">채우기 레이어</h2><button id="fill-layer-close" type="button" title="닫기" aria-label="닫기">×</button></header>
 <form id="fill-layer-form">
-  <label>채우기 종류<select id="fill-layer-mode"><option value="solid">단색</option><option value="gradient">선형 그라디언트</option><option value="checker">체커 패턴</option></select></label>
+  <label>채우기 종류<select id="fill-layer-mode"><option value="solid">단색</option><option value="gradient">선형 그라디언트</option><option value="checker">체커 패턴</option><option value="grd" hidden>가져온 GRD</option></select></label>
+  <label>Photoshop GRD 가져오기<input id="fill-grd-file" type="file" accept=".grd"></label>
   <canvas id="fill-layer-preview" aria-label="채우기 레이어 미리보기"></canvas>
   <div class="fill-layer-fields">
-    <label>첫 번째 색<input id="fill-layer-first" type="color" value="#ff0000"></label>
+    <label id="fill-layer-first-control">첫 번째 색<input id="fill-layer-first" type="color" value="#ff0000"></label>
     <label id="fill-layer-second-control">두 번째 색<input id="fill-layer-second" type="color" value="#0000ff"></label>
     <label id="fill-layer-angle-control">그라디언트 각도 (°)<input id="fill-layer-angle" type="number" min="0" max="359" step="1" value="0"></label>
     <label id="fill-layer-size-control">패턴 크기 (px)<input id="fill-layer-size" type="number" min="6" max="128" step="1" value="32"></label>
     <label>채우기 알파 (%)<input id="fill-layer-opacity" type="number" min="0" max="100" step="1" value="100"></label>
   </div>
+  <div id="fill-grd-stops" hidden></div>
   <p id="fill-layer-status" role="status"></p>
   <div class="form-actions"><button id="fill-layer-save" type="submit" class="primary">채우기 적용</button></div>
 </form>

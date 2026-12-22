@@ -484,6 +484,8 @@ window.CutStudioLocale = (() => {
   "패턴 반복 미리보기": "Pattern repeat preview",
   "패턴 레이어 추가": "Add pattern layer",
   "패턴 레이어를 추가할 트랙과 프로젝트 한도를 확인하세요.": "Check the destination track and project limits before adding the pattern.",
+  "Photoshop GRD 가져오기": "Import Photoshop GRD",
+  "가져온 GRD": "Imported GRD",
   "채우기 레이어": "Fill layer",
   "채우기 종류": "Fill type",
   "단색": "Solid",
