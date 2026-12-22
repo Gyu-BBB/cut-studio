@@ -2610,7 +2610,7 @@
       addedDefaults:['markers','exportRange'].filter(k=>report.addedDefaults.includes(k))};
     const url=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)+'\n'],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='cut-studio-migration-summary.json';
-    a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+    a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
   });
   button('project-migration-copy',async()=>{
     const state=migration;

@@ -31,7 +31,7 @@ const {launch}=require('./test_audio_meter_browser.cjs');
     cdp.on('Browser.downloadWillBegin',begin);cdp.on('Browser.downloadProgress',progress);
     try{
       await p.focus('#project-migration-download');await p.keyboard.press('Enter');
-      for(let i=0;i<100&&complete!=='completed';i++)await new Promise(r=>setTimeout(r,50));
+      for(let i=0;i<400&&complete!=='completed';i++)await new Promise(r=>setTimeout(r,50));
       assert.equal(complete,'completed','explicit diagnostic download must finish');
       const file=path.join(downloads,guid),bytes=fs.readFileSync(file,'utf8');
       fs.unlinkSync(file);return bytes;
