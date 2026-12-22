@@ -17,7 +17,7 @@ const {launch}=require('./test_audio_meter_browser.cjs');
    'Content-Type':'application/json','X-Cut-Studio':'local'},
    body:JSON.stringify({name:'disabled',width:320,height:180})});
   assert.equal(r.status,404);
-  for(const action of ['edl-preview','edl-export']){
+  for(const action of ['edl-scan','edl-preview','edl-export']){
    const t=await fetch(c.info+'api/fractional/'+action,{method:'POST',headers:{
     'Content-Type':'application/json','X-Cut-Studio':'local'},body:'{}'});
    assert.equal(t.status,404);

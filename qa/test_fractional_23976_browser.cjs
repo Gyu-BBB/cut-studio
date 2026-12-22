@@ -23,6 +23,8 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   await p.click('#frac-new');await p.waitForFunction(()=>document.querySelector('#frac-id').value.length===32);
   const id=await p.$eval('#frac-id',e=>e.value),open=()=>fetch(c.info+'api/fractional/projects/'+id).then(r=>r.json()).then(x=>x.project);
   assert.equal((await open()).frameRate,rate);
+  const validEdl='FCM: DROP FRAME\n001 CAM1 V C 00:00:00;00 00:00:00;01 00:00:00;00 00:00:00;01';
+  assert.equal((await call('api/fractional/edl-scan',{id,revision:1,edl:validEdl})).status,400);
   assert.equal(await p.$eval('#frac-start-tc',e=>e.value),'00:00:00:00');
   const apply=async(label)=>{await p.$eval('#frac-start-tc',(e,value)=>e.value=value,label);await p.click('#frac-start-apply');};
   await apply('00:00:00;01');assert.match(await p.$eval('#frac-status',e=>e.textContent),/올바른 NDF/);
