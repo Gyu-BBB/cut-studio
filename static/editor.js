@@ -1306,20 +1306,24 @@
     panel.append(el('p',null,tr(range?'현재 컷 전체를 덮는 앵글만 선택할 수 있어요.':'배속·정지 프레임·분리 오디오·추적 마스크가 있는 컷은 앵글을 바꿀 수 없어요.')));
     $('inspector').append(panel);
   }
-  function renderLayerShadow(clip){
-    $('layer-shadow-panel')?.remove();
+  function renderLayerStyle(clip,outline=false){
+    const prefix=outline?'layer-outline':'layer-shadow', keyName=outline?'layerOutline':'layerShadow';
+    $(prefix+'-panel')?.remove();
     if(clip?.kind!=='image')return;
-    const defaults={version:1,enabled:false,color:'#000000',opacity:55,x:24,y:18};
-    const panel=el('fieldset');panel.id='layer-shadow-panel';
-    panel.append(el('legend',null,tr('레이어 스타일 · 그림자')));
-    const d=clip.layerShadow??defaults;
-    const fields=[
+    const defaults=outline?{version:1,enabled:false,color:'#ffffff',opacity:100,width:4}:{version:1,enabled:false,color:'#000000',opacity:55,x:24,y:18};
+    const panel=el('fieldset');panel.id=prefix+'-panel';
+    panel.append(el('legend',null,tr(outline?'레이어 스타일 · 외곽선':'레이어 스타일 · 그림자')));
+    const d=clip[keyName]??defaults;
+    const fields=outline?[
+      ['enabled','외곽선 켜기','checkbox'],['color','외곽선 색','color'],
+      ['opacity','외곽선 불투명도 (%)','number',0,100],['width','외곽선 두께 (px)','number',1,16]
+    ]:[
       ['enabled','그림자 켜기','checkbox'],['color','그림자 색','color'],
       ['opacity','그림자 불투명도 (%)','number',0,100],
       ['x','그림자 X (프레임 px)','number',-256,256],['y','그림자 Y (프레임 px)','number',-256,256]
     ];
     for(const [key,label,type,min,max] of fields){
-      const node=el('input');node.type=type;node.id='layer-shadow-'+key;
+      const node=el('input');node.type=type;node.id=prefix+'-'+key;
       if(type==='checkbox')node.checked=d[key];
       else {
         node.value=d[key];
@@ -1328,15 +1332,15 @@
       node.addEventListener('change',()=>{
         const current=project.clips.find(c=>c.id===clip.id&&c.kind==='image');
         if(!current||clipLocked(current))return;
-        const saved=current.layerShadow??defaults;
+        const saved=current[keyName]??defaults;
         const value=type==='checkbox'?node.checked:type==='color'?node.value:Math.min(max,Math.max(min,Math.round(node.valueAsNumber)));
         if(type==='number'&&!Number.isFinite(value)){node.value=saved[key];return;}
         if(value===saved[key]){if(type==='number')node.value=value;return;}
-        updateClip(current.id,{layerShadow:{...saved,[key]:value}});
+        updateClip(current.id,{[keyName]:{...saved,[key]:value}});
       });
       const name=el('label',null,tr(label)+' ');name.append(node);panel.append(name);
     }
-    panel.append(el('p',null,tr('미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
+    panel.append(el('p',null,tr(outline?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 외곽선을 끄세요.':'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
     $('inspector').append(panel);
   }
   function renderInspector(){
@@ -1345,7 +1349,8 @@
     inspector?.render(project,clip?.id);
     renderLinkedSource(clip);
     renderMulticamAngle(clip);
-    renderLayerShadow(clip);
+    renderLayerStyle(clip);
+    renderLayerStyle(clip,true);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
@@ -1437,7 +1442,7 @@
     }
     return Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),time));
   }
-  const mosaicWarned=new Set();
+  const mosaicWarned=new Set(),outlineWarned=new Set();
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
@@ -1579,15 +1584,33 @@
           draw.shadowColor='rgba('+rgb.join(',')+','+(shadow.opacity/100)+')';
           draw.shadowBlur=0;draw.shadowOffsetX=shadow.x;draw.shadowOffsetY=shadow.y;
         }
+        const outline=c.kind==='image'&&c.layerOutline;
+        const drawStyled=(input,box,x,y,dw,dh)=>{
+          draw.drawImage(input,...box,x,y,dw,dh);
+          if(!outline?.enabled||!outline.opacity)return;
+          const raster=window.CutStudioLayerOutline?.image(input,box,dw,dh,outline);
+          if(!raster){
+            if(snap)throw Error(tr('외곽선 이미지 처리 한도를 넘었어요.'));
+            if(!outlineWarned.has(c.id)){
+              outlineWarned.add(c.id);notify('외곽선 이미지 처리 한도를 넘었어요.',true);
+            }
+            return;
+          }
+          draw.save();
+          try{
+            draw.shadowColor='rgba(0,0,0,0)';draw.filter='none';
+            draw.drawImage(raster,x-outline.width,y-outline.width,dw+2*outline.width,dh+2*outline.width);
+          }finally{draw.restore();}
+        };
         try{
           if(combined){
             const masked=combined.apply(colored,c.maskCompound,aw*size,ah*size,l,top,sw,sh,aw,ah);
-            draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
+            drawStyled(masked,[0,0,masked.width,masked.height],-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else if(soft){
             const fit=Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale);
             const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah,maskPose);
-            draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
-          }else draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
+            drawStyled(masked,[0,0,masked.width,masked.height],-aw*size/2,-ah*size/2,aw*size,ah*size);
+          }else drawStyled(colored,[l*fx,top*fy,sw*fx,sh*fy],(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
           if(!snap){
             if(c.lutId)diagnostics|=graded!==adjusted?1:4;
             if(colored!==graded)diagnostics|=2;

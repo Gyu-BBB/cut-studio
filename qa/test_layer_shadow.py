@@ -24,3 +24,17 @@ class LayerShadowTests(unittest.TestCase):
         self.proj['tracks'][0]['muted']=False
         self.doc['enabled']=False
         layer_shadow.require_video_supported(self.proj)
+
+    def test_outline_independent_schema_and_export_guard(self):
+        outline=dict(version=1,enabled=True,color='#00FF66',opacity=75,width=12)
+        self.assertEqual(layer_shadow.normalize_outline(outline),dict(outline,color='#00ff66'))
+        for patch in ({'width':False},{'width':17},{'width':0},{'opacity':101},{'x':1},{'color':'url(/foo)'}):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                layer_shadow.normalize_outline(dict(outline,**patch))
+        self.doc['enabled']=False
+        self.clip['layerOutline']=outline
+        with self.assertRaisesRegex(ValueError,'외곽선'):
+            layer_shadow.require_video_supported(self.proj,(31,35))
+        layer_shadow.require_video_supported(self.proj,(0,30))
+        outline['enabled']=False
+        layer_shadow.require_video_supported(self.proj)
