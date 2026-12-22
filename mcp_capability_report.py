@@ -78,6 +78,8 @@ MODES=(
     ('--approve-title-font-copy',('preview_title_font','apply_approved_title_font_copy'),'approved_copy_only',True,False,'One exact title font family in a new private copy; no text input or exposure.'),
     ('--enable-title-color-preview',('preview_title_color',),'read_only',False,False,'Exact opaque six-digit RGB preview for an ordinary title without label disclosure.'),
     ('--approve-title-color-copy',('preview_title_color','apply_approved_title_color_copy'),'approved_copy_only',True,False,'One exact title RGB color in a new project; no title text acceptance or disclosure.'),
+    ('--enable-video-fades-preview',('preview_video_fades',),'read_only',False,False,'Exact whole-frame ordinary picture fade-in/out pair, capped at half a clip.'),
+    ('--approve-video-fades-copy',('preview_video_fades','apply_approved_video_fades_copy'),'approved_copy_only',True,False,'One exact picture fade pair in a new native project; audio and originals stay unchanged.'),
     ('--enable-audio-fades-preview',('preview_audio_fades',),'read_only',False,False,'Exact whole-frame fade-in/out pair, individually limited to half of an ordinary audio clip.'),
     ('--approve-audio-fades-copy',('preview_audio_fades','apply_approved_audio_fades_copy'),'approved_copy_only',True,False,'One exact audio fade pair in a new native project; no crossfade, playback or export.'),
     ('--enable-clip-position-preview',('preview_clip_position',),'read_only',False,False,'Exact paired 0–100% X/Y native position preview on an ordinary image/video clip.'),

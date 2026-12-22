@@ -14,7 +14,7 @@ _SPECIAL=('effects','lutId','motionKeys','transformKeys','maskKeys','maskFrameEd
           'fillDocument','brushDocument','vectorDocument','regionDocument','stampDocument')
 
 
-def ordinary_visual_error(saved,clip,track,clips,assets,*,kinds=('image','video')):
+def ordinary_visual_error(saved,clip,track,clips,assets,*,kinds=('image','video'),allow_existing_fades=False):
     """Reject nonordinary clips where a base scalar is not sufficient to describe the operation."""
     kind=clip.get('kind')
     if kind not in kinds or track['type']!='visual' or track.get('role')=='caption':
@@ -33,7 +33,7 @@ def ordinary_visual_error(saved,clip,track,clips,assets,*,kinds=('image','video'
         return _error('CLIP_VISUAL_UNAVAILABLE')
     if (saved.get('trackAdjustment') or saved.get('trackColorAdjustment') or any(clip.get(k) for k in _SPECIAL) or clip.get('maskShape','none')!='none'
         or clip.get('endX') is not None or clip.get('endY') is not None
-        or any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut'))):
+        or not allow_existing_fades and any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut'))):
         return _error('OPACITY_COMPOSITE_UNSUPPORTED')
     tid=track['id']
     for peer in clips.values():

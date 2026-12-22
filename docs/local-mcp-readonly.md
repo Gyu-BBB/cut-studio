@@ -497,3 +497,28 @@ Use --approve-export-range-marks-copy SOURCE_ID IN_FRAME OUT_EXCLUSIVE REVISION 
 Enable --enable-video-clip-retime-preview and provide exact project, clip, track and revision plus a setting. Use {"mode":"speed","rate_percent":125} for 50, 75, 125, 150 or 200 percent continuous playback at a fixed rate, or {"mode":"freeze","timeline_frame":35} to hold the visible frame from a position within the original clip. Only previously 1×, otherwise ordinary video with an imported same-rate integral frame-count hint qualifies. Existing source In, timeline placement and duration stay fixed. Faster playback needs more source frames; the native validator rejects insufficient source. Freeze uses one source frame and is silent. Masks, interpolation/curves, linked media, transitions, substantial effects and existing retiming are not silently removed.
 
 Use --approve-video-clip-retime-copy SOURCE_ID CLIP_ID TRACK_ID REVISION SETTING_JSON to apply exactly the reviewed operation inside one private new UUID project. The result publishes no media and changes no original files. No source files are opened by the tool; a native render or preview can still independently reject unavailable media.
+
+### Native picture fade-in / fade-out
+
+Use the exclusive --enable-video-fades-preview switch for the redacted
+preview_video_fades tool. The write mode is
+--approve-video-fades-copy SOURCE_ID CLIP_ID TRACK_ID FADE_IN_FRAMES FADE_OUT_FRAMES REVISION.
+Only the approved project, clip, track, pair of whole-frame durations and
+saved revision may be used once. The host adds a UUID project copy with
+only the native fadeIn/fadeOut seconds changed (frames divided by project
+fps); zero disables the corresponding fade. Each duration is bounded by
+half the clip's frame count. Existing audio fades, timing and media are
+unchanged. The default host continues to expose no writer. This mode
+does not render, download or read any source media.
+
+The eligible target is one ordinary video or image clip. Linked or
+retimed media, transitions, another clip overlapping it on the same
+track, dynamic opacity or transform keys, masks and other compositing
+dependencies are not accepted. It is a picture fade, not an audio fade
+or a transition between clips.
+
+The Mac Chrome QA applies six-frame fades using the manual inspector and
+via a separately approved official SDK host. The private 720p30 native
+ProRes4444 outputs agree on all 18 decoded RGBA64 frame hashes and exact
+28,800 stereo PCM24 samples. A separate alpha-plane read checks the
+rise from zero, plateau, and fall at the expected frame boundaries.

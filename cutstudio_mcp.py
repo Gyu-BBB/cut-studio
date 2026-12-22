@@ -1612,6 +1612,20 @@ class AudioFadesCopy(AudioFadesFields):
     sourceRevision: str
 
 
+class VideoFadesFields(AudioFadesFields):
+    clipKind: Literal['video','image']
+
+
+class VideoFadesPreview(VideoFadesFields):
+    kind: Literal['video_fades_preview']
+
+
+class VideoFadesCopy(VideoFadesFields):
+    kind: Literal['video_fades_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 PositionPercent=Annotated[int,Field(ge=POSITION_PERCENT_MIN,le=POSITION_PERCENT_MAX,strict=True)]
 
 
@@ -2692,7 +2706,9 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_size_copy': (TypeAdapter(TitleSizeArguments),TitleSizeArguments.__required_keys__, 'INVALID_TITLE_SIZE_COPY_ARGUMENTS'),
         'apply_approved_title_color_copy': (TypeAdapter(TitleColorArguments),TitleColorArguments.__required_keys__, 'INVALID_TITLE_COLOR_COPY_ARGUMENTS'),
         'preview_audio_fades': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_PREVIEW_ARGUMENTS'),
+        'preview_video_fades': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_VIDEO_FADES_PREVIEW_ARGUMENTS'),
         'apply_approved_audio_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_COPY_ARGUMENTS'),
+        'apply_approved_video_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_VIDEO_FADES_COPY_ARGUMENTS'),
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
@@ -2906,7 +2922,9 @@ def create_server(
     allow_clip_position_preview=False,
     allow_clip_position_copy=False,
     allow_audio_fades_preview=False,
+    allow_video_fades_preview=False,
     allow_audio_fades_copy=False,
+    allow_video_fades_copy=False,
     allow_title_size_preview=False,
     allow_title_size_copy=False,
     allow_title_color_preview=False,
@@ -3023,7 +3041,9 @@ def create_server(
         allow_clip_position_preview,
         allow_clip_position_copy,
         allow_audio_fades_preview,
+        allow_video_fades_preview,
         allow_audio_fades_copy,
+        allow_video_fades_copy,
         allow_title_size_preview,
         allow_title_size_copy,
         allow_title_color_preview,
@@ -3134,6 +3154,7 @@ def create_server(
         'Cut Studio Approved Title Color Copy' if allow_title_color_copy else
         'Cut Studio Approved Title Size Copy' if allow_title_size_copy else
         'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else
+        'Cut Studio Approved Video Fades Copy' if allow_video_fades_copy else
         'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
         'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else
@@ -3177,6 +3198,7 @@ def create_server(
           + (' One reviewed title color may change in a new project only; text is never disclosed.' if allow_title_color_copy else '')
           + (' One reviewed title size may change in a new project only; text is never disclosed.' if allow_title_size_copy else '')
           + (' One reviewed audio fade pair may change in a new project only.' if allow_audio_fades_copy else '')
+          + (' One reviewed picture fade pair may change in a new project only.' if allow_video_fades_copy else '')
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
@@ -4200,6 +4222,29 @@ def create_server(
             try:return store.apply_approved_audio_fades_copy(project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_video_fades_preview or allow_video_fades_copy:
+        @server.tool(annotations=safety)
+        def preview_video_fades(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                fade_in_frames:FadeFrameCount,fade_out_frames:FadeFrameCount,
+                                expected_revision:Revision)->VideoFadesPreview:
+            """Preview the exact timeline-frame fade pair on one plain video or image clip, without media reads."""
+            try:return store.preview_video_fades(project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_video_fades_copy:
+        from mcp_split_copy_store import ApprovedVideoFadesCopyStore
+        if not isinstance(store,ApprovedVideoFadesCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_video_fades_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            fade_in_frames:FadeFrameCount,fade_out_frames:FadeFrameCount,
+                                            expected_revision:Revision)->VideoFadesCopy:
+            """Apply both reviewed fade durations in a new native project; never touch media."""
+            try:return store.apply_approved_video_fades_copy(project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_clip_position_preview or allow_clip_position_copy:
         @server.tool(annotations=safety)
         def preview_clip_position(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -4862,6 +4907,11 @@ def main():
     modes.add_argument('--approve-audio-fades-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FADE_IN_FRAMES','FADE_OUT_FRAMES','REVISION'),
                        help='Allow one reviewed audio fade pair in a new project only.')
+    modes.add_argument('--enable-video-fades-preview',action='store_true',
+                       help='Enable read-only exact-revision single-picture-clip fade preview.')
+    modes.add_argument('--approve-video-fades-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FADE_IN_FRAMES','FADE_OUT_FRAMES','REVISION'),
+                       help='Allow one reviewed picture fade pair in a new project only.')
     modes.add_argument('--enable-clip-position-preview',action='store_true',
                        help='Enable read-only exact-revision paired clip position preview.')
     modes.add_argument('--approve-clip-position-copy',nargs=6,action='append',
@@ -5317,6 +5367,14 @@ def main():
             if any(not v.isascii() or not v.isdecimal() or len(v)>5 for v in (fade_in,fade_out)):
                 raise ReadFault('INVALID_AUDIO_FADES_COPY_APPROVAL')
             store=ApprovedAudioFadesCopyStore(args.data_root,(pid,cid,tid,int(fade_in),int(fade_out),rev))
+        elif args.approve_video_fades_copy is not None:
+            from mcp_split_copy_store import ApprovedVideoFadesCopyStore
+            if len(args.approve_video_fades_copy)!=1:
+                raise ReadFault('INVALID_VIDEO_FADES_COPY_APPROVAL')
+            pid,cid,tid,fade_in,fade_out,rev=args.approve_video_fades_copy[0]
+            if any(not v.isascii() or not v.isdecimal() or len(v)>5 for v in (fade_in,fade_out)):
+                raise ReadFault('INVALID_VIDEO_FADES_COPY_APPROVAL')
+            store=ApprovedVideoFadesCopyStore(args.data_root,(pid,cid,tid,int(fade_in),int(fade_out),rev))
         elif args.approve_clip_position_copy is not None:
             from mcp_split_copy_store import ApprovedClipPositionCopyStore
             if len(args.approve_clip_position_copy)!=1:
@@ -5514,7 +5572,9 @@ def main():
                       allow_clip_position_preview=args.enable_clip_position_preview,
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,
+                      allow_video_fades_preview=args.enable_video_fades_preview,
                       allow_audio_fades_copy=args.approve_audio_fades_copy is not None,
+                      allow_video_fades_copy=args.approve_video_fades_copy is not None,
                       allow_title_size_preview=args.enable_title_size_preview,
                       allow_title_size_copy=args.approve_title_size_copy is not None,
                       allow_sdr_white_balance_preview=args.enable_sdr_white_balance_preview,
