@@ -355,3 +355,12 @@
 #shortcut-reset{justify-self:start}
 #shortcut-status:not(:empty){color:var(--accent)}
 #shortcut-list kbd{padding:3px 5px;border:1px solid #434654;border-radius:4px;overflow-wrap:anywhere}
+
+#caption-style-dialog{width:min(460px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:#1e1f27;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0}
+#caption-style-dialog::backdrop{background:#08090cbe}
+#caption-style-form{display:grid;gap:9px;padding:16px}
+#caption-style-form h2,#caption-style-form p{margin:0}
+#caption-style-form label{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,1fr);gap:8px;align-items:center}
+#caption-style-form input,#caption-style-form select{min-width:0;max-width:100%;color:inherit;background:#15171d;border:1px solid var(--line);border-radius:6px;padding:5px}
+#caption-style-form input[type=color]{width:100%;height:32px}
+#caption-style-form>div{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}

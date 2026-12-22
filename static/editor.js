@@ -1967,6 +1967,13 @@
   });
   window.CutStudioCaptions?.mount({
     project:()=>project,notify,
+    applyStyle:(id,trackId,style)=>{
+      if(project.id!==id||!project.tracks.some(t=>t.id===trackId&&t.role==='caption'&&!t.locked))return false;
+      const cues=project.clips.filter(c=>c.trackId===trackId&&c.kind==='text');
+      if(!cues.length)return false;
+      mutate(()=>{for(const cue of cues)Object.assign(cue,style);});
+      return true;
+    },
     insert:(id,rows,title)=>{
       if(project.id!==id||!rows.length||project.tracks.length>=16||project.clips.length+rows.length>180)return false;
       const track={id:uid(),name:title,type:'visual',role:'caption',muted:false};
