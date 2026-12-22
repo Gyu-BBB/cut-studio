@@ -5,6 +5,7 @@ import re
 import uuid
 
 MAX_BYTES=2*1024**2
+MAX_DETAILS=100
 FIELDS=('version','id','name','width','height','fps','tracks','assets','clips')
 ARRAYS={'tracks':16,'assets':500,'clips':180,'markers':100}
 SRC_FIELDS=('name','type','width','height','duration','hasAudio')
@@ -32,26 +33,26 @@ def parse(data):
 
 def _compare(a,b,where,issues,depth=0):
     """Only existing authored values are binding. Missing newer defaults may be added."""
-    if len(issues)>=100:return
+    if len(issues)>MAX_DETAILS:return
     if isinstance(a,dict) and isinstance(b,dict) and depth<12:
         for i,(key,value) in enumerate(a.items(),1):
-            if len(issues)>=100:break
+            if len(issues)>MAX_DETAILS:break
             name=key if re.fullmatch(r'[A-Za-z][A-Za-z0-9]{0,45}',key) else f'field{i}'
             target=f'{where}.{name}' if where else name
             if key in b:_compare(value,b[key],target,issues,depth+1)
-            else:issues.append({'kind':'field','name':target,'block':True})
+            else:issues.append({'kind':'field','name':target,'reason':'omitted','block':True})
     elif isinstance(a,list) and isinstance(b,list) and len(a)==len(b) and depth<12:
         for i,(first,second) in enumerate(zip(a,b),1):
-            if len(issues)>=100:break
+            if len(issues)>MAX_DETAILS:break
             _compare(first,second,f'{where}[{i}]',issues,depth+1)
     elif a!=b or type(a) is not type(b) and (type(a) not in (int,float) or type(b) not in (int,float)):
-        issues.append({'kind':'field','name':where,'block':True})
+        issues.append({'kind':'field','name':where,'reason':'changed','block':True})
 
 def review(data,inspect_project,validate):
     src=parse(data)
     issues=[];missing=[];ready=None
     report={'revision':hashlib.sha256(data).hexdigest(),'sourceVersion':None,
-            'targetVersion':1,'missing':missing,'issues':issues,'addedDefaults':[],'canCopy':False}
+            'targetVersion':1,'comparison':'not-run','missing':missing,'issues':issues,'addedDefaults':[],'canCopy':False}
     if isinstance(src.get('version'),int) and not isinstance(src['version'],bool) and abs(src['version'])<=10000:report['sourceVersion']=src['version']
     if report['sourceVersion']!=1:
         issues.append({'kind':'format','block':True});return report,None
@@ -70,6 +71,8 @@ def review(data,inspect_project,validate):
             issues.append({'kind':'asset','name':old.get('id',f'#{i}'),'block':True})
     if len(src['assets'])!=len(ready['assets']):issues.append({'kind':'invalid','block':True})
     _compare({k:v for k,v in src.items() if k!='assets'},{k:v for k,v in ready.items() if k!='assets'},'',issues)
+    report['comparison']='limited' if len(issues)>MAX_DETAILS else 'complete'
+    del issues[MAX_DETAILS:]
     report['addedDefaults']=[k for k in ('markers','exportRange') if k not in src]
     report['canCopy']=not issues
     return report,ready if report['canCopy'] else None
