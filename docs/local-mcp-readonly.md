@@ -335,3 +335,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 Use \`true\` or \`false\` literally. The exclusive mode also exposes \`apply_approved_track_mute_copy\` with the exact approved project, track, Boolean and saved revision. One owner-only pinned UUID copy is published without replacing existing files. The only selected track value changed is its explicit native \`muted\` Boolean; project identity changes for the copy. Responses do not include names or media. There is no original write, audio processing or concealment of any copied source asset.
+
+### Clip volume in a new project copy
+
+\`--enable-clip-volume-preview\` exposes \`preview_clip_volume(project_id, clip_id, track_id, volume_percent, expected_revision)\`. The exact desired whole-number volume is 0–200 percent, matching the browser inspector (native storage 0–2). The returned previous value is the native scalar so an existing fractional percentage is not rounded away. The clip must be audio or saved video with declared audio, on its exact unlocked track. Retimed, linked, detached, caption, silent video and unsupported clips are outside this mode. It does not inspect original media or read meters. Requests for the same value are rejected.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-volume-copy SOURCE_ID CLIP_ID TRACK_ID VOLUME_PERCENT sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive host also exposes \`apply_approved_clip_volume_copy\` for the exact approved tuple. A wholly new UUID project is published atomically in the pinned owner-only projects directory. Only its project ID and the selected clip's explicit \`volume\` field change. All existing fades, effects, track settings, timing, original files and referenced media are preserved. This is saved metadata only, with no editing of media, rendering, or output claim.
