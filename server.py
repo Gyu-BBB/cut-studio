@@ -1035,6 +1035,9 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if 'aafReferenceBinding' in d:
+        identity=aaf_export.reference_binding(d['aafReferenceBinding'],assets)
+        if identity:result['aafReferenceBinding']=identity
     if 'aafTimecode' in d:
         c=d['aafTimecode']
         if (type(c) is not dict or c.keys()!={'fps','startFrame'} or type(c['fps']) is not int
@@ -2535,9 +2538,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,long_source_clock.inspect(asset,path,FFPROBE,file_input))
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
-                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo'} or type(raw.get('pairedStereo',False)) is not bool:
+                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo','preserveReferences'} or type(raw.get('pairedStereo',False)) is not bool or type(raw.get('preserveReferences',False)) is not bool:
                     return self.payload(422,{'reason':'consent'})
-                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False)))
+                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False),preserve_references=raw.get('preserveReferences',False)))
                 except aaf_export.ExportError as exc:return self.payload(422,{'reason':str(exc)})
                 self.send_response(200);self.safety();self.send_header('Content-Type','application/octet-stream')
                 self.send_header('Content-Disposition','attachment; filename="cut-studio-offline-cuts.aaf"')

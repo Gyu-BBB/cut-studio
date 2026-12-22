@@ -34,13 +34,13 @@ class InspectorError(ValueError):
     pass
 
 
-def inspect(data, *, offline=False):
+def inspect(data, *, offline=False, bindings=False):
     if not LOCK.acquire(blocking=False):raise InspectorError('limit')
-    try:return inspect_one(data,offline=offline)
+    try:return inspect_one(data,offline=offline,bindings=bindings)
     finally:LOCK.release()
 
 
-def inspect_one(data, *, offline=False):
+def inspect_one(data, *, offline=False, bindings=False):
     if not data.startswith(CFBF) or not 512<=len(data)<=MAX_BYTES:
         raise InspectorError('format')
     configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
@@ -50,7 +50,7 @@ def inspect_one(data, *, offline=False):
     with tempfile.TemporaryDirectory(prefix='cut-aaf-inspect-') as d:
         p=Path(d)/'document.aaf';p.write_bytes(data)
         try:
-            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p),*(['--offline'] if offline else [])],cwd=d,
+            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p),*(['--offline-bindings'] if offline and bindings else ['--offline'] if offline else [])],cwd=d,
                 env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5)
         except (OSError,subprocess.TimeoutExpired) as exc:
             raise InspectorError('limit') from exc
@@ -171,7 +171,7 @@ def document(aaf2,p):
         return {'mode':'inspect-only','compositionId':uid(comp.mob_id),'tracks':tracks}
 
 
-def offline_document(aaf2,p):
+def offline_document(aaf2,p,*,bindings=False):
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     with aaf2.open(p,'r') as f:
         if len(f.content.mobs) not in (5,7,9) or len(f.content.essencedata):
@@ -187,6 +187,7 @@ def offline_document(aaf2,p):
         fps=rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
         check(fps in (24,25,30))
         metas={}
+        identity={}
         seen={uid(composition.mob_id)}
         lanes=[(picture,'video','Picture',fps)]
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
@@ -221,7 +222,8 @@ def offline_document(aaf2,p):
                 check(type(terminal) is c.Filler and terminal.media_kind==kind)
                 full=bounded(terminal.length,1)
                 check(link.length==full)
-                return {'key':f'{key}-{len(sources)+1}','sourceTotal':full,'slot':ms.slot_id,'id':ref}
+                return {'key':f'{key}-{len(sources)+1}','sourceTotal':full,'slot':ms.slot_id,'id':ref,
+                        'sourceSlot':ss.slot_id,'sourceMob':uid(source.mob_id)}
             unit=clock//fps
             check(clock%fps==0)
             cuts=[];cursor=0;gap=False;dissolve=None
@@ -265,6 +267,11 @@ def offline_document(aaf2,p):
             if track_gain is not None:base['trackGainPpm']=track_gain
             if len(sources)==1:
                 source=next(iter(sources.values()))
+                if (bindings and not paired_stereo
+                    and all(type(slot) is int and 0<slot<=65535 for slot in (source['slot'],source['sourceSlot']))
+                    and all(source[k].startswith('urn:smpte:umid:060a2b34.') for k in ('id','sourceMob'))):
+                    identity[key]={'masterId':source['id'],'masterSlot':source['slot'],'sourceId':source['sourceMob'],
+                                   'sourceSlot':source['sourceSlot'],'span':source['sourceTotal']}
                 plain=[{k:v for k,v in x.items() if k!='sourceKey'} for x in cuts]
                 metas[key]={**base,'sourceTotal':source['sourceTotal'],'sourceId':source['id'],
                             **(plain[0] if len(plain)==1 else {'cuts':plain})}
@@ -284,7 +291,8 @@ def offline_document(aaf2,p):
         start=bounded(stamp.start)
         check(start+ending<=86400*fps)
         return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
-                **({'compositionStartFrame':start} if start else {})}
+                **({'compositionStartFrame':start} if start else {}),
+                **({'referenceBindings':identity} if set(identity)=={'video','audio'} else {})}
 
 
 if __name__=='__main__':
@@ -294,7 +302,9 @@ if __name__=='__main__':
         import aaf2
         if aaf2.__version__!=PIN:raise InspectorError('parser')
         container_bounds(sys.argv[1])
-        result=offline_document(aaf2,sys.argv[1]) if sys.argv[2:]==['--offline'] else document(aaf2,sys.argv[1])
+        flags=sys.argv[2:]
+        result=(offline_document(aaf2,sys.argv[1],bindings=flags==['--offline-bindings'])
+                if flags in (['--offline'],['--offline-bindings']) else document(aaf2,sys.argv[1]))
     except MemoryError:
         result={'reason':'limit'}
     except ImportError:

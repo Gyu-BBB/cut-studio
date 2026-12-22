@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const words={
-    ko:{origin:'컴포지션 시작 타임코드 (NDF, 컷 위치와 별도)',title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
+    ko:{references:'다시 연결한 AAF의 원본 식별자를 새 파일에 유지 (이전 파일과 연결될 수 있음)',referenceBinding:'수동으로 다시 연결한 영상 원본과 모노 WAV 한 개씩이 그대로 쓰일 때만 원본 식별자를 유지할 수 있어요.',origin:'컴포지션 시작 타임코드 (NDF, 컷 위치와 별도)',title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 원본은 트랙당 두 개까지 연결해요. 영상 컷은 두 개, 48kHz PCM16 WAV는 모노만 사용하면 네 개까지 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
@@ -18,7 +18,7 @@
       parser:'별도의 로컬 AAF 작업기가 설정되지 않았거나 실행하지 못했어요. 자동 설치하지 않습니다.',
       limit:'다른 AAF 작업이 실행 중이거나 시간 한도를 넘었어요.',structure:'AAF 파일을 만들지 못했어요.',
     },
-    en:{origin:'Composition start timecode (NDF, separate from cut positions)',title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
+    en:{references:'Keep the relinked AAF source identifiers (the two files may be correlated)',referenceBinding:'Source identifiers can only be retained while the same manually relinked video and mono WAV originals are used.',origin:'Composition start timecode (NDF, separate from cut positions)',title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports two silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
@@ -113,20 +113,26 @@
       showOrigin($('origin'),stamp?.startFrame,stamp?.fps,w().origin);
       $('open').textContent=$('heading').textContent=w().title;
       $('note').textContent=w().note;$('ack').textContent=w().ack;
+      $('references-label').textContent=w().references;
       $('save').textContent=w().save;$('stereo-label').textContent=w().stereo;
       $('timing').textContent=w().timing;$('timing').title=w().timingHint;$('close').setAttribute('aria-label',w().close);tell(msg);
     }
     function buttons(){
       $('approved').disabled=busy;
+      const bound=!!getProject()?.aafReferenceBinding&&!$('stereo').checked;
+      $('references-row').hidden=!bound;
+      $('references').disabled=busy||!bound;
+      if(!bound)$('references').checked=false;
       $('save').disabled=busy||!$('approved').checked;
       $('timing').disabled=busy||!latest;
     }
     $('open').addEventListener('click',()=>{
-      ticket++;latest=null;busy=false;$('approved').checked=false;buttons();tell(null);labels();$('dialog').showModal();
+      ticket++;latest=null;busy=false;$('approved').checked=false;$('references').checked=false;buttons();tell(null);labels();$('dialog').showModal();
     });
     $('close').addEventListener('click',()=>$('dialog').close());
     $('dialog').addEventListener('close',()=>{ticket++;latest=null;busy=false;buttons();});
     $('approved').addEventListener('change',buttons);
+    $('stereo').addEventListener('change',buttons);
     $('save').addEventListener('click',async()=>{
       if(!$('approved').checked||$('save').disabled)return;
       const current=++ticket;
@@ -134,7 +140,7 @@
       try{
         const response=await fetch('/api/exchange/aaf/export-offline',{method:'POST',headers:{
           'X-Cut-Studio':'local','Content-Type':'application/json',
-        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true,...($('stereo').checked?{pairedStereo:true}:{})})});
+        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true,...($('stereo').checked?{pairedStereo:true}:$('references').checked?{preserveReferences:true}:{})})});
         if(!response.ok){const data=await response.json();if(current===ticket)tell(data.reason||'structure');return;}
         const body=await response.blob();if(current!==ticket||!$('dialog').open)return;
         latest=body;saveBlob(body,'cut-studio-offline-cuts.aaf');

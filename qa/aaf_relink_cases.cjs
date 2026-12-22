@@ -127,6 +127,59 @@ with aaf2.open(sys.argv[1],'r+') as f:
    const col=head.indexOf('composition_start_frame_ndf');assert.equal(col,15);
    assert.deepEqual(rows.map(row=>row[col]),['93103','93103']);
    await p.click('#aaf-export-close');
+   const identity=process.env.CUT_STUDIO_QA_AAF_REFERENCE_BINDING==='1';
+   let expectedReferences;
+   function refs(file){
+    return JSON.parse(execFileSync(process.env.CUT_STUDIO_AAF_PYTHON,['-I','-B','-c',`
+import aaf2,sys,json
+with aaf2.open(sys.argv[1],'r') as f:
+    comp=list(f.content.compositionmobs())[0]
+    result=[]
+    for lane in list(comp.slots)[:2]:
+        gap,cut=lane.segment.components
+        master=cut.mob
+        ref=master.slot_at(cut.slot_id).segment
+        result.append([str(master.mob_id),cut.slot_id,str(ref.mob.mob_id),ref.slot_id,
+                       cut.start,cut.length,ref.length,cut.start,ref.length-cut.start-cut.length])
+    print(json.dumps(result))
+`,file],{encoding:'utf8'}));
+   }
+   if(identity){
+     expectedReferences=refs(fixture);
+     assert.deepEqual(expectedReferences.map(r=>r.slice(1,2)),[[7],[7]]);
+     assert.deepEqual(expectedReferences.map(r=>r.slice(3)),[[11,4,11,25,4,10],[11,9600,17280,48000,9600,21120]]);
+     assert.ok(again.aafReferenceBinding);
+     const check=await call(preview,fs.readFileSync(fixture));
+     const publicData=await check.json();
+     assert.equal(publicData.referenceBindings,undefined);
+     assert.ok(!JSON.stringify(publicData).includes(expectedReferences[0][2]));
+     const used=new Set(Object.values(again.aafReferenceBinding).map(x=>x.assetId));
+     assert.deepEqual(used,new Set(assets.map(x=>x.id)));
+     await p.click('#aaf-export-open');
+     assert.equal(await p.$eval('#aaf-export-references-row',x=>x.hidden),false);
+     assert.equal(await p.$eval('#aaf-export-references',x=>x.checked),false);
+     await p.click('#aaf-export-references');
+     await p.click('#aaf-export-approved');
+     const response=p.waitForResponse(r=>r.url()===c.info+'api/exchange/aaf/export-offline'&&r.request().method()==='POST');
+     await p.click('#aaf-export-save');
+     const file=await response;
+     assert.equal(file.status(),200);
+     const preserved=path.join(c.store,'preserved-aaf-references.aaf');
+     fs.writeFileSync(preserved,await file.buffer());
+     assert.deepEqual(refs(preserved),expectedReferences);
+     await p.click('#aaf-export-close');
+     const twin=await call('api/assets',fs.readFileSync(video),{'X-Filename':'same-format-other-registration.mp4'});
+     assert.equal(twin.status,201);
+     const candidate=(await twin.json()).asset;
+     const replacement=structuredClone(again);
+     replacement.assets.push(candidate);
+     replacement.clips.find(x=>x.kind==='video').assetId=candidate.id;
+     const denied=await call('api/exchange/aaf/export-offline',{project:replacement,acknowledgeOffline:true,preserveReferences:true});
+     assert.equal(denied.status,422);assert.equal((await denied.json()).reason,'referenceBinding');
+     const added=fs.readdirSync(path.join(c.store,'media')).filter(name=>!beforeMedia.includes(name));
+     assert.ok(added.length>=2&&added.every(name=>name.startsWith(candidate.id)));
+     for(const name of added)fs.unlinkSync(path.join(c.store,'media',name));
+   }
    const handoff=await call('api/exchange/aaf/export-offline',{project:again,acknowledgeOffline:true});
    assert.equal(handoff.status,200,await handoff.clone().text());
    const reexport=path.join(c.store,'retained-ndf-origin.aaf');
@@ -142,6 +195,11 @@ with aaf2.open(sys.argv[1],'r') as f:
     print(json.dumps(data))
 `,reexport],{encoding:'utf8'}));
    assert.deepEqual(decoded,[93103,25,false,13,[2,4,11],[5760,9600,17280]]);
+   if(identity){
+     const fresh=refs(reexport);
+     assert.ok(fresh.every((r,i)=>r[0]!==expectedReferences[i][0]&&r[2]!==expectedReferences[i][2]));
+     assert.deepEqual(fresh.map(r=>r.slice(4)),expectedReferences.map(r=>r.slice(4)));
+   }
    const checked=await call(preview,fs.readFileSync(reexport));
    assert.equal((await checked.json()).compositionStartFrame,93103);
  }

@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -76,10 +77,37 @@ def stereo_pcm_source(asset):
     return {'samples':n,'bits':16} if type(n) is int and 0<n<=86_400*RATE else None
 
 
-def ready(raw,validate,paired_stereo=False):
+def reference_binding(value,assets):
+    # Private local project metadata derived from explicit manual relinking.
+    # This contains no locator, path, filename or arbitrary extra fields.
+    problem='AAF 원본 식별자 정보 또는 연결된 미디어가 맞지 않아요.'
+    if type(value) is not dict or value.keys()!={'video','audio'}:raise ValueError(problem)
+    result={}
+    serialized=set()
+    for kind,item in value.items():
+        if (type(item) is not dict or item.keys()!={'masterId','sourceId','masterSlot','sourceSlot','span','assetId'}
+            or type(item['assetId']) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',item['assetId'])
+            or any(type(item[k]) is not int or not 1<=item[k]<=65535 for k in ('masterSlot','sourceSlot'))
+            or type(item['span']) is not int or not 0<item['span']<=2**31-1):
+            raise ValueError(problem)
+        for key in ('masterId','sourceId'):
+            mob=item[key]
+            if (type(mob) is not str or not re.fullmatch(r'urn:smpte:umid:060a2b34(?:\.[0-9a-f]{8}){7}',mob)
+                    or mob in serialized):raise ValueError(problem)
+            serialized.add(mob)
+        asset=assets.get(item['assetId'])
+        if not asset or asset.get('type')!=kind or (kind=='audio' and asset.get('aafMonoSource') is not True):return None
+        clock=asset.get('rgbVideoSource' if kind=='video' else 'aafPcmSource')
+        if not clock or item['span']!=clock.get('frames' if kind=='video' else 'samples'):raise ValueError(problem)
+        result[kind]=dict(item)
+    if result['video']['assetId']==result['audio']['assetId']:raise ValueError(problem)
+    return result
+
+
+def ready(raw,validate,paired_stereo=False,*,preserve_references=False):
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
-    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode'}
+    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode','aafReferenceBinding'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
     if not isinstance(items,list) or not 2<=len(items)<=sum(MAX_CUTS.values()) or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
@@ -125,6 +153,8 @@ def ready(raw,validate,paired_stereo=False):
     assets={a['id']:a for a in project['assets']}
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
+    binding=project.get('aafReferenceBinding')
+    if preserve_references and (paired_stereo or not binding):raise ExportError('referenceBinding')
     origin=project.get('aafTimecode')
     if origin:
         start=origin['startFrame']
@@ -197,6 +227,11 @@ def ready(raw,validate,paired_stereo=False):
             if full!=old_full or len(sources)>MAX_SOURCES:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
+        if preserve_references:
+            meta=binding[kind]
+            if set(sources)!={meta['assetId']} or sources[meta['assetId']][1]!=meta['span']:
+                raise ExportError('referenceBinding')
+            answer['tracks'][kind]['referenceBinding']={k:meta[k] for k in ('masterId','masterSlot','sourceId','sourceSlot')}
         if kind=='audio' and paired_stereo:
             answer['tracks'][kind]['sourceBits']=[stereo_pcm_source(assets[aid])['bits'] for aid in sources]
     if paired_stereo:
@@ -267,16 +302,24 @@ def write(aaf2,plan,target):
                 continue
             totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
             masters=[]
+            binding=spec.get('referenceBinding')
+            if binding is not None and len(totals)!=1:raise ExportError('referenceBinding')
             for index,full in enumerate(totals):
                 key=label if len(totals)==1 else f'{label} {index+1}'
                 source=f.create.SourceMob(key+' essence offline')
                 source.descriptor=f.create.ImportDescriptor()
-                source_slot=source.create_timeline_slot(clock,1)
+                source_id=binding['sourceSlot'] if binding else 1
+                master_id=binding['masterSlot'] if binding else 1
+                if binding:
+                    from aaf2.mobid import MobID
+                    source.mob_id=MobID(binding['sourceId'])
+                source_slot=source.create_timeline_slot(clock,source_id)
                 source_slot.segment=f.create.Filler(medium,full)
                 f.content.mobs.append(source)
                 master=f.create.MasterMob(key)
-                master_slot=master.create_timeline_slot(clock,1)
-                master_slot.segment=source.create_source_clip(1,start=0,length=full)
+                if binding:master.mob_id=MobID(binding['masterId'])
+                master_slot=master.create_timeline_slot(clock,master_id)
+                master_slot.segment=source.create_source_clip(source_id,start=0,length=full)
                 f.content.mobs.append(master)
                 masters.append(master)
             track=comp.create_timeline_slot(clock)
@@ -287,7 +330,7 @@ def write(aaf2,plan,target):
                 if at>cursor:sequence.components.append(f.create.Filler(medium,at-cursor))
                 if at<cursor:sequence.components.append(aaf_gain.dissolve(f,spec['linearDissolveSamples']))
                 master=masters[ref[0] if ref else 0]
-                clip=master.create_source_clip(1,start=start,length=length)
+                clip=master.create_source_clip(binding['masterSlot'] if binding else 1,start=start,length=length)
                 sequence.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)
                 cursor=at+length
             sequence.length=cursor

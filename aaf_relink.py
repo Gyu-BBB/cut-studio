@@ -22,8 +22,8 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
     if not re.fullmatch('[0-9a-f]{64}',revision) or not hmac.compare_digest(revision,hashlib.sha256(data).hexdigest()):
         raise aaf_inspect.InspectorError('revision')
     if size not in SIZES:raise aaf_inspect.InspectorError('selection')
-    report=aaf_inspect.inspect(data,offline=True)
-    fps=report['fps'];clips=[]
+    report=aaf_inspect.inspect(data,offline=True,bindings=True)
+    fps=report['fps'];clips=[];registered={}
     specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal'],'sourceBits':info.get('sourceBits',16)}])
            for kind,info in report['tracks'].items()}
     expected={entry['key'] for group in specs.values() for entry in group}
@@ -58,6 +58,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
                         any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info]))):
                     valid=valid and asset.get('aafMonoSource') is True
             if not valid:raise aaf_inspect.InspectorError(kind)
+            registered[aid]=asset
         unit=info['unit']*fps
         for index,cut in enumerate(info.get('cuts',[info])):
             fade=({'audioCrossfade':{'fromId':clips[-1]['id'],'kind':'gain',
@@ -73,12 +74,15 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
     if track_gain is not None:tracks[1]['audioGainDb']=aaf_gain.TRACK_GAINS[track_gain]/10
     start=report.get('compositionStartFrame')
     clock={'aafTimecode':{'fps':fps,'startFrame':start}} if start is not None else {}
+    identity=report.get('referenceBindings')
+    if identity and registered[mapping['audio-1']].get('aafMonoSource') is True:
+        clock['aafReferenceBinding']={kind:{**meta,'assetId':mapping[kind+'-1']} for kind,meta in identity.items()}
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
                       'tracks':tracks,
                       'assets':[{'id':aid} for aid in mapping.values()],'clips':clips,**clock})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
-    if out.get('aafTimecode')!=clock.get('aafTimecode'):raise aaf_inspect.InspectorError('timing')
+    if any(out.get(k)!=meta for k,meta in clock.items()):raise aaf_inspect.InspectorError('timing')
     if track_gain is not None and out['tracks'][1].get('audioGainDb',0)!=tracks[1]['audioGainDb']:
         raise aaf_inspect.InspectorError('timing')
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')

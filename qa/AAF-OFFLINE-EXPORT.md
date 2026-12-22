@@ -147,3 +147,32 @@ one-frame past 24-hour rollover and a mismatched stored project rate.
     CUT_STUDIO_AAF_PYTHON=/absolute/path/to/pinned/pyaaf2/python CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
       CUT_STUDIO_QA_AAF_RELINK=1 CUT_STUDIO_QA_AAF_NDF_ORIGIN=1 \
       nice -n 18 node qa/test_aaf_export_browser.cjs
+
+## Optional original package identity on re-export
+
+For a supported ordinary offline AAF with one silent video original and
+one mono PCM16 WAV original, manual relinking can retain the AAF's original
+MasterMob and SourceMob IDs and each referenced slot in app-local project
+metadata. Position, duration, handles and timing stay independent of those
+identifiers. Other source structures (including paired stereo or distinct
+multiple originals) do not enable this option.
+
+On re-export, **Keep the relinked AAF source identifiers** is initially off.
+Default exports continue to mint new identifiers. Enable it deliberately to
+reproduce the original material links in another offline AAF. Existing AAF
+IDs can correlate the two files. The app only enables preservation for the
+same manually relinked registrations; replacing a source with another
+registration of identical format and length does not pass. User selection
+still determines which original file to relink: no content-identity
+verification against the original editing application is possible without
+its media. The stored IDs are not locators or file paths and the extended
+bindings are not added to inspection/CSV or MCP output. No essence or
+locators are written. Preservation cannot make an offline AAF automatically
+attach media in an external editor, and is not an Adobe/Avid/Resolve test.
+
+The independent pyaaf2 composition fixture uses nondefault source/target
+slots 11 and 7. With the above Mac browser invocation and
+`CUT_STUDIO_QA_AAF_REFERENCE_BINDING=1`, the test verifies exact original
+IDs and slot references only for the approved export, fresh IDs for ordinary
+export, exact handles on both, refusal of same-shape substitute media, and
+actual decoded native edit length and audio timing.
