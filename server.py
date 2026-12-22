@@ -178,7 +178,8 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS
+MIRROR_EFFECTS={'mirrorHorizontal':'hflip','mirrorVertical':'vflip'}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -1291,7 +1292,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
-                        static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
@@ -1336,6 +1337,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
                                 chain+=noise_grain.filters(fx,fps=fps,start=start)
+                            if fx['type'] in MIRROR_EFFECTS:chain.append(MIRROR_EFFECTS[fx['type']])
                             if photo_filters.active(fx):
                                 photo_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if photo_pixels>photo_filters.MAX_PIXELS:raise ValueError(photo_filters.BUDGET)
