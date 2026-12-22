@@ -6,7 +6,6 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',fp=process.env.FFPROBE||
 const w=1280,h=720,frameBytes=w*h*4, projectName='QA-01 multi-layer handoff';
 const titleBefore='편집 가능한 제목',titleAfter='다시 편집한 문구';
 const thresholds={rgb:1,alpha:0,pcm:0};
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function media(store){
  const files=[];
  for(const [name,color,hz] of [['left.mp4','0x808080',421],['right.mp4','0x174fc9',733]]){
@@ -52,6 +51,46 @@ async function render(c){
  await p.click('#project-export');
  await p.waitForFunction(old=>{const e=document.querySelector('#export-link');return !e.hidden&&e.getAttribute('href')!==old;},{timeout:55000},last);
  return path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
+}
+// A completed browser download is the artifact under test. Listen on Chrome's
+// browser target; the page session only observes application/request events.
+async function downloadPackage(c){
+ const p=c.page, cdp=await p.browser().target().createCDPSession();
+ const downloadDir=path.join(c.store,'browser-downloads');
+ fs.mkdirSync(downloadDir);
+ let download, state, status, response;
+ const begin=e=>{
+  if(e.suggestedFilename==='Cut Studio 프로젝트.zip'&&e.url.startsWith('blob:'+c.info))download=e;
+ };
+ const progress=e=>{if(e.guid===download?.guid)state=e;};
+ const appResponse=r=>{if(r.url()===c.info+'api/package/export')response=r.status();};
+ cdp.on('Browser.downloadWillBegin',begin);cdp.on('Browser.downloadProgress',progress);
+ p.on('response',appResponse);
+ try{
+  await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:downloadDir,eventsEnabled:true});
+  await p.click('#project-open');
+  await p.waitForSelector('#open-overlay[open] #project-package-export:not([disabled])',{visible:true});
+  // Open-project lists load asynchronously and can move the button between
+  // coordinate calculation and mouse-up; activate the real focused control.
+  await p.focus('#project-package-export');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'project-package-export');
+  await p.keyboard.press('Enter');
+  const deadline=Date.now()+25000;
+  while(Date.now()<deadline&&state?.state!=='completed'&&state?.state!=='canceled'){
+   if(response>=400)break;
+   await new Promise(r=>setTimeout(r,50));
+  }
+  status=await p.$eval('#project-package-status',e=>e.textContent);
+  assert.equal(state?.state,'completed',`browser package download: HTTP ${response??'not observed'}, ${status}, event=${state?.state??(download?'started':'not observed')}`);
+  const completed=path.join(downloadDir,download.guid),bundle=path.join(downloadDir,download.suggestedFilename);
+  const bytes=fs.readFileSync(completed);
+  assert.ok(bytes.length>4&&bytes.subarray(0,4).equals(Buffer.from([0x50,0x4b,0x03,0x04])),'completed download must contain ZIP bytes');
+  fs.renameSync(completed,bundle);
+  return bundle;
+ }finally{
+  p.off('response',appResponse);
+  await cdp.detach();
+ }
 }
 function pcmPower(bytes,hz,start,end){
  let x=0,y=0;
@@ -101,11 +140,7 @@ function pcmPower(bytes,hz,start,end){
   assert.equal(refused.status,400);
   assert.match((await refused.json()).error,/기본 글꼴 이외의 글꼴/);
   const reference=decode(await render(a));
-  const pcdp=await p.createCDPSession();await pcdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:a.store});
-  await p.click('#project-open');await p.click('#project-package-export');
-  const bundle=path.join(a.store,'Cut Studio 프로젝트.zip');
-  for(let i=0;i<150&&!fs.existsSync(bundle);i++)await sleep(50);
-  assert.ok(fs.existsSync(bundle),'require actual browser package download');
+  const bundle=await downloadPackage(a);
   assert.ok(!fs.readFileSync(bundle).includes(Buffer.from(a.store)));
   await q.goto(b.info,{waitUntil:'networkidle0'});
   await q.click('#project-open');await (await q.$('#project-package-input')).uploadFile(bundle);
