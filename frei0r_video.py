@@ -126,19 +126,30 @@ def timeline_asset(a):
             str(a.get('filename',a.get('name',''))).lower().endswith(('.mp4','.m4v'))
             and all(type(a.get(k)) is int and 8<=a[k]<=512 and a[k]%8==0 for k in ('width','height')))
 
-def timeline_bytes(source,root,ffprobe,ffmpeg,fps):
-    if type(fps) is not int or fps not in RATES:raise ToneError('externalVideo')
-    checked()  # even on a hit; deregistration always revokes cached results
-    if source.suffix.lower() not in ('.mp4','.m4v'):raise ToneError('externalVideo')
+def timeline_bytes(asset_id,source,root,ffprobe,ffmpeg,fps):
     if not _TIMELINE_LOCK.acquire(timeout=10):raise ToneError('busy')
     try:
-        checked()
-        with source.open('rb') as f:body=f.read(MAX_FILE+1)
-        if not 0<len(body)<=MAX_FILE:raise ToneError('externalVideo')
-        key=(sha256(body).digest(),fps)
-        if key in _TIMELINE_CACHE:
-            _TIMELINE_CACHE.move_to_end(key)
-            return _TIMELINE_CACHE[key]
+        def registration():
+            try:checked()
+            except ToneError:
+                _TIMELINE_CACHE.clear()
+                raise
+        registration()
+        if type(fps) is not int or fps not in RATES:raise ToneError('externalVideo')
+        # Invalidate only from the exact opened bytes, never size/mtime alone.
+        try:
+            with source.open('rb') as f:body=f.read(MAX_FILE+1)
+            if not 0<len(body)<=MAX_FILE or source.suffix.lower() not in ('.mp4','.m4v'):
+                raise ToneError('externalVideo')
+        except (ToneError,OSError):
+            _TIMELINE_CACHE.pop(asset_id,None)
+            raise
+        stamp=(sha256(body).digest(),fps)
+        prior=_TIMELINE_CACHE.pop(asset_id,None)
+        if prior and prior[0]==stamp:
+            registration()
+            _TIMELINE_CACHE[asset_id]=prior
+            return prior[1]
         with tempfile.TemporaryDirectory(prefix='.invert-video-timeline-',dir=root) as d:
             src=Path(d)/'input.mp4';dst=Path(d)/'output.mp4'
             src.write_bytes(body)
@@ -146,8 +157,8 @@ def timeline_bytes(source,root,ffprobe,ffmpeg,fps):
             derive(src,dst,root,ffprobe,ffmpeg)
             if dst.stat().st_size>MAX_FILE:raise ToneError('engine')
             result=dst.read_bytes()
-        checked()
-        _TIMELINE_CACHE[key]=result
+        registration()
+        _TIMELINE_CACHE[asset_id]=(stamp,result)
         if len(_TIMELINE_CACHE)>3:_TIMELINE_CACHE.popitem(last=False)
         return result
     finally:_TIMELINE_LOCK.release()

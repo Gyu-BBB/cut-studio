@@ -1544,8 +1544,7 @@
     $('inspector').append(panel);
   }
   const frei0rPreviewUrl=a=>(a.type==='video'?'/api/frei0r-video/'+project.fps+'/':'/api/frei0r-still/')+encodeURIComponent(a.id);
-  const frei0rProofs=new Map();
-  function frei0rPreview(c,a){return c.frei0rVideoInvert?frei0rPreviewUrl(a):c.frei0rStillInvert?(frei0rProofs.get(a.id)??frei0rPreviewUrl(a)):null;}
+  function frei0rPreview(c,a){return c.frei0rVideoInvert||c.frei0rStillInvert?frei0rPreviewUrl(a):null;}
   const plainFreiStill=(c,a)=>['image','video'].includes(c?.kind)&&!!a&&(c.kind!=='video'||(!a.proxyUrl&&
       (c.ratePercent??100)===100&&c.freezeAt==null&&(!c.maskShape||c.maskShape==='none')&&
       !['reverseVideo','reverseAudio','speedCurve','frameInterpolation','angleGroup','multicamGroup','fadeIn','fadeOut','audioDetached'].some(k=>c[k])))&&(!c.blendMode||c.blendMode==='normal')&&
@@ -1594,12 +1593,6 @@
         const image=new Image();image.src=url;await image.decode();
         if(image.naturalWidth!==a.width||image.naturalHeight!==a.height)throw Error('size');
         if(project.id!==pid||selected!==c.id||revision!==rev)return;
-        if(frei0rProofs.has(a.id))URL.revokeObjectURL(frei0rProofs.get(a.id));
-        frei0rProofs.set(a.id,url);url=null;
-        if(frei0rProofs.size>12){
-          const id=frei0rProofs.keys().next().value;
-          URL.revokeObjectURL(frei0rProofs.get(id));frei0rProofs.delete(id);
-        }
         updateClip(c.id,{frei0rStillInvert:true});
       }catch{
         status.textContent=text('등록된 작업기를 확인하지 못해 적용하지 않았어요.','The registered worker could not apply the effect. No change was made.');

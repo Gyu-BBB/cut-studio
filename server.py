@@ -1145,7 +1145,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if derived is None:
                             if len(inverted_video)>=3:raise ValueError(frei0r_video.TIMELINE_LIMIT)
                             derived=temp/f'frei0r-invert0r-video-{i}.mp4'
-                            try:derived.write_bytes(frei0r_video.timeline_bytes(path,DATA,FFPROBE,FFMPEG,fps))
+                            try:derived.write_bytes(frei0r_video.timeline_bytes(a['id'],path,DATA,FFPROBE,FFMPEG,fps))
                             except (native_tone.ToneError,OSError) as e:raise ValueError(frei0r_local.STILL_MISSING) from e
                             inverted_video[a['id']]=derived
                         path=derived
@@ -1813,10 +1813,11 @@ class Handler(BaseHTTPRequestHandler):
         if len(b)!=n:raise ValueError('전송이 끝나지 않았어요.')
         return b
 
-    def file(self, path, downloadable=False):
-        if not path.is_file() or path.is_symlink():
+    def file(self, path, downloadable=False, *, approved_body=None):
+        if approved_body is None and (not path.is_file() or path.is_symlink()):
             return self.payload(404,{'error':'파일이 없어요.'})
-        size=path.stat().st_size; lo=0; hi=size-1; code=200
+        size=path.stat().st_size if approved_body is None else len(approved_body)
+        lo=0; hi=size-1; code=200
         r=self.headers.get('Range')
         if r:
             m=re.fullmatch(r'bytes=(\d*)-(\d*)',r)
@@ -1835,6 +1836,9 @@ class Handler(BaseHTTPRequestHandler):
         if downloadable:self.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(path.name))
         self.end_headers()
         if self.command=='HEAD':return
+        if approved_body is not None:
+            self.wfile.write(memoryview(approved_body)[lo:hi+1])
+            return
         with path.open('rb') as f:
             f.seek(lo); remaining=hi-lo+1
             while remaining:
@@ -1854,13 +1858,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(422,{'reason':'format'})
                 asset,path=read_asset(aid)
                 if _proxy_available(aid) or not frei0r_video.timeline_asset(asset):return self.payload(422,{'reason':'externalVideo'})
-                try:body=frei0r_video.timeline_bytes(path,DATA,FFPROBE,FFMPEG,int(rate))
+                try:body=frei0r_video.timeline_bytes(aid,path,DATA,FFPROBE,FFMPEG,int(rate))
                 except native_tone.ToneError as e:return self.payload(422,{'reason':str(e)})
                 except OSError:return self.payload(422,{'reason':'externalUnavailable'})
-                with tempfile.TemporaryDirectory(prefix='.invert-video-preview-',dir=DATA) as directory:
-                    preview_path=Path(directory)/'preview.mp4'
-                    preview_path.write_bytes(body)
-                    return self.file(preview_path)
+                return self.file(Path('preview.mp4'),approved_body=body)
             if route.startswith('/api/frei0r-still/'):
                 aid=route.removeprefix('/api/frei0r-still/')
                 if not cleanid(aid):return self.payload(422,{'reason':'format'})

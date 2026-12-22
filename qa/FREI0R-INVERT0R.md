@@ -161,7 +161,10 @@ and project frame rates equal. Other effects, transforms with keys, retimes,
 proxies and MCP are outside this slice. Short test files only (at most 2s).
 Paused preview and export use the same checked native derivative. At most
 three verified small encoded results are kept in a process-local cache keyed
-by actual source bytes and project FPS; each request verifies the exact
+by asset ID, actual source bytes and project FPS; replaced bytes evict that
+asset’s prior cache entry and a failed receipt check clears the cache. Preview
+byte ranges are served directly from checked immutable bytes, not temporary
+preview files. Each request verifies the exact
 registered local worker. Preview supports browser byte-range seeks and
 export stages private inputs; neither adds a media asset. Disabling the
 effect restores ordinary source preview/rendering. A missing worker or
@@ -176,3 +179,7 @@ source-frame colors across a trimmed clip, actual preview and decoded
 timeline output, exact paired ordinary-export PCM, byte-range reads,
 unregistered/wrong-rate/mismatched-receipt handling, save/reopen, bypass,
 undo and source/media immutability.
+
+An already decoded browser frame is not recalled remotely; new media loads,
+range requests and exports are rechecked. The temporary blob used solely to
+validate initial activation is revoked immediately.

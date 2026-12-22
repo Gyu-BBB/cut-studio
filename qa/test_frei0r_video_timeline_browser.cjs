@@ -107,8 +107,32 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
   for(let ix=0;ix<5;ix++)for(let ch=0;ch<3;ch++)NEAR(video[(((at+ix)*H+360)*W+620)*4+ch],255-reference(2+ix)[ch],7);
   assert.deepEqual(Buffer.from(await (await fetch(c.info.slice(0,-1)+asset.url)).arrayBuffer()),original);
   assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),beforeMedia);
+  const mediaFolder=path.join(c.store,'media');
+  const entry=JSON.parse(fs.readFileSync(path.join(mediaFolder,asset.id+'.json')));
+  const bytesPath=path.join(mediaFolder,entry.filename),originalStat=fs.statSync(bytesPath);
+  const damaged=Buffer.from(original);damaged.fill(0,0,Math.min(4096,damaged.length));
+  const temporarilyWrite=value=>{
+   fs.writeFileSync(bytesPath,value);
+   fs.utimesSync(bytesPath,originalStat.atime,originalStat.mtime);
+  };
+  await fetch(preview); // cache a fresh derivative after the alternate-rate test
+  try{
+   temporarilyWrite(damaged);
+   assert.equal(fs.statSync(bytesPath).size,original.length);
+   assert.ok(Math.abs(fs.statSync(bytesPath).mtimeMs-originalStat.mtimeMs)<1);
+   const changed=await fetch(preview,{headers:{Range:'bytes=0-31'}});
+   assert.equal(changed.status,422); // old cached bytes must never produce 206
+   const rendersBefore=fs.readdirSync(path.join(c.store,'exports'));
+   const pending=await send('api/render',{...project,clips:[get()]});
+   assert.equal(pending.status,202);
+   await assert.rejects(()=>readResult(pending.data.id),/Frei0r/u);
+   assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),rendersBefore);
+  }finally{temporarilyWrite(original);}
+  assert.deepEqual(Buffer.from(await (await fetch(preview)).arrayBuffer()),previewFull);
+  assert.equal(fs.readdirSync(c.store).filter(name=>name.startsWith('.invert-video-timeline-')).length,0);
   const savedReceipt=fs.readFileSync(receipt);fs.writeFileSync(receipt,'{}');
   try{
+   assert.equal((await fetch(preview,{headers:{Range:'bytes=0-31'}})).status,422);
    await open();
    await p.waitForFunction(()=>document.querySelector('#project-status').dataset.state==='error');
    const pixel=await p.evaluate(xy=>Array.from(document.querySelector('#viewer-canvas').getContext('2d').getImageData(...xy,1,1).data),coords[0]);
@@ -130,7 +154,7 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
    assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),exports);
   }finally{fs.writeFileSync(receipt,savedReceipt);}
   assert.deepEqual(c.errors,[]);
-  console.log('Frei0r video timeline: native preview/bypass/undo/reopen, MP4 frame-2 boundary and exact ordinary PCM; missing worker never falls through, no derived Media writes.');
+  console.log('Frei0r video timeline: native preview/bypass/undo/reopen, MP4 frame-2 boundary and exact ordinary PCM; warm cache refuses same-size same-mtime source mutation and receipt revocation, no derived Media writes.');
  }finally{
   try{await c.cleanup();}
   finally{if(built){fs.unlinkSync(receipt);fs.rmdirSync(reg);}}
