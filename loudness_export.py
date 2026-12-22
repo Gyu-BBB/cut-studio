@@ -2,6 +2,7 @@
 import json
 import math
 import re
+from export_bitrate import configuration
 
 TARGETS=(-24,-23,-16,-14)
 PEAKS=(-1,-2,-3)
@@ -36,9 +37,10 @@ def measurement(log):
         return values
     raise ValueError(UNMEASURABLE)
 
-def apply(ffmpeg,source,destination,goal,ceiling,run):
+def apply(ffmpeg,source,destination,goal,ceiling,run,*,aac_kbps=192):
     target(goal)
     peak_limit(ceiling,goal)
+    if destination.suffix=='.mp4':configuration('mp4',None,aac_kbps)
     base=[ffmpeg,'-hide_banner','-nostdin','-y','-nostats','-loglevel','info']
     def source_args(p):
         return ['-protocol_whitelist','file','-f','mov','-i',str(p)]
@@ -51,7 +53,7 @@ def apply(ffmpeg,source,destination,goal,ceiling,run):
     settings=dict(zip(('measured_I','measured_TP','measured_LRA','measured_thresh','offset'),
                       (integrated,peak,lra,threshold,offset)))
     suffix=''.join(f':{k}={v:.2f}' for k,v in settings.items())
-    audio=['-c:a','aac','-b:a','192k'] if destination.suffix=='.mp4' else ['-c:a','pcm_s24le']
+    audio=['-c:a','aac','-b:a',f'{aac_kbps}k'] if destination.suffix=='.mp4' else ['-c:a','pcm_s24le']
     run('loudnessApply',base+source_args(source)+[
         '-map','0:v:0','-map','0:a:0','-c:v','copy','-af',filters+suffix+':linear=true',
         '-ar','48000',*audio,'-movflags','+faststart',str(destination)])

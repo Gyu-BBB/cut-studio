@@ -150,6 +150,7 @@
 #export-format-form{padding:14px 18px 18px;display:grid;gap:8px}
 .export-format-choice{display:flex;align-items:center;gap:10px;border:1px solid #393746;border-radius:8px;padding:10px;background:#252630;cursor:pointer}
 .export-format-choice input{accent-color:var(--accent)}
+#export-video-bitrate{width:7rem;max-width:46%;flex-shrink:0}
 .export-format-choice:has(input:checked){border-color:var(--accent);background:#2c263b}
 .export-format-choice strong,.export-format-choice small{display:block;line-height:1.4}
 .export-format-choice small{color:var(--muted);margin-top:2px}

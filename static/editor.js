@@ -1846,7 +1846,20 @@
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
   const loudnessPeaks=new Set(['-1','-2','-3']);
-  let loudnessTarget='',loudnessPeak='-1';
+  let loudnessTarget='',loudnessPeak='-1',videoBitrate='',audioBitrate='';
+  const allowedAudioRates=new Set(['','96','128','192','256','320']);
+  const validVideoRate=v=>typeof v==='string'&&/^\d{3,5}$/.test(v)&&Number(v)>=500&&Number(v)<=80000;
+  try{
+    const saved=JSON.parse(localStorage.getItem('cutStudioExportBitrateV1')||'{}');
+    if(validVideoRate(saved.video))videoBitrate=saved.video;
+    if(allowedAudioRates.has(saved.audio))audioBitrate=saved.audio;
+  }catch{}
+  const showRates=()=>{
+    const format=formatForm.elements.format.value;
+    formatForm.elements.videoBitrateKbps.disabled=format!=='mp4';
+    formatForm.elements.audioBitrateKbps.disabled=!['mp4','hevc'].includes(format);
+  };
+  formatForm.addEventListener('change',showRates);
   const showPeak=()=>{formatForm.elements.truePeak.disabled=!formatForm.elements.loudness.value;};
   formatForm.elements.loudness.addEventListener('change',showPeak);
   const encoderPolicy=window.CutStudioEncodePolicy?.mount(formatForm,formatDialog);
@@ -1857,6 +1870,8 @@
     formatForm.elements.format.value=exportFormat;
     formatForm.elements.loudness.value=loudnessTarget;
     formatForm.elements.truePeak.value=loudnessPeak;showPeak();
+    formatForm.elements.videoBitrateKbps.value=videoBitrate;
+    formatForm.elements.audioBitrateKbps.value=audioBitrate;showRates();
     formatDialog.showModal();
     encoderPolicy?.open();exportPresets?.open();
   });
@@ -1867,8 +1882,14 @@
     if(!Object.hasOwn(renderFormats,choice)||encoderPolicy?.commit()===false)return;
     loudnessTarget=loudnessChoices.has(formatForm.elements.loudness.value)?formatForm.elements.loudness.value:'';
     loudnessPeak=loudnessPeaks.has(formatForm.elements.truePeak.value)?formatForm.elements.truePeak.value:'-1';
+    const videoRate=formatForm.elements.videoBitrateKbps,audioRate=formatForm.elements.audioBitrateKbps;
+    videoBitrate=videoRate.disabled||!videoRate.value||!videoRate.validity.valid?'':String(videoRate.valueAsNumber);
+    audioBitrate=audioRate.disabled||!allowedAudioRates.has(audioRate.value)?'':audioRate.value;
     exportFormat=choice;
-    try{localStorage.setItem('cut-studio-export-format',choice);}catch{}
+    try{
+      localStorage.setItem('cut-studio-export-format',choice);
+      localStorage.setItem('cutStudioExportBitrateV1',JSON.stringify({video:videoBitrate,audio:audioBitrate}));
+    }catch{}
     showExportFormat();formatDialog.close();
   });
   window.addEventListener('cutstudio:language',showExportFormat);
@@ -1896,6 +1917,8 @@
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
+        videoBitrateKbps:selectedFormat==='mp4'&&videoBitrate?Number(videoBitrate):null,
+        audioBitrateKbps:['mp4','hevc'].includes(selectedFormat)&&audioBitrate?Number(audioBitrate):null,
         loudnessTarget:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessTarget):null,
         loudnessPeak:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessPeak):null
       });
