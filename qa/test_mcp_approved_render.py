@@ -75,14 +75,14 @@ class RenderTest(unittest.TestCase):
                 async with ClientSession(recv,send,read_timeout_seconds=10) as c:
                     await c.initialize()
                     self.assertEqual({t.name for t in (await c.list_tools()).tools},
-                                     {'list_projects','get_timeline','get_clip_details','preview_split'})
+                                     {'list_projects','get_timeline','get_clip_details','preview_split','preview_split_batch'})
                     try:self.assertTrue((await c.call_tool(ACTION,self.args)).is_error)
                     except MCPError:pass
             async with stdio_client(cli(self.root,self.args)) as (recv,send):
                 async with ClientSession(recv,send,read_timeout_seconds=25) as c:
                     await c.initialize()
                     listed={t.name:t for t in (await c.list_tools()).tools}
-                    self.assertEqual(set(listed),{'list_projects','get_timeline','get_clip_details','preview_split',ACTION})
+                    self.assertEqual(set(listed),{'list_projects','get_timeline','get_clip_details','preview_split','preview_split_batch',ACTION})
                     self.assertFalse(listed[ACTION].annotations.read_only_hint)
                     self.assertFalse(listed[ACTION].annotations.open_world_hint)
                     async def invoke(args,code=None):

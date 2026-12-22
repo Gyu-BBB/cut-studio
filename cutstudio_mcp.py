@@ -9,9 +9,9 @@ from typing_extensions import TypedDict
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
-from mcp_read_store import ProjectStore, ReadFault
+from mcp_read_store import MAX_SPLIT_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
 Revision=Annotated[str,Field(min_length=71,max_length=71,pattern=r'^sha256:[a-f0-9]{64}$',strict=True)]
@@ -195,9 +195,38 @@ class ApprovedRenderOutput(TypedDict):
     sizeBytes: int
 
 
+class SplitBatchStep(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+
+    clip_id: ProjectId
+    at_frame: Frame
+
+
+SplitSteps=Annotated[list[SplitBatchStep],Field(min_length=1,max_length=MAX_SPLIT_BATCH)]
+
+
+class SplitBatchArguments(TypedDict):
+    project_id: ProjectId
+    splits: SplitSteps
+    expected_revision: Revision
+
+
+class SplitBatchPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['split_batch_preview']
+    projectId: str
+    revision: str
+    fps: int
+    plans: list[SplitPreview]
+    clipCountBefore: int
+    plannedClipCount: int
+
+
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'preview_split_batch': (TypeAdapter(SplitBatchArguments),
+            SplitBatchArguments.__required_keys__, 'INVALID_SPLIT_BATCH_ARGUMENTS'),
         'apply_approved_split_copy': (TypeAdapter(ApprovedCopyArguments),
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
         'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
@@ -221,8 +250,7 @@ class ScopedToolServer(MCPServer):
 def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False):
     if sum((allow_split_copy,allow_range_plan,allow_render))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server_class = ScopedToolServer if allow_split_copy or allow_range_plan or allow_render else MCPServer
-    server=server_class('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
@@ -259,6 +287,13 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             error=result['error']  # Fixed, non-sensitive planner contract.
             raise ToolError(error['code']+': '+error['message'])
         return result
+
+    @server.tool(annotations=safety)
+    def preview_split_batch(project_id:ProjectId,splits:SplitSteps,
+                            expected_revision:Revision)->SplitBatchPreview:
+        """Validate one split per clip for 1–8 distinct saved clips at one exact revision. No edits, media opens, or partial plans."""
+        try:return store.preview_split_batch(project_id,splits,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_split_copy:
         from mcp_split_copy_store import ApprovedSplitCopyStore

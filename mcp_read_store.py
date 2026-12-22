@@ -18,6 +18,7 @@ MAX_CATALOG=2048
 MAX_LIST_READS=64
 MAX_LIST_PAGE=25
 MAX_CLIP_PAGE=100
+MAX_SPLIT_BATCH=8
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
 DIR_FLAGS=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
@@ -111,6 +112,15 @@ def _snapshot(raw, ident, *, include_project=False):
              'imageClipCount':counts['image'],'textClipCount':counts['text']}
     result=(summary,track_out,projected)
     return (*result,project) if include_project else result
+
+def _public_split(result):
+    # Asset identifiers are intentionally excluded from all MCP responses.
+    def public_row(row):
+        return {k:row[k] for k in ('role','clipId','kind','trackId','sequenceInFrame',
+                                  'sequenceOutFrame','sourceInFrame','sourceOutFrame')}
+    return {**result,'before':public_row(result['before']),
+            'changes':[public_row(row) for row in result['changes']]}
+
 
 class ProjectStore:
     """Pin a trusted operator-selected data root and its projects directory by descriptors."""
@@ -254,9 +264,40 @@ class ProjectStore:
             'projectId':project_id,'clipId':clip_id,'atFrame':at_frame,'expectedRevision':expected_revision})
         if not result['ok']:
             return result
-        # Asset identifiers are intentionally excluded from all MCP responses.
-        def public_row(row):
-            return {k:row[k] for k in ('role','clipId','kind','trackId','sequenceInFrame',
-                                      'sequenceOutFrame','sourceInFrame','sourceOutFrame')}
-        return {**result,'before':public_row(result['before']),
-                'changes':[public_row(row) for row in result['changes']]}
+        return _public_split(result)
+
+    def preview_split_batch(self, project_id, splits, expected_revision):
+        """Preview one split each for up to eight distinct clips on one saved snapshot."""
+        from edit_preflight import preview_split
+
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        if type(splits) is not list or not 1<=len(splits)<=MAX_SPLIT_BATCH:
+            _fault('INVALID_SPLIT_BATCH_ARGUMENTS')
+        identifiers=set()
+        for i,split in enumerate(splits,1):
+            if type(split) is not dict or set(split)!={'clip_id','at_frame'}:
+                _fault('INVALID_SPLIT_BATCH_ARGUMENTS')
+            clip_id=_id(split['clip_id'])
+            _int(split['at_frame'],0,MAX_SECONDS*max(FPS))
+            if clip_id in identifiers:
+                _fault(f'SPLIT_BATCH_ITEM_REJECTED:{i}:DUPLICATE_CLIP')
+            identifiers.add(clip_id)
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        if summary['clipCount']+len(splits)>180:
+            _fault('SPLIT_BATCH_CLIP_LIMIT')
+        plans=[]
+        for i,split in enumerate(splits,1):
+            result=preview_split(project,{
+                'projectId':project_id,'clipId':split['clip_id'],'atFrame':split['at_frame'],
+                'expectedRevision':expected_revision})
+            if not result['ok']:
+                _fault(f"SPLIT_BATCH_ITEM_REJECTED:{i}:{result['error']['code']}")
+            plans.append(_public_split(result))
+        return {'ok':True,'kind':'split_batch_preview','projectId':project_id,
+                'revision':expected_revision,'fps':summary['fps'],'plans':plans,
+                'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']+len(plans)}

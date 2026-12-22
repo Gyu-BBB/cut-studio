@@ -123,6 +123,80 @@ class StoreTest(unittest.TestCase):
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_sdk_split_batch_exact_geometry_and_atomic_rejection(self):
+        with tempfile.TemporaryDirectory() as td:
+            data=Path(td);projects=data/'projects';projects.mkdir()
+            a={'id':'synthetic-audio','type':'audio','duration':9,'path':PRIVATE_PATH}
+            def fixture(ident, fps=30):
+                p=project(ident)|{'fps':fps}
+                p['tracks'][0]['locked']=False
+                p['assets'].append(a)
+                p['clips'][2].update(start=.5,assetId=a['id'])
+                return p
+            fps_set=(24,30,60)
+            fixtures=[fixture(f'fps-{fps}',fps) for fps in fps_set]
+            locked=fixture('locked')
+            locked['tracks'][1]['locked']=True
+            cap=fixture('cap')
+            cap['clips'] += [dict(cap['clips'][1], id=f'filler-{i}') for i in range(176)]
+            for p in (*fixtures,locked,cap):
+                write(projects,p['id'],p)
+            before={f.name:f.read_bytes() for f in projects.iterdir()}
+            args=StdioServerParameters(command=sys.executable,args=['-B',str(ROOT/'cutstudio_mcp.py'),
+                '--data-root',str(data)],env={'PYTHONDONTWRITEBYTECODE':'1'})
+
+            async def run():
+                async with stdio_client(args) as (read,send):
+                    async with ClientSession(read,send,read_timeout_seconds=5) as client:
+                        await client.initialize()
+                        tool=next(t for t in (await client.list_tools()).tools if t.name=='preview_split_batch')
+                        self.assertEqual(set(tool.input_schema['required']),{'project_id','splits','expected_revision'})
+                        self.assertEqual(tool.input_schema['properties']['splits']['maxItems'],8)
+                        self.assertTrue(tool.annotations.read_only_hint)
+                        self.assertFalse(tool.annotations.open_world_hint)
+                        for p in fixtures:
+                            fps=p['fps']
+                            result=await client.call_tool(tool.name,{
+                                'project_id':p['id'],'expected_revision':snapshot_revision(p),
+                                'splits':[{'clip_id':'clip-audio','at_frame':fps*3//4},
+                                          {'clip_id':'clip-video','at_frame':fps//4}]})
+                            self.assertFalse(result.is_error,result)
+                            for private in (SECRET,PRIVATE_PATH,'synthetic-asset','synthetic-audio'):
+                                self.assertNotIn(private,result.model_dump_json())
+                            payload=result.structured_content
+                            self.assertEqual((payload['kind'],payload['fps'],payload['clipCountBefore'],
+                                              payload['plannedClipCount']),('split_batch_preview',fps,3,5))
+                            first,second=payload['plans']
+                            self.assertEqual((first['clipId'],second['clipId']),('clip-audio','clip-video'))
+                            self.assertEqual([q['sequenceInFrame'] for q in first['changes']],[fps//2,fps*3//4])
+                            self.assertEqual([q['sourceInFrame'] for q in second['changes']],[fps,fps+fps//4])
+                            self.assertIsNone(second['changes'][1]['clipId'])
+                        one={'clip_id':'clip-video','at_frame':5}
+                        two={'clip_id':'clip-audio','at_frame':22}
+                        async def reject(p,splits,code,**overrides):
+                            r=await client.call_tool(tool.name,{'project_id':p['id'],
+                                'expected_revision':snapshot_revision(p),'splits':splits,**overrides})
+                            self.assertTrue(r.is_error,r)
+                            self.assertFalse(r.structured_content)
+                            self.assertIn(code,r.model_dump_json())
+                            for private in (SECRET, PRIVATE_PATH, 'synthetic-asset'):
+                                self.assertNotIn(private,r.model_dump_json())
+                        p=fixtures[1]
+                        await reject(locked,[one,two],'SPLIT_BATCH_ITEM_REJECTED:2:TRACK_LOCKED')
+                        await reject(p,[one,dict(two,at_frame=15)],'SPLIT_BATCH_ITEM_REJECTED:2:FRAME_NOT_INTERIOR')
+                        await reject(p,[one,{'clip_id':'clip-title','at_frame':20}],'SPLIT_BATCH_ITEM_REJECTED:2:UNSUPPORTED_KIND')
+                        await reject(p,[one,one],'SPLIT_BATCH_ITEM_REJECTED:2:DUPLICATE_CLIP')
+                        await reject(cap,[one,two],'SPLIT_BATCH_CLIP_LIMIT')
+                        await reject(p,[one,two],'REVISION_MISMATCH',expected_revision=snapshot_revision(cap))
+                        await reject(p,[],'INVALID_SPLIT_BATCH_ARGUMENTS')
+                        await reject(p,[one]*9,'INVALID_SPLIT_BATCH_ARGUMENTS')
+                        await reject(p,[dict(one,at_frame=True)],'INVALID_SPLIT_BATCH_ARGUMENTS')
+                        await reject(p,[one|{'unexpected':SECRET}],'INVALID_SPLIT_BATCH_ARGUMENTS')
+                        await reject(p,[one],'INVALID_SPLIT_BATCH_ARGUMENTS',extra=PRIVATE_PATH)
+            asyncio.run(run())
+            self.assertEqual(before,{f.name:f.read_bytes() for f in projects.iterdir()})
+            self.assertEqual([f.name for f in data.iterdir()],['projects'])
+
     def test_sdk_initialize_discovery_read_and_rejections(self):
         with tempfile.TemporaryDirectory() as td:
             base=Path(td);data=base/'data';projects=data/'projects'
@@ -146,7 +220,7 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(init.server_info.name,'Cut Studio Read Only')
                         self.assertTrue(init.protocol_version)
                         listed=await client.list_tools()
-                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_clip_details','preview_split'})
+                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_clip_details','preview_split','preview_split_batch'})
                         for t in listed.tools:
                             self.assertTrue(t.annotations.read_only_hint)
                             self.assertFalse(t.annotations.open_world_hint)
