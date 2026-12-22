@@ -465,6 +465,42 @@ class AudioCrossfadeCopy(AudioCrossfadeFields):
     sourceRevision: str
 
 
+class ClipNoiseReductionSetting(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    enabled: Annotated[bool,Field(strict=True)]
+    threshold: Annotated[float,Field(ge=-55,le=-20,strict=True,allow_inf_nan=False)]
+    depth: Annotated[float,Field(ge=3,le=24,strict=True,allow_inf_nan=False)]
+
+
+class ClipNoiseReductionArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    setting: ClipNoiseReductionSetting
+    expected_revision: Revision
+
+
+class ClipNoiseReductionFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    savedNoiseReduction: ClipNoiseReductionSetting
+    plannedNoiseReduction: ClipNoiseReductionSetting
+    filesVerified: Literal[False]
+
+
+class ClipNoiseReductionPreview(ClipNoiseReductionFields):
+    kind: Literal['clip_noise_reduction_preview']
+
+
+class ClipNoiseReductionCopy(ClipNoiseReductionFields):
+    kind: Literal['clip_noise_reduction_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class ClipLimiterSetting(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
     enabled: Annotated[bool,Field(strict=True)]
@@ -2511,6 +2547,10 @@ class ScopedToolServer(MCPServer):
             AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
         'apply_approved_audio_crossfade_copy': (TypeAdapter(AudioCrossfadeArguments),
             AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
+        'preview_clip_noise_reduction': (TypeAdapter(ClipNoiseReductionArguments),
+            ClipNoiseReductionArguments.__required_keys__, 'INVALID_CLIP_NOISE_REDUCTION_ARGUMENTS'),
+        'apply_approved_clip_noise_reduction_copy': (TypeAdapter(ClipNoiseReductionArguments),
+            ClipNoiseReductionArguments.__required_keys__, 'INVALID_CLIP_NOISE_REDUCTION_ARGUMENTS'),
         'preview_clip_limiter': (TypeAdapter(ClipLimiterArguments),
             ClipLimiterArguments.__required_keys__, 'INVALID_CLIP_LIMITER_ARGUMENTS'),
         'apply_approved_clip_limiter_copy': (TypeAdapter(ClipLimiterArguments),
@@ -2707,7 +2747,9 @@ def create_server(
     allow_clip_compressor_preview=False,
     allow_clip_compressor_copy=False,
     allow_clip_limiter_preview=False,
+    allow_clip_noise_reduction_preview=False,
     allow_clip_limiter_copy=False,
+    allow_clip_noise_reduction_copy=False,
     allow_title_alignment_preview=False,
     allow_title_alignment_copy=False,
     allow_title_spacing_preview=False,
@@ -2812,7 +2854,9 @@ def create_server(
         allow_clip_compressor_preview,
         allow_clip_compressor_copy,
         allow_clip_limiter_preview,
+        allow_clip_noise_reduction_preview,
         allow_clip_limiter_copy,
+        allow_clip_noise_reduction_copy,
         allow_title_alignment_preview,
         allow_title_alignment_copy,
         allow_title_spacing_preview,
@@ -2857,6 +2901,7 @@ def create_server(
         'Cut Studio Approved Clip Audio EQ Copy' if allow_clip_audio_eq_copy else
         'Cut Studio Approved Clip Compressor Copy' if allow_clip_compressor_copy else
         'Cut Studio Approved Clip Limiter Copy' if allow_clip_limiter_copy else
+        'Cut Studio Approved Clip Noise Reduction Copy' if allow_clip_noise_reduction_copy else
         'Cut Studio Approved Cross Track Move Copy' if allow_cross_track_copy else
         'Cut Studio Approved Track Order Copy' if allow_track_order_copy else
         'Cut Studio Approved Track Insert Copy' if allow_track_insert_copy else
@@ -3313,6 +3358,29 @@ def create_server(
                                                 expected_revision:Revision)->AudioCrossfadeCopy:
             """Set one exact approved native crossfade in a private new project; never move either clip."""
             try:return store.apply_approved_audio_crossfade_copy(project_id,left_clip_id,right_clip_id,track_id,overlap_frames,curve,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_noise_reduction_preview or allow_clip_noise_reduction_copy:
+        from mcp_clip_noise_reduction import ClipNoiseReductionStore
+        if not isinstance(store,ClipNoiseReductionStore):raise TypeError('Explicit saved clip noise reduction opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_clip_noise_reduction(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                  setting:ClipNoiseReductionSetting,expected_revision:Revision)->ClipNoiseReductionPreview:
+            """Read an exact native hard peak limiter setting plan on one ordinary audio clip, without media access."""
+            try:return store.preview_clip_noise_reduction(project_id,clip_id,track_id,setting,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_noise_reduction_copy:
+        from mcp_clip_noise_reduction import ApprovedClipNoiseReductionStore
+        if not isinstance(store,ApprovedClipNoiseReductionStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_clip_noise_reduction_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              setting:ClipNoiseReductionSetting,expected_revision:Revision)->ClipNoiseReductionCopy:
+            """Set one exact approved low-level noise reduction block in a distinct private project; keep other effects unchanged."""
+            try:return store.apply_approved_clip_noise_reduction_copy(project_id,clip_id,track_id,setting,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_clip_limiter_preview or allow_clip_limiter_copy:
@@ -4330,6 +4398,11 @@ def main():
     modes.add_argument('--approve-audio-crossfade-copy',nargs=7,action='append',
                        metavar=('SOURCE_ID','LEFT_CLIP_ID','RIGHT_CLIP_ID','TRACK_ID','OVERLAP_FRAMES','CURVE','REVISION'),
                        help='Apply one exact gain/power crossfade to a private new project.')
+    modes.add_argument('--enable-clip-noise-reduction-preview',action='store_true',
+                       help='Preview exact saved clip noise reduction without reading media.')
+    modes.add_argument('--approve-clip-noise-reduction-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SETTING_JSON'),
+                       help='Allow one exact native clip low-level noise reduction in a private new project.')
     modes.add_argument('--enable-clip-limiter-preview',action='store_true',
                        help='Preview exact saved clip limiter without reading media.')
     modes.add_argument('--approve-clip-limiter-copy',nargs=5,action='append',
@@ -4662,6 +4735,16 @@ def main():
             if not overlap.isascii() or not overlap.isdecimal() or len(overlap)>4:
                 raise ReadFault('INVALID_AUDIO_CROSSFADE_APPROVAL')
             store=ApprovedAudioCrossfadeStore(args.data_root,pid,left,right,tid,int(overlap),curve,rev)
+        elif args.enable_clip_noise_reduction_preview:
+            from mcp_clip_noise_reduction import ClipNoiseReductionStore
+            store=ClipNoiseReductionStore(args.data_root)
+        elif args.approve_clip_noise_reduction_copy is not None:
+            from mcp_clip_noise_reduction import ApprovedClipNoiseReductionStore
+            if len(args.approve_clip_noise_reduction_copy)!=1:
+                raise ReadFault('INVALID_CLIP_NOISE_REDUCTION_APPROVAL')
+            pid,cid,tid,rev,raw=args.approve_clip_noise_reduction_copy[0]
+            setting=_approved_edit_list(raw,ClipNoiseReductionSetting,'INVALID_CLIP_NOISE_REDUCTION_APPROVAL')
+            store=ApprovedClipNoiseReductionStore(args.data_root,pid,cid,tid,setting,rev)
         elif args.enable_clip_limiter_preview:
             from mcp_clip_limiter import ClipLimiterStore
             store=ClipLimiterStore(args.data_root)
@@ -5083,6 +5166,8 @@ def main():
                       allow_audio_crossfade_preview=args.enable_audio_crossfade_preview,
                       allow_audio_crossfade_copy=args.approve_audio_crossfade_copy is not None,
                       allow_clip_limiter_preview=args.enable_clip_limiter_preview,
+                      allow_clip_noise_reduction_preview=args.enable_clip_noise_reduction_preview,
+                      allow_clip_noise_reduction_copy=args.approve_clip_noise_reduction_copy is not None,
                       allow_clip_limiter_copy=args.approve_clip_limiter_copy is not None,
                       allow_clip_compressor_preview=args.enable_clip_compressor_preview,
                       allow_clip_compressor_copy=args.approve_clip_compressor_copy is not None,
