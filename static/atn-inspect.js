@@ -1,4 +1,4 @@
-/* Inert, bounded Photoshop ATN v16 action set inspection. No action dispatch. */
+/* Inert, bounded Photoshop ATN v16 action set inspection. Translate only explicit safe image filter recipes; no Photoshop action dispatch. */
 (() => {
 'use strict';
 const MAX_FILE=512*1024,MAX_ACTIONS=64,MAX_STEPS=2048;
@@ -26,15 +26,29 @@ class Reader{
  ascii(limit,zero=0){
   const n=this.count(limit)||zero;return tidy(this.tag(n)).slice(0,240);
  }
- id(){this.take(this.count(128)||4);}
- cls(){this.unicode();this.id();}
+ id(){return this.tag(this.count(128)||4);}
+ cls(){this.unicode();return this.id();}
  node(d){
   if(d>10||++this.nodes>20000)this.fail('LIMIT');
  }
- desc(d){
-  this.node(d);this.cls();
+ desc(d,event=null){
+  this.node(d);const cls=this.cls();
   const n=this.count(256);
-  for(let i=0;i<n;i++){this.id();this.value(this.tag(4),d+1);}
+  const key=event==='blur'?'Rds ':event==='posterize'?'Lvls':null;
+  let val=null;
+  for(let i=0;i<n;i++){
+   const id=this.id(),type=this.tag(4);
+   if(d===0&&cls==='null'&&n===1&&id===key&&event==='blur'&&type==='UntF'){
+    this.node(d+1);const unit=this.tag(4), number=this.num(8,'getFloat64');
+    if(unit==='#Pxl')val=number;
+   }else if(d===0&&cls==='null'&&n===1&&id===key&&event==='blur'&&type==='doub'){
+    this.node(d+1);val=this.num(8,'getFloat64');
+   }else if(d===0&&cls==='null'&&n===1&&id===key&&event==='posterize'&&type==='long'){
+    this.node(d+1);val=this.i32();
+   }else this.value(type,d+1);
+  }
+  if(d===0&&cls==='null'&&n===0&&event==='gray')return true;
+  return val;
  }
  reference(d){
   const n=this.count(128);
@@ -70,6 +84,15 @@ class Reader{
   this.fail('TYPE');
  }
 }
+const eventId=id=>['Dstt','desaturate'].includes(id)?'gray':
+ ['GsnB','gaussianBlur'].includes(id)?'blur':['Pstr','posterization'].includes(id)?'posterize':null;
+function nativeEffect(event,marker,val){
+ if(event==='gray'&&(marker===0||val===true))return {type:'photoGray',enabled:true};
+ if(event==='blur'&&typeof val==='number'&&val>=.1&&val<=24)
+  return {type:'gaussianBlur',enabled:true,x:val,y:val};
+ if(event==='posterize'&&Number.isInteger(val)&&val>=2&&val<=32)return {type:'posterize',enabled:true,levels:val};
+ return null;
+}
 function parse(array){
  if(!(array instanceof Uint8Array)||array.byteLength>MAX_FILE)throw Object.assign(Error('LIMIT'),{at:0});
  const r=new Reader(array),v=r.u32();
@@ -79,26 +102,31 @@ function parse(array){
  for(let i=0;i<count;i++){
   r.take(2);r.flag();r.flag();r.take(2);
   const name=r.unicode();r.flag();
-  const n=r.count(max),steps=[];max-=n;
+  const n=r.count(max),steps=[],effects=[];max-=n;
   for(let j=0;j<n;j++){
-   r.flag();const enabled=r.flag(),dialog=r.flag();r.take(1);
+   r.flag();const enabled=r.flag(),dialog=r.flag(),dialogOptions=r.take(1)[0];
    const token=r.tag(4);
-   let id;
-   if(token==='long')id=tidy(r.tag(4));
-   else if(token==='TEXT')id=r.ascii(256);
+   let raw;
+   if(token==='long')raw=r.tag(4);
+   else if(token==='TEXT')raw=r.tag(r.count(256));
    else r.fail('ENCODING');
-   const label=r.ascii(4096);
+   const label=r.ascii(4096), event=eventId(raw);
    const mark=r.i32();
-   if(mark===-1)r.desc(0);else if(mark!==0)r.fail('ENCODING');
-   steps.push({id,label,enabled,dialog,descriptor:mark===-1});
+   const val=mark===-1?r.desc(0,event):null;
+   if(mark!==-1&&mark!==0)r.fail('ENCODING');
+   if(n<=3&&enabled&&!dialog&&dialogOptions===0){
+    const effect=nativeEffect(event,mark,val);
+    if(effect)effects.push(effect);
+   }
+   steps.push({id:tidy(raw).slice(0,240),label,enabled,dialog,descriptor:mark===-1});
   }
-  actions.push({name,steps});
+  actions.push({name,steps,plan:n>0&&effects.length===n?effects:null});
  }
  if(r.p!==array.length)r.fail('TRAILING');
  return {version:v,setName,actions};
 }
 const $=s=>document.getElementById('atn-'+s);
-function mount(){
+function mount({get,preview,apply}={}){
  const panel=$('dialog'),file=$('file'),state=$('status'),result=$('report');
  if(!panel)return;
  const msg=(ko,en)=>document.documentElement.lang.startsWith('en')?en:ko;
@@ -124,8 +152,9 @@ function mount(){
    if(input.size>MAX_FILE)throw Object.assign(Error('LIMIT'),{at:0});
    const info=parse(new Uint8Array(await input.arrayBuffer()));
    if(ticket!==generation||!panel.open)return;
+   const target=get?.();
    const n=info.actions.reduce((n,a)=>n+a.steps.length,0);
-   state.textContent=msg('읽기 전용: 액션 '+info.actions.length+'개, 단계 '+n+'개. 실행·적용하지 않아요.','Read-only: '+info.actions.length+' actions, '+n+' steps. Nothing is run or applied.');
+   state.textContent=msg('읽기 전용 검사: 액션 '+info.actions.length+'개, 단계 '+n+'개. 읽기만 했어요.','Read-only inspection: '+info.actions.length+' actions, '+n+' steps. Nothing has been applied.');
    result.append(node('h3',info.setName||msg('이름 없는 액션 세트','Unnamed action set')));
    const groups=node('ol');result.append(groups);
    for(const action of info.actions){
@@ -138,7 +167,38 @@ function mount(){
      if(step.descriptor)detail.push(msg('매개변수 있음','has parameters'));
      steps.append(node('li',(step.label||step.id||msg('이름 없는 단계','Unnamed step'))+' ['+detail.join(' · ')+']'));
     }
-    section.append(steps);item.append(section);groups.append(item);
+    section.append(steps);
+    if(action.plan&&target&&target.count+action.plan.length<=8){
+     const labels=action.plan.map(f=>f.type==='photoGray'?msg('흑백','Black and white'):
+        f.type==='posterize'?msg('포스터화 '+f.levels+'단계','Posterize '+f.levels+' levels'):
+        msg('가우시안 블러 '+f.x+' px','Gaussian blur '+f.x+' px'));
+     const label=msg('컷 스튜디오 효과로 변환 (Photoshop과 동일한 픽셀을 보장하지 않아요).',
+        'Convert to Cut Studio effects (not a Photoshop pixel-parity guarantee).');
+     const before=node('button',msg('원본 이미지 효과 미리 보기','Preview image effects'));
+     before.type='button';before.dataset.atnPreview='true';
+     const commit=node('button',msg('세부 설정을 클립에 추가','Append translated effects'));
+     commit.type='button';commit.dataset.atnApply='true';
+     const media=node('div'),detail=node('p',labels.join(' → '));
+     const current=()=>ticket===generation&&panel.open;
+     before.addEventListener('click',async()=>{
+      before.disabled=true;media.replaceChildren();
+      try{
+       const canvases=await preview?.(target,action.plan);
+       if(current()){
+        if(!canvases)throw Error();
+        media.append(node('p',msg('효과 전 / 후 (클립 원본 기준)','Before / after (clip source only)')),...canvases);
+       }
+      }catch{if(current())media.textContent=msg('이미지 미리 보기를 만들 수 없어요.','Could not generate an image preview.');}
+      finally{before.disabled=false;}
+     });
+     commit.addEventListener('click',()=>{
+      if(!current()||!confirm(label+'\n'+labels.join(' → ')))return;
+      if(apply?.(target,action.plan)){panel.close();}
+      else state.textContent=msg('선택 또는 프로젝트가 바뀌어 적용하지 않았어요.','Selection or project changed. Nothing was applied.');
+     });
+     section.append(node('p',label),detail,before,commit,media);
+    }
+    item.append(section);groups.append(item);
    }
   }catch(e){
    if(ticket===generation&&panel.open)state.textContent=note(e.message)+(Number.isInteger(e.at)?' ('+msg('바이트 ','byte ')+e.at+')':'');

@@ -2558,7 +2558,48 @@
       return true;
     }
   });
-  window.CutStudioATN?.mount();
+  function atnDestination(){
+    const clip=project.clips.find(c=>c.id===selected);
+    if(clip?.kind!=='image'||trackLocked(clip.trackId)||clip.vectorDocument||clip.brushDocument||
+      clip.fillDocument||clip.stampDocument||clip.linkedSource)return null;
+    const asset=sourceOf(clip);
+    if(asset?.type!=='image')return null;
+    return {projectId:project.id,revision,clipId:clip.id,assetId:asset.id,count:(clip.effects||[]).length};
+  }
+  function currentATNTarget(token){
+    const target=atnDestination();
+    if(!target||Object.keys(target).some(k=>target[k]!==token[k]))return null;
+    return project.clips.find(c=>c.id===target.clipId);
+  }
+  window.CutStudioATN?.mount({
+    get:atnDestination,
+    preview:async(token,effects)=>{
+      const clip=currentATNTarget(token),asset=clip&&sourceOf(clip);
+      if(!asset||asset.width*asset.height>4_194_304)return null;
+      const image=new Image();image.src=previewSource(asset);
+      await image.decode();
+      if(!currentATNTarget(token)||image.naturalWidth*image.naturalHeight>4_194_304)return null;
+      const w=image.naturalWidth,h=image.naturalHeight,ratio=Math.min(1,260/Math.max(w,h));
+      const api=window.CutStudioFx,base=clip.effects||[];
+      return [base,[...base,...effects]].map((filters,index)=>{
+        const raster=api.apply(image,w,h,1,filters);
+        if(index&&raster===image&&filters.some(api.effective))throw Error('ATN_PREVIEW_UNAVAILABLE');
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+        canvas.className=index?'atn-after':'atn-before';
+        canvas.style.cssText='max-width:48%;height:auto;margin-inline-end:2px';
+        canvas.getContext('2d').drawImage(raster,0,0,canvas.width,canvas.height);
+        return canvas;
+      });
+    },
+    apply:(token,effects)=>{
+      const clip=currentATNTarget(token);
+      if(!clip||(clip.effects||[]).length+effects.length>8)return false;
+      if(!updateClip(clip.id,{effects:[...(clip.effects||[]),...effects]}))return false;
+      notify(locale()==='en-US'?'Appended native image effects.':'내장 이미지 효과를 추가했어요.');
+      return true;
+    }
+  });
   window.CutStudioPatternImport?.mount({
     notify,
     get:()=>{

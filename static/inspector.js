@@ -495,7 +495,7 @@ window.CutStudioLocale = (() => {
   "활성 하위 트랙 조정은 교환 파일로 보낼 수 없어요. 먼저 끄거나 컷 스튜디오 프로젝트로 저장하세요.": "An active lower-track adjustment cannot be exported as interchange. Disable it or keep the native Cut Studio project.",
   "ATN 검사": "Inspect ATN",
   "Photoshop ATN 검사": "Inspect Photoshop ATN",
-  "액션 이름과 단계만 표시합니다. 클립을 수정하거나 액션을 실행하지 않아요.": "Show action names and steps only. Does not change clips or run actions.",
+  "액션은 실행하지 않아요. 지원하는 일부 단계만 내장 이미지 효과로 바꿔 적용할 수 있어요.": "Photoshop actions never run. Supported steps can be translated to built-in image effects.",
   "ATN 파일": "ATN file",
   "PAT 패턴": "PAT pattern",
   "Photoshop PAT 패턴": "Photoshop PAT pattern",
