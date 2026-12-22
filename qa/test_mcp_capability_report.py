@@ -13,7 +13,7 @@ class CapabilityReportQA(unittest.TestCase):
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for sub in ('projects','media','mcp-render-output'):
+            for sub in ('projects','media','mcp-render-output','mcp-package-output'):
                 (root/sub).mkdir(mode=0o700)
             rev='sha256:'+'0'*64
             # Non-persisted placeholders: constructors validate shape only; no
@@ -24,6 +24,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-ripple-delete-copy':('project','clip','v1',rev),
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
+                '--approve-project-package':('project',rev,'asset','1'*64),
                 '--approve-new-project':('720p30',),
                 '--approve-track-insert-copy':('project','audio',rev),
                 '--approve-audio-crossfade-copy':('project','left','right','a1','5','gain',rev),
@@ -191,7 +192,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertEqual(set(observed),set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
-                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-source-thumbnail'},flag)
+                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-source-thumbnail','--approve-project-package'},flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
                         {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job'}},flag)
                     if flag!=FLAG:
@@ -201,6 +202,7 @@ class CapabilityReportQA(unittest.TestCase):
                             'full_editor_feature_parity','remote_agent_and_provider_integration'):
                     self.assertEqual(gaps[key],'unavailable')
                 self.assertEqual(gaps['native_project_creation'],'bounded')
+                self.assertEqual(gaps['portable_project_export'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')

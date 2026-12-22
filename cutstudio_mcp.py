@@ -2915,6 +2915,21 @@ class SplitBatchPreview(TypedDict):
     plannedClipCount: int
 
 
+class ApprovedPackageArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+
+
+class ApprovedPackageResult(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_native_project_package']
+    projectId: ProjectId
+    revision: Revision
+    packageVersion: Literal[1]
+    originalCount: Literal[1]
+    published: Literal[True]
+
+
 class NewProjectArguments(TypedDict):
     profile: str
 
@@ -2935,6 +2950,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'apply_approved_project_package': (TypeAdapter(ApprovedPackageArguments),
+            ApprovedPackageArguments.__required_keys__, 'INVALID_PACKAGE_ARGUMENTS'),
         'apply_approved_new_project': (TypeAdapter(NewProjectArguments),
             NewProjectArguments.__required_keys__, 'INVALID_NEW_PROJECT_ARGUMENTS'),
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
@@ -3275,6 +3292,7 @@ def create_server(
     allow_sdr_white_balance_preview=False,
     allow_sdr_white_balance_copy=False,
     allow_new_project=False,
+    allow_package=False,
     allow_sync_ripple_preview=False,
     allow_sync_ripple_copy=False,
     allow_ripple_trim_preview=False,
@@ -3408,6 +3426,7 @@ def create_server(
         allow_sdr_white_balance_preview,
         allow_sdr_white_balance_copy,
         allow_new_project,
+        allow_package,
         allow_sync_ripple_preview,
         allow_sync_ripple_copy,
         allow_ripple_trim_preview,
@@ -3453,6 +3472,7 @@ def create_server(
         'Cut Studio Approved Sync Ripple Trim Copy' if allow_sync_ripple_copy else
         'Cut Studio Approved Ripple Trim Copy' if allow_ripple_trim_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
+        'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
@@ -3920,6 +3940,17 @@ def create_server(
                                             direction:TrackOrderDirection,expected_revision:Revision)->TrackOrderCopy:
             """Apply one operator-approved empty-track swap to a separate private project."""
             try:return store.apply_approved_track_order_copy(project_id,track_id,neighbor_id,direction,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_package:
+        from mcp_approved_package import ApprovedPackageStore
+        if not isinstance(store,ApprovedPackageStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_project_package(project_id:ProjectId,expected_revision:Revision)->ApprovedPackageResult:
+            """Package one exact saved project with one already approved private MP4 original."""
+            try:return store.apply_approved_project_package(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_new_project:
@@ -5221,6 +5252,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-project-package',nargs=4,action='append',
+                       metavar=('PROJECT_ID','REVISION','ASSET_ID','SOURCE_SHA256'),
+                       help='One exact saved project with one approved private registered MP4 original.')
     modes.add_argument('--approve-new-project',action='append',metavar='720p30',
                        help='Local operator approval for one private empty native 720p30 project (off by default).')
     modes.add_argument('--enable-track-solo-preview',action='store_true',
@@ -5533,7 +5567,12 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_new_project is not None:
+        if args.approve_project_package is not None:
+            from mcp_approved_package import ApprovedPackageStore
+            if len(args.approve_project_package)!=1:
+                raise ReadFault('INVALID_PACKAGE_APPROVAL')
+            store=ApprovedPackageStore(args.data_root,tuple(args.approve_project_package[0]))
+        elif args.approve_new_project is not None:
             from mcp_new_project import ApprovedNewProjectStore
             if len(args.approve_new_project) != 1:
                 raise ReadFault('INVALID_NEW_PROJECT_APPROVAL')
@@ -6106,7 +6145,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_new_project=args.approve_new_project is not None,
+    try:create_server(store,allow_package=args.approve_project_package is not None,
+                      allow_new_project=args.approve_new_project is not None,
                       allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
                       allow_render=args.approve_range_render is not None,
                       allow_render_job=args.approve_range_render_job is not None,
