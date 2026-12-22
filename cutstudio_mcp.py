@@ -1373,6 +1373,50 @@ class DirectionalBlurCopy(DirectionalBlurFields):
     sourceRevision: str
 
 
+GaussianBlurSigma=Annotated[int,Field(ge=0,le=24,strict=True)]
+
+
+class GaussianBlurPair(TypedDict):
+    x: GaussianBlurSigma
+    y: GaussianBlurSigma
+
+
+class GaussianBlurArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    x: GaussianBlurSigma
+    y: GaussianBlurSigma
+    expected_revision: Revision
+
+
+class GaussianBlurStoredPair(TypedDict):
+    x: float
+    y: float
+
+
+class GaussianBlurFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    before: GaussianBlurStoredPair
+    target: GaussianBlurPair
+    filesVerified: Literal[False]
+
+
+class GaussianBlurPreview(GaussianBlurFields):
+    kind: Literal['gaussian_blur_preview']
+
+
+class GaussianBlurCopy(GaussianBlurFields):
+    kind: Literal['gaussian_blur_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 ChromaKeyColor=Annotated[str,Field(pattern=r"^#[0-9a-f]{6}$",min_length=7,max_length=7,strict=True)]
 ChromaKeyTolerance=Annotated[int,Field(ge=1,le=100,strict=True)]
 ChromaKeyPercent=Annotated[int,Field(ge=0,le=100,strict=True)]
@@ -2893,6 +2937,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_directional_blur_copy': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_COPY_ARGUMENTS'),
+        'preview_gaussian_blur': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_PREVIEW_ARGUMENTS'),
+        'apply_approved_gaussian_blur_copy': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_COPY_ARGUMENTS'),
         'preview_chroma_key': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_PREVIEW_ARGUMENTS'),
         'apply_approved_chroma_key_copy': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
@@ -3222,6 +3268,8 @@ def create_server(
     allow_layer_blend_mode_copy=False,
     allow_directional_blur_preview=False,
     allow_directional_blur_copy=False,
+    allow_gaussian_blur_preview=False,
+    allow_gaussian_blur_copy=False,
     allow_chroma_key_preview=False,
     allow_chroma_key_copy=False,
     allow_color_controls_preview=False,
@@ -3351,6 +3399,8 @@ def create_server(
         allow_layer_blend_mode_copy,
         allow_directional_blur_preview,
         allow_directional_blur_copy,
+        allow_gaussian_blur_preview,
+        allow_gaussian_blur_copy,
         allow_chroma_key_preview,
         allow_chroma_key_copy,
         allow_color_controls_preview,
@@ -3359,6 +3409,7 @@ def create_server(
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
+        'Cut Studio Approved Gaussian Blur Copy' if allow_gaussian_blur_copy else
         'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
@@ -4288,6 +4339,29 @@ def create_server(
                                             angle:DirectionalBlurAngle,length:DirectionalBlurLength,expected_revision:Revision)->DirectionalBlurCopy:
             """Set one approved native directional blur angle/length pair in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,angle,length,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_gaussian_blur_preview or allow_gaussian_blur_copy:
+        from mcp_gaussian_blur import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_gaussian_blur(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 x:GaussianBlurSigma,y:GaussianBlurSigma,expected_revision:Revision)->GaussianBlurPreview:
+            """Preview the exact horizontal and vertical sigma for one existing native Gaussian blur row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,x,y,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_gaussian_blur_copy:
+        from mcp_gaussian_blur import ApprovedGaussianBlurCopyStore
+        if not isinstance(store,ApprovedGaussianBlurCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_gaussian_blur_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            x:GaussianBlurSigma,y:GaussianBlurSigma,expected_revision:Revision)->GaussianBlurCopy:
+            """Set one approved native Gaussian blur horizontal/vertical sigma pair in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,x,y,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_chroma_key_preview or allow_chroma_key_copy:
@@ -5231,6 +5305,11 @@ def main():
     modes.add_argument('--approve-directional-blur-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ANGLE','LENGTH','REVISION'),
                        help='Allow one exact native directional blur angle/length pair in a new project only.')
+    modes.add_argument('--enable-gaussian-blur-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native Gaussian blur horizontal/vertical sigma pair preview.')
+    modes.add_argument('--approve-gaussian-blur-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SIGMA_X','SIGMA_Y','REVISION'),
+                       help='Allow one exact native Gaussian blur horizontal/vertical sigma pair in a new project only.')
     modes.add_argument('--enable-chroma-key-preview',action='store_true',
                        help='Enable read-only exact-revision existing native chroma key setting preview.')
     modes.add_argument('--approve-chroma-key-copy',nargs=8,action='append',
@@ -5711,6 +5790,14 @@ def main():
             if angle not in {str(x) for x in range(180)} or length not in {str(x) for x in range(73)}:
                 raise ReadFault('INVALID_DIRECTIONAL_BLUR_COPY_APPROVAL')
             store=ApprovedDirectionalBlurCopyStore(args.data_root,(pid,cid,tid,int(angle),int(length),rev))
+        elif args.approve_gaussian_blur_copy is not None:
+            from mcp_gaussian_blur import ApprovedGaussianBlurCopyStore
+            if len(args.approve_gaussian_blur_copy)!=1:
+                raise ReadFault('INVALID_GAUSSIAN_BLUR_COPY_APPROVAL')
+            pid,cid,tid,x,y,rev=args.approve_gaussian_blur_copy[0]
+            if x not in {str(x) for x in range(25)} or y not in {str(x) for x in range(25)}:
+                raise ReadFault('INVALID_GAUSSIAN_BLUR_COPY_APPROVAL')
+            store=ApprovedGaussianBlurCopyStore(args.data_root,(pid,cid,tid,int(x),int(y),rev))
         elif args.approve_chroma_key_copy is not None:
             from mcp_chroma_key import ApprovedChromaKeyCopyStore
             if len(args.approve_chroma_key_copy)!=1:
@@ -6019,6 +6106,8 @@ def main():
                       allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
                       allow_directional_blur_copy=args.approve_directional_blur_copy is not None,
+                      allow_gaussian_blur_preview=args.enable_gaussian_blur_preview,
+                      allow_gaussian_blur_copy=args.approve_gaussian_blur_copy is not None,
                       allow_chroma_key_preview=args.enable_chroma_key_preview,
                       allow_chroma_key_copy=args.approve_chroma_key_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
