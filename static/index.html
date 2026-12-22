@@ -504,7 +504,7 @@
     <button id="range-in" type="button">현재 위치를 구간 시작으로</button><output id="range-in-value"></output>
     <button id="range-out" type="button">현재 위치를 구간 끝으로</button><output id="range-out-value"></output>
   </div>
-  <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button><button id="range-png-sequence" type="button">구간 PNG 시퀀스 ZIP</button><button id="range-export-wav" type="button">구간 WAV 내보내기</button><button id="range-tiff-sequence" type="button">구간 TIFF 시퀀스 ZIP</button></div>
+  <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button><button id="range-png-sequence" type="button">구간 PNG 시퀀스 ZIP</button><button id="range-export-stems" type="button">구간 트랙 스템 ZIP</button><button id="range-export-wav" type="button">구간 WAV 내보내기</button><button id="range-tiff-sequence" type="button">구간 TIFF 시퀀스 ZIP</button></div>
 </div>
 </dialog>
 <dialog id="tc-calc-dialog" aria-labelledby="tc-calc-heading" aria-describedby="tc-calc-note">
@@ -576,6 +576,8 @@
     </details>
     <div class="form-actions"><button type="button" id="export-wav">전체 WAV 내보내기</button></div>
     <p id="export-wav-note">48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.</p>
+    <div class="form-actions"><button type="button" id="export-stems">전체 트랙 스템 ZIP</button></div>
+    <p id="export-stems-note">48 kHz 스테레오 Float32 · 전체 30초, 오디오 6트랙까지 · 마스터 처리 전 · 목록에 트랙 이름 포함</p>
     <div class="form-actions"><button type="button" id="export-rec709-copy">Rec.709 MP4 원본 보존</button></div>
     <p>시퀀스와 해상도·속도가 같은 PQ 변환 SDR 사본 한 클립 전체를 그대로 내보내요. 위 설정은 적용하지 않아요.</p>
     <div class="form-actions"><button type="button" id="export-rec709-cuts">Rec.709 두 클립 컷 보존 (MOV)</button></div>
