@@ -51,7 +51,7 @@ def stage(body,stage_path,root,pid,fps,w,h,layers,*,media_stage=None):
         ident=layer['asset']['id']
         rgba=read_bounded(media_stage/(ident+'.png'),MAX_PNG)
         records.append({'assetId':ident,'name':layer['name'],'visible':layer['visible'],
-                        'opacity':layer['opacity'],'pngDigest':digest(rgba)})
+                        'opacity':layer['opacity'],'pngDigest':digest(rgba),'blendMode':layer.get('blendMode','normal')})
     receipt=json.dumps({'version':1,'originalDigest':digest(body),'originalSize':len(body),
         'pid':pid,'fps':fps,'width':w,'height':h,'layers':records},ensure_ascii=True,separators=(',',':')).encode()
     if len(receipt)>MAX_RECEIPT:
@@ -71,7 +71,7 @@ def untouched(actual,receipt,normalize,read_asset,media,*,layer_edits=False):
         return False
     tracks=[t for t in actual['tracks'] if t['id'] in by_track]
     expected_tracks=[];expected_clips=[];ordered=[by_track[t['id']] for t in tracks]
-    for track,clip,item in zip(tracks,ordered,receipt['layers']):
+    for index,(track,clip,item) in enumerate(zip(tracks,ordered,receipt['layers'])):
         if clip.get('assetId')!=item['assetId']:
             return False
         a,p=read_asset(item['assetId'])
@@ -89,8 +89,11 @@ def untouched(actual,receipt,normalize,read_asset,media,*,layer_edits=False):
                 return False
         expected_tracks.append({'id':track['id'],'name':track['name'] if layer_edits else item['name'],
                                 'type':'visual','muted':track['muted'] if layer_edits else not item['visible']})
+        mode=clip.get('blendMode','normal') if layer_edits else item.get('blendMode','normal')
+        if mode not in ('normal','multiply') or index==0 and mode!='normal':
+            return False
         expected_clips.append({'id':clip['id'],'trackId':track['id'],'kind':'image','assetId':item['assetId'],
-                               'start':0,'duration':4,'opacity':clip['opacity'] if layer_edits else item['opacity']})
+                               'start':0,'duration':4,'opacity':clip['opacity'] if layer_edits else item['opacity'],**({'blendMode':mode} if mode!='normal' else {})})
     expected=normalize({'version':1,**context,'tracks':expected_tracks,'clips':expected_clips,
                         'assets':[{'id':x['assetId']} for x in expected_clips]})
     return tracks==expected['tracks'] and ordered==expected['clips']
@@ -137,7 +140,7 @@ def archive_from_package(original,actual,normalize,local,working,media):
             if png!=read_bounded(working/(ident+'.png'),MAX_PNG):
                 raise ValueError(DENIED)
             receipt['layers'].append({'assetId':ident,'name':record['name'],'visible':record['visible'],
-                      'opacity':record['opacity']/255,'pngDigest':digest(png)})
+                      'opacity':record['opacity']/255,'pngDigest':digest(png),'blendMode':record.get('blendMode','normal')})
     def asset_lookup(ident):
         a,_=local[ident]
         return a,working/(ident+'.png')

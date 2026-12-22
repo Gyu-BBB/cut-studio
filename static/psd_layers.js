@@ -50,8 +50,8 @@
       floatProof.title=en()?'Read supported raster samples as floating-point TIFF, without importing the document.':
         '지원되는 레이어의 원본 부동소수점 TIFF를 받습니다. 프로젝트에 추가하지 않습니다.';
       edit16.textContent=en()?'Export editable RGB16 PSD':'편집 레이어 16비트 PSD 저장';
-      edit16.title=en()?'Use archived 16-bit pixels, preserving layer names, visibility and byte-exact opacity. The preview stays 8-bit.':
-        '보관된 16비트 픽셀과 레이어 이름·표시·정확한 불투명도를 저장해요. 미리보기는 8비트예요.';
+      edit16.title=en()?'Use archived 16-bit pixels, preserving layer names, visibility, byte-exact opacity and one supported sRGB Multiply layer. The preview stays 8-bit.':
+        '보관된 16비트 픽셀과 레이어 이름·표시·sRGB 곱하기 레이어 하나·정확한 불투명도와 sRGB 곱하기 레이어 하나를 저장해요. 미리보기는 8비트예요.';
       sourceProof.textContent=en()?'Download selected original RGB16 layer':'선택한 RGB16 원본 레이어 받기';
       sourceProof.title=en()?'Original cropped RGB16 PNG with source ICC and unbaked alpha. The project edit is not exported.':
         '원본 색상 프로파일과 알파를 유지한 16비트 PNG입니다. 편집 결과가 아닙니다.';
@@ -102,8 +102,8 @@
         a.href=url;a.download='cut-studio-edited-rgb16.psd';a.click();
         setTimeout(()=>URL.revokeObjectURL(url),1500);
         notify(en()?'Saved exact original RGB16 pixels with layer edits.':'원본 16비트 픽셀을 유지한 채 레이어 편집을 저장했어요.');
-      }catch{notify(en()?'Requires an archived RGB16 PSD with an opaque unchanged base. Edit only names, visibility or byte-exact opacity (for example 20%, 40%, 60% or 80%).':
-        '보관된 16비트 PSD와 불투명한 기본 레이어가 필요해요. 이름·표시·정확한 불투명도(예: 20%, 40%, 60%, 80%)만 바꿀 수 있어요.',true);}
+      }catch{notify(en()?'Requires an archived RGB16 PSD with an opaque unchanged base. Edit only names, visibility, one sRGB Multiply layer, or byte-exact opacity (for example 20%, 40%, 60% or 80%).':
+        '보관된 16비트 PSD와 불투명한 기본 레이어가 필요해요. 이름·표시·sRGB 곱하기 레이어 하나·정확한 불투명도(예: 20%, 40%, 60%, 80%)만 바꿀 수 있어요.',true);}
       finally{busy=false;refresh();}
     });
     sourceProof.addEventListener('click',async()=>{

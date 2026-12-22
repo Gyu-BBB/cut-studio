@@ -3629,7 +3629,7 @@
             return {x:(left+width/2)/project.width,y:(top+height/2)/project.height,
                     scale:Math.max(width/project.width,height/project.height)};
           })():{};
-          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...place,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...((mode==='blend-pair'||mode==='masked-blend')&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
+          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...place,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...((mode==='blend-pair'||mode==='masked-blend'||mode==='rgb16-copy')&&l.blendMode&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
           project.clips.push(c);
           if(mode==='invert-adjustment'){
             const ownerId=uid();

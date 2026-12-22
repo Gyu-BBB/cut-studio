@@ -4,7 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const ff='/opt/homebrew/bin/ffmpeg',w=1280,h=720;
 (async()=>{
  assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
- const wide=process.env.CUT_STUDIO_RGB16_P3==='1';
+ const wide=process.env.CUT_STUDIO_RGB16_P3==='1',multiply=process.env.CUT_STUDIO_RGB16_MULTIPLY==='1';
+ assert.ok(!(wide&&multiply));
  const c=await launch(),p=c.page;
  try{
   let id='rgb16-edit';
@@ -34,12 +35,15 @@ const ff='/opt/homebrew/bin/ffmpeg',w=1280,h=720;
   const mid=before.clips[1];
   await p.$eval('.tl-clip[data-clip-id="'+mid.id+'"]',n=>n.focus());await p.keyboard.press('Enter');
   await p.$eval('#inspector [data-clip-field=opacity]',n=>{n.value='60';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));});
-  let edited=await save();assert.equal(edited.clips[1].opacity,.6);
+  if(multiply)await p.select('#inspector [data-clip-field=blendMode]','multiply');
+  let edited=await save();
+  if(multiply)assert.equal(edited.clips[1].blendMode,'multiply');assert.equal(edited.clips[1].opacity,.6);
   assert.ok((await send('save',{...edited,tracks:edited.tracks.map(t=>t.id===mid.trackId?{...t,name:'정밀 RGB 레이어'}:t)})).ok);
   await reopen(3);edited=await save();
   assert.equal((await send('psd/rgb16-source',edited)).status,422);
   assert.equal((await send('psd/rgb16-edit-export',{...edited,clips:edited.clips.map(x=>x.id===mid.id?{...x,rotation:1}:x)})).status,422);
   assert.equal((await send('psd/rgb16-edit-export',{...edited,clips:edited.clips.map(x=>x.id===mid.id?{...x,opacity:.61}:x)})).status,422);
+  assert.equal((await send('psd/rgb16-edit-export',{...edited,clips:edited.clips.map(x=>x.id===mid.id?{...x,blendMode:wide?'multiply':'screen'}:x)})).status,422);
   const cdp=await p.createCDPSession();
   const decode=file=>cp.execFileSync(ff,['-v','error','-threads','1','-i',file,'-frames:v','1','-pix_fmt','rgb48be','-threads','1','-f','rawvideo','-'],{maxBuffer:w*h*6+65536});
   const sample=(raw,x,y)=>[0,1,2].map(k=>raw.readUInt16BE(6*(w*y+x)+2*k));
@@ -57,7 +61,7 @@ const ff='/opt/homebrew/bin/ffmpeg',w=1280,h=720;
   }
   const [result,raw]=await download();
   const base=[128,386,32767], upper=wide?[10000,25000,33333]:[65535,2570,53249], alpha=wide?0:32768;
-  const expect=base.map((v,k)=>Math.round(v+(upper[k]-v)*(alpha/65535)*.6));
+  const expect=base.map((v,k)=>Math.round(v+((multiply?v*upper[k]/65535:upper[k])-v)*(alpha/65535)*.6));
   assert.deepEqual(sample(raw,0,0),base);
   assert.deepEqual(sample(raw,100,60),expect);
   assert.ok(expect.some(x=>x%257!==0));
@@ -90,9 +94,10 @@ assert not read(r,3,(1280,720),original_layer=1)[-1]['visible']
   const reimport=await save();assert.equal(reimport.clips[1].opacity,.6);
   assert.equal(reimport.tracks.find(t=>t.id===reimport.clips[1].trackId).name,'정밀 RGB 레이어');
   await reopen(3);
+  if(multiply)assert.equal(reimport.clips[1].blendMode,'multiply');
   const intact=await send('psd/rgb16-source',reimport);assert.equal(intact.status,200);
   assert.ok(Buffer.from(await intact.arrayBuffer()).equals(fs.readFileSync(result)));
   assert.deepEqual(c.errors,[]);
-  console.log('RGB16 PSD: precise channel records, visibility, Unicode name and edited opacity roundtrip; sips RGB16 composite and FFmpeg agree exactly.');
+  console.log((multiply?'RGB16 Multiply PSD:':'RGB16 PSD:')+' precise channel records, visibility, Unicode name and edited opacity roundtrip; sips RGB16 composite and FFmpeg agree exactly.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

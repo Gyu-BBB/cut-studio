@@ -101,16 +101,20 @@ def read(body, capacity, canvas, *, original_layer=None):
         if {x[0] for x in parts} != ({-1,0,1,2} if nc==4 else {0,1,2}):
             raise ValueError(DENIED)
         sig,blend,opacity,clipping,flags,pad = info.unpack('4s4sBBBB')
-        if (sig,blend,clipping,pad) != (b'8BIM',b'norm',0,0) or flags & ~10:
+        if (sig,clipping,pad) != (b'8BIM',0,0) or blend not in (b'norm',b'mul ') or flags & ~10:
             raise ValueError(DENIED)
         extra = info.section()
         if extra.section().remaining():
             raise ValueError(DENIED)
         name = decode_name(extra,f'Pixel layer {i+1}',only_name=True)
         layers.append({'name':name,'bounds':(l,t,rr-l,b-t),'opacity':opacity,
-                       'visible':not flags & 2,'parts':parts})
+                       'visible':not flags & 2,'parts':parts,'blendMode':'multiply' if blend==b'mul ' else 'normal'})
     if original_layer is not None and (type(original_layer) is not int or not 0<=original_layer<n):
         raise ValueError(DENIED)
+    has_multiply=any(l['blendMode']=='multiply' for l in layers)
+    if has_multiply and (w*h>1_000_000 or is_p3 or layers[-1]['blendMode']!='normal' or sum(l['blendMode']=='multiply' for l in layers)!=1):
+        raise ValueError(DENIED)
+    raw_layers=[]
     for index,layer in enumerate(layers):
         _,_,lw,lh = layer['bounds']
         if original_layer is not None:
@@ -122,12 +126,19 @@ def read(body, capacity, canvas, *, original_layer=None):
             planes={k:words(info.take(size),lw,lh) for k,size in layer['parts']}
             layer['channels']=converted_channels(planes,lw,lh)
         else:
-            layer['channels']={k:channel(info.take(size),lw,lh) for k,size in layer['parts']}
+            blocks={k:info.take(size) for k,size in layer['parts']}
+            if has_multiply:raw_layers.append({**layer,'channels':blocks})
+            layer['channels']={k:channel(block,lw,lh) for k,block in blocks.items()}
         layer['sourceProfile']='p3_to_srgb' if is_p3 else 'srgb'
     if info.remaining() > 3 or any(info.take(info.remaining())):
         raise ValueError(DENIED)
     if original_layer is not None:
         return w,h,wide if is_p3 else profile,source
+    if has_multiply:
+        from psd_rgb16_composite import composed_rows
+        if r.n('H')!=0 or r.remaining()!=6*w*h or any(
+                row!=r.take(2*w) for _,row in composed_rows(w,h,profile,list(reversed(raw_layers)))):
+            raise ValueError(DENIED)
     return w,h,profile,list(reversed(layers))
 
 
@@ -150,6 +161,7 @@ def dispatch(handler,store_media,media_dir):
             return handler.payload(409,{'report':{'mode':'RGB','depth':16,'width':w,'height':h,
                  'layerCount':len(records),'iccProfile':{'state':records[0]['sourceProfile']},'issues':[
                      {'code':'rgb16_copy_notice','level':'notice'},
+                     *([{'code':'rgb16_blend_notice','level':'notice'}] if any(r['blendMode']=='multiply' for r in records) else []),
                      *([{'code':'rgb16_p3_notice','level':'notice'}] if records[0]['sourceProfile']=='p3_to_srgb' else [])]}})
         with tempfile.TemporaryDirectory(prefix='cut-psd-rgb16-copy-',dir=media_dir.parent) as tmp:
             stage = Path(tmp) / 'stage'
@@ -162,7 +174,7 @@ def dispatch(handler,store_media,media_dir):
                 ident=uuid.uuid4().hex
                 asset=store_media(png,ident,record['name']+'.png',media_dir=stage)
                 layers.append({'name':record['name'],'visible':record['visible'],
-                               'opacity':record['opacity']/255,'asset':asset})
+                               'opacity':record['opacity']/255,'asset':asset,'blendMode':record['blendMode']})
                 publish.extend((ident+'.png',ident+'.json'))
             archive_staged=Path(tmp)/'original.source'
             archive=psd_rgb16_source.stage(body,archive_staged,media_dir.parent/psd_rgb16_source.DIR,pid,fps,w,h,layers)
