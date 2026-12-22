@@ -3,6 +3,11 @@ window.CutStudioPresets=(()=>{
   'use strict';
   const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['컷 스튜디오 JSON 저장','Save Cut Studio JSON'],import:['컷 스튜디오 JSON 가져오기','Import Cut Studio JSON'],
     nativeOnly:['컷 스튜디오용 .cutpreset.json만 저장해요. Premiere .prfpset은 읽기 전용 검사만 지원해요.','Saves only Cut Studio .cutpreset.json. Premiere .prfpset files can only be inspected.'],
+    kdenliveImport:['Kdenlive 효과 스택 XML','Kdenlive effect stack XML'],
+    kdenliveHint:['Kdenlive에서 저장한 좌우·상하 반전 및 고정 0/1 RGB 채널 효과만 읽어요.','Reads saved Kdenlive horizontal/vertical flips and fixed 0/1 RGB channel routing only.'],
+    kdenliveFile:['48 KiB 이하의 Kdenlive 효과 스택 XML을 고르세요.','Choose a Kdenlive effect stack XML up to 48 KiB.'],
+    kdenliveConfirm:['선택한 클립의 효과 스택만 바꿀까요? 다른 시각 설정과 타임라인 위치는 유지돼요.','Replace only this clip’s effect stack? Other visual settings and timing are kept.'],
+    mirrorHorizontal:['좌우 반전','Flip horizontally'],mirrorVertical:['상하 반전','Flip vertically'],rgbChannelRoute:['RGB 채널 바꾸기','RGB channel routing'],
     adobeOnly:['Premiere 효과 프리셋은 적용할 수 없어요. 타임라인의 PRFPSET 검사에서 내용을 확인하세요.','Premiere effect presets cannot be applied. Use Inspect PRFPSET in the timeline to view them.'],
     library:['이름으로 저장한 효과','Named effect presets'],saveNamed:['라이브러리에 저장','Save to library'],choice:['저장된 프리셋 선택','Choose a saved preset'],
     loadNamed:['저장된 효과 적용','Apply saved preset'],removeNamed:['라이브러리에서 삭제','Remove from library'],
@@ -62,6 +67,8 @@ window.CutStudioPresets=(()=>{
     const formatHint=make('p',tr('nativeOnly'));formatHint.id='preset-format-hint';
     for(const btn of [save,open])btn.setAttribute('aria-describedby',formatHint.id);
     save.type=open.type='button';save.id='preset-export';open.id='preset-import';picker.type='file';picker.id='preset-file';picker.accept='.json,application/json';picker.hidden=true;
+    const kden=make('button',tr('kdenliveImport')), kdenFile=make('input');kden.type='button';kden.id='kdenlive-stack-import';
+    kden.title=tr('kdenliveHint');kdenFile.type='file';kdenFile.accept='.xml,application/xml,text/xml';kdenFile.hidden=true;kdenFile.id='kdenlive-stack-file';
     const inspect=make('button',tr('inspect')), batch=make('input'), report=make('div'), status=make('p'), results=make('ul');
     inspect.id='preset-inspect';inspect.type='button';batch.id='preset-inspect-files';batch.type='file';batch.multiple=true;batch.hidden=true;batch.accept=picker.accept;
     report.id='preset-inspect-report';report.hidden=true;status.setAttribute('role','status');report.append(status,results);
@@ -77,7 +84,7 @@ window.CutStudioPresets=(()=>{
     function mode(){
       batchMode();
       const hasPreset=select.value!=='';
-      for(const btn of [save,open,remember,inspect])btn.disabled=busy;
+      for(const btn of [save,open,remember,inspect,kden])btn.disabled=busy;
       for(const btn of [apply,remove])btn.disabled=busy||!hasPreset;
     }
     function choices(selected=''){
@@ -93,7 +100,7 @@ window.CutStudioPresets=(()=>{
     const stillSelected=()=>getSelection().id===pid&&getSelection().clip?.id===clip.id&&!getSelection().locked;
     const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
       busy=false;batchMode();
-      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-inspect']){
+      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-inspect','kdenlive-stack-import']){
         const b=document.getElementById(k);
         if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named')&&!document.getElementById('preset-library')?.value;
       }
@@ -209,7 +216,22 @@ window.CutStudioPresets=(()=>{
         await applyPreset(await readPreset(file));
       });
     });
-    row.append(save,open,picker,inspect,batch);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
+    kden.addEventListener('click',()=>kdenFile.click());
+    kdenFile.addEventListener('change',()=>{
+      const file=kdenFile.files?.[0];kdenFile.value='';if(!file)return;
+      const revision=getSelection().revision;
+      void run(async()=>{
+        if(!file.name.toLowerCase().endsWith('.xml')||file.size>48*1024||!file.size)throw Error(tr('kdenliveFile'));
+        let xml;
+        try{xml=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw Error(tr('kdenliveFile'));}
+        const {name,effects}=await api('/api/kdenlive/effect-stack',{xml});
+        if(!stillSelected()||getSelection().revision!==revision)throw Error(tr('changed'));
+        if(!confirm([name,...effects.map(f=>tr(f.type)),'',tr('kdenliveConfirm')].join('\n')))return;
+        if(!stillSelected()||getSelection().revision!==revision)throw Error(tr('changed'));
+        if(update(clip.id,{effects}))notify(tr('applied'));
+      });
+    });
+    row.append(save,open,picker,inspect,batch,kden,kdenFile);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
   }
   return Object.freeze({mount,render});
 })();

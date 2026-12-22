@@ -3401,7 +3401,7 @@
   }
   const effectPanelContext={api:json,notify,getSelection:()=>{
     const clip=project.clips.find(c=>c.id===selected);
-    return {id:project.id,clip,locked:clip&&trackLocked(clip.trackId)};
+    return {id:project.id,revision,clip,locked:clip&&trackLocked(clip.trackId)};
   }};
   window.CutStudioPresets?.mount(effectPanelContext);
   window.CutStudioEffectPackages?.mount(effectPanelContext);

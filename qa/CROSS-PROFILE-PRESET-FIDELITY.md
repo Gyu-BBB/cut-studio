@@ -163,3 +163,37 @@ Mac Chrome 미리보기, 저장·재열기 및 자체 프리셋 재적용을 시
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_binary_threshold_browser.cjs
 ```
+
+## Kdenlive에서 저장한 제한된 효과 스택 XML 가져오기
+
+클립 검사기의 **Kdenlive 효과 스택 XML**은 Kdenlive **Save Effect
+Stack**의 `effectgroup` 형식 중 다음 항목만 지원합니다.
+
+- 좌우 반전 `avfilter.hflip`과 상하 반전 `avfilter.vflip`.
+- `avfilter.colorchannelmixer`의 명시적 RGB 3×3 고정 0/1 행렬.
+  출력 채널마다 입력 하나를 고르는 경우만 허용합니다.
+- 효과 1–8개, 파일 최대 48 KiB. 원래 순서대로 적용하고, 확인을
+  받기 전에는 클립을 더하거나 바꾸지 않습니다. 다른 클립 설정,
+  미디어, 타임라인 배치와 기존 모션은 건드리지 않습니다.
+
+지원하지 않는 효과 하나라도 섞였거나, 누락된 행렬 계수, 가중치,
+키프레임, 사용자 정의 코드, DTD/외부 엔티티, 다른 문서 형식이
+있으면 전체를 거절합니다. 원본 타임라인에 해당하는 `parentIn`은
+효과가 모두 정적이므로 적용하지 않습니다. Kdenlive 프로젝트 자체,
+개별 사용자 효과 XML, Adobe 파일, 전체 스택 가져오기나 Kdenlive로
+재저장은 지원 범위가 아닙니다.
+
+검증 파일은 Kdenlive 소스의 `EffectStackView::slotSaveStack`와
+`EffectItemModel::toXml` 직렬화로부터 구성한 합성 예입니다. 실제
+Kdenlive GUI에서 다시 내보낸 파일이라는 뜻은 아닙니다. Mac Chrome에서
+미지원 파일과 취소가 무변경인 것을 확인한 뒤, 좌우 반전→R/B 교환→
+상하 반전을 실제 적용·저장·재열기하고 출력했습니다. 동일 작업을 기존
+공식 Kdenlive 번들의 MLT에서 재생했을 때, 각 도구의 기본 출력에
+대한 예상 채널·좌표 변환과 비교한 최대 오차는 컷 스튜디오 3, MLT 2
+RGB 코드였습니다. 두 도구의 절대 RGB 차이는 최대 14코드로 남았습니다.
+
+```sh
+python3 -m unittest discover -s qa -p test_kdenlive_effect_stack.py
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_kdenlive_effect_stack_browser.cjs
+```

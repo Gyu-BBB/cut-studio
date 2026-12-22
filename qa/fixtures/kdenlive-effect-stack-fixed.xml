@@ -1,0 +1,16 @@
+<effectgroup id="QA fixed flip and channel swap" parentIn="83" description="Synthetic fixture following Kdenlive Save Effect Stack serializer">
+ <description>Synthetic fixture following Kdenlive Save Effect Stack serializer</description>
+ <effect id="avfilter.hflip"/>
+ <effect id="avfilter.colorchannelmixer">
+  <property name="av.rr">0</property>
+  <property name="av.rg">0</property>
+  <property name="av.rb">1</property>
+  <property name="av.gr">0</property>
+  <property name="av.gg">1</property>
+  <property name="av.gb">0</property>
+  <property name="av.br">1</property>
+  <property name="av.bg">0</property>
+  <property name="av.bb">0</property>
+ </effect>
+ <effect id="avfilter.vflip"/>
+</effectgroup>
