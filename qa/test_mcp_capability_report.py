@@ -38,6 +38,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
+                '--approve-av-detach-copy':('project','clip','v1','{"timeline_start_frame":0,"source_in_frame":3,"source_out_frame_exclusive":12}',rev),
                 '--approve-three-point-insert-copy':('project','v1','1','{"source_in_frame":null,"source_out_frame_exclusive":12,"sequence_in_frame":24,"sequence_out_frame_exclusive":30}',rev),
                 '--approve-source-insert-copy':('project','v1','12','{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":6}',rev),
                 '--approve-shot-sequence-copy':('project','v1','0',rev,'[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}]'),
@@ -135,6 +136,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(set(rows),set(args)|{
                     FLAG,
                     '--enable-analysis-window',
+                    '--enable-av-detach-preview',
                     '--enable-three-point-insert-preview',
                     '--enable-source-insert-preview',
                     '--enable-shot-sequence-preview',
@@ -229,6 +231,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
+                self.assertEqual(gaps['native_av_detach'],'bounded')
                 self.assertEqual(gaps['native_three_point_insert'],'bounded')
                 self.assertEqual(gaps['native_source_insert'],'bounded')
                 self.assertEqual(gaps['native_sync_ripple_trim'],'bounded')

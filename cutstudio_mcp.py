@@ -3027,6 +3027,50 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+class AVDetachWindow(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    timeline_start_frame: Frame
+    source_in_frame: Frame
+    source_out_frame_exclusive: Frame
+
+
+class AVDetachArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    window: AVDetachWindow
+    expected_revision: Revision
+
+
+class AVDetachFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    fps: int
+    timelineStartFrame: int
+    timelineEndFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    newAudioTrackIndex: int
+    embeddedAudioDisabled: Literal[True]
+    sourceUnchanged: Literal[True]
+    filesVerified: Literal[False]
+
+
+class AVDetachPreview(AVDetachFields):
+    kind: Literal['av_detach_preview']
+
+
+class AVDetachCopy(AVDetachFields):
+    kind: Literal['av_detach_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    audioTrackId: str
+    audioClipId: str
+
+
 class ThreePointMarks(TypedDict):
     __pydantic_config__=ConfigDict(extra='forbid')
     source_in_frame: ShotSourceFrame|None
@@ -3467,6 +3511,10 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_av_detach': (TypeAdapter(AVDetachArguments),
+            AVDetachArguments.__required_keys__, 'INVALID_AV_DETACH_ARGUMENTS'),
+        'apply_approved_av_detach_copy': (TypeAdapter(AVDetachArguments),
+            AVDetachArguments.__required_keys__, 'INVALID_AV_DETACH_ARGUMENTS'),
         'preview_three_point_insert': (TypeAdapter(ThreePointInsertArguments),
             ThreePointInsertArguments.__required_keys__, 'INVALID_THREE_POINT_INSERT_ARGUMENTS'),
         'apply_approved_three_point_insert_copy': (TypeAdapter(ThreePointInsertArguments),
@@ -3628,6 +3676,8 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_av_detach_preview=False,
+    allow_av_detach_copy=False,
     allow_three_point_insert_preview=False,
     allow_three_point_insert_copy=False,
     allow_source_insert_preview=False,
@@ -3785,6 +3835,8 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_av_detach_preview,
+        allow_av_detach_copy,
         allow_three_point_insert_preview,
         allow_three_point_insert_copy,
         allow_source_insert_preview,
@@ -3920,6 +3972,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Approved AV Detach Copy' if allow_av_detach_copy else
         'Cut Studio Approved Three Point Insert Copy' if allow_three_point_insert_copy else
         'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
         'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else
@@ -4671,6 +4724,29 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_av_detach_preview or allow_av_detach_copy:
+        from mcp_av_detach import AVDetachStore
+        if not isinstance(store,AVDetachStore):raise TypeError('Explicit detach preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_av_detach(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                               window:AVDetachWindow,expected_revision:Revision)->AVDetachPreview:
+            """Preview the exact native split of ordinary video audio to a new linked track."""
+            try:return store.preview_av_detach(project_id,clip_id,track_id,window,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_av_detach_copy:
+        from mcp_av_detach import ApprovedAVDetachStore
+        if not isinstance(store,ApprovedAVDetachStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_av_detach_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                          window:AVDetachWindow,expected_revision:Revision)->AVDetachCopy:
+            """Publish one exact split and linked audio clip only in a distinct private saved copy."""
+            try:return store.apply_approved_av_detach_copy(project_id,clip_id,track_id,window,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_three_point_insert_preview or allow_three_point_insert_copy:
@@ -6060,6 +6136,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--enable-av-detach-preview',action='store_true',help='Preview exact native audio split into a new linked track.')
+    modes.add_argument('--approve-av-detach-copy',nargs=5,action='append',
+                       metavar=('PROJECT','CLIP','TRACK','WINDOW_JSON','REVISION'),help='Approve one exact native audio split.')
     modes.add_argument('--enable-three-point-insert-preview',action='store_true',help='Preview a native three-point boundary insert.')
     modes.add_argument('--approve-three-point-insert-copy',nargs=5,action='append',
                        metavar=('PROJECT','TRACK','SLOT','MARKS_JSON','REVISION'),help='Approve one exact native three-point insert.')
@@ -6596,6 +6675,16 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.enable_av_detach_preview:
+            from mcp_av_detach import AVDetachStore
+            store=AVDetachStore(args.data_root)
+        elif args.approve_av_detach_copy is not None:
+            from mcp_av_detach import ApprovedAVDetachStore
+            if len(args.approve_av_detach_copy)!=1:
+                raise ReadFault('INVALID_AV_DETACH_APPROVAL')
+            pid,cid,tid,encoded,rev=args.approve_av_detach_copy[0]
+            window=_approved_edit_list(encoded,AVDetachWindow,'INVALID_AV_DETACH_APPROVAL')
+            store=ApprovedAVDetachStore(args.data_root,(pid,cid,tid,window,rev))
         elif args.enable_three_point_insert_preview:
             from mcp_three_point_insert import ThreePointInsertStore
             store=ThreePointInsertStore(args.data_root)
@@ -7125,6 +7214,8 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_av_detach_preview=args.enable_av_detach_preview,
+                      allow_av_detach_copy=args.approve_av_detach_copy is not None,
                       allow_three_point_insert_preview=args.enable_three_point_insert_preview,
                       allow_three_point_insert_copy=args.approve_three_point_insert_copy is not None,
                       allow_source_insert_preview=args.enable_source_insert_preview,
