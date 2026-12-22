@@ -2607,11 +2607,20 @@
     window.CutStudioASE?.mount();
     const add=$('paint-add'), undoStroke=$('paint-undo'), status=$('paint-status'), list=$('paint-strokes');
     const MAX_STROKES=100, MAX_POINTS=10000, MAX_STROKE_POINTS=2000;
+    const abr=window.CutStudioABR, abrFile=$('paint-abr-file'), abrChoice=$('paint-abr-choice');
+    const abrApply=$('paint-abr-apply'), abrClear=$('paint-abr-clear'), abrStatus=$('paint-abr-status');
+    let bitmapTip=null, abrChoices=[], abrGeneration=0;
+    const message=(k,e)=>document.documentElement.lang.startsWith('en')?e:k;
+    const abrError=()=>message('지원되는 ABR 6.2 비트맵 브러시가 없어요. 회전·텍스처·다이내믹스 설정은 가져오지 않아요.',
+      'No supported ABR 6.2 bitmap brushes were found. Rotation, texture and dynamics are not imported.');
     let strokes=[], current=null, tipState=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
     const update=()=>{
       undoStroke.disabled=pending||!!current||!strokes.length;
       add.disabled=pending||!!current||(!editId&&!strokes.some(s=>!s.erase));
       $('paint-close').disabled=pending;
+      abrFile.disabled=pending||!!current;
+      abrChoice.disabled=pending||!!current||!abrChoices.length;
+      abrApply.disabled=abrChoice.disabled;abrClear.disabled=pending||!!current||!bitmapTip;
       for(const button of list.querySelectorAll('button'))button.disabled=pending||!!current;
     };
     const brushStroke=(s,a,b)=>{
@@ -2654,6 +2663,41 @@
       return [limit((e.clientX-r.left)*ink.width/r.width,0,ink.width),limit((e.clientY-r.top)*ink.height/r.height,0,ink.height)]
         .map(v=>Number(v.toFixed(3))).concat(window.CutStudioBrushTip.pressure(e));
     };
+    function showTipMode(){
+      $('paint-hardness').disabled=$('paint-texture').disabled=Boolean(bitmapTip);
+      abrStatus.textContent=bitmapTip?message('현재 팁: ','Active tip: ')+bitmapTip.name:'';
+      update();
+    }
+    abrFile.addEventListener('change',async()=>{
+      const file=abrFile.files[0], check=++abrGeneration;
+      abrChoices=[];abrChoice.replaceChildren();update();
+      if(!file)return;
+      try{
+        if(!/\.abr$/i.test(file.name)||file.size>abr.MAX_FILE)throw Error();
+        const pack=abr.parse(new Uint8Array(await file.arrayBuffer()));
+        if(check!==abrGeneration||!dialog.open||pending||current)return;
+        if(!pack.list.length)throw Error();
+        abrChoices=pack.list;
+        for(const [i,item] of abrChoices.entries()){
+          const option=el('option',null,item.name+' · '+item.diameter+' px · '+item.spacing+'%');
+          option.value=String(i);abrChoice.append(option);
+        }
+        abrStatus.textContent=message('지원 '+pack.list.length+'개, 제외 '+pack.skipped+'개. 목록에서 팁을 선택하세요.',
+            pack.list.length+' supported, '+pack.skipped+' skipped. Select a tip from the list.');
+        update();
+      }catch{
+        if(check===abrGeneration&&dialog.open)abrStatus.textContent=abrError();
+      }
+    });
+    abrApply.addEventListener('click',()=>{
+      if(pending||current||!abrChoices[Number(abrChoice.value)])return;
+      try{
+        const next=abr.select(abrChoices[Number(abrChoice.value)]);
+        bitmapTip=next;size.value=next.diameter;$('paint-spacing').value=next.spacing;
+        showTipMode();
+      }catch{abrStatus.textContent=abrError();}
+    });
+    abrClear.addEventListener('click',()=>{if(!pending&&!current){bitmapTip=null;showTipMode();}});
     function openBrush(id=null){
       if(dialog.open)return;
       const clip=id&&project.clips.find(c=>c.id===id);
@@ -2669,6 +2713,11 @@
       $('paint-sheet').style.setProperty('--paint-ratio',ink.width/ink.height);
       $('paint-stroke-sheet').open=!!doc;
       strokes=doc?clone(doc.strokes):[];pointer=null;current=null;pending=false;status.textContent='';
+      abrGeneration++;abrFile.value='';abrChoices=[];abrChoice.replaceChildren();
+      const prior=strokes.findLast(s=>s.tip?.bitmap);
+      bitmapTip=prior?{name:message('저장된 비트맵 팁','Saved bitmap tip'),bitmap:prior.tip.bitmap}:null;
+      if(prior){size.value=Math.round(prior.width);$('paint-spacing').value=Math.round(prior.tip.spacing*100);}
+      showTipMode();
       add.textContent=tr(doc?'획 변경 적용':'그래픽 레이어 추가');
       redraw();strokeList();dialog.showModal();
     }
@@ -2676,13 +2725,19 @@
     button('paint-layer',()=>openBrush());
     button('paint-close',()=>{if(!pending)dialog.close();});
     dialog.addEventListener('cancel',ev=>{if(pending)ev.preventDefault();});
+    dialog.addEventListener('close',()=>{abrGeneration++;});
     ink.addEventListener('pointerdown',e=>{
       if(pending||current||e.button!==0)return;
       if(strokes.length>=MAX_STROKES||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
       const coord=point(e);
       const numeric=(id,fallback,min,max)=>Number(limit(Number.isFinite($(id).valueAsNumber)?$(id).valueAsNumber:fallback,min,max).toFixed(0))/100;
       const tip={curve:$('paint-pressure').value,hardness:numeric('paint-hardness',100,0,100),texture:$('paint-texture').value,spacing:numeric('paint-spacing',15,5,100)};
-      current={erase:eraser.checked,width:Number(limit(Number(size.value)*ink.width/preview.width,.5,180).toFixed(3)),color:color.value,points:[coord],tip};
+      if(bitmapTip){
+        const bytes=strokes.reduce((sum,s)=>sum+(s.tip?.bitmap?.alpha.length??0),bitmapTip.bitmap.alpha.length);
+        if(bytes>abr.MAX_NATIVE_TIP_BYTES){status.textContent=message('이 레이어의 비트맵 브러시 저장 한도에 도달했어요.','This layer reached its bitmap brush storage limit.');return;}
+        tip.bitmap=bitmapTip.bitmap;
+      }
+      current={erase:eraser.checked,width:Number(limit(Number(size.value)*(bitmapTip?1:ink.width/preview.width),.5,180).toFixed(3)),color:color.value,points:[coord],tip};
       pointer=e.pointerId;pointCount++;strokes.push(current);ink.setPointerCapture(pointer);tipState=tipped.start(current,coord);strokeList();
     });
     ink.addEventListener('pointermove',e=>{

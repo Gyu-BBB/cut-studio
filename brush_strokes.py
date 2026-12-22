@@ -1,4 +1,6 @@
 """Bounded, non-executable brush stroke documents stored on native image clips."""
+import base64
+import binascii
 import math
 import re
 
@@ -23,17 +25,28 @@ def normalize(doc, asset):
     source=doc['strokes']
     if type(source) is not list or len(source)>MAX_STROKES:
         raise ValueError(INVALID)
-    total=0; strokes=[]
+    total=tip_bytes=0; strokes=[]
     for stroke in source:
         if (type(stroke) is not dict or set(stroke) not in ({'erase','width','color','points'},{'erase','width','color','points','tip'})
             or type(stroke['erase']) is not bool or not _inside(stroke['width'],.5,180)
             or type(stroke['color']) is not str or not COLOR.fullmatch(stroke['color'])):
             raise ValueError(INVALID)
         tip=stroke.get('tip')
-        if ('tip' in stroke and (type(tip) is not dict or set(tip)!={'curve','hardness','texture','spacing'}
+        if ('tip' in stroke and (type(tip) is not dict or set(tip) not in ({'curve','hardness','texture','spacing'},{'curve','hardness','texture','spacing','bitmap'})
                 or tip['curve'] not in ('soft','linear','firm') or not _inside(tip['hardness'],0,1)
                 or tip['texture'] not in ('smooth','grain') or not _inside(tip['spacing'],.05,1))):
             raise ValueError(INVALID)
+        bitmap=tip.get('bitmap') if tip else None
+        if tip and 'bitmap' in tip:
+            if (type(bitmap) is not dict or set(bitmap)!={'width','height','alpha'} or
+                any(type(bitmap[k]) is not int or not 1<=bitmap[k]<=128 for k in ('width','height')) or not isinstance(bitmap['alpha'],str)):
+                raise ValueError(INVALID)
+            n=bitmap['width']*bitmap['height'];encoded=bitmap['alpha']
+            tip_bytes+=len(encoded)
+            if len(encoded)!=4*((n+2)//3) or tip_bytes>256_000:raise ValueError(INVALID)
+            try:mask=base64.b64decode(encoded,validate=True)
+            except (ValueError,binascii.Error):raise ValueError(INVALID) from None
+            if len(mask)!=n or base64.b64encode(mask).decode('ascii')!=encoded:raise ValueError(INVALID)
         pts=stroke['points']
         if type(pts) is not list or not 1<=len(pts)<=MAX_STROKE_POINTS:
             raise ValueError(INVALID)

@@ -13,12 +13,20 @@
     const cache=new Map();
     function mask(s){
       const color=s.erase?'#ffffff':s.color;
-      const id=color+'/'+s.tip.hardness+'/'+s.tip.texture;
+      const bitmap=s.tip.bitmap;
+      const id=bitmap?color+'/'+bitmap.width+'/'+bitmap.height+'/'+bitmap.alpha:color+'/'+s.tip.hardness+'/'+s.tip.texture;
       if(cache.has(id))return cache.get(id);
       if(cache.size>=LIMIT)cache.delete(cache.keys().next().value);
-      const tile=document.createElement('canvas');tile.width=tile.height=SIZE;
-      const target=tile.getContext('2d'), data=target.createImageData(SIZE,SIZE), center=SIZE/2;
+      const tile=document.createElement('canvas');tile.width=bitmap?.width??SIZE;tile.height=bitmap?.height??SIZE;
+      const target=tile.getContext('2d'), data=target.createImageData(tile.width,tile.height), center=SIZE/2;
       const r=parseInt(color.slice(1,3),16),g=parseInt(color.slice(3,5),16),b=parseInt(color.slice(5,7),16);
+      if(bitmap){
+        const mask=atob(bitmap.alpha);
+        for(let i=0;i<mask.length;i++){
+          data.data[4*i]=r;data.data[4*i+1]=g;data.data[4*i+2]=b;data.data[4*i+3]=mask.charCodeAt(i);
+        }
+        target.putImageData(data,0,0);cache.set(id,tile);return tile;
+      }
       const inner=s.tip.hardness*.98;
       for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
         const index=4*(y*SIZE+x), d=Math.hypot(x+.5-center,y+.5-center)/center;
@@ -35,7 +43,12 @@
       if(state.count>=state.limit)return false;
       const radius=radiusFor(s,point[2]);
       ctx.globalCompositeOperation=s.erase?'destination-out':'source-over';
-      ctx.drawImage(mask(s),point[0]-radius,point[1]-radius,2*radius,2*radius);
+      const tile=mask(s);
+      if(s.tip.bitmap){
+        const scale=2*radius/Math.max(tile.width,tile.height),w=tile.width*scale,h=tile.height*scale;
+        ctx.save();ctx.imageSmoothingEnabled=false;
+        ctx.drawImage(tile,point[0]-w/2,point[1]-h/2,w,h);ctx.restore();
+      }else ctx.drawImage(tile,point[0]-radius,point[1]-radius,2*radius,2*radius);
       state.count++;
       return true;
     }
