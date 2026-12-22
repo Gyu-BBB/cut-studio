@@ -1634,6 +1634,57 @@ class ChromaKeyCopy(ChromaKeyFields):
     sourceRevision: str
 
 
+MaskGeometryCenter=Annotated[int,Field(ge=0,le=100,strict=True)]
+MaskGeometryExtent=Annotated[int,Field(ge=5,le=100,strict=True)]
+
+
+class MaskGeometryPercent(TypedDict):
+    centerX: MaskGeometryCenter
+    centerY: MaskGeometryCenter
+    width: MaskGeometryExtent
+    height: MaskGeometryExtent
+
+
+class MaskGeometryScalars(TypedDict):
+    centerX: float
+    centerY: float
+    width: float
+    height: float
+
+
+class MaskGeometryArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    center_x: MaskGeometryCenter
+    center_y: MaskGeometryCenter
+    width: MaskGeometryExtent
+    height: MaskGeometryExtent
+    expected_revision: Revision
+
+
+class MaskGeometryFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    shape: Literal['rectangle','ellipse']
+    beforeScalars: MaskGeometryScalars
+    targetPercent: MaskGeometryPercent
+    filesVerified: Literal[False]
+
+
+class MaskGeometryPreview(MaskGeometryFields):
+    kind: Literal['mask_geometry_preview']
+
+
+class MaskGeometryCopy(MaskGeometryFields):
+    kind: Literal['mask_geometry_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 HighlightGlowThreshold=Annotated[int,Field(ge=0,le=100,strict=True)]
 HighlightGlowRadius=Annotated[int,Field(ge=1,le=24,strict=True)]
 HighlightGlowStrength=Annotated[int,Field(ge=0,le=200,strict=True)]
@@ -3452,6 +3503,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_gaussian_blur_copy': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_COPY_ARGUMENTS'),
         'preview_chroma_key': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_PREVIEW_ARGUMENTS'),
         'apply_approved_chroma_key_copy': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_COPY_ARGUMENTS'),
+        'preview_mask_geometry': (TypeAdapter(MaskGeometryArguments),MaskGeometryArguments.__required_keys__, 'INVALID_MASK_GEOMETRY_PREVIEW_ARGUMENTS'),
+        'apply_approved_mask_geometry_copy': (TypeAdapter(MaskGeometryArguments),MaskGeometryArguments.__required_keys__, 'INVALID_MASK_GEOMETRY_COPY_ARGUMENTS'),
         'preview_highlight_glow': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_PREVIEW_ARGUMENTS'),
         'apply_approved_highlight_glow_copy': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
@@ -3839,6 +3892,8 @@ def create_server(
     allow_gaussian_blur_copy=False,
     allow_chroma_key_preview=False,
     allow_chroma_key_copy=False,
+    allow_mask_geometry_preview=False,
+    allow_mask_geometry_copy=False,
     allow_highlight_glow_preview=False,
     allow_highlight_glow_copy=False,
     allow_color_controls_preview=False,
@@ -4002,6 +4057,8 @@ def create_server(
         allow_gaussian_blur_copy,
         allow_chroma_key_preview,
         allow_chroma_key_copy,
+        allow_mask_geometry_preview,
+        allow_mask_geometry_copy,
         allow_highlight_glow_preview,
         allow_highlight_glow_copy,
         allow_color_controls_preview,
@@ -4013,6 +4070,7 @@ def create_server(
         'Cut Studio Approved Static Grain Copy' if allow_static_grain_copy else
         'Cut Studio Approved Gaussian Blur Copy' if allow_gaussian_blur_copy else
         'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
+        'Cut Studio Approved Mask Geometry Copy' if allow_mask_geometry_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
@@ -5215,6 +5273,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,key_color,tolerance,softness,spill,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_mask_geometry_preview or allow_mask_geometry_copy:
+        from mcp_mask_geometry import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_mask_geometry(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 center_x:MaskGeometryCenter,center_y:MaskGeometryCenter,width:MaskGeometryExtent,height:MaskGeometryExtent,expected_revision:Revision)->MaskGeometryPreview:
+            """Preview the exact settings for one existing native static compositing mask."""
+            try:return preview_saved(store,project_id,clip_id,track_id,center_x,center_y,width,height,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_mask_geometry_copy:
+        from mcp_mask_geometry import ApprovedMaskGeometryCopyStore
+        if not isinstance(store,ApprovedMaskGeometryCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_mask_geometry_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            center_x:MaskGeometryCenter,center_y:MaskGeometryCenter,width:MaskGeometryExtent,height:MaskGeometryExtent,expected_revision:Revision)->MaskGeometryCopy:
+            """Set one approved native static mask geometry in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,center_x,center_y,width,height,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_highlight_glow_preview or allow_highlight_glow_copy:
         from mcp_highlight_glow import preview_saved
 
@@ -6346,6 +6427,11 @@ def main():
     modes.add_argument('--approve-chroma-key-copy',nargs=8,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','KEY_COLOR','TOLERANCE','SOFTNESS','SPILL','REVISION'),
                        help='Allow one exact native chroma key setting in a new project only.')
+    modes.add_argument('--enable-mask-geometry-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native static mask geometry preview.')
+    modes.add_argument('--approve-mask-geometry-copy',nargs=8,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','CENTER_X','CENTER_Y','WIDTH','HEIGHT','REVISION'),
+                       help='Allow one exact native static mask geometry in a new project only.')
     modes.add_argument('--enable-highlight-glow-preview',action='store_true',
                        help='Enable read-only exact-revision existing native highlight glow setting preview.')
     modes.add_argument('--approve-highlight-glow-copy',nargs=7,action='append',
@@ -6966,6 +7052,15 @@ def main():
             if tolerance not in {str(x) for x in range(1,101)} or any(v not in {str(x) for x in range(101)} for v in (softness,spill)):
                 raise ReadFault('INVALID_CHROMA_KEY_COPY_APPROVAL')
             store=ApprovedChromaKeyCopyStore(args.data_root,(pid,cid,tid,key_color,int(tolerance),int(softness),int(spill),rev))
+        elif args.approve_mask_geometry_copy is not None:
+            from mcp_mask_geometry import ApprovedMaskGeometryCopyStore
+            if len(args.approve_mask_geometry_copy)!=1:
+                raise ReadFault('INVALID_MASK_GEOMETRY_COPY_APPROVAL')
+            pid,cid,tid,center_x,center_y,width,height,rev=args.approve_mask_geometry_copy[0]
+            if (any(v not in {str(x) for x in range(101)} for v in (center_x,center_y))
+                or any(v not in {str(x) for x in range(5,101)} for v in (width,height))):
+                raise ReadFault('INVALID_MASK_GEOMETRY_COPY_APPROVAL')
+            store=ApprovedMaskGeometryCopyStore(args.data_root,(pid,cid,tid,int(center_x),int(center_y),int(width),int(height),rev))
         elif args.approve_highlight_glow_copy is not None:
             from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
             if len(args.approve_highlight_glow_copy)!=1:
@@ -7339,6 +7434,8 @@ def main():
                       allow_gaussian_blur_copy=args.approve_gaussian_blur_copy is not None,
                       allow_chroma_key_preview=args.enable_chroma_key_preview,
                       allow_chroma_key_copy=args.approve_chroma_key_copy is not None,
+                      allow_mask_geometry_preview=args.enable_mask_geometry_preview,
+                      allow_mask_geometry_copy=args.approve_mask_geometry_copy is not None,
                       allow_highlight_glow_preview=args.enable_highlight_glow_preview,
                       allow_highlight_glow_copy=args.approve_highlight_glow_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
