@@ -2416,6 +2416,8 @@ class Handler(BaseHTTPRequestHandler):
                 raw=json.loads(self.data(8192))
                 if self.path=='/api/fractional/source':
                     return self.payload(200,{'source':fractional_project.inspect_source(raw,read_asset,FFPROBE,file_input)})
+                if self.path=='/api/fractional/audio-source':
+                    return self.payload(200,{'source':fractional_project.inspect_audio(raw,read_asset,FFPROBE,file_input)})
                 if self.path=='/api/fractional/new':
                     return self.payload(201,{'project':fractional_project.new_project(DATA,raw,write_json)})
                 if self.path=='/api/fractional/edl-scan':

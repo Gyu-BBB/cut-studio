@@ -57,6 +57,15 @@
 <button id="frac-add" type="button" data-i18n="add">컷 추가</button>
 <table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="gapBefore">앞 빈 구간 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
 <tbody id="frac-cuts"></tbody></table>
+<section id="frac-audio" aria-labelledby="frac-audio-heading">
+<h3 id="frac-audio-heading" data-i18n="audioTitle">별도 오디오 트랙 (PCM WAV)</h3>
+<p data-i18n="audioHint">48 kHz 스테레오 PCM16/24 WAV만 지원합니다. 영상 소리와 그대로 더하며, 클리핑이 생기면 출력하지 않습니다.</p>
+<div class="bar">
+<label><span data-i18n="audioFile">오디오 원본</span> <input id="frac-audio-upload" type="file" accept=".wav,audio/wav"></label>
+<span id="frac-audio-source"></span>
+<button id="frac-audio-add" type="button" data-i18n="audioAdd">오디오 클립 추가</button></div>
+<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead><tbody id="frac-audio-clips"></tbody></table>
+</section>
 <div class="bar"><label><span data-i18n="tailGap">마지막 빈 구간 (프레임)</span> <input id="frac-tail-gap" type="number" min="0" max="120" step="1" value="0"></label><button id="frac-save" type="button" data-i18n="save">편집 저장</button>
 <button id="frac-render" type="button" data-i18n="render">저장 버전 미리보기·출력</button></div>
 </section>

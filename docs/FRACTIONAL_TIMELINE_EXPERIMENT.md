@@ -203,6 +203,31 @@ and 59.94 audible timelines need five-frame gaps; 23.976 permits each
 frame because that is exactly 2,002 samples. Silent timelines can use
 single-frame gaps at any profile and remain video-only. The EDL tool
 refuses to export a timeline with gaps rather than moving cuts.
-No additional source track, transition or compositing is implied.
+A gap may contain independent audio if placed on the separate WAV track.
+There is no second visual track, transition or compositing.
 
     CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_gaps_browser.cjs
+
+
+### Separate exact PCM WAV track
+
+Use the Audio Original picker for a registered 48 kHz stereo PCM16 or
+PCM24 WAV (no resampling, up to 12 seconds and 4 MiB). Add a clip, then
+set its source In, sequence start and length in project frames. Source
+references are bounded to the first 240 project frames of the WAV. At most
+four clips on this audio track may lie within the video extent; clips
+cannot overlap each other. They can overlap embedded video sound or
+play over black gaps. At 23.976 each frame is 2,002 samples; at 29.97
+and 59.94 audible boundaries use five-frame units. With no embedded
+sound, the video can still contain individual-frame cuts or gaps if
+the complete timeline and the WAV clips align to exact samples.
+
+The renderer keeps source sample order and left/right channels. It sums
+signed PCM24 samples at unity, without gain changes, a limiter or
+resampling. If any exact sum would overflow PCM24, output is refused
+without a partial file: use a quieter audio copy. An audible timeline
+uses PCM MOV and is decoded after muxing to check every expected sample.
+EDL export refuses a separate audio track rather than discarding it.
+Existing projects without the optional audio track keep their behavior.
+
+    CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_audio_track_browser.cjs

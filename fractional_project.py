@@ -11,6 +11,7 @@ import tempfile
 import threading
 import uuid
 
+import fractional_audio
 import clip_retime
 import native_aac_clock
 import source_df
@@ -67,7 +68,7 @@ def gap_bound(value):
 
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
-    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames'}!=keys
+    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames','audioClips'}!=keys
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or type(raw['width']) is not int or type(raw['height']) is not int
@@ -88,6 +89,23 @@ def validate(raw):
             raise ValueError(ERROR)
         length+=c.get('gapBeforeFrames',0)+c['lengthFrames']
     if length>MAX_FRAMES:raise ValueError(ERROR)
+    overlay=raw.get('audioClips',[])
+    if type(overlay) is not list or len(overlay)>4 or overlay and not raw['cuts']:
+        raise ValueError(fractional_audio.ALIGN)
+    ranges=[]
+    if overlay:samples(length,raw['frameRate'])
+    for a in overlay:
+        if (type(a) is not dict or set(a)!={'assetId','sourceInFrame','timelineFrame','lengthFrames'}
+            or not _id(a['assetId'],ASSET) or type(a['sourceInFrame']) is not int
+            or not 0<=a['sourceInFrame']<MAX_SOURCE or not gap_bound(a['timelineFrame'])
+            or not gap_bound(a['lengthFrames']) or not a['lengthFrames']
+            or a['sourceInFrame']+a['lengthFrames']>MAX_SOURCE
+            or a['timelineFrame']+a['lengthFrames']>length):
+            raise ValueError(fractional_audio.ALIGN)
+        for frame in (a['sourceInFrame'],a['timelineFrame'],a['lengthFrames']):samples(frame,raw['frameRate'])
+        ranges.append((a['timelineFrame'],a['timelineFrame']+a['lengthFrames']))
+    ranges.sort()
+    if any(a[1]>b[0] for a,b in zip(ranges,ranges[1:])):raise ValueError(fractional_audio.ALIGN)
     if 'edlReels' in raw:
         reels=raw['edlReels']
         ids={c['assetId'] for c in raw['cuts']}
@@ -260,6 +278,26 @@ def inspect_source(raw, read_asset, ffprobe, file_input):
     finally:WORK.release()
 
 
+def inspect_audio(raw, read_asset, ffprobe, file_input):
+    if type(raw) is not dict or set(raw)!={'assetId'} or not _id(raw['assetId'],ASSET):
+        raise ValueError(fractional_audio.SOURCE)
+    if not WORK.acquire(blocking=False):raise ValueError(BUSY)
+    try:
+        _,count=fractional_audio.probe(raw['assetId'],read_asset,ffprobe,file_input)
+        return {'assetId':raw['assetId'],'samples':count}
+    finally:WORK.release()
+
+
+def audio_sources(project,read_asset,ffprobe,file_input):
+    result={}
+    for clip in project.get('audioClips',[]):
+        aid=clip['assetId']
+        if aid not in result:result[aid]=fractional_audio.probe(aid,read_asset,ffprobe,file_input)
+        if samples(clip['sourceInFrame']+clip['lengthFrames'],project['frameRate'])>result[aid][1]:
+            raise ValueError(fractional_audio.ALIGN)
+    return result
+
+
 def sources(project, read_asset, ffprobe, file_input):
     result={}
     rate=project['frameRate']
@@ -289,6 +327,7 @@ def save(data, candidate, write, read_asset, ffprobe, file_input):
     if not WORK.acquire(blocking=False):raise ValueError(BUSY)
     try:
         sources(p,read_asset,ffprobe,file_input)
+        audio_sources(p,read_asset,ffprobe,file_input)
         with LOCK:
             prev=open_project(data,p['id'])
             if prev['revision']!=p['revision']:raise ValueError(STALE)
@@ -302,10 +341,12 @@ def save(data, candidate, write, read_asset, ffprobe, file_input):
 def pcm(ffmpeg,path,file_input,count):
     # Trim decoded AAC padding after opening at stream zero. PCM MOV output
     # must decode to the exact requested extent without truncating anything.
-    filters=[] if path.suffix.lower()=='.mov' else ['-af',f'atrim=end_sample={count}']
+    ext=path.suffix.lower()
+    filters=['-af',f'atrim=end_sample={count}'] if ext=='.mp4' else []
+    safe=['-enable_drefs','0','-use_absolute_path','0'] if ext in ('.mp4','.mov') else []
     try:
-        result=subprocess.run([ffmpeg,'-v','error','-nostdin','-threads','1',*file_input(path.suffix.lower()),
-            '-enable_drefs','0','-use_absolute_path','0','-i',str(path),'-map','0:a:0','-vn',
+        result=subprocess.run([ffmpeg,'-v','error','-nostdin','-threads','1',*file_input(ext),
+            *safe,'-i',str(path),'-map','0:a:0','-vn',
             *filters,'-c:a','pcm_s24le','-f','s24le','-'],capture_output=True,check=True,timeout=8)
     except (OSError,subprocess.SubprocessError):raise ValueError(AUDIO) from None
     if result.stderr or len(result.stdout)!=count*PCM_BYTES:raise ValueError(AUDIO)
@@ -325,6 +366,7 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
         if raw['revision']!=project['revision']:raise ValueError(STALE)
         if not project['cuts']:raise ValueError(ERROR)
         media=sources(project,read_asset,ffprobe,file_input)
+        overlay=audio_sources(project,read_asset,ffprobe,file_input)
         dims=project['width'],project['height']
         args=[ffmpeg,'-v','error','-nostdin','-filter_complex_threads','1']
         clips=project['cuts'];parts=[];names=[];frames=0
@@ -350,10 +392,11 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
             labels='[v]'
         parts.append(f'{labels}settb=1/{ticks},setpts=N*1001[out]')
         with tempfile.TemporaryDirectory(prefix='cut-fractional-') as directory:
-            audible=any(row[2] for row in media.values())
+            embedded=any(row[2] for row in media.values())
+            audible=embedded or bool(overlay)
             result=Path(directory)/('preview.mov' if audible else 'preview.mp4')
             audio_args=['-an'];expected=b''
-            if audible:
+            if embedded:
                 pcm_by_id={}
                 blocks=[]
                 for c in clips:
@@ -372,6 +415,19 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 if tail:blocks.append(bytes(tail*PCM_BYTES))
                 expected=b''.join(blocks)
                 if len(expected)!=samples(frames,rate)*PCM_BYTES:raise ValueError(AUDIO)
+            if overlay:
+                mixed=bytearray(expected) if embedded else bytearray(samples(frames,rate)*PCM_BYTES)
+                wav={}
+                for c in project['audioClips']:
+                    aid=c['assetId'];fp,count=overlay[aid]
+                    if aid not in wav:wav[aid]=pcm(ffmpeg,fp,file_input,count)
+                    start=samples(c['sourceInFrame'],rate)*PCM_BYTES
+                    take=samples(c['lengthFrames'],rate)*PCM_BYTES
+                    fraction=wav[aid][start:start+take]
+                    if len(fraction)!=take:raise ValueError(AUDIO)
+                    fractional_audio.mix(mixed,samples(c['timelineFrame'],rate),fraction)
+                expected=bytes(mixed)
+            if audible:
                 pcm_input=Path(directory)/'cuts.s24'
                 pcm_input.write_bytes(expected)
                 args.extend(['-f','s24le','-ar','48000','-ac','2','-channel_layout','stereo','-i',str(pcm_input)])
