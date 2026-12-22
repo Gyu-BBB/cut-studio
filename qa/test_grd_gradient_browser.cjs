@@ -63,7 +63,7 @@ const check=p=>p.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-table[
   await p.click('#fill-grd-export');
   for(let i=0;i<150;i++){
    const file=fs.readdirSync(grdDownloads).find(f=>f.endsWith('.grd'));
-   if(file)return path.join(grdDownloads,file);
+   if(file){const candidate=path.join(grdDownloads,file);if(fs.statSync(candidate).size===fs.statSync(valid).size)return candidate;}
    await new Promise(r=>setTimeout(r,50));
   }
   throw Error('GRD download not found.');
