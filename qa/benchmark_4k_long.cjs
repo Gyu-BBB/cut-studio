@@ -5,7 +5,7 @@ const {execFile,execFileSync}=require('node:child_process'),{promisify}=require(
 const {performance}=require('node:perf_hooks');
 const run=promisify(execFile),{launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',fp=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
-const cli=process.argv.slice(2);if(cli.some(x=>x!=='--full')||cli.length>1)throw Error('Usage: node qa/benchmark_4k_long.cjs [--full]');
+const cli=process.argv.slice(2),importProbe=cli.includes('--import-probe');if(cli.some(x=>!['--full','--import-probe'].includes(x))||cli.length>1)throw Error('Usage: node qa/benchmark_4k_long.cjs [--full|--import-probe]');
 const full=cli.length===1,seconds=full?600:6,fps=30,width=3840,height=2160, frames=seconds*fps;
 const duration=full?10:1, windows=full?[1,303,586]:[0,1,4];
 const opts={encoding:'utf8',maxBuffer:2*1024*1024,timeout:12*60*1000};
@@ -48,8 +48,11 @@ async function verifyDecode(file,codec){
 (async()=>{
  const host={chip:sys('machdep.cpu.brand_string'),memoryGiB:+sys('hw.memsize')/(1024**3)};
  if(full)assert.deepEqual(host,{chip:'Apple M1',memoryGiB:16},'Full test is scoped to M1/16GB');
- process.env.CUT_STUDIO_QA_LOOPBACK_ONLY='1';
- const c=await launch(),p=c.page;
+ // Puppeteer's Fetch-domain interception cannot transport this large File upload reliably.
+ // Because this fixture and code are trusted, observe origins without pausing upload requests.
+ process.env.CUT_STUDIO_QA_LOOPBACK_ONLY='0';
+ const c=await launch(),p=c.page,unexpected=new Set(),origin=new URL(c.info).origin;
+ p.on('request',r=>{const u=new URL(r.url());if(u.origin!==origin&&u.protocol!=='data:'&&u.href!=='about:blank')unexpected.add(u.origin);});
  let exporting=false;
  try{
   log('start',{full,host,seconds,width,height,fps,chrome:await p.browser().version(),port:new URL(c.info).port});
@@ -61,7 +64,7 @@ async function verifyDecode(file,codec){
   await run(ff,['-v','error','-nostdin','-stream_loop',String(seconds/period-1),'-i',segment,
     '-f','lavfi','-i','sine=frequency=421:sample_rate=48000','-t',String(seconds),
     '-c:v','copy','-c:a','aac','-threads','2','-movflags','+faststart',input],opts);
-  log('source',{fixture:'moving testsrc2 scaled to 4K; repeated compressed GOPs; 421Hz audio',...(await verifyDecode(input,'h264'))});
+  log('source',{fixture:'moving testsrc2 scaled to 4K; repeated compressed GOPs; 421Hz audio',...(importProbe?{fileBytes:fs.statSync(input).size}:await verifyDecode(input,'h264'))});
   await p.evaluateOnNewDocument(()=>{
    window.__benchVideos=[];window.__benchDraws=[];
    const create=document.createElement.bind(document);
@@ -80,7 +83,20 @@ async function verifyDecode(file,codec){
   await p.select('#new-project-form [name=fps]','30');
   await p.$eval('#new-project-form [name=name]',e=>e.value='Long 4K benchmark');
   await p.click('#new-project-form button[type=submit]');
-  await (await p.$('#media-input')).uploadFile(input);await p.waitForSelector('.asset-add',{timeout:120000});await p.click('.asset-add');
+  p.on('requestfailed',r=>{if(new URL(r.url()).pathname==='/api/assets')log('import-request-error',{error:r.failure()?.errorText});});
+  p.on('response',r=>{if(new URL(r.url()).pathname==='/api/assets')log('import-response',{status:r.status()});});
+  const importStart=performance.now();
+  await (await p.$('#media-input')).uploadFile(input);
+  try{
+   await p.waitForFunction(()=>document.querySelector('.asset-add')||document.querySelector('#project-status')?.dataset.state==='error',{timeout:120000});
+   if(!await p.$('.asset-add'))throw Error('Import rejected');
+  }catch(e){
+   log('import-failed',{wallS:Math.round((performance.now()-importStart)/1000),
+      projectStatus:await p.$eval('#project-status',e=>e.textContent),reason:String(e)});throw e;
+  }
+  log('import',{wallS:Number(((performance.now()-importStart)/1000).toFixed(2))});
+  if(importProbe){assert.deepEqual([...unexpected],[]);return;}
+  await p.click('.asset-add');
   const seek=at=>p.$eval('.tl-ruler .tl-line',(line,time)=>{
     const scale=Number.parseFloat(line.style.getPropertyValue('--second'));
     const x=line.getBoundingClientRect().left+time*scale;
@@ -136,7 +152,7 @@ async function verifyDecode(file,codec){
   assert.match(exportResult.value.status,/VideoToolbox/);
   log('export',{wallS:exportResult.wallS,peakTreeRssMiB:exportResult.peakTreeRssMiB,rssSamples:exportResult.rssSamples,route:exportResult.value.status});
   log('output',await verifyDecode(exportResult.value.file,'hevc'));
-  assert.deepEqual(c.errors,[]);
+  assert.deepEqual(c.errors,[]);assert.deepEqual([...unexpected],[]);
   log('complete',{full,seconds,frames});
  }finally{
   if(exporting)try{if(await p.$eval('#export-cancel',e=>!e.hidden&&!e.disabled))await p.click('#export-cancel');}catch{}
