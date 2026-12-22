@@ -21,6 +21,7 @@ CLIP_ATTRS={'ref','name','offset','start','duration','lane','enabled','srcEnable
             'audioRole','videoRole','audio-role','video-role','audioStart','audioDuration'}
 SEQUENCE_ATTRS={'format','duration','tcStart','tcFormat','audioLayout','audioRate','renderFormat'}
 GAP_ATTRS={'name','offset','start','duration','lane','enabled'}
+PCM_ATTRS={'ref','name','offset','start','duration','lane','enabled','srcEnable','audioRole','audio-role'}
 MAX_BYTES=1_000_000
 MAX_CUTS=180
 
@@ -133,16 +134,23 @@ def import_fcpxml(payload,read_asset,validate):
     lookup=defaultdict(set);infos={};media_by_ref={}
     for aid in set(ids):
         raw,path=read_asset(aid)
-        if raw['type']!='video':continue
+        if raw['type'] not in ('video','audio'):continue
         infos[aid]=raw
         for key in {_name(raw.get('name')),_name(path.name)}-{''}:
             lookup[key].add(aid)
 
-    def media(ref):
-        if ref in media_by_ref:return media_by_ref[ref]
+    def media(ref,kind='video'):
+        cache_key=(ref,kind)
+        if cache_key in media_by_ref:return media_by_ref[cache_key]
         asset=index.get(ref)
-        if asset is None or asset.tag!='asset' or asset.get('hasVideo','1')!='1':
-            raise ValueError('FCPXML 영상 컷이 asset 리소스를 참조하지 않아요: '+_text(ref))
+        if asset is None or asset.tag!='asset':
+            raise ValueError('FCPXML 컷이 asset 리소스를 참조하지 않아요: '+_text(ref))
+        if kind=='video' and asset.get('hasVideo','1')!='1':
+            raise ValueError('FCPXML 영상 컷에 영상 원본이 필요해요.')
+        if kind=='audio' and (asset.get('hasVideo','0')!='0' or asset.get('hasAudio')!='1'
+                              or asset.get('audioSources','1')!='1' or asset.get('audioRate','48000')!='48000'
+                              or asset.get('audioChannels','1') not in ('1','2') or asset.get('format')):
+            raise ValueError('FCPXML 연결 오디오에는 48 kHz 오디오 전용 원본이 필요해요.')
         fmt=asset.get('format')
         if fmt:
             src_format=index.get(fmt)
@@ -155,30 +163,63 @@ def import_fcpxml(payload,read_asset,validate):
         src=original[0].get('src') if original else asset.get('src')
         if original and not src:raise ValueError('FCPXML 원본 파일 참조에 이름이 없어요.')
         key=_name(src,url=True) if src else _name(asset.get('name'))
-        candidates=lookup.get(key,set())
+        candidates={aid for aid in lookup.get(key,set()) if infos[aid]['type']==kind}
         if len(candidates)>1:
-            raise ValueError('프로젝트에 동일한 이름의 원본 영상이 여럿 있어요: '+_text(key))
+            raise ValueError('프로젝트에 동일한 이름의 원본이 여럿 있어요: '+_text(key))
         if len(candidates)!=1:
-            raise ValueError('현재 프로젝트에 원본 영상을 먼저 가져오세요: '+_text(key or ref))
+            raise ValueError('현재 프로젝트에 원본 미디어를 먼저 가져오세요: '+_text(key or ref))
         (aid,)=candidates
         source_base=rational(asset.get('start','0s'),'asset start')
-        frame_exact(source_base,fps,'asset start')
+        frame_exact(source_base,48000 if kind=='audio' else fps,'asset start')
         d=rational(asset.get('duration'),'asset duration') if asset.get('duration') is not None else None
         if d is not None and d<=0:raise ValueError('FCPXML 원본의 길이가 올바르지 않아요.')
-        media_by_ref[ref]=(aid,asset,source_base,d)
-        return media_by_ref[ref]
+        media_by_ref[cache_key]=(aid,asset,source_base,d)
+        return media_by_ref[cache_key]
 
-    clips=[];used=set();last=0;warnings={'mutedAudio':0,'omittedRoles':0,'omittedMetadata':sum(c.tag in METADATA for c in seq),'explicitGaps':0}
+    def connected_audio(node,parent_start,parent_length,parent_origin,where):
+        if seq.get('audioLayout','stereo')!='stereo' or seq.get('audioRate','48k')!='48k':
+            raise ValueError(f'FCPXML {where}: 시퀀스 오디오는 48 kHz 스테레오만 지원해요.')
+        if (root.get('version')=='1.9' or len(node) or set(node.attrib)-PCM_ATTRS
+                or node.get('lane')!='-1' or node.get('enabled','1')!='1'
+                or node.get('srcEnable','all') not in ('all','audio')):
+            raise ValueError(f'FCPXML {where}: lane -1의 효과 없는 연결 WAV 컷만 지원해요.')
+        aid,asset,base,declared_duration=media(node.get('ref'),'audio')
+        proof=infos[aid].get('aafPcmSource')
+        if not isinstance(proof,dict) or type(proof.get('samples')) is not int or not 1<=proof['samples']<=86400*48000:
+            raise ValueError(f'FCPXML {where}: 먼저 표준 48 kHz PCM16 WAV 원본을 가져오세요.')
+        channels=infos[aid].get('sourceMetadata',{}).get('audio',[])
+        declared_channels=asset.get('audioChannels')
+        if (len(channels)!=1 or channels[0].get('channels') not in (1,2)
+                or (declared_channels and int(declared_channels)!=channels[0]['channels'])):
+            raise ValueError(f'FCPXML {where}: 원본 WAV와 선언된 채널 수가 맞지 않아요.')
+        offset=rational(node.get('offset'),where+' offset')-parent_origin
+        rel=frame_exact(offset,fps,where+' anchor offset')
+        src=frame_exact(rational(node.get('start'),where+' start')-base,fps,where+' source start')
+        length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')
+        pos=parent_start+rel
+        if (rel<0 or length<=0 or rel+length>parent_length or src<0
+                or (src+length)*48000>proof['samples']*fps
+                or (declared_duration is not None and Fraction(src+length,fps)>declared_duration)):
+            raise ValueError(f'FCPXML {where}: 연결 WAV 컷의 위치나 원본 범위를 벗어났어요.')
+        if pos*1000%fps:
+            raise ValueError(f'FCPXML {where}: WAV 배치를 정밀하게 옮기려면 1 ms 경계가 필요해요.')
+        clip={'id':uuid.uuid4().hex,'trackId':'fcpxml-a1','assetId':aid,'kind':'audio',
+              'start':pos/fps,'duration':length/fps,'sourceIn':src/fps,'volume':1}
+        return clip,('audioRole' in node.attrib or 'audio-role' in node.attrib)
+
+    clips=[];audio=[];used=set();last=0;warnings={'mutedAudio':0,'omittedRoles':0,'omittedMetadata':sum(c.tag in METADATA for c in seq),'explicitGaps':0}
     for i,node in enumerate(spine,1):
         kind=node.tag;where=f'스토리라인 {i}'
         if kind not in ('asset-clip','gap'):
-            raise ValueError(f'FCPXML {where}: {kind}는 지원하지 않아요. 기본 영상 컷과 빈 구간만 가져올 수 있어요.')
+            raise ValueError(f'FCPXML {where}: {kind}는 지원하지 않아요. 기본 영상 컷과 빈 구간, 지원되는 연결 WAV만 가져올 수 있어요.')
         if node.get('lane','0')!='0' or node.get('enabled','1')!='1':
             raise ValueError(f'FCPXML {where}: 추가 레인이나 비활성 클립은 지원하지 않아요.')
         unknown=set(node.attrib)-(CLIP_ATTRS if kind=='asset-clip' else GAP_ATTRS)
         if unknown:raise ValueError(f'FCPXML {where}: 지원하지 않는 설정 '+', '.join(sorted(unknown))[:160])
+        anchors=[]
         for child in node:
             if child.tag in METADATA:warnings['omittedMetadata']+=1
+            elif kind=='asset-clip' and child.tag=='asset-clip':anchors.append(child)
             elif kind=='asset-clip' and child.tag in ('audio-channel-source','adjust-volume','filter-audio'):
                 # All inherited source audio is intentionally muted; report omitted roles/routing.
                 warnings['omittedRoles']+=1
@@ -200,7 +241,8 @@ def import_fcpxml(payload,read_asset,validate):
                 check_format(clip_format,where)
             if node.get('srcEnable','all') not in ('all','video'):
                 raise ValueError(f'FCPXML {where}: 오디오 전용 컷은 지원하지 않아요.')
-            src=frame_exact(rational(node.get('start','0s'),where+' start')-source_base,fps,where+' source start')
+            origin=rational(node.get('start','0s'),where+' start')
+            src=frame_exact(origin-source_base,fps,where+' source start')
             if src<0:raise ValueError(f'FCPXML {where}: 영상 구간이 원본 타임코드보다 앞이에요.')
             if node.get('duration') is None and source_duration is not None:
                 length=frame_exact(source_duration,fps,where+' asset duration')
@@ -217,23 +259,31 @@ def import_fcpxml(payload,read_asset,validate):
             clips.append({'id':uuid.uuid4().hex,'trackId':'fcpxml-v1','assetId':aid,'kind':'video','start':start/fps,
                           'duration':length/fps,'sourceIn':src/fps,'volume':0})
             used.add(aid)
+            if len(anchors)>1:
+                raise ValueError(f'FCPXML {where}: 영상 컷에 연결 WAV 하나만 지원해요.')
+            if anchors:
+                clip,omitted=connected_audio(anchors[0],start,length,origin,where+' WAV')
+                audio.append(clip);used.add(clip['assetId']);warnings['omittedRoles']+=omitted
         else:
             length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')
             warnings['explicitGaps']+=1
         last=start+length
+        if len(clips)+len(audio)>MAX_CUTS:raise ValueError('FCPXML 영상과 WAV 컷은 합계 최대 180개만 지원해요.')
         if length<=0 or last>fps*1800 or (declared is not None and last>declared):
             raise ValueError(f'FCPXML {where}: 컷 길이가 시퀀스 허용 범위를 벗어났어요.')
     if not clips:raise ValueError('FCPXML에 가져올 영상 컷이 없어요.')
     tail=round((clips[-1]['start']+clips[-1]['duration'])*fps)
     if max(last,declared or 0)>tail:
         raise ValueError('FCPXML 끝의 빈 구간은 보존할 수 없어요. 원본에서 제거한 뒤 다시 시도하세요.')
+    tracks=[{'id':'fcpxml-v1','type':'visual','name':'FCPXML V1'}]
+    if audio: tracks.append({'id':'fcpxml-a1','type':'audio','name':'FCPXML A1'})
     raw={'version':1,'id':uuid.uuid4().hex,'name':_text(project.get('name')) or 'FCPXML import',
-         'width':width,'height':height,'fps':fps,'tracks':[{'id':'fcpxml-v1','type':'visual','name':'FCPXML V1'}],
-         'assets':[{'id':aid} for aid in sorted(used)],'clips':clips}
+         'width':width,'height':height,'fps':fps,'tracks':tracks,
+         'assets':[{'id':aid} for aid in sorted(used)],'clips':clips+audio}
     verified=validate(raw)
     got={c['id']:c for c in verified['clips']}
-    for clip in clips:
+    for clip in clips+audio:
         current=got.get(clip['id'],{})
         if any(key not in current or round(current[key]*fps)!=round(clip[key]*fps) for key in ('start','duration','sourceIn')):
             raise ValueError('컷을 프레임 단위로 보존할 수 없어 가져오기를 중단했어요.')
-    return {'project':verified,'cuts':len(clips),'version':root.get('version'),'warnings':warnings}
+    return {'project':verified,'cuts':len(clips),'audioCuts':len(audio),'version':root.get('version'),'warnings':warnings}

@@ -253,8 +253,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   list.append(fcpButton);host.append(fcpFile);
   const refreshFCP=()=>{
     fcpButton.textContent=tr('Final Cut 영상 컷 가져오기','Import Final Cut video cuts');
-    fcpButton.title=tr('FCPXML 1.9~1.14. 번들은 패키지 내용의 Info.fcpxml을 선택하세요.',
-      'FCPXML 1.9–1.14. For bundles, pick Info.fcpxml from the package contents.');
+    fcpButton.title=tr('FCPXML 1.9~1.14. 지원하는 연결 WAV를 포함합니다. 번들은 Info.fcpxml을 선택하세요.',
+      'FCPXML 1.9–1.14, including supported connected WAV. For bundles, pick Info.fcpxml.');
     summary.title=tr('프로젝트 교환 (XML / EDL / FCPXML)','Project exchange (XML / EDL / FCPXML)');
   };
   refreshFCP();window.addEventListener('cutstudio:language',refreshFCP);
@@ -268,15 +268,18 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const result=await json('/api/exchange/fcpxml/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id)});
       if(getProject().id!==p.id)return;
       const warnings=result.warnings||{};
-      const report=[tr(
+      const report=[result.audioCuts?tr(
+        '영상 컷과 지원되는 연결 WAV를 편집 가능한 트랙으로 가져와요. 원본 프로젝트는 그대로 둡니다.',
+        'Import video cuts and supported connected WAV into editable tracks in a new project. The original is kept.'):tr(
         '기본 스토리라인의 영상 컷과 간격만 별도 무음 프로젝트로 가져와요. 원본 프로젝트는 그대로 둡니다.',
         'Import only main-storyline video cuts and gaps into a new silent project. The original project is kept.')];
+      if(result.audioCuts)report.push(tr('연결 WAV 컷: ','Connected WAV cuts: ')+result.audioCuts);
       if(warnings.mutedAudio)report.push(tr('소스 오디오를 제외한 컷: ','Cuts with source audio omitted: ')+warnings.mutedAudio);
       if(warnings.omittedRoles)report.push(tr('제외한 역할·오디오 편집 또는 설정: ','Omitted roles, audio edits or settings: ')+warnings.omittedRoles);
       if(warnings.omittedMetadata)report.push(tr('제외한 마커·메타데이터: ','Omitted markers and metadata: ')+warnings.omittedMetadata);
       if(!window.confirm(report.join('\n'))||!safeToChange())return;
       const saved=await json('/api/save',result.project);loadProject(saved.project);
-      notify(tr('Final Cut 영상 컷을 새 프로젝트로 가져왔어요.','Imported Final Cut video cuts as a new project.'));
+      notify(result.audioCuts?tr('Final Cut 영상과 WAV 컷을 새 프로젝트로 가져왔어요.','Imported Final Cut video and WAV cuts as a new project.'):tr('Final Cut 영상 컷을 새 프로젝트로 가져왔어요.','Imported Final Cut video cuts as a new project.'));
     }catch(e){handleError(e);}
     finally{busy=false;}
   });

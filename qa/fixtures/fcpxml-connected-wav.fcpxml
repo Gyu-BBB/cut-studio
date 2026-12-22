@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+ <resources>
+  <format id="r1" frameDuration="1/25s" width="1280" height="720"/>
+  <asset id="r2" name="Source A.mp4" start="8s" duration="1s" hasVideo="1" hasAudio="0" format="r1">
+   <media-rep kind="original-media" src="file:///fixture/Source%20A.mp4"/>
+  </asset>
+  <asset id="r3" name="Audio A.wav" start="2s" duration="1s" hasVideo="0" hasAudio="1" audioRate="48000" audioSources="1" audioChannels="2">
+   <media-rep kind="original-media" src="file:///fixture/Audio%20A.wav"/>
+  </asset>
+ </resources>
+ <library><event name="Local fixture"><project name="FCPXML PCM">
+  <sequence format="r1" duration="15/25s" tcStart="3600s" tcFormat="NDF">
+   <spine>
+    <gap name="Gap" offset="3600s" start="0s" duration="2/25s"/>
+    <asset-clip ref="r2" name="First" offset="90002/25s" start="212/25s" duration="13/25s" srcEnable="video">
+     <asset-clip ref="r3" name="Voice" lane="-1" offset="215/25s" start="58/25s" duration="6/25s" srcEnable="audio" audioRole="dialogue"/>
+    </asset-clip>
+   </spine>
+  </sequence>
+ </project></event></library>
+</fcpxml>
