@@ -1,0 +1,6 @@
+# FX-13 · Highlight glow
+Select an image or video clip, then use **효과 스택 → 하이라이트 글로우** / **Effect stack → Highlight glow**. Threshold (0–100%) gates bright RGB values, radius (1–24 layer pixels per blur pass) changes spread, and strength (0–200%) adjusts the added light. The effect retains layer alpha and cannot emit light from fully transparent pixels; this means it does not extend a cutout into transparent space. It is reorderable, bypassable, and saved with the native project. Project exchange refuses active glow rather than silently dropping it.
+
+The renderer extracts alpha-weighted highlights, uses two separable box blurs, and adds the result to the original RGB. Two passes give a tapered halo. Output is SDR, not linear-light or HDR glow. Existing monitor scaling can differ on larger layers or projects, and video codec quantization can affect exported values.
+
+Run `node qa/test_highlight_glow_browser.cjs` on the Mac with Chrome and FFmpeg. The browser test compares bright-patch width at two radii, strength and threshold controls, dark areas, fully transparent highlights, language, native save/reopen, actual PNG sequence and MP4 output. Fixture samples matched the browser within 5 RGB levels for lossless PNG and 8 for H.264 (8-bit).
