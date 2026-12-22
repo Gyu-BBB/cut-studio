@@ -43,10 +43,20 @@ MAX_RENDER_PIXELS=90_000_000
 FAIL='회전·크기를 안정적으로 추적하지 못해 마스크를 변경하지 않았어요.'
 
 
-def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect):
+def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*,source_size=None):
     if not .67<=duration<=6 or not .5<=aspect<=2.4:
         raise ValueError('회전·크기 추적은 0.67~6초, 가로세로 비율 0.5~2.4인 영상 구간에서 사용할 수 있어요.')
-    w=128; h=max(54,round(w/aspect)); fps=6; area=w*h
+    w=128; h=max(54,round(w/aspect))
+    if min(int(mask_width*w*.38),int(mask_height*h*.38))<5:
+        # Recover real samples only for a mask too small for the old grid.
+        # Do not broaden a rejected normal-size search or manufacture pixels.
+        # The thresholds, search and minimum sampled radius stay unchanged.
+        detail_w,detail_h=256,max(106,round(256/aspect))
+        if (not source_size or source_size[0]<detail_w or source_size[1]<detail_h
+            or min(int(mask_width*detail_w*.38),int(mask_height*detail_h*.38))<5):
+            raise ValueError(FAIL)
+        w,h=detail_w,detail_h
+    fps=6; area=w*h
     args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
           '-an','-vf',f'fps={fps}:round=up,scale={w}:{h}:flags=area,format=gray',
           '-frames:v',str(math.ceil(duration*fps)),'-f','rawvideo','-']

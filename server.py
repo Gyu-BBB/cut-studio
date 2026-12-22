@@ -2008,7 +2008,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError(mask_similarity.FAIL)
                     keys,similarity=mask_similarity.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,
                         number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
-                        number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'])
+                        number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'],
+                        source_size=(a['width'],a['height']))
                     return self.payload(200,{'keys':normalize_motion(keys),'similarity':mask_similarity.normalize(similarity)})
                 if q.get('maskShape')=='polygon':
                     seed=mask_tracking.polygon_seed(q.get('maskPath'))

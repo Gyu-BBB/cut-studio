@@ -87,6 +87,13 @@ function measure(box,ref){
                  missFrames:points.filter(x=>x.err>10||x.iou<0.65).map(x=>x.frame),
                  unsuppressedOccludedFrames:occluded});
   }
+  if(process.argv.includes('--compact-rabbit-regression')){
+   assert.equal(caseId,'rabbit');
+   const tracked=results.find(r=>r.mode==='similarity');
+   assert.equal(tracked.outcome,'accepted',JSON.stringify(tracked));
+   assert.ok(tracked.medianIoU>=.85&&tracked.maxCenterPx<=8&&tracked.missFrames.length<=1,
+     JSON.stringify(tracked));
+  }
   const fixed=visible.map(([, ...box])=>measure(seed,box));
   assert.deepEqual(c.errors,[]);
   console.log('MSK-05 independently annotated camera case; '+JSON.stringify({caseId,frames:fixture.annotations.length,visible:visible.length,occluded,
