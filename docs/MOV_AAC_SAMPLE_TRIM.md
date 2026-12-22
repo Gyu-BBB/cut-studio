@@ -37,3 +37,14 @@ access requires a separate form submission. [Wikimedia's long phone
 clip](https://commons.wikimedia.org/wiki/File:Shooting_selfie_video_with_a_phone.ogv)
 is not the original phone bitstream. None substitute for a genuine native
 long-form sync fixture.
+
+Follow-up search found a first-hand [iPhone XR report](https://forum.videohelp.com/threads/403069-Some-videos-of-my-Iphone-camera-don-t-fit-all-the-screen)
+with 5m38s of VFR HEVC and stereo AAC metadata, but no licensed complete
+file with calibrated sync events. [EgoADL's own acquisition guide](https://github.com/Samsonsjarkal/EgoADL)
+uses a GoPro for image recording and a compressed copy for annotation;
+the smartphone supplies sensor/audio data, not the tested camera stream.
+[Time-Lapse Artifacts' real-time report](https://maxwellinked.github.io/time-lapse-artifacts/real-time-recordings.html)
+lists 4K long takes with sound but explicitly disclaims independent
+camera-original and calibrated alignment proof, and lists multi-GB
+sources. These are useful leads, not validation files; no large or
+unlicensed source was downloaded.
