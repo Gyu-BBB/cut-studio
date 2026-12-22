@@ -2448,7 +2448,7 @@
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
     for(const k of ['in','out'])$('range-'+k+'-value').textContent=Number.isFinite(bounds[k])?timecode(bounds[k]):tr('지정하지 않음');
-    $('range-export').disabled=$('range-export-stems').disabled=$('range-export-wav').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
+    $('range-export').disabled=$('range-export-stems').disabled=$('range-export-wav').disabled=$('range-measure-loudness').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
@@ -2482,6 +2482,7 @@
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
   button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
   button('range-export-stems',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavTrackStems');}});
+  button('range-measure-loudness',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavPcm24',true);}});
   button('range-export-wav',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavPcm24');}});
   button('range-tiff-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'tiffSequence');}});
   const sequenceFormat={start:'이 맥에서 PNG 시퀀스 렌더링을 시작했어요.',finished:'PNG 시퀀스 ZIP을 만들었어요.',
@@ -2521,6 +2522,12 @@
       '48 kHz PCM24 stereo · Program mix with master limiter · Track stems stay Float32 pre-master':
       '48 kHz 스테레오 PCM24 · 마스터 리미터 적용 최종 믹스 · 트랙 스템은 기존 Float32 유지';
     $('range-export-stems').title=$('export-stems-note').textContent;
+    $('range-measure-loudness').textContent=en?'Measure range program loudness':'구간 프로그램 음량 측정';
+    $('measure-program-loudness').textContent=en?'Measure full program loudness':'전체 프로그램 음량 측정';
+    $('measure-program-note').textContent=en?
+      'Measures EBU R128 program loudness and true peak from the final WAV mix. Does not change or save audio. Up to 120 seconds overall.':
+      '최종 WAV 믹스의 EBU R128 음량과 트루 피크를 측정해요. 음량을 변경하거나 파일을 저장하지 않아요. 전체 120초까지 지원해요.';
+    $('range-measure-loudness').title=$('measure-program-note').textContent;
     $('range-export-wav').textContent=en?'Export range WAV':'구간 WAV 내보내기';
     $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
     $('export-wav-note').textContent=en?'48 kHz · 24-bit stereo PCM · Edit mix without video or additional loudness normalization.':
@@ -2572,6 +2579,7 @@
   });
   button('export-format-close',()=>formatDialog.close());
   button('export-stems',()=>{formatDialog.close();void exportProject(false,'wavTrackStems');});
+  button('measure-program-loudness',()=>{formatDialog.close();void exportProject(false,'wavPcm24',true);});
   button('export-wav',()=>{formatDialog.close();void exportProject(false,'wavPcm24');});
   button('export-rec709-copy',()=>{formatDialog.close();void exportProject(false,'rec709Copy');});
   button('export-rec709-cuts',()=>{formatDialog.close();void exportProject(false,'rec709HardCuts');});
@@ -2605,7 +2613,14 @@
     try{await json('/api/render-cancel',{id});}
     catch(e){if(renderId===id){alertError(e);btn.disabled=false;}}
   });
-  async function exportProject(range=false,override=null) {
+  function programLoudnessText(report,range){
+    const n=x=>Number.isFinite(x)?x.toFixed(1):'—';
+    const prefix=tr(range?'구간 음량':'전체 음량');
+    const summary=prefix+' · '+n(report.integratedLufs)+' LUFS · '+n(report.truePeakDbtp)+' dBTP · LRA '+n(report.loudnessRangeLu)+' LU';
+    const note={short:'0.4초 미만 구간에서는 트루 피크만 표시해요.',silence:'무음',belowGate:'음량 측정 기준 미만'}[report.status];
+    return summary+(note?' · '+tr(note):'');
+  }
+  async function exportProject(range=false,override=null,measureProgram=false) {
     if(exporting)return;
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
@@ -2614,11 +2629,12 @@
           fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
-    setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
+    setExportStatus(measureProgram?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
-    notify(fmt.start);
+    notify(measureProgram?'프로그램 음량 측정 중…':fmt.start);
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+        ...(measureProgram?{measureProgramLoudness:true}:{}),
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
@@ -2643,12 +2659,17 @@
         if(r.state==='failed')throw new Error(r.error);
         if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
         if(r.state==='complete'){
+          if(measureProgram){
+            if(!r.programLoudness)throw Error(tr('프로그램 음량 측정을 완료하지 못했어요.'));
+            const summary=programLoudnessText(r.programLoudness,range);
+            setExportStatus(summary);notify(summary);break;
+          }
           completedFormat=selectedFormat;
           jobStatus(fmt.finished);
           if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
           notify(fmt.saved,false,r.filename);break;
         }
-        jobStatus(({packaging:'PNG 묶는 중 {0}%',audioPackaging:'스템 ZIP 묶는 중 {0}%',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[r.phase]??'렌더링 {0}%',r.percent);
+        jobStatus(({packaging:'PNG 묶는 중 {0}%',audioPackaging:'스템 ZIP 묶는 중 {0}%',programLoudness:'프로그램 음량 측정 중…',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[r.phase]??'렌더링 {0}%',r.percent);
       }
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}

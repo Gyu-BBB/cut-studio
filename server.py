@@ -9,6 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+import program_loudness
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
 from audio_fade_edit import fade_max_seconds
 from clip_position_edit import POSITION_MIN, POSITION_MAX, POSITION_DEFAULT
@@ -1014,9 +1015,9 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False):
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None)):
+        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None or measure_program)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
@@ -1044,6 +1045,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         fps=project['fps']; duration=round(duration*fps)/fps
         effective=duration if region is None else (region[1]-region[0])/fps
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
+        loudness_span=program_loudness.bounds(project,round(duration*fps),region) if measure_program else None
         stems=audio_stems.plan(project,region,round(duration*fps),stems_master_reference) if export_format==audio_stems.PRESET else None
         stem_labels={t.track_id:[] for t in stems.stems} if stems else {}
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
@@ -1651,7 +1653,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if already_cancelled:
                     with contextlib.suppress(ProcessLookupError):proc.terminate()
                     return
-                timer=threading.Timer(ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 120 if stems else 1800,proc.kill);timer.daemon=True;timer.start()
+                timer=threading.Timer(ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 120 if stems or measure_program else 1800,proc.kill);timer.daemon=True;timer.start()
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:
@@ -1678,7 +1680,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if not progress(percent=90,phase='audioPackaging'):return
                     if not audio_stems.pack(FFPROBE,temp,result,stems,
                                             lambda pct:progress(percent=pct),
-                                            lambda args: run_stems_probe(token,args)):return
+                                            lambda args: run_staged_reader(token,args,4,False,audio_stems.OUTPUT)):return
+                if measure_program:
+                    if not progress(percent=98,phase='programLoudness'):return
+                    report=program_loudness.scan(executable,FFPROBE,result,loudness_span,lambda args,seconds,stderr:
+                        run_staged_reader(token,args,seconds,stderr,program_loudness.ERROR))
+                    if report is not None:progress(state='complete',percent=100,programLoudness=report)
+                    return
                 if loudness_target is not None:
                     def loudness_stage(stage,args):
                         status=loudness_export.STAGES[stage]
@@ -1814,23 +1822,24 @@ def update_task(token,**values):
         TASKS[token].update(values)
         return True
 
-def run_stems_probe(token,args):
+def run_staged_reader(token,args,timeout,stderr,error):
     """Use the same cancellable child slot as the mix or loudness worker."""
     with LOCK:
         if TASKS[token]['state']=='cancelled':return None
-        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL)
+        proc=subprocess.Popen(args,stdout=subprocess.DEVNULL if stderr else subprocess.PIPE,
+                              stderr=subprocess.PIPE if stderr else subprocess.DEVNULL,stdin=subprocess.DEVNULL)
         ACTIVE_RENDER[token]=proc
     with proc:
         try:
-            try:output,_=proc.communicate(timeout=4)
+            try:stdout,errout=proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired as err:
                 proc.kill()
                 proc.communicate()
-                raise ValueError(audio_stems.OUTPUT) from err
+                raise ValueError(error) from err
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return None
-            if proc.returncode:raise ValueError(audio_stems.OUTPUT)
-            return output
+            if proc.returncode:raise ValueError(error)
+            return errout if stderr else stdout
         finally:
             with LOCK:ACTIVE_RENDER.pop(token,None)
 
@@ -2507,6 +2516,9 @@ class Handler(BaseHTTPRequestHandler):
                         write_json(path,d)
                     return self.payload(200,{'project':d})
                 export_format=request.get('exportFormat','mp4')
+                measure_program=request.get('measureProgramLoudness',False)
+                if type(measure_program) is not bool or measure_program and export_format!=WAV_EXPORT:
+                    raise ValueError(program_loudness.OPTION)
                 audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
@@ -2535,6 +2547,7 @@ class Handler(BaseHTTPRequestHandler):
                 project_fps=d['fps']
                 whole_frames=round(track_matte.end_time(d)*project_fps)
                 length=region[1]-region[0] if region else whole_frames
+                if measure_program:program_loudness.bounds(d,whole_frames,region)
                 stems_master_reference=request.get('stemsMasterReference',False)
                 if type(stems_master_reference) is not bool or stems_master_reference and export_format!=audio_stems.PRESET:
                     raise ValueError(audio_stems.MASTER_OPTION)
@@ -2567,7 +2580,7 @@ class Handler(BaseHTTPRequestHandler):
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
-                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference)
+                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference,measure_program=measure_program)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

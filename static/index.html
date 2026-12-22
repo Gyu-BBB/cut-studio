@@ -506,7 +506,7 @@
     <button id="range-out" type="button">현재 위치를 구간 끝으로</button><output id="range-out-value"></output>
   </div>
   <label><input id="range-stems-master" type="checkbox"> <span id="range-stems-master-label">스템 ZIP에 최종 믹스 참조 WAV도 포함</span></label>
-  <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button><button id="range-png-sequence" type="button">구간 PNG 시퀀스 ZIP</button><button id="range-export-stems" type="button">구간 트랙 스템 ZIP</button><button id="range-export-wav" type="button">구간 WAV 내보내기</button><button id="range-tiff-sequence" type="button">구간 TIFF 시퀀스 ZIP</button></div>
+  <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button><button id="range-png-sequence" type="button">구간 PNG 시퀀스 ZIP</button><button id="range-export-stems" type="button">구간 트랙 스템 ZIP</button><button id="range-measure-loudness" type="button">구간 프로그램 음량 측정</button><button id="range-export-wav" type="button">구간 WAV 내보내기</button><button id="range-tiff-sequence" type="button">구간 TIFF 시퀀스 ZIP</button></div>
 </div>
 </dialog>
 <dialog id="tc-calc-dialog" aria-labelledby="tc-calc-heading" aria-describedby="tc-calc-note">
@@ -576,7 +576,8 @@
         <p id="export-preset-status" role="status" aria-live="polite"></p>
       </div>
     </details>
-    <div class="form-actions"><button type="button" id="export-wav">전체 WAV 내보내기</button></div>
+    <div class="form-actions"><button type="button" id="export-wav">전체 WAV 내보내기</button><button type="button" id="measure-program-loudness">전체 프로그램 음량 측정</button></div>
+    <p id="measure-program-note">최종 WAV 믹스의 EBU R128 음량과 트루 피크를 측정해요. 음량을 변경하거나 파일을 저장하지 않아요. 전체 120초까지 지원해요.</p>
     <p id="export-wav-note">48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.</p>
     <div class="form-actions"><button type="button" id="export-stems">전체 트랙 스템 ZIP</button></div>
     <label><input id="export-stems-master" type="checkbox"> <span id="export-stems-master-label">스템 ZIP에 최종 믹스 참조 WAV도 포함</span></label>
