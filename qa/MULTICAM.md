@@ -20,3 +20,30 @@
 - 통합 앱의 격리 Chrome에서 세 앵글의 30fps 화면 시작점 0.266667/0.733333/0초를 확인. 한 앵글을 무음으로 교체한 뒤 다시 눌러도 세 시작점 모두 그대로 유지됐다. 이후 수동 0.300초 수정도 동작했다. 모델 설치나 원본 변경 없음.
 
 원본 타임코드 동기화의 범위와 검증은 [MC-04 안내](MULTICAM-TIMECODE.md)를 확인하세요.
+
+## MC-02: initial switch-list placement with local MCP
+
+`--enable-multicam-insert-preview` previews exact saved source and
+timeline frame geometry. The operator can authorize one copy with
+`--approve-multicam-insert-copy PROJECT TRACK PLAN_JSON REVISION`.
+The plan contains `startFrame`, `durationFrames`, two `angles` with
+`assetId` and `offsetFrame`, and two or three `switches` with relative
+`frame` and the 1-based `angle`. The first switch is at frame zero and
+later switches must advance and alternate. The whole requested duration
+must fit both source windows. The target track must be unlocked and empty
+over the insertion, with no overwrite/ripple. Maximum insertion is 120 frames.
+
+`apply_approved_multicam_insert_copy` only accepts the exact approved
+project, target track, structured plan and saved revision, creating a new
+private native project with editable persisted angle group and ordinary
+video cuts. The original project/media remain untouched. Audio follows the
+selected angle exactly like the native default. This does not authorize
+automatic synchronization, per-angle audio routing, fixed audio, or
+reselection of an already existing cut.
+
+Mac QA:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_multicam_insert_browser.cjs`.
+The native browser builds A→B→A. The official SDK runs against saved
+metadata with no media directory. Both real exports decode to the same
+33 picture frames and same audio samples, independently checked for
+red/blue/yellow and 350→550→350 Hz in the respective cut windows.

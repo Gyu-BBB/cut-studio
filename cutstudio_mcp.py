@@ -136,6 +136,59 @@ class ApprovedMulticamFixedAudio(TypedDict):
     mediaChecked: Literal[False]
 
 
+class MulticamInsertAngle(TypedDict):
+    assetId: ProjectId
+    offsetFrame: Frame
+
+
+class MulticamInsertSwitch(TypedDict):
+    frame: Frame
+    angle: Annotated[int,Field(ge=1,le=2,strict=True)]
+
+
+class MulticamInsertPlan(TypedDict):
+    startFrame: Frame
+    durationFrames: Annotated[int,Field(ge=2,le=120,strict=True)]
+    angles: Annotated[list[MulticamInsertAngle],Field(min_length=2,max_length=2)]
+    switches: Annotated[list[MulticamInsertSwitch],Field(min_length=2,max_length=3)]
+
+
+class MulticamInsertArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    plan: MulticamInsertPlan
+    expected_revision: Revision
+
+
+class MulticamInsertCut(TypedDict):
+    angle: int
+    startFrame: int
+    endFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+
+
+class MulticamInsertPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['multicam_insert_preview']
+    projectId: ProjectId
+    revision: Revision
+    trackId: ProjectId
+    fps: int
+    startFrame: int
+    endFrameExclusive: int
+    audioRouting: Literal['follow_selected_angle']
+    cuts: list[MulticamInsertCut]
+
+
+class MulticamInsertCopy(MulticamInsertPreview):
+    kind: Literal['multicam_insert_copy']
+    sourceProjectId: ProjectId
+    sourceRevision: Revision
+    groupId: ProjectId
+    createdClipIds: list[ProjectId]
+
+
 MulticamAngleIndex = Annotated[int,Field(ge=1,le=4,strict=True)]
 
 
@@ -4979,6 +5032,10 @@ class ScopedToolServer(MCPServer):
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_multicam_fixed_audio': (TypeAdapter(MulticamFixedAudioArguments),
             MulticamFixedAudioArguments.__required_keys__, 'INVALID_MULTICAM_FIXED_AUDIO_ARGUMENTS'),
+        'preview_multicam_insert': (TypeAdapter(MulticamInsertArguments),
+            MulticamInsertArguments.__required_keys__, 'INVALID_MULTICAM_INSERT_ARGUMENTS'),
+        'apply_approved_multicam_insert_copy': (TypeAdapter(MulticamInsertArguments),
+            MulticamInsertArguments.__required_keys__, 'INVALID_MULTICAM_INSERT_ARGUMENTS'),
         'preview_multicam_angle': (TypeAdapter(MulticamAngleArguments),
             MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
         'apply_approved_multicam_angle_copy': (TypeAdapter(MulticamAngleArguments),
@@ -5059,6 +5116,8 @@ def create_server(
     allow_range_compatibility=False,
     allow_frame_addresses=False,
     allow_multicam_fixed_audio=False,
+    allow_multicam_insert_preview=False,
+    allow_multicam_insert_copy=False,
     allow_multicam_angle_preview=False,
     allow_multicam_angle_copy=False,
     allow_multicam_alignment=False,
@@ -5294,6 +5353,8 @@ def create_server(
         allow_range_compatibility,
         allow_frame_addresses,
         allow_multicam_fixed_audio,
+        allow_multicam_insert_preview,
+        allow_multicam_insert_copy,
         allow_multicam_angle_preview,
         allow_multicam_angle_copy,
         allow_multicam_alignment,
@@ -8261,6 +8322,28 @@ def create_server(
             try:return store.get_approved_multicam_fixed_audio(project_id,group_id,audio_clip_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_multicam_insert_preview or allow_multicam_insert_copy:
+        from mcp_multicam_insert import ApprovedMulticamInsertStore, MulticamInsertPreviewStore
+        if not isinstance(store,MulticamInsertPreviewStore):raise TypeError('Explicit opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_multicam_insert(project_id:ProjectId,track_id:ProjectId,plan:MulticamInsertPlan,
+                                    expected_revision:Revision)->MulticamInsertPreview:
+            """Preview two or three initial native multicam cuts at exact reviewed frame units, without media access."""
+            try:return store.preview_multicam_insert(project_id,track_id,plan,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        if allow_multicam_insert_copy:
+            if not isinstance(store,ApprovedMulticamInsertStore):raise TypeError('Explicit operator approval required')
+            writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+            @server.tool(annotations=writes)
+            def apply_approved_multicam_insert_copy(project_id:ProjectId,track_id:ProjectId,plan:MulticamInsertPlan,
+                                                    expected_revision:Revision)->MulticamInsertCopy:
+                """Place one exact approved initial multicam switch list in a new private project only."""
+                try:return store.apply_approved_multicam_insert_copy(project_id,track_id,plan,expected_revision)
+                except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_multicam_angle_preview or allow_multicam_angle_copy:
         from mcp_multicam_angle_switch import ApprovedMulticamAngleStore, MulticamAnglePreviewStore
         if not isinstance(store,MulticamAnglePreviewStore):raise TypeError('Explicit opt-in required')
@@ -9081,6 +9164,11 @@ def main():
     modes.add_argument('--approve-multicam-fixed-audio',nargs=4,action='append',
                        metavar=('PROJECT_ID','GROUP_ID','AUDIO_CLIP_ID','REVISION'),
                        help='Inspect one exact saved native multicam fixed-audio topology without media or mutation.')
+    modes.add_argument('--enable-multicam-insert-preview',action='store_true',
+                       help='Preview one bounded native initial multicam switch list without media.')
+    modes.add_argument('--approve-multicam-insert-copy',nargs=4,action='append',
+                       metavar=('PROJECT_ID','TRACK_ID','PLAN_JSON','REVISION'),
+                       help='Place one exact native initial multicam switch list in a new private project.')
     modes.add_argument('--enable-multicam-angle-preview',action='store_true',
                        help='Preview one exact saved native angle reselection without reading media.')
     modes.add_argument('--approve-multicam-angle-copy',nargs=5,action='append',
@@ -9252,6 +9340,19 @@ def main():
             from mcp_multicam_fixed_audio import ApprovedMulticamFixedAudioStore
             if len(args.approve_multicam_fixed_audio)!=1:raise ReadFault('INVALID_MULTICAM_FIXED_AUDIO_APPROVAL')
             store=ApprovedMulticamFixedAudioStore(args.data_root,tuple(args.approve_multicam_fixed_audio[0]))
+        elif args.approve_multicam_insert_copy is not None:
+            from mcp_multicam_insert import ApprovedMulticamInsertStore
+            from mcp_read_store import _pairs, _unknown_constant
+            if len(args.approve_multicam_insert_copy)!=1:
+                raise ReadFault('INVALID_MULTICAM_INSERT_PLAN')
+            pid,tid,raw,revision=args.approve_multicam_insert_copy[0]
+            if len(raw)>2048:raise ReadFault('INVALID_MULTICAM_INSERT_PLAN')
+            try:plan=json.loads(raw,object_pairs_hook=_pairs,parse_constant=_unknown_constant)
+            except (ValueError,RecursionError):raise ReadFault('INVALID_MULTICAM_INSERT_PLAN') from None
+            store=ApprovedMulticamInsertStore(args.data_root,(pid,tid,plan,revision))
+        elif args.enable_multicam_insert_preview:
+            from mcp_multicam_insert import MulticamInsertPreviewStore
+            store=MulticamInsertPreviewStore(args.data_root)
         elif args.approve_multicam_angle_copy is not None:
             from mcp_multicam_angle_switch import ApprovedMulticamAngleStore
             if len(args.approve_multicam_angle_copy)!=1:
@@ -10180,6 +10281,8 @@ def main():
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
                       allow_multicam_fixed_audio=args.approve_multicam_fixed_audio is not None,
+                      allow_multicam_insert_preview=args.enable_multicam_insert_preview,
+                      allow_multicam_insert_copy=args.approve_multicam_insert_copy is not None,
                       allow_multicam_angle_preview=args.enable_multicam_angle_preview,
                       allow_multicam_angle_copy=args.approve_multicam_angle_copy is not None,
                       allow_multicam_alignment=args.approve_multicam_alignment is not None,
