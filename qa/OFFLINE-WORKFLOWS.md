@@ -45,3 +45,27 @@ that advertises both but fails the actual encode. The positive test runs the
 packaged Finder launcher under a fresh HOME with the Mac's preinstalled tools,
 without an app data directory or editor server. This is not a USB/offline
 dependency installer or proof on a machine with no software preinstalled.
+
+### Separate test checkout without touching the normal session
+
+```sh
+./컷\ 스튜디오\ 열기.command --parallel-test 18768
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin python3 -B -m unittest qa.test_parallel_launcher qa.test_launcher_preflight
+```
+
+The explicit foreground test path refuses port 8768 and accepts only 1024–65535.
+It tries an exclusive bind at the exact chosen `127.0.0.1` address; it never
+looks up, sends a request to, kills, or reuses a conflicting listener. It ignores
+an inherited ordinary data path and allocates a private empty scratch store
+without demo seeding, discovery, migration, or a browser launch. The normal
+launcher and dependency-only mode are unchanged. Open the printed URL yourself.
+Control-C ends just that foreground test instance; temporary project and media
+files remain in the printed directory, for manual removal once no longer needed.
+
+The isolated launch regression uses two actual launcher processes and two
+loopback ports, checks their version health and empty project lists, saves into
+one and verifies the other has not changed. It uses an unrelated scratch store
+sentinel, plus an occupied fake listener which accepts no requests from the
+launcher and remains available afterwards. No normal port, browser profile,
+or real project files are used. This cannot prove a fresh dependency-free
+installation or full offline feature compatibility.

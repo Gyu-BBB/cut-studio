@@ -26,6 +26,10 @@ fi
 if [[ "${1:-}" == "--check-dependencies" ]]; then
    exec "$python" -B "$root/launcher_preflight.py" --detail
 fi
+if [[ "${1:-}" == "--parallel-test" ]]; then
+   shift
+   exec "$python" -B "$root/parallel_launcher.py" "$@"
+fi
 expected="$(<"$root/VERSION")"
 working() {
    /usr/bin/curl --noproxy '*' -fsS --max-time 1 "$url/api/health" 2>/dev/null \
