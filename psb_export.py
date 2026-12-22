@@ -1,4 +1,4 @@
-"""Portable RAW PSB v2 writer for ordinary RGB8 layers, or up to eight sparse Full HD layers."""
+"""Portable RAW PSB v2 writer for ordinary RGB8 layers, or up to eight sparse Full HD or QHD layers."""
 import json
 import shutil
 import struct
@@ -29,7 +29,7 @@ def _bounds_ok(w,h,rects):
     return bool(rects and rects[0]==full and (psb_layers.budget(w,h,len(rects)) and all(r==full for r in rects)
         or (w,h) in psb_layers.SPARSE_CANVASES and 1<=len(rects)<=psb_layers.MAX_LAYERS
         and all(_rect_ok(r,w,h) for r in rects)
-        and w*h*3+4*sum(sw*sh for _,_,sw,sh in rects)<=psb_layers.MAX_DECODED_BYTES))
+        and w*h*3+4*sum(sw*sh for _,_,sw,sh in rects)<=psb_layers.raster_limit(w,h)))
 
 
 def plan(project,frame):
@@ -125,7 +125,7 @@ def dispatch(handler,validate,read_asset,ffmpeg):
         with tempfile.TemporaryFile(prefix='cut-editable-psb-') as target:
             encode(target,w,h,layers,profile)
             size=target.tell()
-            if size>psb_layers.MAX_BYTES:raise ValueError(ERROR)
+            if size>psb_layers.upload_limit(w,h):raise ValueError(ERROR)
             target.seek(0)
             handler.send_response(200)
             handler.send_header('Content-Type',PSD_MIME)

@@ -1,23 +1,51 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
-const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
+const qhd=process.env.CUT_STUDIO_PSB_QHD==='1';
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=qhd?2560:1920,H=qhd?1440:1080;
 (async()=>{
  assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
  const c=await launch(),p=c.page;
+ const rss=()=>Number(cp.execFileSync('/bin/ps',['-o','rss=','-p',String(c.serverPid)],{encoding:'utf8'}).trim());
+ const initialRss=rss();
+ let peakRss=initialRss;
+ const timer=setInterval(()=>{try{peakRss=Math.max(peakRss,rss());}catch{}},70);
  try{
   const input=path.join(c.store,'sparse-full-hd.psb');
-  const eight=process.env.CUT_STUDIO_PSB_EIGHT==='1',count=eight?8:3;
-  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(1920,1080,third=True,packed=True,extra_count=int(sys.argv[2])))',input,eight?'5':'0']);
+  const eight=qhd||process.env.CUT_STUDIO_PSB_EIGHT==='1',count=eight?8:3;
+  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(int(sys.argv[3]),int(sys.argv[4]),third=True,packed=True,extra_count=int(sys.argv[2])))',input,eight?'5':'0',String(W),String(H)]);
   const post=(r,x)=>fetch(c.info+r,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(x)});
   const doc={id:'sparse-full-hd',name:'sparse-full-hd',version:1,width:W,height:H,fps:24,tracks:[{id:'v',name:'Empty',type:'visual'}],assets:[],clips:[]};
   assert.ok((await post('api/save',doc)).ok);
-  await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),doc.id);
+  await p.goto(c.info,{waitUntil:'networkidle0'});
+  if(qhd){
+   await p.click('#project-new');await p.waitForSelector('#new-overlay[open]');
+   await p.$eval('#new-project-form [name=name]',n=>n.value='QHD preset proof');
+   await p.select('#new-project-form [name=profile]','2560x1440');
+   await p.click('#new-project-form button[type=submit]');
+   await p.waitForFunction(()=>document.querySelector('#project-name').value==='QHD preset proof');
+   const pending=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/save'&&r.ok());
+   await p.click('#project-save');const fresh=(await (await pending).json()).project;
+   assert.deepEqual([fresh.width,fresh.height],[2560,1440]);
+  }
+  await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),doc.id);
   await p.reload({waitUntil:'networkidle0'});
-  await (await p.$('#psb-editable-layers-input')).uploadFile(input);
   const dialog='.psd-import-report[open]';
+  if(qhd){
+   const huge=path.join(c.store,'qhd-over-budget.psb');
+   cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(2560,1440,third=True,packed=True,extra_count=4,over_budget_box=True))',huge]);
+   const prior=fs.readdirSync(path.join(c.store,'media')).sort();
+   await (await p.$('#psb-editable-layers-input')).uploadFile(huge);await p.waitForSelector(dialog);
+   assert.match(await p.$eval(dialog,n=>n.textContent),/픽셀 예산을 초과했어요/);
+   assert.match(await p.$eval(dialog,n=>n.textContent),/28\.61/);
+   assert.equal(await p.$$eval(dialog+' button',bs=>bs.length),1);
+   await p.click(dialog+' .psd-report-actions button');await p.waitForSelector(dialog,{hidden:true});
+   await p.waitForSelector('#psb-editable-layers-button:not([disabled])');
+   assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),prior);
+  }
+  await (await p.$('#psb-editable-layers-input')).uploadFile(input);
   await p.waitForSelector(dialog);
   assert.match(await p.$eval(dialog,n=>n.textContent),/실제 픽셀 사각형/);
-  assert.match(await p.$eval(dialog,n=>n.textContent),eight?/14\.53/:/14\.04/);
+  assert.match(await p.$eval(dialog,n=>n.textContent),qhd?/25\.29/:eight?/14\.53/:/14\.04/);
   const before=fs.readdirSync(path.join(c.store,'media')).sort();
   await p.click(dialog+' .psd-report-actions button:first-child');await p.waitForSelector(dialog,{hidden:true});
   assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),before);
@@ -31,7 +59,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
   };
   const saved=await write();
   assert.deepEqual(saved.assets.map(a=>[a.width,a.height]),[[W,H],...Array(count-1).fill([160,160])]);
-  assert.deepEqual(saved.clips.map(c=>[Math.round(c.x*W),Math.round(c.y*H),c.opacity]),[[960,540,1],[160,160,191/255],[200,200,1],
+  assert.deepEqual(saved.clips.map(c=>[Math.round(c.x*W),Math.round(c.y*H),c.opacity]),[[W/2,H/2,1],[160,160,191/255],[200,200,1],
     ...Array.from({length:count-3},(_,i)=>[400+(i%3)*200,400+Math.floor(i/3)*200,(200-i*11)/255])]);
   await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(n=>document.querySelectorAll('.tl-clip').length===n,{},count);
   const browserSession=await p.createCDPSession();
@@ -95,6 +123,10 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
   }else assert.deepEqual(at(changed,150,150),[159,96,0,255]);
   assert.deepEqual(at(changed,600,200),[255,0,0,255]);
   assert.deepEqual(c.errors,[]);
-  console.log('Full HD sparse PSB: '+count+' independent layers with bounded native surfaces, independent sips PSB pixels exact; browser peak difference '+peak+', top-only opacity saved and reopened.');
- }finally{await c.cleanup();}
+  if(qhd){
+   assert.ok(peakRss<160*1024,'Isolated Python RSS exceeded the light-workload test ceiling: '+peakRss+' KiB');
+   console.log('QHD isolated Python RSS sampled every 70 ms; baseline '+initialRss+' KiB, peak '+peakRss+' KiB; browser and encoder processes excluded.');
+  }
+  console.log((qhd?'QHD':'Full HD')+' sparse PSB: '+count+' independent layers with bounded native surfaces, independent sips PSB pixels exact; browser peak difference '+peak+', top-only opacity saved and reopened.');
+ }finally{clearInterval(timer);await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

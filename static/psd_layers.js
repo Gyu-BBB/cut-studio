@@ -68,7 +68,7 @@
       invertButton.title=en()?'Imports one opaque RGB8 raster and one editable full-canvas Invert or Posterize adjustment':'불투명 RGB8 레이어와 캔버스 전체 색 반전 또는 포스터화 조정을 각각 가져오기';
       folderButton.title=en()?'Imports raster layers inside and outside folders as separate tracks, without the folder structure':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
       psbButton.textContent=en()?'Import PSB raster layers':'PSB 픽셀 레이어 가져오기';
-      psbButton.title=en()?'Up to three dense RGB8 layers, or up to eight cropped layers on a matching Full HD canvas':'RGB8 레이어 최대 세 장, 같은 Full HD 캔버스에서는 잘린 레이어 포함 최대 여덟 장';
+      psbButton.title=en()?'Up to three dense RGB8 layers, or up to eight cropped layers on a matching Full HD or QHD canvas':'RGB8 레이어 최대 세 장, 같은 Full HD·QHD 캔버스에서는 잘린 레이어 포함 최대 여덟 장';
       blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
@@ -244,7 +244,8 @@
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
       if(mode==='invert-adjustment'&&(room<2||ctx.hasAdjustment)){notify(en()?'Open a timeline with two free tracks and no existing adjustment.':'트랙 두 개를 추가할 수 있고 기존 조정이 없는 타임라인을 열어 주세요.',true);return;}
       if(room<1){notify(label().room,true);return;}
-      if(file.size>(mode==='invert-adjustment'?8:mode==='masked-blend'?16:['psb-layers','rgb16-copy'].includes(mode)?24:96)*1024**2){notify(mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
+      const qhd=ctx.width===2560&&ctx.height===1440,psbMiB=qhd?32:24;
+      if(file.size>(mode==='invert-adjustment'?8:mode==='masked-blend'?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&

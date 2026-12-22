@@ -810,7 +810,7 @@ def validate(d, *, isolated_assets=None):
     nested_project_store.reject(d)
     if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
-    if frame not in {(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
+    if frame not in {(2560,1440),(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
         raise ValueError('이 프로젝트의 출력 해상도는 지원하지 않아요.')
     fps=round(number(d.get('fps'),30,24,60))
     if fps not in (24,25,30,50,60): raise ValueError('유효하지 않은 프레임 속도예요.')

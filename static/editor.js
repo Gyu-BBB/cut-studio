@@ -3595,7 +3595,7 @@
         const r=layer.nativeRect;
         if(!Array.isArray(r)||r.length!==4||r.some(n=>!Number.isSafeInteger(n)||n<0||n%2))return false;
         const [l,t,w,h]=r, pw=project.width, ph=project.height;
-        return pw===1920&&ph===1080
+        return (pw===1920&&ph===1080||pw===2560&&ph===1440)
           &&w>0&&h>0&&l+w<=pw&&t+h<=ph&&layer.asset?.width===w&&layer.asset?.height===h
           &&(index!==0||(l===0&&t===0&&w===pw&&h===ph))
           && Math.max(w/pw,h/ph)>=.05;

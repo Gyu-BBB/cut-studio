@@ -1,7 +1,7 @@
 # XCH-16: bounded editable PSB pixel layers
 
 **Import PSB raster layers** is separate from **Import PSD/PSB composite**.
-On an empty timeline it can add one to three ordinary dense layers, or up to eight cropped layers on matching Full HD,
+On an empty timeline it can add one to three ordinary dense layers, or up to eight cropped layers on matching Full HD or QHD,
 preserving their Unicode names, source alpha, raster offsets, order and
 record opacity. Both imports have the same source-canvas proportions, so
 application fit/rescaling moves them together rather than stretching one
@@ -10,7 +10,7 @@ never silently substitutes the flattened image.
 
 Scope: version-2 PSB, RGB8 with three-channel merged composite, RAW or
 PackBits with 32-bit row sizes, normal visible raster layers, full-canvas
-opaque lower layer and up to two dense or seven sparse Full HD unclipped overlays. Maximum 24 MiB input,
+opaque lower layer and up to two dense or seven sparse Full HD or QHD unclipped overlays. Normally maximum 24 MiB input,
 one concurrent editable PSB operation, and 22,000,000 modeled decoded bytes
 (`width × height × (4 × layer count + 3)`). This allows 2 million pixels
 for one or two layers and 1,466,666 for three layers. The preceding total
@@ -135,7 +135,7 @@ layer structure or cross-host claim.
 
 Matching 1920×1080 projects can now import and re-export up to eight ordinary
 visible raster layers: one opaque full-size base plus at most seven upper
-raster rectangles. Other document geometries remain on the original dense
+raster rectangles. Other document geometries except QHD (below) remain on the original dense
 path of up to three layers. The 22,000,000 modeled-byte and 24 MiB upload caps
 do not increase. PackBits rows still decode incrementally; model rejection
 and structural preflight happen before decoding any layer raster. After
@@ -153,3 +153,32 @@ and reopening, pixels change in its rectangle but the unrelated lower
 overlap does not. Unit tests also reject nine layers, insufficient track
 capacity, mismatched canvas and an over-budget edit before channel decode.
 No Photoshop-host, near-limit PSB canvas, or measured process-memory claim.
+
+### Matching QHD sparse canvas with measured worker RSS
+
+The new 2560×1440 landscape project preset accepts the same narrow visible
+RGB8 layer geometry as the Full HD sparse path: one full-size opaque base and
+at most seven exact cropped overlays, no hidden hierarchy, masks, effects or
+resampling. The separately scoped QHD cap is 30,000,000 modeled raster bytes
+and 32 MiB input/output; Full HD stays at 22,000,000 / 24 MiB. The importer
+rejects over-budget stacks before layer channel decode. With ordinary dense
+PSB geometry, an unmatched QHD canvas, or other unsupported layers, these
+limits do not enable a general large-document editor. Import of the composite
+is a distinct, explicit flattening action.
+
+In the isolated Mac browser run, the eight-layer QHD packed fixture models
+26,521,600 bytes (25.29 MiB). The valid larger-overlay negative fixture
+models 31,334,400 bytes; the actual dialog displays the 28.61 MiB cap and
+only a close action, with no assets written. Native QHD export and input
+have byte-identical composites on independent macOS sips decode; the
+browser PNG is within one RGB code. Reimport preserves the eight cropped
+assets byte-for-byte, and changing one upper opacity survives save/reopen.
+Creation through the actual QHD project preset is tested.
+
+Run `CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSB_QHD=1 node qa/test_psb_sparse_browser.cjs`.
+On the reported Mac mini run, sampling the isolated Python server every
+70 ms reported 51,744 KiB baseline and 126,800 KiB sampled peak RSS with the
+roundtrip and over-budget check. Chrome and FFmpeg child processes are not
+included; this is an observed fixture result, not a global memory ceiling.
+4K or arbitrarily large editable PSB and Photoshop-host compatibility are
+not claimed.

@@ -1,4 +1,4 @@
-"""Editable PSB v2 subset: opaque RGB8 base with up to seven cropped Full HD overlays."""
+"""Editable PSB v2 subset: opaque RGB8 base with up to seven cropped Full HD or QHD overlays."""
 import os
 import struct
 from array import array
@@ -13,13 +13,16 @@ from psd_layers import Reader, DEFAULT_RANGE, clean_name, image, packbits
 from psd_io import HEADER
 
 MAX_BYTES=24*1024**2
+QHD_BYTES=32*1024**2
+QHD=(2560,1440)
+QHD_DECODED_BYTES=30_000_000
 MAX_PIXELS=2_000_000
 DENSE_MAX_LAYERS=3
 MAX_LAYERS=8
-SPARSE_CANVASES={(1920,1080)}
+SPARSE_CANVASES={(1920,1080),QHD}
 MAX_DECODED_BYTES=22_000_000
 ACTIVE=threading.BoundedSemaphore(1)
-ERROR='This PSB does not match the verified RGB8 raster subset (up to three dense layers or eight cropped Full HD layers).'
+ERROR='This PSB does not match the verified RGB8 raster subset (up to three dense layers or eight cropped Full HD/QHD layers).'
 # Known inert layer metadata only; never dispatch a descriptor or read its references.
 ANNOTATION_SIZES={b'lyid':4,b'lnsr':4,b'lclr':8,b'fxrp':16,b'lspf':4,
                   b'clbl':4,b'infx':4,b'knko':4}
@@ -30,6 +33,15 @@ class MemoryBudget(ValueError):
     def __init__(self,w,h,layers,estimate=None):
         super().__init__(ERROR)
         self.estimate=w*h*(4*layers+3) if estimate is None else estimate
+        self.limit=raster_limit(w,h)
+
+
+def raster_limit(w,h):
+    return QHD_DECODED_BYTES if (w,h)==QHD else MAX_DECODED_BYTES
+
+
+def upload_limit(w,h):
+    return QHD_BYTES if (w,h)==QHD else MAX_BYTES
 
 
 class PackedPlane:
@@ -182,10 +194,12 @@ def prove_composite(records,merged):
 
 
 def read(body, capacity, matching_canvas=None):
-    if len(body)>MAX_BYTES:
+    if len(body)>QHD_BYTES:
         raise ValueError(ERROR)
     merged=psb_composite.inspect(body)
     w,h=merged.width,merged.height
+    if len(body)>upload_limit(w,h):
+        raise ValueError(ERROR)
     r=Reader(body);r.take(HEADER.size)
     if r.section().remaining():
         raise ValueError(ERROR)
@@ -235,7 +249,7 @@ def read(body, capacity, matching_canvas=None):
         if any(any(v%2 for v in row['bounds']) or max(row['bounds'][2]/w,row['bounds'][3]/h)<.05 for row in records):
             raise ValueError(ERROR)
         total=w*h*3+4*sum(sw*sh for _,_,sw,sh in (row['bounds'] for row in records))
-        if total>MAX_DECODED_BYTES:
+        if total>raster_limit(w,h):
             raise MemoryBudget(w,h,n,total)
         for row in records:
             row['nativeRect']=row['bounds']
@@ -252,7 +266,7 @@ def dispatch(handler,store_media,media):
     if not ACTIVE.acquire(blocking=False):
         raise ValueError('Another PSB layer inspection is running.')
     try:
-        return confirmed(handler,store_media,handler.data(MAX_BYTES),media)
+        return confirmed(handler,store_media,handler.data(QHD_BYTES),media)
     finally:
         ACTIVE.release()
 
@@ -263,7 +277,7 @@ def confirmed(handler,store_media,body,media):
         w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),canvas)
     except MemoryBudget as e:
         return handler.payload(422,{'error':ERROR,'report':{
-            'format':'PSB','editableRasterBytes':e.estimate,'editableRasterLimit':MAX_DECODED_BYTES,
+            'format':'PSB','editableRasterBytes':e.estimate,'editableRasterLimit':e.limit,
             'issues':[{'code':'psb_editable_memory','level':'block'}]}})
     except ValueError:
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'psb_editable_block','level':'block'}]}})
@@ -271,7 +285,7 @@ def confirmed(handler,store_media,body,media):
     estimated=w*h*3+4*sum(r['bounds'][2]*r['bounds'][3] if sparse else w*h for r in records)
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
         return handler.payload(409,{'report':{'format':'PSB','mode':'RGB','width':w,'height':h,'depth':8,
-          'layerCount':len(records),'editableRasterBytes':estimated,'editableRasterLimit':MAX_DECODED_BYTES,
+          'layerCount':len(records),'editableRasterBytes':estimated,'editableRasterLimit':raster_limit(w,h),
           'issues':[{'code':'psb_editable_sparse' if sparse else 'psb_editable_confirm','level':'notice'}]}})
     with tempfile.TemporaryDirectory(prefix='cut-psb-layers-',dir=media.parent) as tmp:
         stage=Path(tmp)/'stage';stage.mkdir()
