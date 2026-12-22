@@ -2356,7 +2356,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'project':fractional_project.open_project(DATA,match[1])})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-128'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-129'})
             if route in ('/api/assets/apple-eq','/api/assets/apple-highpass','/api/assets/apple-dynamics'):
                 return self.payload(200,{'available':apple_eq_local.available('dynamics' if route.endswith('dynamics') else route.endswith('highpass'))})
             if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
