@@ -44,6 +44,7 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--approve-reduce-batch-copy',('apply_approved_reduce_batch_copy',),'approved_copy_only',True,False,'One exact 1–8 step independent trim/omission batch in a new immutable-source project copy.'),
     ('--enable-title-size-preview',('preview_title_size',),'read_only',False,False,'Exact 16–240 px font size preview for an ordinary title without label disclosure.'),
     ('--approve-title-size-copy',('preview_title_size','apply_approved_title_size_copy'),'approved_copy_only',True,False,'One exact font size in a new project; no title text acceptance or disclosure.'),
     ('--enable-title-color-preview',('preview_title_color',),'read_only',False,False,'Exact opaque six-digit RGB preview for an ordinary title without label disclosure.'),

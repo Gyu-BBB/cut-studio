@@ -19,6 +19,7 @@ class CapabilityReportQA(unittest.TestCase):
             # Non-persisted placeholders: constructors validate shape only; no
             # approved tools are called. Every host starts with no media/project.
             args={
+                '--approve-reduce-batch-copy':('project',rev,'[{"op":"delete","clip_id":"clip"}]'),
                 '--approve-split-copy':('project','clip','2',rev),
                 '--approve-trim-copy':('project','clip','2','7',rev),
                 '--approve-move-copy':('project','clip','v1','7',rev),

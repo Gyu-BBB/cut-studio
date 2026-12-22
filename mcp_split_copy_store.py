@@ -4,7 +4,7 @@ import os
 import stat
 from uuid import uuid4
 
-from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from edit_split_copy import apply_reduce_plans, _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
 from title_color_edit import is_title_color, title_color_copy
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, title_size_copy
 from audio_fade_edit import MAX_FADE_FRAMES, audio_fades_copy
@@ -971,3 +971,37 @@ class ApprovedTitleColorCopyStore(PrivateApprovedCopyPublisher):
             response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response
+
+def _canonical_edits(edits):
+    return json.dumps(edits,sort_keys=True,separators=(',', ':'),allow_nan=False)
+
+
+class ApprovedReduceBatchStore(PrivateApprovedCopyPublisher):
+    """Allow an exact ordered trim/omission plan to create one new local copy."""
+
+    def __init__(self,data_root,project_id,edits,revision):
+        _id(project_id)
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_REDUCE_BATCH_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+            self._validate_reduce_edit_batch(project_id,edits,revision)
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=(project_id,_canonical_edits(edits),revision)
+        self._used=False
+
+    def apply_approved_reduce_batch_copy(self,project_id,edits,expected_revision):
+        # Exact canonical JSON comparison preserves list order and scalar types.
+        if (project_id,_canonical_edits(edits),expected_revision)!=self._approval:
+            raise ReadFault('REDUCE_BATCH_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            reviewed,project=self._preflight_reduce_edit_batch(project_id,edits,expected_revision)
+            result,payload=_validated_result(apply_reduce_plans(project,reviewed,new_project_id=uuid4().hex))
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return {key:value for key,value in result.items() if key!='project'}

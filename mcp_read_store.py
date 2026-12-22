@@ -879,7 +879,12 @@ class ProjectStore:
 
     def preview_reduce_edit_batch(self, project_id, edits, expected_revision):
         """Validate independent per-clip trims/removals without simulating chained edits."""
-        from edit_preflight import preview_trim,preview_delete_clip
+        with self._lock:
+            reviewed,_=self._preflight_reduce_edit_batch(project_id,edits,expected_revision)
+        return reviewed
+
+    @staticmethod
+    def _validate_reduce_edit_batch(project_id,edits,expected_revision):
         _id(project_id)
         if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
             _fault('INVALID_REVISION')
@@ -898,8 +903,13 @@ class ProjectStore:
             if clip_id in targets:
                 _fault(f'REDUCE_BATCH_ITEM_REJECTED:{i}:DUPLICATE_CLIP')
             targets.add(clip_id)
-        with self._lock:
-            summary,_,clips,project=self._read(project_id,include_project=True)
+        return targets
+
+    def _preflight_reduce_edit_batch(self,project_id,edits,expected_revision):
+        # Both callers hold the store lock. Return the same snapshot as the plan.
+        from edit_preflight import preview_trim,preview_delete_clip
+        targets=self._validate_reduce_edit_batch(project_id,edits,expected_revision)
+        summary,_,clips,project=self._read(project_id,include_project=True)
         if expected_revision!=summary['revision']:
             _fault('REVISION_MISMATCH')
         retained_ends=[clip['endFrameExclusive'] for clip in clips if clip['clipId'] not in targets]
@@ -922,4 +932,4 @@ class ProjectStore:
                 'revision':expected_revision,'fps':summary['fps'],'ripple':False,'plans':plans,
                 'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']-deleted,
                 'durationFramesBefore':summary['durationFrames'],
-                'plannedDurationFrames':max(retained_ends,default=0)}
+                'plannedDurationFrames':max(retained_ends,default=0)},project

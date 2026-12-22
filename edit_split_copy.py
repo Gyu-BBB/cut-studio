@@ -91,6 +91,11 @@ def split_copy(project, request, *, new_project_id=None, right_clip_id=None):
         'before': check['before'], 'changes': [left, right], 'project': result_project,
     }
 
+def _apply_trim_row(clip,row,fps):
+    clip.update(start=row['sequenceInFrame']/fps, sourceIn=row['sourceInFrame']/fps,
+                duration=(row['sequenceOutFrame']-row['sequenceInFrame'])/fps)
+
+
 def trim_copy(project, request, *, new_project_id=None):
     """Build one exact shortening-only trim on an independent project snapshot."""
     try:
@@ -107,8 +112,7 @@ def trim_copy(project, request, *, new_project_id=None):
     row, = check['changes']
     fps = check['fps']
     clip = next(c for c in copied['clips'] if c['id'] == check['clipId'])
-    clip.update(start=row['sequenceInFrame']/fps, sourceIn=row['sourceInFrame']/fps,
-                duration=(row['sequenceOutFrame']-row['sequenceInFrame'])/fps)
+    _apply_trim_row(clip,row,fps)
     copied['id'] = new_project_id
     try:
         data = _canonical(copied)
@@ -247,3 +251,31 @@ def slip_copy(project,request,*,approved_track_id,new_project_id):
         return _error('COPY_TOO_LARGE')
     return check|{'kind':'slip_copy','sourceProjectId':check['projectId'],'sourceRevision':check['revision'],
                   'projectId':new_project_id,'revision':'sha256:'+sha256(data).hexdigest(),'project':copied}
+
+def apply_reduce_plans(project,reviewed,*,new_project_id):
+    """Apply one trusted in-process preflight result; never accept plans from clients."""
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if new_project_id in _reserved_ids(project):
+        return _error('ID_COLLISION')
+    try:
+        copied=json.loads(_canonical(project))
+    except (ValueError,RecursionError,OverflowError):
+        return _error('BAD_SNAPSHOT')
+    targets={plan['clipId']:plan for plan in reviewed['plans']}
+    retained=[]
+    for clip in copied['clips']:
+        plan=targets.get(clip['id'])
+        if plan is None:
+            retained.append(clip)
+        elif plan['kind']=='trim_preview':
+            _apply_trim_row(clip,plan['changes'][0],reviewed['fps'])
+            retained.append(clip)
+    copied['clips']=retained
+    copied['id']=new_project_id
+    data=_canonical(copied)
+    if len(data)>_MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return reviewed|{'kind':'reduce_batch_copy','sourceProjectId':reviewed['projectId'],
+            'sourceRevision':reviewed['revision'],'projectId':new_project_id,
+            'revision':'sha256:'+sha256(data).hexdigest(),'project':copied}
