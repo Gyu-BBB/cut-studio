@@ -90,3 +90,25 @@ RGB·휘도·알파 값은 0–255 코드 편차입니다. PCM은 채널당 19,2
 꺼진 항목이 들어 있으면 XML을 만들지 않습니다. 지원되는 고정 프리셋의
 정해진 합성 자료 비교 범위이며, 모든 색공간·모든 키프레임·Adobe·
 Kdenlive GUI 프로젝트 왕복·외부 플러그인 동작을 인증하지 않습니다.
+
+### QA-02: one approved stock XML stack through local MCP
+
+`--approve-kdenlive-stock-stack-copy TOKEN SHA256 PROJECT CLIP TRACK REVISION`
+allows one `preview_kdenlive_stock_stack` / `apply_approved_kdenlive_stock_stack_copy`
+pair. The operator supplies one mode-0600 `TOKEN.xml` of at most 4 KiB in
+the private MCP media import staging directory. The XML is handled by the same
+native data-only Kdenlive stack parser as the file picker. This narrower mode
+accepts exactly an enabled horizontal flip, one static RGB permutation and
+enabled vertical flip in that order on one otherwise plain registered still.
+The tool never opens the image, runs an external engine/plugin, returns the
+XML, or changes the original. It writes only a new private editable native
+project with the selected clip's effect list populated.
+
+Mac QA:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_kdenlive_stock_stack_browser.cjs`.
+An official SDK client runs from a metadata-only data root and a separately
+approved data XML. The real native file picker reapplication and the approved
+copy produce byte-identical decoded full-frame RGBA, including four
+independently calculated flipped/channel-swapped quadrant samples. Incorrect
+approvals, hashes and unsupported XML are refused. This is not a new
+Kdenlive engine, Adobe effect conversion, or arbitrary effect ABI check.

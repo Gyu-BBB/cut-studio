@@ -2701,6 +2701,26 @@ class NativeVisualPresetImportArguments(TypedDict):
     expected_revision: Revision
 
 
+class KdenliveStockStackFields(TypedDict):
+    ok: Literal[True]
+    projectId: ProjectId
+    revision: Revision
+    clipId: ProjectId
+    trackId: ProjectId
+    effectCount: Literal[3]
+    format: Literal['kdenlive_stock_data_xml']
+
+
+class KdenliveStockStackPreview(KdenliveStockStackFields):
+    kind: Literal['kdenlive_stock_stack_preview']
+
+
+class KdenliveStockStackCopy(KdenliveStockStackFields):
+    kind: Literal['kdenlive_stock_stack_copy']
+    sourceProjectId: ProjectId
+    sourceRevision: Revision
+
+
 class NativeVisualPresetImportFields(TypedDict):
     ok: Literal[True]
     projectId: str
@@ -5583,6 +5603,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_alignment_copy': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_COPY_ARGUMENTS'),
         'preview_srt_import': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_PREVIEW_ARGUMENTS'),
         'apply_approved_srt_import_copy': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_ARGUMENTS'),
+        'preview_kdenlive_stock_stack': (TypeAdapter(NativeVisualPresetImportArguments),NativeVisualPresetImportArguments.__required_keys__, 'INVALID_KDENLIVE_STACK_ARGUMENTS'),
+        'apply_approved_kdenlive_stock_stack_copy': (TypeAdapter(NativeVisualPresetImportArguments),NativeVisualPresetImportArguments.__required_keys__, 'INVALID_KDENLIVE_STACK_ARGUMENTS'),
         'preview_native_visual_preset_import': (TypeAdapter(NativeVisualPresetImportArguments),NativeVisualPresetImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_IMPORT_ARGUMENTS'),
         'apply_approved_native_visual_preset_import_copy': (TypeAdapter(NativeVisualPresetImportArguments),NativeVisualPresetImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_IMPORT_ARGUMENTS'),
         'preview_native_visual_preset': (TypeAdapter(NativeVisualPresetArguments),NativeVisualPresetArguments.__required_keys__, 'INVALID_VISUAL_PRESET_PREVIEW_ARGUMENTS'),
@@ -6015,6 +6037,7 @@ def create_server(
     allow_title_alignment_copy=False,
     allow_srt_import_preview=False,
     allow_srt_import_copy=False,
+    allow_kdenlive_stock_stack_copy=False,
     allow_native_visual_preset_import_copy=False,
     allow_native_visual_preset_preview=False,
     allow_native_visual_preset=False,
@@ -6288,6 +6311,7 @@ def create_server(
         allow_title_alignment_copy,
         allow_srt_import_preview,
         allow_srt_import_copy,
+        allow_kdenlive_stock_stack_copy,
         allow_native_visual_preset_import_copy,
         allow_native_visual_preset_preview,
         allow_native_visual_preset,
@@ -8597,6 +8621,26 @@ def create_server(
             try:return store.apply(project_id,scope,srt_text,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_kdenlive_stock_stack_copy:
+        from mcp_kdenlive_stock_stack import ApprovedKdenliveStockStackStore
+        if not isinstance(store,ApprovedKdenliveStockStackStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def preview_kdenlive_stock_stack(approval_id:NativeVisualPresetImportToken,project_id:ProjectId,
+                                        clip_id:ProjectId,track_id:ProjectId,expected_revision:Revision)->KdenliveStockStackPreview:
+            """Inspect one SHA-approved data-only stock XML stack for an exact plain saved still."""
+            try:return store.preview(approval_id,project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_kdenlive_stock_stack_copy(approval_id:NativeVisualPresetImportToken,project_id:ProjectId,
+                                                     clip_id:ProjectId,track_id:ProjectId,expected_revision:Revision)->KdenliveStockStackCopy:
+            """Apply one approved stock H/RGB/V effect order as native metadata in a private project copy."""
+            try:return store.apply(approval_id,project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_native_visual_preset_import_copy:
         from mcp_native_visual_preset_import import ApprovedVisualPresetImportStore
         if not isinstance(store,ApprovedVisualPresetImportStore):raise TypeError('Explicit operator approval required')
@@ -10335,6 +10379,9 @@ def main():
     modes.add_argument('--approve-srt-import-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','NEW_CAPTION_TRACK','SRT_SHA256','REVISION'),
                        help='Append one exact UTF-8 digest-approved SRT as a caption track only in a private new project.')
+    modes.add_argument('--approve-kdenlive-stock-stack-copy',nargs=6,action='append',
+                       metavar=('TOKEN','SOURCE_SHA256','PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Apply one exact data-only stock Kdenlive H/RGB/V stack to a plain still in a new private copy.')
     modes.add_argument('--approve-native-visual-preset-import-copy',nargs=6,action='append',
                        metavar=('STAGED_TOKEN','PRESET_SHA256','PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Apply one exact staged native data-only Posterize preset in a private plain still project copy.')
@@ -11462,6 +11509,10 @@ def main():
             if len(args.approve_srt_import_copy)!=1:
                 raise ReadFault('INVALID_SRT_IMPORT_APPROVAL')
             store=ApprovedSrtImportCopyStore(args.data_root,tuple(args.approve_srt_import_copy[0]))
+        elif args.approve_kdenlive_stock_stack_copy is not None:
+            from mcp_kdenlive_stock_stack import ApprovedKdenliveStockStackStore
+            if len(args.approve_kdenlive_stock_stack_copy)!=1:raise ReadFault('INVALID_KDENLIVE_STACK_APPROVAL')
+            store=ApprovedKdenliveStockStackStore(args.data_root,tuple(args.approve_kdenlive_stock_stack_copy[0]))
         elif args.approve_native_visual_preset_import_copy is not None:
             from mcp_native_visual_preset_import import ApprovedVisualPresetImportStore
             if len(args.approve_native_visual_preset_import_copy)!=1:raise ReadFault('INVALID_VISUAL_PRESET_IMPORT_APPROVAL')
@@ -12017,6 +12068,7 @@ def main():
                       allow_title_alignment_copy=args.approve_title_alignment_copy is not None,
                       allow_srt_import_preview=args.enable_srt_import_preview,
                       allow_srt_import_copy=args.approve_srt_import_copy is not None,
+                      allow_kdenlive_stock_stack_copy=args.approve_kdenlive_stock_stack_copy is not None,
                       allow_native_visual_preset_import_copy=args.approve_native_visual_preset_import_copy is not None,
                       allow_native_visual_preset_preview=args.enable_native_visual_preset_preview,
                       allow_native_visual_preset=(args.approve_native_visual_preset is not None or args.approve_native_visual_preset_release is not None),
