@@ -3,8 +3,10 @@ from fractions import Fraction as F
 from math import lcm
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
+import stat
 import tempfile
 import threading
 import uuid
@@ -87,8 +89,35 @@ def path_for(data, identifier):
 
 def open_project(data, identifier):
     path=path_for(data,identifier)
-    if path.stat().st_size>8192:raise ValueError(ERROR)
-    with path.open(encoding='utf-8') as f:return validate(json.load(f))
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as f:
+        info=os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or not 0<info.st_size<=8192:raise ValueError(ERROR)
+        raw=f.read(8193)
+        if len(raw)>8192:raise ValueError(ERROR)
+        document=validate(json.loads(raw.decode('utf-8')))
+        if document['id']!=identifier:raise ValueError(ERROR)
+        return document
+
+
+def list_projects(data):
+    root=data/ROOT
+    with LOCK:
+        if not root.exists() and not root.is_symlink():return []
+        if root.is_symlink() or not root.is_dir():raise ValueError(ERROR)
+        rows=[]
+        with os.scandir(root) as entries:
+            for i,entry in enumerate(entries):
+                # The store supports at most MAX_PROJECTS; cap corrupt or foreign entries too.
+                if i>=MAX_PROJECTS*4:break
+                if not entry.name.endswith('.json') or not entry.is_file(follow_symlinks=False):continue
+                identifier=entry.name[:-5]
+                if not _id(identifier,ID):continue
+                try:project=open_project(data,identifier)
+                except (ValueError,OSError):continue
+                rows.append({k:project[k] for k in ('id','name','frameRate','width','height','revision')})
+                if len(rows)==MAX_PROJECTS:break
+        return sorted(rows,key=lambda p:(p['name'].casefold(),p['id']))
 
 
 def new_project(data, raw, write):
