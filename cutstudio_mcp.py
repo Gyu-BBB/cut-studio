@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cut Studio local stdio MCP: read-only by default."""
 import argparse
+import json
 import logging
 import sys
 from typing import Annotated, Literal
@@ -8,7 +9,8 @@ from typing_extensions import NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
+from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from mcp_frame_source_address import MAX_FRAMES
@@ -90,6 +92,13 @@ class CaptionDiagnostics(TypedDict):
 
 
 FrameSamples=Annotated[list[Frame],Field(min_length=1,max_length=MAX_FRAMES,strict=True)]
+
+
+class ApprovedThumbnailArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    timeline_frame: Frame
+    expected_revision: Revision
 
 
 class FrameSourceAddressArguments(TypedDict):
@@ -646,6 +655,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
+        'get_approved_source_thumbnail': (TypeAdapter(ApprovedThumbnailArguments),
+            ApprovedThumbnailArguments.__required_keys__, 'INVALID_THUMBNAIL_ARGUMENTS'),
         'get_frame_source_addresses': (TypeAdapter(FrameSourceAddressArguments),
             FrameSourceAddressArguments.__required_keys__, 'INVALID_FRAME_SOURCE_ADDRESS_ARGUMENTS'),
         'get_track_gaps': (TypeAdapter(TrackGapsArguments),
@@ -680,15 +691,16 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
-          + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else ''))
+          + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
+          + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
 
     @server.tool(annotations=safety)
@@ -808,6 +820,20 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         try:return store.preview_reduce_edit_batch(project_id,edits,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_thumbnail:
+        from mcp_approved_thumbnail import ApprovedThumbnailStore
+        if not isinstance(store,ApprovedThumbnailStore):
+            raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=False,openWorldHint=False),
+                     structured_output=False)
+        def get_approved_source_thumbnail(project_id:ProjectId,track_id:ProjectId,timeline_frame:Frame,
+                                          expected_revision:Revision)->list[TextContent|Image]:
+            """Read one operator-approved synthetic source frame as a bounded PNG. No file, audio, project edit, or composite."""
+            try: meta,png=store.approved_source_thumbnail(project_id,track_id,timeline_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+            return [TextContent(type='text',text=json.dumps(meta,separators=(',',':'))),Image(data=png,format='png')]
+
     if allow_frame_addresses:
         from mcp_frame_source_address import FrameSourceAddressStore
         if not isinstance(store,FrameSourceAddressStore):
@@ -903,6 +929,9 @@ def main():
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
+    modes.add_argument('--approve-source-thumbnail',nargs=7,action='append',
+                       metavar=('PROJECT_ID','TRACK_ID','TIMELINE_FRAME','ASSET_ID','SOURCE_FRAME','REVISION','SOURCE_SHA256'),
+                       help='One exact synthetic source thumbnail from a private local fixture root.')
     modes.add_argument('--enable-frame-addresses',action='store_true',help='Enable local metadata-only source-frame addresses.')
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
@@ -925,6 +954,14 @@ def main():
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
+        elif args.approve_source_thumbnail is not None:
+            from mcp_approved_thumbnail import ApprovedThumbnailStore
+            if len(args.approve_source_thumbnail)!=1:
+                raise ReadFault('INVALID_THUMBNAIL_APPROVAL')
+            project_id,track_id,frame,asset_id,source,revision,digest=args.approve_source_thumbnail[0]
+            if any(not v.isascii() or not v.isdecimal() or len(v)>2 for v in (frame,source)):
+                raise ReadFault('INVALID_THUMBNAIL_APPROVAL')
+            store=ApprovedThumbnailStore(args.data_root,(project_id,track_id,int(frame),asset_id,int(source),revision,digest))
         elif args.enable_frame_addresses:
             from mcp_frame_source_address import FrameSourceAddressStore
             store=FrameSourceAddressStore(args.data_root)
@@ -955,7 +992,8 @@ def main():
                       allow_source_status=args.enable_source_status,
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
                       allow_range_compatibility=args.enable_range_compatibility,
-                      allow_frame_addresses=args.enable_frame_addresses).run(transport='stdio')
+                      allow_frame_addresses=args.enable_frame_addresses,
+                      allow_thumbnail=args.approve_source_thumbnail is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
