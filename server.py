@@ -2212,8 +2212,8 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-111'})
-            if route in ('/api/assets/apple-eq','/api/assets/apple-highpass'):
-                return self.payload(200,{'available':apple_eq_local.available(route.endswith('highpass'))})
+            if route in ('/api/assets/apple-eq','/api/assets/apple-highpass','/api/assets/apple-dynamics'):
+                return self.payload(200,{'available':apple_eq_local.available('dynamics' if route.endswith('dynamics') else route.endswith('highpass'))})
             if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
             if route=='/api/hardware-diagnostics':
                 with LOCK:
@@ -2738,24 +2738,30 @@ class Handler(BaseHTTPRequestHandler):
                 if (a.get('previewFilename') and not a.get('originalClockPreview')) or a.get('type')!='video':
                     raise ValueError(source_df.UNAVAILABLE)
                 return self.payload(200,{'clock':source_df.verify(path,FFPROBE,file_input)})
-            if self.path in ('/api/assets/apple-eq','/api/assets/apple-highpass'):
+            if self.path in ('/api/assets/apple-eq','/api/assets/apple-highpass','/api/assets/apple-dynamics'):
                 highpass=self.path.endswith('highpass')
+                dynamics=self.path.endswith('dynamics')
+                separate_filter=highpass or dynamics
+                selection='thresholdDb' if dynamics else 'cutoffHz'
                 req=json.loads(self.data(2048))
-                fields={'assetId','approve'} if highpass else {'assetId','approve','gainDb'}
-                extra={'cutoffHz','previousAssetId'} if highpass else {'centerHz','previousAssetId'}
+                fields={'assetId','approve'} if separate_filter else {'assetId','approve','gainDb'}
+                extra={selection,'previousAssetId'} if separate_filter else {'centerHz','previousAssetId'}
                 if (type(req) is not dict or not fields<=req.keys() or req.keys()-fields-extra
                         or req['approve'] is not True or not cleanid(req['assetId'])
-                        or (highpass and not {'cutoffHz','previousAssetId'} & req.keys())
+                        or (separate_filter and not {selection,'previousAssetId'} & req.keys())
                         or ('previousAssetId' in req and not cleanid(req['previousAssetId']))):
-                    raise ValueError('원본과 Apple 오디오 필터 설정을 확인한 뒤 사본 생성에 동의하세요.' if highpass else
+                    raise ValueError('원본과 Apple 오디오 필터 설정을 확인한 뒤 사본 생성에 동의하세요.' if separate_filter else
                                      'Apple EQ 사본의 원본과 설정을 확인한 뒤 동의하세요.')
                 source,source_path=read_asset(req['assetId'])
                 prior_pcm_digest=None
                 center=req.get('centerHz',1000)
-                cutoff=req.get('cutoffHz')
+                cutoff=req.get(selection)
                 if 'previousAssetId' in req:
                     prior,prior_path=read_asset(req['previousAssetId'])
-                    if highpass:
+                    if dynamics:
+                        prior_pcm_digest=apple_eq_local.dynamics_replay_settings(prior,prior_path,source)
+                        cutoff=req.get(selection,prior['appleDynamics'][selection])
+                    elif highpass:
                         prior_pcm_digest=apple_eq_local.highpass_replay_settings(prior,prior_path,source)
                         cutoff=req.get('cutoffHz',prior['appleHighpass']['cutoffHz'])
                     else:
@@ -2765,7 +2771,11 @@ class Handler(BaseHTTPRequestHandler):
                 with tempfile.TemporaryDirectory(prefix='.apple-eq-media-',dir=MEDIA) as d:
                     temp=Path(d)
                     wave=temp/'derived.wav'
-                    if highpass:
+                    if dynamics:
+                        proof=apple_eq_local.derive_dynamics(source,source_path,cutoff,wave,prior_pcm_digest=prior_pcm_digest)
+                        label=f"Apple Compressor {proof['thresholdDb']} dB"
+                        key='appleDynamics'
+                    elif highpass:
                         proof=apple_eq_local.derive_highpass(source,source_path,cutoff,wave,prior_pcm_digest=prior_pcm_digest)
                         label=f"Apple HiPass {proof['cutoffHz']} Hz"
                         key='appleHighpass'
@@ -2788,7 +2798,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:os.link(item,MEDIA/item.name)
                     except OSError:
                         output.unlink(missing_ok=True)
-                        raise ValueError('Apple 오디오 필터 사본을 저장하지 못했어요.' if highpass else apple_eq_local.FAILED) from None
+                        raise ValueError('Apple 오디오 필터 사본을 저장하지 못했어요.' if separate_filter else apple_eq_local.FAILED) from None
                 return self.payload(201,{'asset':{**result,key:metadata[key]}})
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))

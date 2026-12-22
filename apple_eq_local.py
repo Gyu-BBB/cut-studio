@@ -1,4 +1,4 @@
-"""Only two app-owned Apple effect helpers; runtime never compiles or enumerates AUs."""
+"""Only fixed app-owned Apple effect helpers; runtime never compiles or enumerates AUs."""
 import array
 import hashlib
 import json
@@ -22,6 +22,20 @@ HIGHPASS_SOURCE=ROOT/'native/apple_offline_highpass_worker.swift'
 HIGHPASS_INSTALL=ROOT/'.apple-highpass-local-v1'
 HIGHPASS_SCHEMA='cut-studio.fixed-apple-highpass-build-v1'
 CUTOFFS=(80,120,250)
+DYNAMICS_SOURCE=ROOT/'native/apple_offline_dynamics_worker.swift'
+DYNAMICS_INSTALL=ROOT/'.apple-dynamics-local-v1'
+DYNAMICS_SCHEMA='cut-studio.fixed-apple-dynamics-build-v1'
+THRESHOLDS=(-15,-25,-35)
+DYNAMICS_PRESET={'recipeVersion':1,'unit':'aufx/dcmp/appl','headroomDb':5,
+                 'expansionRatio':1,'expansionThresholdDb':-60,'attackMs':1,'releaseMs':50,
+                 'makeupDb':0,'latencyCompensationSamples':256}
+
+
+def helper_profile(mode):
+    if mode=='dynamics':return DYNAMICS_SOURCE,DYNAMICS_INSTALL,DYNAMICS_SCHEMA
+    if mode is True:return HIGHPASS_SOURCE,HIGHPASS_INSTALL,HIGHPASS_SCHEMA
+    if mode is False:return SOURCE,INSTALL,SCHEMA
+    raise ValueError('Unknown fixed Apple helper')
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C'}
 RATE=48000
 LIMIT_FRAMES=10*RATE
@@ -60,7 +74,7 @@ def _read_owned(dfd,name,mode,limit):
 
 def _expected(worker,highpass=False):
     if not worker.startswith(MACH_ARM64):raise ValueError(UNAVAILABLE)
-    source,schema=(HIGHPASS_SOURCE,HIGHPASS_SCHEMA) if highpass else (SOURCE,SCHEMA)
+    source,_,schema=helper_profile(highpass)
     return {'schema':schema,'arch':'arm64','sourceSha256':_digest(source.read_bytes()),
             'workerSha256':_digest(worker),'workerSize':len(worker)}
 
@@ -68,7 +82,7 @@ def _expected(worker,highpass=False):
 def checked_worker(highpass=False):
     if sys.platform!='darwin' or platform.machine()!='arm64':raise ValueError(UNAVAILABLE)
     try:
-        dfd=os.open(HIGHPASS_INSTALL if highpass else INSTALL,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        dfd=os.open(helper_profile(highpass)[1],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:
             ds=os.fstat(dfd)
             if ds.st_uid!=os.getuid() or stat.S_IMODE(ds.st_mode)!=0o700:raise ValueError(UNAVAILABLE)
@@ -93,7 +107,7 @@ def available(highpass=False):
 
 def build(highpass=False):
     """Explicit operator-only setup, never called from the HTTP application."""
-    source,install=(HIGHPASS_SOURCE,HIGHPASS_INSTALL) if highpass else (SOURCE,INSTALL)
+    source,install,_=helper_profile(highpass)
     if sys.platform!='darwin' or platform.machine()!='arm64' or install.exists() or install.is_symlink():
         raise ValueError('Apple Silicon macOS와 작업기가 없는 앱 폴더에서만 빌드할 수 있어요.')
     with tempfile.TemporaryDirectory(prefix='.apple-eq-stage-',dir=ROOT) as d:
@@ -133,7 +147,7 @@ def registration_proof(probe,kind,extension):
 def _registered_source(asset):
     # Materialized outputs also have PCM proof. They must never become the next
     # original, irrespective of whether their sample format is supported.
-    if asset.get('type')!='audio' or 'appleEq' in asset or 'appleHighpass' in asset:raise ValueError(INPUT)
+    if asset.get('type')!='audio' or 'appleEq' in asset or 'appleHighpass' in asset or 'appleDynamics' in asset:raise ValueError(INPUT)
     proof=asset.get('appleEqPcmSource')
     if type(proof) is dict and proof.keys()=={'frames','bits'}:
         n,bits=proof['frames'],proof['bits']
@@ -272,12 +286,41 @@ def derive_highpass(asset,path,cutoff,target,*,prior_pcm_digest=None):
             'frames':n,'inputPcmSha256':digest,'unit':'aufx/hpas/appl'}
 
 
+def dynamics_replay_settings(prior,prior_path,source):
+    info=prior.get('appleDynamics')
+    other={'sourceId','thresholdDb','frames','inputPcmSha256'}
+    error='Apple 컴프레서 사본의 등록 원본 또는 저장된 설정이 맞지 않아요.'
+    try:n,_=_registered_source(source)
+    except ValueError as e:raise ValueError(error) from e
+    if (prior.get('type')!='audio' or prior.get('id')==source.get('id') or prior_path.suffix.lower()!='.wav'
+        or type(info) is not dict or info.keys()!=DYNAMICS_PRESET.keys()|other
+        or any(type(info[k]) is not type(v) or info[k]!=v for k,v in DYNAMICS_PRESET.items())
+        or info['sourceId']!=source.get('id') or type(info['frames']) is not int or info['frames']!=n
+        or type(info['thresholdDb']) is not int or info['thresholdDb'] not in THRESHOLDS
+        or type(info['inputPcmSha256']) is not str or not re.fullmatch(r'[0-9a-f]{64}',info['inputPcmSha256'])):
+        raise ValueError(error)
+    return info['inputPcmSha256']
+
+
+def derive_dynamics(asset,path,threshold,target,*,prior_pcm_digest=None):
+    if type(threshold) is not int or threshold not in THRESHOLDS:
+        raise ValueError('Apple 컴프레서 임계값은 −15/−25/−35 dB만 지원해요.')
+    try:n,digest=_derive(asset,path,('--threshold-db',str(threshold)),target,highpass='dynamics',prior_pcm_digest=prior_pcm_digest)
+    except ValueError as error:
+        messages={UNAVAILABLE:'선택형 Apple 컴프레서 작업기가 없거나 검증되지 않았어요.',
+                  SOURCE_CHANGED:'Apple 컴프레서 원본 WAV의 샘플이 이전 사본을 만들 때와 달라요.',
+                  FAILED:'Apple 컴프레서 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.'}
+        if str(error) in messages:raise ValueError(messages[str(error)]) from error
+        raise
+    return {**DYNAMICS_PRESET,'thresholdDb':threshold,'frames':n,'inputPcmSha256':digest}
+
+
 if __name__=='__main__':
-    if sys.argv[1:] not in (['--build'],['--build-highpass']):
-        sys.exit('Explicit local build: python3 -I -B apple_eq_local.py --build or --build-highpass')
-    highpass=sys.argv[1]=='--build-highpass'
+    if sys.argv[1:] not in (['--build'],['--build-highpass'],['--build-dynamics']):
+        sys.exit('Explicit local build: python3 -I -B apple_eq_local.py --build or --build-highpass or --build-dynamics')
+    highpass='dynamics' if sys.argv[1]=='--build-dynamics' else sys.argv[1]=='--build-highpass'
     try:
         build(highpass)
     except (ValueError,OSError,subprocess.SubprocessError) as error:
         sys.exit(str(error))
-    print('Built optional app-local Apple '+('high-pass' if highpass else 'EQ')+'. No third-party plugs or installs.')
+    print('Built optional app-local Apple '+('compressor' if highpass=='dynamics' else 'high-pass' if highpass else 'EQ')+'. No third-party plugs or installs.')

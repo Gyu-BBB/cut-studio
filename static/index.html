@@ -55,6 +55,7 @@
         <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
         <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
         <button id="apple-highpass-open" type="button" aria-haspopup="dialog">Apple 하이패스 WAV 사본</button>
+        <button id="apple-dynamics-open" type="button" aria-haspopup="dialog">Apple 컴프레서 WAV 사본</button>
         <button id="apple-eq-open" type="button" aria-haspopup="dialog">Apple EQ WAV 사본</button>
         <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
         <button id="aaf-export-open" type="button" aria-haspopup="dialog">오프라인 AAF 컷 내보내기</button>
@@ -154,6 +155,16 @@
   <label><input id="apple-highpass-approved" type="checkbox"><span id="apple-highpass-ack"></span></label>
   <p id="apple-highpass-status" role="status"></p>
   <button id="apple-highpass-create" type="button" disabled>사본 추가</button>
+</dialog>
+<dialog id="apple-dynamics-dialog" aria-labelledby="apple-dynamics-heading" aria-describedby="apple-dynamics-note">
+  <header class="modal-head"><h2 id="apple-dynamics-heading">Apple 컴프레서 WAV 사본</h2><button id="apple-dynamics-close" type="button">닫기</button></header>
+  <p id="apple-dynamics-note"></p>
+  <label><span id="apple-dynamics-previous-label"></span> <select id="apple-dynamics-previous"></select></label>
+  <label><span id="apple-dynamics-source-label"></span> <select id="apple-dynamics-source"></select></label>
+  <label><span id="apple-dynamics-cutoff-label"></span> <select id="apple-dynamics-cutoff"><option value="-15">−15 dB</option><option value="-25">−25 dB</option><option value="-35">−35 dB</option></select></label>
+  <label><input id="apple-dynamics-approved" type="checkbox"><span id="apple-dynamics-ack"></span></label>
+  <p id="apple-dynamics-status" role="status"></p>
+  <button id="apple-dynamics-create" type="button" disabled>사본 추가</button>
 </dialog>
 <dialog id="apple-eq-dialog" aria-labelledby="apple-eq-heading" aria-describedby="apple-eq-note">
   <header class="modal-head"><h2 id="apple-eq-heading">Apple EQ WAV 사본</h2><button id="apple-eq-close" type="button">닫기</button></header>

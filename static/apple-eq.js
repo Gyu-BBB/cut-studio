@@ -22,12 +22,13 @@
   };
   const eligibleOriginal=a=>{
     const pcm=a.appleEqPcmSource??{bits:16,frames:a.aafPcmSource?.samples};
-    return a.type==='audio'&&!a.appleEq&&!a.appleHighpass&&a.sourceMetadata?.audio?.[0]?.channels===2&&
+    return a.type==='audio'&&!a.appleEq&&!a.appleHighpass&&!a.appleDynamics&&a.sourceMetadata?.audio?.[0]?.channels===2&&
            [16,24].includes(pcm.bits)&&Number.isInteger(pcm.frames)&&pcm.frames>0&&pcm.frames<=480000;
   };
   const $=id=>document.getElementById('apple-eq-'+id);
   function mount({api,json,getProject,addAsset,notify}){
-    mountHighpass({api,json,getProject,addAsset,notify});
+    mountWavFilter({api,json,getProject,addAsset,notify});
+    mountWavFilter({api,json,getProject,addAsset,notify},true);
     const w=()=>strings[document.documentElement.lang==='en'?'en':'ko'];
     let enabled=false,busy=false,ticket=0,pid=null,state=null,previous=new Map();
     function tell(value){state=value;$('status').textContent=w()[value]??value??'';}
@@ -104,9 +105,17 @@
     });
     window.addEventListener('cutstudio:language',labels);labels();
   }
-  function mountHighpass({api,json,getProject,addAsset,notify}){
-    const h=id=>document.getElementById('apple-highpass-'+id);
-    const words=()=>document.documentElement.lang==='en'?{
+  function mountWavFilter({api,json,getProject,addAsset,notify},dynamics=false){
+    const prefix=dynamics?'apple-dynamics':'apple-highpass';
+    const field=dynamics?'thresholdDb':'cutoffHz';
+    const key=dynamics?'appleDynamics':'appleHighpass';
+    const initial=dynamics?-25:120;
+    const dwords={
+      en:{title:'Apple compressor WAV copy',note:'Offline Apple DynamicsProcessor. Threshold only; 5 dB headroom, 1 ms attack, 50 ms release, no makeup gain. Generates a separate PCM24 copy of a registered 48 kHz stereo WAV up to 10 seconds.',cutoff:'Threshold',previous:'Earlier compressor copy',fromRecipe:'Loaded the saved threshold; original PCM will be verified.',work:'Compressing the selected WAV…',done:'Apple compressor WAV copy added.',missing:'The optional Apple compressor helper is unavailable.'},
+      ko:{title:'Apple 컴프레서 WAV 사본',note:'Apple DynamicsProcessor를 오프라인에서 실행해요. 임계값만 선택하며 헤드룸 5 dB, 어택 1 ms, 릴리스 50 ms, 메이크업 게인 0 dB로 고정돼요. 10초 이하 48 kHz 스테레오 WAV의 별도 PCM24 사본을 만들어요.',cutoff:'임계값',previous:'이전 컴프레서 사본',fromRecipe:'저장된 임계값을 불러왔어요. 처리 전에 원본 샘플이 같은지 확인해요.',work:'선택한 WAV 압축 중…',done:'Apple 컴프레서 WAV 사본을 추가했어요.',missing:'선택형 Apple 컴프레서 작업기를 사용할 수 없어요.'}
+    };
+    const h=id=>document.getElementById(prefix+'-'+id);
+    const commonWords=()=>document.documentElement.lang==='en'?{
       title:'Apple high-pass WAV copy',note:'Optional Apple AUHiPass helper on Apple Silicon. Attenuates low frequencies for the selected cutoff; resonance is fixed at 0 dB. Copies registered 48 kHz stereo PCM16 or PCM24 WAV up to 10 seconds to a new PCM24 asset.',
       close:'Close',source:'Registered WAV original',cutoff:'Cutoff',previous:'Earlier high-pass copy',fresh:'New settings',fromRecipe:'Loaded the saved cutoff. The original PCM is checked before running the helper.',ack:'Make a new WAV copy without changing the original or timeline.',
       create:'Add copy',pick:'Choose source',check:'Checking helper…',missing:'The optional Apple high-pass helper is unavailable.',
@@ -117,6 +126,7 @@
       create:'사본 추가',pick:'원본 선택',check:'작업기 확인 중…',missing:'선택형 Apple 하이패스 작업기를 사용할 수 없어요.',
       work:'선택한 WAV 필터 처리 중…',done:'Apple 하이패스 WAV 사본을 추가했어요.',changed:'프로젝트가 달라져 사본을 현재 미디어 목록에 추가하지 않았어요.',
     };
+    const words=()=>({...commonWords(),...(dynamics?dwords[document.documentElement.lang==='en'?'en':'ko']:{})});
     let ticket=0,busy=false,ready=false,pid=null,status='',previous=new Map();
     function labels(){
       const w=words();
@@ -136,17 +146,20 @@
       const project=getProject();
       if(h('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;ready=false;busy=true;status='check';
-      h('approved').checked=false;h('cutoff').value='120';
+      h('approved').checked=false;h('cutoff').value=String(initial);
       const originals=project.assets.filter(eligibleOriginal), ids=new Set(originals.map(a=>a.id));
       h('source').replaceChildren(new Option('',''),...originals.map(a=>new Option(a.name,a.id)));
-      const prior=project.assets.filter(a=>a.type==='audio'&&a.appleHighpass?.unit==='aufx/hpas/appl'&&
-        ids.has(a.appleHighpass.sourceId)&&a.appleHighpass.recipeVersion===1&&
-        a.appleHighpass.resonanceDb===0&&[80,120,250].includes(a.appleHighpass.cutoffHz));
-      previous=new Map(prior.map(a=>[a.id,a.appleHighpass]));
+      const prior=project.assets.filter(a=>{
+        const recipe=a[key];
+        return a.type==='audio'&&recipe?.unit===(dynamics?'aufx/dcmp/appl':'aufx/hpas/appl')&&
+          ids.has(recipe.sourceId)&&recipe.recipeVersion===1&&
+          (dynamics?[-15,-25,-35].includes(recipe.thresholdDb):recipe.resonanceDb===0&&[80,120,250].includes(recipe.cutoffHz));
+      });
+      previous=new Map(prior.map(a=>[a.id,a[key]]));
       h('previous').replaceChildren(new Option('',''),...prior.map(a=>new Option(a.name,a.id)));
       controls();h('dialog').showModal();
       try{
-        const res=await api('/api/assets/apple-highpass');
+        const res=await api('/api/assets/'+prefix);
         if(current===ticket){ready=res.available===true;status=ready?'':'missing';}
       }catch{if(current===ticket)status='missing';}
       finally{if(current===ticket){busy=false;controls();}}
@@ -157,7 +170,7 @@
     h('previous').addEventListener('change',()=>{
       const prior=previous.get(h('previous').value);
       h('source').value=prior?.sourceId??'';
-      h('cutoff').value=String(prior?.cutoffHz??120);
+      h('cutoff').value=String(prior?.[field]??initial);
       h('approved').checked=false;status=prior?'fromRecipe':'';controls();
     });
     h('source').addEventListener('change',()=>{
@@ -170,7 +183,7 @@
       const current=ticket;busy=true;status='work';controls();
       try{
         const previousAssetId=h('previous').value;
-        const {asset}=await json('/api/assets/apple-highpass',{assetId:h('source').value,cutoffHz:Number(h('cutoff').value),approve:true,
+        const {asset}=await json('/api/assets/'+prefix,{assetId:h('source').value,[field]:Number(h('cutoff').value),approve:true,
           ...(previousAssetId?{previousAssetId}:{})});
         if(current!==ticket||pid!==getProject().id||!addAsset(asset,pid)){notify(words().changed);return;}
         h('dialog').close();notify(words().done);
