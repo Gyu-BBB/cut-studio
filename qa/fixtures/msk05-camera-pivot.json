@@ -1,0 +1,24 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Pivoting_PM18-01.webm&oldid=426186568",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/f/fd/Pivoting_PM18-01.webm",
+  "author": "Pieter Delicaat",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "44fcb86722e89ccb077cde751ebfc0f3656e7d7f91ac4adacbdfe03dc037f54d",
+  "clip": {"sourceIn":0.2,"duration":4.4,"fps":30,"width":320,"height":180},
+  "target": "axis-aligned envelope of visible rotating vertical blade array excluding supporting pole",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [107,4,214,163],
+  "annotations": [
+    [0,107,4,214,163],
+    [12,117,6,209,164],
+    [24,113,7,208,163],
+    [36,107,6,216,162],
+    [48,112,4,215,165],
+    [60,115,8,204,164],
+    [72,111,4,220,162],
+    [84,121,9,222,163],
+    [96,123,6,212,161],
+    [108,120,1,224,159],
+    [120,118,1,225,160]
+  ]
+}

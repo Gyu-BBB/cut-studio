@@ -37,4 +37,28 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin \
 
 - 320×180, 30fps 파일로 변환하고, 추적을 돌리기 전에 9프레임 간격 11개에서 보이는 공 외곽(그림자 제외)을 육안으로 표시했습니다. 공의 폭이 14px에서 7px까지 줄었으며 나무 레일과 물체가 겹치는 복잡한 배경입니다. 실제 거리 변화로 인해 공이 작아진 사례이지 카메라 줌이나 회전 단독 시험은 아닙니다. 앱의 초기 마스크는 공 주변을 포함하는 20×20px 상자입니다.
 - 실제 Mac Chrome에서 별도 프로젝트 두 개로 평행이동 모드와 회전·크기 모드를 각각 실행했습니다. **두 모드 모두 추적 단서 부족으로 거절(HTTP 400)**했고, 저장 후 마스크 위치·모양은 그대로이며 부분 키가 없었습니다. 출력 궤적이 없으므로 두 모드의 IoU나 이탈률을 성공값으로 기재하지 않습니다. 비교용으로 초기 상자를 고정했을 때의 수동 기준 대비 중심 오차는 중앙값 106.780px, 최대 146.876px였습니다. 고정 상자 수치는 추적기 성능이 아닙니다.
-- 실제 촬영 독립 출처는 기존 오리와 이 공, **총 2개**입니다. 표본 프레임과 두 동작 모드는 독립 영상 개수로 세지 않습니다. 독립 8편과 별도의 자연 가림, 조명 변화, 회전·줌, 대상 재획득 사례가 남아 있습니다.
+- 표본 프레임과 두 동작 모드는 독립 영상 개수로 세지 않습니다. 현재 집계는 아래를 참고하세요.
+
+## 독립 원본 3·4: 실제 잠수와 회전 날개
+
+- **Rhododendrites**, [Ruddy duck diving (12081)](https://commons.wikimedia.org/w/index.php?title=File:Ruddy_duck_diving_(12081).webm&oldid=1054306500), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). 원본 0.2–4.6초, 사람 없이 오리와 물결만 있는 숏. 마스킹 대상은 물 위 몸통(반사 제외). 수동으로 6개 가시 상자와 5개 완전 잠수 표본을 먼저 표시했습니다.
+- **Pieter Delicaat**, [Pivoting PM18-01](https://commons.wikimedia.org/w/index.php?title=File:Pivoting_PM18-01.webm&oldid=426186568), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). 원본 0.2–4.6초, 가로로 요 회전하는 수직 풍력 날개와 움직이는 나뭇잎의 실촬영 숏. 지지대를 제외한 **보이는 날개 전체의 외곽 상자** 11개를 먼저 표시했습니다. 개별 날개 각도·정체성이나 카메라 줌을 추적하는 시험은 아닙니다.
+
+```sh
+curl -fL 'https://upload.wikimedia.org/wikipedia/commons/2/2e/Ruddy_duck_diving_%2812081%29.webm' -o /tmp/msk05-dive.webm
+curl -fL 'https://upload.wikimedia.org/wikipedia/commons/f/fd/Pivoting_PM18-01.webm' -o /tmp/msk05-pivot.webm
+export CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin
+node qa/test_real_object_mask_browser.cjs /tmp/msk05-dive.webm dive
+node qa/test_real_object_mask_browser.cjs /tmp/msk05-pivot.webm pivot
+```
+
+두 케이스 모두 테스트 로컬에서 원본 SHA-256을 검증하고, 음성 제거와 320×180/30fps 변환만 합니다. 정해진 출처/구간/표식은 각 JSON에 보존합니다. 자동 다운로드하지 않고 영상 자체를 커밋하지 않습니다. 공통 앱 시험은 기존 공의 검증도 지원합니다(`ball`).
+
+| 케이스 | 평행이동 | 회전·크기 | 초기 마스크를 고정했을 때의 중심 오차 (중앙값/최대) |
+|---|---|---|---:|
+| 잠수 | 단서 부족으로 거절 | 안정적 추적 불가로 거절 | 8.057 / 21.477 px (보이는 6점만) |
+| 풍력 날개 외곽 | 단서 부족으로 거절 | 안정적 추적 불가로 거절 | 3.162 / 12.021 px |
+
+모두 실제 Mac Chrome에서 HTTP 400을 받고 저장 후 부분 추적 키와 마스크 변경이 없음을 확인했습니다. 낮은 신뢰도의 결과를 남기지 않는 검증은 통과했지만, **회전 대상 추적에 실패한 것**입니다. 잠수 쪽은 전체 구간이 거절됐으므로 정확히 어느 프레임의 관측으로 거절됐는지 단정할 수 없습니다. 두 영상 모두 자동 궤적이 반환되지 않아 추적기 자체 IoU·이탈률은 산출하지 않았습니다. 고정 수치는 앱 추적 결과가 아닙니다.
+
+현재 **독립 촬영 원본 4편**입니다. 정량 추적 결과가 나온 원본은 첫 오리 한 편이며, 공·잠수 오리·풍력 날개는 앱이 자동 추적을 거절한 사례입니다. 독립 6편과 자연 가림 후 재획득, 각도/스케일 정량 성능, 조명 및 속도 다양성은 아직 남았습니다.

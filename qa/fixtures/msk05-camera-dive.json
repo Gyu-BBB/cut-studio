@@ -1,0 +1,20 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Ruddy_duck_diving_(12081).webm&oldid=1054306500",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/2/2e/Ruddy_duck_diving_%2812081%29.webm",
+  "author": "Rhododendrites",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "859d069da21830ddd89da3a14ca789c7f052aa58c697797f63d45bc4aadf3508",
+  "clip": {"sourceIn":0.2,"duration":4.4,"fps":30,"width":320,"height":180},
+  "target": "visible duck body, exclude its reflection and ripples; null once fully submerged",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [122,65,185,105],
+  "annotations": [
+    [0,122,65,185,105],
+    [12,125,61,185,103],
+    [24,130,61,188,103],
+    [36,133,69,192,109],
+    [48,138,76,195,113],
+    [60,147,79,199,109],
+    [72,null],[84,null],[96,null],[108,null],[120,null]
+  ]
+}
