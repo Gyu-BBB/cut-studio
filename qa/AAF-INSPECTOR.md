@@ -33,3 +33,27 @@ CUT_STUDIO_AAF_PYTHON="/absolute/optional/aaf-venv/bin/python" \
 ```
 
 Mac Chrome에서 컷 스튜디오의 실제 AAF 출력물을 받아 수동 연결, 별도 저장·재열기, 편집점에서 브라우저 미리보기와 MP4/ProRes 출력을 확인했습니다. PCM은 샘플 단위 위치와 위상을 비교했고, 다른 FPS 영상이나 길이가 맞지 않는 WAV, 미디어 로케이터가 포함된 파일, 확인하지 않은 파일·변경된 파일 해시는 거부했습니다. 외부 편집기 또는 일반 AAF의 가져오기 호환은 확인하지 않았습니다.
+
+### Approved offline AAF relink via MCP (XCH-11)
+
+With the existing pinned AAF metadata worker (`CUT_STUDIO_AAF_PYTHON`), start
+local stdio using `--approve-aaf-offline-import APPROVAL_ID AAF_SHA256 VIDEO_ID VIDEO_SHA256 AUDIO_ID AUDIO_SHA256`.
+The human stages the owner-private 0600 `mcp-media-import/<token>.aaf` and
+approves two particular already registered sources. The tool
+`import_approved_aaf_offline` receives only the approved token. No client
+paths, AAF bytes, filenames, locator resolution or media extraction.
+
+MCP scope: one locator/essence-free offline AAF of at most 512 KiB, one 25 fps
+picture cut and one mono 48 kHz PCM16 audio cut, integer relative cut timing
+with zero composition origin, and independent source proof. The compatible
+sources are silent 320×180 BT.709 H.264 CFR MP4 and canonical PCM16 mono WAV,
+both at most one second. Source clocks and digests are verified from pinned
+private inputs prior to native relink. The exact native importer saves a
+new owner-private 720p25 project without writing to the source media,
+metadata or original project. Its receipt exposes only the new project
+ID/revision and cut counts. The native browser AAF support is broader; this
+mode does not imply general AAF handling, other NDF origins, extra cuts,
+effects, paired stereo or Adobe/Avid host compatibility.
+
+Focused actual Mac QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_aaf_import_browser.cjs`
+with both official MCP SDK and pinned AAF worker interpreter settings.

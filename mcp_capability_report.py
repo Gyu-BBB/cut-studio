@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
     ('--approve-fcp7-relink-import',('import_approved_fcp7_relink',),'approved_new_project_only',True,True,'New private native linked project from exact owner-staged canonical FCP 7 XML and operator-selected registered source; no caller paths.'),
     ('--approve-fcp7-relink-export',('export_approved_fcp7_relink',),'approved_fcp7_relink_output_only',True,True,'Private FCP 7 XML for exact short cuts with a synthetic source to relink manually; no paths or XML returned.'),
     ('--approve-proxy-original-render',('render_approved_proxy_original',),'approved_render_proof',True,True,'One tiny exact native original-only MP4 range with separately SHA-approved proxy available but not decoded.'),
@@ -298,6 +299,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_aaf_offline_import','bounded','One tiny locator-free AAF with one 25 fps picture cut and one mono PCM audio cut, locally mapped to exact approved registered sources in a new private project.'),
     ('native_short_proxy_batch','bounded','One approved same-project two-source FIFO batch, held until explicitly started, status and queued-only cancellation, no general media queue.'),
     ('native_psd_pixel_layer_import','bounded','Private raw RGB8 PSD on a small 16:9 canvas becomes one or two editable ordered raster layers preserving layout, visibility and opacity; no other structures or Photoshop host verification.'),
     ('native_psd_composite_import','bounded','One private exact-hash layerless uncompressed opaque RGB8 PSD converted to its pixel-verified registered PNG; no external resources, layers, ICC or Photoshop host verification.'),

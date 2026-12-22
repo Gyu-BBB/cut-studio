@@ -18,11 +18,12 @@ def check(data):
     return {**report,'revision':hashlib.sha256(data).hexdigest()}
 
 
-def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None):
+def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,check_report=None):
     if not re.fullmatch('[0-9a-f]{64}',revision) or not hmac.compare_digest(revision,hashlib.sha256(data).hexdigest()):
         raise aaf_inspect.InspectorError('revision')
     if size not in SIZES:raise aaf_inspect.InspectorError('selection')
     report=aaf_inspect.inspect(data,offline=True,bindings=True)
+    if check_report is not None:check_report(report)
     fps=report['fps'];clips=[];registered={}
     specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal'],'sourceBits':info.get('sourceBits',16)}])
            for kind,info in report['tracks'].items()}
