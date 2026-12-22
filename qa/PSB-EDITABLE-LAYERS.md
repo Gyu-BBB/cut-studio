@@ -106,7 +106,27 @@ layers within a 14,720,000-byte modeled budget. The browser exports exactly
 the same 1920×1080 RGBA frame as macOS sips decoding the source PSB. Changing
 upper opacity alone, saving and reopening produces the expected lower
 composite at the affected pixel and keeps unaffected pixels. Crop primitives
-remain usable in Cut Studio, but the existing native PSB writer does not yet
-export these offset crops; ordinary full-canvas PSB export is unchanged.
+remain usable in Cut Studio. Native PSB export can preserve their exact raster
+placement under the criteria below; ordinary full-canvas PSB export is unchanged.
 Larger general editable hierarchies, portrait, TIFF/Adobe host and other
 Photoshop layer types are not covered by this test.
+
+### Export the verified cropped Full HD raster placement
+
+**Layered PSB** re-exports qualifying 1920×1080 normal raster layers using true
+record rectangles and separate native 8-bit layer opacity rather than
+expanding the cropped upper PNGs to full-canvas bitmaps. The export only accepts
+the native pixel mapping: an opaque full-canvas base, up to two ordinary
+overlay PNGs at an exact even position and native scale with representable
+opacity, no rotation, resampling, effects or masks. It cannot export a cropped
+asset if its placement falls between pixels. The same 22 MB modeled raster
+and 24 MiB PSB limits apply; PNGs use the existing strict decoder and PSB
+channel bytes are written one row at a time.
+
+The Mac Chrome downloaded PSB decoded via macOS sips to the same full-frame
+RGBA bytes as the independent reference. Reimporting to a fresh Cut Studio
+project preserved every editable layer's raw RGBA, order, name, native offset,
+scale and opacity; changing the top opacity independently and reopening
+produced the expected composite. The previous full-canvas browser roundtrip
+and external PackBits checks pass. No Photoshop host execution, arbitrary
+layer structure or cross-host claim.
