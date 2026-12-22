@@ -37,7 +37,7 @@ function png(name,colors){
   const xy=await p.$eval('.tl-ruler .tl-line',(e,t)=>{const r=e.getBoundingClientRect(),z=Number(document.querySelector('#timeline-zoom').value);return [r.left+t*z,r.top+r.height/2];},n/FPS);
   await p.mouse.click(...xy);
  };
- const save=async()=>{await p.click('#project-save');await p.waitForFunction(()=>/저장했어요|saved/i.test(document.querySelector('#project-status').textContent));};
+ const save=async()=>{const sent=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');await p.click('#project-save');assert.equal((await sent).status(),200);await p.waitForFunction(()=>/저장했어요|saved/i.test(document.querySelector('#project-status').textContent));};
  const samples=[[160,160],[560,160],[160,560],[560,560]];
  const preview=async expected=>p.waitForFunction((s,e)=>{const z=document.querySelector('#viewer-canvas').getContext('2d');
    return s.every(([x,y],i)=>{const px=z.getImageData(x,y,1,1).data;return Math.abs(px[0]-e[i])<7&&px[1]<35&&px[2]<25;});

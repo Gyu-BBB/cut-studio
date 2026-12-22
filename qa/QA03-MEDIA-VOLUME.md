@@ -46,3 +46,43 @@ This is partial QA-03 evidence only: sources are light synthetic clips, not
 end-to-end 10-minute 4K export nor a resource-limited late 4K range export
 has passed on this 50-source edit. The separate one-source OUT-04 long
 benchmark covers a different workload. No comparison to Kdenlive is implied.
+
+## 50-source preview cache regression (baseline public 0.68.0 and bounded cache)
+
+After opening the same isolated 600s 4K project, this mode visits each source
+at +3s, then revisits the first/middle/last. It waits for a decoded video at
+the requested time and the actual preview canvas to show the expected source.
+The benchmark tracks native media elements with weak references so its probe
+does not retain released GPU/decode resources. The bounded preview engine
+preserves all sources active in the current scene and at most eight recently
+used *idle* video/audio players; this is not a cap on the number of visible
+layer inputs or image resources. Reopening an evicted player reinitializes
+its decode/audio route naturally. Still snapshots and render jobs use their
+existing paths.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 10 node qa/benchmark_media_volume.cjs --scrub-cache
+```
+
+On the prior engine, applying only the harness changes and setting
+`CUT_STUDIO_QA_IDLE_BUDGET=50` reproduces the unbounded baseline. The new default
+requires no more than nine attached players for this non-overlapping timeline.
+
+| Same M1/16GB and Chrome 159, one run each | Baseline | Bounded |
+| --- | ---: | ---: |
+| Max / last attached original preview players, 53 seeks | 50 / 50 | 9 / 9 |
+| Median / p95 settled preview, including 4K canvas sample | 79 / 89 ms | 80 / 103 ms |
+| Sampled decoder drops / frames, three 1-second windows | 0 / 91 | 0 / 91 |
+| Browser / HTTP API errors | 0 / 0 | 0 / 0 |
+| Whole-test process-tree peak sampled RSS, including export | 4,526 MiB | 3,888 MiB |
+| Minimum sampled system-wide free percentage | 68% | 67% |
+
+All 53 settled center RGB samples were exactly equal. First-cut 15-frame 4K
+30fps H.264/AAC outputs matched decoded video/PCM and timestamps exactly:
+SHA-256 over FFmpeg `framemd5`
+`6aca0ad98c4b24647abd8cf1010c421e1e05fdd967241fdae96ce58b758c8e41`.
+The single-run RSS difference is not physical RAM or a guaranteed saving;
+the render dominated peak measurements and the visits show that far
+revisits can be colder. The output equality check covers only the benchmarked
+cut. This is not a 50-camera-master, continuous playback, complex composite
+or full 10-minute 4K export acceptance.

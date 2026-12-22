@@ -5,12 +5,14 @@ const path = require('node:path');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
+const {createHash}=require('node:crypto');
 const {launch} = require('./test_audio_meter_browser.cjs');
 const ff = process.env.FFMPEG || '/opt/homebrew/bin/ffmpeg';
 const fp = process.env.FFPROBE || '/opt/homebrew/bin/ffprobe';
-const late = process.argv.includes('--late');
-assert.ok(process.argv.slice(2).every(arg=>arg==='--late') && process.argv.length <= 3,
- 'Usage: node qa/benchmark_media_volume.cjs [--late]');
+const late = process.argv.includes('--late'), scrub=process.argv.includes('--scrub-cache');
+const expected=Number(process.env.CUT_STUDIO_QA_IDLE_BUDGET??9);
+assert.ok(process.argv.slice(2).every(arg=>['--late','--scrub-cache'].includes(arg)) && process.argv.length <= 4,
+ 'Usage: node qa/benchmark_media_volume.cjs [--late] [--scrub-cache]');
 const count = 50, clipSeconds = 12, duration = count * clipSeconds;
 const names = Array.from({length: count}, (_, i) => 'Volume-' + String(i + 1).padStart(2, '0') + '.mp4');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -53,10 +55,11 @@ function treeRssMiB() {
   timer = setInterval(() => {measurements.push(sample());}, 1000);
   await p.evaluateOnNewDocument(() => {
    const create = document.createElement.bind(document);
-   window.__volumeVideos = [];
+   window.__volumeVideoRefs = [];
+   Object.defineProperty(window,'__volumeVideos',{get:()=>window.__volumeVideoRefs.map(ref=>ref.deref()).filter(Boolean)});
    document.createElement = (tag, options) => {
     const node = create(tag, options);
-    if (tag.toLowerCase() === 'video') window.__volumeVideos.push(node);
+    if (tag.toLowerCase() === 'video') window.__volumeVideoRefs.push(new WeakRef(node));
     return node;
    };
   });
@@ -107,6 +110,27 @@ function treeRssMiB() {
   phase('reload', {wallMs: Math.round(performance.now()-start)});
   const project = await current();
   verify(project);
+  if(scrub){
+   const measure=[], previewColors=[], playerCounts=[], visit=[...names.keys(),0,24,49];
+   for(const i of visit){
+    const source=new URL(project.assets.find(a=>a.name===names[i]).url,c.info).pathname;
+    const t=performance.now();await seek(i*clipSeconds+3);
+    const sample=await p.waitForFunction((url,idx)=>{
+     const canvas=document.querySelector('#viewer-canvas');
+     const active=window.__volumeVideos.find(v=>v.getAttribute('src')===url && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime-3)<.06);
+     if(!active)return false;
+     const [r,g,b]=canvas.getContext('2d').getImageData(1920,1080,1,1).data;
+     return (idx%2 ? b>220&&r<20 : r>220&&b<20) && [r,g,b];
+    },{timeout:8000},source,i);
+    previewColors.push(await sample.jsonValue());await sample.dispose();
+    measure.push(performance.now()-t);
+    playerCounts.push(await p.evaluate(()=>window.__volumeVideos.filter(v=>v.getAttribute('src')?.startsWith('/media/')).length));
+   }
+   const sorted=[...measure].sort((a,b)=>a-b), attached=Math.max(...playerCounts), lastAttached=playerCounts.at(-1);
+   assert.ok(attached<=expected,JSON.stringify({attached,expected,playerCounts}));
+   phase('scrub_cache',{visits:visit.length,attachedMax:attached,lastAttached,medianSettledMs:Math.round(sorted[Math.floor(sorted.length*.5)]),
+    p95SettledMs:Math.round(sorted[Math.floor(sorted.length*.95)]),settledRgbSignature:createHash('sha256').update(JSON.stringify(previewColors)).digest('hex')});
+  }
   async function quality() {
    return p.evaluate(() => window.__volumeVideos.filter(v=>!v.paused&&!v.seeking&&v.readyState>=2&&v.src.includes('/media/')).map(v=>{
     const q=v.getVideoPlaybackQuality();
@@ -153,7 +177,9 @@ function treeRssMiB() {
   const pixels=cmd(ff,['-v','error','-xerror','-i',out,'-an','-vf','crop=2:2:1920:1080,format=rgb24','-f','rawvideo','-']);
   const before=[...pixels.subarray(0,3)],after=[...pixels.subarray(pixels.length-12,pixels.length-9)];
   assert.ok(before[0]>220&&before[2]<20&&after[2]>220&&after[0]<20, JSON.stringify({before,after}));
-  phase('4k_cut_output', {wallMs:Math.round(performance.now()-start),frames:Number(v.nb_read_frames),cut,skippedFrames:state.rangePrefixSkippedFrames??0,before,after});
+  const hashes=cmd(ff,['-v','error','-xerror','-i',out,'-map','0:v:0','-map','0:a:0','-f','framemd5','-']);
+  const decodedFrameAudioHash=createHash('sha256').update(hashes).digest('hex');
+  phase('4k_cut_output', {decodedFrameAudioHash,wallMs:Math.round(performance.now()-start),frames:Number(v.nb_read_frames),cut,skippedFrames:state.rangePrefixSkippedFrames??0,before,after});
   phase('result',{minSystemFreePercent:Math.min(...measurements.map(x=>x.freePercent)),
    peakProcessTreeRssMiB:Math.max(...measurements.map(x=>x.treeRssMiB)),sampleCount:measurements.length,
    observedBrowserErrors:c.errors.length,observedHttpApiErrors:responseErrors.length,maxSampledDecoderDrops:maxDropped,sampledDecodedFrames:maxTotal});
@@ -163,7 +189,7 @@ function treeRssMiB() {
   clearInterval(timer);
   if (pendingRender) {
    try {
-    await fetch(c.info+'api/render-cancel', {method:'POST',headers:{'Content-Type':'application/json'},
+    await fetch(c.info+'api/render-cancel', {method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},
      body: JSON.stringify({id:pendingRender}),signal:AbortSignal.timeout(4000)});
    } catch (error) { console.error('Could not cancel isolated render:', error.message); }
   }

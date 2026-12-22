@@ -1542,6 +1542,8 @@
     $('viewer-stage')?.style.setProperty('--video-aspect',project.width+' / '+project.height);
     updateTitle();renderAssets();renderTimeline();renderInspector();renderLayerGroups();undoControls();syncAndDraw(true);
   }
+  const IDLE_NATIVE_PLAYERS=8;
+  let mediaUse=0;
   function release(el) {
     if(!(el instanceof HTMLImageElement)){el.pause();el.removeAttribute('src');el.load();}
     else el.removeAttribute('src');
@@ -1556,16 +1558,17 @@
     const a=sourceOf(c);if(!a)return null;
     let m=mediaByClip.get(c.id);
     const rgbOriginal=window.CutStudioAdjustment?.videoRoute(project,c,a)==='original';
-    if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal)return m.el;
+    if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal){m.used=++mediaUse;return m.el;}
     if(m)releaseItem(m);
     const n=document.createElement(c.kind==='image'?'img':c.kind==='audio'?'audio':'video');
     if(c.kind!=='image'){n.preload='auto';n.playsInline=true;}
-    n.addEventListener('error',()=>{failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
+    n.addEventListener('error',()=>{if(mediaByClip.get(c.id)?.el!==n)return;failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
     for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{
+      if(mediaByClip.get(c.id)?.el!==n)return;
       if(!playing)syncAndDraw(false);
       else if(c.reverseVideo||c.speedCurve||transportRate<0)syncAndDraw(false,null,true);
     });
-    n.src=(c.reverseVideo||c.speedCurve||rgbOriginal)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id,rgbOriginal});return n;
+    n.src=(c.reverseVideo||c.speedCurve||rgbOriginal)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id,rgbOriginal,used:++mediaUse});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
     const elapsed=t-c.start, left=c.duration-elapsed;
@@ -1811,7 +1814,22 @@
     }
     if(snap){draw.restore();return;}
     window.CutStudioHardwareDiagnostics?.observe(diagnostics);
-    for(const [id,m] of mediaByClip)if(!active.has(id)&&m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();
+    // A paused element can still retain its decoder, buffers and audio graph.
+    // Keep the current scene and the most recently used idle video/audio
+    // players only. Never evict a compositor input during a draw.
+    const idle=[];
+    for(const [id,m] of mediaByClip){
+      if(!active.has(id)&&m.el instanceof HTMLMediaElement){
+        if(!m.el.paused)m.el.pause();
+        idle.push([id,m]);
+      }
+    }
+    if(idle.length>IDLE_NATIVE_PLAYERS){
+      idle.sort((a,b)=>b[1].used-a[1].used);
+      for(const [id,m] of idle.slice(IDLE_NATIVE_PLAYERS)){
+        mediaByClip.delete(id);failed.delete(id);releaseItem(m);
+      }
+    }
     draw.restore();
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
     const available=$('preview-frame');if(available)available.textContent=project.width+' × '+project.height+' · '+project.fps+' fps';
