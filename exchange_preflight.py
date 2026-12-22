@@ -12,7 +12,7 @@ XML_CODES=frozenset(('title-generator','title-style','title-font','title-size','
 VIDEO_WARNINGS={
     'otio':(('localPaths','local-media-paths'),),
     'edl':(('omittedClips','other-clips'),('omittedEffects','video-effects'),('omittedSourceAudio','source-audio'),
-           ('omittedMarkers','markers'),('ignoredRange','export-range')),
+           ('omittedAudioEdits','audio-edits'),('omittedMarkers','markers'),('ignoredRange','export-range')),
     'fcpxml':(('omittedClips','other-clips'),('omittedEffects','video-effects'),('omittedAudioCuts','source-audio'),
               ('omittedAudioEdits','audio-edits'),('omittedMarkers','markers'),('ignoredRange','export-range')),
 }

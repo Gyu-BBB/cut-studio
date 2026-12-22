@@ -205,10 +205,14 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     if(busy)return;host.open=false;busy=true;
     try{
       const p=getProject(), reply=await json('/api/exchange/edl/export',p);
-      const omitted=reply.omittedClips||reply.omittedEffects||reply.omittedSourceAudio||reply.omittedMarkers||reply.ignoredRange;
-      if(omitted&&!window.confirm(tr(
-        'EDL에는 활성 영상 트랙 하나의 컷과 제한된 디졸브만 담겨요. 오디오·제목·효과·마커·내보내기 범위 없이 저장할까요?',
-        'EDL carries cuts and limited dissolves from one enabled video track. Export without audio, titles, effects, markers, or the export range?')))return;
+      if(getProject()!==p)return;
+      const omitted=xmlWarnings({
+        'other-clips':reply.omittedClips,'video-effects':reply.omittedEffects,'source-audio':reply.omittedSourceAudio,
+        'audio-edits':reply.omittedAudioEdits,'markers':reply.omittedMarkers,'export-range':Number(reply.ignoredRange)
+      });
+      if(omitted.length&&!window.confirm(tr(
+        'EDL에는 활성 영상 트랙 하나의 컷과 제한된 디졸브만 담겨요. 다음 항목을 제외하고 저장할까요?',
+        'EDL carries cuts and limited dissolves from one enabled video track. Download without these items?')+'\n'+omitted.join('\n')))return;
       saveDownload(reply.edl,p.name);notify(tr('영상 컷 EDL을 내보냈어요.','Video cuts EDL exported.'));
     }catch(e){handleError(e);}finally{busy=false;}
   });

@@ -74,7 +74,8 @@ def export_edl(project,read_asset):
     from transitions import active_transition
     fps=project['fps']
     if fps not in RATES:raise ValueError('EDL은 논드롭 정수 24/25/30fps만 지원해요.')
-    enabled={t['id'] for t in project['tracks'] if t['type']=='visual' and not t.get('muted')}
+    tracks={t['id']:t for t in project['tracks']}
+    enabled={t['id'] for t in tracks.values() if t['type']=='visual' and not t.get('muted')}
     videos=[c for c in project['clips'] if c['kind']=='video' and c['trackId'] in enabled]
     if not videos:raise ValueError('EDL로 내보낼 활성 영상 컷이 없어요.')
     if len({c['trackId'] for c in videos})!=1:
@@ -103,7 +104,8 @@ def export_edl(project,read_asset):
         return f'{index:03}  {reel} V     {op:<8} {tc(si+src_f,fps)} {tc(so+src_f,fps)} {tc(ri+rec_f,fps)} {tc(ro+rec_f,fps)}'
     def label(clip):return clean_text(infos[clip['assetId']]['name'])
     issued=0
-    native_audio=0
+    native_audio=0; audio_edits=0
+    any_solo=any(t.get('audioSolo') and not t.get('muted') for t in tracks.values())
     for i,(c,(start,length,source)) in enumerate(zip(sv,spans)):
         aid=c['assetId']
         if aid not in infos:
@@ -128,11 +130,16 @@ def export_edl(project,read_asset):
             lines.extend(['* BLEND, DISSOLVE','* FROM CLIP NAME: '+label(previous),'* TO CLIP NAME: '+label(c),''])
         else:
             lines.extend([line(i+1,reels[aid],'C',source,source+n,start,start+n),'* FROM CLIP NAME: '+label(c),''])
-        native_audio+=bool(infos[aid].get('hasAudio') and c.get('volume',1)>0)
+        if infos[aid].get('hasAudio'):
+            native_audio+=c.get('volume',1)>0
+            track=tracks[c['trackId']]
+            audio_edits+=bool(c.get('volume',1)!=1 or any(c.get(k) for k in (
+                'audioFadeIn','audioFadeOut','audioFX','audioCrossfade'))
+                or track.get('audioGainDb') or any_solo)
     return {'edl':'\r\n'.join(lines),'cuts':len(videos),'dissolves':len(ins),
             'omittedClips':len(project['clips'])-len(videos),
             'omittedEffects':sum(bool(modifiers({k:v for k,v in c.items() if k!='transition'})) for c in videos),
-            'omittedSourceAudio':native_audio,'omittedMarkers':len(project.get('markers',[])),
+            'omittedSourceAudio':native_audio,'omittedAudioEdits':audio_edits,'omittedMarkers':len(project.get('markers',[])),
             'ignoredRange':bool(project.get('exportRange'))}
 
 def _label(name):
