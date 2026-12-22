@@ -418,3 +418,9 @@
 .region-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #region-bounds[hidden]{display:none}
 #region-form input[type=number]{width:65px}
+
+#title-motion-dialog{width:min(560px,94vw)}
+#title-motion-form{padding:10px 14px}
+.title-motion-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:start}
+.title-motion-fields label,.title-motion-library label{display:grid;gap:4px}
+.title-motion-library{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-top:10px}

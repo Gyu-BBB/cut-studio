@@ -2067,6 +2067,21 @@
     ev.preventDefault();
     if(!ev.repeat||allowRepeat)void action();
   });
+  window.CutStudioTitleMotion?.mount({
+    fonts:()=>availableTitleFonts,stop,
+    add:patch=>{
+      const track=project.tracks.find(t=>t.id===activeTrack&&t.type==='visual'&&t.role!=='caption'&&!t.locked&&!t.muted)
+        ?? [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked&&!t.muted);
+      const at=frame(playhead);
+      if(!track||project.clips.length>=180||at+patch.duration>UPPER_TIME+1e-8||!availableTitleFonts.includes(patch.fontFamily))return false;
+      mutate(()=>{
+        const c=normaliseClip({...baseClip(),...patch,id:uid(),trackId:track.id,kind:'text',start:at});
+        project.clips.push(c);selected=c.id;activeTrack=track.id;
+      });
+      notify('편집 가능한 모션 제목을 추가했어요.');
+      return true;
+    }
+  });
   regionEditor=window.CutStudioRegion?.mount({
     notify,
     get:id=>{
