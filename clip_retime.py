@@ -124,7 +124,8 @@ def curve_input(clip, fps):
 MOTION_INTERPOLATION='motion'
 INTERPOLATION_LIMIT='모션 보간은 같은 프레임률의 짧은 0.5× 호환 MP4/M4V 영상에서만 사용할 수 있어요.'
 INTERPOLATION_ENGINE='이 FFmpeg에는 모션 보간 필터가 없어요. 일반 0.5×로 바꾸거나 FFmpeg를 업데이트하세요.'
-INTERPOLATION_OUTPUT='모션 보간은 시퀀스 프레임률의 H.264 MP4 내보내기만 지원해요.'
+INTERPOLATION_FORMATS=frozenset(('mp4','prores422'))
+INTERPOLATION_OUTPUT='모션 보간은 시퀀스 프레임률의 H.264 MP4 또는 ProRes 422 MOV 내보내기만 지원해요.'
 INTERPOLATION_BUDGET=30_000_000
 
 @lru_cache(maxsize=4)
@@ -134,6 +135,11 @@ def have_motion_interpolation(ffmpeg):
         return not probe.returncode and any(line.startswith('Filter minterpolate') for line in probe.stdout.splitlines())
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+def validate_interpolation_output(export_format, output_fps, sequence_fps, *, isolated=False):
+    if isolated or export_format not in INTERPOLATION_FORMATS or output_fps not in (None,sequence_fps):
+        raise ValueError(INTERPOLATION_OUTPUT)
+
 
 def validate_interpolation(raw, asset, fps, source, length):
     if (raw.get('frameInterpolation')!=MOTION_INTERPOLATION or raw.get('kind')!='video' or raw.get('ratePercent')!=50

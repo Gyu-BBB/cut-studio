@@ -910,8 +910,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     try:
         interpolated=any(c.get('frameInterpolation') for c in project['clips'])
         if interpolated:
-            if isolated_assets is not None or export_format!='mp4' or output_fps not in (None,project['fps']):
-                raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
+            clip_retime.validate_interpolation_output(export_format,output_fps,project['fps'],isolated=isolated_assets is not None)
             if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
         if isolated_assets is not None:
             if any(c.get('speedCurve') for c in project['clips']):raise ValueError(clip_retime.INVALID)
@@ -2121,8 +2120,7 @@ class Handler(BaseHTTPRequestHandler):
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 if any(c.get('frameInterpolation') for c in d['clips']):
-                    if export_format!='mp4' or output_fps not in (None,project_fps):
-                        raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
+                    clip_retime.validate_interpolation_output(export_format,output_fps,project_fps)
                     if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
                 layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],png_sequence.PRESET if export_format in png_sequence.PRESETS else export_format,output_dimensions)

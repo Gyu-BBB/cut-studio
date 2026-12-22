@@ -74,7 +74,7 @@
     trackedStepDone:'원본 프레임에 맞춰 기존 마스크 추적도 유지했어요.',
 
     halfMotion:'0.5× 모션 보간 (내보내기 전용)',
-    halfMotionNote:'미리보기는 기존 0.5×와 같아요. H.264 MP4를 시퀀스 프레임률로 전체 또는 구간 내보낼 때만 중간 프레임을 생성합니다.',
+    halfMotionNote:'미리보기는 기존 0.5×와 같아요. H.264 MP4 또는 ProRes 422 MOV를 시퀀스 프레임률로 전체 또는 구간 내보낼 때만 중간 프레임을 생성합니다.',
     halfMotionLimit:'같은 프레임률인 최대 720p 호환 MP4/M4V 영상만 지원해요. 8프레임 이상, 2초 이하인 짝수 프레임 구간을 선택하세요.',
     halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5× 또는 1×로 바꿔 모션 보간을 해제하세요.',
     halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
@@ -109,7 +109,7 @@
     trackedStepDone:'Existing mask tracking stays aligned to the source frames.',
 
     halfMotion:'0.5× Motion interpolation (export only)',
-    halfMotionNote:'Preview uses ordinary 0.5×. Intermediate frames are generated only for full or In/Out H.264 MP4 export at the sequence frame rate.',
+    halfMotionNote:'Preview uses ordinary 0.5×. Intermediate frames are generated only for full or In/Out H.264 MP4 or ProRes 422 MOV export at the sequence frame rate.',
     halfMotionLimit:'Use matching-frame-rate compatible MP4/M4V up to 720p and an even span of at least eight frames and at most two seconds.',
     halfMotionConflict:'Choose ordinary 0.5× or 1× to remove interpolation before using another speed.',
     halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',

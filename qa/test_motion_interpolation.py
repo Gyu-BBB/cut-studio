@@ -19,6 +19,19 @@ class OpticalInterpolation(unittest.TestCase):
             with self.subTest(asset=a,fps=fps,source=source,length=length), self.assertRaises(ValueError):
                 cr.validate_interpolation(clip,a,fps,source,length)
 
+    def test_supported_output_is_bounded_to_two_video_profiles_and_sequence_fps(self):
+        for format_ in ('mp4','prores422'):
+            for output_fps in (None,30):
+                cr.validate_interpolation_output(format_,output_fps,30)
+            for output_fps in (24,60):
+                with self.assertRaises(ValueError):
+                    cr.validate_interpolation_output(format_,output_fps,30)
+            with self.assertRaises(ValueError):
+                cr.validate_interpolation_output(format_,None,30,isolated=True)
+        for format_ in ('hevc','prores4444Alpha','pngSequence'):
+            with self.assertRaises(ValueError):
+                cr.validate_interpolation_output(format_,None,30)
+
     def test_exact_half_speed_length_and_even_anchors_with_padding(self):
         ff=shutil.which('ffmpeg')
         if not ff or not cr.have_motion_interpolation(ff):

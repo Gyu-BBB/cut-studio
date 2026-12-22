@@ -3,6 +3,19 @@ const {launch}=require('./test_audio_meter_browser.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
+const prores=process.argv.includes('--prores');
+const fmt=prores?'prores422':'mp4', audioMode=prores?'s24le':'s16le';
+function validateStreamFile(file,expectedFrames){
+ const [video,audio]=JSON.parse(execFileSync(ff.replace(/ffmpeg$/,'ffprobe'),['-v','error','-show_streams','-of','json',file])).streams;
+ assert.equal(video.avg_frame_rate,'30/1');assert.equal(+video.nb_frames,expectedFrames);
+ assert.equal(video.codec_name,prores?'prores':'h264');assert.equal(audio.codec_name,prores?'pcm_s24le':'aac');
+ if(prores){assert.equal(video.pix_fmt,'yuv422p10le');assert.equal(video.profile,'Standard');assert.equal(audio.channels,2);}
+ assert.ok(Math.abs(+audio.duration-expectedFrames/fps)<.002,[audio.duration,expectedFrames].join(':'));
+}
+function readAudio(file){
+ const args=prores?[]:['-ac','1','-ar','48000'];
+ return execFileSync(ff,['-v','error','-i',file,'-vn',...args,'-f',audioMode,'-']);
+}
 const w=160,h=90,fps=30,src=37,sourceSpan=20,cut=12,n=40,at=3;
 const near=(a,b,t=2)=>assert.ok(Math.abs(a-b)<=t,JSON.stringify({a,b,t}));
 function rgbClose(a,b,t=5){for(let i=0;i<3;i++)near(a[i],b[i],t);}
@@ -47,6 +60,9 @@ function position(row){
    await p.reload({waitUntil:'networkidle0'});await selectClip();
   }
   await reload();
+  await p.click('#export-format-open');
+  await p.click('#export-format-form [value='+fmt+']');
+  await p.click('#export-format-form button[type=submit]');
   const guards=await p.evaluate(({c,a})=>{
    const plan=(clip,asset,mode)=>window.CutStudioRetime.plan(clip,asset,false,30,0,mode);
    return [plan({...c,duration:39/30},a,'half-motion').error,
@@ -64,18 +80,19 @@ function position(row){
    await p.click('#project-export');
    await p.waitForFunction(old=>{const el=document.querySelector('#export-link');return !el.hidden&&el.getAttribute('href')!==old;},{timeout:45000},before);
    const out=path.join(c.store,'exports',await p.$eval('#export-link',el=>el.download));
+   validateStreamFile(out,n+at);
    const pixels=execFileSync(ff,['-v','error','-i',out,'-vf','format=rgb24,crop=160:1:560:360','-threads','1','-f','rawvideo','-']);
    assert.equal(pixels.length,(n+at)*w*3);
    const rows=Array.from({length:n+at},(_,i)=>pixels.subarray(i*w*3,(i+1)*w*3));
    for(const row of rows.slice(0,at))rgbClose([...row.subarray(0,3)],[0,0,0]);
-   const pcm=execFileSync(ff,['-v','error','-i',out,'-vn','-ac','1','-ar','48000','-f','s16le','-']);
+   const pcm=readAudio(out);
    await p.keyboard.press('Escape');
    return {rows:rows.slice(at),pcm};
   };
   const plain=await exportRows();
   await p.click('#clip-retime');await p.select('#clip-retime-mode','half-motion');
   await p.waitForFunction(()=>!document.querySelector('#clip-retime-apply').disabled);
-  assert.match(await p.$eval('#clip-retime-dialog p:nth-of-type(2)',n=>n.textContent),/미리보기.*H\.264 MP4/);
+  assert.match(await p.$eval('#clip-retime-dialog p:nth-of-type(2)',n=>n.textContent),/미리보기.*H\.264 MP4.*ProRes 422 MOV/);
   await p.click('#clip-retime-apply');
   const shown=()=>p.waitForFunction(()=>document.querySelector('.tl-clip')?.textContent.includes('모션 보간'));
   await shown();
@@ -98,6 +115,7 @@ function position(row){
   const out=await exportRows();
   assert.deepEqual(out.pcm,plain.pcm);
   assert.ok(out.pcm.some(x=>x));
+  if(prores)assert.equal(out.pcm.length,(n+at)*1600*6);
   const atColor=row=>[...row.subarray(5*3,6*3)];
   for(let j=0;j<cut;j++){
    const frame=j*2;
@@ -132,13 +150,11 @@ function position(row){
    assert.equal(response.status(),202,await response.text());
    await p.waitForFunction(old=>{const el=document.querySelector('#export-link');return !el.hidden&&el.getAttribute('href')!==old;},{timeout:45000},before);
    const file=path.join(c.store,'exports',await p.$eval('#export-link',el=>el.download));
-   const metadata=JSON.parse(execFileSync(ff.replace(/ffmpeg$/,'ffprobe'),['-v','error','-show_streams','-of','json',file])).streams;
-   assert.equal(metadata[0].avg_frame_rate,'30/1');assert.equal(metadata[0].codec_name,'h264');assert.equal(+metadata[0].nb_frames,span);
-   assert.ok(Math.abs(+metadata[1].duration-span/fps)<.002);
+   validateStreamFile(file,span);
    const pixels=execFileSync(ff,['-v','error','-i',file,'-vf','format=rgb24,crop=160:1:560:360','-threads','1','-f','rawvideo','-']);
    assert.equal(pixels.length,span*w*3);
    const rows=Array.from({length:span},(_,i)=>pixels.subarray(i*w*3,(i+1)*w*3));
-   const pcm=execFileSync(ff,['-v','error','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-']);
+   const pcm=readAudio(file);
    await p.keyboard.press('Escape');
    return {rows,pcm};
   }
@@ -147,6 +163,7 @@ function position(row){
    const range=await exportSpan(at+first,at+last,true);
    assert.deepEqual(range.pcm,baseline.pcm);
    assert.ok(range.pcm.some(x=>x));
+   if(prores)assert.deepEqual(range.pcm,out.pcm.subarray((at+first)*1600*6,(at+last)*1600*6));
    for(const [ix,row] of range.rows.entries()){
     const full=out.rows[first+ix];
     rgbClose(atColor(row),atColor(full),5);
@@ -161,17 +178,17 @@ function position(row){
     rgbClose(atColor(range.rows.at(-1)),atColor(out.rows[n-1]));
    }
   }
-  for(const extra of [{exportFormat:'prores422'},{outputFps:60}]){
+  for(const extra of [{exportFormat:'prores4444Alpha'},{exportFormat:'hevc'},{exportFormat:fmt,outputFps:60}]){
    const wrong=await fetch(c.info+'api/render-range',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
     body:JSON.stringify({...json,exportRange:{in:(at+7)/fps,out:(at+15)/fps},...extra})});
    assert.equal(wrong.status,400,await wrong.clone().text());assert.match(await wrong.text(),/모션 보간/);
   }
   const denied=await fetch(c.info+'api/render',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
-   body:JSON.stringify({...json,exportFormat:'prores422'})});
+   body:JSON.stringify({...json,exportFormat:'prores4444Alpha'})});
   assert.equal(denied.status,400);
   assert.match(await denied.text(),/모션 보간/);
   assert.deepEqual(Buffer.from(await (await fetch(c.info.replace(/\/$/,'')+asset.url)).arrayBuffer()),bytes);
   assert.deepEqual(c.errors,[]);
-  console.log('0.5× actual full and In/Out motion interpolation (8 and 17 frames; plain-range audio match):',JSON.stringify({frames:out.rows.length,anchor:position(out.rows[0]),mid:position(out.rows[1]),next:position(out.rows[2]),previewOdd,cut:[lastBefore,cutMid,firstAfter],last:atColor(out.rows[n-1]),pcmBytes:out.pcm.length}));
+  console.log('0.5× actual full and In/Out motion interpolation (8 and 17 frames; plain-range audio match):',JSON.stringify({format:fmt,frames:out.rows.length,anchor:position(out.rows[0]),mid:position(out.rows[1]),next:position(out.rows[2]),previewOdd,cut:[lastBefore,cutMid,firstAfter],last:atColor(out.rows[n-1]),pcmBytes:out.pcm.length}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});

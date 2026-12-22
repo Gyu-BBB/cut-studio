@@ -148,13 +148,13 @@ instead of the 157.5 px expected if it had incorrectly followed timeline
 time. This verifies application of known keys, not tracker accuracy on
 real footage.
 
-### Optional 0.5× motion interpolation (H.264 full and In/Out exports)
+### Optional 0.5× motion interpolation (H.264 and ProRes 422 full and In/Out exports)
 
 Choose **0.5× Motion interpolation (export only)** in Speed / Freeze Frame.
 It preserves ordinary 0.5× clip and source ranges and uses the exact same
 pitch-preserving audio path. The browser preview still repeats source frames;
-the scene-aware optical interpolation is in full or In/Out H.264 MP4 output at
-the sequence frame rate. Other video formats and changing output FPS remain
+the scene-aware optical interpolation is in full or In/Out H.264 MP4 or
+ProRes 422 MOV output at the sequence frame rate. HEVC, alpha MOV, other formats and changing output FPS remain
 unsupported, as does MCP approved rendering; the named option never silently falls back to
 nearest in an unsupported video export. A host without FFmpeg minterpolate
 cannot apply the option. Switch back to ordinary 0.5× or, where source length
@@ -203,8 +203,19 @@ Decoded first/interior/last signatures match the full interpolated export
 within H.264 tolerance (exact frame counts). The first range's opening motion
 marker was 46.5 px, versus the held 43.5 px in the ordinary range; the second
 has no blue/magenta adjacent-source bleed. Both range outputs' decoded AAC PCM
-exactly matched the corresponding ordinary 0.5× range. MOV and a changed FPS
+exactly matched the corresponding ordinary 0.5× range. Alpha MOV, HEVC and a changed FPS
 are rejected before queueing.
+
+The same actual browser fixture also passes with ProRes 422 (Standard profile,
+10-bit 4:2:2 delivery, stereo 48 kHz PCM). All 40 motion frames, the three
+timeline lead-in frames, generated start midpoints and hard scene cut were
+verified after decoding. Full decoded PCM (412,800 bytes) is byte-identical
+to the ordinary 0.5× ProRes output; both eight- and 17-frame range PCM
+buffers exactly match the corresponding full-export crop and equivalent
+ordinary 0.5× range. Preview remains non-interpolated, and 10-bit MOV
+delivery does not recover bit depth lost in the input or editing pipeline.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_motion_interpolation_browser.cjs --prores
 
 ### One genuine held section inside the silent continuous curve
 
