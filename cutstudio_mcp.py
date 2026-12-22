@@ -3027,6 +3027,22 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+class ThreePointMarks(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    source_in_frame: ShotSourceFrame|None
+    source_out_frame_exclusive: ShotSourceFrame|None
+    sequence_in_frame: Frame|None
+    sequence_out_frame_exclusive: Frame|None
+
+
+class ThreePointInsertArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    source_slot: ShotSourceSlot
+    marks: ThreePointMarks
+    expected_revision: Revision
+
+
 class SourceInsertArguments(TypedDict):
     project_id: ProjectId
     track_id: ProjectId
@@ -3046,6 +3062,21 @@ class SourceInsertFields(TypedDict):
     shifted: list[RippleDeleteShift]
     filesVerified: Literal[False]
     sourceUnchanged: Literal[True]
+
+
+class ThreePointInsertFields(SourceInsertFields):
+    computedMark: Literal['source_in_frame','source_out_frame_exclusive','sequence_in_frame','sequence_out_frame_exclusive']
+
+
+class ThreePointInsertPreview(ThreePointInsertFields):
+    kind: Literal['three_point_insert_preview']
+
+
+class ThreePointInsertCopy(ThreePointInsertFields):
+    kind: Literal['three_point_insert_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    createdClipId: str
 
 
 class SourceInsertPreview(SourceInsertFields):
@@ -3423,6 +3454,10 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_three_point_insert': (TypeAdapter(ThreePointInsertArguments),
+            ThreePointInsertArguments.__required_keys__, 'INVALID_THREE_POINT_INSERT_ARGUMENTS'),
+        'apply_approved_three_point_insert_copy': (TypeAdapter(ThreePointInsertArguments),
+            ThreePointInsertArguments.__required_keys__, 'INVALID_THREE_POINT_INSERT_ARGUMENTS'),
         'preview_source_insert': (TypeAdapter(SourceInsertArguments),
             SourceInsertArguments.__required_keys__, 'INVALID_SOURCE_INSERT_ARGUMENTS'),
         'apply_approved_source_insert_copy': (TypeAdapter(SourceInsertArguments),
@@ -3580,6 +3615,8 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_three_point_insert_preview=False,
+    allow_three_point_insert_copy=False,
     allow_source_insert_preview=False,
     allow_source_insert_copy=False,
     allow_shot_preview=False,
@@ -3734,6 +3771,8 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_three_point_insert_preview,
+        allow_three_point_insert_copy,
         allow_source_insert_preview,
         allow_source_insert_copy,
         allow_shot_preview,
@@ -3865,6 +3904,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Approved Three Point Insert Copy' if allow_three_point_insert_copy else
         'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
         'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else
         'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else
@@ -4604,6 +4644,29 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_three_point_insert_preview or allow_three_point_insert_copy:
+        from mcp_three_point_insert import ThreePointInsertStore
+        if not isinstance(store,ThreePointInsertStore):raise TypeError('Explicit three-point preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_three_point_insert(project_id:ProjectId,track_id:ProjectId,source_slot:ShotSourceSlot,
+                                        marks:ThreePointMarks,expected_revision:Revision)->ThreePointInsertPreview:
+            """Solve exactly one missing mark and validate native boundary insertion."""
+            try:return store.preview_three_point_insert(project_id,track_id,source_slot,marks,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_three_point_insert_copy:
+        from mcp_three_point_insert import ApprovedThreePointInsertStore
+        if not isinstance(store,ApprovedThreePointInsertStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_three_point_insert_copy(project_id:ProjectId,track_id:ProjectId,source_slot:ShotSourceSlot,
+                                                    marks:ThreePointMarks,expected_revision:Revision)->ThreePointInsertCopy:
+            """Publish one exactly approved three-point boundary insert to a distinct project."""
+            try:return store.apply_approved_three_point_insert_copy(project_id,track_id,source_slot,marks,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_source_insert_preview or allow_source_insert_copy:
@@ -5967,6 +6030,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--enable-three-point-insert-preview',action='store_true',help='Preview a native three-point boundary insert.')
+    modes.add_argument('--approve-three-point-insert-copy',nargs=5,action='append',
+                       metavar=('PROJECT','TRACK','SLOT','MARKS_JSON','REVISION'),help='Approve one exact native three-point insert.')
     modes.add_argument('--enable-source-insert-preview',action='store_true',help='Preview native hard-cut boundary source insertion.')
     modes.add_argument('--approve-source-insert-copy',nargs=5,action='append',
                        metavar=('PROJECT','TRACK','FRAME','SHOT_JSON','REVISION'),help='Approve one native boundary insert in a private copy.')
@@ -6495,6 +6561,18 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.enable_three_point_insert_preview:
+            from mcp_three_point_insert import ThreePointInsertStore
+            store=ThreePointInsertStore(args.data_root)
+        elif args.approve_three_point_insert_copy is not None:
+            from mcp_three_point_insert import ApprovedThreePointInsertStore
+            if len(args.approve_three_point_insert_copy)!=1:
+                raise ReadFault('INVALID_THREE_POINT_INSERT_APPROVAL')
+            pid,tid,slot,encoded,rev=args.approve_three_point_insert_copy[0]
+            if not slot.isascii() or not slot.isdecimal() or len(slot)>3:
+                raise ReadFault('INVALID_THREE_POINT_INSERT_APPROVAL')
+            marks=_approved_edit_list(encoded,ThreePointMarks,'INVALID_THREE_POINT_INSERT_APPROVAL')
+            store=ApprovedThreePointInsertStore(args.data_root,(pid,tid,int(slot),marks,rev))
         elif args.enable_source_insert_preview:
             from mcp_source_insert import SourceInsertStore
             store=SourceInsertStore(args.data_root)
@@ -7011,6 +7089,8 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_three_point_insert_preview=args.enable_three_point_insert_preview,
+                      allow_three_point_insert_copy=args.approve_three_point_insert_copy is not None,
                       allow_source_insert_preview=args.enable_source_insert_preview,
                       allow_source_insert_copy=args.approve_source_insert_copy is not None,
                       allow_shot_preview=args.enable_shot_sequence_preview,

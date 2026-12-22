@@ -88,16 +88,20 @@ class ApprovedSourceInsertStore(PrivateApprovedCopyPublisher,SourceInsertStore):
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._ensure_publisher_private()
             plan,project,assets=self._plan_source_insert(*args)
-            pid,cid=uuid4().hex,uuid4().hex
-            if pid==cid or {pid,cid}&_reserved_ids(project):raise ReadFault('ID_COLLISION')
-            project['id']=pid
-            fps=plan['fps']
-            shifts={row['clipId']:row['toFrame']/fps for row in plan['shifted']}
-            for clip in project['clips']:
-                if clip['id'] in shifts:clip['start']=shifts[clip['id']]
-            append_preflighted_shots(project,assets,plan|{'shots':[plan['inserted']]},[cid])
-            result,payload=_validated_result(plan|{'kind':'source_insert_copy','sourceProjectId':project_id,
-                'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),
-                'createdClipId':cid,'project':project})
-            self._publish(payload,pid,project_id,expected_revision)
-            return {k:v for k,v in result.items() if k!='project'}
+            return publish_insert(self,plan,project,assets,project_id,expected_revision,'source_insert_copy')
+
+
+def publish_insert(store,plan,project,assets,project_id,expected_revision,kind):
+    pid,cid=uuid4().hex,uuid4().hex
+    if pid==cid or {pid,cid}&_reserved_ids(project):raise ReadFault('ID_COLLISION')
+    project['id']=pid
+    fps=plan['fps']
+    shifts={row['clipId']:row['toFrame']/fps for row in plan['shifted']}
+    for clip in project['clips']:
+        if clip['id'] in shifts:clip['start']=shifts[clip['id']]
+    append_preflighted_shots(project,assets,plan|{'shots':[plan['inserted']]},[cid])
+    result,payload=_validated_result(plan|{'kind':kind,'sourceProjectId':project_id,
+        'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),
+        'createdClipId':cid,'project':project})
+    store._publish(payload,pid,project_id,expected_revision)
+    return {k:v for k,v in result.items() if k!='project'}
