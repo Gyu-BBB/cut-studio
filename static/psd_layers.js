@@ -33,6 +33,9 @@
     const sourceButton=document.createElement('button');sourceButton.type='button';sourceButton.id='psd-rgb16-source-button';
     const edit16=document.createElement('button');edit16.type='button';edit16.id='psd-rgb16-edit-export';
     const sourceProof=document.createElement('button');sourceProof.type='button';sourceProof.id='psd-rgb16-layer-proof';
+    const floatEdit=document.createElement('button');floatEdit.type='button';floatEdit.id='psd-float-edit-button';
+    const floatEditInput=document.createElement('input');floatEditInput.type='file';floatEditInput.accept='.psd';
+    floatEditInput.hidden=true;floatEditInput.id='psd-float-edit-input';
     const floatProof=document.createElement('button');floatProof.type='button';floatProof.id='psd-float-proof';
     const floatInput=document.createElement('input');floatInput.type='file';floatInput.accept='.psd';floatInput.hidden=true;
     floatInput.id='psd-float-proof-input';
@@ -42,7 +45,7 @@
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=combinedButton.disabled=invertButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=invertButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       combinedButton.textContent=en()?'Import masked PSD blend pair':'마스크가 있는 PSD 혼합 레이어 가져오기';
       combinedButton.title=en()?'Normal base + Multiply/Screen with independent raster alpha mask':'기본 레이어와 래스터 마스크가 있는 곱하기·스크린 레이어를 각각 가져오기';
@@ -52,6 +55,8 @@
       edit16.textContent=en()?'Export editable RGB16 PSD':'편집 레이어 16비트 PSD 저장';
       edit16.title=en()?'Use archived 16-bit pixels, preserving layer names, visibility, byte-exact opacity and one supported sRGB Multiply layer. The preview stays 8-bit.':
         '보관된 16비트 픽셀과 레이어 이름·표시·sRGB 곱하기 레이어 하나·정확한 불투명도와 sRGB 곱하기 레이어 하나를 저장해요. 미리보기는 8비트예요.';
+      floatEdit.textContent=en()?'Edit float32 PSD layers':'32비트 PSD 레이어 편집';
+      floatEdit.title=en()?'Rename layers and show or hide one overlay without 8-bit conversion':'8비트 변환 없이 레이어 이름과 위 레이어 표시 여부 수정';
       sourceProof.textContent=en()?'Download selected original RGB16 layer':'선택한 RGB16 원본 레이어 받기';
       sourceProof.title=en()?'Original cropped RGB16 PNG with source ICC and unbaked alpha. The project edit is not exported.':
         '원본 색상 프로파일과 알파를 유지한 16비트 PNG입니다. 편집 결과가 아닙니다.';
@@ -68,7 +73,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,combinedButton,combinedInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -121,6 +126,65 @@
         setTimeout(()=>URL.revokeObjectURL(url),1500);
         notify(en()?'Downloaded original layer pixels and ICC. This is not the edited image.':'원본 레이어 픽셀과 색상 프로파일을 받았어요. 편집 결과는 아닙니다.');
       }catch{notify(en()?'Select an unedited layer from its archived RGB16 PSD.':'보관된 RGB16 PSD의 편집하지 않은 레이어를 선택하세요.',true);}
+      finally{busy=false;refresh();}
+    });
+    const say=(ko,eng)=>en()?eng:ko;
+    async function requestFloat(file,options){
+      const req=new TextEncoder().encode(JSON.stringify(options)),head=new ArrayBuffer(4);
+      new DataView(head).setUint32(0,req.byteLength,false);
+      const response=await fetch('/api/psd/float-edit',{method:'POST',headers:{
+        'X-Cut-Studio':'local','Content-Type':'application/octet-stream'},body:new Blob([head,req,file])});
+      if(!response.ok)throw Error();
+      return response;
+    }
+    floatEdit.addEventListener('click',()=>floatEditInput.click());
+    floatEditInput.addEventListener('change',async()=>{
+      const file=floatEditInput.files?.[0];floatEditInput.value='';
+      if(!file||busy)return;
+      const refusal=()=>notify(say('불투명한 기본 레이어와 일반 위 레이어, 지원하는 ICC가 있는 단순 32비트 PSD만 편집할 수 있어요.',
+        'Only simple Float32 PSDs with an opaque base, normal overlay and supported ICC can be edited.'),true);
+      if(file.size>8*1024**2){refusal();return;}
+      busy=true;refresh();
+      try{
+        const data=await (await requestFloat(file,{operation:'inspect'})).json();
+        if(!Array.isArray(data.layers)||data.layers.length!==2)throw Error();
+        const d=document.createElement('dialog'),title=document.createElement('h2'),desc=document.createElement('p'),status=document.createElement('p');
+        d.id='psd-float-edit-dialog';title.textContent=say('32비트 PSD 레이어 편집','Edit float32 PSD layers');
+        desc.textContent=say('레이어 이름과 위 레이어의 표시 여부만 변경해요. 원본 픽셀과 ICC는 그대로 유지하고 현재 프로젝트는 바꾸지 않아요.',
+          'Edit names and overlay visibility only. Original pixels and ICC are preserved; the current project is not changed.');
+        status.setAttribute('role','status');d.append(title,desc);
+        const rows=data.layers.map((row,i)=>{
+          const group=document.createElement('fieldset'), label=document.createElement('legend');
+          const nameLabel=document.createElement('label'),name=document.createElement('input');
+          const showLabel=document.createElement('label'),show=document.createElement('input');
+          label.textContent=i?say('기본 레이어','Base layer'):say('위 레이어','Overlay');
+          nameLabel.textContent=say('이름','Name');name.value=row.name;name.maxLength=80;name.required=true;
+          name.dataset.floatName=String(i);nameLabel.append(name);
+          show.type='checkbox';show.checked=row.visible;show.disabled=i===1;show.dataset.floatVisible=String(i);
+          showLabel.append(show,document.createTextNode(say('표시','Visible')));group.append(label,nameLabel,showLabel);d.append(group);
+          return {name,show};
+        });
+        const make=(id,caption)=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=caption;return b;};
+        const psd=make('psd-float-edit-download',say('편집 PSD 저장','Save edited PSD')),
+          tiff=make('psd-float-edit-proof',say('32비트 합성 TIFF 받기','Download float32 composite TIFF')),
+          close=make('psd-float-edit-close',say('닫기','Close'));
+        const deliver=async operation=>{
+          if(psd.disabled)return;
+          psd.disabled=tiff.disabled=true;status.textContent='';
+          try{
+            const edits=rows.map(x=>({name:x.name.value,visible:x.show.checked}));
+            const response=await requestFloat(file,{operation,digest:data.digest,edits});
+            const blob=await response.blob();if(!d.open)return;
+            const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;
+            a.download=operation==='psd'?'cut-studio-edited-float32.psd':'cut-studio-float32-composite.tiff';a.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1500);
+          }catch{status.textContent=say('편집 값을 저장할 수 없어요. 레이어 이름과 표시 상태를 확인해 주세요.','Cannot save this edit. Check the names and visibility.');}
+          finally{psd.disabled=tiff.disabled=false;}
+        };
+        psd.addEventListener('click',()=>deliver('psd'));tiff.addEventListener('click',()=>deliver('tiff'));close.addEventListener('click',()=>d.close());
+        d.append(psd,tiff,close,status);document.body.append(d);
+        await new Promise(resolve=>{d.addEventListener('close',resolve,{once:true});d.showModal();});d.remove();
+      }catch{refusal();}
       finally{busy=false;refresh();}
     });
     floatProof.addEventListener('click',()=>floatInput.click());

@@ -120,14 +120,15 @@ def plane_rows(data,w,h):
     return row
 
 
-def write(target,w,h,profile,record):
+def write(target,w,h,profile,record,*,description=None):
     l,t,sw,sh=record['bounds']
     planes={key:plane_rows(block,sw,sh) for key,block in record['channels'].items()}
     # Big-endian uncompressed, one bounded strip, chunky RGBA IEEEFP, straight alpha.
     def shorts(*values):return struct.pack(f'>{len(values)}H',*values)
     def long(value):return struct.pack('>I',value)
-    description=(f'Unedited PSD source layer; rectangle {l},{t},{sw},{sh} on {w}x{h}; '
-                 f'opacity {record["opacity"]}/255 unbaked; visible {int(record["visible"])}.').encode('ascii')+b'\0'
+    desc=description or (f'Unedited PSD source layer; rectangle {l},{t},{sw},{sh} on {w}x{h}; '
+                         f'opacity {record["opacity"]}/255 unbaked; visible {int(record["visible"])}.')
+    description=desc.encode('ascii')+b'\0'
     tags={
         256:(4,1,long(sw)),257:(4,1,long(sh)),258:(3,4,shorts(*([32]*4))),
         259:(3,1,shorts(1)),262:(3,1,shorts(2)),270:(2,len(description),description),
