@@ -974,6 +974,57 @@
     }
   }
 
+  function drawSourceDf(session){
+    const result=$('source-df-result');
+    if(!session.clock){result.textContent=session.dfStatus ? tr(session.dfStatus):'';return;}
+    const {nominal,frameCount,start}=session.clock, time=session.presentedTime;
+    const frame=time==null?-1:Math.round(time*nominal*1000/1001);
+    // Chromium presents video timestamps in integer microseconds.
+    if(!Number.isFinite(frame)||frame<0||frame>=frameCount||Math.abs(time-frame*1001/(nominal*1000))>.000002){
+      result.textContent=tr('표시된 원본 프레임을 기다리는 중…');return;
+    }
+    const tc=window.CutStudioTimecode, mode=nominal===30?'2997-df':'5994-df';
+    const frames24h=(nominal*600-(nominal/15)*9)*144;
+    const label=tc.toLabel((tc.toIndex(start,mode)+frame)%frames24h,mode);
+    const value=tr('{0} · 원본 프레임 {1}',label,frame);
+    if(result.textContent!==value)result.textContent=value;
+  }
+  function watchSourceDf(session){
+    const {asset,node}=session;
+    const enabled=asset.type==='video'&&node.getAttribute('src')===asset.url&&
+      typeof node.requestVideoFrameCallback==='function';
+    $('source-df-section').hidden=!enabled;
+    $('source-df-result').textContent='';
+    $('source-df-enable').disabled=false;
+    if(!enabled)return;
+    node.addEventListener('seeking',()=>{
+      session.presentedTime=null;if(sourceSession===session)drawSourceDf(session);
+    });
+    function onFrame(_now,metadata){
+      if(sourceSession!==session)return;
+      session.presentedTime=metadata.mediaTime;
+      if(session.clock&&!node.seeking)drawSourceDf(session);
+      session.dfCallback=node.requestVideoFrameCallback(onFrame);
+    }
+    session.dfCallback=node.requestVideoFrameCallback(onFrame);
+  }
+  button('source-df-enable',async()=>{
+    const session=sourceSession;
+    if(!session||$('source-df-section').hidden)return;
+    $('source-df-enable').disabled=true;
+    session.dfStatus='원본의 프레임 타이밍을 확인하는 중…';drawSourceDf(session);
+    try{
+      const response=await json('/api/source-df',{assetId:session.asset.id});
+      if(sourceSession!==session)return;
+      session.clock=response.clock;
+    }catch(error){
+      if(sourceSession!==session)return;
+      session.dfStatus=error.message;
+    }
+    drawSourceDf(session);
+  });
+  window.addEventListener('cutstudio:language',()=>{if(sourceSession)drawSourceDf(sourceSession);});
+
   function openSource(id){
     const asset=project.assets.find(a=>a.id===id), dialog=$('source-overlay');
     if(!asset||!dialog||dialog.open)return;
@@ -1002,12 +1053,14 @@
           tr('대상: {0} · 시퀀스 재생 위치 {1}',target.name,timecode(sourceSession.at/project.fps));
     }
     node.src=previewSource(asset);
+    watchSourceDf(sourceSession);
     $('source-screen').replaceChildren(node);
     dialog.showModal();
   }
   button('source-close',()=>$('source-overlay')?.close());
   $('source-overlay')?.addEventListener('close',()=>{
-    const node=sourceSession?.node;sourceSession=null;
+    const session=sourceSession,node=session?.node;sourceSession=null;
+    if(session?.dfCallback!=null)node.cancelVideoFrameCallback?.(session.dfCallback);
     if(node instanceof HTMLMediaElement){node.pause();node.removeAttribute('src');node.load();}
     $('source-screen').replaceChildren();
   });

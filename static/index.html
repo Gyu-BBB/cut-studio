@@ -150,6 +150,11 @@
   <header class="modal-head"><div><p>미디어</p><h2 id="source-heading">소스 모니터</h2></div><button id="source-close" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div id="source-content">
     <p id="source-name"></p><div id="source-screen"></div>
+    <section id="source-df-section" hidden>
+      <button id="source-df-enable" type="button">원본 DF 타임코드 확인</button>
+      <p id="source-df-result"></p>
+      <small id="source-df-note">원본 표시용 · 편집 시작·끝은 프로젝트 프레임을 사용해요.</small>
+    </section>
     <details id="source-metadata">
       <summary>원본 미디어 정보</summary>
       <dl id="source-metadata-values"></dl>

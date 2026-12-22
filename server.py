@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import hdr_color, rec709_export
+import hdr_color, rec709_export, source_df
 import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1848,6 +1848,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'project':relink_copy(json.loads(self.data(128*1024)))})
             if self.path=='/api/image-sequence':
                 return image_sequence_import.dispatch(self,store_media,FFMPEG,FFPROBE,MEDIA,uuid.uuid4().hex)
+            if self.path=='/api/source-df':
+                request=json.loads(self.data(4096))
+                if not isinstance(request,dict) or not cleanid(request.get('assetId')):
+                    raise ValueError(source_df.UNAVAILABLE)
+                a,path=read_asset(request['assetId'])
+                if a.get('previewFilename') or a.get('type')!='video':
+                    raise ValueError(source_df.UNAVAILABLE)
+                return self.payload(200,{'clock':source_df.verify(path,FFPROBE,file_input)})
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=MAX_FILE:raise ValueError('한 파일은 최대 4GiB까지 가져올 수 있어요.')

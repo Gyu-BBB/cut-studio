@@ -35,6 +35,7 @@
     module.exports = {toLabel, toIndex};
     return;
   }
+  window.CutStudioTimecode=Object.freeze({toLabel,toIndex});
   const node = id => document.getElementById('tc-calc-' + id);
   const dialog = node('dialog'), mode = node('mode'), frame = node('frame'), label = node('label');
   const language = {
