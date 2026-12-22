@@ -13,6 +13,7 @@ from video_fade_edit import video_fades_copy
 from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, dissolve_copy, wipe_copy, spatial_transition_copy, color_dip_copy
 from clip_property_batch import property_batch, valid_shape
 from position_ease_edit import POSITION_EASES, position_ease_copy
+from opacity_keys_edit import opacity_keys_copy
 from position_keys_edit import position_keys_copy
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, clip_position_copy
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, clip_rotation_copy
@@ -903,6 +904,43 @@ class ApprovedPositionKeysCopyStore(PrivateApprovedCopyPublisher):
             result,payload=_validated_result(position_keys_copy(project,{'projectId':project_id,'clipId':clip_id,
                 'trackId':track_id,'startXPercent':start_x_percent,'startYPercent':start_y_percent,
                 'endXPercent':end_x_percent,'endYPercent':end_y_percent,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedOpacityKeysCopyStore(PrivateApprovedCopyPublisher):
+    """Set one exact opacity endpoint key pair in a private new project without media operations."""
+
+    def __init__(self,data_root,approval):
+        project_id,clip_id,track_id,start,end,revision=approval
+        _id(project_id); _id(clip_id); _id(track_id)
+        for coord in (start,end):
+            _int(coord,POSITION_PERCENT_MIN,POSITION_PERCENT_MAX)
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_OPACITY_KEYS_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_opacity_keys_copy(self,project_id,clip_id,track_id,start_opacity_percent,end_opacity_percent,expected_revision):
+        if (any(type(v) is not int for v in (start_opacity_percent,end_opacity_percent))
+            or (project_id,clip_id,track_id,start_opacity_percent,end_opacity_percent,expected_revision)!=self._approval):
+            raise ReadFault('OPACITY_KEYS_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(opacity_keys_copy(project,{'projectId':project_id,'clipId':clip_id,
+                'trackId':track_id,'startOpacityPercent':start_opacity_percent,'endOpacityPercent':end_opacity_percent,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex))
             response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)
