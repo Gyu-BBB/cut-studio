@@ -120,3 +120,27 @@ CUT_STUDIO_QA_FCPXML_TWO_WAV=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
 사이 구간이 무음이고 내부 샘플이 예정한 원본 위치에 있는 것을
 비교했습니다. 기존 단일 WAV와 WAV 없는 내보내기는 별도 경로로
 유지합니다. 실제 Final Cut Pro 실행 검증은 하지 않았습니다.
+
+### FCP 7 xmeml private MCP relink proof (XCH-01)
+
+This is FCP 7 XML (xmeml v5), not modern FCPXML. With a private
+`mcp-render-output` directory, the local operator may start the normal stdio
+server with `--approve-fcp7-relink-export PROJECT_ID ASSET_ID REVISION SOURCE_SHA256`.
+The only new tool takes the exact project ID, asset ID and saved revision. It
+publishes one 0600 XML with no overwrite, returns an opaque output ID, cut
+count and a manual-relink flag, and never returns XML or paths.
+
+The bounded slice covers a single 720p30 track, up to four non-overlapping,
+frame-aligned 1× cuts from one private native registered MP4 no larger than
+2 MiB or one second, with matching 30 fps H.264 packet clocks and stereo
+48 kHz AAC-LC. Timeline end is at most 60 frames. Source path, labels and
+IDs are replaced by synthetic aliases; the sole URI is
+`file:///Cut-Studio-Relink/source.mp4`, a placeholder not read by Cut Studio.
+For native import, register the exact original with basename `source.mp4`
+before importing. The destination project should not contain other assets
+with that name. The same actual XML writer creates native and MCP files.
+No titles/effects/markers/transitions, mixed/fractional rates, detached audio
+tracks, arbitrary file paths, or Adobe desktop verification are included.
+
+Focused QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_fcp7_relink_browser.cjs`
+with `CUT_STUDIO_MCP_QA_PYTHON` set to the official SDK environment.

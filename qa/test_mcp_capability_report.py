@@ -11,6 +11,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
+    '--approve-fcp7-relink-export',
     '--approve-proxy-original-render',
     '--approve-vector-rectangle-bounds-copy',
     '--approve-png-sequence',
@@ -57,6 +58,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
+                '--approve-fcp7-relink-export':('project','asset',rev,'1'*64),
                 '--approve-proxy-original-render':('project','asset','1','4',rev,'1'*64,'2'*64),
                 '--approve-short-proxy':('project','asset',rev,'1'*64),
                 '--approve-video-import':('1'*32,'2'*64),

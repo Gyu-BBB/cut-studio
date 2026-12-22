@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-fcp7-relink-export',('export_approved_fcp7_relink',),'approved_fcp7_relink_output_only',True,True,'Private FCP 7 XML for exact short cuts with a synthetic source to relink manually; no paths or XML returned.'),
     ('--approve-proxy-original-render',('render_approved_proxy_original',),'approved_render_proof',True,True,'One tiny exact native original-only MP4 range with separately SHA-approved proxy available but not decoded.'),
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
@@ -254,6 +255,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('fcp7_cut_relink_export','bounded','One exact 720p30 registered source with plain cuts and linked AAC in private native xmeml; only synthetic relink labels and path, no Adobe host claim.'),
     ('original_render_with_proxy','bounded','One tiny 720p30 H.264/AAC native source range with two exact hashes; proxy can never supply output samples.'),
     ('native_small_png_sequence','bounded','Two to four fixed-hash same-size PNGs at 24 or 30 fps, native lossless video and browser preview registration.'),
     ('native_source_technical_inspection','bounded','Redacted format and declared clock facts on one exact registered saved video; no decoder or playback claim.'),
