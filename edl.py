@@ -260,6 +260,29 @@ def inspect_drop_frame(payload):
             'timingOnlyEdl':'\r\n'.join(canonical)+'\r\n'}
 
 
+RELINK_MAX=32
+RELINK_UNSUPPORTED='직접 연결은 릴 32개 이하의 논드롭 단순 영상 컷만 지원해요.'
+RELINK_INVALID='릴에 연결할 현재 프로젝트의 등록 영상이 올바르지 않아요.'
+
+
+def _plain_reels(events):
+    reels={}
+    for _line,(reel,*_timecodes),hints in events:
+        if '__dissolve' in hints:raise ValueError(RELINK_UNSUPPORTED)
+        if reel in ('BL','BLACK'):continue
+        item=reels.setdefault(reel,{'reel':reel,'cuts':0})
+        item['cuts']+=1
+    if not 1<=len(reels)<=RELINK_MAX:raise ValueError(RELINK_UNSUPPORTED)
+    return reels
+
+
+def inspect_reels(payload):
+    if not isinstance(payload,dict) or set(payload)!={'edl'}:
+        raise ValueError(RELINK_INVALID)
+    _,_,events=_parse(payload['edl'])
+    return {'reels':list(_plain_reels(events).values())}
+
+
 def import_edl(payload,read_asset,validate):
     if not isinstance(payload,dict):raise ValueError('올바른 EDL 요청이 아니에요.')
     title,metadata,events=_parse(payload.get('edl'))
@@ -283,6 +306,13 @@ def import_edl(payload,read_asset,validate):
             if not name:continue
             key=_label(name)
             named[key].add(aid);shortened[key.rsplit('.',1)[0]].add(aid)
+    mapping=payload.get('reelAssets',{})
+    if (type(mapping) is not dict or len(mapping)>RELINK_MAX or
+            any(type(aid) is not str or aid not in infos for aid in mapping.values()) or
+            len(set(mapping.values()))!=len(mapping)):
+        raise ValueError(RELINK_INVALID)
+    if mapping and set(mapping)-_plain_reels(events).keys():
+        raise ValueError(RELINK_INVALID)
     ids_by_reel={}; clips=[]; last=0; black=0
     dissolves=0
     last_reel=None
@@ -317,17 +347,23 @@ def import_edl(payload,read_asset,validate):
             black+=1
             continue
         matches=set()
+        manual=mapping.get(reel)
         for hint_type in ('FILE','CLIP NAME'):
             group=hints.get(hint_type,set())
             if len(group)>1:raise ValueError(f'EDL {line}행에 서로 다른 소스 이름이 있어요.')
             for hint in group:
                 found=named.get(hint,set())
-                if len(found)>1:raise ValueError(f'EDL {line}행: 현재 프로젝트에 같은 이름의 소스가 여러 개예요.')
-                matches.update(found)
+                if manual and found and manual not in found:
+                    raise ValueError(f'EDL {line}행에서 지정한 릴과 일치하는 소스 이름이 달라요: {reel}')
+                if len(found)>1 and not manual:raise ValueError(f'EDL {line}행: 현재 프로젝트에 같은 이름의 소스가 여러 개예요.')
+                matches.update({manual} if manual else found)
         if len(matches)>1:raise ValueError(f'EDL {line}행의 이름과 파일 참조가 다른 소스에 연결돼요.')
         if not matches and not hints:
             matches=set(named.get(reel.casefold(),set())|shortened.get(reel.casefold(),set()))
-            if len(matches)>1:raise ValueError(f'EDL {line}행: 릴 이름에 맞는 소스가 여러 개예요.')
+            if manual and matches and manual not in matches:
+                raise ValueError(f'EDL {line}행에서 지정한 릴의 이름이 이미 다른 원본과 일치해요: {reel}')
+            if len(matches)>1 and not manual:raise ValueError(f'EDL {line}행: 릴 이름에 맞는 소스가 여러 개예요.')
+        if manual:matches={manual}
         prior=ids_by_reel.get(reel)
         if matches and prior and prior not in matches:
             raise ValueError(f'EDL {line}행에서 같은 릴이 서로 다른 소스에 연결돼요: {reel}')

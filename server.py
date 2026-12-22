@@ -1952,6 +1952,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,run_exchange_export('edl',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/edl/inspect-df':
                 return self.payload(200,edl.inspect_drop_frame(json.loads(self.data(1400000))))
+            if self.path=='/api/exchange/edl/inspect-reels':
+                return self.payload(200,edl.inspect_reels(json.loads(self.data(1400000))))
             if self.path=='/api/exchange/edl/import':
                 return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
             if self.path=='/api/exchange/export':

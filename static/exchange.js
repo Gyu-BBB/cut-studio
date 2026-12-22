@@ -137,11 +137,14 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     const input=field(key,document.createElement('input'));input.type='text';input.maxLength=11;input.pattern='[0-9]{2}:[0-9]{2}:[0-9]{2}:[0-9]{2}';return input;
   };
   const rec=timeField('recordOrigin'),src=timeField('sourceOrigin');
+  const reelButton=document.createElement('button');reelButton.type='button';reelButton.id='edl-link-reels';
+  const reelFields=document.createElement('div');reelFields.id='edl-reel-fields';
+  reelFields.style.cssText='display:grid;gap:5px;margin:8px 0;max-height:32vh;overflow:auto';
   const issue=document.createElement('p');issue.setAttribute('role','status');issue.style.cssText='color:#ffb9aa;min-height:1.25em;margin-bottom:8px';
   const actions=document.createElement('div');actions.style.cssText='display:flex;justify-content:flex-end;gap:6px';
   const cancel=document.createElement('button');cancel.type='button';cancel.addEventListener('click',()=>panel.close());
   const apply=document.createElement('button');apply.type='submit';actions.append(cancel,apply);
-  form.append(lines,issue,actions);panel.append(heading,help,form);document.body.append(panel);
+  form.append(lines,reelButton,reelFields,issue,actions);panel.append(heading,help,form);document.body.append(panel);
   const dfPanel=document.createElement('dialog');dfPanel.id='edl-df-report';dfPanel.setAttribute('aria-labelledby','edl-df-title');
   dfPanel.style.cssText='width:min(780px,95vw);max-height:84vh;color:#e9edf3;background:#1e1f27;border:1px solid #494855;border-radius:9px;padding:17px';
   const dfTitle=document.createElement('h2');dfTitle.id='edl-df-title';
@@ -203,6 +206,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     help.textContent=tr('원본 영상은 현재 프로젝트에 먼저 가져오세요. 한 영상 트랙의 논드롭 컷과 제한된 디졸브를 지원합니다. 시작값은 EDL 작성 시의 타임코드와 맞춰야 하며, 모든 소스에 하나의 소스 시작값을 적용합니다.',
       'Import source videos into the current project first. One non-drop video track with cuts and limited dissolves is supported. Set the original timecode origins; one source origin applies to all media.');
     groups[0].textContent=tr('프레임 속도','Frame rate');groups[1].textContent=tr('타임라인 시작값','Timeline origin');groups[2].textContent=tr('소스 시작값','Source origin');
+    reelButton.textContent=tr('등록 영상에 릴 직접 연결','Link reels to registered videos');
+    for(const select of reelFields.querySelectorAll('select'))select.options[0].textContent=tr('이름으로 자동 연결','Match automatically');
     cancel.textContent=tr('취소','Cancel');apply.textContent=tr('새 프로젝트로 가져오기','Import as new project');
   };
   refreshEDL();window.addEventListener('cutstudio:language',refreshEDL);
@@ -242,8 +247,33 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const fcm=String(p.fps);
       rates.value=custom('FPS')||(['24','25','30'].includes(fcm)?fcm:'30');
       rec.value=origin('RECORD ORIGIN');src.value=origin('SOURCE ORIGIN');
-      pendingEdl={data,projectId:p.id};panel.showModal();
+      pendingEdl={data,projectId:p.id};reelFields.replaceChildren();issue.textContent='';panel.showModal();
     }catch(e){handleError(e);}
+  });
+  reelButton.addEventListener('click',async()=>{
+    if(!pendingEdl||busy)return;
+    const pending=pendingEdl,p=getProject();
+    if(pending.projectId!==p.id)return;
+    busy=true;apply.disabled=true;reelButton.disabled=true;issue.textContent='';
+    try{
+      const {reels}=await json('/api/exchange/edl/inspect-reels',{edl:pending.data});
+      if(!panel.open||pending!==pendingEdl||getProject().id!==pending.projectId)return;
+      const assets=p.assets.filter(a=>a.type==='video');
+      if(!assets.length)throw new Error(tr('먼저 현재 프로젝트에 원본 영상을 가져오세요.','Import source videos into the current project first.'));
+      const choices=Object.fromEntries([...reelFields.querySelectorAll('select')].map(s=>[s.dataset.reel,s.value]));
+      reelFields.replaceChildren();
+      for(const item of reels){
+        const row=document.createElement('label'),s=document.createElement('select');
+        const name=document.createElement('span');name.textContent=item.reel+' ('+item.cuts+')';
+        row.style.cssText='display:grid;grid-template-columns:1fr minmax(120px,2fr);align-items:center;gap:8px';
+        s.dataset.reel=item.reel;
+        s.append(new Option(tr('이름으로 자동 연결','Match automatically'),''));
+        for(const a of assets)s.append(new Option(a.name+' · '+a.id.slice(0,8),a.id));
+        s.value=choices[item.reel]??'';
+        row.append(name,s);reelFields.append(row);
+      }
+    }catch(e){if(panel.open&&pending===pendingEdl)issue.textContent=e?.message||String(e);}
+    finally{busy=false;apply.disabled=false;reelButton.disabled=false;}
   });
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();if(!pendingEdl||busy)return;
@@ -251,7 +281,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     busy=true;apply.disabled=true;issue.textContent='';
     try{
       const result=await json('/api/exchange/edl/import',{edl:pendingEdl.data,fps:Number(rates.value),
-        recordOrigin:rec.value,sourceOrigin:src.value,width:p.width,height:p.height,assetIds:p.assets.map(a=>a.id)});
+        recordOrigin:rec.value,sourceOrigin:src.value,width:p.width,height:p.height,assetIds:p.assets.map(a=>a.id),
+        reelAssets:Object.fromEntries([...reelFields.querySelectorAll('select')].filter(s=>s.value).map(s=>[s.dataset.reel,s.value]))});
       if(!safeToChange())return;
       const saved=await json('/api/save',result.project);
       panel.close();loadProject(saved.project);

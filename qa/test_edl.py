@@ -54,6 +54,23 @@ class EdlTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'여러'):imp(text,assetIds=['a','b','a_copy'])
         with self.assertRaisesRegex(ValueError,'먼저'):imp(text,assetIds=['b'])
         with self.assertRaisesRegex(ValueError,'달라'):imp(text,fps=24)
+    def test_manual_reel_resolution_of_ambiguous_or_renamed_sources(self):
+        for fps in edl.RATES:
+            text=foreign('001 TAPE0001 V C 00:00:00:03 00:00:00:08 00:00:00:02 00:00:00:07',
+                         '* FROM CLIP NAME: 카메라 A.mp4')
+            self.assertEqual(edl.inspect_reels({'edl':text}),{'reels':[{'reel':'TAPE0001','cuts':1}]})
+            for selected in ('a','a_copy'):
+                result=imp(text,assetIds=['a','a_copy','b'],fps=fps,reelAssets={'TAPE0001':selected})['project']
+                self.assertEqual(result['clips'][0]['assetId'],selected)
+                self.assertEqual(result['clips'][0]['sourceIn'],3/fps)
+                self.assertEqual(result['clips'][0]['duration'],5/fps)
+            with self.assertRaisesRegex(ValueError,'릴과 일치'):
+                imp(text,assetIds=['a','a_copy','b'],fps=fps,reelAssets={'TAPE0001':'b'})
+            with self.assertRaisesRegex(ValueError,'등록 영상'):
+                imp(text,fps=fps,reelAssets={'TAPE0001':'tone'})
+            renamed=text.replace('카메라 A.mp4','foreign-unregistered.mp4')
+            self.assertEqual(imp(renamed,fps=fps,reelAssets={'TAPE0001':'b'})['project']['clips'][0]['assetId'],'b')
+
     def test_black_gap_and_end(self):
         first='001 BL V C 00:00:00:00 00:00:00:20 00:00:00:00 00:00:00:20'
         video='002 REEL0001 V C 00:00:01:00 00:00:02:00 00:00:00:20 00:00:01:20'
