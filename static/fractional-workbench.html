@@ -55,9 +55,9 @@
 </div>
 </fieldset>
 <button id="frac-add" type="button" data-i18n="add">컷 추가</button>
-<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
+<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="gapBefore">앞 빈 구간 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
 <tbody id="frac-cuts"></tbody></table>
-<div class="bar"><button id="frac-save" type="button" data-i18n="save">편집 저장</button>
+<div class="bar"><label><span data-i18n="tailGap">마지막 빈 구간 (프레임)</span> <input id="frac-tail-gap" type="number" min="0" max="120" step="1" value="0"></label><button id="frac-save" type="button" data-i18n="save">편집 저장</button>
 <button id="frac-render" type="button" data-i18n="render">저장 버전 미리보기·출력</button></div>
 </section>
 <p id="frac-status" role="status"></p>

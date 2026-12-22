@@ -82,14 +82,18 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
    'Content-Type':'application/octet-stream'},body:fs.readFileSync(silent)});
   assert.ok(uploaded.ok,await uploaded.clone().text());
   const silentId=(await uploaded.json()).asset.id;
-  const edit=await call('api/fractional/save',{...proj,cuts:[{assetId:silentId,sourceInFrame:8,lengthFrames:2}]});
+  const edit=await call('api/fractional/save',{...proj,tailGapFrames:2,cuts:[{assetId:silentId,sourceInFrame:8,lengthFrames:2,gapBeforeFrames:1}]});
   assert.ok(edit.ok,await edit.clone().text());
   const mp4=await call('api/fractional/render',{id,revision:proj.revision+1});
   assert.equal(mp4.headers.get('content-type'),'video/mp4');
   const mp4path=path.join(c.store,'5994-output.mp4');fs.writeFileSync(mp4path,Buffer.from(await mp4.arrayBuffer()));
   const silentProof=JSON.parse(run(fp,['-show_streams','-of','json',mp4path])).streams;
   assert.deepEqual(silentProof.map(x=>[x.codec_tag_string,x.time_base,x.duration_ts,x.tags.timecode]),
-   [['avc1','1/60000',2002,'23:59:59;58'],['tmcd','1/60000',2002,'23:59:59;58']]);
+   [['avc1','1/60000',5005,'23:59:59;58'],['tmcd','1/60000',5005,'23:59:59;58']]);
+  const silentPixels=run(ff,['-i',mp4path,'-vf','format=rgb24,crop=1:1:160:90','-threads','1','-f','rawvideo','-']);
+  assert.equal(silentPixels.length,15);
+  assert.deepEqual([...silentPixels.subarray(0,3),...silentPixels.subarray(9)],Array(9).fill(0));
+  [8,9].forEach((n,i)=>assert.ok(Math.abs(silentPixels[(i+1)*3]-shade(n))<=4));
   assert.deepEqual(c.errors,[]);
   console.log('59.94 DF native source four skipped labels and sequence midnight labels; immutable rate; exact 5 picture frames and 4004 literal stereo samples in Chrome MOV output.');
  }finally{await c.cleanup();}

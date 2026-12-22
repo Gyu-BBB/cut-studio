@@ -134,6 +134,7 @@ def outgoing(data,raw,read_asset,ffprobe,file_input):
         p=frac.open_project(data,raw['id'])
         if p['revision']!=raw['revision']:raise ValueError(frac.STALE)
         ids=list(dict.fromkeys(c['assetId'] for c in p['cuts']))
+        if frac.has_gaps(p):raise ValueError('빈 구간이 있는 시간축은 EDL로 내보내지 않아요.')
         if p['frameRate']!=frac.PROFILE or not ids:raise ValueError(ERROR)
         if reel and len(ids)!=1:raise ValueError(ERROR)
         by_id=({ids[0]:reel} if reel else p.get('edlReels'))

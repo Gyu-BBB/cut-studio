@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
+ const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',gapBefore:'Gap before (frames)',tailGap:'End gap (frames)',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
   edlTitle:'29.97 DF cut exchange (up to four silent sources)',edlHint:'Import the originals to link first. In an empty project, check the EDL, explicitly select an original per reel, then add cuts and save separately. No names, paths, audio, effects or transitions are exchanged.',
   edlFile:'Check DF EDL',edlCheckReels:'Verify sources and cuts for every reel',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
  let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,edlScan=null,projects=[];
@@ -42,6 +42,7 @@
   }
   videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');
  }
+ function hasGaps(){return Boolean(project?.tailGapFrames||project?.cuts.some(clip=>clip.gapBeforeFrames));}
  function cutSources(){return [...new Set(project?.cuts.map(c=>c.assetId)??[])];}
  function pickedReels(){
   return Object.fromEntries([...$('edl-picks').querySelectorAll('select')].map(e=>[e.dataset.reel,e.value]));
@@ -85,6 +86,7 @@
   for(const key of ['new','open','id','name','size','rate','list','refresh'])$(key).disabled=busy;
   $('upload').disabled=busy||!project;$('add').disabled=busy||!project||!media||project.cuts.length>=4||!selectedSourceRange();
   $('start-tc').disabled=$('start-apply').disabled=busy||!project;
+  $('tail-gap').disabled=busy||!project?.cuts.length;
   $('save').disabled=busy||!project||!dirty;
   $('render').disabled=busy||!project||dirty||project.cuts.length===0;
   document.querySelectorAll('#frac-cuts input,#frac-cuts button').forEach(e=>{e.disabled=busy;});
@@ -171,9 +173,11 @@
   if(!project)return;
   let point=0;
   [...$('cuts').rows].forEach((row,i)=>{
+   point+=project.cuts[i].gapBeforeFrames||0;
    row.cells[1].textContent=labels(point)+' · '+point;
    point+=project.cuts[i].lengthFrames||0;
   });
+  point+=project.tailGapFrames||0;
   $('clock').textContent=project.frameRate+' fps · '+profile().type+' · '+point+w('프레임 · 끝점 ',' frames · exclusive Out ')+labels(point);
  }
  function draw(){
@@ -181,15 +185,21 @@
   if(!project)return;
   $('project-name').textContent=project.name+' · '+project.width+'×'+project.height+' · r'+project.revision;
   $('start-tc').value=project.startTimecode??profile().zero;
+  $('tail-gap').value=project.tailGapFrames??0;
   $('cuts').replaceChildren();
   project.cuts.forEach((clip,index)=>{
    const row=$('cuts').insertRow();
    row.insertCell().textContent=clip.assetId;
    row.insertCell();
-   for(const [k,min,max] of [['sourceInFrame',0,239],['lengthFrames',1,120]]){
+   for(const [k,min,max] of [['sourceInFrame',0,239],['lengthFrames',1,120],['gapBeforeFrames',0,120]]){
     const e=document.createElement('input');e.type='number';e.min=min;e.max=max;e.step=1;e.required=true;
-    e.value=clip[k];e.dataset.field=k;e.setAttribute('aria-label',k+' '+(index+1));
-    e.oninput=()=>{clip[k]=Number.isInteger(e.valueAsNumber)&&e.valueAsNumber>=min&&e.valueAsNumber<=max?e.valueAsNumber:null;changed();};
+    e.value=clip[k]??(k==='gapBeforeFrames'&&!Object.hasOwn(clip,k)?0:'');e.dataset.field=k;e.setAttribute('aria-label',k+' '+(index+1));
+    e.oninput=()=>{
+     const n=e.valueAsNumber;
+     if(k==='gapBeforeFrames'&&n===0)delete clip[k];
+     else clip[k]=Number.isInteger(n)&&n>=min&&n<=max?n:null;
+     changed();
+    };
     row.insertCell().append(e);
    }
    const actions=row.insertCell();
@@ -197,10 +207,16 @@
    if(index)button('↑',()=>{[project.cuts[index-1],project.cuts[index]]=[clip,project.cuts[index-1]];changed();draw();});
    if(index+1<project.cuts.length)button('↓',()=>{[project.cuts[index+1],project.cuts[index]]=[clip,project.cuts[index+1]];changed();draw();});
    button(w('원본 열기','Open source'),run(()=>showSource(clip.assetId)));
-   button(w('삭제','Remove'),()=>{project.cuts.splice(index,1);changed();draw();});
+   button(w('삭제','Remove'),()=>{project.cuts.splice(index,1);if(!project.cuts.length)delete project.tailGapFrames;changed();draw();});
   });
   clock();controls();
  }
+ $('tail-gap').oninput=()=>{
+  if(!project||busy||!project.cuts.length)return;
+  const n=$('tail-gap').valueAsNumber;
+  if(n===0)delete project.tailGapFrames;else project.tailGapFrames=Number.isInteger(n)&&n>=0&&n<=120?n:null;
+  changed();
+ };
  async function request(route,data,blob=false){
   const options={cache:'no-store',headers:{'X-Cut-Studio':'local'}};
   if(data!==undefined){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(data);}
@@ -280,7 +296,7 @@
   changed();draw();status('컷을 추가했어요. 아직 저장하지 않았어요.','Cuts added to draft, not saved.');
  };
  $('edl-export').onclick=run(async()=>{
-  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length)return;
+  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length||hasGaps())return;
   const reel=$('edl-reel').value.trim().toUpperCase();
   const reply=await request('edl-export',{id:project.id,revision:project.revision,...(cutSources().length===1?{reel}:{})});
   const url=URL.createObjectURL(new Blob([reply.edl],{type:'text/plain'}));

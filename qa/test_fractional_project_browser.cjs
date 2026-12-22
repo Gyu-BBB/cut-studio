@@ -67,7 +67,7 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   assert.deepEqual(await open(),state);
   await p.reload({waitUntil:'networkidle0'});assert.equal(await p.$eval('#frac-id',e=>e.value),id);
   await p.click('#frac-open');await p.waitForSelector('#frac-cuts tr:nth-child(2)');
-  assert.deepEqual(await p.$$eval('#frac-cuts input',rows=>rows.map(e=>e.valueAsNumber)),[1,7,13,9]);
+  assert.deepEqual(await p.$$eval('#frac-cuts input:not([data-field=gapBeforeFrames])',rows=>rows.map(e=>e.valueAsNumber)),[1,7,13,9]);
   const rendered=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/fractional/render');
   await p.click('#frac-render');const result=await rendered;
   if(!result.ok())throw Error(await result.text());

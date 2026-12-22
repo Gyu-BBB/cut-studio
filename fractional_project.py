@@ -57,9 +57,17 @@ def _id(value,pattern):
     return type(value) is str and pattern.fullmatch(value) is not None
 
 
+def has_gaps(project):
+    return bool(project.get('tailGapFrames') or any(c.get('gapBeforeFrames') for c in project['cuts']))
+
+
+def gap_bound(value):
+    return type(value) is int and 0<=value<=MAX_FRAMES
+
+
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
-    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels'}!=keys
+    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames'}!=keys
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or type(raw['width']) is not int or type(raw['height']) is not int
@@ -68,14 +76,17 @@ def validate(raw):
         raise ValueError(ERROR)
     nominal,_,drop,_,_=clock_spec(raw['frameRate'])
     if 'startTimecode' in raw and not source_df.label_ok(raw['startTimecode'],nominal,drop):raise ValueError(ERROR)
-    length=0
+    tail=raw.get('tailGapFrames',0)
+    if not gap_bound(tail) or tail and not raw['cuts']:raise ValueError(ERROR)
+    length=tail
     for c in raw['cuts']:
-        if (type(c) is not dict or set(c)!={'assetId','sourceInFrame','lengthFrames'} or not _id(c['assetId'],ASSET)
+        if (type(c) is not dict or set(c)-{'gapBeforeFrames'}!={'assetId','sourceInFrame','lengthFrames'}
+            or not gap_bound(c.get('gapBeforeFrames',0)) or not _id(c['assetId'],ASSET)
             or type(c['sourceInFrame']) is not int or type(c['lengthFrames']) is not int
             or not 0<=c['sourceInFrame']<MAX_SOURCE or not 1<=c['lengthFrames']<=MAX_FRAMES
             or c['sourceInFrame']+c['lengthFrames']>MAX_SOURCE):
             raise ValueError(ERROR)
-        length+=c['lengthFrames']
+        length+=c.get('gapBeforeFrames',0)+c['lengthFrames']
     if length>MAX_FRAMES:raise ValueError(ERROR)
     if 'edlReels' in raw:
         reels=raw['edlReels']
@@ -266,7 +277,10 @@ def sources(project, read_asset, ffprobe, file_input):
         if result[aid][2] and samples(end,rate)>result[aid][2]:raise ValueError(AUDIO)
         if result[aid][2]:samples(clip['sourceInFrame'],rate)
     if any(row[2] for row in result.values()):
-        for clip in project['cuts']:samples(clip['lengthFrames'],rate)
+        samples(project.get('tailGapFrames',0),rate)
+        for clip in project['cuts']:
+            samples(clip.get('gapBeforeFrames',0),rate)
+            samples(clip['lengthFrames'],rate)
     return result
 
 
@@ -313,16 +327,26 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
         media=sources(project,read_asset,ffprobe,file_input)
         dims=project['width'],project['height']
         args=[ffmpeg,'-v','error','-nostdin','-filter_complex_threads','1']
-        clips=project['cuts'];parts=[];frames=0
+        clips=project['cuts'];parts=[];names=[];frames=0
+        def add_gap(index, length):
+            if not length:return 0
+            name=f'g{index}'
+            parts.append(f'color=c=black:s={dims[0]}x{dims[1]}:r={rate},format=yuv420p,setsar=1,'
+                         f'trim=end_frame={length},setpts=PTS-STARTPTS[{name}]')
+            names.append(f'[{name}]')
+            return length
         for i,c in enumerate(clips):
+            frames+=add_gap(i,c.get('gapBeforeFrames',0))
             fp=media[c['assetId']][0]
             args.extend([*file_input('.mp4'),'-enable_drefs','0','-use_absolute_path','0','-threads','1','-i',str(fp)])
             start,last=c['sourceInFrame'],c['sourceInFrame']+c['lengthFrames']
             parts.append(f'[{i}:v]trim=start_frame={start}:end_frame={last},setpts=PTS-STARTPTS[c{i}]')
+            names.append(f'[c{i}]')
             frames+=c['lengthFrames']
-        labels=''.join(f'[c{i}]' for i in range(len(clips)))
-        if len(clips)>1:
-            parts.append(f'{labels}concat=n={len(clips)}:v=1:a=0[v]')
+        frames+=add_gap(len(clips),project.get('tailGapFrames',0))
+        labels=''.join(names)
+        if len(names)>1:
+            parts.append(f'{labels}concat=n={len(names)}:v=1:a=0[v]')
             labels='[v]'
         parts.append(f'{labels}settb=1/{ticks},setpts=N*1001[out]')
         with tempfile.TemporaryDirectory(prefix='cut-fractional-') as directory:
@@ -333,6 +357,8 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 pcm_by_id={}
                 blocks=[]
                 for c in clips:
+                    gap=samples(c.get('gapBeforeFrames',0),rate)
+                    if gap:blocks.append(bytes(gap*PCM_BYTES))
                     aid=c['assetId'];fp,_,count=media[aid]
                     take=samples(c['lengthFrames'],rate)
                     if count:
@@ -342,6 +368,8 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                         if len(block)!=take*PCM_BYTES:raise ValueError(AUDIO)
                     else:block=bytes(take*PCM_BYTES)
                     blocks.append(block)
+                tail=samples(project.get('tailGapFrames',0),rate)
+                if tail:blocks.append(bytes(tail*PCM_BYTES))
                 expected=b''.join(blocks)
                 if len(expected)!=samples(frames,rate)*PCM_BYTES:raise ValueError(AUDIO)
                 pcm_input=Path(directory)/'cuts.s24'

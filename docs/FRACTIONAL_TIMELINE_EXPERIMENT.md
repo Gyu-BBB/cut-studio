@@ -3,7 +3,7 @@
 This is a separate experimental editor, not an FPS toggle on an integer
 project. Choose a rational timebase at creation: `24000/1001` NDF, `30000/1001` or `60000/1001` DF. Existing documents retain their saved rate.
 Boundaries are exact integer frame indices at `frame × 1001 ÷ numerator` seconds,
-never rounded milliseconds or nominal 24/30 fps. Adjacent cuts on one
+never rounded milliseconds or nominal 24/30 fps. Positioned cuts on one
 track form the timeline. The timecode label does not alter frame sampling.
 Capture, saved revision and export all keep the same clock.
 
@@ -29,7 +29,7 @@ MOV, the download remains available; it is not replaced by a silent preview.
 ## Boundaries
 
 - 320×180, 640×360 or 1280×720, identical source and output sizes; up to
-  four adjacent cuts and 120 total frames per project. Each input is at
+  four cuts and 120 total frames per project, including gaps. Each input is at
   most 240 frames and 24 MiB. The output cap is 12 MiB.
 - Untouched original registered, square-pixel, progressive MP4 with one
   H.264 8-bit 4:2:0 video stream, explicit limited Rec.709 (primaries,
@@ -38,7 +38,7 @@ MOV, the download remains available; it is not replaced by a silent preview.
   is allowed: 48 kHz, stereo, sample zero start, certified priming and
   constant decoded sample continuity. Video and audio are not regenerated
   from a proxy. Other streams, variable/mixed rates, rotation metadata,
-  gaps, effects, captions, transitions and render-setting overrides are
+  overlaps, effects, captions, transitions and render-setting overrides are
   outside scope. Unsupported inputs are rejected rather than flattened or
   muted silently.
 - The dedicated data directory stores only project JSON; media imports
@@ -146,7 +146,7 @@ IDs at 1001/24000 second spacing, all 6,006 stereo PCM24 samples at the
 exact offset, and the independent NDF timecode in the MOV. A two-frame
 silent cut also exports an exact linked timecode track in MP4. The app
 rejects rounded rates, native source/project mismatches and attempts to
-change an existing project's profile. This remains a single adjacent-cut
+change an existing project's profile. This remains a single-track
 experiment; no rate switching or mixed-rate editing is supported.
 
 ```sh
@@ -190,3 +190,19 @@ Selecting a picker item does not load or mutate a document until you
 choose Open. The ordinary integer project list, storage and current tab
 are separate. Normal launcher sessions keep the feature off and do not
 show the link.
+
+
+### Exact black and silent gaps
+
+Set an integer number of blank frames before each cut or after the last
+cut. Earlier project documents omit both fields and therefore keep a
+zero-gap timeline. The sequence In/Out labels and the 120-frame limit
+include these gaps. They render as black frames and, on an audible
+timeline, exactly zero samples at the rational audio boundary. 29.97
+and 59.94 audible timelines need five-frame gaps; 23.976 permits each
+frame because that is exactly 2,002 samples. Silent timelines can use
+single-frame gaps at any profile and remain video-only. The EDL tool
+refuses to export a timeline with gaps rather than moving cuts.
+No additional source track, transition or compositing is implied.
+
+    CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_gaps_browser.cjs
