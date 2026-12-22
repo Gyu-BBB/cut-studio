@@ -94,6 +94,18 @@ class TimelineGuidesArguments(TypedDict):
     expected_revision: Revision
 
 
+class SourceStatus(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    referencedOriginalCount: int
+    availableOriginalCount: int
+    unavailableOriginalCount: int
+    mediaClipCount: int
+    availableMediaClipCount: int
+    unavailableMediaClipCount: int
+
+
 class ClipDetails(TypedDict):
     schemaVersion: Literal[1]
     projectId: str
@@ -246,6 +258,8 @@ class SplitBatchPreview(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
+            TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
         'get_timeline_guides': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_GUIDES_ARGUMENTS'),
         'preview_split_batch': (TypeAdapter(SplitBatchArguments),
@@ -270,8 +284,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -324,6 +338,17 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         try:return store.preview_split_batch(project_id,splits,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_source_status:
+        from mcp_source_status import SourceStatusStore
+        if not isinstance(store, SourceStatusStore):
+            raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=safety)
+        def get_timeline_source_status(project_id:ProjectId,expected_revision:Revision)->SourceStatus:
+            """Count saved timeline original sources and media clips at an exact revision. Local metadata only, no media opens."""
+            try:return store.get_timeline_source_status(project_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_split_copy:
         from mcp_split_copy_store import ApprovedSplitCopyStore
         if not isinstance(store, ApprovedSplitCopyStore):
@@ -370,6 +395,7 @@ def main():
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
+    modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
@@ -386,6 +412,9 @@ def main():
             if any(not v.isascii() or not v.isdecimal() or len(v)>3 for v in (start,end)):
                 raise ReadFault('INVALID_RENDER_APPROVAL')
             store=ApprovedRangeRenderStore(args.data_root,(project_id,int(start),int(end),preset,revision))
+        elif args.enable_source_status:
+            from mcp_source_status import SourceStatusStore
+            store=SourceStatusStore(args.data_root)
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
@@ -403,7 +432,8 @@ def main():
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
     try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
-                      allow_render=args.approve_range_render is not None).run(transport='stdio')
+                      allow_render=args.approve_range_render is not None,
+                      allow_source_status=args.enable_source_status).run(transport='stdio')
     finally:store.close()
     return 0
 
