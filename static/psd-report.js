@@ -9,7 +9,7 @@
       cancel:'취소',ok:'손실을 확인하고 레이어 가져오기',composite:'합성 이미지로 가져오기',close:'닫기',omitted:'그 외 {0}개',
       psb:'PSB에 포함된 한 장의 합성 이미지로 가져올 수 있어요.',psb_layers:'PSB의 원본 레이어·편집 효과는 가져오지 않아요.',psb_size:'PSB는 96 MiB, 변 길이 8192픽셀, 총 1200만 픽셀까지 지원해요.',psb_rgb:'PSB는 추가 채널 없는 RGB 8비트 합성만 지원해요.',psb_row:'PSB의 압축 행 길이 또는 픽셀 데이터가 올바르지 않아요.',psb_compression:'PSB의 비압축 또는 PackBits RLE 합성만 지원해요.',invalid_header:'PSD 헤더가 손상됐거나 지원 범위를 넘어요.',
       color_mode:'RGB가 아닌 색상 모드는 편집 가능한 레이어로 보존되지 않아요.',depth:'8비트 이외의 색 심도는 보존되지 않아요.',
-      extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'포함된 ICC 프로필 또는 색상 정책은 레이어에 유지되지 않아요. 표시 색상이 달라질 수 있어요.',
+      extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'이 ICC 프로필이나 색상 정책은 유지하지 않아요. 가져온 색이 달라질 수 있어요.',icc_srgb:'이 Mac의 sRGB와 동일한 프로필을 PNG에도 유지해요.',icc_unverified:'확인하지 못한 ICC',icc_invalid:'손상되었거나 읽을 수 없는 ICC',icc_ambiguous:'중복 ICC',icc_untagged:'프로필을 적용하지 않도록 지정된 원본',
       no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
       layer_mask:'레이어 마스크',vector:'벡터 레이어 또는 획',adjustment:'조정 레이어 또는 채우기',
@@ -29,7 +29,7 @@
       cancel:'Cancel',ok:'Accept loss and import layers',composite:'Import as composite',close:'Close',omitted:'{0} more',
       psb:'This PSB can be imported as its embedded composite image.',psb_layers:'The PSB source layers and editable effects are not imported.',psb_size:'PSB imports are limited to 96 MiB, 8192 pixels per side and 12 megapixels.',psb_rgb:'Only an 8-bit RGB PSB composite without extra channels is supported.',psb_row:'The PSB packed row sizes or pixels are not valid.',psb_compression:'Only uncompressed or PackBits RLE PSB composites are supported.',invalid_header:'Invalid PSD header or dimensions outside the import limit.',
       color_mode:'Non-RGB color mode cannot be preserved in editable layers.',depth:'Bit depths other than 8 bits per channel are not preserved.',
-      extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'The embedded ICC profile or color policy is not retained on layers. Colors may look different.',
+      extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'This ICC profile or color policy is not retained. Imported colors may look different.',icc_srgb:'The embedded profile matches the local Mac sRGB profile and is carried into the PNG.',icc_unverified:'Unverified ICC',icc_invalid:'Invalid or unreadable ICC',icc_ambiguous:'Duplicate ICC profiles',icc_untagged:'Source intentionally untagged',
       no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
       layer_mask:'Layer mask',vector:'Vector layer or stroke',adjustment:'Adjustment or fill layer',
@@ -54,6 +54,9 @@
       const doc=[report.mode,report.depth?report.depth+'-bit':null,report.width&&report.height?report.width+' × '+report.height:null].filter(Boolean).join(' · ');
       const stats=el('p',(doc?t.document+': '+doc+' · ':'')+(Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown));
       const intro=el('p',mode==='composite'?t.flat:issue?t.blocked:t.loss);
+      const profile=report.iccProfile;
+      const color=profile?el('p',['ICC: '+(profile.state==='srgb'?'sRGB':(t['icc_'+profile.state]||t.icc_unverified)),
+        profile.version?'v'+profile.version:null,profile.space].filter(Boolean).join(' · ')):null;
       const list=el('ul');
       for(const item of report.issues){
         if(mode==='composite'&&item.code==='no_layers')continue;
@@ -67,7 +70,7 @@
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
       }
-      d.append(title,stats,intro,list);
+      d.append(title,stats);if(color)d.append(color);d.append(intro,list);
       if(mode==='layers'&&issue&&report.canFlatten)d.append(el('p',t.possible+' '+t.flat));
       d.append(controls);document.body.append(d);
       d.addEventListener('close',()=>{const action=d.returnValue||'cancel';d.remove();resolve(action);},{once:true});

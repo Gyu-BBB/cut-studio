@@ -23,7 +23,7 @@
       const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       ctx.drawImage(source,0,0,w,h);
-      return ctx.getImageData(0,0,w,h).data;
+      return ctx.getImageData(0,0,w,h,{colorSpace:"srgb",pixelFormat:"rgba-unorm8"}).data;
     }
     button.addEventListener('click',async()=>{
       if(busy)return;

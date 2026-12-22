@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import shutil
 import struct
+import psd_icc
 import tempfile
 
 from psd_io import HEADER, PSD_MIME
@@ -78,7 +79,7 @@ def channel_rows(f,rgba,width,box,channel):
         f.write(rgba[start:stop:4].tobytes())
 
 
-def encode(f,width,height,composite,layers):
+def encode(f,width,height,composite,layers,*,profile=None):
     """Layers are supplied bottom-to-top; enumerate and emit Photoshop's top-down order."""
     if not (1 <= len(layers) <= MAX_LAYERS):
         raise ValueError('At least one visual layer is required.')
@@ -97,7 +98,9 @@ def encode(f,width,height,composite,layers):
     unpadded=2+sum(len(rec) for rec,_,_ in descriptors)+channel_total
     layer_info=unpadded+(unpadded%2)
     f.write(HEADER.pack(b'8BPS',1,bytes(6),3,height,width,8,3))
-    f.write(bytes(8)) # no color-mode data, no image resource blocks
+    resource=psd_icc.resource_bytes(profile)
+    f.write(bytes(4)+SIZE.pack(len(resource))) # no color-mode data
+    f.write(resource)
     f.write(SIZE.pack(4+layer_info+4))
     f.write(SIZE.pack(layer_info))
     f.write(struct.pack('>h',len(descriptors)))
@@ -121,7 +124,7 @@ def dispatch(handler):
     packet=handler.data(MAX_BYTES+MAX_META+4)
     width,height,composite,layers=snapshot(packet)
     with tempfile.TemporaryFile(prefix='cut-layered-psd-') as target:
-        encode(target,width,height,composite,layers)
+        encode(target,width,height,composite,layers,profile=psd_icc.srgb())
         out_size=target.tell()
         target.seek(0)
         handler.send_response(200)

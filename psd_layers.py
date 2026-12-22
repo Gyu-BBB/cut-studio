@@ -6,6 +6,7 @@ import tempfile
 import uuid
 import zlib
 from pathlib import Path
+import psd_icc
 
 from psd_io import MAX_PSD, HEADER, inspect_psd
 
@@ -187,7 +188,7 @@ def chunk(f, name, data):
     f.write(struct.pack('>I',zlib.crc32(data,zlib.crc32(name))))
 
 
-def image(path, width, height, record, channels):
+def image(path, width, height, record, channels, profile=None):
     left,top,w,h=record['bounds']
     x0,x1=max(0,left),min(width,left+w)
     alpha=channels.get(-1)
@@ -197,6 +198,7 @@ def image(path, width, height, record, channels):
     with path.open('xb') as file:
         file.write(b'\x89PNG\r\n\x1a\n')
         chunk(file,b'IHDR',struct.pack('>IIBBBBB',width,height,8,6,0,0,0))
+        if profile:chunk(file,b'iCCP',psd_icc.png_profile_payload(profile))
         compressor=zlib.compressobj(3)
         for y in range(height):
             row=empty
@@ -217,13 +219,13 @@ def image(path, width, height, record, channels):
         chunk(file,b'IEND',b'')
 
 
-def rasterize(data, directory, max_layers):
+def rasterize(data, directory, max_layers, profile=None):
     w,h,records,reader=metadata(data,max_layers)
     for i,record in enumerate(records):
         _,_,lw,lh=record['bounds']
         channels={k:decode_channel(reader.take(n),lw,lh) for k,n in record['channels']}
         path=directory/f'layer-{i}.png'
-        image(path,w,h,record,channels)
+        image(path,w,h,record,channels,profile)
         record['path']=path
     if reader.remaining()>1 or any(reader.take(reader.remaining())):
         raise ValueError('Unexpected data at the end of the Photoshop layer section.')
@@ -243,7 +245,8 @@ def dispatch(handler, store_media):
         return handler.payload(409,{'error':'Review the PSD import notices before continuing.','report':report})
     with tempfile.TemporaryDirectory(prefix='cut-psd-layers-') as tmp:
         try:
-            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS))
+            profile=psd_icc.srgb() if report.get('iccProfile',{}).get('state')=='srgb' else None
+            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS),profile)
         except ValueError:
             report['issues'].append({'code':'raster_data','level':'block'})
             return handler.payload(422,{'error':'The PSD pixel data could not be decoded.','report':report})

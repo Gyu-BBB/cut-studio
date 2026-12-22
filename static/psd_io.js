@@ -56,7 +56,7 @@
       busy=true;refresh();notify(text().wait);
       try{
         const {width,height}=canvas;
-        const rgba=canvas.getContext('2d').getImageData(0,0,width,height).data;
+        const rgba=canvas.getContext('2d').getImageData(0,0,width,height,{colorSpace:"srgb",pixelFormat:"rgba-unorm8"}).data;
         const blob=new Blob([rgba],{type:'application/octet-stream'});
         const response=await fetch('/api/psd/export',{method:'POST',headers:{
           'Content-Type':'application/octet-stream','X-Cut-Studio':'local','X-PSD-Width':String(width),'X-PSD-Height':String(height)

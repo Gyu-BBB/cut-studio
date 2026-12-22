@@ -1,5 +1,6 @@
 """Read-only, bounded PSD import compatibility report."""
 import struct
+import psd_icc
 
 from psd_io import HEADER, inspect_psd
 from psd_layers import Reader, META_KEYS, DEFAULT_RANGE, MAX_RENDERED_PIXELS, MAX_CANVAS_PIXELS, MAX_LAYER_PIXELS
@@ -49,7 +50,7 @@ def inspect(data, capacity):
     if depth!=8:note('depth')
     if channels>4:note('extra_channels',warning=True)
     def resource_scan(resources):
-        n=0
+        n=0; profiles=[]; untagged=False
         while resources.remaining():
             n+=1
             if n>4096:raise ValueError()
@@ -57,9 +58,15 @@ def inspect(data, capacity):
             if sig not in (b'8BIM',b'8B64'):raise ValueError()
             resources.take(ln+((ln+1)%2))
             size=resources.n('I')
-            resources.take(size+(size%2))
-            if size and key in (1039,1041):note('icc',warning=True)
+            payload=resources.take(size)
+            resources.take(size%2)
+            if key==1039:
+                if len(profiles)<2:profiles.append(payload if size<=psd_icc.MAX_PROFILE else None)
+            if key==1041 and size:untagged=untagged or bytes(payload[:1])!=bytes(1)
             if size and key in (1024,1026,1065,1072):note('document_metadata',warning=True)
+        if (profile:=psd_icc.policy(profiles,untagged,mode==3 and depth==8)) is not None:
+            report["iccProfile"]=profile
+            note("icc_srgb" if profile["state"]=="srgb" else "icc",warning=True)
     def tags(extra):
         n=0
         while extra.remaining():

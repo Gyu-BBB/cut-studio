@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from pathlib import Path
 from urllib.parse import unquote
+import psd_icc
 
 MAX_PSD = 96 * 1024**2
 MAX_EDGE = 8192
@@ -23,14 +24,15 @@ def dimensions(w, h):
     return w, h
 
 
-def encode_rgb_psd(w, h, rgba):
+def encode_rgb_psd(w, h, rgba, *, profile=None):
     """Write one flattened Photoshop RGB image from straight canvas RGBA bytes."""
     dimensions(w, h)
     if len(rgba) != w * h * 4:
         raise ValueError('Incomplete PSD export frame.')
-    # RGB planar channels, no color-mode data, no resources, no layers, raw composite.
+    # RGB planar channels, optional trusted color profile, no layers, raw composite.
     header = HEADER.pack(b'8BPS', 1, bytes(6), 3, h, w, 8, 3)
-    return b''.join((header, bytes(14), rgba[0::4], rgba[1::4], rgba[2::4]))
+    resource=psd_icc.resource_bytes(profile)
+    return b''.join((header,bytes(4),struct.pack('>I',len(resource)),resource,bytes(6),rgba[0::4],rgba[1::4],rgba[2::4]))
 
 
 def inspect_psd(data):
@@ -50,7 +52,7 @@ def decode_composite(data, target, dir_, ffmpeg):
         raise ValueError('PSD files are limited to 96 MiB.')
     expected = inspect_psd(data)
     source = dir_ / 'source.psd'
-    source.write_bytes(data)
+    psd_icc.strip_psd_resources(data,source,HEADER.size)
     job = subprocess.run([
         ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin',
         '-protocol_whitelist', 'file', '-f', 'image2', '-pattern_type', 'none', '-c:v', 'psd',
@@ -96,6 +98,9 @@ def dispatch(handler, store_media, ffmpeg):
                     return handler.payload(422,{"error":str(exc),"report":report})
             else:
                 decode_composite(data, target, directory, ffmpeg)
+                if report.get("iccProfile"):
+                    replacement=psd_icc.srgb() if report["iccProfile"]["state"]=="srgb" else None
+                    psd_icc.rewrite_png(target,directory/"profile-adjusted.png",replacement)
             asset = store_media(target, uuid.uuid4().hex, stem + f" ({label}).png")
         return handler.payload(201, {'asset': asset, 'mode': 'composite'})
     if handler.path == '/api/psd/export':
@@ -104,7 +109,7 @@ def dispatch(handler, store_media, ffmpeg):
         dimensions(width, height)
         n = width * height * 4
         data = handler.data(n)
-        output = encode_rgb_psd(width, height, data)
+        output = encode_rgb_psd(width, height, data, profile=psd_icc.srgb())
         handler.send_response(200)
         handler.send_header('Content-Type', PSD_MIME)
         handler.send_header('Content-Disposition', 'attachment; filename="cut-studio-frame.psd"')
