@@ -2523,6 +2523,7 @@
                      saved:'트랙 스템을 저장했어요: {0}',download:'트랙 스템 ZIP 받기'};
   const wavFormat={start:'WAV 내보내기를 시작했어요.',finished:'WAV 내보내기를 완료했어요.',
                    saved:'WAV를 저장했어요: {0}',download:'WAV 받기'};
+  const hdr10Format={start:'HDR10 원본을 검증하는 중…',finished:'HDR10 원본 MP4 저장을 완료했어요.',saved:'HDR10 MP4를 저장했어요: {0}',download:'HDR10 MP4 열기'};
   const rec709Format={start:'Rec.709 사본을 확인하는 중…',finished:'Rec.709 MP4 원본 보존을 완료했어요.',saved:'Rec.709 MP4를 저장했어요: {0}',download:'Rec.709 MP4 열기'};
   const rec709CutsFormat={start:'Rec.709 컷을 확인하는 중…',finished:'Rec.709 컷 보존 MOV를 저장했어요.',saved:'Rec.709 컷 MOV를 저장했어요: {0}',download:'Rec.709 컷 보존 MOV 받기'};
   let exportFormat='mp4', completedFormat=null;
@@ -2556,7 +2557,7 @@
     $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
     $('export-wav-note').textContent=en?'48 kHz · 24-bit stereo PCM · Edit mix without video or additional loudness normalization.':
        '48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.';
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:completedFormat==='hdr10SourceCopy'?hdr10Format:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -2605,6 +2606,7 @@
   button('export-stems',()=>{formatDialog.close();void exportProject(false,'wavTrackStems');});
   button('measure-program-loudness',()=>{formatDialog.close();void exportProject(false,'wavPcm24',true);});
   button('export-wav',()=>{formatDialog.close();void exportProject(false,'wavPcm24');});
+  button('export-hdr10-source',()=>{formatDialog.close();void exportProject(false,'hdr10SourceCopy');});
   button('export-rec709-copy',()=>{formatDialog.close();void exportProject(false,'rec709Copy');});
   button('export-rec709-cuts',()=>{formatDialog.close();void exportProject(false,'rec709HardCuts');});
   formatForm.addEventListener('submit',ev=>{
@@ -2654,14 +2656,14 @@
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
     const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
+          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:selectedFormat==='hdr10SourceCopy'?hdr10Format:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(measuring?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
     notify(measuring?'프로그램 음량 측정 중…':fmt.start);
     try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','hdr10SourceCopy','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
         ...(measureProgram?{measureProgramLoudness:true}:{}),
         ...(measureTrack!==null?{measureTrackLoudness:measureTrack}:{}),
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
@@ -2703,6 +2705,8 @@
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
   }
+  $('import-hdr10-source')?.addEventListener('click',()=>$('media-hdr10-input')?.click());
+  $('media-hdr10-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,'pq-hdr10-retain-with-sdr-v1');});
   $('import-pq-sdr')?.addEventListener('click',()=>$('media-pq-input')?.click());
   $('media-pq-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,'pq-bt2020-to-sdr-bt709-mobius-v1');});
   $('import-hlg-sdr')?.addEventListener('click',()=>$('media-hlg-input')?.click());

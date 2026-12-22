@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import hdr_color, rec709_export, rec709_hard_cuts, source_df
+import hdr10_copy, hdr_color, rec709_export, rec709_hard_cuts, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1788,6 +1788,47 @@ def render_rec709_copy(project, spec, token):
         progress(state='failed',error=str(exc))
 
 
+def render_hdr10_copy(project,spec,token):
+    progress=lambda **values:update_task(token,**values)
+    if not progress(state='rendering',percent=0):return
+    try:
+        asset,_=read_asset(spec[0])
+        source=hdr10_copy.locate(DATA/hdr10_copy.ROOT,asset)
+        info=hdr10_copy.inspect(source,FFPROBE,file_input)
+        if info['frames']!=spec[2] or info['mastering']!=asset['colorConversion']['mastering']:
+            raise ValueError(hdr10_copy.SOURCE)
+        if not progress(percent=35):return
+        with tempfile.TemporaryDirectory(prefix='cut-hdr10-',dir=DATA) as tmp:
+            result=Path(tmp)/'proof.mp4'
+            args=hdr10_copy.command(FFMPEG,source,result,info,file_input)
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                ACTIVE_RENDER[token]=proc
+            try:
+                try:rc=proc.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill();proc.wait();raise ValueError(hdr10_copy.OUTPUT) from None
+            finally:
+                with LOCK:ACTIVE_RENDER.pop(token,None)
+            if not progress(percent=75):return
+            if rc or hdr10_copy.inspect(result,FFPROBE,file_input)!=info:
+                raise ValueError(hdr10_copy.OUTPUT)
+            if hdr10_copy.digest(source)!=asset['nativeHdr10']['digest']:
+                raise ValueError(hdr10_copy.SOURCE)
+            title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'HDR10'
+            filename=title+' · HDR10 · '+token[:10]+'.mp4'
+            output=EXPORTS/filename
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                os.link(result,output)
+                TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
+                   size=output.stat().st_size,sourceColor=dict(zip(hdr_color.COLOR_KEYS,hdr_color.PQ)),
+                   mastering=info['mastering'],encoderCodec='hevc',encoderPath='stream-copy')
+    except (ValueError,OSError,KeyError) as exc:
+        progress(state='failed',error=str(exc))
+
+
 def render_rec709_hard_cuts(project, spec, token):
     progress=lambda **values: update_task(token,**values)
     if not progress(state='rendering',percent=0):return
@@ -2479,12 +2520,15 @@ class Handler(BaseHTTPRequestHandler):
                 ext=Path(name).suffix.lower()
                 if ext not in SAFE_EXT:raise ValueError('이 미디어 확장자는 아직 지원하지 않아요.')
                 mode=self.headers.get('X-Color-Conversion')
-                if mode is not None and mode not in hdr_color.MODES:
+                retain_hdr10=mode==hdr10_copy.MODE
+                if retain_hdr10 and (ext!='.mp4' or n>hdr10_copy.MAX_SIZE):
+                    raise ValueError(hdr10_copy.SOURCE)
+                if mode is not None and mode not in hdr_color.MODES and not retain_hdr10:
                     raise ValueError('알 수 없는 색상 변환 방식이에요.')
                 if mode and n>256*1024**2:
                     raise ValueError('HDR → SDR 사본은 최대 256MiB까지 지원해요.')
                 id_=uuid.uuid4().hex
-                with tempfile.TemporaryDirectory(prefix='cut-import-') as d:
+                with tempfile.TemporaryDirectory(prefix='cut-import-',dir=DATA if retain_hdr10 else None) as d:
                     filepath=Path(d)/('source'+ext)
                     remaining=n
                     with filepath.open('xb') as f:
@@ -2494,6 +2538,33 @@ class Handler(BaseHTTPRequestHandler):
                             f.write(chunk);remaining-=len(chunk)
                     if mode is None:
                         asset=store_media(filepath,id_,name)
+                    elif retain_hdr10:
+                        if not hdr10_copy.LOCK.acquire(blocking=False):raise ValueError(hdr10_copy.SOURCE)
+                        try:
+                            root=DATA/hdr10_copy.ROOT
+                            root.mkdir(mode=0o700,exist_ok=True)
+                            if root.is_symlink() or sum(p.lstat().st_size for p in root.glob('*.mp4'))+n>hdr10_copy.MAX_ARCHIVE:
+                                raise ValueError(hdr10_copy.SOURCE)
+                            native=hdr10_copy.inspect(filepath,FFPROBE,file_input)
+                            copy=Path(d)/'sdr.mp4'
+                            conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input,hdr_color.MODE)
+                            stage=Path(d)/'staged';stage.mkdir()
+                            asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',media_dir=stage,color_conversion=conversion)
+                            metadata=load(stage/(id_+'.json'))
+                            proof={'frameCount':native['frames'],'digest':hdr10_copy.digest(filepath)}
+                            metadata['nativeHdr10']=proof
+                            asset={**asset,'nativeHdr10':proof}
+                            write_json(stage/(id_+'.json'),metadata)
+                            links=[]
+                            try:
+                                for origin,target in [(filepath,root/(id_+'.mp4')),
+                                                      (stage/(id_+'.mp4'),MEDIA/(id_+'.mp4')),
+                                                      (stage/(id_+'.json'),MEDIA/(id_+'.json'))]:
+                                    os.link(origin,target);links.append(target)
+                            except OSError:
+                                for target in reversed(links):target.unlink(missing_ok=True)
+                                raise ValueError(hdr10_copy.SOURCE) from None
+                        finally:hdr10_copy.LOCK.release()
                     else:
                         copy=Path(d)/'sdr.mp4'
                         conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input,mode)
@@ -2555,14 +2626,14 @@ class Handler(BaseHTTPRequestHandler):
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
-                if export_format in (rec709_export.PRESET,rec709_hard_cuts.PRESET):
-                    lane=rec709_export if export_format==rec709_export.PRESET else rec709_hard_cuts
+                if export_format in (rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET):
+                    lane={rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy}[export_format]
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:
                         if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                         token=uuid.uuid4().hex
                         TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
-                    POOL.submit(render_rec709_copy if lane is rec709_export else render_rec709_hard_cuts,d,spec,token)
+                    POOL.submit({rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy}[lane],d,spec,token)
                     return self.payload(202,{'id':token,'encodingRoute':None})
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format not in png_sequence.PRESETS:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')

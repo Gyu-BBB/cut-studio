@@ -50,7 +50,7 @@
   <section class="editing-deck" aria-label="편집 작업 공간">
     <aside class="media-panel panel" aria-labelledby="media-heading">
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
-      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" accept=".mp4,.mov,.m4v"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" accept=".mp4,.mov,.m4v">
+      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" accept=".mp4,.mov,.m4v">
       <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
       <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
       <button id="apple-eq-open" type="button" aria-haspopup="dialog">Apple EQ WAV 사본</button>
@@ -593,7 +593,7 @@
     <div class="form-actions"><button type="button" id="export-stems">전체 트랙 스템 ZIP</button></div>
     <label><input id="export-stems-master" type="checkbox"> <span id="export-stems-master-label">스템 ZIP에 최종 믹스 참조 WAV도 포함</span></label>
     <p id="export-stems-note">48 kHz 스테레오 Float32 · 전체 30초, 오디오 6트랙까지 · 마스터 처리 전 · 목록에 트랙 이름 포함</p>
-    <div class="form-actions"><button type="button" id="export-rec709-copy">Rec.709 MP4 원본 보존</button></div>
+    <div class="form-actions"><button type="button" id="export-rec709-copy">Rec.709 MP4 원본 보존</button><button type="button" id="export-hdr10-source">편집 전 HDR10 원본 MP4</button></div>
     <p>시퀀스와 해상도·속도가 같은 PQ 변환 SDR 사본 한 클립 전체를 그대로 내보내요. 위 설정은 적용하지 않아요.</p>
     <div class="form-actions"><button type="button" id="export-rec709-cuts">Rec.709 두 클립 컷 보존 (MOV)</button></div>
     <p>같은 Rec.709 720p 25/30fps 클립 두 개를 효과 없이 붙인 최대 4초 영상만 저장해요. 일반 공유용이 아닌 무손실 보존용이에요.</p>
