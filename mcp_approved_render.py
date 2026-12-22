@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
 from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
-from render_preflight import plan_range_render
+from render_preflight import WAV_PCM24_PRESET, plan_range_render
 
 @dataclass(frozen=True)
 class RenderProofLimits:
@@ -38,6 +38,7 @@ MAX_OUTPUT_BYTES = 16*1024**2
 MAX_ASSETS = 3
 PROBE_TIMEOUT = 4
 FFPROBE = '/opt/homebrew/bin/ffprobe'
+JOB_FORMATS={'mp4':'.mp4',WAV_PCM24_PRESET:'.wav'}
 
 
 def _private(fd):
@@ -128,6 +129,7 @@ def _verify_staged_mp4(path,row,limits):
 
 class ApprovedRangeRenderStore(RangePlanStore):
     limits=SYNC_LIMITS
+    allowed_presets=frozenset(('mp4',))
 
     def __init__(self, data_root, approval):
         pid,start,end,preset,rev=approval
@@ -135,7 +137,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
         _id(pid)
         if (type(start) is not int or type(end) is not int
             or not 0<=start<end<=self.limits.project_frames or end-start>self.limits.range_frames
-            or preset!='mp4' or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
+            or type(preset) is not str or preset not in self.allowed_presets or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
             raise ReadFault('INVALID_RENDER_APPROVAL')
         ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
         if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
@@ -257,7 +259,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
             if [(c['id'],c['start'],c['duration'],c['sourceIn']) for c in validated['clips']] != [
                 (c['id'],c['start'],c['duration'],c['sourceIn']) for c in project['clips']]:
                 raise ReadFault('RENDER_NATIVE_MISMATCH')
-            server.render(validated,token,region,'mp4',isolated_assets=assets,private_result=output)
+            server.render(validated,token,region,self.approval[3],isolated_assets=assets,private_result=output)
             with server.LOCK:
                 if server.TASKS[token]['state']!='complete':
                     raise ReadFault('LOCAL_RENDER_FAILED')
@@ -280,7 +282,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
             if self._read(project_id)[0]['revision']!=expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
-            os.link(tmp,final_id+'.mp4',src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
+            os.link(tmp,final_id+JOB_FORMATS[self.approval[3]],src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
         finally:
             os.unlink(tmp,dir_fd=fd)
         return final_id,size
@@ -315,10 +317,34 @@ def _verify_job_output(path,frame_count):
         raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
 
 
+def _verify_job_wav_output(path,frame_count):
+    """Validate actual opaque PCM24 stereo WAV, down to exact sample duration."""
+    try:
+        if not 0<path.stat().st_size<=MAX_OUTPUT_BYTES:
+            raise ValueError
+        with path.with_suffix('.output-probe.json').open('x+b') as ffout:
+            subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','wav',
+                '-show_entries','stream=codec_type,codec_name,sample_rate,channels,bits_per_sample,time_base,duration_ts',
+                '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.DEVNULL,
+                timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(8193)
+        if len(raw)>8192:raise ValueError
+        expected={'codec_type':'audio','codec_name':'pcm_s24le','sample_rate':'48000','channels':2,
+                  'bits_per_sample':24,'time_base':'1/48000','duration_ts':frame_count*1600}
+        streams=json.loads(raw)['streams']
+        if len(streams)!=1 or any(streams[0].get(key)!=value for key,value in expected.items()):
+            raise ValueError
+    except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError):
+        raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
+
+
 class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
     """One bounded approved worker; cancellation and publication are mutually exclusive."""
 
     limits=JOB_LIMITS
+    allowed_presets=frozenset(JOB_FORMATS)
 
     def __init__(self,data_root,approval):
         self._worker=None
@@ -416,15 +442,20 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 stage=Path(tmp)
                 assets=self._stage_inputs(project['assets'],stage,self._checkpoint)
                 plan=plan_range_render(project,{'projectId':pid,'expectedRevision':revision,
-                    'startFrame':start,'endFrameExclusive':end,'preset':preset},verified_asset_ids=set(assets))
+                    'startFrame':start,'endFrameExclusive':end,'preset':'mp4'},verified_asset_ids=set(assets))
                 if not plan['ok']:raise ReadFault(plan['error']['code'])
+                # Same trusted layout/inventory planner; WAV adds a distinct
+                # audibility prerequisite and the native audio-only preset.
+                if preset==WAV_PCM24_PRESET and not plan['potentialAudioClipCount']:
+                    raise ReadFault('RENDER_AUDIO_RANGE_EMPTY')
                 with self._lock:
                     self._current_approved_project(pid,revision)
                 self._checkpoint('encoding')
-                output=stage/'rendered.mp4'
+                output=stage/('rendered'+JOB_FORMATS[preset])
                 self._encode_with_token(project,assets,(start,end),output,self._job_id)
                 self._checkpoint('verifying')
-                _verify_job_output(output,end-start)
+                verifier=_verify_job_wav_output if preset==WAV_PCM24_PRESET else _verify_job_output
+                verifier(output,end-start)
                 with self._lock:
                     if self._cancel_requested:raise ReadFault('RENDER_JOB_CANCELLED')
                     output_id,size=self._publish(output,pid,revision)

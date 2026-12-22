@@ -423,7 +423,18 @@ class ApprovedRenderStatus(TypedDict):
 RenderJobId=Annotated[str,Field(min_length=32,max_length=32,pattern=r'^[a-f0-9]{32}$',strict=True)]
 
 
-class ApprovedRenderJobArguments(ApprovedRenderArguments):
+RenderJobPreset=Literal['mp4','wavPcm24']
+
+
+class ApprovedRenderJobStart(TypedDict):
+    project_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+    preset: RenderJobPreset
+
+
+class ApprovedRenderJobArguments(ApprovedRenderJobStart):
     job_id: RenderJobId
 
 
@@ -434,7 +445,7 @@ class ApprovedRenderJob(TypedDict):
     revision: str
     startFrame: int
     endFrameExclusive: int
-    preset: Literal['mp4']
+    preset: RenderJobPreset
     jobId: str
     state: Literal['queued','staging','encoding','verifying','published','cancelling','cancelled','failed']
     percent: int|None
@@ -1443,8 +1454,8 @@ class ScopedToolServer(MCPServer):
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
         'get_approved_range_render_status': (TypeAdapter(ApprovedRenderArguments),
             ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_STATUS_ARGUMENTS'),
-        'start_approved_range_render_job': (TypeAdapter(ApprovedRenderArguments),
-            ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
+        'start_approved_range_render_job': (TypeAdapter(ApprovedRenderJobStart),
+            ApprovedRenderJobStart.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
         'get_approved_range_render_job': (TypeAdapter(ApprovedRenderJobArguments),
             ApprovedRenderJobArguments.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
         'cancel_approved_range_render_job': (TypeAdapter(ApprovedRenderJobArguments),
@@ -1502,7 +1513,7 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
           + (' One operator-approved same-track move can create a new project without changing the source.' if allow_move_copy else '')
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
-          + (' One approved short local MP4 job may be started, observed or cancelled before publication.' if allow_render_job else '')
+          + (' One approved short local MP4/WAV job may be started, observed or cancelled before publication.' if allow_render_job else '')
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
@@ -2178,21 +2189,21 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
 
         @server.tool(annotations=writes)
         def start_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
-                                           preset:Literal['mp4'],expected_revision:Revision)->ApprovedRenderJob:
-            """Start one exact approved short local MP4 job; return immediately with an opaque job ID."""
+                                           preset:RenderJobPreset,expected_revision:Revision)->ApprovedRenderJob:
+            """Start one exact approved short local MP4/WAV job; return immediately with an opaque job ID."""
             try:return store.start_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
         @server.tool(annotations=safety)
         def get_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
-                                         preset:Literal['mp4'],expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
+                                         preset:RenderJobPreset,expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
             """Inspect this host's own redacted job phase, progress or final receipt, without file reads."""
             try:return store.get_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
         @server.tool(annotations=cancels)
         def cancel_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
-                                            preset:Literal['mp4'],expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
+                                            preset:RenderJobPreset,expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
             """Cancel exactly this host's job before publication; never remove a published file."""
             try:return store.cancel_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
@@ -2320,7 +2331,7 @@ def main():
                        help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-range-render-job',nargs=5,action='append',
                        metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
-                       help='One exact local 720p30 MP4 background job up to 10 seconds; job-scoped status and cancellation.')
+                       help='One exact local MP4 or PCM24 WAV background job up to 10 seconds; job-scoped status and cancellation.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',

@@ -14,6 +14,8 @@ PROFILES = frozenset(((1280, 720), (720, 1280), (720, 720), (1920, 1080),
                       (1080, 1920), (1080, 1080), (3840, 2160), (2160, 3840)))
 import clip_retime
 
+WAV_PCM24_PRESET = 'wavPcm24'
+
 PRESETS = {
     'mp4': ('.mp4', 'video/mp4', 'h264', 'aac'),
     'prores422': ('.mov', 'video/quicktime', 'prores422', 'pcm_s24le'),
