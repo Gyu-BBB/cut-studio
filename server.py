@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
-import nested_preview, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity, range_prefix
@@ -138,7 +138,7 @@ def project_for_relink(id_):
     p=load(PROJECTS/(id_+'.cutstudio.json'))
     if not isinstance(p,dict) or p.get('id')!=id_ or not isinstance(p.get('assets'),list):
         raise ValueError('프로젝트를 확인하지 못했어요.')
-    return p
+    return nested_project_store.reject(p)
 
 def missing_sources(p):
     missing=[]
@@ -630,6 +630,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     return asset_public(asset)
 
 def validate(d, *, isolated_assets=None):
+    nested_project_store.reject(d)
     if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
     if frame not in {(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
@@ -1523,11 +1524,14 @@ class Handler(BaseHTTPRequestHandler):
                 found=hardware_diagnostics.build_encoders(FFMPEG)
                 return self.payload(200,encode_policy.choose(form,policy,EXPORT_PROFILES[form][2],found).public())
             if route=='/api/title-fonts':return self.payload(200,{'fonts':title_typography.available_fonts()})
+            if route.startswith('/api/nested-native/'):
+                payload,_=nested_project_store.open_project(PROJECTS,route.rsplit('/',1)[-1],validate,read_asset)
+                return self.payload(200,payload)
             if route=='/api/projects':
                 entries=[]
                 for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):
                     with contextlib.suppress(Exception):
-                        d=load(p);entries.append({'id':d['id'],'name':d['name'],'updated':p.stat().st_mtime})
+                        d=nested_project_store.reject(load(p));entries.append({'id':d['id'],'name':d['name'],'updated':p.stat().st_mtime})
                 return self.payload(200,{'projects':entries})
             if route=='/api/recovery':
                 with DRAFT_LOCK:
@@ -1611,7 +1615,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ('/api/package/export','/api/package/import'):
                 if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
                 try:
-                    check=lambda p:project_package.dependencies(p,title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
+                    check=lambda p:project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
                     with tempfile.TemporaryDirectory(prefix='.package-',dir=DATA) as temp:
                         stage=Path(temp)
                         target=stage/'Cut Studio 프로젝트.zip'
@@ -1765,11 +1769,25 @@ class Handler(BaseHTTPRequestHandler):
                 request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
                 snapshot,revision=nested_preview.project(request,read_asset)
                 return self.payload(200,{'project':validate(snapshot),'graphRevision':revision,'previewOnly':True})
-            if self.path in ('/api/save','/api/render','/api/render-range'):
-                request=json.loads(self.data(2*1024**2))
-                d=validate(request)
+            if self.path=='/api/nested-native/save':
+                request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
+                return self.payload(200,nested_project_store.save(PROJECTS,request,validate,read_asset,write_json))
+            if self.path in ('/api/save','/api/render','/api/render-range','/api/nested-native/render'):
+                if self.path=='/api/nested-native/render':
+                    selector=nested_preview.read_request(self.data(4096))
+                    if type(selector) is not dict or set(selector)!={'id','expectedRevision'}:raise ValueError(nested_project_store.BAD)
+                    saved,d=nested_project_store.open_project(PROJECTS,selector['id'],validate,read_asset)
+                    if selector['expectedRevision']!=saved['revision']:raise ValueError(nested_project_store.STALE)
+                    request={'exportFormat':'mp4'}
+                else:
+                    request=json.loads(self.data(2*1024**2))
+                    d=validate(request)
                 if self.path=='/api/save':
-                    write_json(PROJECTS/(d['id']+'.cutstudio.json'),d)
+                    path=PROJECTS/(d['id']+'.cutstudio.json')
+                    with nested_project_store.LOCK:
+                        if path.exists() or path.is_symlink():
+                            nested_project_store.reject(load(path))
+                        write_json(path,d)
                     return self.payload(200,{'project':d})
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):

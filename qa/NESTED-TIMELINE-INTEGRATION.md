@@ -60,3 +60,38 @@ product schema, endpoint or app changes.
   the render input, not those product-level persistence routes.
 
 Run `python3 -B -m unittest qa.test_nested_timeline qa.test_nested_sequences qa.test_nested_preview`.
+
+## Staged native persistence and full render API
+
+A deliberately opt-in native project uses a new ID beginning with
+`nest-native-` and the validated descriptor. POST
+`/api/nested-native/save` with the exact two properties `project` and
+`expectedRevision`; null is creation-only. GET
+`/api/nested-native/:id` reopens the authoritative saved JSON and
+reports both project and graph revisions. POST
+`/api/nested-native/render` with exact `id` and `expectedRevision`
+projects a pinned copy and submits ordinary whole H.264/AAC MP4; poll
+the ordinary render task endpoint. The application state is not mutated
+and the temporary materialized view is never persisted. An atomic
+in-process save guard rejects stale revisions, accidental ID reuse, and
+legacy overwrite attempts even if a caller omits the descriptor.
+
+Until a descriptor-aware preview is integrated, the main editor project
+list omits these projects and ordinary open/relink/save, migration,
+package/interchange/range rendering and MCP timeline operations refuse
+a descriptor. No visible new main-editor feature is enabled. The former
+separate workbench is unchanged. Scope is 720p30 (up to one minute), one
+nested visual lane, registered static PNGs, ordinary stills/audio and
+whole H.264 export, not a general timeline or cross-application format.
+Storage preserves forward-compatible extra JSON fields as supplied;
+this does not imply interpreting their semantics in output.
+
+On Mac Chrome run
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_nested_native_store_browser.cjs`.
+The test starts the actual local app with an isolated project/media store,
+loads its shell, exercises the dedicated API, reopens saved JSON and
+decodes two real H.264 exports. The sampled RGB tolerance is five levels
+per channel; decoded PCM is byte-identical between revisions and contains
+the original fixture tone. Stale/invalid revisions, unsupported clients
+and a body stripped of its descriptor leave the prior file byte-identical.
+The ordinary UI preview itself is not verified or exposed by this patch.

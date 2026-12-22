@@ -76,6 +76,8 @@ def _snapshot(raw, ident, *, include_project=False):
     except (ValueError,RecursionError,UnicodeError):_fault('INVALID_PROJECT')
     if not isinstance(project,dict) or type(project.get('version')) is not int or project['version']!=1 or project.get('id')!=ident:
         _fault('INVALID_PROJECT')
+    # Never describe an incomplete native timeline or authorize edits/render.
+    if 'nestedTimeline' in project:_fault('INVALID_PROJECT')
     fps=project.get('fps');w=project.get('width');h=project.get('height')
     if type(fps) is not int or fps not in FPS or type(w) is not int or type(h) is not int or (w,h) not in PROFILES:
         _fault('INVALID_PROJECT')
