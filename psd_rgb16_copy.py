@@ -62,7 +62,7 @@ def converted_channels(raw_planes,w,h):
     return result
 
 
-def read(body, capacity, canvas):
+def read(body, capacity, canvas, *, original_layer=None):
     if len(body) > MAX_BYTES:
         raise ValueError(DENIED)
     w,h = inspect_psd(body)
@@ -109,8 +109,15 @@ def read(body, capacity, canvas):
         name = decode_name(extra,f'Pixel layer {i+1}',only_name=True)
         layers.append({'name':name,'bounds':(l,t,rr-l,b-t),'opacity':opacity,
                        'visible':not flags & 2,'parts':parts})
-    for layer in layers:
+    if original_layer is not None and (type(original_layer) is not int or not 0<=original_layer<n):
+        raise ValueError(DENIED)
+    for index,layer in enumerate(layers):
         _,_,lw,lh = layer['bounds']
+        if original_layer is not None:
+            blocks={k:info.take(size) for k,size in layer['parts']}
+            if index==n-1-original_layer:
+                source={**layer,'channels':blocks}
+            continue
         if is_p3:
             planes={k:words(info.take(size),lw,lh) for k,size in layer['parts']}
             layer['channels']=converted_channels(planes,lw,lh)
@@ -119,6 +126,8 @@ def read(body, capacity, canvas):
         layer['sourceProfile']='p3_to_srgb' if is_p3 else 'srgb'
     if info.remaining() > 3 or any(info.take(info.remaining())):
         raise ValueError(DENIED)
+    if original_layer is not None:
+        return w,h,wide if is_p3 else profile,source
     return w,h,profile,list(reversed(layers))
 
 

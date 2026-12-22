@@ -13,7 +13,7 @@
     fail:'Pixel-layer import failed. Use an 8-bit RGB document with normal raster layers, or import the PSD composite.',
     switched:'The active project changed; the layers were not inserted in this timeline.'
   }};
-  function mount({notify,getContext,getProject,addLayers,addComposite}){
+  function mount({notify,getContext,getProject,getSelectedClip,addLayers,addComposite}){
     const toolbar=document.querySelector('.media-toolbar');
     if(!toolbar||document.getElementById('psd-layers-button'))return;
     const b=document.createElement('button');b.type='button';b.id='psd-layers-button';
@@ -29,11 +29,15 @@
     const rgb16Button=document.createElement('button');rgb16Button.type='button';rgb16Button.id='psd-rgb16-copy-button';
     const rgb16Input=document.createElement('input');rgb16Input.type='file';rgb16Input.id='psd-rgb16-copy-input';rgb16Input.accept=input.accept;rgb16Input.hidden=true;
     const sourceButton=document.createElement('button');sourceButton.type='button';sourceButton.id='psd-rgb16-source-button';
+    const sourceProof=document.createElement('button');sourceProof.type='button';sourceProof.id='psd-rgb16-layer-proof';
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
+      sourceProof.textContent=en()?'Download selected original RGB16 layer':'선택한 RGB16 원본 레이어 받기';
+      sourceProof.title=en()?'Original cropped RGB16 PNG with source ICC and unbaked alpha. The project edit is not exported.':
+        '원본 색상 프로파일과 알파를 유지한 16비트 PNG입니다. 편집 결과가 아닙니다.';
       sourceButton.textContent=en()?'Download unchanged RGB16 PSD source':'편집 전 RGB16 PSD 원본 받기';
       sourceButton.title=en()?'Downloads the original bytes, not an edited PSD export':'편집 결과가 아니라 가져온 원본 파일을 그대로 받습니다.';
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
@@ -45,7 +49,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton,sourceProof);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -63,6 +67,23 @@
         notify(local('가져온 16비트 PSD 원본을 그대로 받았어요.','Downloaded the unchanged original 16-bit PSD.'));
       }catch(e){notify(local('아직 편집하지 않은 원본 레이어와 이 맥에 보관된 PSD가 있어야 해요.',
         'Requires the original unedited layer stack and its locally archived PSD.'),true);}
+      finally{busy=false;refresh();}
+    });
+    sourceProof.addEventListener('click',async()=>{
+      if(busy)return;
+      const selected=getSelectedClip?.();
+      if(!selected){notify(en()?'Select one layer from the original RGB16 PSD copy.':'16비트 PSD 원본 사본의 레이어를 선택하세요.',true);return;}
+      busy=true;refresh();
+      try{
+        const snapshot=JSON.stringify(getProject());
+        const response=await fetch('/api/psd/rgb16-layer-proof',{method:'POST',headers:{
+          'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify({project:JSON.parse(snapshot),clipId:selected})});
+        if(!response.ok||JSON.stringify(getProject())!==snapshot||getSelectedClip()!==selected)throw Error();
+        const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+        a.href=url;a.download='cut-studio-original-rgb16-layer.png';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+        notify(en()?'Downloaded original layer pixels and ICC. This is not the edited image.':'원본 레이어 픽셀과 색상 프로파일을 받았어요. 편집 결과는 아닙니다.');
+      }catch{notify(en()?'Select an unedited layer from its archived RGB16 PSD.':'보관된 RGB16 PSD의 편집하지 않은 레이어를 선택하세요.',true);}
       finally{busy=false;refresh();}
     });
     folderButton.addEventListener('click',()=>folderInput.click());

@@ -2459,6 +2459,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/blend-pair':
                 import psd_blend_import
                 return psd_blend_import.dispatch(self,store_media)
+            if self.path=='/api/psd/rgb16-layer-proof':
+                import psd_rgb16_layer_proof
+                return psd_rgb16_layer_proof.dispatch(self,validate,read_asset,MEDIA)
             if self.path=='/api/psd/rgb16-source':
                 import psd_rgb16_source
                 return psd_rgb16_source.dispatch(self,validate,read_asset,MEDIA)

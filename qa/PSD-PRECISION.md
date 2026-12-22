@@ -19,3 +19,32 @@ python3 -B -m unittest qa.test_psd_icc qa.test_psb_composite
 ```
 
 Mac Chrome에서 두 파일 모두 5×5 RGB 3채널, ICC v2.1 RGB로 검출했고, 양쪽 가져오기에서 출력이나 새 클립을 만들지 않았습니다. 기존 RGB8의 검증된 로컬 sRGB ICC는 합성·레이어 PNG와 합성·레이어 PSD에 원본 프로필 바이트를 그대로 유지하며 픽셀도 확인했습니다. **16/32비트 출력, 임의 ICC 적용, 광색역/HDR, Adobe 앱에서의 왕복 및 혼합 모드 전체는 지원을 입증하지 않았습니다.**
+
+### Original high-precision layer proof
+
+With an untouched imported RGB16 copy selected, use **Download selected original
+RGB16 layer** in the Media area. The preview/editor retains its native 8-bit
+raster; the new output is specifically the selected archived source layer, not a
+roundtrip of edits at 16 bits. It contains the original cropped samples as
+straight RGBA16 in a standard PNG with the exact source sRGB or Display P3 ICC
+profile. The PSD document dimensions, source rectangle, original layer opacity,
+and visibility are included as PNG text metadata; opacity is not baked. A layer
+without explicit alpha receives an opaque 65535 alpha channel. Reads remain
+restricted to the verified first-party archive, validated project identity,
+receipts, untouched native stack and digest-checked registered raster files.
+Pixel packing expands only a row of the selected raw/PackBits channels per pass.
+
+The [Adobe specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+defines the Lr16 layer/channel structure; the [PNG specification](https://www.w3.org/TR/png-3/)
+defines RGBA16 straight alpha, iCCP profile storage and tEXt metadata.
+No Photoshop host, 32-bit float PSD, arbitrary ICC, new 16-bit editing engine
+or edited high-precision export is claimed.
+
+Mac Chrome downloaded the P3 source proof after save/reopen. Independent
+FFmpeg RGBA64BE decoding checked **all 4,096 pixels, every original 16-bit
+channel exactly**, including nonzero hidden RGB at zero alpha. The original
+Display P3 ICC bytes, crop rectangle and unbaked opacity metadata matched.
+An altered native opacity and unknown clip ID were rejected; restoring the
+portable RGB16 pack in a fresh isolated store produced a byte-identical proof.
+An independent 16-bit sRGB fixture/PNG inflate check in
+`qa.test_psd_rgb16` checks raw source order and exact channels separately.

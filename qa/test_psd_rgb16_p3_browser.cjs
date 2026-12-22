@@ -69,12 +69,41 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const base=expected(bottom),program=read(path.join(dir,fileName),coords),
     comp=wanted.map(px=>base.slice(0,3).map((v,i)=>Math.round(v+(px[i]-v)*(px[3]/255)*(191/255))).concat(255));
   assert.ok(program.every((px,i)=>px.every((x,k)=>Math.abs(x-comp[i][k])<=2)),JSON.stringify({program,comp}));
+  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  await p.$eval('.tl-clip[data-clip-id="'+clip.id+'"]',n=>n.focus());await p.keyboard.press('Enter');
+  const proofDir=fs.mkdtempSync(path.join(a.store,'precise-layer-'));
+  await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:proofDir});
+  const proofReply=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/psd/rgb16-layer-proof');
+  await p.click('#psd-rgb16-layer-proof');const proofResponse=await proofReply;
+  if(!proofResponse.ok())throw Error(await proofResponse.text());
+  const proof=path.join(proofDir,'cut-studio-original-rgb16-layer.png');
+  for(let i=0;i<180&&!fs.existsSync(proof);i++)await sleep(25);
+  assert.ok(fs.existsSync(proof));
+  assert.deepEqual(pngProfile(proof),fs.readFileSync('/System/Library/ColorSync/Profiles/Display P3.icc'));
+  const bytes=fs.readFileSync(proof);
+  assert.equal(bytes.readUInt32BE(16),64);assert.equal(bytes.readUInt32BE(20),64);assert.equal(bytes[24],16);
+  assert.ok(bytes.includes(Buffer.from('PSDSourceRectangle\0'+'80,40,64,64;1280,720')));
+  assert.ok(bytes.includes(Buffer.from('PSDSourceLayerOpacity\0'+'191/255')));
+  const rgba=execFileSync(ff,['-v','error','-i',proof,'-frames:v','1','-pix_fmt','rgba64be','-f','rawvideo','-']);
+  assert.equal(rgba.length,64*64*8);
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++)for(let k=0;k<4;k++){
+   assert.equal(rgba.readUInt16BE((y*64+x)*8+2*k),top[Math.floor(x/8)][k]);
+  }
+  const altered={...project,clips:project.clips.map(x=>x.id===clip.id?{...x,opacity:.1}:x)};
+  const refuse=await send(a,'api/psd/rgb16-layer-proof',{project:altered,clipId:clip.id});
+  assert.equal(refuse.status,422);
+  const wrong=await send(a,'api/psd/rgb16-layer-proof',{project,clipId:'not-a-layer'});
+  assert.equal(wrong.status,422);
   const bundle=await send(a,'api/package/export-rgb16',project);assert.equal(bundle.status,200);
   const imported=await send(b,'api/package/import',Buffer.from(await bundle.arrayBuffer()),true);
   assert.equal(imported.status,201,await imported.clone().text());
   const {project:reopened}=await imported.json();
   const restored=await send(b,'api/psd/rgb16-source',reopened);assert.equal(restored.status,200);
   assert.deepEqual(Buffer.from(await restored.arrayBuffer()),original);
+  const restoredClip=reopened.clips.find(c=>c.trackId===reopened.tracks.find(t=>t.name==='Gradient checkpoint').id);
+  const restoredProof=await send(b,'api/psd/rgb16-layer-proof',{project:reopened,clipId:restoredClip.id});
+  if(!restoredProof.ok)throw Error(await restoredProof.text());
+  assert.deepEqual(Buffer.from(await restoredProof.arrayBuffer()),bytes);
   assert.deepEqual(fs.readFileSync(file),original);
   assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
   console.log(JSON.stringify({patches:coords.length,MaxRGB8Error:maxError,alpha:actual.map(px=>px[3]),

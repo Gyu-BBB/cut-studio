@@ -3429,6 +3429,7 @@
     return true;
   });
   window.CutStudioPSDLayers?.mount({api,notify,
+    getSelectedClip:()=>selected,
     getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
     getProject:()=>project,
     addComposite:(asset,pid)=>{
