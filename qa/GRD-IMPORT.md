@@ -1,5 +1,5 @@
 # PST-08: edited Photoshop GRD color/opacity stops
-Open **Fill layer → Import Photoshop GRD** and select a compatible preset. Its RGB and opacity tracks stay independent; their stop positions/values and fill angle can be adjusted separately. Endpoints remain fixed at 0 and 4096. Applying the gradient creates a normal native editable fill document plus its generated PNG image. Reopen **Edit fill layer** to change the recipe. The composited raster is used for ordinary output; the app does not serialize GRD or claim editable Adobe exchange.
+Open **Fill layer → Import Photoshop GRD** and select a compatible preset. Its RGB and opacity tracks stay independent; their stop positions/values and fill angle can be adjusted separately. Endpoints remain fixed at 0 and 4096. Applying the gradient creates a normal native editable fill document plus its generated PNG image. Reopen **Edit fill layer** to change the recipe. The composited raster is used for ordinary output. The separate GRD stops export writes the supported preset subset below; no Photoshop-host parity is claimed.
 
 The data-only reader opens an 8BGR version-5 file with a version-16 descriptor and explicit custom RGB colors, default 50% midpoints, smoothness 0, separate ordered stops with both endpoints on each track, and 2–16 stops per track. Input is bounded to 128 KiB, bounded descriptor depth/count, and validated units. Channels are rounded to RGB8; Cut Studio interpolates the encoded RGB components and alpha separately. This is a defined native rendering, **not** a claim that Photoshop's color-managed interpolation or dithering is identical. Other smoothness, custom midpoints, noise, foreground/background colors, non-RGB, and additional descriptors/unknown fields are never converted.
 
@@ -35,3 +35,30 @@ midpoint (read-only) and one with known 0/50 interpolation (editable).
 The pinned source proves format readback, not pixel parity: it reports
 magenta/yellow, 100% / 50.196078% opacity and 100% smoothness. Only the
 independently defined editable chart is compared at five positions.
+
+
+## Export a compatible RGB stop preset
+Choose **Export GRD stops** on an editable GRD fill. This writes one standalone
+8BGR v5/descriptor v16 RGB custom-stop preset with exact 0–4096 positions, RGB8
+values, independent floating opacity stops, smoothness 0 and 50% midpoints.
+The canvas angle, overall fill opacity, canvas size and layer placement are
+not preset stop fields and are explicitly excluded. This download does not
+apply changes to the project. Unsupported/read-only entries cannot be
+exported through this action.
+
+[Adobe's Photoshop interpolation reference](https://helpx.adobe.com/ie/photoshop/using/gradient-interpolation.html)
+describes Classic as cubic and distinguishes linear-space and OKLab methods.
+Its [manifest reference](https://developer.adobe.com/firefly-services/docs/photoshop/guides/photoshop-v2/manifest-response-reference)
+defines stop midpoint and interpolation/smoothing as separate fields, but
+does not specify the Classic cubic function, coefficient mapping or
+rendering needed to reconstruct a preset with nonzero smoothing or nondefault
+midpoints. Those remain read-only, including the pinned Fantasy.grd fixture.
+The Cut Studio renderer for its supported stop subset is still defined
+encoded-RGB/alpha linear interpolation, not a Photoshop derivative.
+
+The isolated Chrome test downloads the initial GRD byte-for-byte equal to
+the independently constructed fixture. It edits a transparency stop to 90,
+downloads and imports the resulting GRD into a fresh project, and compares
+every decoded RGBA sample in the exported PNG against the previous native
+edit (exact equality). The pinned external fixture remains a negative
+control and was not executed or modified.

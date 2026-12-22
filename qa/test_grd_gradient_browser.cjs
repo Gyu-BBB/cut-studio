@@ -55,12 +55,27 @@ const check=p=>p.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-table[
  const res=await fetch(c.info+'api/save',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(project)});
  assert.ok(res.ok,await res.text());await p.goto(c.info,{waitUntil:'networkidle0'});
  await p.evaluate(()=>localStorage.setItem('cutStudioLast','grd-fixture'));await p.reload({waitUntil:'networkidle0'});
+ const grdDownloads=path.join(c.store,'grd-downloads');fs.mkdirSync(grdDownloads);
+ const session=await p.createCDPSession();
+ await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:grdDownloads});
+ const downloadGrd=async()=>{
+  clearGrd();
+  await p.click('#fill-grd-export');
+  for(let i=0;i<150;i++){
+   const file=fs.readdirSync(grdDownloads).find(f=>f.endsWith('.grd'));
+   if(file)return path.join(grdDownloads,file);
+   await new Promise(r=>setTimeout(r,50));
+  }
+  throw Error('GRD download not found.');
+ };
+ const clearGrd=()=>fs.readdirSync(grdDownloads).filter(f=>f.endsWith('.grd')).forEach(f=>fs.unlinkSync(path.join(grdDownloads,f)));
  await p.click('#fill-layer-open');
  const input=await p.$('#fill-grd-file'), upload=file=>input.uploadFile(file);
  for(const f of [short,bad]){
   await upload(f);
   await p.waitForFunction(()=>document.querySelector('#fill-layer-status').textContent.includes('지원'));
   assert.ok(await p.$eval('#fill-layer-save',e=>e.disabled));
+  assert.ok(await p.$eval('#fill-grd-export',e=>e.disabled));
   assert.equal((await p.$$('.tl-clip')).length,0);
  }
  if(process.env.CUT_STUDIO_EXTERNAL_GRD){
@@ -103,6 +118,12 @@ const check=p=>p.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-table[
   await p.click('#project-save');assert.equal((await response).status(),200);await p.waitForFunction(()=>/저장했어요|saved/i.test(document.querySelector('#project-status').textContent));
   return JSON.parse(fs.readFileSync(path.join(c.store,'projects','grd-fixture.cutstudio.json')));
  };
+ const exported=await downloadGrd();
+ assert.deepEqual(fs.readFileSync(exported),fs.readFileSync(valid)); // Independent binary generator.
+ assert.match(await p.$eval('#fill-layer-status',e=>e.textContent),/각도와 전체 불투명도는 포함하지/);
+ await upload(exported);
+ await p.waitForFunction(()=>document.querySelector('#fill-layer-status').textContent.includes('RGB와 알파 정지점'));
+ assert.equal(await p.$eval('[data-grd-stop-value=alphas-1]',e=>e.value),'75');
  await finish();const native=await save();
  assert.deepEqual(native.clips[0].fillDocument.grd,{name:'RGB alpha chart',colors:[{at:0,value:'#0c2ade'},{at:2048,value:'#84668e'},{at:4096,value:'#d4b62a'}],
    alphas:[{at:0,value:100},{at:1024,value:75},{at:3072,value:50},{at:4096,value:100}]});
@@ -121,6 +142,37 @@ const check=p=>p.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-table[
  await finish();
  assert.equal((await save()).clips[0].fillDocument.grd.alphas[1].value,90);
  await p.select('#ui-language','en');await p.click('#fill-layer-edit');
+ await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:grdDownloads});
+ const edited=await downloadGrd(), editedBytes=fs.readFileSync(edited);
+ const editable=await p.evaluate(d=>window.CutStudioGRD.toEditable(window.CutStudioGRD.parse(Uint8Array.from(d))),[...editedBytes]);
+ assert.equal(editable.alphas[1].value,90);
+ const replacement={...project,id:'grd-roundtrip',name:'GRD roundtrip'};
+ const preRoundtrip=await fetch(c.info+'api/save',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(replacement)});
+ assert.ok(preRoundtrip.ok);
+ await p.click('#fill-layer-close');
+ await p.click('#export-frame-png');
+ async function waitImage(dir){
+  for(let i=0;i<150;i++){
+   const p=fs.readdirSync(dir).find(f=>f.endsWith('.png'));
+   if(p)return path.join(dir,p);
+   await new Promise(r=>setTimeout(r,50));
+  }
+  throw Error('Missing rendered PNG');
+ }
+ const trueEdited=await waitImage(grdDownloads);
+ const decode=(f)=>execFileSync(ff,['-v','error','-i',f,'-pix_fmt','rgba','-frames:v','1','-f','rawvideo','-'],{maxBuffer:W*H*4+65536});
+ const beforeRoundtrip=decode(trueEdited);
+ await p.evaluate(()=>localStorage.setItem('cutStudioLast','grd-roundtrip'));await p.reload({waitUntil:'networkidle0'});
+ await p.waitForFunction(()=>document.querySelector('#project-name').value==='GRD roundtrip');
+ await p.click('#fill-layer-open');await (await p.$('#fill-grd-file')).uploadFile(edited);
+ await p.waitForFunction(()=>document.querySelector('#fill-layer-mode').value==='grd');
+ assert.equal(await p.$eval('[data-grd-stop-value=alphas-1]',e=>e.value),'90');
+ await finish();
+ const regen=path.join(c.store,'regen');fs.mkdirSync(regen);
+ await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:regen});
+ await p.click('#export-frame-png');
+ assert.deepEqual(decode(await waitImage(regen)),beforeRoundtrip);
+ await p.click('#fill-layer-edit');
  assert.match(await p.$eval('#fill-grd-stops legend',n=>n.textContent),/Color stops/);
  assert.deepEqual(c.errors,[]);
  console.log('PST-08 collection PASS: actual downloadable PNG five stops, maximum RGB delta 2 and alpha delta 1; native independent stop edit/reopen, unsupported inputs rejected.',actual);

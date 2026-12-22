@@ -25,11 +25,11 @@
     const dialog=$('fill-layer-dialog'), form=$('fill-layer-form'), preview=$('fill-layer-preview');
     let selected=null, draft=null, busy=false, generation=0, importBlocked=false;
     const grdFile=$('fill-grd-file'), grdStops=$('fill-grd-stops');
-    const GRD=window.CutStudioGRD;
+    const GRD=window.CutStudioGRD, grdExport=$('fill-grd-export');
     const grdInspect=$('fill-grd-inspect'), grdChoose=$('fill-grd-selection'), grdUse=$('fill-grd-use'), readout=$('fill-grd-inspect-values');
     let entries=[];
     const node=(type,text)=>{const el=document.createElement(type);el.textContent=text;return el;};
-    function lockImport(lock){importBlocked=lock;$('fill-layer-save').disabled=lock;}
+    function lockImport(lock){importBlocked=lock;$('fill-layer-save').disabled=lock;grdExport.disabled=lock;}
     function resetImport(){
       entries=[];grdInspect.hidden=true;grdChoose.replaceChildren();readout.replaceChildren();grdUse.hidden=true;
     }
@@ -109,7 +109,9 @@
       $('fill-layer-first-control').hidden=draft.mode==='grd';
       $('fill-layer-second-control').hidden=draft.mode==='solid'||draft.mode==='grd';
       $('fill-layer-angle-control').hidden=!['gradient','grd'].includes(draft.mode);
-      grdStops.hidden=draft.mode!=='grd';
+      grdStops.hidden=grdExport.hidden=draft.mode!=='grd';
+      grdExport.textContent=msg('GRD 정지점 저장','Export GRD stops');
+      grdExport.title=msg('RGB와 불투명도 정지점만 저장해요. 채우기 각도와 전체 불투명도는 포함하지 않아요.', 'Export RGB and opacity stops only. Fill angle and overall opacity are not included.');
       $('fill-layer-size-control').hidden=draft.mode!=='checker';
       draw(preview,draft);
     };
@@ -154,9 +156,22 @@
         status(msg('지원하는 Photoshop GRD v5 RGB 사용자 정지점 파일이 아니에요.','This is not a supported Photoshop GRD v5 custom RGB stop file.'));
       }
     });
+    grdExport.addEventListener('click',()=>{
+      if(importBlocked||busy||draft?.mode!=='grd'||!draft.grd)return;
+      try{
+        const bytes=GRD.encode(draft.grd);
+        const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+        const link=document.createElement('a');link.href=url;link.download='cut-studio-gradient.grd';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+        status(msg('RGB와 불투명도 정지점을 저장했어요. 각도와 전체 불투명도는 포함하지 않았어요.',
+          'Saved RGB and opacity stops. Fill angle and overall opacity were not included.'));
+      }catch{
+        status(msg('이 정지점은 GRD로 저장할 수 없어요.','These stops cannot be written as a GRD.'));
+      }
+    });
     const read=ev=>{
       if(ev.target===grdFile||grdStops.contains(ev.target)||grdInspect.contains(ev.target))return;
-      if(ev.target===$('fill-layer-mode')&&importBlocked){importBlocked=false;$('fill-layer-save').disabled=false;status('');}
+      if(ev.target===$('fill-layer-mode')&&importBlocked){lockImport(false);status('');}
       draft.mode=$('fill-layer-mode').value;draft.first=$('fill-layer-first').value;draft.second=$('fill-layer-second').value;
       for(const [key,[lo,hi]] of Object.entries(limits)){
         const v=$('fill-layer-'+key).valueAsNumber;
@@ -170,14 +185,14 @@
       e.preventDefault();if(busy||importBlocked)return;
       const selectedContext=selected, data=clone(draft);
       if(data.mode!=='grd')delete data.grd;
-      busy=true;generation++;grdFile.disabled=$('fill-layer-save').disabled=$('fill-layer-close').disabled=true;
+      busy=true;generation++;grdExport.disabled=grdFile.disabled=$('fill-layer-save').disabled=$('fill-layer-close').disabled=true;
       try{
         const target=document.createElement('canvas');target.width=data.width;target.height=data.height;draw(target,data);
         const blob=await new Promise(r=>target.toBlob(r,'image/png'));
         if(!blob)throw Error(msg('채우기 이미지를 만들지 못했어요.','Could not create the fill image.'));
         await commit(selectedContext,data,blob);dialog.close();notify(msg('편집 가능한 채우기 레이어를 저장했어요.','Saved the editable fill layer.'));
       }catch(err){status(err.message);}
-      finally{busy=false;grdFile.disabled=$('fill-layer-save').disabled=$('fill-layer-close').disabled=false;}
+      finally{busy=false;grdExport.disabled=grdFile.disabled=$('fill-layer-save').disabled=$('fill-layer-close').disabled=false;}
     });
     return {open,label:()=>msg('채우기 레이어 편집','Edit fill layer')};
   }

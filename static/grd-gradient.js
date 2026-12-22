@@ -105,6 +105,43 @@ function toEditable(preset){
  return {name:preset.name,colors:preset.colors.map(({at,value})=>({at,value})),
     alphas:preset.alphas.map(({at,value})=>({at,value}))};
 }
+function encode(preset){
+ if(!preset||typeof preset.name!=='string'||preset.name.length>120)unsupported();
+ const name=preset.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim();
+ for(const [list,isColor] of [[preset.colors,true],[preset.alphas,false]]){
+  if(!Array.isArray(list)||list.some(x=>!x||typeof x!=='object'))unsupported();
+  ordered(list);
+  for(const row of list){
+   if(!row||typeof row!=='object')unsupported();
+   loc(row.at);
+   if(isColor?typeof row.value!=='string'||!/^#[\da-f]{6}$/i.test(row.value):!check(row.value,0,100))unsupported();
+  }
+ }
+ const output=[];
+ const n=(v,size)=>{const a=new ArrayBuffer(size),d=new DataView(a);if(size===2)d.setUint16(0,v);else d.setUint32(0,v);output.push(...new Uint8Array(a));};
+ const text=(v)=>{for(const ch of v)output.push(ch.charCodeAt(0));};
+ const id=(v)=>{n(v.length===4?0:v.length,4);text(v);};
+ const string=(v)=>{n(v.length+1,4);for(let j=0;j<v.length;j++)n(v.charCodeAt(j),2);n(0,2);};
+ const double=(v)=>{const a=new ArrayBuffer(8);new DataView(a).setFloat64(0,v);output.push(...new Uint8Array(a));};
+ const field=(key,type,write)=>{id(key);text(type);write();};
+ const object=(cls,fields)=>{string('');id(cls);n(fields.length,4);for(const f of fields)field(...f);};
+ const list=(rows,write)=>{n(rows.length,4);for(const row of rows){text('Objc');write(row);}};
+ const enumValue=(type,value)=>{id(type);id(value);};
+ const location=at=>['Lctn','long',()=>n(at,4)],mid=['Mdpn','long',()=>n(50,4)];
+ const writeColor=({at,value})=>object('Clrt',[
+  ['Type','enum',()=>enumValue('Clry','UsrS')],location(at),mid,
+  ['Clr ','Objc',()=>object('RGBC',['Rd  ','Grn ','Bl  '].map((key,i)=>[key,'doub',()=>double(parseInt(value.slice(1+2*i,3+2*i),16))]))]
+ ]);
+ const writeAlpha=({at,value})=>object('TrnS',[location(at),mid,['Opct','UntF',()=>{text('#Prc');double(value);}]]);
+ const writeGradient=()=>object('Grdn',[
+  ['Nm  ','TEXT',()=>string(name)],['GrdF','enum',()=>enumValue('GrdF','CstS')],
+  ['Intr','doub',()=>double(0)],['Clrs','VlLs',()=>list(preset.colors,writeColor)],
+  ['Trns','VlLs',()=>list(preset.alphas,writeAlpha)]
+ ]);
+ text('8BGR');n(5,2);n(16,4);
+ object('null',[['GrdL','VlLs',()=>list([preset],()=>object('Grdn',[['Grad','Objc',writeGradient]]))]]);
+ return Uint8Array.from(output);
+}
 function raster(canvas,g,angle,opacity){
  const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h),px=img.data;
  const channels=s=>[1,3,5].map(v=>parseInt(s.slice(v,v+2),16));
@@ -128,5 +165,5 @@ function raster(canvas,g,angle,opacity){
  }
  ctx.putImageData(img,0,0);
 }
-window.CutStudioGRD=Object.freeze({parse,inspect,toEditable,raster,MAX_FILE});
+window.CutStudioGRD=Object.freeze({parse,inspect,toEditable,encode,raster,MAX_FILE});
 })();
