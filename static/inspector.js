@@ -3,6 +3,8 @@ window.CutStudioLocale = (() => {
   'use strict';
   const english = {
   "글로우 렌더링 한도를 넘었어요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Glow rendering exceeds the limit. Shorten affected clips or reduce their count or resolution.",
+  "노이즈·그레인은 교환 형식으로 보존할 수 없어요. 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve noise reduction or grain. Export a flattened render instead.",
+  "노이즈·그레인 렌더 한도를 넘었어요. 효과가 걸린 길이, 개수 또는 해상도를 줄이세요.": "Noise and grain rendering budget exceeded. Reduce the affected duration, number of clips, or resolution.",
   "렌즈 효과는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve lens distortion. Export a flattened render instead.",
   "렌즈 효과 렌더링 한도를 넘었어요. 효과가 걸린 길이, 개수 또는 해상도를 줄이세요.": "Lens rendering budget exceeded. Reduce the affected duration, number of clips, or resolution.",
   "글로우는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve glow. Export MP4 or another flattened render instead.",
