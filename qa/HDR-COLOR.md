@@ -15,8 +15,9 @@ of the source or HDR metadata. Studio-range luma/chroma are bounded; saturated
 BT.2020 colors can change or clip in the smaller Rec.709 gamut. Supported input:
 one H.264/HEVC video with optional mono/stereo AAC, MP4/MOV/M4V, at most
 1920×1080 even dimensions, 30s, 1800 decoded frames and 256 MiB. Stream and all
-decoded frames must agree with required color tags; display/mastering, HDR10+
-or Dolby Vision metadata, additional streams, and ambiguous tags are refused.
+decoded frames must agree with required color tags. Only the narrow in-band
+static HDR10 scope below is accepted; additional streams, HDR10+, Dolby Vision,
+ambiguous tags and other display metadata are refused.
 Ordinary import refuses explicitly HDR-tagged sources instead of tone-mapping
 or making an unconverted compatibility preview. Previously imported assets
 and untagged sources are not reclassified.
@@ -174,3 +175,37 @@ HLG reference equations gave maximum luma error 1/255 and 0/255
 respectively; picture and sound were never externally transmitted.
 Existing CFR PQ and HLG tests still pass. No 4K, iPhone metadata
 interpretation, mixed HDR workspace or HDR output claims.
+
+
+## PQ SDR copy with supported in-band HDR10 mastering
+
+The explicit PQ import also accepts a verified static HDR10 subset: HEVC Main
+10 `hvc1`/`hev1`, P3-D65 or BT.2020-D65 mastering primaries, exactly 1000
+cd/m² mastering maximum, black within 0–0.05 cd/m² and
+0 < MaxFALL ≤ MaxCLL ≤ 1000. Both static fields are required and must be
+identical on every decoded frame; any separately visible stream declaration
+must agree. This is an **in-band only** path, so MP4/MOV visual sample-entry
+boxes carrying a second HDR declaration, ambient data, or Dolby Vision are
+refused, along with dynamic/changed/missing/conflicting metadata. The editor
+does not measure true MaxCLL or infer producer intent from metadata.
+
+These fields describe the declared mastering display and content limits
+([FFmpeg mastering display](https://ffmpeg.org/doxygen/trunk/structAVMasteringDisplayMetadata.html),
+[light levels](https://ffmpeg.org/doxygen/trunk/structAVContentLightMetadata.html)).
+P3 mastering does not retag BT.2020-coded samples as P3. The same fixed
+1000→100 cd/m² PQ SDR tone curve is applied; the output still has no HDR10
+metadata. Source monitor shows the verified declaration as input provenance.
+Original media and A/V clock verification stay unchanged; arbitrary PQ
+mastering, HDR10+ and HDR output are not supported.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_pq_hdr10_browser.cjs
+PYTHONPATH=. python3 -B -m unittest qa.test_pq_hdr10 qa.test_hlg_container
+```
+
+Mac Chrome verified actual P3-D65 and BT.2020-D65 HDR10 chart imports and
+downloaded SDR copies: six independent ST 2084 patches each matched
+(0/255 luma error), PTS and decoded AAC unchanged, and output frames carried
+only the expected Rec.709 color tags. 4000-nit, MaxCLL 1200 and non-D65
+declarations produced no new asset. Separate guards test conflicting or
+missing metadata and HDR10+/Dolby Vision markers.

@@ -1,4 +1,4 @@
-"""Conservative ISO base media sample-entry check for plain HLG only.
+"""Conservative ISO base media sample-entry check for plain HLG or in-band PQ.
 
 Read atom headers and seek over media data. This is not a QuickTime
 demuxer and it never decodes/opens nested or linked content.

@@ -4,6 +4,8 @@ import subprocess
 from fractions import Fraction
 from math import lcm
 
+import pq_hdr10
+
 COLOR_KEYS = ('color_primaries', 'color_transfer', 'color_space', 'color_range', 'pix_fmt')
 HLG = ('bt2020', 'arib-std-b67', 'bt2020nc', 'tv', 'yuv420p10le')
 PQ = ('bt2020', 'smpte2084', 'bt2020nc', 'tv', 'yuv420p10le')
@@ -109,10 +111,10 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
             or any(s.get('codec_type') not in {'video', 'audio'} for s in streams)
             or len(a) > 1 or any(s.get('codec_name') != 'aac' or s.get('channels') not in (1,2) for s in a)
             or v.get('codec_name') not in {'hevc', 'h264'} or key(v) != gamut
-            or v.get('side_data_list') or not 0 < duration <= 30
+            or (hlg and v.get('side_data_list')) or not 0 < duration <= 30
             or not 2 <= w <= 1920 or not 2 <= h <= 1080 or w % 2 or h % 2):
         if hlg:raise ValueError(HLG_SOURCE)
-        raise ValueError('SDR 사본은 30초 이내의 표시 메타데이터 없는 단일 10비트 BT.2020 PQ 영상만 지원해요.')
+        raise ValueError('SDR 사본은 30초 이내의 지원되는 단일 10비트 BT.2020 PQ 영상만 가져올 수 있어요.')
     if hlg:
         from hlg_container import plain_visual_entry, UnsupportedHLGContainer
         try:plain_visual_entry(source)
@@ -125,15 +127,22 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
         def frames_of(path,suffix):
             scan=subprocess.run([ffprobe, '-v', 'error', *file_input(suffix), '-enable_drefs','0','-use_absolute_path','0','-select_streams', 'v:0',
                                  '-show_frames', '-show_entries',
-                                 'frame=best_effort_timestamp,width,height,color_range,color_space,color_primaries,color_transfer,pix_fmt,interlaced_frame:frame_side_data=side_data_type',
+                                 'frame=best_effort_timestamp,width,height,color_range,color_space,color_primaries,color_transfer,pix_fmt,interlaced_frame'+pq_hdr10.SIDEDATA_QUERY,
                                  '-of', 'json', str(path)],capture_output=True,check=True,timeout=12)
             if scan.stderr:raise ValueError(TIMING)
             return json.loads(scan.stdout)['frames']
         frames=frames_of(source,ext)
-        if (not frames or len(frames) > 1800 or any(key(f) != gamut or (f.get('width'),f.get('height'))!=(w,h) or hlg and f.get('interlaced_frame')!=0 or
-                any(str(s.get('side_data_type', '')) not in {'H.264 User Data Unregistered SEI message', 'H.265 User Data Unregistered SEI message'}
-                    for s in f.get('side_data_list', [])) for f in frames)):
+        if (not frames or len(frames)>1800 or any(key(f)!=gamut or (f.get('width'),f.get('height'))!=(w,h)
+                or hlg and (f.get('interlaced_frame')!=0 or any(row.get('side_data_type') not in pq_hdr10.LEGACY_SIDE
+                    for row in f.get('side_data_list',[]))) for f in frames)):
             raise ValueError('프레임별 HDR 색상 태그가 일치하지 않거나 추가 HDR 메타데이터가 있어요.')
+        mastering=None if hlg else pq_hdr10.verify(v,frames)
+        if mastering:
+            from hlg_container import plain_visual_entry, UnsupportedHLGContainer
+            # Only one source of static declarations is accepted: the
+            # matching in-band SEI across decoded frames, not MOV boxes.
+            try:plain_visual_entry(source)
+            except (OSError,UnsupportedHLGContainer) as error:raise ValueError(pq_hdr10.UNSUPPORTED) from error
         if Fraction(info['format']['start_time'])!=0:raise ValueError(TIMING)
         scale,times,video_duration=_clock(v,frames)
         original_audio=_audio_clock(a,source,ext,ffprobe,file_input)
@@ -172,4 +181,4 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
     except (OSError, subprocess.SubprocessError, KeyError, StopIteration, ZeroDivisionError, TypeError) as e:
         if hlg:raise ValueError('HLG를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
         raise ValueError('PQ를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
-    return {'mode':mode,'input':tags(v)}
+    return {'mode':mode,'input':tags(v),**({'mastering':mastering} if mastering else {})}

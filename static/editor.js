@@ -964,6 +964,10 @@
       add('톤매핑',tr(asset.colorConversion.input.color_transfer==='arib-std-b67'
         ?'Möbius · HLG 기준 화면 1000니트 → Rec.709 SDR 100니트'
         :'Möbius · PQ 1000니트 기준 → Rec.709 SDR 100니트'));
+      if(asset.colorConversion.mastering){
+        const {primaries,peakNits,maxContentNits,maxAverageNits}=asset.colorConversion.mastering;
+        add('원본 HDR10 표시 정보',tr('{0} · 최대 {1}니트 · MaxCLL {2} · MaxFALL {3}',primaries,peakNits,maxContentNits,maxAverageNits));
+      }
       if(['arib-std-b67','smpte2084'].includes(asset.colorConversion.input.color_transfer)){
         const link=el('a',asset.colorConversion.input.color_transfer==='arib-std-b67'?'source-download-hlg-sdr':'source-download-pq-sdr',tr('변환한 Rec.709 MP4 다운로드'));
         link.href='/media/'+encodeURIComponent(asset.id);link.download=asset.name;
