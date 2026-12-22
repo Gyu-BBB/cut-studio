@@ -31,6 +31,7 @@ python3 -m venv .venv-mcp
 | `list_projects` | `limit` (기본 10, 최대 25), `after_project_id` (다음 페이지에 사용) | 안정 프로젝트 ID, 리비전, 해상도·FPS, 전체 프레임 길이, 트랙·클립 종류별 개수, `nextAfterProjectId` 및 이번 페이지에서 건너뛴 무효 저장본 수 |
 | `get_timeline` | `project_id`, `start_frame` (기본 0), `end_frame_exclusive` (기본 타임라인 끝), `limit` (기본 50, 최대 100), `offset` (기본 0), `expected_revision` (선택) | 조회 범위, 리비전, 트랙 ID·종류·잠금/뮤트, 클립 ID·트랙 ID·종류·시작/끝/길이·소스 시작 프레임, 범위 내 전체 클립 수와 `nextOffset` |
 | `get_timeline_guides` | `project_id`, `expected_revision` (필수) | 정렬된 마커 프레임과 저장된 내보내기 In/Out 및 상태. 마커 이름·ID는 제외. |
+| `get_track_states` | `project_id`, `expected_revision` (필수) | 저장 트랙 순서, 잠금·뮤트·동기 리플 설정, 캡션 구분, 오디오 솔로·게인과 실효 표시·믹스 허용 상태. 이름 없이 조회. |
 | `get_clip_details` | `project_id`, `clip_id`, `expected_revision` (필수) | 해당 클립의 기술 메타데이터와 트랙 잠금/뮤트, 같은 트랙에서 이전 클립 끝과 다음 클립 시작, 겹친 클립 수 |
 | `preview_split` | `project_id`, `clip_id`, `at_frame`, `expected_revision` (필수) | 분할 전 클립의 범위와 가상의 왼쪽·오른쪽 조각의 시퀀스/소스 범위. 새 조각은 아직 ID가 없고 미디어 ID나 경로는 반환하지 않음. |
 | `preview_split_batch` | `project_id`, `splits` (1–8개의 서로 다른 `{"clip_id": "...", "at_frame": 정수}`), `expected_revision` (필수) | 요청 순서대로 분할 전후의 시퀀스/소스 범위와 현재·예상 클립 수. 모두 검증할 때만 계획을 반환. |
@@ -66,3 +67,7 @@ Mac mini의 임시 Python 3.13 가상환경에 공식 SDK 2.4.0을 설치하고,
 `preview_trim`은 저장 리비전과 프로젝트·클립 ID, 정수 시퀀스 프레임 `start_frame`, `end_frame_exclusive`를 받습니다. 현재 길이보다 짧고 비어 있지 않은 내부 범위만 예측합니다. 두 경계는 원래 클립의 끝점에 닿아도 되며, 한 프레임만 남기는 것도 가능합니다. 반환하는 시작·끝은 각각 반개구간의 시퀀스·소스 프레임입니다. 소스 범위는 기존 In에서 앞부분이 줄어든 프레임만큼 이동합니다. 같은 클립 ID가 유지되고, 다른 클립은 움직이지 않습니다. 실제 실행·원본 확장·리플 트림·쓰기·미디어 열기를 하지 않습니다. 링크·잠금·리타임·전환·페이드·시간 의존 효과 등 보존 가능성을 확인하지 못한 경우 고정 코드로 거절합니다.
 
 공식 MCP SDK stdio에서 24·30·60 FPS, 양쪽·한쪽 경계와 한 프레임 결과, 리비전·경계·잠금 거절 및 파일 바이트 불변을 검증했습니다.
+
+### 트랙 표시와 오디오 믹스 상태
+
+`get_track_states`에서 `visualLayerEnabled`는 뮤트되지 않은 영상 트랙인지, `audioMixEnabled`는 트랙 차원에서 오디오 믹스를 허용하는지를 나타냅니다. 뮤트된 솔로는 다른 트랙을 막지 않으며, 활성 오디오 솔로가 영상 표시를 끄지는 않습니다. 캡션에는 믹서 제어가 없고 기존 저장 정규화처럼 오디오 솔로·게인을 반영하지 않습니다. 이 값은 미디어 존재, 재생 위치, 클립 음량, 실제 신호·라우드니스를 나타내지 않습니다. 파일·미디어를 열거나 편집하지 않습니다(기존 승인된 저장 JSON만 읽습니다).

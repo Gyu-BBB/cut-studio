@@ -229,6 +229,37 @@ class ProjectStore:
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
 
+    def get_track_states(self, project_id, expected_revision):
+        """Project saved track controls and effective gates, not media or loudness."""
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary, tracks, _, project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        rows=[]
+        for raw, track in zip(project['tracks'], tracks):
+            is_caption = track['type']=='visual' and raw.get('role')=='caption'
+            if any(k in raw and type(raw[k]) is not bool for k in ('audioSolo','syncRipple')):
+                _fault('INVALID_PROJECT')
+            gain=raw.get('audioGainDb',0)
+            if type(gain) not in (int,float) or not -36<=gain<=12 or abs(gain-round(gain,1))>1e-8:
+                _fault('INVALID_PROJECT')
+            # The saved-project normalizer strips mixer controls from caption tracks.
+            if is_caption:
+                gain=0
+            solo = not is_caption and raw.get('audioSolo',False)
+            rows.append({**track,'isCaption':is_caption,'audioSolo':solo,'audioGainDb':gain,
+                         'syncRipple':raw.get('syncRipple',False)})
+        active_solo=any(row['audioSolo'] and not row['muted'] for row in rows)
+        for row in rows:
+            row['visualLayerEnabled']=row['type']=='visual' and not row['muted']
+            row['audioMixEnabled']=(not row['isCaption'] and not row['muted']
+                                   and (not active_solo or row['audioSolo']))
+        return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,
+                'audioSoloActive':active_solo,'tracks':rows}
+
     def get_timeline_guides(self, project_id, expected_revision):
         """Read marker positions and authored export bounds without exposing labels."""
         _id(project_id)

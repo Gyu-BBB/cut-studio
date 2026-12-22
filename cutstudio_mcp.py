@@ -50,6 +50,23 @@ class Track(TypedDict):
     muted: bool
     locked: bool
 
+class TrackState(Track):
+    isCaption: bool
+    audioSolo: bool
+    audioGainDb: float
+    syncRipple: bool
+    visualLayerEnabled: bool
+    audioMixEnabled: bool
+
+
+class TrackStates(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    audioSoloActive: bool
+    tracks: list[TrackState]
+
+
 class Clip(TypedDict):
     clipId: str
     trackId: str
@@ -292,6 +309,8 @@ class ScopedToolServer(MCPServer):
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
+        'get_track_states': (TypeAdapter(TimelineGuidesArguments),
+            TimelineGuidesArguments.__required_keys__, 'INVALID_TRACK_STATES_ARGUMENTS'),
         'get_timeline_guides': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_GUIDES_ARGUMENTS'),
         'preview_split_batch': (TypeAdapter(SplitBatchArguments),
@@ -338,6 +357,12 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                      limit:ClipLimit=50,offset:ClipOffset=0,expected_revision:Revision|None=None)->Timeline:
         """Read saved tracks and time windows. Frames are zero-based and ranges are [start, end)."""
         try:return store.get_timeline(project_id,start_frame,end_frame_exclusive,limit,offset,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def get_track_states(project_id:ProjectId,expected_revision:Revision)->TrackStates:
+        """Read saved track controls and effective audio/visual gates at an exact revision. No media or writes."""
+        try:return store.get_track_states(project_id,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
     @server.tool(annotations=safety)

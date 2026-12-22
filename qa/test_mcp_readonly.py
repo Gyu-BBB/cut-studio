@@ -293,7 +293,7 @@ class ProtocolTest(unittest.TestCase):
                         self.assertEqual(init.server_info.name,'Cut Studio Read Only')
                         self.assertTrue(init.protocol_version)
                         listed=await client.list_tools()
-                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_timeline_guides','get_clip_details','preview_split','preview_split_batch','preview_trim'})
+                        self.assertEqual({x.name for x in listed.tools},{'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim'})
                         for t in listed.tools:
                             self.assertTrue(t.annotations.read_only_hint)
                             self.assertFalse(t.annotations.open_world_hint)
