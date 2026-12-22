@@ -4814,6 +4814,42 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+GRDSide=Annotated[int,Field(strict=True,ge=1,le=1920)]
+GRDAngle=Annotated[int,Field(strict=True,ge=0,le=359)]
+GRDOpacity=Annotated[int,Field(strict=True,ge=0,le=100)]
+GRDEndpoint=Literal[0,4096]
+
+
+class ApprovedGRDPreviewArguments(TypedDict):
+    approval_id: Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+    width: GRDSide
+    height: GRDSide
+    angle: GRDAngle
+    opacity_percent: GRDOpacity
+
+
+class GRDColorStop(TypedDict):
+    at: GRDEndpoint
+    value: Annotated[str,Field(strict=True,pattern=r'^#[0-9a-f]{6}$')]
+
+
+class GRDAlphaStop(TypedDict):
+    at: GRDEndpoint
+    value: Annotated[float,Field(ge=0,le=100)]
+
+
+class ApprovedGRDPreview(TypedDict):
+    kind: Literal['approved_grd_two_endpoint_preview']
+    width: GRDSide
+    height: GRDSide
+    angle: GRDAngle
+    opacityPercent: GRDOpacity
+    colors: Annotated[list[GRDColorStop],Field(min_length=2,max_length=2)]
+    alphas: Annotated[list[GRDAlphaStop],Field(min_length=2,max_length=2)]
+    namesIncluded: Literal[False]
+    registeredInEditor: Literal[False]
+
+
 PATScale=Annotated[int,Field(strict=True,ge=1,le=8)]
 PATRepeat=Annotated[int,Field(strict=True,ge=1,le=16)]
 
@@ -4962,6 +4998,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
+            ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
         'get_approved_pat_layout': (TypeAdapter(ApprovedPATLayoutArguments),
             ApprovedPATLayoutArguments.__required_keys__, 'INVALID_PAT_LAYOUT_ARGUMENTS'),
         'get_approved_ase_palette': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5507,6 +5545,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_grd_preview=False,
     allow_pat_layout=False,
     allow_ase_palette=False,
     allow_audio_import=False,
@@ -5756,6 +5795,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_grd_preview,
         allow_pat_layout,
         allow_ase_palette,
         allow_audio_import,
@@ -5871,6 +5911,7 @@ def create_server(
         'Cut Studio Approved PSD Raster Layer Import' if allow_psd_raster_layers else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved GRD Preview' if allow_grd_preview else
         'Cut Studio Approved PAT Layout' if allow_pat_layout else
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
@@ -6453,6 +6494,18 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_grd_preview:
+        from mcp_grd_preview import ApprovedGRDPreviewStore
+        if not isinstance(store,ApprovedGRDPreviewStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_grd_preview(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')],
+                                     width:GRDSide,height:GRDSide,angle:GRDAngle,
+                                     opacity_percent:GRDOpacity)->ApprovedGRDPreview:
+            """Inspect exact staged linear GRD endpoints and native application geometry without registering a layer."""
+            try:return store.get_approved_grd_preview(approval_id,width,height,angle,opacity_percent)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_pat_layout:
@@ -9095,6 +9148,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-grd-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect exact staged simple linear two-endpoint RGB and alpha GRD (up to 4 KiB).')
     modes.add_argument('--approve-pat-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only exact staged opaque raw RGB8 PAT (16 KiB / 64px tile) and native layout bounds.')
     modes.add_argument('--approve-ase-palette',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -9734,6 +9789,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_grd_preview is not None:
+            from mcp_grd_preview import ApprovedGRDPreviewStore
+            if len(args.approve_grd_preview)!=1:raise ReadFault('INVALID_GRD_PREVIEW_APPROVAL')
+            store=ApprovedGRDPreviewStore(args.data_root,tuple(args.approve_grd_preview[0]))
         elif args.approve_pat_layout is not None:
             from mcp_approved_pat_layout import ApprovedPATLayoutStore
             if len(args.approve_pat_layout)!=1:raise ReadFault('INVALID_PAT_LAYOUT_APPROVAL')
@@ -10766,6 +10825,7 @@ def main():
                       allow_psd_raster_layers=args.approve_psd_pixel_layers is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_grd_preview=args.approve_grd_preview is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,
                       allow_audio_import=args.approve_audio_import is not None,
