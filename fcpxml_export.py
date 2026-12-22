@@ -82,7 +82,11 @@ def video_fields(probe,asset,fps):
     if duration is None or duration<=0:raise ValueError('FCPXML 원본 비디오 스트림의 정확한 길이를 알 수 없어요: '+label)
     return width,height,math.floor(duration*fps)
 
-def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
+def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=None):
+    # The separately scoped timing-only output has no physical file to probe.
+    # It uses a trusted, local stored-clock descriptor adapter, never caller XML.
+    if offline_source is not None and (inspect is not None or include_wav):
+        raise ValueError('Offline timing-only FCPXML cannot include inspected or connected media.')
     fps=project.get('fps')
     if fps not in RATES or (project.get('width'),project.get('height')) not in PROFILES:
         raise ValueError('FCPXML은 지원 해상도의 정수 24/25/30/50/60fps 프로젝트만 내보내요.')
@@ -142,8 +146,13 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
             if key in claims and claims[key]!=aid:
                 raise ValueError('FCPXML에 같은 파일 이름으로 서로 다른 원본을 넣을 수 없어요: '+label)
             claims[key]=aid
-            observed=inspect(path)
-            w,h,available=video_fields(observed,asset,fps)
+            if offline_source is None:
+                observed=inspect(path)
+                w,h,available=video_fields(observed,asset,fps)
+            else:
+                w,h,available=offline_source(aid)
+                if asset.get('hasAudio') is not False or (w,h)!=(asset.get('width'),asset.get('height')):
+                    raise ValueError('Unverified offline FCPXML source geometry.')
             if include_wav and any(st.get('codec_type')=='audio' for st in observed.get('streams',[]))!=bool(asset.get('hasAudio')):
                 raise ValueError('FCPXML 영상 원본의 현재 오디오 구조가 등록 정보와 달라요.')
             if available<=0:raise ValueError('FCPXML에 넣을 원본 프레임이 없어요: '+label)

@@ -65,6 +65,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-proxy-original-render':('project','asset','1','4',rev,'1'*64,'2'*64),
                 '--approve-short-proxy':('project','asset',rev,'1'*64),
                 '--approve-video-import':('1'*32,'2'*64),
+                '--approve-offline-fcpxml-export':('project',rev),
                 '--approve-edl-export':('project',rev),
                 '--approve-project-package':('project',rev,'asset','1'*64),
                 '--approve-new-project':('720p30',),

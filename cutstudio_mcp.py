@@ -4493,6 +4493,22 @@ class ApprovedVideoImportReceipt(TypedDict):
     height: int
 
 
+class ApprovedOfflineFCPXMLResult(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_native_offline_fcpxml']
+    projectId: ProjectId
+    revision: Revision
+    artifactId: FractionalProjectId
+    sha256: NativeNestedRevision
+    fps: Literal[24,25,30,50,60]
+    cutCount: int
+    published: Literal[True]
+    redactedLabels: Literal[True]
+    fcpxmlVersion: Literal['1.14']
+    requiresManualRelink: Literal[True]
+    physicalSourcesProbed: Literal[False]
+
+
 class ApprovedEDLResult(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_native_ndf_edl']
@@ -4563,6 +4579,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AUDIO_IMPORT_ARGUMENTS'),
         'apply_approved_video_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VIDEO_IMPORT_ARGUMENTS'),
+        'apply_approved_offline_fcpxml_export': (TypeAdapter(ApprovedPackageArguments),
+            ApprovedPackageArguments.__required_keys__, 'INVALID_OFFLINE_FCPXML_ARGUMENTS'),
         'apply_approved_edl_export': (TypeAdapter(ApprovedPackageArguments),
             ApprovedPackageArguments.__required_keys__, 'INVALID_EDL_ARGUMENTS'),
         'apply_approved_project_package': (TypeAdapter(ApprovedPackageArguments),
@@ -5059,6 +5077,7 @@ def create_server(
     allow_sdr_white_balance_preview=False,
     allow_sdr_white_balance_copy=False,
     allow_new_project=False,
+    allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
     allow_audio_import=False,
@@ -5285,6 +5304,7 @@ def create_server(
         allow_sdr_white_balance_preview,
         allow_sdr_white_balance_copy,
         allow_new_project,
+        allow_offline_fcpxml,
         allow_edl,
         allow_package,
         allow_audio_import,
@@ -5399,6 +5419,7 @@ def create_server(
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
         'Cut Studio Approved Preview Recovery' if allow_preview_recovery else
         'Cut Studio Approved Video Import' if allow_video_import else
+        'Cut Studio Approved Offline FCPXML' if allow_offline_fcpxml else
         'Cut Studio Approved Private EDL' if allow_edl else
         'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
@@ -6032,6 +6053,17 @@ def create_server(
         def apply_approved_video_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedVideoImportReceipt:
             """Register one explicit operator-staged browser-native MP4, without returning contents."""
             try:return store.apply_approved_video_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_offline_fcpxml:
+        from mcp_approved_fcpxml import ApprovedOfflineFCPXMLStore
+        if not isinstance(store,ApprovedOfflineFCPXMLStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_offline_fcpxml_export(project_id:ProjectId,expected_revision:Revision)->ApprovedOfflineFCPXMLResult:
+            """Publish one private FCPXML 1.14 timing-only file with offline placeholder refs; manual relink is required."""
+            try:return store.apply_approved_offline_fcpxml_export(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_edl:
@@ -8319,6 +8351,8 @@ def main():
     modes.add_argument('--approve-video-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged MP4 whose exact SHA256 was approved.')
+    modes.add_argument('--approve-offline-fcpxml-export',nargs=2,action='append',metavar=('PROJECT','REVISION'),
+                       help='Approve one private offline timing-only FCPXML 1.14 from one exact saved revision.')
     modes.add_argument('--approve-edl-export',nargs=2,action='append',metavar=('PROJECT','REVISION'),
                        help='Approve one private redacted CMX3600 NDF hard-cut export at an exact saved revision.')
     modes.add_argument('--approve-project-package',nargs=4,action='append',
@@ -8898,6 +8932,10 @@ def main():
             if len(args.approve_video_import)!=1:
                 raise ReadFault('INVALID_VIDEO_IMPORT_APPROVAL')
             store=ApprovedVideoImportStore(args.data_root,tuple(args.approve_video_import[0]))
+        elif args.approve_offline_fcpxml_export is not None:
+            from mcp_approved_fcpxml import ApprovedOfflineFCPXMLStore
+            if len(args.approve_offline_fcpxml_export)!=1:raise ReadFault('INVALID_FCPXML_APPROVAL')
+            store=ApprovedOfflineFCPXMLStore(args.data_root,tuple(args.approve_offline_fcpxml_export[0]))
         elif args.approve_edl_export is not None:
             from mcp_approved_edl import ApprovedEDLStore
             if len(args.approve_edl_export)!=1:raise ReadFault('INVALID_EDL_APPROVAL')
@@ -9831,6 +9869,7 @@ def main():
                       allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,
+                      allow_offline_fcpxml=args.approve_offline_fcpxml_export is not None,
                       allow_edl=args.approve_edl_export is not None,
                       allow_package=args.approve_project_package is not None,
                       allow_new_project=args.approve_new_project is not None,
