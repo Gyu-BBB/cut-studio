@@ -10,6 +10,15 @@ from mcp_capability_report import FLAG, TOOL
 
 
 class CapabilityReportQA(unittest.TestCase):
+    def test_report_schema_validates_all_mode_records_before_startup(self):
+        from pydantic import TypeAdapter
+        from mcp_capability_report import CapabilityReport, capability_report
+        report=TypeAdapter(CapabilityReport).validate_python(capability_report())
+        modes={entry['startupFlag']:entry for entry in report['availableModes']}
+        self.assertEqual(modes['--approve-video-import']['access'],'approved_video_import_only')
+        self.assertTrue(modes['--approve-video-import']['requiresExactOperatorApproval'])
+        self.assertTrue(modes['--approve-video-import']['opensMedia'])
+
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
