@@ -31,7 +31,7 @@ class CapabilityReportQA(unittest.TestCase):
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for sub in ('projects','media','mcp-render-output','mcp-package-output','mcp-media-import'):
+            for sub in ('projects','media','recovery','mcp-render-output','mcp-package-output','mcp-media-import'):
                 (root/sub).mkdir(mode=0o700)
             rev='sha256:'+'0'*64
             # Non-persisted placeholders: constructors validate shape only; no
@@ -60,6 +60,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
+                '--approve-native-recovery-copy':('project','a'*32+'-project',rev,rev),
                 '--scope-project-effect-review':('project',rev),
                 '--approve-missing-media-relink-copy':('project','offline-asset','replacement',rev),
                 '--approve-av-detach-copy':('project','clip','v1','{"timeline_start_frame":0,"source_in_frame":3,"source_out_frame_exclusive":12}',rev),
@@ -269,6 +270,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
+                self.assertEqual(gaps['native_autosave_recovery_copy'],'bounded')
                 self.assertEqual(gaps['native_project_recovery_effect_diagnostics'],'bounded')
                 self.assertEqual(gaps['native_missing_media_relink'],'bounded')
                 self.assertEqual(gaps['native_av_detach'],'bounded')

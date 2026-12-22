@@ -3304,6 +3304,40 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+RecoverySlot=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}-[A-Za-z0-9_-]{1,64}$')]
+
+
+class NativeRecoveryArguments(TypedDict):
+    project_id: ProjectId
+    slot: RecoverySlot
+    expected_revision: Revision
+    draft_revision: Revision
+
+
+class NativeRecoveryFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    draftRevision: str
+    clipCount: int
+    trackCount: int
+    durationFrames: int
+    fps: int
+    registeredSourcesChecked: Literal[True]
+    mediaDecoded: Literal[False]
+    sourceUnchanged: Literal[True]
+
+
+class NativeRecoveryPreview(NativeRecoveryFields):
+    kind: Literal['native_recovery_preview']
+
+
+class NativeRecoveryCopy(NativeRecoveryFields):
+    kind: Literal['native_recovery_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class ProjectEffectReviewArguments(TypedDict):
     project_id: ProjectId
     expected_revision: Revision
@@ -3901,6 +3935,10 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_native_recovery': (TypeAdapter(NativeRecoveryArguments),
+            NativeRecoveryArguments.__required_keys__, 'INVALID_NATIVE_RECOVERY_ARGUMENTS'),
+        'apply_approved_native_recovery_copy': (TypeAdapter(NativeRecoveryArguments),
+            NativeRecoveryArguments.__required_keys__, 'INVALID_NATIVE_RECOVERY_ARGUMENTS'),
         'inspect_project_effect_recovery': (TypeAdapter(ProjectEffectReviewArguments),
             ProjectEffectReviewArguments.__required_keys__, 'INVALID_PROJECT_EFFECT_REVIEW_ARGUMENTS'),
         'preview_missing_media_relink': (TypeAdapter(MissingRelinkArguments),
@@ -4075,6 +4113,7 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_native_recovery_copy=False,
     allow_project_effect_review=False,
     allow_missing_relink_copy=False,
     allow_av_detach_preview=False,
@@ -4255,6 +4294,7 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_native_recovery_copy,
         allow_project_effect_review,
         allow_missing_relink_copy,
         allow_av_detach_preview,
@@ -4423,6 +4463,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Approved Native Recovery Copy' if allow_native_recovery_copy else
         'Cut Studio Scoped Project Effect Review' if allow_project_effect_review else
         'Cut Studio Approved Missing Media Relink Copy' if allow_missing_relink_copy else
         'Cut Studio Approved AV Detach Copy' if allow_av_detach_copy else
@@ -5229,6 +5270,25 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_native_recovery_copy:
+        from mcp_native_recovery import ApprovedNativeRecoveryStore
+        if not isinstance(store,ApprovedNativeRecoveryStore):raise TypeError('Exact recovery copy approval required')
+
+        @server.tool(annotations=safety)
+        def preview_native_recovery(project_id:ProjectId,slot:RecoverySlot,expected_revision:Revision,
+                                    draft_revision:Revision)->NativeRecoveryPreview:
+            """Check one exactly approved owner-private autosave slot without exposing its contents."""
+            try:return store.preview_native_recovery(project_id,slot,expected_revision,draft_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+        @server.tool(annotations=writes)
+        def apply_approved_native_recovery_copy(project_id:ProjectId,slot:RecoverySlot,expected_revision:Revision,
+                                                draft_revision:Revision)->NativeRecoveryCopy:
+            """Restore one exactly approved native autosave as a separate saved private project."""
+            try:return store.apply_approved_native_recovery_copy(project_id,slot,expected_revision,draft_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_project_effect_review:
@@ -6843,6 +6903,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--approve-native-recovery-copy',nargs=4,action='append',
+                       metavar=('PROJECT','SLOT','SAVED_REVISION','DRAFT_REVISION'),
+                       help='Approve one exact owner-private native autosave restoration to a new copy.')
     modes.add_argument('--scope-project-effect-review',nargs=2,action='append',
                        metavar=('PROJECT','REVISION'),help='Scope read-only native open-effect counts to one saved revision.')
     modes.add_argument('--approve-missing-media-relink-copy',nargs=4,action='append',
@@ -7444,6 +7507,11 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.approve_native_recovery_copy is not None:
+            from mcp_native_recovery import ApprovedNativeRecoveryStore
+            if len(args.approve_native_recovery_copy)!=1:
+                raise ReadFault('INVALID_NATIVE_RECOVERY_APPROVAL')
+            store=ApprovedNativeRecoveryStore(args.data_root,tuple(args.approve_native_recovery_copy[0]))
         elif args.scope_project_effect_review is not None:
             from mcp_project_effect_review import ProjectEffectReviewStore
             if len(args.scope_project_effect_review)!=1:
@@ -8061,6 +8129,7 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_native_recovery_copy=args.approve_native_recovery_copy is not None,
                       allow_project_effect_review=args.scope_project_effect_review is not None,
                       allow_missing_relink_copy=args.approve_missing_media_relink_copy is not None,
                       allow_av_detach_preview=args.enable_av_detach_preview,
