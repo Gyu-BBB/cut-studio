@@ -156,3 +156,26 @@ have no input controls. Pixel expectations remain separate for Chrome
 and FFmpeg, and non-silent decoded PCM matches the previous render
 byte-for-byte. A simulated concurrent revision rejects the UI save and
 preserves both the winning file bytes and the losing local draft.
+
+## Protected discovery from ordinary Open
+
+The ordinary **Open** dialog lists **Protected nested projects** in a
+separate section, newest saved file first. These entries are not supplied
+to the legacy project selector. The section shows up to 32 entries using
+a bounded metadata-only scan of protected filenames and saved descriptors;
+opening still revalidates the entire graph and managed PNG sources. Titles
+and locale-aware save times are displayed as text, not interpreted markup.
+A protected item opens the correct isolated editor in a new tab with no
+opener, leaving the current ordinary project and its dirty status intact.
+The editor loads its saved parent and child fields on navigation, but
+does not start rendering until the user requests a preview.
+
+The native browser regression now stops the test server, starts a fresh
+process with the same isolated project store, and uses a new Chrome
+browser context. It verifies protected recency ordering, project-list
+separation, opening the correct parent and shared child in a new tab,
+no automatic render, preservation of an ordinary dirty document and
+byte-identical originals. The same run verifies the protected UI edit,
+real H.264, audio and failed legacy-open/mutation safeguards. Creation
+remains via the workbench save-as path; this feature adds no conversion
+of the ordinary editor's current project into a protected project.

@@ -180,4 +180,14 @@
   addEventListener('beforeunload',event=>{if(pending){event.preventDefault();event.returnValue=true;}});
   addEventListener('focus',verifyCurrent);
   video.addEventListener('play',verifyCurrent);
+  if(/^nest-native-[A-Za-z0-9_-]{1,42}$/.test(idInput.value)){
+    // Opening from the project list loads validated edit state, not a
+    // render. The user explicitly chooses when to generate a preview.
+    busy=true;sync();
+    saved(idInput.value).then(state=>{
+      openEditor(state);
+      status(t('보호 프로젝트를 열었어요. 미리보기는 버튼을 눌러 만드세요.',
+               'Protected project opened. Use Preview to render it.'));
+    }).catch(e=>status(e.message)).finally(()=>{busy=false;sync();});
+  }
 })();

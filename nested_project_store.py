@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import re
+import stat
 from threading import Lock
 
 import nested_preview
@@ -109,3 +110,38 @@ def open_project(directory,id_,validate,read_asset):
     if not nested(project) or project.get('id')!=id_:raise ValueError(BAD)
     timeline,output,still_ids=materialize(project,validate,read_asset)
     return {'project':project,'revision':revision(project),'graphRevision':timeline.revision,'stillAssetIds':still_ids},output
+
+
+CATALOG_LIMIT = 32
+
+
+def catalog(directory):
+    # Metadata only. Opening a listed project performs full graph and local
+    # media capability validation, even if the media existed at save time.
+    suffix='.cutstudio.json'
+    candidates=[]
+    for index,path in enumerate(directory.iterdir()):
+        if index>=4096:raise ValueError('프로젝트 폴더에 항목이 너무 많아요.')
+        ident=path.name.removesuffix(suffix)
+        if not path.name.endswith(suffix) or not OWNED.fullmatch(ident):continue
+        try:attrs=path.lstat()
+        except OSError:continue
+        if stat.S_ISREG(attrs.st_mode):candidates.append((attrs.st_mtime_ns,ident,path))
+    candidates.sort(key=lambda row:(-row[0],row[1]))
+    entries=[]
+    for updated,ident,path in candidates[:64]:
+        try:
+            # Re-read metadata and mtime from the same saved revision
+            # relative to other in-process protected writes.
+            with LOCK:
+                project=read_file(path)
+                updated=path.stat().st_mtime_ns
+            if (not nested(project) or project.get('id')!=ident or type(project.get('name')) is not str
+                    or type(project.get('version')) is not int or project['version']!=1):continue
+            descriptor=project[KEY]
+            if type(descriptor) is not dict or descriptor.get('projectId')!=ident:continue
+            name=''.join(ch for ch in project['name'] if ch.isprintable()).strip()[:80] or ident
+            entries.append({'id':ident,'name':name,'updated':updated/1_000_000_000})
+        except (OSError,ValueError):continue
+    entries.sort(key=lambda row:(-row['updated'],row['id']))
+    return {'projects':entries[:CATALOG_LIMIT],'truncated':len(entries)>CATALOG_LIMIT or len(candidates)>64}

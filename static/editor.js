@@ -2151,6 +2151,26 @@
     }catch(err){showMigrationError(err);}
     finally{state.busy=false;migrationClose.disabled=false;migrationCopy.disabled=false;}
   });
+  async function listProtectedProjects(){
+    const list=$('protected-project-list');
+    if(!list)return;
+    list.replaceChildren();
+    try{
+      const {projects=[],truncated}=await api('/api/nested-native/catalog');
+      list.replaceChildren();
+      for(const meta of projects){
+        const row=el('a','protected-project-open');row.dataset.projectId=meta.id;
+        row.href='/nested-native-view.html?id='+encodeURIComponent(meta.id);
+        row.target='_blank';row.rel='noopener';
+        row.setAttribute('aria-label',tr('보호 편집기에서 열기 · {0}',meta.name));
+        const stamp=el('time',null,new Date(meta.updated*1000).toLocaleString(locale()));
+        stamp.dateTime=new Date(meta.updated*1000).toISOString();
+        row.append(el('strong',null,meta.name),stamp);list.append(row);
+      }
+      if(!projects.length)list.append(el('p',null,tr('보호된 중첩 프로젝트가 없어요.')));
+      if(truncated)list.append(el('p',null,tr('최근 저장한 보호 프로젝트 최대 32개를 보여줘요.')));
+    }catch(e){list.replaceChildren(el('p',null,tr('보호 프로젝트 목록을 불러오지 못했어요.')));}
+  }
   async function openProjects() {
     try{
       const p=(await api('/api/projects')).projects??[];
@@ -2166,7 +2186,7 @@
       if(!p.length)list.append(el('p',null,tr('저장된 프로젝트가 없어요.')));
       if(!dialog.open)dialog.showModal();
       packageStatus('');
-      await renderRecovery();
+      await Promise.all([renderRecovery(),listProtectedProjects()]);
     }catch(e){alertError(e);}
   }
   function newProject(){

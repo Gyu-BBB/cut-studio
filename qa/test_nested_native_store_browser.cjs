@@ -1,9 +1,10 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {execFileSync}=require('node:child_process');
+const {execFileSync,spawn}=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
 const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
 (async()=>{
  const c=await launch(),p=c.page;
+ let restarted,context;
  try{
   await p.goto(c.info,{waitUntil:'networkidle0'});
   const headers={'X-Cut-Studio':'local','Content-Type':'application/json'};
@@ -53,7 +54,7 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
   ].join('\n'),c.store,id],{env:{...process.env,PYTHONPATH:'.',PYTHONDONTWRITEBYTECODE:'1'}}).toString().trim();
   assert.equal(mcp,'INVALID_PROJECT');
   async function render(revision,expected,refresh=true){
-    if(refresh)await p.click('#refresh');
+    if(refresh){await p.waitForSelector('#refresh:not([disabled])');await p.click('#refresh');}
     await p.waitForFunction(rev=>document.querySelector('#revision').dataset.revision===rev&&document.querySelector('#preview').readyState>=2,{timeout:30000},revision);
     const urls=await p.evaluate(()=>[document.querySelector('video').currentSrc,document.querySelector('#download').href]);
     assert.equal(new URL(urls[0]).pathname,new URL(urls[1]).pathname);
@@ -151,7 +152,62 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
   assert.deepEqual(copy.clips.map(row=>row.id),['opening','closing']);
   await json('api/project/'+issued,undefined,400);
   assert.deepEqual(fs.readFileSync(projectFile),bytes);
+  const legacy={...ordinary,id:'native-entry-ordinary',name:'Ordinary source'};
+  await json('api/save',legacy);
+  const ordinaryPath=path.join(c.store,'projects',legacy.id+'.cutstudio.json');
+  const ordinaryBytes=fs.readFileSync(ordinaryPath);
+  const older=new Date(Date.now()-10000);fs.utimesSync(projectFile,older,older);
+  // Stop the old application, then use a new process and clean browser
+  // context with just the saved project store and no prior last-project state.
+  await json('api/shutdown',{});
+  restarted=spawn(process.env.PYTHON||'python3',[path.resolve(__dirname,'../server.py'),'--port','0'],{
+    env:{...process.env,CUT_STUDIO_DATA:c.store,PYTHONDONTWRITEBYTECODE:'1'}
+  });
+  restarted.stderr.pipe(process.stderr);
+  const local=await new Promise((resolve,reject)=>{
+    let line='';
+    const time=setTimeout(()=>reject(Error('Restart timeout')),20000);
+    restarted.stdout.on('data',data=>{
+      line+=data;
+      const url=line.match(/http:\/\/127\.0\.0\.1:\d+\//);
+      if(url){clearTimeout(time);resolve(url[0]);}
+    });
+    restarted.once('error',error=>{clearTimeout(time);reject(error);});
+  });
+  context=await p.browser().createBrowserContext();
+  const fresh=await context.newPage();
+  const freshErrors=[];fresh.on('pageerror',error=>freshErrors.push(error.message));
+  await fresh.goto(local,{waitUntil:'networkidle0'});
+  await fresh.evaluate(id=>localStorage.setItem('cutStudioLast',id),legacy.id);
+  await fresh.reload({waitUntil:'networkidle0'});
+  await fresh.waitForFunction(()=>document.querySelector('#project-name').value==='Ordinary source');
+  await fresh.$eval('#project-name',input=>{input.value='Unsaved ordinary source';input.dispatchEvent(new Event('change',{bubbles:true}));});
+  await fresh.waitForFunction(()=>document.title.startsWith('● Unsaved ordinary source'));
+  await fresh.click('#project-open');
+  await fresh.waitForFunction(()=>document.querySelectorAll('#protected-project-list a').length===2);
+  assert.deepEqual(await fresh.$$eval('#protected-project-list a',rows=>rows.map(a=>a.dataset.projectId)),[issued,id]);
+  const stamps=await fresh.$$eval('#protected-project-list time',stamps=>stamps.map(t=>Date.parse(t.dateTime)));
+  assert.ok(stamps[0]>stamps[1]);
+  assert.ok(!(await fresh.$$eval('#project-list button',buttons=>buttons.map(b=>b.textContent))).some(t=>t.includes('Another revision')));
+  const opening=new Promise(resolve=>fresh.once('popup',resolve));
+  await fresh.click('#protected-project-list a[data-project-id="'+id+'"]');
+  const protectedTab=await opening;
+  assert.ok(new URL(protectedTab.url()).searchParams.get('id')===id);
+  await protectedTab.waitForFunction(()=>!document.querySelector('#protected-edit').hidden&&!document.querySelector('#refresh').disabled);
+  assert.equal(await protectedTab.$eval('[data-clip-id="left"] [data-field="startFrame"]',x=>x.valueAsNumber),3);
+  assert.equal(await protectedTab.$eval('[data-child-item="still"] [data-field="assetId"]',x=>x.value),assets[2].id);
+  assert.equal(await protectedTab.$eval('#preview',v=>v.hidden),true);
+  assert.match(await fresh.title(),/^● Unsaved ordinary source/);
+  assert.deepEqual(fs.readFileSync(ordinaryPath),ordinaryBytes);
+  assert.deepEqual(fs.readFileSync(projectFile),bytes);
+  assert.deepEqual(freshErrors,[]);
   assert.deepEqual(c.errors,[]);
+  console.log('Protected project catalog verified after application restart and fresh Chromium context. Newest first, protected tab has saved parent/child, ordinary project remains dirty.');
   console.log('Native nested save/reopen and actual H.264: independent placements, shared child, exact sampled gaps/end and identical decoded program audio, unsupported paths refused.');
- }finally{await c.cleanup();}
+ }finally{
+  if(context)await context.close();
+  if(restarted&&restarted.exitCode===null&&restarted.signalCode===null)
+    await new Promise(resolve=>{restarted.once('close',resolve);restarted.kill('SIGINT');});
+  await c.cleanup();
+ }
 })().catch(e=>{console.error(e);process.exitCode=1;});

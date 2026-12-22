@@ -1570,6 +1570,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 if self.command!='HEAD':self.wfile.write(output)
                 return
+            if route=='/api/nested-native/catalog':
+                return self.payload(200,nested_project_store.catalog(PROJECTS))
             if route.startswith('/api/nested-native/'):
                 payload,_=nested_project_store.open_project(PROJECTS,route.rsplit('/',1)[-1],validate,read_asset)
                 return self.payload(200,payload)

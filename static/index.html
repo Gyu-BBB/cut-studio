@@ -102,6 +102,11 @@
   <div class="form-actions"><button id="project-migration-open" type="button">이전 프로젝트 JSON 검수</button><input id="project-migration-input" type="file" accept=".json,application/json" hidden></div>
   <p id="project-package-status" role="status"></p>
   <div id="project-list" aria-label="저장된 프로젝트"></div>
+  <section id="protected-project-panel" aria-labelledby="protected-project-title">
+    <h3 id="protected-project-title">보호된 중첩 프로젝트</h3>
+    <p>별도 탭에서 열려 지금 편집 중인 프로젝트는 그대로 유지돼요.</p>
+    <div id="protected-project-list"></div>
+  </section>
   <section id="recovery-panel" hidden aria-labelledby="recovery-title">
     <h3 id="recovery-title">자동 저장 사본</h3>
     <p>복구하면 새 프로젝트로 열립니다. 저장해 둔 원본은 바뀌지 않아요.</p>
