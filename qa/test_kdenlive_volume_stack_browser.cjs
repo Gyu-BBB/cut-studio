@@ -6,6 +6,7 @@ const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE,ff=process.env.FFMPEG||'/opt/ho
 assert.ok(app,'Specify existing Kdenlive bundle');assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
 const spec=fs.readFileSync(path.join(app,'Contents/Resources/effects/volume.xml'),'utf8');
 assert.match(spec,/tag="volume" id="volume" type="audio"/);assert.match(spec,/name="level" default="0"/);
+const roundtrip=process.argv.includes('--roundtrip-export');
 const melt=path.join(app,'Contents/MacOS/melt'),count=19200;
 const run=(exe,args,opts={})=>execFileSync(exe,args,{timeout:40000,maxBuffer:2*1024*1024,...opts});
 const pcm=file=>run(ff,['-v','error','-i',file,'-map','0:a:0','-c:a','pcm_s24le','-f','s24le','-']);
@@ -19,10 +20,10 @@ const pcm=file=>run(ff,['-v','error','-i',file,'-map','0:a:0','-c:a','pcm_s24le'
   const original=pcm(source);assert.equal(original.length,count*6);
   const env={...process.env,HOME:work,CFFIXED_USER_HOME:work,XDG_CONFIG_HOME:work,XDG_CACHE_HOME:work,XDG_DATA_HOME:work,TMPDIR:work,QT_QPA_PLATFORM:'offscreen'};
   const sandbox=['-p','(version 1) (allow default) (deny file-write*) (allow file-write* (subpath '+JSON.stringify(work)+') (literal "/dev/null")) (deny network*)'];
-  function reference(db){
+  function reference(db,level=null){
    const out=path.join(work,'stock-'+db+'.wav');
    run('/usr/bin/sandbox-exec',[...sandbox,melt,'-profile','atsc_720p_30',source,'in=0','out=11',
-    '-filter','volume','level=0='+db,'-consumer','avformat:'+out,'vn=1','acodec=pcm_s24le',
+    '-filter','volume','level='+(level??('0='+db)),'-consumer','avformat:'+out,'vn=1','acodec=pcm_s24le',
     'frequency=48000','channels=2','threads=1','real_time=-1','-silent'],{env,cwd:work});
    const result=pcm(out);assert.equal(result.length,original.length);
    return result;
@@ -45,7 +46,7 @@ const pcm=file=>run(ff,['-v','error','-i',file,'-map','0:a:0','-c:a','pcm_s24le'
   const saved=path.join(c.store,'projects',id+'.cutstudio.json'),loadClip=()=>JSON.parse(fs.readFileSync(saved)).clips[0];
   const originalClip=loadClip();
   let approve=false,asked=0;
-  p.removeAllListeners('dialog');p.on('dialog',d=>{asked++;assert.match(d.message(),/\bdB/);return approve?d.accept():d.dismiss();});
+  p.removeAllListeners('dialog');p.on('dialog',d=>{if(d.type()==='beforeunload')return d.accept();asked++;assert.match(d.message(),/\bdB/);return approve?d.accept():d.dismiss();});
   async function clickStock(name,level,additional=''){
    const xml=path.join(work,name+'.xml');
    fs.writeFileSync(xml,'<effectgroup id="Stock '+name+'" type="customAudio" parentIn="27"><effect id="volume"><property name="level">'+level+'</property>'+additional+'</effect></effectgroup>');
@@ -62,6 +63,8 @@ const pcm=file=>run(ff,['-v','error','-i',file,'-map','0:a:0','-c:a','pcm_s24le'
   assert.equal(await clickStock('nonstock-control','0=-6','<property name="normalise">1</property>'),400);
   assert.equal(asked,1);approve=true;
   const observations={};
+  const cdp=roundtrip?await p.createCDPSession():null;
+  if(cdp)await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:work,eventsEnabled:true});
   for(const db of [0,-6,3]){
    assert.equal(await clickStock('gain-'+db,'0='+db),200);
    const gain=10**(db/20);
@@ -70,6 +73,23 @@ const pcm=file=>run(ff,['-v','error','-i',file,'-map','0:a:0','-c:a','pcm_s24le'
    await p.click('#project-save');await save;
    const changed=loadClip();assert.equal(changed.volume,gain);
    assert.deepEqual({...changed,volume:originalClip.volume},originalClip);
+   let exportedLevel=null;
+   if(roundtrip){
+    const title='Gain proof '+db;
+    await p.type('#preset-title',title);await p.click('#kdenlive-volume-export');
+    const downloaded=path.join(work,title+'.xml');
+    for(let i=0;!fs.existsSync(downloaded)&&i<120;i++)await new Promise(r=>setTimeout(r,40));
+    const text=fs.readFileSync(downloaded,'utf8');
+    assert.match(text,/<effectgroup[^>]+type="customAudio"/);
+    assert.match(text,/<effect id="volume">/);
+    exportedLevel=text.match(/<property name="level">([^<]+)<\/property>/)?.[1];
+    assert.equal(exportedLevel,'0='+db);
+    const again=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/kdenlive/effect-stack');
+    await (await p.$('#kdenlive-stack-file')).uploadFile(downloaded);assert.equal((await again).status(),200);
+    await p.waitForFunction(()=>!document.querySelector('#kdenlive-stack-import').disabled);
+    const savedAgain=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+    await p.click('#project-save');await savedAgain;assert.equal(loadClip().volume,gain);
+   }
    const prior=await p.$eval('#export-link',e=>e.getAttribute('href'));
    await p.click('#export-format-open');await p.click('#export-stems');
    await p.waitForFunction(prev=>{const n=document.querySelector('#export-link');return !n.hidden&&n.getAttribute('href')!==prev;},{timeout:30000},prior);
@@ -81,7 +101,7 @@ with zipfile.ZipFile(sys.argv[1]) as f:
  assert m["samplesPerChannel"]==19200 and m["sampleRate"]==48000 and m["channels"]==2
  sys.stdout.buffer.write(f.read(m["tracks"][0]["file"]))`,zip]));
    const out=pcm(stem);
-   const native=reference(db);assert.equal(native.length,out.length);
+   const native=reference(db,exportedLevel);assert.equal(native.length,out.length);
    let maxApp=0,maxMlt=0,maxCross=0,power=0,resultPower=0;
    for(let i=0;i<out.length;i+=3){
     const input=original.readIntLE(i,3),a=out.readIntLE(i,3),b=native.readIntLE(i,3),expected=Math.round(input*gain);
@@ -94,8 +114,8 @@ with zipfile.ZipFile(sys.argv[1]) as f:
   }
   await open();
   assert.ok(await p.$eval('[data-clip-field=volume]',e=>Number(e.value)>130), 'persisted gain visible on reopen');
-  assert.equal(asked,4);assert.ok(fs.readFileSync(path.join(c.store,'media',asset.id+'.wav')).equals(fs.readFileSync(source)));
+  assert.equal(asked,roundtrip?7:4);assert.ok(fs.readFileSync(path.join(c.store,'media',asset.id+'.wav')).equals(fs.readFileSync(source)));
   assert.deepEqual(c.errors,[]);
-  console.log(JSON.stringify(observations));
+  console.log(JSON.stringify({roundtrip,observations}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

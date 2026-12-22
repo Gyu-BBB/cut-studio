@@ -2327,6 +2327,9 @@ class Handler(BaseHTTPRequestHandler):
                             validate,check,PROJECTS,MEDIA,write_json)
                         return self.payload(201,{'project':p})
                 finally:PACKAGE_LOCK.release()
+            if self.path=='/api/kdenlive/effect-stack/export':
+                import kdenlive_effect_stack
+                return self.payload(200,{'xml':kdenlive_effect_stack.write(json.loads(self.data(16384)))})
             if self.path=='/api/kdenlive/effect-stack':
                 import kdenlive_effect_stack
                 return self.payload(200,kdenlive_effect_stack.parse(json.loads(self.data(kdenlive_effect_stack.MAX_BODY))))

@@ -3,7 +3,7 @@ const {launch}=require('./test_audio_meter_browser.cjs');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1280,H=720,frameBytes=W*H;
-const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE, importStock=process.argv.includes('--import-stock');
+const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE, importStock=process.argv.includes('--import-stock'), roundtrip=process.argv.includes('--roundtrip-export');
 assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
 assert.ok(app,'Point to an existing local Kdenlive application');
 const melt=path.join(app,'Contents','MacOS','melt');
@@ -65,6 +65,11 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   const [a,id]=await open('video',src);
   const stats={};
   let confirms=0;
+  if(roundtrip){
+   assert.ok(importStock);
+   const cdp=await p.createCDPSession();
+   await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root,eventsEnabled:true});
+  }
   if(importStock){
    p.removeAllListeners('dialog');p.on('dialog',d=>{confirms++;return d.accept();});
   }
@@ -80,7 +85,23 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
    const reply=await result;assert.equal(reply.status(),invalid?400:200);
    await p.waitForFunction(invalid=>invalid?document.querySelector('#project-status')?.dataset.state==='error':
      document.querySelector('#project-status')?.textContent.includes('프리셋을 적용'),{},invalid);
-   if(!invalid)await p.waitForSelector('[data-fx-type=binaryThreshold]');
+   if(!invalid){
+    await p.waitForSelector('[data-fx-type=binaryThreshold]');
+    if(roundtrip){
+     const title='Exported threshold '+name;
+     await p.type('#preset-title',title);await p.click('#kdenlive-stack-export');
+     const exported=path.join(root,title+'.xml');
+     for(let i=0;!fs.existsSync(exported)&&i<120;i++)await new Promise(r=>setTimeout(r,40));
+     const output=fs.readFileSync(exported,'utf8');
+     assert.ok(output.includes('<effect id="threshold">'));
+     assert.ok(output.includes('<property name="midpoint">0='+cut+'</property>'));
+     assert.ok(output.includes('<property name="use_alpha">'+Number(alpha)+'</property>'));
+     assert.equal(output.includes('<property name="invert">1</property>'),invert===true);
+     const reimport=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/kdenlive/effect-stack');
+     await (await p.$('#kdenlive-stack-file')).uploadFile(exported);assert.equal((await reimport).status(),200);
+     await p.waitForFunction(()=>!document.querySelector('#kdenlive-stack-import').disabled);
+    }
+   }
   };
   if(!importStock)await add();
   for(const cut of [128,132]){
@@ -135,8 +156,8 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
    }
    assert.equal(pixel(alpha,0,600,380,4)[3],0);
   }
-  if(importStock)assert.equal(confirms,4);
+  if(importStock)assert.equal(confirms,roundtrip?8:4);
   assert.deepEqual(c.errors,[]);
-  console.log(JSON.stringify({importedStockEffectGroups:importStock,neutralThresholdEngineCodeDelta:stats,alpha:'exact classification at 127/128, normal/inverse, browser and decoded ProRes alpha verified'}));
+  console.log(JSON.stringify({importedStockEffectGroups:importStock,roundtrip,neutralThresholdEngineCodeDelta:stats,alpha:'exact classification at 127/128, normal/inverse, browser and decoded ProRes alpha verified'}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

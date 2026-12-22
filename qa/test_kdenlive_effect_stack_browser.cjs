@@ -2,6 +2,7 @@
 const {launch}=require('./test_audio_meter_browser.cjs');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const roundtrip=process.argv.includes('--roundtrip-export');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1280,H=720,frameBytes=W*H;
 const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE;
 assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
@@ -23,9 +24,9 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   for(const key of ['rr','rg','rb','gr','gg','gb','br','bg','bb'])assert.ok(spec.includes('name="av.'+key+'"'));
   const sandbox=['-p','(version 1) (allow default) (deny file-write*) (allow file-write* (subpath '+JSON.stringify(same)+') (literal "/dev/null")) (deny network*)'];
   const env={...process.env,HOME:root,CFFIXED_USER_HOME:root,XDG_CONFIG_HOME:root,XDG_CACHE_HOME:root,XDG_DATA_HOME:root,TMPDIR:root,QT_QPA_PLATFORM:'offscreen'};
-  const native=(name)=>{
+  const native=(name,externalProps=null)=>{
    const out=path.join(root,name+'.mkv');
-   const coeff=Array.from('rgb',(o,i)=>Array.from('rgb',(v,j)=>'av.'+o+v+'='+Number(matrix[name][i]===j))).flat();
+   const coeff=externalProps??Array.from('rgb',(o,i)=>Array.from('rgb',(v,j)=>'av.'+o+v+'='+Number(matrix[name][i]===j))).flat();
    const flips=name==='swap';
    run('/usr/bin/sandbox-exec',[...sandbox,melt,'-profile','atsc_720p_30',src,'in=0','out=5',
     ...(flips?['-filter','avfilter.hflip']:[]),'-filter','avfilter.colorchannelmixer',...coeff,...(flips?['-filter','avfilter.vflip']:[]),
@@ -75,7 +76,7 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   fs.writeFileSync(invalid,fs.readFileSync(xml,'utf8').replace('avfilter.vflip','avfilter.somethingElse'));
   p.removeAllListeners('dialog');let accept=false,count=0;
   p.on('dialog',d=>{
-    count++;assert.match(d.message(),/QA fixed flip and channel swap/);return accept?d.accept():d.dismiss();
+    count++;assert.match(d.message(),/QA fixed flip and channel swap|Reverse and route/);return accept?d.accept():d.dismiss();
   });
   const load=async fixture=>{
     const response=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/kdenlive/effect-stack');
@@ -95,7 +96,33 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('프리셋을 적용'));
   assert.equal(count,2);
   assert.deepEqual(await p.$$eval('.fx-row',x=>x.map(n=>n.dataset.fxType)),['mirrorHorizontal','rgbChannelRoute','mirrorVertical']);
-  const reference=matrix.swap,cut=samples(await render()),mlt=native('swap');
+  let externalProps=null;
+  if(roundtrip){
+   const cdp=await p.createCDPSession();
+   await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root,eventsEnabled:true});
+   await p.type('#preset-title','Reverse and route');
+   await p.click('#kdenlive-stack-export');
+   const downloaded=path.join(root,'Reverse and route.xml');
+   for(let i=0;!fs.existsSync(downloaded)&&i<120;i++)await new Promise(r=>setTimeout(r,40));
+   const data=fs.readFileSync(downloaded,'utf8');
+   assert.match(data,/<effectgroup[^>]+parentIn="0"/);
+   const result=JSON.parse(run(process.env.PYTHON||'python3',['-B','-c',`import sys,json,xml.etree.ElementTree as E
+root=E.parse(sys.argv[1]).getroot()
+print(json.dumps([[e.get('id'),{p.get('name'):p.text for p in e}] for e in root.findall('effect')]))
+`,downloaded]));
+   assert.deepEqual(result.map(e=>e[0]),['avfilter.hflip','avfilter.colorchannelmixer','avfilter.vflip']);
+   const rgb={};for(const [i,o] of [...'rgb'].entries())for(const [j,v] of [...'rgb'].entries())rgb['av.'+o+v]=String(Number(matrix.swap[i]===j));
+   assert.deepEqual(result[1][1],rgb);externalProps=Object.entries(result[1][1]).map(([k,v])=>k+'='+v);
+   assert.equal((await load(downloaded)).status(),200);
+   await p.waitForFunction(()=>!document.querySelector('#kdenlive-stack-import').disabled);
+   assert.equal(count,3);
+   await p.click('[data-fx-type=mirrorHorizontal] .fx-enabled');
+   const refused=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/kdenlive/effect-stack/export');
+   await p.click('#kdenlive-stack-export');assert.equal((await refused).status(),400);
+   await p.waitForFunction(()=>!document.querySelector('#kdenlive-stack-export').disabled);
+   await p.click('[data-fx-type=mirrorHorizontal] .fx-enabled');
+  }
+  const reference=matrix.swap,cut=samples(await render()),mlt=native('swap',externalProps);
   assert.equal(cut.length,frameBytes*6*3);assert.equal(mlt.length,cut.length);
   const errors=[0,0],absolute=[];
   for(const n of [0,2,5])for(const [x,y] of points){
@@ -121,6 +148,6 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   assert.equal(await p.$eval('[data-fx-field=fromRed]',e=>e.value),'2');
   assert.ok(fs.readFileSync(path.join(c.store,'media',a.id+'.mp4')).equals(fs.readFileSync(src)));
   assert.deepEqual(c.errors,[]);
-  console.log(JSON.stringify({source:'serializer-derived Kdenlive effectgroup',ownReferenceErrorCutThenMlt:errors,absoluteEnginesDelta:Math.max(...absolute),cancelAndUnsupportedUnchanged:true}));
+  console.log(JSON.stringify({source:'serializer-derived Kdenlive effectgroup',ownReferenceErrorCutThenMlt:errors,absoluteEnginesDelta:Math.max(...absolute),cancelAndUnsupportedUnchanged:true,roundtrip}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

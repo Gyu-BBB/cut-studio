@@ -3,6 +3,10 @@ window.CutStudioPresets=(()=>{
   'use strict';
   const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['컷 스튜디오 JSON 저장','Save Cut Studio JSON'],import:['컷 스튜디오 JSON 가져오기','Import Cut Studio JSON'],
     nativeOnly:['컷 스튜디오용 .cutpreset.json만 저장해요. Premiere .prfpset은 읽기 전용 검사만 지원해요.','Saves only Cut Studio .cutpreset.json. Premiere .prfpset files can only be inspected.'],
+    kdenliveExport:['Kdenlive 효과 스택 저장','Save Kdenlive effect stack'],
+    kdenliveExportAudio:['Kdenlive 클립 볼륨 저장','Save Kdenlive clip gain'],
+    kdenliveExported:['Kdenlive XML을 저장했어요. 레이어 위치나 다른 클립 설정은 포함하지 않아요.','Kdenlive XML saved. Layer placement and other clip settings are not included.'],
+    kdenliveExportLimit:['지원하는 켜진 효과만 저장할 수 있어요. 꺼진 효과나 미지원 효과는 생략하지 않아요.','Only supported, enabled effects may be saved. Disabled or unsupported effects are not silently omitted.'],
     kdenliveImport:['Kdenlive 효과 스택 XML','Kdenlive effect stack XML'],
     kdenliveHint:['Kdenlive에서 저장한 정해진 시각 효과와 단일 고정 오디오 볼륨만 읽어요.','Reads saved Kdenlive horizontal/vertical flips fixed 0/1 RGB channel routing, and static threshold only.'],
     kdenliveFile:['48 KiB 이하의 Kdenlive 효과 스택 XML을 고르세요.','Choose a Kdenlive effect stack XML up to 48 KiB.'],
@@ -41,7 +45,7 @@ window.CutStudioPresets=(()=>{
     lut:['LUT 포함','Includes LUT'],replace:['현재 클립의 해당 효과·모션 설정을 이 프리셋으로 교체할까요? 클립 위치와 원본 파일은 바뀌지 않아요.','Replace supported effects and motion on this clip? The original media and timeline timing stay unchanged.']};
   const tr=(k,...p)=>K[k][document.documentElement.lang==='en'?1:0].replace(/\{(\d+)\}/g,(_,i)=>String(p[i]??''));
   const make=(tag,label)=>{const el=document.createElement(tag);if(label)el.textContent=label;return el;};
-  let api,notify,getSelection,busy=false;
+  let api,notify,getSelection,busy=false,refreshPanel=()=>{};
   const libraryKey='cut-studio-visual-preset-library-v1',limit=20,capacity=2*1024**2;
   function readLibrary(){
     let raw;
@@ -69,6 +73,7 @@ window.CutStudioPresets=(()=>{
   function render(root,clip,update){
     if(!root)return;
     root.querySelector('#effect-presets')?.remove();
+    refreshPanel=()=>{};
     if(!api||!clip||!['video','image','audio'].includes(clip.kind))return;
     const section=make('section');section.className='ceiSection';section.id='effect-presets';
     const h=make('h3',tr('title')), row=make('div');row.className='ceiActions';
@@ -91,7 +96,7 @@ window.CutStudioPresets=(()=>{
     kdenFile.addEventListener('change',async()=>{
       const file=kdenFile.files?.[0];kdenFile.value='';if(!file||busy)return;
       const revision=getSelection().revision;
-      kden.disabled=true;busy=true;
+      busy=true;refreshPanel();
       try{
         if(!file.name.toLowerCase().endsWith('.xml')||file.size>48*1024||!file.size)throw Error(tr('kdenliveFile'));
         let xml;
@@ -100,8 +105,7 @@ window.CutStudioPresets=(()=>{
         if(!stillSelected()||getSelection().revision!==revision)throw Error(tr('changed'));
         const current=getSelection(),c=current.clip,isAudio=Number.isFinite(volume);
         if(isAudio){
-          if(!current.hasAudio||c.audioDetached||c.reverseVideo||c.speedCurve||c.freezeAt!=null||
-             (c.ratePercent??100)!==100||c.multicamGroup)throw Error(tr('kdenliveAudioLimit'));
+          if(!ordinaryAudio(current))throw Error(tr('kdenliveAudioLimit'));
           if(!confirm([name,tr('kdenliveGain',decibels),'',tr('kdenliveGainConfirm')].join('\n')))return;
         }else{
           if(c.kind==='audio')throw Error(tr('kdenliveVisualLimit'));
@@ -110,10 +114,37 @@ window.CutStudioPresets=(()=>{
         if(!stillSelected()||getSelection().revision!==revision)throw Error(tr('changed'));
         if(update(clip.id,isAudio?{volume}:{effects}))notify(tr('applied'));
       }catch(e){notify(e.message,true);}
-      finally{busy=false;kden.disabled=false;}
+      finally{busy=false;refreshPanel();}
     });
+    function saveKden(purpose){
+      const audio=purpose==='audio', button=make('button',tr(audio?'kdenliveExportAudio':'kdenliveExport'));
+      button.id=audio?'kdenlive-volume-export':'kdenlive-stack-export';button.type='button';
+      button.title=tr(audio?'kdenliveAudioLimit':'kdenliveExportLimit');
+      button.addEventListener('click',async()=>{
+        if(busy||!stillSelected())return;
+        const context=getSelection(), revision=context.revision, c=context.clip;
+        busy=true;refreshPanel();
+        try{
+          if(audio&&!ordinaryAudio(context))throw Error(tr('kdenliveAudioLimit'));
+          const title=name.value.trim()||tr('pickName');
+          const {xml}=await api('/api/kdenlive/effect-stack/export',{name:title,purpose,...(audio?{volume:c.volume}:{effects:c.effects??[]})});
+          if(!stillSelected()||getSelection().revision!==revision)throw Error(tr('changed'));
+          const url=URL.createObjectURL(new Blob([xml],{type:'application/xml;charset=utf-8'}));
+          const a=make('a');a.href=url;
+          a.download=(title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+'.xml';
+          a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);notify(tr('kdenliveExported'));
+        }catch(e){notify(e.message,true);}
+        finally{busy=false;refreshPanel();}
+      });
+      return button;
+    }
+    const ordinaryAudio=context=>context.hasAudio&&!context.clip.audioDetached&&!context.clip.reverseVideo&&
+      !context.clip.speedCurve&&context.clip.freezeAt==null&&(context.clip.ratePercent??100)===100&&!context.clip.multicamGroup;
+    const saveVolume=ordinaryAudio(getSelection())?saveKden('audio'):null;
     if(clip.kind==='audio'){
-      row.append(kden,kdenFile);section.append(h,row);root.append(section);return;
+      row.append(kden,kdenFile);if(saveVolume)row.append(saveVolume);
+      refreshPanel=()=>{kden.disabled=busy;if(saveVolume)saveVolume.disabled=busy;};
+      section.append(h,name,row);root.append(section);refreshPanel();return;
     }
     const inspect=make('button',tr('inspect')), batch=make('input'), report=make('div'), status=make('p'), results=make('ul');
     inspect.id='preset-inspect';inspect.type='button';batch.id='preset-inspect-files';batch.type='file';batch.multiple=true;batch.hidden=true;batch.accept=picker.accept;
@@ -131,7 +162,7 @@ window.CutStudioPresets=(()=>{
     function mode(){
       batchMode();
       const hasPreset=select.value!=='';
-      for(const btn of [save,open,remember,inspect,kden])btn.disabled=busy;
+      for(const btn of [save,open,remember,inspect,kden,saveVolume,section.querySelector('#kdenlive-stack-export')])if(btn)btn.disabled=busy;
       for(const btn of [apply,remove,backup])btn.disabled=busy||!hasPreset;
     }
     function choices(selected=''){
@@ -143,13 +174,8 @@ window.CutStudioPresets=(()=>{
       mode();
     }
     select.addEventListener('change',mode);
-    const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
-      busy=false;batchMode();
-      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-export-library','preset-inspect','kdenlive-stack-import']){
-        const b=document.getElementById(k);
-        if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named'||k==='preset-export-library')&&!document.getElementById('preset-library')?.value;
-      }
-    }};
+    refreshPanel=mode;
+    const run=async f=>{if(busy)return;busy=true;refreshPanel();try{await f();}catch(e){notify(e.message,true);}finally{busy=false;refreshPanel();}};
     async function applyPreset(preset){
       const {summary}=await api('/api/preset/check',preset);
       if(!stillSelected())throw Error(tr('changed'));
@@ -270,7 +296,7 @@ window.CutStudioPresets=(()=>{
         await applyPreset(await readPreset(file));
       });
     });
-    row.append(save,open,picker,inspect,batch,kden,kdenFile);library.append(select,remember,apply,backup,remove);section.append(h,name,release,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
+    row.append(save,open,picker,inspect,batch,kden,kdenFile,saveKden('visual'));if(saveVolume)row.append(saveVolume);library.append(select,remember,apply,backup,remove);section.append(h,name,release,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);refreshPanel();
   }
   return Object.freeze({mount,render});
 })();

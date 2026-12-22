@@ -182,8 +182,8 @@ Stack**의 `effectgroup` 형식 중 다음 항목만 지원합니다.
 다중 키프레임이나 움직이는 임계값, 사용자 정의 코드, DTD/외부 엔티티, 다른 문서 형식이
 있으면 전체를 거절합니다. 원본 타임라인에 해당하는 `parentIn`은
 효과가 모두 정적이므로 적용하지 않습니다. Kdenlive 프로젝트 자체,
-개별 사용자 효과 XML, Adobe 파일, 전체 스택 가져오기나 Kdenlive로
-재저장은 지원 범위가 아닙니다.
+개별 사용자 효과 XML, Adobe 파일, 임의의 효과나 전체 프로젝트 저장은
+지원 범위가 아닙니다.
 
 검증 파일은 Kdenlive 소스의 `EffectStackView::slotSaveStack`와
 `EffectItemModel::toXml` 직렬화로부터 구성한 합성 예입니다. 실제
@@ -247,4 +247,36 @@ PCM24로 비교했을 때 두 엔진의 최대 차이는 각각 0·1·2 코드�
 ```sh
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_kdenlive_volume_stack_browser.cjs
+```
+
+### Kdenlive의 저장 스택 XML 형식으로 내보내기
+
+클립 검사기에서 **Kdenlive 효과 스택 저장**을 누르면 이미 검증한
+내장 효과(좌우·상하 반전, 0/1 RGB 채널 선택, 고정 흑백 임계값)의
+켜진 행 1–8개를 순서대로 저장합니다. 미지원 또는 꺼진 효과가 있으면
+그 행만 빼지 않고 저장을 거절합니다. **Kdenlive 클립 볼륨 저장**은
+조건에 맞는 오디오 및 영상 클립의 고정 볼륨 한 개를 −36…+6 dB
+범위에서 최대 소수 8자리로 저장합니다. 무음, 이 범위 밖 게인,
+위치·원본·마스크·트랙 설정은 해당 XML의 전송 범위가 아닙니다.
+
+실제 Mac Chrome 다운로드 파일을 새로 읽어 확인 후 다시 적용했습니다.
+좌우 반전→R/B 교환→상하 반전은 순서를 유지했습니다. 다운로드한
+RGB 행렬을 독립적으로 읽고 기존 공식 Kdenlive 번들의 MLT로 적용한
+결과, 각 도구의 자체 기준 예상값과 차이는 컷 스튜디오 3, MLT 2
+코드였고, 양쪽의 절대 RGB 차이는 최대 14였습니다. 내보낸 임계값
+XML 재적용 후 중성 휘도 시험은 두 엔진 사이 0코드, 투명도 경계는
+같은 흑백 판정을 유지했습니다. 내보낸 볼륨 XML의 필드값을 MLT로
+적용했을 때 48kHz 스테레오 채널당 19,200개 스템 샘플에서 0, −6,
++3 dB의 엔진별 차이는 최대 0·1·2 PCM24 코드였습니다.
+
+Kdenlive의 소스 직렬화/등록 형태와 번들의 실제 내장 필터를 대조한
+것이며 Kdenlive GUI에서 다운로드한 파일을 설치하거나 프로젝트를
+열어 저장한 검증은 아닙니다. 기존 앱 설정·사용자 파일은 건드리지
+않았습니다.
+
+```sh
+export CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app
+nice -n 12 node qa/test_kdenlive_effect_stack_browser.cjs --roundtrip-export
+nice -n 12 node qa/test_binary_threshold_browser.cjs --import-stock --roundtrip-export
+nice -n 12 node qa/test_kdenlive_volume_stack_browser.cjs --roundtrip-export
 ```

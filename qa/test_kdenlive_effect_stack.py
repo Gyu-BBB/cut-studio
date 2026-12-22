@@ -62,3 +62,29 @@ class KdenliveStackTest(TestCase):
                     stack('-6').replace('</effectgroup>','<effect id="volume"/></effectgroup>')):
             with self.assertRaisesRegex(ValueError,ERROR):
                 parse({'xml':bad})
+
+    def test_write_reimports_exact_known_visual_order_and_omits_only_nonstack(self):
+        from kdenlive_effect_stack import write
+        expected=parse({'xml':XML})
+        expected['name']='Swept colors & "green"'
+        expected['effects'].append({'type':'binaryThreshold','enabled':True,'binCut':128,'binAlpha':True,'binInvert':True})
+        request={'purpose':'visual',**expected}
+        output=write(request)
+        self.assertIn('parentIn="0"',output)
+        self.assertIn('0=128',output)
+        self.assertIn('&amp;',output)
+        self.assertEqual(parse({'xml':output}),expected)
+        for bad in [[], [{'type':'gaussianBlur'}], [{'type':'mirrorHorizontal','enabled':False}],
+                    [{'type':'mirrorVertical','animation':'0=1'}], [{'type':'rgbChannelRoute','fromRed':True}],
+                    [{'type':'binaryThreshold','binCut':-1}]]:
+            with self.assertRaisesRegex(ValueError,"지원하지 않거나"):write({**request,'effects':bad})
+        with self.assertRaisesRegex(ValueError,"지원하지 않거나"):write({**request,'path':'/tmp/out.xml'})
+
+    def test_write_static_volume_roundtrip_to_eight_decimal_db(self):
+        from kdenlive_effect_stack import write
+        for gain in (1,.5,.74,10**(-36/20),10**(6/20),10**(3/20)):
+            xml=write({'purpose':'audio','name':'Gain','volume':gain})
+            self.assertIn('type="customAudio"',xml)
+            self.assertLess(abs(parse({'xml':xml})['volume']-gain),2e-9)
+        for bad in (True,0,-1,2,float('nan'),float('inf')):
+            with self.assertRaisesRegex(ValueError,"지원하지 않거나"):write({'purpose':'audio','name':'Gain','volume':bad})

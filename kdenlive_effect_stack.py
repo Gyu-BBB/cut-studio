@@ -8,7 +8,7 @@ ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상
 MIRROR = {'avfilter.hflip':'mirrorHorizontal', 'avfilter.vflip':'mirrorVertical'}
 RGB = 'avfilter.colorchannelmixer'
 THRESHOLD = 'threshold'
-DECIBELS = re.compile(r'(?:0=)?-?(?:0|[1-9][0-9]?)(?:\.[0-9]{1,3})?',re.ASCII)
+DECIBELS = re.compile(r'(?:0=)?-?(?:0|[1-9][0-9]?)(?:\.[0-9]{1,8})?',re.ASCII)
 CUT_CODE = re.compile(r'(?:0=)?(?:0|[1-9][0-9]{0,2})',re.ASCII)
 FIELDS = {'av.'+o+c for o in 'rgb' for c in 'rgb'}
 DECL = re.compile(r"""^<\?xml version=['"]1\.0['"](?: encoding=['"]UTF-8['"])?\s*\?>""", re.I)
@@ -93,3 +93,64 @@ def parse(request):
         return {'name':name,'decibels':gain,'volume':10**(gain/20)}
     require(1<=len(effects)<=8)
     return {'name':name,'effects':effects}
+
+
+EXPORT_ERROR = '지원하지 않거나 꺼진 효과는 Kdenlive 스택으로 저장할 수 없어요. 볼륨은 −36~+6 dB만 지원해요.'
+
+
+def write(request):
+    """Write the same deliberately narrow Save Effect Stack element subset."""
+    import math
+
+    def require(ok):
+        if not ok:raise ValueError(EXPORT_ERROR)
+
+    require(isinstance(request,dict) and request.get('purpose') in ('visual','audio'))
+    audio=request['purpose']=='audio'
+    require(set(request)=={'purpose','name',('volume' if audio else 'effects')})
+    name=request['name']
+    require(isinstance(name,str))
+    name=name.strip()
+    require(0<len(name)<=80 and all(c.isprintable() for c in name))
+    attrs={'id':name,'parentIn':'0','description':'Cut Studio compatible stock effect stack'}
+    if audio:attrs['type']='customAudio'
+    root=ET.Element('effectgroup',attrs)
+    ET.SubElement(root,'description').text=attrs['description']
+
+    def effect(effect_id,fields=()):
+        entry=ET.SubElement(root,'effect',{'id':effect_id})
+        for key,value in fields:ET.SubElement(entry,'property',{'name':key}).text=str(value)
+
+    if audio:
+        v=request['volume']
+        require(type(v) in (int,float) and 10**(-36/20)<=v<=10**(6/20))
+        db=f'{20*math.log10(v):.8f}'.rstrip('0').rstrip('.')
+        effect('volume',[('level','0='+('0' if db=='-0' else db))])
+    else:
+        effects=request['effects']
+        require(isinstance(effects,list) and 1<=len(effects)<=8)
+        inverse={v:k for k,v in MIRROR.items()}
+        for fx in effects:
+            require(isinstance(fx,dict) and isinstance(fx.get('type'),str) and fx.get('enabled',True) is True)
+            kind=fx['type']
+            common={'type','enabled'}
+            if kind in inverse:
+                require(set(fx)<=common)
+                effect(inverse[kind])
+            elif kind=='rgbChannelRoute':
+                keys=('fromRed','fromGreen','fromBlue')
+                require(set(fx)<=common|set(keys))
+                rows=[fx.get(k,i) for i,k in enumerate(keys)]
+                require(all(type(v) is int and 0<=v<=2 for v in rows))
+                effect(RGB,[('av.'+target+source,int(i==n)) for target,n in zip('rgb',rows)
+                            for i,source in enumerate('rgb')])
+            elif kind=='binaryThreshold':
+                require(set(fx)<=common|{'binCut','binAlpha','binInvert'})
+                cut,alpha,invert=fx.get('binCut',128),fx.get('binAlpha',False),fx.get('binInvert',False)
+                require(type(cut) is int and 0<=cut<=255 and type(alpha) is bool and type(invert) is bool)
+                fields=[('midpoint','0='+str(cut)),('use_alpha',int(alpha))]
+                if invert:fields.append(('invert',1))
+                effect(THRESHOLD,fields)
+            else:raise ValueError(EXPORT_ERROR)
+    ET.indent(root,space='  ')
+    return ET.tostring(root,encoding='unicode',short_empty_elements=True)+'\n'
