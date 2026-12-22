@@ -122,3 +122,21 @@ A missing row does not block separate checked, valid rows; stale revision checks
 and all-or-nothing storage of the chosen valid rows remain in force.
 The filename is the local input name, not an authenticated publisher.
 This does not cover external presets, templates, plugins, or a package catalog.
+
+### Staged catalog write failure
+
+Install, enable/disable, removal and batch commit now flush and synchronize
+the staged registry file before atomically replacing the visible registry.
+If the staged-file write or synchronization fails, the action fails, the
+temporary file is cleaned up and the old catalog remains readable. Other
+project and media data are not part of that operation.
+
+`python3 -B -m unittest qa.test_effect_package_batch` additionally injects
+a synchronization error after a complete staged catalog is visible to the
+test but before replacement. It verifies that the replacement is never
+called, old catalog/project/media bytes are unchanged, the registered package
+stays enabled, and a retry succeeds. A previous test separately covers failed
+rename. This is not a historical backup or a guarantee across sudden power
+loss: directory metadata is not separately synced and forced process
+termination can leave an uncommitted temporary file. It does not provide a
+crash-isolated executable plug-in host.

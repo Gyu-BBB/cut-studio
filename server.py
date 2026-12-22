@@ -91,15 +91,27 @@ def number(x, default, lo, hi):
     if not math.isfinite(x): x=default
     return min(hi,max(lo,x))
 
-def write_json(path, payload):
+def write_json(path, payload, *, sync_before_publish=False):
     path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_name('.'+path.name+'.'+uuid.uuid4().hex)
     try:
         with tmp.open('x',encoding='utf-8') as f:
             json.dump(payload,f,ensure_ascii=False,indent=2); f.write('\n')
+            if sync_before_publish:
+                f.flush()
+                os.fsync(f.fileno())
         os.replace(tmp,path)
     finally:
         with contextlib.suppress(FileNotFoundError): tmp.unlink()
+
+def write_effect_registry(path, payload):
+    # A successful check/compile must not publish a catalog after an I/O
+    # failure while staging its bytes. Do not follow a failed sync with rename.
+    try:
+        write_json(path, payload, sync_before_publish=True)
+    except OSError:
+        raise ValueError('효과 패키지 목록을 저장하지 못했어요. 이전 목록은 유지돼요.') from None
+
 
 def load(path):
     if path.is_symlink(): raise ValueError('링크 파일은 읽지 않아요.')
@@ -1827,10 +1839,10 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_io.dispatch(self,store_media,FFMPEG)
             if self.path=='/api/effect-packages/batch':
                 request=json.loads(self.data(effect_packages.BATCH_BODY))
-                return self.payload(200,effect_packages.batch(request,DATA,write_json))
+                return self.payload(200,effect_packages.batch(request,DATA,write_effect_registry))
             if self.path=='/api/effect-packages':
                 request=json.loads(self.data(6*effect_packages.LIMIT))
-                return self.payload(200,effect_packages.handle(request,DATA,write_json,normalize_effects))
+                return self.payload(200,effect_packages.handle(request,DATA,write_effect_registry,normalize_effects))
             if self.path=='/api/exchange/preflight':
                 return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export))
             if self.path=='/api/exchange/fcpxml/export':

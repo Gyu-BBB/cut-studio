@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -57,6 +58,60 @@ class BatchTest(unittest.TestCase):
         self.assertEqual([r['enabled'] for r in new],[False,False])
         self.assertEqual(new[0]['name'],'Soft Mono Revision')
         self.assertEqual(new[1]['contract'],'audio-clip')
+
+    def test_catalog_sync_failure_prevents_publication_and_cleans_stage(self):
+        def stage(action, **extra):
+            return effect_packages.handle(dict(action=action, **extra), self.data,
+                                          server.write_effect_registry, server.normalize_effects)
+
+        stage('install', manifest=VIS)
+        visual = stage('list')['items'][0]
+        stage('set-enabled', id=visual['id'], revision=visual['revision'], enabled=True)
+        old = self.registry.read_bytes()
+        project = self.data / 'synthetic.cutstudio.json'
+        media = self.data / 'synthetic-source.dat'
+        project.write_bytes(b'{"name":"synthetic project"}')
+        media.write_bytes(b'synthetic source')
+        changed = json.dumps(json.loads(VIS) | {'name':'Synced Revision'})
+        rows = self.plan(changed, AUD)
+        request = dict(action='commit', entries=[
+            dict(manifest=text, expectedRevision=row['expectedRevision'],
+                 expectedEnabled=row['expectedEnabled'], candidateRevision=row['item']['revision'])
+            for row, text in zip(rows, (changed, AUD), strict=True)])
+        real_sync = os.fsync
+        def validate_flushed_file(fd):
+            # The server intentionally opens the staging descriptor write-only.
+            # Inspect its visible temporary file from this test fixture only.
+            self.assertGreater(os.fstat(fd).st_size, len(old))
+            tmp, = self.data.glob('.effect-packages-v1.json.*')
+            items = json.loads(tmp.read_bytes())
+            self.assertEqual({r['manifest']['name'] for r in items.values()},
+                             {'Synced Revision', json.loads(AUD)['name']})
+            self.assertEqual(self.registry.read_bytes(), old)
+
+        def fail_sync(fd):
+            validate_flushed_file(fd)
+            raise OSError('synthetic staged-data I/O fault')
+
+        with patch.object(server.os,'fsync',side_effect=fail_sync), patch.object(server.os,'replace') as rename:
+            with self.assertRaisesRegex(ValueError, '이전 목록은 유지'):
+                effect_packages.batch(request,self.data,server.write_effect_registry)
+            rename.assert_not_called()
+        self.assertEqual(self.registry.read_bytes(), old)
+        self.assertEqual(set(self.data.iterdir()), {self.registry, project, media})
+        self.assertEqual(project.read_bytes(), b'{"name":"synthetic project"}')
+        self.assertEqual(media.read_bytes(), b'synthetic source')
+        self.assertTrue(stage('list')['items'][0]['enabled'])
+
+        def allow_sync(fd):
+            validate_flushed_file(fd)
+            return real_sync(fd)
+
+        with patch.object(server.os,'fsync',side_effect=allow_sync) as sync:
+            self.assertEqual(effect_packages.batch(request,self.data,server.write_effect_registry),
+                             dict(installed=1,updated=1))
+            sync.assert_called_once()
+        self.assertEqual([r['enabled'] for r in stage('list')['items']], [False, False])
 
     def test_missing_builtins_do_not_become_install_candidates(self):
         self.handle('install',manifest=VIS)
