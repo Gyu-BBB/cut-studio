@@ -233,4 +233,17 @@ The opt-in adds `apply_approved_duplicate_copy(project_id, clip_id, track_id, ta
 
 Launch the exclusive `--enable-capability-report` mode and call `get_local_mcp_capabilities` with an empty argument object. It lists the default read-only tools, each mutually exclusive opt-in flag and its additional tools, whether its operations require an operator's exact startup approval or can open media, and explicitly bounded or unavailable editor areas. It carries no project IDs/revisions, assets, paths or approvals and reads no project files. It does not activate any reported mode or replace `tools/list` for discovering the current session's callable tools.
 
-The limited native copies, source-thumbnail and render proofs are not full MCP coverage. In-place edits and undo, marker writes, arbitrary effect actions and interchange, background rendering progress/cancellation, remote transport and external AI/VLM integration are still unavailable. The SDK regression enumerates every listed mode in an empty private fixture without running or approving an actual edit or render.
+The limited native copies, source-thumbnail and render proofs are not full MCP coverage. In-place edits and undo, general marker editing, arbitrary effect actions and interchange, background rendering progress/cancellation, remote transport and external AI/VLM integration are still unavailable. The SDK regression enumerates every listed mode in an empty private fixture without running or approving an actual edit or render.
+
+### Plain marker placement preview and approved copy
+
+`--enable-marker-placement-preview` exposes `preview_marker_placement(project_id, frame, marker_kind, expected_revision)`. The only marker kind is `plain`, the native saved project marker (`id`, `name`, `time`), not export In/Out, a chapter or a clip marker. The frame must be an integer within the saved FPS's 0–1800 second project bounds. Existing same-frame markers do not block adding a marker; the report includes the count, not IDs or labels. The 100-marker cap is shared with browser authoring. The preview does not write anything.
+
+To permit one exact marker without modifying an original, run a separate operator-approved host:
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-marker-copy SOURCE_ID FRAME plain sha256:REVIEWED_REVISION
+```
+
+This enables the preview and `apply_approved_marker_copy` with the same argument fields. The copy stores a fixed native label (`마커`), never caller text. It preserves all authored marker labels and other data inside the copy without echoing them to MCP clients, publishes under a new UUID without overwriting, uses owner-only pinned storage, and never opens media. There is no edit/move/delete for existing markers, arbitrary text input, or automatic change to the source. Default MCP behavior remains unchanged.

@@ -2385,8 +2385,9 @@
   button('marks-close',()=>$('marks-dialog').close());
   $('mark-new').addEventListener('submit',ev=>{
     ev.preventDefault();const name=$('mark-name');if(!name.value.trim())return;
-    if((project.markers||[]).length>=100){notify('마커는 100개까지 추가할 수 있어요.',true);return;}
-    mutate(()=>{(project.markers??=[]).push({id:uid(),name:name.value.trim(),time:frame(playhead)});});
+    const at=frameCount(playhead), error=window.CutStudioMarkerPlacement.check((project.markers||[]).length,project.fps,at,'plain');
+    if(error){notify(error==='MARKER_LIMIT'?'마커는 100개까지 추가할 수 있어요.':'요청을 마치지 못했어요.',true);return;}
+    mutate(()=>{(project.markers??=[]).push({id:uid(),name:name.value.trim(),time:at/project.fps});});
     name.value='';refreshMarkers();
   });
   for(const k of ['in','out'])button('range-'+k,()=>{

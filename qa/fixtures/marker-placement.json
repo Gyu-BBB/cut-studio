@@ -1,0 +1,12 @@
+[
+  {"count":0,"fps":24,"frame":0,"kind":"plain","error":null},
+  {"count":99,"fps":30,"frame":0,"kind":"plain","error":null},
+  {"count":100,"fps":30,"frame":0,"kind":"plain","error":"MARKER_LIMIT"},
+  {"count":2,"fps":60,"frame":108000,"kind":"plain","error":null},
+  {"count":2,"fps":60,"frame":108001,"kind":"plain","error":"MARKER_FRAME_INVALID"},
+  {"count":2,"fps":25,"frame":-1,"kind":"plain","error":"MARKER_FRAME_INVALID"},
+  {"count":2,"fps":25,"frame":1.5,"kind":"plain","error":"MARKER_FRAME_INVALID"},
+  {"count":2,"fps":50,"frame":true,"kind":"plain","error":"MARKER_FRAME_INVALID"},
+  {"count":2,"fps":29,"frame":12,"kind":"plain","error":"BAD_SNAPSHOT"},
+  {"count":2,"fps":30,"frame":12,"kind":"chapter","error":"MARKER_KIND_UNSUPPORTED"}
+]

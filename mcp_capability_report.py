@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-marker-placement-preview',('preview_marker_placement',),'read_only',False,False,'Exact-revision plain marker placement limits and counts, without labels.'),
+    ('--approve-marker-copy',('preview_marker_placement','apply_approved_marker_copy'),'approved_copy_only',True,False,'One approved fixed-label plain marker in a new native project.'),
     ('--enable-frame-addresses',('get_frame_source_addresses',),'read_only',False,False,'Exact-revision bounded source-frame addresses only; no frame pixels.'),
     ('--enable-source-status',('get_timeline_source_status',),'read_only',False,False,'Source availability counts only.'),
     ('--enable-range-compatibility',('inspect_range_export_compatibility',),'read_only',False,False,'Saved-range structural diagnostics, not media inspection or rendering.'),
@@ -64,7 +66,7 @@ COVERAGE=(
     ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate or clip omission in a new native copy only.'),
     ('source_frame_pixels','proof_only','One explicitly approved pinned synthetic source frame; no composite, proxy browse or arbitrary source access.'),
     ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
-    ('marker_edit','unavailable','Guides are read-only; no shared persisted marker-write planner exposed.'),
+    ('marker_edit','bounded','One plain marker placement preview and exact approved new-copy addition; no edits to existing markers or arbitrary text.'),
     ('live_edit_and_history','unavailable','No apply-in-place, undo/redo, general atomic edit transaction or live save-state access.'),
     ('render_job_control','unavailable','No background submission, progress feed, cancel or file download.'),
     ('full_editor_feature_parity','unavailable','No general effects, UI automation, project interchange or complete app command surface.'),

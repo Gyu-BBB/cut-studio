@@ -578,6 +578,36 @@ class DuplicateClipBatchPreview(TypedDict):
     plannedDurationFrames: int
 
 
+class MarkerPlacementArguments(TypedDict):
+    project_id: ProjectId
+    frame: Frame
+    marker_kind: Literal['plain']
+    expected_revision: Revision
+
+
+class MarkerPlacementFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    fps: int
+    frame: int
+    markerKind: Literal['plain']
+    markerCountBefore: int
+    plannedMarkerCount: int
+    sameFrameMarkerCount: int
+
+
+class MarkerPlacementPreview(MarkerPlacementFields):
+    kind: Literal['marker_placement_preview']
+
+
+class MarkerCopy(MarkerPlacementFields):
+    kind: Literal['marker_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    markerId: str
+
+
 class DeleteClipArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -734,6 +764,8 @@ class ScopedToolServer(MCPServer):
             ReduceBatchArguments.__required_keys__, 'INVALID_REDUCE_BATCH_ARGUMENTS'),
         'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
             TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
+        'preview_marker_placement': (TypeAdapter(MarkerPlacementArguments),MarkerPlacementArguments.__required_keys__, 'INVALID_MARKER_PREVIEW_ARGUMENTS'),
+        'apply_approved_marker_copy': (TypeAdapter(MarkerPlacementArguments),MarkerPlacementArguments.__required_keys__, 'INVALID_MARKER_COPY_ARGUMENTS'),
         'apply_approved_delete_copy': (TypeAdapter(DeleteCopyArguments),DeleteCopyArguments.__required_keys__, 'INVALID_DELETE_COPY_ARGUMENTS'),
         'apply_approved_duplicate_copy': (TypeAdapter(MoveCopyArguments),MoveCopyArguments.__required_keys__, 'INVALID_DUPLICATE_COPY_ARGUMENTS'),
         'apply_approved_move_copy': (TypeAdapter(MoveCopyArguments),MoveCopyArguments.__required_keys__, 'INVALID_MOVE_COPY_ARGUMENTS'),
@@ -781,14 +813,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One fixed-label marker can be added in a new project only.' if allow_marker_copy else '')
           + (' One operator-approved clip removal can create a new project without changing the source.' if allow_delete_copy else '')
           + (' One operator-approved same-track move can create a new project without changing the source.' if allow_move_copy else '')
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
@@ -919,6 +952,27 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+    if allow_marker_preview or allow_marker_copy:
+        @server.tool(annotations=safety)
+        def preview_marker_placement(project_id:ProjectId,frame:Frame,marker_kind:Literal['plain'],
+                                     expected_revision:Revision)->MarkerPlacementPreview:
+            """Read the exact saved revision's capacity and allow one plain marker, without exposing text."""
+            try:return store.preview_marker_placement(project_id,frame,marker_kind,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_marker_copy:
+        from mcp_split_copy_store import ApprovedMarkerCopyStore
+        if not isinstance(store,ApprovedMarkerCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_marker_copy(project_id:ProjectId,frame:Frame,marker_kind:Literal['plain'],
+                                       expected_revision:Revision)->MarkerCopy:
+            """Create one native copy with a fixed-name marker at the exact approved frame. Never overwrite."""
+            try:return store.apply_approved_marker_copy(project_id,frame,marker_kind,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_thumbnail:
         from mcp_approved_thumbnail import ApprovedThumbnailStore
@@ -1084,6 +1138,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--enable-marker-placement-preview',action='store_true',
+                       help='Enable read-only exact-revision plain marker placement preview.')
+    modes.add_argument('--approve-marker-copy',nargs=4,action='append',
+                       metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
+                       help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-capability-report',action='store_true',
                        help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
@@ -1147,6 +1206,14 @@ def main():
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
+        elif args.approve_marker_copy is not None:
+            from mcp_split_copy_store import ApprovedMarkerCopyStore
+            if len(args.approve_marker_copy)!=1:
+                raise ReadFault('INVALID_MARKER_COPY_APPROVAL')
+            pid,frame,kind,rev=args.approve_marker_copy[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>6:
+                raise ReadFault('INVALID_MARKER_COPY_APPROVAL')
+            store=ApprovedMarkerCopyStore(args.data_root,(pid,int(frame),kind,rev))
         elif args.approve_delete_copy is not None:
             from mcp_split_copy_store import ApprovedDeleteCopyStore
             if len(args.approve_delete_copy)!=1:
@@ -1200,7 +1267,9 @@ def main():
                       allow_move_copy=args.approve_move_copy is not None,
                       allow_delete_copy=args.approve_delete_copy is not None,
                       allow_duplicate_copy=args.approve_duplicate_copy is not None,
-                      allow_capability_report=args.enable_capability_report).run(transport='stdio')
+                      allow_capability_report=args.enable_capability_report,
+                      allow_marker_preview=args.enable_marker_placement_preview,
+                      allow_marker_copy=args.approve_marker_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 

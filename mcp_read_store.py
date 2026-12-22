@@ -9,6 +9,8 @@ import re
 import stat
 import threading
 
+from marker_placement import MAX_MARKERS, preview_marker_placement
+
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
 REVISION=re.compile(r'sha256:[a-f0-9]{64}\Z',re.ASCII)
 SUFFIX='.cutstudio.json'
@@ -22,7 +24,6 @@ MAX_GAP_RESULTS=20
 MAX_SPLIT_BATCH=8
 MAX_TRIM_BATCH=8
 MAX_REDUCE_BATCH=8
-MAX_MARKERS=100
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
 # ECMAScript String.trim characters, matching the SRT encoder's nonblank check.
@@ -375,6 +376,20 @@ class ProjectStore:
         return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,
                 'fps':fps,'durationFrames':duration,'markerFrames':sorted(frames),
                 'exportRange':{'startFrame':start,'endFrameExclusive':end,'status':status}}
+
+    def preview_marker_placement(self, project_id, frame, marker_kind, expected_revision):
+        _id(project_id); _int(frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_marker_placement(project,{'projectId':project_id,'frame':frame,
+            'expectedRevision':expected_revision,'markerKind':marker_kind})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
 
     def get_clip_details(self, project_id, clip_id, expected_revision):
         """Read technical context for one clip at an exact saved revision."""
