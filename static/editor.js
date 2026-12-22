@@ -3562,6 +3562,7 @@
       if(mode==='invert-adjustment'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.tracks.length>14||
           layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||layers[0]?.matteAsset||
           typeof layers[0]?.adjustmentName!=='string'||typeof layers[0]?.adjustmentEnabled!=='boolean'||
+          !(layers[0]?.adjustmentLevels===null||Number.isInteger(layers[0]?.adjustmentLevels)&&layers[0].adjustmentLevels>=2&&layers[0].adjustmentLevels<=255)||
           layers[0]?.asset?.width!==project.width||layers[0]?.asset?.height!==project.height))return false;
       if(mode==='rgb16-copy'&&(project.clips.length||layers.length>3||!layers.every(l=>!l?.matteAsset&&
           l?.asset?.width===project.width&&l?.asset?.height===project.height)))return false;
@@ -3611,7 +3612,7 @@
           if(mode==='invert-adjustment'){
             const ownerId=uid();
             project.tracks.push({id:ownerId,name:l.adjustmentName.slice(0,80),type:'visual'});
-            project.trackAdjustment={version:2,ownerId,targetIds:[t.id],operation:'invert',amount:0,enabled:l.adjustmentEnabled,bounds:[0,0,1,1]};
+            project.trackAdjustment={version:2,ownerId,targetIds:[t.id],operation:l.adjustmentLevels===null?'invert':'posterize',...(l.adjustmentLevels===null?{}:{levels:l.adjustmentLevels}),amount:0,enabled:l.adjustmentEnabled,bounds:[0,0,1,1]};
           }
           if(!first&&!t.muted)first=c;
         }

@@ -15,7 +15,7 @@ def block(body):
     return struct.pack('>I',len(body))+body
 
 
-def fixture(w=1280,h=720,*,opacity=255,original_alpha=255,wrong_composite=False):
+def fixture(w=1280,h=720,*,opacity=255,original_alpha=255,wrong_composite=False,posterize=False):
     def row(name,geometry,planes,opacity,flags,extra=b''):
         return (struct.pack('>iiiiH',*geometry,len(planes))+
                 b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)+
@@ -24,10 +24,10 @@ def fixture(w=1280,h=720,*,opacity=255,original_alpha=255,wrong_composite=False)
     base=[(i,b'\0\0'+bytes([v])*w*h) for i,v in zip((0,1,2,-1),rgba)]
     adjustments=[(i,b'\0\0') for i in (0,1,2,-1)]
     info=(b'\0\2'+row('Editable base',(0,0,h,w),base,255,8)+
-          row('리버스 Invert',(0,0,0,0),adjustments,opacity,24,b'8BIMnvrt'+bytes(4))+
+          row('리버스 Invert',(0,0,0,0),adjustments,opacity,24,b'8BIMpost'+block(bytes((0,3,0,0))) if posterize else b'8BIMnvrt'+bytes(4))+
           b''.join(p for _,p in [*base,*adjustments]))
     info+=bytes(len(info)%2)
-    sample=rgba[:3] if wrong_composite else tuple(255-v for v in rgba[:3])
+    sample=rgba[:3] if wrong_composite else (0,0,127) if posterize else tuple(255-v for v in rgba[:3])
     merged=encode_rgb_psd(w,h,bytes((*sample,255))*w*h)
     return merged[:HEADER.size+8]+block(block(info)+block(b''))+merged[HEADER.size+12:]
 
@@ -61,6 +61,16 @@ class InvertTests(unittest.TestCase):
             encode(w,h,'Base','Invert',bytes([20,75,120,0])*w*h,True,srgb())
         with self.assertRaises(ValueError):
             encode(w,h,'😺'*45,'Invert',rgba,True,srgb())
+
+    @unittest.skipUnless(srgb(), 'requires local trusted sRGB')
+    def test_posterize_read_and_write(self):
+        self.assertEqual(read(fixture(12,12,posterize=True),('12','12'),allow_posterize=True)[-1],3)
+        rgba=bytes([20,75,120,255])*144
+        for count,sample in [(3,(0,0,127)),(7,(0,85,127)),(13,(21,63,127)),(21,(12,76,114))]:
+            data=encode(12,12,'Base','Posterize',rgba,True,srgb(),count)
+            self.assertIn(b'8BIMpost'+struct.pack('>IHH',4,count,0),data)
+            self.assertEqual(read(data,('12','12'),allow_posterize=True)[-1],count)
+            self.assertEqual(tuple(data[-3*144+144*i] for i in range(3)),sample)
 
     def test_backend_edit_recipe(self):
         tracks={k:{'type':'visual','id':k,'muted':False} for k in ('base','invert')}

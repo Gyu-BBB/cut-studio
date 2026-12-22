@@ -111,7 +111,7 @@
     if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
-      const labels=()=>{invert.textContent=en()?'Editable Invert PSD':'색 반전 조정 PSD 저장';};labels();
+      const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();
       new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       invert.addEventListener('click',async()=>{
         if(invert.disabled)return;
@@ -121,11 +121,11 @@
             'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
           if(!response.ok)throw Error();
           const url=URL.createObjectURL(await response.blob()), a=document.createElement('a');
-          a.href=url;a.download='cut-studio-invert.psd';a.click();
+          a.href=url;a.download='cut-studio-adjustment.psd';a.click();
           setTimeout(()=>URL.revokeObjectURL(url),2000);
-          notify(en()?'Saved the original raster and editable PSD Invert adjustment.':'원본 레이어와 편집 가능한 색 반전 조정을 PSD에 저장했어요.');
-        }catch{notify(en()?'Editable Invert PSD requires an opaque full-canvas PNG and one separate Invert adjustment. Choose PNG for a flattened image.':
-          '불투명한 전체 크기 PNG와 별도의 색 반전 조정이 하나씩 있어야 해요. 합성 결과만 필요하면 PNG를 선택하세요.',true);}
+          notify(en()?'Saved the original raster and editable PSD adjustment.':'원본 레이어와 편집 가능한 조정 레이어을 PSD에 저장했어요.');
+        }catch{notify(en()?'Editable adjustment PSD requires an opaque full-canvas PNG and one separate Invert or Posterize adjustment. Choose PNG for a flattened image.':
+          '불투명한 전체 크기 PNG와 별도의 색 반전 또는 포스터화 조정이 하나씩 있어야 해요. 합성 결과만 필요하면 PNG를 선택하세요.',true);}
         finally{invert.disabled=false;}
       });
     }

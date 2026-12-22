@@ -9,10 +9,18 @@ from psd_layers import Reader, clean_name, decode_channel, image
 from psd_group_import import record
 
 LIMIT = 8 * 1024**2
-ERROR = 'Requires a normal opaque RGB8 backdrop and one unmasked full-opacity Invert adjustment with a matching RAW composite.'
+ERROR = 'Requires a normal opaque RGB8 backdrop and one unmasked full-opacity Invert or Posterize adjustment with a matching RAW composite.'
 
 
-def read(data, geometry):
+def values(enabled, levels):
+    if not enabled:
+        return bytes(range(256))
+    if levels is None:
+        return bytes(range(255,-1,-1))
+    return bytes((v*levels//256)*255//(levels-1) for v in range(256))
+
+
+def read(data, geometry, *, allow_posterize=False):
     w, h = inspect_psd(data)
     root = Reader(data)
     _, _, _, channels, _, _, depth, mode = HEADER.unpack(root.take(HEADER.size))
@@ -48,22 +56,28 @@ def read(data, geometry):
     n = extra.n('B')
     name = bytes(extra.take(n)).decode('mac_roman')
     extra.take((-(n+1))%4)
-    seen=set()
+    seen=set();levels=None
     while extra.remaining():
         sig, tag, count = extra.unpack('4s4sI')
-        if sig!=b'8BIM' or tag not in {b'nvrt',b'luni'} or tag in seen:
+        if sig!=b'8BIM' or tag not in ({b'nvrt',b'post',b'luni'} if allow_posterize else {b'nvrt',b'luni'}) or tag in seen:
             raise ValueError(ERROR)
         seen.add(tag)
         payload=Reader(extra.take(count))
         extra.take(count%2)
         if tag==b'nvrt' and count:
             raise ValueError(ERROR)
+        if tag==b'post':
+            if count!=4:
+                raise ValueError(ERROR)
+            levels,pad=payload.unpack('HH')
+            if not 2<=levels<=255 or pad:
+                raise ValueError(ERROR)
         if tag==b'luni':
             n=payload.n('I')
             if n>80 or payload.remaining()!=n*2:
                 raise ValueError(ERROR)
             name=bytes(payload.take(n*2)).decode('utf-16-be')
-    if b'nvrt' not in seen:
+    if len(seen&{b'nvrt',b'post'})!=1:
         raise ValueError(ERROR)
     name=clean_name(name,'Invert')
 
@@ -75,10 +89,11 @@ def read(data, geometry):
     if root.n('H') != 0 or root.remaining() != 3*w*h:
         raise ValueError(ERROR)
     enabled = not bool(flags&2)
-    complement = bytes(range(255,-1,-1)) if enabled else bytes(range(256))
+    complement = values(enabled, levels)
     if any(bytes(root.take(w*h)) != bytes(base['channels'][i]).translate(complement) for i in range(3)):
         raise ValueError(ERROR)
-    return w,h,profile,base,name,enabled
+    result=w,h,profile,base,name,enabled
+    return (*result,levels) if allow_posterize else result
 
 
 def dispatch(handler, store_media):
@@ -86,7 +101,7 @@ def dispatch(handler, store_media):
     try:
         if int(handler.headers.get('X-PSD-Max-Layers','0'))<2:
             raise ValueError(ERROR)
-        w,h,profile,base,name,enabled = read(handler.data(LIMIT),geom)
+        w,h,profile,base,name,enabled,levels = read(handler.data(LIMIT),geom,allow_posterize=True)
     except (ValueError, UnicodeError):
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'invert_unsupported','level':'block'}]}})
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
@@ -96,4 +111,4 @@ def dispatch(handler, store_media):
         png = Path(tmp)/'raster.png'
         image(png,w,h,base,base['channels'],profile)
         asset = store_media(png,uuid.uuid4().hex,base['name']+'.png')
-    return handler.payload(201,{'layers':[{'name':base['name'],'visible':True,'opacity':1,'asset':asset,'adjustmentName':name,'adjustmentEnabled':enabled}]})
+    return handler.payload(201,{'layers':[{'name':base['name'],'visible':True,'opacity':1,'asset':asset,'adjustmentName':name,'adjustmentEnabled':enabled,'adjustmentLevels':levels}]})

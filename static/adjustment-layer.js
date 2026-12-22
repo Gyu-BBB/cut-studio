@@ -7,7 +7,7 @@
   const groups=d=>d.version===1?[d.targetId]:d.targetIds;
   function active(project,key=BRIGHTNESS) {
     const d=project[key];
-    if(!d?.enabled||!(d.version===3?d.rgb.some(Boolean):d.amount||d.operation==='invert'))return null;
+    if(!d?.enabled||!(d.version===3?d.rgb.some(Boolean):d.amount||d.operation==='invert'||d.operation==='posterize'))return null;
     const o=project.tracks.findIndex(x=>x.id===d.ownerId);
     if(o<1||project.tracks[o].muted)return null;
     const allowed=project.tracks.slice(0,o).filter(t=>!t.muted&&groups(d).includes(t.id)).map(t=>t.id);
@@ -62,7 +62,7 @@
     if(!w||!h||Math.max(w,h)>MAX_SIDE)return media;
     const recipes=(video?[COLOR]:[BRIGHTNESS,COLOR]).map(name=>active(project,name)).filter(d=>d&&groups(d).includes(c.trackId));
     if(!recipes.length)return media;
-    const key=recipes.map(d=>[d.version,d.operation,d.amount,...(d.rgb??[]),...d.bounds].join(',')).join(';');
+    const key=recipes.map(d=>[d.version,d.operation,d.levels,d.amount,...(d.rgb??[]),...d.bounds].join(',')).join(';');
     const old=cache.get(media);
     if(!video&&old?.key===key&&old.w===w&&old.h===h){cache.delete(media);cache.set(media,old);return old.canvas;}
     const canvas=video&&old?.w===w&&old?.h===h?old.canvas:document.createElement('canvas');
@@ -77,7 +77,8 @@
       if(r<=l||b<=t)continue;
       const pixels=ctx.getImageData(l,t,r-l,b-t),data=pixels.data,mult=1+(d.amount??0);
       for(let j=0;j<data.length;j+=4)for(let k=0;k<3;k++)
-        data[j+k]=d.operation==='invert'?255-data[j+k]:d.version===3?data[j+k]+d.rgb[k]:Math.floor(data[j+k]*mult+.5);
+        data[j+k]=d.operation==='posterize'?Math.floor(Math.floor(data[j+k]*d.levels/256)*255/(d.levels-1)):
+          d.operation==='invert'?255-data[j+k]:d.version===3?data[j+k]+d.rgb[k]:Math.floor(data[j+k]*mult+.5);
       ctx.putImageData(pixels,l,t);
     }
     cache.delete(media);
@@ -88,6 +89,9 @@
   function mount({get,commit,clear,notify,stop}){
     const dialog=$('adjustment-dialog'),form=$('adjustment-form'),owner=$('adjustment-owner'),target=$('adjustment-target');
     const keys=['x','y','width','height'],rgbKeys=['red','green','blue'];
+    const levelsRow=document.createElement('label'), levelsLabel=document.createElement('span'), levelsInput=document.createElement('input');
+    levelsInput.id='adjustment-posterize-levels';levelsInput.type='number';levelsInput.min='2';levelsInput.max='255';levelsInput.step='1';
+    levelsRow.append(levelsLabel,levelsInput);$('adjustment-amount-row').after(levelsRow);levelsRow.hidden=true;levelsInput.disabled=true;
     let currentKey=BRIGHTNESS;
     const names=()=>get().tracks.filter(t=>t.type==='visual'&&t.role!=='caption');
     const show=()=>{const d=get()[currentKey];$('adjustment-remove').disabled=!d;};
@@ -105,16 +109,18 @@
       stop();currentKey=key;const color=key===COLOR,old=get()[key];
       const d=old?clone(old):{...(color?{version:3,targetIds:[rows.at(-2).id],rgb:[0,0,0]}:{version:1,targetId:rows.at(-2).id,amount:.2}),
         ownerId:rows.at(-1).id,enabled:true,bounds:[.25,.25,.5,.5]};
-      const invert=d.operation==='invert';
-      $('adjustment-heading').textContent=invert?msg('PSD 색 반전','PSD Invert'):color?msg('하위 트랙 색 조정','Lower-track RGB adjustment'):msg('하위 트랙 조정','Lower-track adjustment');
-      $('adjustment-amount-row').hidden=color||invert;$('adjustment-amount').disabled=color||invert;
+      const invert=d.operation==='invert',posterize=d.operation==='posterize',fixed=invert||posterize;
+      levelsRow.hidden=!posterize;levelsInput.disabled=!posterize;
+      levelsLabel.textContent=msg('단계 수','Levels');levelsInput.value=d.levels??3;
+      $('adjustment-heading').textContent=posterize?msg('PSD 포스터화','PSD Posterize'):invert?msg('PSD 색 반전','PSD Invert'):color?msg('하위 트랙 색 조정','Lower-track RGB adjustment'):msg('하위 트랙 조정','Lower-track adjustment');
+      $('adjustment-amount-row').hidden=color||fixed;$('adjustment-amount').disabled=color||fixed;
       $('adjustment-rgb-row').hidden=!color;$('adjustment-rgb-row').disabled=!color;
       $('adjustment-video').checked=!!d.includeVideo;
       rgbKeys.forEach((name,i)=>{$('adjustment-'+name).value=d.rgb?.[i]??0;});
       owner.replaceChildren(...rows.slice(1).reverse().map(t=>new Option(t.name,t.id)));
       if(Array.from(owner.options).some(x=>x.value===d.ownerId))owner.value=d.ownerId;
-      targets(groups(d));owner.disabled=target.disabled=invert;
-      keys.forEach(k=>{$('adjustment-'+k).disabled=invert;});
+      targets(groups(d));owner.disabled=target.disabled=fixed;
+      keys.forEach(k=>{$('adjustment-'+k).disabled=fixed;});
       $('adjustment-enabled').checked=d.enabled;
       $('adjustment-amount').value=Math.round((d.amount??0)*100);
       for(const [i,k] of keys.entries())$('adjustment-'+k).value=Number((d.bounds[i]*100).toFixed(2));
@@ -135,8 +141,12 @@
         $('adjustment-status').textContent=msg('보정 범위와 밝기를 확인하세요.','Check the adjustment rectangle and brightness.');return;
       }
       const video=color&&$('adjustment-video').checked?{includeVideo:true}:{};
-      const prior=get()[currentKey],invert=prior?.operation==='invert';
-      const routing=invert?{version:2,targetIds:prior.targetIds,amount:0,operation:'invert'}:color?{version:3,targetIds:selected,rgb,...video}:selected.length===1?{version:1,targetId:selected[0],amount}:{version:2,targetIds:selected,amount};
+      const prior=get()[currentKey],invert=prior?.operation==='invert',posterize=prior?.operation==='posterize';
+      const levels=levelsInput.valueAsNumber;
+      if(posterize&&(!Number.isInteger(levels)||levels<2||levels>255)){
+        $('adjustment-status').textContent=msg('단계 수는 2부터 255까지예요.','Use a whole number from 2 to 255.');return;
+      }
+      const routing=posterize?{version:2,targetIds:prior.targetIds,amount:0,operation:'posterize',levels}:invert?{version:2,targetIds:prior.targetIds,amount:0,operation:'invert'}:color?{version:3,targetIds:selected,rgb,...video}:selected.length===1?{version:1,targetId:selected[0],amount}:{version:2,targetIds:selected,amount};
       const recipe={...routing,ownerId:owner.value,enabled:$('adjustment-enabled').checked,bounds};
       if(video.includeVideo){
         const error=canUseVideo(get(),recipe);
