@@ -2748,6 +2748,10 @@ class Handler(BaseHTTPRequestHandler):
                         key='appleEq'
                     name=label+' · '+Path(source['name']).stem[:40]+'.wav'
                     result=store_media(wave,aid,name,media_dir=temp,source_ext='.wav')
+                    # Independent FFprobe registration read-back must agree with the
+                    # worker's PCM contract before publishing either half of the asset.
+                    if result.get('appleEqPcmSource')!={'frames':proof['frames'],'bits':24}:
+                        raise ValueError('Apple 오디오 필터 사본의 샘플 수 또는 PCM 형식을 확인하지 못했어요.')
                     item=temp/(aid+'.json')
                     metadata=load(item)
                     metadata[key]={'sourceId':source['id'],**proof}
