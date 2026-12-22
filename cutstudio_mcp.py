@@ -2171,6 +2171,34 @@ class ScaleKeysCopy(ScaleKeysFields):
 
 
 
+NativeStabilizationDigest=Annotated[str,Field(min_length=64,max_length=64,pattern=r'^[0-9a-f]{64}$',strict=True)]
+
+
+class NativeStabilizationArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+    source_sha256: NativeStabilizationDigest
+
+
+class NativeStabilizationCopy(TypedDict):
+    ok: Literal[True]
+    kind: Literal['native_stabilization_copy']
+    projectId: str
+    revision: str
+    sourceProjectId: str
+    sourceRevision: str
+    clipId: str
+    trackId: str
+    fps: Literal[24,25,30]
+    frames: Annotated[int,Field(ge=12,le=60)]
+    offsets: Annotated[list[Annotated[list[int],Field(min_length=2,max_length=2)]],Field(min_length=12,max_length=60)]
+    analysisWidth: Literal[120]
+    analysisHeight: Literal[72]
+    sourceVerified: Literal[True]
+
+
 class SilentReverseArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -5134,6 +5162,7 @@ class ScopedToolServer(MCPServer):
         'apply_approved_compound_mask_add_copy': (TypeAdapter(CompoundMaskAddArguments),CompoundMaskAddArguments.__required_keys__, 'INVALID_COMPOUND_MASK_ADD_COPY_ARGUMENTS'),
         'preview_scale_keys': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
+        'apply_approved_native_stabilization': (TypeAdapter(NativeStabilizationArguments),NativeStabilizationArguments.__required_keys__, 'INVALID_NATIVE_STABILIZATION_ARGUMENTS'),
         'preview_silent_reverse': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_PREVIEW_ARGUMENTS'),
         'apply_approved_silent_reverse_copy': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_COPY_ARGUMENTS'),
         'preview_rotation_keys': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_PREVIEW_ARGUMENTS'),
@@ -5682,6 +5711,7 @@ def create_server(
     allow_compound_mask_add_copy=False,
     allow_scale_keys_preview=False,
     allow_scale_keys_copy=False,
+    allow_native_stabilization=False,
     allow_silent_reverse_preview=False,
     allow_silent_reverse_copy=False,
     allow_rotation_keys_preview=False,
@@ -5936,6 +5966,7 @@ def create_server(
         allow_compound_mask_add_copy,
         allow_scale_keys_preview,
         allow_scale_keys_copy,
+        allow_native_stabilization,
         allow_silent_reverse_preview,
         allow_silent_reverse_copy,
         allow_rotation_keys_preview,
@@ -5959,6 +5990,7 @@ def create_server(
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
         'Cut Studio Approved Compound Mask Add Copy' if allow_compound_mask_add_copy else
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
+        'Cut Studio Approved Native Stabilization Copy' if allow_native_stabilization else
         'Cut Studio Approved Silent Reverse Copy' if allow_silent_reverse_copy else
         'Cut Studio Approved Rotation Keys Copy' if allow_rotation_keys_copy else
         'Cut Studio Approved Position Bézier Copy' if allow_position_bezier_copy else
@@ -7727,6 +7759,19 @@ def create_server(
                                             start_scale_percent:ScaleKeyPercent,end_scale_percent:ScaleKeyPercent,expected_revision:Revision)->ScaleKeysCopy:
             """Set one approved native linear native scale key pair in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,start_scale_percent,end_scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_native_stabilization:
+        from mcp_native_stabilization import ApprovedNativeStabilizationStore
+        if not isinstance(store,ApprovedNativeStabilizationStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_native_stabilization(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                expected_revision:Revision,source_sha256:NativeStabilizationDigest)->NativeStabilizationCopy:
+            """Analyze one approved short native source privately and save its stabilization in a new project."""
+            try:return store.apply_approved_native_stabilization(project_id,clip_id,track_id,expected_revision,source_sha256)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_silent_reverse_preview or allow_silent_reverse_copy:
@@ -9529,6 +9574,9 @@ def main():
     modes.add_argument('--approve-scale-keys-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_SCALE','END_SCALE','REVISION'),
                        help='Allow one exact native linear native scale key pair in a new project only.')
+    modes.add_argument('--approve-native-stabilization',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SOURCE_SHA256'),
+                       help='Analyze one exact approved short source and only save a stabilized private project copy.')
     modes.add_argument('--enable-silent-reverse-preview',action='store_true',
                        help='Enable read-only exact-revision existing native silent video reverse preview.')
     modes.add_argument('--approve-silent-reverse-copy',nargs=4,action='append',
@@ -10544,6 +10592,11 @@ def main():
             if first not in {str(x) for x in range(5,101)} or last not in {str(x) for x in range(5,101)}:
                 raise ReadFault('INVALID_SCALE_KEYS_COPY_APPROVAL')
             store=ApprovedScaleKeysCopyStore(args.data_root,(pid,cid,tid,int(first),int(last),rev))
+        elif args.approve_native_stabilization is not None:
+            from mcp_native_stabilization import ApprovedNativeStabilizationStore
+            if len(args.approve_native_stabilization)!=1:
+                raise ReadFault('INVALID_NATIVE_STABILIZATION_APPROVAL')
+            store=ApprovedNativeStabilizationStore(args.data_root,tuple(args.approve_native_stabilization[0]))
         elif args.approve_silent_reverse_copy is not None:
             from mcp_silent_reverse import ApprovedSilentReverseCopyStore
             if len(args.approve_silent_reverse_copy)!=1:
@@ -11110,6 +11163,7 @@ def main():
                       allow_compound_mask_add_copy=args.approve_compound_mask_add_copy is not None,
                       allow_scale_keys_preview=args.enable_scale_keys_preview,
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
+                      allow_native_stabilization=args.approve_native_stabilization is not None,
                       allow_silent_reverse_preview=args.enable_silent_reverse_preview,
                       allow_silent_reverse_copy=args.approve_silent_reverse_copy is not None,
                       allow_rotation_keys_preview=args.enable_rotation_keys_preview,

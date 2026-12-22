@@ -26,7 +26,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-png-sequence',
     '--approve-multicam-timecode-sync', '--approve-multicam-audio-sync','--approve-proxy-batch','--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
-    '--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
+    '--approve-native-stabilization','--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
@@ -116,6 +116,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-highlight-glow-copy':('project','clip','v1','58','12','130',rev),
                 '--approve-position-bezier-copy':('project','clip','v1','0','0','20','80',rev),
                 '--approve-rotation-keys-copy':('project','clip','v1','-36','42',rev),
+                '--approve-native-stabilization':('project','clip','v1',rev,'1'*64),
                 '--approve-silent-reverse-copy':('project','clip','v1',rev),
                 '--approve-scale-keys-copy':('project','clip','v1','20','45',rev),
                 '--approve-compound-mask-add-copy':('project','clip','v1','[[[20,20,20,20,20,20],[80,20,80,20,80,20],[45,75,45,75,45,75]],[[25,25,25,25,25,25],[82,25,82,25,82,25],[45,78,45,78,45,78]]]',rev),
@@ -395,6 +396,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_polygon_mask_add'],'bounded')
                 self.assertEqual(gaps['ordinary_scale_keys'],'bounded')
                 self.assertEqual(gaps['ordinary_silent_reverse'],'bounded')
+                self.assertEqual(gaps['ordinary_native_stabilization'],'bounded')
                 self.assertEqual(gaps['ordinary_rotation_keys'],'bounded')
                 self.assertEqual(gaps['ordinary_position_bezier'],'bounded')
                 self.assertEqual(gaps['ordinary_highlight_glow'],'bounded')
