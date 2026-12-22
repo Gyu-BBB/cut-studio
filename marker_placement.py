@@ -9,7 +9,7 @@ DEFAULT_NAME='마커'
 _FIELDS={'projectId','expectedRevision','frame','markerKind'}
 
 
-def frame_bounds(count,fps,frame,kind):
+def _bounds(count,fps,frame,kind):
     """Match the native authoring contract, independent of any project/UI/label."""
     if kind!=MARKER_KIND:
         return 'MARKER_KIND_UNSUPPORTED'
@@ -17,17 +17,27 @@ def frame_bounds(count,fps,frame,kind):
         return 'BAD_SNAPSHOT'
     if type(frame) is not int or not 0<=frame<=fps*_MAX_SECONDS:
         return 'MARKER_FRAME_INVALID'
-    if count>=MAX_MARKERS:
-        return 'MARKER_LIMIT'
     return None
+
+
+def frame_bounds(count,fps,frame,kind):
+    return _bounds(count,fps,frame,kind) or ('MARKER_LIMIT' if count>=MAX_MARKERS else None)
+
+
+def move_bounds(count,fps,before,target):
+    if code:=_bounds(count,fps,target,MARKER_KIND):
+        return code
+    if not count or _bounds(count,fps,before,MARKER_KIND):
+        return 'BAD_SNAPSHOT'
+    return 'MARKER_MOVE_NO_CHANGE' if before==target else None
 
 
 def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
-def _project_and_preview(project,request):
-    if (type(request) is not dict or set(request)!=_FIELDS or not _id(request['projectId'])
+def _saved_snapshot(project,request,fields):
+    if (type(request) is not dict or set(request)!=fields or not _id(request['projectId'])
         or type(request['expectedRevision']) is not str or not _REV.fullmatch(request['expectedRevision'])):
         return None,_error('BAD_MARKER_REQUEST')
     try:
@@ -48,6 +58,14 @@ def _project_and_preview(project,request):
     frames=[_frame(row.get('time'),fps) for row in markers]
     if any(frame is None for frame in frames):
         return None,_error('BAD_SNAPSHOT')
+    return (saved,revision,markers,fps,frames),None
+
+
+def _project_and_preview(project,request):
+    state,error=_saved_snapshot(project,request,_FIELDS)
+    if error:
+        return None,error
+    saved,revision,markers,fps,frames=state
     frame,kind=request['frame'],request['markerKind']
     if code:=frame_bounds(len(markers),fps,frame,kind):
         return None,_error(code)
@@ -82,3 +100,51 @@ def marker_copy(project,request,*,new_project_id,new_marker_id):
     return {'ok':True,'kind':'marker_copy','sourceProjectId':check['projectId'],'sourceRevision':check['revision'],
             'projectId':new_project_id,'revision':revision,'project':saved,'markerId':new_marker_id,
             **{k:check[k] for k in ('fps','frame','markerKind','markerCountBefore','plannedMarkerCount','sameFrameMarkerCount')}}
+
+_MOVE_FIELDS={'projectId','expectedRevision','markerId','targetFrame'}
+
+
+def _move_preview(project,request):
+    state,error=_saved_snapshot(project,request,_MOVE_FIELDS)
+    if error:
+        return None,error
+    saved,revision,markers,fps,frames=state
+    marker_id,target=request['markerId'],request['targetFrame']
+    if not _id(marker_id):
+        return None,_error('BAD_MARKER_REQUEST')
+    index=next((i for i,m in enumerate(markers) if m['id']==marker_id),None)
+    if index is None:
+        return None,_error('MARKER_UNAVAILABLE')
+    before=frames[index]
+    if code:=move_bounds(len(markers),fps,before,target):
+        return None,_error(code)
+    return saved,{'ok':True,'kind':'marker_move_preview','projectId':saved['id'],'revision':revision,
+                  'markerId':marker_id,'fps':fps,'fromFrame':before,'targetFrame':target,
+                  'markerCount':len(markers),'targetPeerCount':frames.count(target)}
+
+
+def preview_marker_move(project, request):
+    return _move_preview(project,request)[1]
+
+
+def marker_move_copy(project, request, *, new_project_id):
+    saved,check=_move_preview(project,request)
+    if not check['ok']:
+        return check
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if _index(saved.get('clips'),180) is None:
+        return _error('BAD_SNAPSHOT')
+    from edit_split_copy import _reserved_ids
+    if new_project_id in _reserved_ids(saved):
+        return _error('ID_COLLISION')
+    saved['id']=new_project_id
+    marker=next(m for m in saved['markers'] if m['id']==check['markerId'])
+    marker['time']=check['targetFrame']/check['fps']
+    try:
+        revision=snapshot_revision(saved)
+    except (ValueError,RecursionError,OverflowError):
+        return _error('COPY_TOO_LARGE')
+    return check|{'kind':'marker_move_copy','sourceProjectId':check['projectId'],
+                  'sourceRevision':check['revision'],'projectId':new_project_id,
+                  'revision':revision,'project':saved}

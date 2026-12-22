@@ -2376,7 +2376,13 @@
       name.addEventListener('change',()=>{const s=name.value.trim();if(s)mutate(()=>{m.name=s;});else name.value=m.name;});
       for(const b of [jump,change,del])b.type='button';
       jump.title=tr('마커로 이동');jump.addEventListener('click',()=>{stop();setTime(m.time);$('marks-current').textContent=timecode(playhead);});
-      change.addEventListener('click',()=>{mutate(()=>{m.time=frame(playhead);});refreshMarkers();});
+      change.addEventListener('click',()=>{
+        const at=frameCount(playhead),from=frameCount(m.time);
+        const error=window.CutStudioMarkerPlacement.checkMove((project.markers||[]).length,project.fps,from,at);
+        if(error==='MARKER_MOVE_NO_CHANGE')return;
+        if(error){notify('요청을 마치지 못했어요.',true);return;}
+        mutate(()=>{m.time=at/project.fps;});refreshMarkers();
+      });
       del.addEventListener('click',()=>{mutate(()=>{project.markers=project.markers.filter(a=>a.id!==m.id);});refreshMarkers();});
       row.append(name,jump,change,del);list.append(row);
     }

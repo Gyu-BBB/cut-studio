@@ -5,7 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy
-from marker_placement import MARKER_KIND, marker_copy
+from marker_placement import MARKER_KIND, marker_copy, marker_move_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
 
 
@@ -354,5 +354,39 @@ class ApprovedMarkerCopyStore(PrivateApprovedCopyPublisher):
                 'markerKind':marker_kind,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex,new_marker_id=uuid4().hex))
             response={key: val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedMarkerMoveCopyStore(PrivateApprovedCopyPublisher):
+    """Move one exact existing marker in a new copy without reading any asset."""
+
+    def __init__(self,data_root,approval):
+        project_id,marker_id,target_frame,revision=approval
+        _id(project_id); _id(marker_id); _int(target_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_MARKER_MOVE_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_marker_move_copy(self,project_id,marker_id,target_frame,expected_revision):
+        if type(target_frame) is not int or (project_id,marker_id,target_frame,expected_revision)!=self._approval:
+            raise ReadFault('MARKER_MOVE_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(marker_move_copy(project,{'projectId':project_id,
+                'markerId':marker_id,'targetFrame':target_frame,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response

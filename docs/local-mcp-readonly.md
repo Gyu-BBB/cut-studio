@@ -246,4 +246,15 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
   --approve-marker-copy SOURCE_ID FRAME plain sha256:REVIEWED_REVISION
 ```
 
-This enables the preview and `apply_approved_marker_copy` with the same argument fields. The copy stores a fixed native label (`마커`), never caller text. It preserves all authored marker labels and other data inside the copy without echoing them to MCP clients, publishes under a new UUID without overwriting, uses owner-only pinned storage, and never opens media. There is no edit/move/delete for existing markers, arbitrary text input, or automatic change to the source. Default MCP behavior remains unchanged.
+This enables the preview and `apply_approved_marker_copy` with the same argument fields. The copy stores a fixed native label (`마커`), never caller text. It preserves all authored marker labels and other data inside the copy without echoing them to MCP clients, publishes under a new UUID without overwriting, uses owner-only pinned storage, and never opens media. This placement mode does not move or remove existing markers, accept arbitrary text input, or change the source. Default MCP behavior remains unchanged.
+
+### Move an existing timeline marker in a separate copy
+
+`--enable-marker-move-preview` exposes `preview_marker_move(project_id, marker_id, target_frame, expected_revision)`. It returns the original and target integer frames, marker ID and capacity/count metadata from the exact saved revision. It does not return any marker label. An existing marker can move when the project is at the 100-marker limit, including to a frame with other markers; a no-op is rejected by the MCP planner and ignored by the browser.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-marker-move-copy SOURCE_ID MARKER_ID TARGET_FRAME sha256:REVIEWED_REVISION
+```
+
+The exclusive opt-in adds the read-only preview and `apply_approved_marker_move_copy` with the same arguments. The approved tuple must match exactly. The sole edit in the detached native snapshot is that existing marker's time; all labels and IDs stay unchanged. One successful non-overwriting UUID publication under the pinned private project directory spends the approval. There is no source write, asset read, arbitrary label, marker deletion, or rename.

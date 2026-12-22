@@ -1,0 +1,10 @@
+[
+  {"count":100,"fps":30,"before":0,"target":1,"error":null},
+  {"count":100,"fps":30,"before":0,"target":0,"error":"MARKER_MOVE_NO_CHANGE"},
+  {"count":0,"fps":30,"before":0,"target":1,"error":"BAD_SNAPSHOT"},
+  {"count":101,"fps":30,"before":0,"target":1,"error":"BAD_SNAPSHOT"},
+  {"count":1,"fps":60,"before":0,"target":108000,"error":null},
+  {"count":1,"fps":60,"before":0,"target":108001,"error":"MARKER_FRAME_INVALID"},
+  {"count":1,"fps":25,"before":false,"target":1,"error":"BAD_SNAPSHOT"},
+  {"count":1,"fps":25,"before":0,"target":true,"error":"MARKER_FRAME_INVALID"}
+]
