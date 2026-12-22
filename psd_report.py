@@ -16,9 +16,30 @@ for code, labels in {
 TAGS[b'hue ']='adjustment'
 
 
+STRUCTURE_KINDS=('text','smartObject','rasterMask','vectorMask')
+
+
+def structural_marker(key,payload):
+    # These are known headers in layer-local tagged blocks, not validated
+    # descriptor contents. Never parse or follow linked-object paths here.
+    if key==b'TySh' and len(payload)>=56:
+        if bytes(payload[:2])==b'\0\1' and bytes(payload[50:56])==b'\0\x32\0\0\0\x10':
+            return 'text'
+    if key==b'SoLd' and len(payload)>12:
+        if bytes(payload[:12])==b'soLD\0\0\0\x04\0\0\0\x10':
+            return 'smartObject'
+    if key in (b'PlLd',b'plLd') and len(payload)>=97:
+        if bytes(payload[:8])==b'plcL\0\0\0\x03':
+            return 'smartObject'
+    if key in (b'vmsk',b'vsms') and len(payload)>=8 and bytes(payload[:4])==b'\0\0\0\x03':
+        return 'vectorMask'
+    return None
+
+
 def inspect(data, capacity):
     report={'layerCount':None,'mode':None,'depth':None,'width':None,'height':None,
             'canFlatten':False,'issues':[],'omitted':0}
+    inventory=report['structureInventory']={'scope':'not_scanned','layersChecked':0,'counts':None}
     def note(code, layer=None, warning=False, tag=None):
         issue={'code':code,'level':'notice' if warning else 'block'}
         if layer is not None:issue.update(index=layer[0],name=layer[1])
@@ -104,6 +125,8 @@ def inspect(data, capacity):
         if count>capacity or count*w*h>MAX_RENDERED_PIXELS or w*h>MAX_CANVAS_PIXELS:note('capacity')
         if count>512:raise ValueError()
         area=0
+        inventory.update(scope='partial',counts=dict.fromkeys(STRUCTURE_KINDS,0))
+        uncertain_structure=False
         channel_lengths=[]
         for i in range(1,count+1):
             top,left,bottom,right,nc=info.unpack('iiiiH')
@@ -119,7 +142,12 @@ def inspect(data, capacity):
             name=bytes(extra.take(ln)).decode('mac_roman','replace')
             extra.take((-(ln+1))%4)
             flags_found=[]
+            markers=set()
             for key,p in tags(extra):
+                found=structural_marker(key,p)
+                if found is not None:markers.add(found)
+                elif key in {b'TySh',b'tySh',b'Txt2',b'SoLd',b'SoLE',b'PlLd',b'plLd',b'vmsk',b'vsms'}:
+                    uncertain_structure=True
                 if key==b'luni':
                     u=Reader(p);length=u.n('I')
                     if length>8192:raise ValueError()
@@ -134,6 +162,12 @@ def inspect(data, capacity):
                 note('pixel_geometry',layer)
             ids={k for k,_ in channel_records}
             if -2 in ids or -3 in ids or mask.remaining():note('layer_mask',layer)
+            if mask.remaining()>=18 or any(k in (-2,-3) and n>=2 for k,n in channel_records):
+                markers.add('rasterMask')
+            elif mask.remaining() or -2 in ids or -3 in ids:
+                uncertain_structure=True
+            for marker in markers:inventory['counts'][marker]+=1
+            inventory['layersChecked']+=1
             if len(ids)!=nc or ids not in ({0,1,2},{-1,0,1,2}):note('channels',layer)
             if blend!=b'norm':note('blend_mode',layer,tag=blend)
             if clipping:note('clipping',layer)
@@ -147,7 +181,9 @@ def inspect(data, capacity):
         if lm.remaining():
             if lm.section().remaining():note('global_mask')
             for key,_ in tags(lm):
+                if key in (b'Lr16',b'Lr32',b'Layr'):uncertain_structure=True
                 note('alternate_layers' if key in (b'Lr16',b'Lr32',b'Layr') else 'document_metadata',warning=key not in (b'Lr16',b'Lr32',b'Layr'))
+        if not uncertain_structure:inventory['scope']='primary_checked'
     except (ValueError,struct.error):
         note('structure')
     return report

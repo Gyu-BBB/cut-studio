@@ -2,6 +2,9 @@
   'use strict';
   const words={
     ko:{title:'PSD·PSB 가져오기 검사', document:'문서', count:'레이어 {0}개',recordCount:'원본 레이어 레코드 {0}개 (편집 가능한 레이어 수 아님)',unknown:'레이어 수 확인 불가',
+      structural:'확인한 구조 (원본에서 발견, 편집 가져오기 미지원)', structure_partial:'일부 구조만 확인했어요. 목록에 없는 구조도 들어 있을 수 있어요.',
+      structure_unread:'이 형식·정밀도에서는 레이어 구조별 개수를 확인하지 않았어요.',structure_zero:'확인한 레이어 기록에서 문자·스마트 오브젝트·래스터/벡터 마스크 표시는 찾지 못했어요.',
+      structure_text:'문자 레이어',structure_smartObject:'스마트 오브젝트 레이어',structure_rasterMask:'래스터 마스크 레이어',structure_vectorMask:'벡터 마스크 레이어',
       layer:'레이어 {0}',blocked:'편집 가능한 레이어로 가져오지 않았어요. 프로젝트는 바뀌지 않았습니다.',
       loss:'계속하면 아래 정보는 가려지거나 변환됩니다. 원본 PSD는 그대로입니다.',
       flat:'합성 이미지로 가져오면 각 레이어·편집 효과·스마트 오브젝트가 별도로 남지 않습니다.',
@@ -25,6 +28,9 @@
       structure:'PSD 구조를 끝까지 확인하지 못했어요.',raster_data:'픽셀 데이터를 읽지 못했어요.'
     },
     en:{title:'PSD/PSB import report',document:'Document',count:'{0} layers',recordCount:'{0} source layer records (not the editable layer count)',unknown:'Layer count unavailable',
+      structural:'Structures detected in source (not editable imports)',structure_partial:'Only part of the structure was checked. Unlisted structures may still exist.',
+      structure_unread:'Layer structure counts were not inspected for this format or precision.',structure_zero:'No recognized markers for these layer types appeared in the scanned records.',
+      structure_text:'Text layers',structure_smartObject:'Smart object layers',structure_rasterMask:'Layers with raster masks',structure_vectorMask:'Layers with vector masks',
       layer:'Layer {0}',blocked:'No editable layers were imported. The project is unchanged.',
       loss:'Continuing will omit or convert the information listed below. Your original PSD stays untouched.',
       flat:'A composite is a single image. Individual layers, editable effects, and smart objects are not retained.',
@@ -51,6 +57,26 @@
   const tr=()=>words[document.documentElement.lang==='en'?'en':'ko'];
   const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
   const blocked=report=>report.omittedBlocker||report.issues.some(i=>i.level==='block');
+  function structurePanel(inventory,t){
+    const panel=el('section');panel.className='psd-structure-inventory';
+    const heading=el('strong',t.structural);panel.append(heading);
+    if(inventory.scope==='not_scanned'){
+      panel.append(el('p',t.structure_unread));
+      return panel;
+    }
+    const list=el('ul');
+    for(const key of ['text','smartObject','rasterMask','vectorMask']){
+      const count=inventory.counts?.[key];
+      if(Number.isInteger(count)&&count>0){
+        const item=el('li',t['structure_'+key]+': '+count);
+        item.dataset.psdStructure=key;list.append(item);
+      }
+    }
+    if(list.childElementCount)panel.append(list);
+    if(inventory.scope==='partial')panel.append(el('p',t.structure_partial));
+    else if(!list.childElementCount)panel.append(el('p',t.structure_zero));
+    return panel;
+  }
   function dialog(report, mode){
     return new Promise(resolve=>{
       const d=el('dialog');d.className='psd-import-report';
@@ -79,7 +105,7 @@
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
       }
-      d.append(title,stats);if(color)d.append(color);d.append(intro,list);
+      d.append(title,stats);if(color)d.append(color);d.append(intro);if(report.structureInventory)d.append(structurePanel(report.structureInventory,t));d.append(list);
       if(mode==='layers'&&issue&&report.canFlatten)d.append(el('p',t.possible+' '+t.flat));
       d.append(controls);document.body.append(d);
       d.addEventListener('close',()=>{const action=d.returnValue||'cancel';d.remove();resolve(action);},{once:true});
