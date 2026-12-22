@@ -75,7 +75,7 @@
       <div class="tool-group" aria-label="편집 도구"><button id="undo" title="실행 취소 (⌘Z)" aria-label="실행 취소"><svg><use href="#i-undo"/></svg></button><button id="redo" title="다시 실행 (⇧⌘Z)" aria-label="다시 실행"><svg><use href="#i-redo"/></svg></button></div>
       <div class="tool-group" aria-label="클립 작업"><button id="split-clip" title="재생 헤드 위치에서 분할"><svg><use href="#i-cut"/></svg><span>분할</span></button><button id="delete-clip" title="선택 클립 삭제"><svg><use href="#i-trash"/></svg><span>삭제</span></button><button id="add-text" title="텍스트 클립 추가"><svg><use href="#i-text"/></svg><span>텍스트</span></button></div>
       <div class="tool-group"><button id="paint-layer" title="브러시 레이어"><span>브러시</span></button></div><div class="tool-group" aria-label="트랙 추가"><button id="add-track" title="영상 트랙 추가"><svg><use href="#i-plus"/></svg><span>영상 트랙</span></button><button id="add-audio-track" title="오디오 트랙 추가"><svg><use href="#i-audio"/></svg><span>오디오 트랙</span></button></div>
-      <div class="tool-group"><button id="manage-tracks" type="button">트랙 관리</button></div>
+      <div class="tool-group"><button id="manage-tracks" type="button">트랙 관리</button><button id="open-layers" type="button" aria-haspopup="dialog">레이어 목록</button></div>
       <div class="tool-group">
         <button id="timeline-snap" type="button" aria-pressed="true" aria-label="경계 스냅">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V5h5m6 0h5v5M4 14v5h5m6 0h5v-5M12 8v8m-4-4h8"/></svg>
@@ -202,6 +202,17 @@
 <ul id="preflight-items"></ul>
 <p id="preflight-error" role="status"></p>
 <div class="preflight-actions"><button id="preflight-continue" type="button" class="primary">빠진 항목을 제외한 사본 열기</button></div>
+</dialog>
+<dialog id="layers-overlay" aria-labelledby="layers-heading">
+<header class="modal-head"><h2 id="layers-heading">레이어 목록</h2><button id="layers-close" type="button" aria-label="닫기" title="닫기">×</button></header>
+<p class="tracks-note">영상 트랙마다 레이어 그룹을 만들고 그 안에 클립을 표시합니다. 위쪽 그룹이 화면 앞에 보입니다.</p>
+<div class="form-actions layer-actions">
+  <button id="layers-duplicate" type="button">선택 그룹 복제</button>
+  <button id="layers-lock" type="button">선택 그룹 잠금</button>
+  <button id="layers-visibility" type="button">선택 그룹 숨기기</button>
+</div>
+<p id="layers-status" role="status" aria-live="polite"></p>
+<ul class="layer-groups" id="layer-groups" aria-label="영상 레이어 그룹"></ul>
 </dialog>
 <dialog id="tracks-overlay" aria-labelledby="tracks-heading">
 <header class="modal-head"><h2 id="tracks-heading">트랙 관리</h2><button id="tracks-close" aria-label="닫기" title="닫기">×</button></header>

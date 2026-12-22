@@ -383,3 +383,12 @@
 #command-search-list button{width:100%;text-align:start;padding:7px 9px;white-space:normal;overflow-wrap:anywhere}
 #command-search-list button[aria-current=true]{background:#39334c}
 #command-search-open:focus-visible,#command-search-dialog :focus-visible{outline:2px solid #caacf8;outline-offset:2px}
+
+/* Visual layer group controls use the same native inputs as the track manager. */
+#layers-overlay{width:min(680px,94vw)}
+.layer-actions{justify-content:flex-start;flex-wrap:wrap}
+.layer-groups{display:grid;gap:8px;padding:0;list-style:none}
+.layer-group{padding:10px;border:1px solid var(--line,#51545a);border-radius:6px}
+.layer-entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+.layer-children{margin:6px 0 0 28px}
+.layer-children li{overflow-wrap:anywhere}

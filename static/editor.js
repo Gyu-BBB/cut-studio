@@ -93,6 +93,92 @@
     if(!c||!trackLocked(c.trackId))return false;
     notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return true;
   }
+  const layerDialog=$('layers-overlay');
+  const layerSelection=new Set();
+  const layerTracks=()=>project.tracks.filter(t=>t.type==='visual'&&t.role!=='caption');
+  const layerSelected=()=>layerTracks().filter(t=>layerSelection.has(t.id));
+  function layerStatus(message,...args){$('layers-status').textContent=message?tr(message,...args):'';}
+  function renderLayerGroups(){
+    if(!layerDialog.open)return;
+    const list=$('layer-groups');list.replaceChildren();
+    for(const t of [...layerTracks()].reverse()){
+      const row=el('li','layer-group');row.dataset.layerGroup=t.id;
+      const entry=el('div','layer-entry');
+      const check=el('input','layer-select');check.type='checkbox';check.checked=layerSelection.has(t.id);
+      check.setAttribute('aria-label',tr('레이어 그룹 선택: {0}',t.name));
+      check.addEventListener('change',()=>{if(check.checked)layerSelection.add(t.id);else layerSelection.delete(t.id);layerActions();});
+      const name=el('input','layer-name');name.type='text';name.maxLength=80;name.value=t.name;name.disabled=!!t.locked;
+      name.setAttribute('aria-label',tr('레이어 그룹 이름: {0}',t.name));
+      name.addEventListener('change',()=>{
+        const value=name.value.trim();if(!value||value===t.name){name.value=t.name;return;}
+        if(t.locked)return;
+        mutate(()=>{t.name=value;});layerStatus('레이어 그룹 이름을 바꿨어요.');
+      });
+      name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
+      const state=el('span','layer-state',[t.locked?tr('잠김'):tr('잠금 해제'),t.muted?tr('숨김'):tr('표시')].join(' · '));
+      entry.append(check,name,state);
+      const details=el('details','layer-children'), children=el('ul');
+      const items=project.clips.filter(c=>c.trackId===t.id).sort((a,b)=>a.start-b.start);
+      details.append(el('summary',null,tr('클립 {0}개',items.length)));
+      for(const c of items)children.append(el('li',null,label(c)+' · '+timecode(c.start)));
+      details.append(children);row.append(entry,details);list.append(row);
+    }
+    layerActions();
+  }
+  function layerActions(){
+    const tracks=layerSelected(), none=!tracks.length;
+    $('layers-duplicate').disabled=none;$('layers-lock').disabled=none;$('layers-visibility').disabled=none;
+    $('layers-lock').textContent=tr(!none&&tracks.every(t=>t.locked)?'선택 그룹 잠금 해제':'선택 그룹 잠금');
+    $('layers-visibility').textContent=tr(!none&&tracks.every(t=>t.muted)?'선택 그룹 표시':'선택 그룹 숨기기');
+  }
+  button('open-layers',()=>{
+    if(layerDialog.open)return;
+    stop();layerSelection.clear();layerStatus('');layerDialog.showModal();renderLayerGroups();
+  });
+  button('layers-close',()=>layerDialog.close());
+  button('layers-lock',()=>{
+    const tracks=layerSelected();if(!tracks.length)return;
+    const lock=!tracks.every(t=>t.locked);
+    mutate(()=>{
+      for(const t of tracks)t.locked=lock;
+      if(lock&&tracks.some(t=>t.id===project.clips.find(c=>c.id===selected)?.trackId))selected=null;
+    });
+    layerStatus(lock?'선택 그룹을 잠갔어요.':'선택 그룹의 잠금을 풀었어요.');
+  });
+  button('layers-visibility',()=>{
+    const tracks=layerSelected();if(!tracks.length)return;
+    const hidden=!tracks.every(t=>t.muted);
+    mutate(()=>{for(const t of tracks)t.muted=hidden;});
+    layerStatus(hidden?'선택 그룹을 숨겼어요.':'선택 그룹을 표시했어요.');
+  });
+  button('layers-duplicate',()=>{
+    const tracks=layerSelected();
+    if(!tracks.length)return;
+    if(tracks.some(t=>t.locked)){layerStatus('잠긴 레이어 그룹은 복제할 수 없어요.');return;}
+    const trackIds=new Set(tracks.map(t=>t.id));
+    const originals=project.clips.filter(c=>trackIds.has(c.trackId));
+    const clipIds=new Set(originals.map(c=>c.id));
+    if(project.tracks.length+tracks.length>16||project.clips.length+originals.length>180){
+      layerStatus('트랙 또는 클립 개수 제한 때문에 복제하지 않았어요.');return;
+    }
+    if(originals.some(c=>c.avPeerId||c.audioDetached||c.transition&&!clipIds.has(c.transition.fromId))
+       ||project.clips.some(c=>c.avOriginId&&clipIds.has(c.avOriginId))){
+      layerStatus('분리 오디오 또는 연결된 편집이 있는 그룹은 복제할 수 없어요.');return;
+    }
+    const copies=new Map(tracks.map(t=>[t.id,{...t,id:uid(),name:t.name.slice(0,58)+' '+tr('(복제)')}]));
+    const mapped=new Map(originals.map(c=>[c.id,uid()]));
+    const clips=originals.map(c=>{
+      const copy=clone(c);copy.id=mapped.get(c.id);copy.trackId=copies.get(c.trackId).id;
+      if(copy.transition)copy.transition.fromId=mapped.get(copy.transition.fromId);
+      return copy;
+    });
+    mutate(()=>{
+      project.tracks=project.tracks.flatMap(t=>copies.has(t.id)?[t,copies.get(t.id)]:[t]);
+      project.clips.push(...clips);
+      layerSelection.clear();for(const t of copies.values())layerSelection.add(t.id);
+    });
+    layerStatus('레이어 그룹 {0}개를 복제했어요.',copies.size);
+  });
   function trackSettings(){
     stop();
     const d=$('tracks-overlay');
@@ -1139,7 +1225,7 @@
     if(preview.width!==project.width)preview.width=project.width;
     if(preview.height!==project.height)preview.height=project.height;
     $('viewer-stage')?.style.setProperty('--video-aspect',project.width+' / '+project.height);
-    updateTitle();renderAssets();renderTimeline();renderInspector();undoControls();syncAndDraw(true);
+    updateTitle();renderAssets();renderTimeline();renderInspector();renderLayerGroups();undoControls();syncAndDraw(true);
   }
   function release(el) {
     if(!(el instanceof HTMLImageElement)){el.pause();el.removeAttribute('src');el.load();}
