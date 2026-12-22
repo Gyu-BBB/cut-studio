@@ -1243,7 +1243,7 @@
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
-        const suffix=c.frameInterpolation?' · '+(locale()==='en-US'?'0.5× Motion (export only)':'0.5× 모션 보간 (내보내기 전용)'):c.curveHold?' · '+(locale()==='en-US'?'Speed curve + hold (silent)':'속도 곡선 + 정지 (무음)'):c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+        const suffix=c.frameInterpolation?' · '+(locale()==='en-US'?'0.5× Motion (export only)':'0.5× 모션 보간 (내보내기 전용)'):c.curveHold?' · '+(locale()==='en-US'?'Speed curve + hold (silent)':'속도 곡선 + 정지 (무음)'):c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseAudio?' · '+(locale()==='en-US'?'Reverse + audio (export only)':'영상 역재생 + 소리 (내보내기 전용)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
         clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         clip.addEventListener('dblclick',()=>setTime(c.start));
@@ -2524,11 +2524,12 @@
         selected=right.id;
         releaseAll();return;
       }
-      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;delete c.speedCurve;delete c.curveHold;delete c.frameInterpolation;
+      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;delete c.reverseAudio;delete c.speedCurve;delete c.curveHold;delete c.frameInterpolation;
       if(setting.speedCurve)c.speedCurve=setting.speedCurve;
       else if(setting.reverseVideo)c.reverseVideo=true;
       else if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
       else if(setting.percent!==100)c.ratePercent=setting.percent;
+      if(setting.reverseAudio)c.reverseAudio=true;
       if(setting.curveHold)c.curveHold=setting.curveHold;
       if(setting.frameInterpolation)c.frameInterpolation=setting.frameInterpolation;
       releaseAll();

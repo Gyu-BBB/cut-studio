@@ -283,3 +283,45 @@ including windows close to the pivot. Both masks produced identical
 decoded PCM. This verifies source-time tracking and output pitch on
 known footage, not live browser playback drops or tracker accuracy in
 uncontrolled footage.
+
+### Optional source audio on a verified short reverse (CUT-21)
+
+In the speed dialog choose **1× Reverse + source audio (export only)**.
+The original silent reverse remains available. Preview is still silent
+for either reverse setting, as the browser monitor uses paused, individual
+frame seeks. The clip label and dialog explicitly distinguish audio export.
+
+Import a native H.264 MP4/M4V up to 30 seconds with one integer-rate video
+stream matching the sequence and one zero-start stereo AAC-LC 48 kHz audio
+stream. The local importer verifies the complete video presentation packet
+clock and audio packet/sample clock, including AAC priming when present.
+The selection must fit both source streams and the existing ≤3s reverse
+and decoded pixel limits; sequence FPS must divide 48,000. Assets without this
+proof must be reimported first. Linked/detached media, multicam, audio
+effects/crossfades/fades, non-CFR and discontinuous or unsupported AAC
+clocks stay unavailable. This is not reverse pitch synthesis or backwards
+real-time audio.
+
+Video export in this mode decodes from an integer-second seek and selects
+the source frames before reversing them. The audio decoder starts at stream
+zero instead of seeking over AAC priming/overlap. It trims source samples,
+reverses their order while preserving channel identity, and places them
+at an exact sample position in the normal program mix. Ordinary track
+volume, mute/solo and program limiting still apply. In/Out output crops the
+already timed and mixed program. AAC output remains lossy; the sample
+oracle below uses ProRes 422 MOV’s PCM, not AAC round-trip equivalence.
+
+Tests on Mac with Homebrew FFmpeg and Chrome:
+
+    CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_reverse_audio_browser.cjs
+    python3 -B -m unittest qa.test_reverse_audio qa.test_clip_retime
+
+In the 30fps fixture with source In 37 and timeline start frame 2, all 18
+decoded frame identifiers ran 54 to 37. All 28,800 stereo time samples
+matched the independently decoded source in reverse order within one
+signed 24-bit quantization unit after the unchanged program limiter gain.
+The 3,200 preceding time samples were zero; eight-frame range PCM matched
+the full MOV crop byte for byte. Silent reverse on that fixture had the
+same video with silent PCM, and the separate legacy H.264/AAC silent
+reverse browser check also passed. No editor-wide audio or Adobe parity
+is claimed.

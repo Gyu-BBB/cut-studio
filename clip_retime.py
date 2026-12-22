@@ -2,6 +2,9 @@
 from math import floor, isfinite, ceil
 from functools import lru_cache
 import subprocess
+import json
+
+from multicam_timecode import contiguous_frames
 import re
 
 RATES = (50, 75, 100, 125, 150, 200)
@@ -180,6 +183,79 @@ def reverse_source_info(stream, ext, audio_ok):
         return None
     return {'fps':fps,'frames':int(n)}
 
+REVERSE_AUDIO_RATE = 48_000
+REVERSE_AUDIO_MAX_INPUT_SECONDS = 30
+REVERSE_AUDIO_LIMIT = '역재생 소리는 시작점이 0인 48kHz 스테레오 AAC 원본의 길이가 30초 이하인 정속(CFR) 영상만 지원해요. 오디오 효과·페이드·전환은 먼저 제거하세요.'
+
+
+def reverse_audio_source_info(stream):
+    if (stream.get('codec_name')!='aac' or stream.get('profile')!='LC'
+        or stream.get('channels')!=2 or stream.get('channel_layout')!='stereo'
+        or stream.get('sample_rate')!='48000' or stream.get('time_base')!='1/48000'
+        or stream.get('start_pts')!=0):
+        return None
+    samples=stream.get('duration_ts')
+    return samples if type(samples) is int and samples>0 else None
+
+
+def reverse_audio_packets(packets, samples):
+    if not isinstance(packets,list) or len(packets)>REVERSE_AUDIO_RATE*REVERSE_AUDIO_MAX_INPUT_SECONDS//1024+2:
+        return False
+    position=0
+    for i,p in enumerate(packets):
+        pts,duration=p.get('pts'),p.get('duration')
+        side=p.get('side_data_list',[])
+        if type(pts) is not int or type(duration) is not int or not 1<=duration<=1024:
+            return False
+        if i==0 and pts==-1024 and duration==1024 and side==[
+                {'side_data_type':'Skip Samples','skip_samples':1024,'discard_padding':0}]:
+            continue
+        if pts!=position or side or i<len(packets)-1 and duration!=1024:
+            return False
+        position+=duration
+    return position==samples
+
+
+def reverse_audio_proof(path, stream, info, ffprobe, file_input):
+    samples=reverse_audio_source_info(stream)
+    if (not samples or samples>REVERSE_AUDIO_RATE*REVERSE_AUDIO_MAX_INPUT_SECONDS
+        or info['frames']>info['fps']*REVERSE_AUDIO_MAX_INPUT_SECONDS or REVERSE_AUDIO_RATE%info['fps']):
+        return None
+    def probe(select, n, entries):
+        r=subprocess.run([ffprobe,'-v','error',*file_input(path.suffix.lower()),'-read_intervals',f'%+#{n}',
+            '-select_streams',select,'-show_packets','-show_streams','-show_entries',entries,'-of','json',str(path)],
+            check=True,capture_output=True,timeout=3)
+        if r.stderr or len(r.stdout)>512*1024:
+            raise ValueError('invalid reverse proof')
+        return json.loads(r.stdout)
+    try:
+        video=probe('V:0',info['frames']+1,'stream=start_pts,avg_frame_rate,r_frame_rate,time_base:packet=pts,duration')
+        if contiguous_frames(video,info['fps'])!=info['frames']:
+            return None
+        audio=probe('a:0',samples//1024+3,'packet=pts,duration:packet_side_data=side_data_type,skip_samples,discard_padding')
+        return samples if reverse_audio_packets(audio.get('packets'),samples) else None
+    except (ValueError,KeyError,TypeError,ZeroDivisionError,OSError,subprocess.SubprocessError):
+        return None
+
+
+def validate_reverse_audio(raw, asset, fps, source, length):
+    if ('reverseAudio' not in raw):
+        return
+    if (raw['reverseAudio'] is not True or raw.get('reverseVideo') is not True
+        or REVERSE_AUDIO_RATE%fps
+        or (asset or {}).get('width',0)*(asset or {}).get('height',0)*(length+source%fps)>MAX_REVERSE_PIXELS
+        or any(raw.get(k) for k in ('audioCrossfade','audioFX','audioFadeIn','audioFadeOut','multicamGroup'))
+        or (source+length)*(REVERSE_AUDIO_RATE//fps)>min(
+            (asset or {}).get('reverseAudioSamples',0),REVERSE_AUDIO_RATE*REVERSE_AUDIO_MAX_INPUT_SECONDS)):
+        raise ValueError(REVERSE_AUDIO_LIMIT)
+
+
+def reverse_audio_filter(source, length, start, fps):
+    step=REVERSE_AUDIO_RATE//fps
+    a,b,delay=source*step,(source+length)*step,start*step
+    return f'atrim=start_sample={a}:end_sample={b},asetpts=PTS-STARTPTS,areverse,asetpts=N/SR/TB,adelay={delay}S:all=1'
+
+
 def validate_reverse(asset,fps,source,length):
     info=asset.get('reverseSource') or {}
     if (info.get('fps')!=fps or source+length>info.get('frames',0) or length>3*fps
@@ -223,7 +299,7 @@ def validate_explicit(raw, fps, start, source, source_cap, kind, max_frame, leng
         raise ValueError(RANGE)
     if raw.get('reverseVideo'):
         if source+length>source_cap:raise ValueError(RANGE)
-        return length, {'reverseVideo':True}
+        return length, {'reverseVideo':True, **({'reverseAudio':True} if raw.get('reverseAudio') is True else {})}
     if freeze is not None:
         hold = floor(freeze * fps + .5 + 1e-8)
         if not 0 <= hold < source_cap or source + length > source_cap:
@@ -232,6 +308,11 @@ def validate_explicit(raw, fps, start, source, source_cap, kind, max_frame, leng
     if source + source_frames(length, rate) > source_cap:
         raise ValueError(RANGE)
     return length, {'ratePercent': rate}
+
+def reverse_input(clip, fps):
+    seconds,offset=divmod(round(clip['sourceIn']*fps),fps)
+    return seconds,(offset+round(clip['duration']*fps)+2)/fps,offset
+
 
 def video_filters(src, clip, fps):
     duration, start = clip['duration'], clip['start']
@@ -261,8 +342,12 @@ def video_filters(src, clip, fps):
         init = f'{src}trim=end_frame=1,loop=loop=-1:size=1:start=0'
         return [init, f'trim=end_frame={round(duration*fps)}', f'settb=1/{fps}', f'setpts=N+{round(start*fps)}']
     if clip.get('reverseVideo'):
-        return [f'{src}setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=near',
-                f'trim=end_frame={round(duration*fps)}','reverse',f'settb=1/{fps}',f'setpts=N+{round(start*fps)}']
+        if clip.get('reverseAudio'):
+            _,_,offset=reverse_input(clip,fps)
+            prefix=[f'{src}trim=start_frame={offset}:end_frame={offset+round(duration*fps)}']
+        else:
+            prefix=[f'{src}setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=near',f'trim=end_frame={round(duration*fps)}']
+        return [*prefix,'reverse',f'settb=1/{fps}',f'setpts=N+{round(start*fps)}']
     rate = clip['ratePercent']
     # Compensate for <=1 microsecond of input timebase rounding at 0.5x.
     # Otherwise a frame mathematically on a boundary can slip one position.

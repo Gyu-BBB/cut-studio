@@ -610,7 +610,11 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if kind=='video':
         if source_df.original_mov_candidate(ext,d):asset['originalClockPreview']=True
         reverse_info=clip_retime.reverse_source_info(v,ext,not audio or browser_aac(primary_audio))
-        if reverse_info:asset['reverseSource']=reverse_info
+        if reverse_info:
+            asset['reverseSource']=reverse_info
+            if len(videos)==1 and sum(s.get('codec_type')=='audio' for s in streams)==1:
+                samples=clip_retime.reverse_audio_proof(target,primary_audio,reverse_info,FFPROBE,file_input)
+                if samples:asset['reverseAudioSamples']=samples
         eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,file_input)
         if eligible_rgb:asset['rgbVideoSource']=eligible_rgb
     if pcm:=aaf_export.pcm_metadata(d,kind,ext):asset['aafPcmSource']=pcm
@@ -719,6 +723,7 @@ def validate(d, *, isolated_assets=None):
                 if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,
                                                                        requested,allow_step_mask=mask_span is not None))
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)
+        clip_retime.validate_reverse_audio(c,a,fps,source_f,requested)
         if 'frameInterpolation' in c:
             clip_retime.validate_interpolation(c,a,fps,source_f,requested)
 
@@ -1035,7 +1040,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     if reversed_video or speed_curve:
-                        reverse_pixels+=srcw*srch*(round(d*fps)+(round(source*fps)%fps if speed_curve else 0))
+                        reverse_pixels+=srcw*srch*(round(d*fps)+(round(source*fps)%fps if speed_curve or c.get('reverseAudio') else 0))
                         if reverse_pixels>2*clip_retime.MAX_REVERSE_PIXELS:
                             raise ValueError(clip_retime.CURVE_LIMIT if speed_curve else clip_retime.REVERSE_LIMIT)
                     args+=file_input(path.suffix.lower())
@@ -1046,6 +1051,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         preroll=min(.25,read_source)
                     if speed_curve:
                         seek,read_len,_=clip_retime.curve_input(c,fps)
+                        if seek:args+=['-ss',str(seek)]
+                    elif c.get('reverseAudio'):
+                        seek,read_len,_=clip_retime.reverse_input(c,fps)
                         if seek:args+=['-ss',str(seek)]
                     else:
                         if kind=='image':args+=['-loop','1','-framerate',str(fps)]
@@ -1351,6 +1359,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
+                if (not sequence and c.get('reverseAudio') and volume>0):
+                    # Decode from stream zero (no AAC seek/priming guess); cap
+                    # the input at the exact source out plus decoder context.
+                    source_frame=round(source*fps)
+                    index=nxt;nxt+=1
+                    args+=file_input(path.suffix.lower())+['-vn','-t',f'{source+d+.05:.6f}','-i',str(path)]
+                    reverse_audio=clip_retime.reverse_audio_filter(source_frame,count,first,fps)
+                    graph.append(f'[{index}:a]{reverse_audio},volume={volume:.6f}[a{i}]')
+                    aud.append(f'a{i}')
                 if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached') and hold is None and not reversed_video and not speed_curve:
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
