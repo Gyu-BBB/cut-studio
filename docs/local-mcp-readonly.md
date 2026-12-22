@@ -357,3 +357,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive mode adds \`apply_approved_clip_opacity_copy\` for that exact approved tuple. One new UUID project, with only the selected native \`opacity\` field changed, is published atomically in pinned owner-only storage. This does not remove or reveal content, render pixels, open media, accept a destination, or alter the original project, source assets or other state.
+
+### Ordinary clip brightness in a new project copy
+
+\`--enable-clip-brightness-preview\` exposes \`preview_clip_brightness(project_id, clip_id, track_id, brightness_percent, expected_revision)\`. Brightness matches the existing inspector field and accepts a strict signed integer −50 to +50 (native −0.5 to +0.5). This is not exposure in stops, white balance, a LUT, or a grade. Eligibility is the same ordinary unlocked image/video subset as opacity; composite, animated, faded, overlapping, retimed or linked clips are refused. It reports the old scalar and requested percentage, never pixel data.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-brightness-copy SOURCE_ID CLIP_ID TRACK_ID SIGNED_BRIGHTNESS_PERCENT sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive mode adds \`apply_approved_clip_brightness_copy\` for the exact approved tuple. The new UUID project changes just the selected native \`brightness\` scalar; opacity, timing, track, other state and original files are unchanged. It publishes at most one owner-only pinned new project, without reading assets or rendering any effect. No-op or out-of-range values are refused rather than silently rounded or clamped.

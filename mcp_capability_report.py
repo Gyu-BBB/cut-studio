@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-clip-brightness-preview',('preview_clip_brightness',),'read_only',False,False,'Exact signed −50..50% brightness scalar preview for one ordinary visual clip.'),
+    ('--approve-clip-brightness-copy',('preview_clip_brightness','apply_approved_clip_brightness_copy'),'approved_copy_only',True,False,'One approved clip brightness scalar changed in a new project, not an exposure or grading operation.'),
     ('--enable-clip-opacity-preview',('preview_clip_opacity',),'read_only',False,False,'Exact 0–100% stored clip opacity preview for one ordinary image or video clip.'),
     ('--approve-clip-opacity-copy',('preview_clip_opacity','apply_approved_clip_opacity_copy'),'approved_copy_only',True,False,'One approved opacity scalar change in a new native project, no compositing.'),
     ('--enable-clip-volume-preview',('preview_clip_volume',),'read_only',False,False,'Exact 0–200% stored clip volume preview for one eligible audio-bearing clip.'),

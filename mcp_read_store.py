@@ -9,6 +9,7 @@ import re
 import stat
 import threading
 
+from clip_brightness_edit import BRIGHTNESS_PERCENT_MIN, BRIGHTNESS_PERCENT_MAX, preview_clip_brightness
 from clip_opacity_edit import OPACITY_PERCENT_MIN, OPACITY_PERCENT_MAX, preview_clip_opacity
 from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX, preview_clip_volume
 from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS, stored_gain_tenths, preview_track_gain, preview_track_solo, preview_track_mute
@@ -404,6 +405,20 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_clip_opacity(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'opacityPercent':opacity_percent,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_clip_brightness(self,project_id,clip_id,track_id,brightness_percent,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id); _int(brightness_percent,BRIGHTNESS_PERCENT_MIN,BRIGHTNESS_PERCENT_MAX)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_clip_brightness(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'brightnessPercent':brightness_percent,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result
