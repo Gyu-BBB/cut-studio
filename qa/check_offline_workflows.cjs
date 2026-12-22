@@ -2,6 +2,10 @@
 const path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const assert=require('node:assert/strict');
+const parallel=process.argv.length===3&&process.argv[2]==='--parallel-seatbelt';
+assert.ok(parallel||process.argv.length===2,'Usage: node qa/check_offline_workflows.cjs [--parallel-seatbelt]');
+if(parallel)process.env.CUT_STUDIO_QA_PARALLEL_SEATBELT='1';
+else delete process.env.CUT_STUDIO_QA_PARALLEL_SEATBELT;
 process.env.CUT_STUDIO_QA_LOOPBACK_ONLY='1';
 const {launch}=require('./test_audio_meter_browser.cjs');
 

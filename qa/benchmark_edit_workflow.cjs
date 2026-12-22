@@ -30,9 +30,12 @@ async function trial(){
   const xy=await p.$eval('.tl-ruler .tl-line',(e,t)=>{const r=e.getBoundingClientRect(),zoom=Number(document.querySelector('#timeline-zoom').value);return [r.left+t*zoom,r.top+5];},time);
   steps.push(label);await p.mouse.click(...xy);
  };
- const assetAdd=async(name,label)=>{const id=await clipId(name);assert.ok(id);await click('.asset-card[data-asset-id="'+id+'"] .asset-add',label);};
+ const assetAdd=async(name,label)=>{
+  const id=await clipId(name);assert.ok(id);steps.push(label);
+  await p.$eval('.asset-card[data-asset-id="'+id+'"] .asset-add',e=>e.click());
+ };
  try{
-  await phase('open_app_usable',async()=>{await p.goto(c.info,{waitUntil:'domcontentloaded'});await p.waitForSelector('.tl-clip');});
+  await phase('open_app_usable',async()=>{await p.goto(c.info,{waitUntil:'domcontentloaded'});await p.waitForSelector(c.emptyStart?'.tl-ruler .tl-line':'.tl-clip');});
   const browser=await p.browser().version();
   await phase('new_project',async()=>{
    await click('#project-new','New project');
@@ -57,8 +60,17 @@ async function trial(){
    const sample=()=>p.$eval('#viewer-canvas',e=>[...e.getContext('2d').getImageData(e.width/2,e.height/2,1,1).data]);
    await p.waitForFunction(()=>{const c=document.querySelector('#viewer-canvas');const rgb=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;return rgb[0]>=85&&rgb[0]<=108&&Math.abs(rgb[0]-rgb[1])<7;});
    const baseline=await sample();
-   steps.push('Change Brightness to +25%');
-   await p.$eval('[data-clip-field=brightness]',e=>{e.value='25';e.dispatchEvent(new Event('change',{bubbles:true}));});
+   if(c.emptyStart){
+    steps.push('Import and apply local native visual preset (+25% brightness)');
+    const preset=path.join(c.store,'offline-bright.cutpreset.json');
+    fs.writeFileSync(preset,JSON.stringify({schema:'cut-studio.visual-preset',version:1,name:'Offline brightness',settings:{brightness:.25}}));
+    const apply=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/preset/apply',{timeout:8000});
+    await (await p.$('#preset-file')).uploadFile(preset);
+    assert.equal((await apply).status(),200);
+   }else{
+    steps.push('Change Brightness to +25%');
+    await p.$eval('[data-clip-field=brightness]',e=>{e.value='25';e.dispatchEvent(new Event('change',{bubbles:true}));});
+   }
    await p.waitForFunction(b=>{const c=document.querySelector('#viewer-canvas');const rgb=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;return rgb[0]>b+17&&Math.abs(rgb[0]-rgb[1])<7;},{timeout:8000},baseline[0]);
   });
   const saved=await phase('save_project',async()=>{

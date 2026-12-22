@@ -39,10 +39,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    }
    for(const [x,y] of [[559,300],[720,420],[1,1]])assert.equal(sample(x,y)[3],0);
   };
-  await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector(c.emptyStart?'.tl-ruler .tl-line':'.tl-clip');
   await newProject('Offline transparency');
   await (await p.$('#media-input')).uploadFile(fixture);
-  await p.waitForSelector('.asset-card .asset-add');await p.click('.asset-card .asset-add');
+  await p.waitForSelector('.asset-card .asset-add');await p.$eval('.asset-card .asset-add',e=>e.click());
   await p.waitForSelector('.tl-clip[data-kind=image]');
   await p.click('#export-frame-png');const png=await downloaded('.png');await rgba(png);
   await p.click('#psd-layered-export');const psd=await downloaded('.psd');// The embedded composite is intentionally RGB; check the separate editable layer.

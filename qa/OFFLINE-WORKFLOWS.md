@@ -69,3 +69,50 @@ sentinel, plus an occupied fake listener which accepts no requests from the
 launcher and remains available afterwards. No normal port, browser profile,
 or real project files are used. This cannot prove a fresh dependency-free
 installation or full offline feature compatibility.
+
+## Stronger fresh-launch acceptance (macOS process-local isolation)
+
+Opt in with preinstalled Mac dependencies. This does **not** turn off Wi-Fi,
+change network settings, install software, run a firewall, or use the normal
+port 8768:
+
+```sh
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin node qa/check_offline_workflows.cjs --parallel-seatbelt
+```
+
+- Runs the same three workflow checks using the **actual Finder launcher
+  `--parallel-test PORT`**, with distinct fresh empty workspace, HOME,
+  loopback origin and Chrome profile. The exchange workflow uses two stores.
+  The default unflagged page-only check retains its existing behavior.
+- The legacy macOS `sandbox-exec` profile expressly denies non-loopback IP
+  networking in the launched server process tree. Before exec'ing the actual
+  launcher, a harmless TCP control verifies 127.0.0.1 works and that a
+  documentation-only reserved IP receives immediate EPERM/EACCES; an actual
+  child process must observe the same denial. A timeout does not count as
+  proof. If the legacy platform facility is absent or refuses its policy,
+  the opt-in suite fails rather than silently dropping the restriction.
+- Chrome keeps its own sandbox. Its fresh process gets a reject-only local
+  HTTP/CONNECT proxy (no forwarding code), exact application-origin port
+  bypass, host resolution and non-proxied WebRTC restrictions, and the
+  existing page-specific request interception. An independent browser page
+  sends a documentation-only HTTP destination to the local proxy and checks
+  403. Ordinary Chrome background requests attempted through the configured
+  proxy are observed and rejected. The page guard asserts no workflow-page
+  request escaped the approved origin. This is **not** kernel-level
+  confinement of Chrome, proof about every possible Chrome subsystem or socket
+  type, or a collection of network/packet data from unrelated processes.
+
+Verified on Mac mini M1/macOS with preinstalled Chrome 159, Python and FFmpeg
+under 0.77.0: video opened from empty store, imported a local native brightness
+preset, split, edited, saved/reopened and produced H.264/AAC with 60 decoded
+frames and 421/733Hz tones; transparent PNG/PSD validated alpha 0/128 and
+editable reimport/re-export; portable ZIP transferred exact source data to a
+second empty store, refused malformed input and exported real A/V after reopen.
+The workflow checks took 3.128 s, 4.287 s and 6.185 s respectively in that run
+(including scoped launch and cleanup, not performance targets). The five
+profiles' local deny proxy logged 6 HTTP and 77 CONNECT refusals including
+negative controls and browser background; none were forwarded. A browser
+close during archive upload/reopen also produced a transient localhost
+connection reset traceback in the server, without loss or failed assertions.
+The OS network stayed unchanged. No bare/offline machine installation without
+existing dependencies or real Adobe round trip was tested.

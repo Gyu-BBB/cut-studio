@@ -3,26 +3,35 @@ const fs=require('node:fs'), path=require('node:path'), child=require('node:chil
 const os=require('node:os');
 const puppeteer=require(process.env.CUT_STUDIO_PUPPETEER||path.join(os.homedir(),'workspace/projects/local-ai-tools/hyperframes/node_modules/puppeteer-core'));
 const app=path.resolve(__dirname,'..');
+const restricted=require('./offline_parallel_launch.cjs');
 async function launch({verifyNetworkGuard=false,isolatedServerTemp=false}={}){
-  const store=fs.mkdtempSync(path.join(os.tmpdir(),'cut-studio-meter-'));
+  const parallel=restricted.scope?await restricted.runParallel():null;
+  const store=parallel?.store??fs.mkdtempSync(path.join(os.tmpdir(),'cut-studio-meter-'));
   const serverTemp=isolatedServerTemp?path.join(store,'server-temp'):null;
   if(serverTemp)fs.mkdirSync(serverTemp);
-  const server=child.spawn(process.env.PYTHON||'python3',[path.join(app,'server.py'),'--port','0'],{
+  const server=parallel?.server??child.spawn(process.env.PYTHON||'python3',[path.join(app,'server.py'),'--port','0'],{
     cwd:app, env:{...process.env,CUT_STUDIO_DATA:store,PYTHONDONTWRITEBYTECODE:'1',...(serverTemp?{TMPDIR:serverTemp}:{})},
   });
-  server.stderr.pipe(process.stderr);
-  let browser;
+  if(!parallel)server.stderr.pipe(process.stderr);
+  let browser,proxy;
   const externalRequests=new Set();
   const cleanup=async()=>{
-    if(browser)await browser.close();
-    if(server.exitCode===null&&server.signalCode===null){
-      await new Promise(resolve=>{server.once('close',resolve);server.kill('SIGINT');});
+    try{if(browser)await browser.close();}
+    finally{
+      if(proxy)await proxy.close();
+      if(parallel)await parallel.stop();
+      else{
+        if(server.exitCode===null&&server.signalCode===null){
+          await new Promise(resolve=>{server.once('close',resolve);server.kill('SIGINT');});
+        }
+        fs.rmSync(store,{recursive:true,force:true});
+      }
     }
-    fs.rmSync(store,{recursive:true,force:true});
     assert.deepEqual([...externalRequests],[], "Editor page attempted to contact a nonlocal origin");
+    if(proxy)console.log("QA-04 local reject-only proxy totals (never forwarded): "+JSON.stringify(proxy.denied));
   };
   try{
-    const info=await new Promise((resolve,reject)=>{
+    const info=parallel?.info??await new Promise((resolve,reject)=>{
       let data='';
       const timer=setTimeout(()=>reject(Error('App startup timed out')),20000);
       server.stdout.on('data',x=>{
@@ -33,11 +42,19 @@ async function launch({verifyNetworkGuard=false,isolatedServerTemp=false}={}){
       server.once('error',e=>{clearTimeout(timer);reject(e);});
       server.once('exit',()=>{clearTimeout(timer);reject(Error('App exited'));});
     });
+    if(parallel){
+      assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
+      proxy=await restricted.rejectProxy(info);
+    }
     browser=await puppeteer.launch({
       executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       headless:true,userDataDir:path.join(store,'chrome'),
-      args:['--disable-background-networking','--disable-component-update']
+      args:['--disable-background-networking','--disable-component-update',...(proxy?.args??[])]
     });
+    if(proxy&&verifyNetworkGuard){
+      await restricted.verifyChromeProxy(browser,proxy);
+      console.log('QA-04 Chrome reserved-HTTP control reached reject-only proxy (never forwarded).');
+    }
     const page=await browser.newPage(),errors=[];
     if(verifyNetworkGuard)assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
     if(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'){
@@ -69,7 +86,7 @@ async function launch({verifyNetworkGuard=false,isolatedServerTemp=false}={}){
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
     await page.setViewport({width:1480,height:920});
-    return {page,info,cleanup,errors,store,serverTemp,serverPid:server.pid};
+    return {page,info,cleanup,errors,store,serverTemp,serverPid:server.pid,emptyStart:!!parallel};
   }catch(e){await cleanup();throw e;}
 }
 
