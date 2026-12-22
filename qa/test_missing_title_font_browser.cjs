@@ -8,6 +8,8 @@ const field=k=>'[data-clip-field="'+k+'"]';
  try {
   const session=await p.createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  const fonts=()=>p.evaluate(()=>fetch('/api/title-fonts').then(r=>r.json()));
+  const localFonts=await fonts();
   await p.click('#project-new');await p.select('#new-project-form [name=profile]','1280x720');
   await p.$eval('#new-project-form [name=name]',e=>e.value='Traveling title');await p.click('#new-project-form button[type=submit]');
   await p.click('#add-text');
@@ -15,7 +17,8 @@ const field=k=>'[data-clip-field="'+k+'"]';
   await set('text','WMWi Traveling Studio WWW');
   await set('fontSize','64');await set('duration','0.5');
   const save=async()=>{
-   await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+   const [receipt]=await Promise.all([p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save'),p.click('#project-save')]);
+   assert.ok(receipt.ok());await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
    const id=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));
    return path.join(c.store,'projects',id+'.cutstudio.json');
   };
@@ -43,6 +46,25 @@ const field=k=>'[data-clip-field="'+k+'"]';
   assert.notEqual(draft,original);
   assert.equal(JSON.parse(fs.readFileSync(draft)).clips[0].fontFamily,'Portable Demo Serif');
   await p.select(field('fontFamily'),'Georgia');
+  await p.waitForSelector('[data-font-apply]',{visible:true});
+  const compare=await p.$eval('[data-font-bounds]',e=>({
+    numbers:e.textContent.match(/[+-]?\d+/g).map(Number),
+    labels:[...e.parentElement.querySelectorAll('figcaption')].map(n=>n.textContent),
+    canvas:[...e.parentElement.querySelectorAll('canvas')].map(n=>n.toDataURL()),
+  }));
+  const [aw,ah,bw,bh,dw,dh]=compare.numbers;
+  assert.ok(aw>100&&bw>100&&ah>20&&bh>20&&Math.abs(dw)>=8,JSON.stringify(compare.numbers));
+  assert.deepEqual([bw-aw,bh-ah],[dw,dh]);
+  assert.match(compare.labels[0],/Apple SD Gothic Neo/);
+  assert.match(compare.labels[1],/Georgia/);
+  assert.notEqual(compare.canvas[0],compare.canvas[1]);
+  assert.equal(await viewer(),before,'Staging only must not change program preview');
+  assert.equal(JSON.parse(fs.readFileSync(await save())).clips[0].fontFamily,'Portable Demo Serif');
+  await p.click('[data-font-cancel]');
+  assert.equal(await p.$eval(field('fontFamily'),e=>e.value),'Portable Demo Serif');
+  await p.waitForSelector('[data-font-apply]',{hidden:true});
+  await p.select(field('fontFamily'),'Georgia');
+  await p.click('[data-font-apply]');
   await p.waitForFunction(()=>!document.querySelector('[data-missing-font]'));
   const after=await viewer();assert.notEqual(after,before,'Choosing replacement must redraw layout');
   const replaced=await save();assert.equal(JSON.parse(fs.readFileSync(replaced)).clips[0].fontFamily,'Georgia');
@@ -64,10 +86,11 @@ const field=k=>'[data-clip-field="'+k+'"]';
    assert.ok(n>100);return [min,max];
   };
   const png=extent(still,true),mp4=extent(clip,false);
-  assert.ok(Math.abs((png[1]-png[0])-(mp4[1]-mp4[0]))<40,JSON.stringify({png,mp4}));
+  assert.ok(Math.max(...png.map((x,i)=>Math.abs(x-mp4[i])))<=1,JSON.stringify({png,mp4,bounds:compare.numbers}));
   await p.select('#ui-language','en');
   assert.match(await p.$eval(field('fontFamily'),e=>e.parentElement.textContent),/Title font/);
+  assert.deepEqual(await fonts(),localFonts,'No local font registrations may be changed');
   assert.deepEqual(c.errors,[]);
-  console.log('XCH-18 explicit local font substitution, original preserved, PNG/MP4 visible extents',JSON.stringify({png,mp4}));
+  console.log('XCH-18 explicit local font substitution, original preserved, PNG/MP4 visible extents',JSON.stringify({png,mp4,bounds:compare.numbers}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

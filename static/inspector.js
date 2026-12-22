@@ -274,6 +274,12 @@ window.CutStudioLocale = (() => {
   "내보내기 전에 누락 글꼴을 선택해 교체하세요.": "Choose a replacement for missing fonts before exporting.",
   "누락 글꼴은 그대로예요. 속성에서 대체 글꼴을 직접 선택하세요.": "Missing fonts are preserved. Select a replacement in the Inspector.",
   "임시 대체 글꼴로 미리 보고 있어요. 글꼴을 고르면 줄 너비가 달라질 수 있어요.": "Preview uses a temporary font. Choosing a replacement may change line widths.",
+  "임시 대체 글꼴과 후보 글꼴의 제목 크기를 비교합니다. 원래 글꼴은 이 환경에서 측정할 수 없어요.": "Compare the title in the temporary and candidate fonts. The original font cannot be measured here.",
+  "임시 글꼴: {0}": "Temporary font: {0}",
+  "후보 글꼴: {0}": "Candidate font: {0}",
+  "제목 범위 {0} × {1} px → {2} × {3} px (변화 {4} × {5} px)": "Title bounds {0} × {1} px → {2} × {3} px (change {4} × {5} px)",
+  "이 제목에 글꼴 적용": "Apply font to this title",
+  "선택 취소": "Cancel selection",
   "누락 LUT: {0}": "Missing LUT: {0}",
   "지원하지 않는 효과: {0}": "Unsupported effect: {0}",
   "지원하지 않는 프로젝트 포맷: {0}": "Unsupported project format: {0}",
@@ -906,6 +912,8 @@ window.CutStudioLocale = (() => {
   .ceInspector button:hover{filter:brightness(1.18)}
   .ceInspector button:focus-visible,.ceInspector input:focus-visible,.ceInspector textarea:focus-visible{outline:2px solid #a7edcd;outline-offset:2px}
   .ceInspector button.ceiDanger{color:#ffc4c4}
+  .ceInspector .ceiFontCompare figure{margin:0;min-width:0}
+  .ceInspector .ceiFontCompare canvas{width:100%;height:auto;background:#12171d;border:1px solid #535a65;border-radius:4px}
   .ceInspector .ceiEmpty{border:1px dashed var(--line,#434a59);border-radius:8px;padding:14px;margin:4px 0;font-size:12px;color:var(--muted,#aeb8cb);line-height:1.6}
   `;
   const kindLabel={video:tr('영상'),audio:tr('오디오'),image:tr('이미지'),text:tr('텍스트')};
@@ -923,7 +931,7 @@ window.CutStudioLocale = (() => {
     const name=make('h2','ceiName'),meta=make('p','ceiMeta'), badge=make('span','ceiBadge');
     about.append(name,meta);head.append(about,badge);pane.append(head);root.append(empty,pane);
     const all=new Map();
-    let project=null,clip=null,asset=null,track=null,signature='';
+    let project=null,clip=null,asset=null,track=null,signature='',stagedFont=null;
     function group(title){
       const section=make('section','ceiSection');section.append(make('h3','',title));const grid=make('div','ceiGrid');section.append(grid);pane.append(section);return {section,grid};
     }
@@ -937,7 +945,7 @@ window.CutStudioLocale = (() => {
       input.addEventListener('change',()=>commit(key,input));
       input.addEventListener('keydown',e=>{
         if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='number'){e.preventDefault();e.target.blur();}
-        if(e.key==='Escape'){e.preventDefault();e.target.value=display(key,opt);e.target.blur();}
+        if(e.key==='Escape'){e.preventDefault();if(key==='fontFamily'&&stagedFont){stagedFont=null;refreshFontPreview();}e.target.value=display(key,opt);e.target.blur();}
       });
       if(opt.type==='color'&&key==='color')window.CutStudioASE?.bind(input,wrapper);
       return wrapper;
@@ -1004,6 +1012,64 @@ window.CutStudioLocale = (() => {
     field(typ.grid,tr('제목 글꼴'),'fontFamily',{wide:true,def:'Apple SD Gothic Neo',options:(actions.titleFonts??[]).map(f=>[f,f])});
     const fontWarning=make('p','ceiHint ceiSpan',tr('임시 대체 글꼴로 미리 보고 있어요. 글꼴을 고르면 줄 너비가 달라질 수 있어요.'));
     fontWarning.setAttribute('role','status');typ.grid.append(fontWarning);
+    const comparison=make('div','ceiFontCompare ceiGrid ceiSpan');
+    const proof=make('p','ceiHint ceiSpan',tr('임시 대체 글꼴과 후보 글꼴의 제목 크기를 비교합니다. 원래 글꼴은 이 환경에서 측정할 수 없어요.'));
+    const faces=[0,1].map(()=>{
+      const figure=make('figure'), canvas=make('canvas'), caption=make('figcaption','ceiHint');
+      canvas.width=240;canvas.height=86;canvas.setAttribute('aria-hidden','true');figure.append(canvas,caption);
+      comparison.append(figure);return {canvas,caption};
+    });
+    const delta=make('p','ceiHint ceiSpan');delta.dataset.fontBounds='';delta.setAttribute('role','status');
+    const applyFont=make('button',null,tr('이 제목에 글꼴 적용'));
+    const cancelFont=make('button',null,tr('선택 취소'));
+    applyFont.type=cancelFont.type='button';applyFont.dataset.fontApply='';cancelFont.dataset.fontCancel='';
+    comparison.prepend(proof);comparison.append(delta,applyFont,cancelFont);
+    comparison.hidden=true;typ.grid.append(comparison);
+    function refreshFontPreview(){
+      comparison.hidden=!stagedFont;
+      if(!stagedFont||!clip)return;
+      const families=[actions.titleFonts[0],stagedFont], bounds=[];
+      const px=Math.max(9,Math.round(clip.fontSize*clip.scale));
+      const lines=clip.text.replaceAll('\t','    ').split('\n',16), spacing=clip.lineSpacing??8;
+      const align=['left','center','right'].includes(clip.textAlign)?clip.textAlign:'center';
+      const plans=faces.map(({canvas,caption},i)=>{
+        const ctx=canvas.getContext('2d'), family=families[i];
+        caption.textContent=tr(i?'후보 글꼴: {0}':'임시 글꼴: {0}',family);
+        ctx.font=family?`${px}px "${family}"`:`${px}px sans-serif`;
+        ctx.textAlign=align;ctx.textBaseline='alphabetic';
+        const rows=lines.map((line,row)=>[line,px*.32+(row-(lines.length-1)/2)*(px+spacing)]);
+        let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+        for(const [line,y] of rows){
+          if(!line.trim())continue;
+          const m=ctx.measureText(line);
+          left=Math.min(left,-m.actualBoundingBoxLeft);right=Math.max(right,m.actualBoundingBoxRight);
+          top=Math.min(top,y-m.actualBoundingBoxAscent);bottom=Math.max(bottom,y+m.actualBoundingBoxDescent);
+        }
+        if(!Number.isFinite(left))left=right=top=bottom=0;
+        bounds.push([Math.ceil(right-left),Math.ceil(bottom-top)]);
+        return {ctx,canvas,left,right,top,bottom,rows};
+      });
+      // Use one shared scale and coordinate system so wider titles really appear wider.
+      const minX=Math.min(...plans.map(q=>q.left)),maxX=Math.max(...plans.map(q=>q.right));
+      const minY=Math.min(...plans.map(q=>q.top)),maxY=Math.max(...plans.map(q=>q.bottom));
+      const fit=Math.min(1,224/Math.max(1,maxX-minX),70/Math.max(1,maxY-minY));
+      for(const {ctx,canvas,rows} of plans){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.save();ctx.translate(120-fit*(minX+maxX)/2,43-fit*(minY+maxY)/2);ctx.scale(fit,fit);ctx.fillStyle='#fff';
+        for(const [line,y] of rows)ctx.fillText(line,0,y);
+        ctx.restore();
+      }
+      const [a,b]=bounds, signed=n=>(n>0?'+':'')+n;
+      delta.textContent=tr('제목 범위 {0} × {1} px → {2} × {3} px (변화 {4} × {5} px)',...a,...b,signed(b[0]-a[0]),signed(b[1]-a[1]));
+    }
+    applyFont.addEventListener('click',()=>{
+      if(clip?.kind!=='text'||!stagedFont||!actions.titleFonts.includes(stagedFont)||track?.locked)return;
+      actions.updateClip(clip.id,{fontFamily:stagedFont});
+    });
+    cancelFont.addEventListener('click',()=>{
+      stagedFont=null;all.get('fontFamily').input.value=display('fontFamily',all.get('fontFamily').opt);
+      refreshFontPreview();
+    });
     field(typ.grid,tr('제목 정렬'),'textAlign',{def:'center',options:[['left','왼쪽 정렬'],['center','가운데 정렬'],['right','오른쪽 정렬']]});
     field(typ.grid,tr('줄 간격 (px)'),'lineSpacing',{bounds:[0,120],step:1,def:8});
     typ.grid.append(make('p','ceiHint ceiSpan',tr('X 위치는 정렬 기준점이에요. 문구는 최대 16줄이에요.')));
@@ -1059,6 +1125,9 @@ window.CutStudioLocale = (() => {
           }
         }
       }
+      if(key==='fontFamily'&&!actions.titleFonts.includes(clip.fontFamily??opt.def)){
+        stagedFont=value;refreshFontPreview();return;
+      }
       if (/^(audio)?fade(in|out)$/i.test(key)) value=Math.min(value,clip.duration/2);
       if(clip[key]===value)return;
       actions.updateClip(clip.id,{[key]:value});
@@ -1067,9 +1136,9 @@ window.CutStudioLocale = (() => {
     function render(doc,id){
       project=doc;clip=doc?.clips?.find(c=>c.id===id)??null;
       asset=doc?.assets?.find(a=>a.id===clip?.assetId);track=doc?.tracks?.find(t=>t.id===clip?.trackId);
-      empty.hidden=!!clip;pane.hidden=!clip;if(!clip){signature='';return;}
+      empty.hidden=!!clip;pane.hidden=!clip;if(!clip){signature='';stagedFont=null;return;}
       const sig=clip.id+':'+clip.kind;
-      const changed=signature!==sig;signature=sig;
+      const changed=signature!==sig;signature=sig;if(changed)stagedFont=null;
       name.textContent=clip.kind==='text'?(clip.text||tr('텍스트')).split('\n')[0].slice(0,58):(asset?.name||tr('미디어 클립'));
       meta.textContent=[track?.name,asset?.width&&asset?.height?asset.width+' × '+asset.height:null].filter(Boolean).join(' · ');
       badge.textContent=kindLabel[clip.kind]||tr('클립');
@@ -1096,6 +1165,9 @@ window.CutStudioLocale = (() => {
       const requested=clip.fontFamily??'Apple SD Gothic Neo';
       const unavailable=clip.kind==='text'&&!actions.titleFonts?.includes(requested);
       fontWarning.hidden=!unavailable;
+      if(!unavailable)stagedFont=null;
+      applyFont.disabled=track?.locked===true;
+      refreshFontPreview();
       fontInput.querySelector('[data-missing-font]')?.remove();
       if(unavailable){
         const placeholder=make('option',null,tr('누락 글꼴: {0}',requested));
@@ -1105,7 +1177,7 @@ window.CutStudioLocale = (() => {
       audio.section.hidden=clip.kind!=='audio'&&!(clip.kind==='video'&&asset?.hasAudio&&!clip.audioDetached);
       audioFx?.render(clip,audio.section.hidden);
       toggle.checked=animated;all.get('endX').wrapper.hidden=!animated;all.get('endY').wrapper.hidden=!animated;
-      for(const [key,{input,opt}] of all)if(changed||document.activeElement!==input)input.value=display(key,opt);
+      for(const [key,{input,opt}] of all)if(changed||document.activeElement!==input)input.value=key==='fontFamily'&&stagedFont?stagedFont:display(key,opt);
     }
     render(null,null);
     return {render};
