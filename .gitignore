@@ -17,6 +17,7 @@ node_modules/
 /.venv-mcp/
 
 /.apple-eq-local-v1/
+/.apple-eq-local-v2/
 /.apple-eq-stage-*/
 
 /.native-tone-local-v1/

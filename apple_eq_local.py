@@ -16,14 +16,16 @@ import wave
 
 ROOT=Path(__file__).resolve().parent
 SOURCE=ROOT/'native/apple_offline_eq_worker.swift'
-INSTALL=ROOT/'.apple-eq-local-v1'
-SCHEMA='cut-studio.fixed-apple-eq-build-v1'
+INSTALL=ROOT/'.apple-eq-local-v2'
+SCHEMA='cut-studio.fixed-apple-eq-build-v2'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C'}
 RATE=48000
 LIMIT_FRAMES=10*RATE
 MAX_WAV=LIMIT_FRAMES*6+65536
 MAX_BIN=2*1024*1024
 MACH_ARM64=b'\xcf\xfa\xed\xfe\x0c\x00\x00\x01'
+CENTERS=(250,1000,4000)
+RECIPE_VERSION=2
 GAINS=(-6,6)  # legacy test worker also permits neutral bypass
 LOCK=threading.Lock()
 UNAVAILABLE='선택형 Apple EQ 작업기가 없거나 검증되지 않았어요. 앱은 자동으로 빌드하거나 설치하지 않아요.'
@@ -175,9 +177,12 @@ def replay_settings(prior,prior_path,source):
     except ValueError as error:raise ValueError(RECIPE) from error
     if (prior.get('type')!='audio' or prior_path.suffix.lower()!='.wav' or prior.get('id')==source.get('id')
             or type(info) is not dict or not fields<=info.keys()
-            or info.keys()-fields-{'inputPcmSha256'}
+            or info.keys()-fields-{'inputPcmSha256','recipeVersion'}
             or info['sourceId']!=source.get('id') or type(info['gainDb']) is not int or info['gainDb'] not in GAINS
-            or type(info['centerHz']) is not int or info['centerHz']!=1000
+            or type(info['centerHz']) is not int or info['centerHz'] not in CENTERS
+            or ('recipeVersion' not in info and info['centerHz']!=1000)
+            or ('recipeVersion' in info and (type(info['recipeVersion']) is not int
+                        or info['recipeVersion']!=RECIPE_VERSION or 'inputPcmSha256' not in info))
             or type(info['bandwidthOctaves']) is not float or info['bandwidthOctaves']!=.5
             or type(info['frames']) is not int or not 1<=info['frames']<=LIMIT_FRAMES
             or original_frames!=info['frames']):
@@ -188,8 +193,9 @@ def replay_settings(prior,prior_path,source):
     return digest
 
 
-def derive(asset,path,gain,target,*,prior_pcm_digest=None):
-    if type(gain) is not int or gain not in GAINS:raise ValueError(INPUT)
+def derive(asset,path,gain,target,*,center=1000,prior_pcm_digest=None):
+    if type(gain) is not int or gain not in GAINS or type(center) is not int or center not in CENTERS:
+        raise ValueError('Apple EQ 중심은 250/1000/4000 Hz, 게인은 −6/+6 dB만 지원해요.')
     if not LOCK.acquire(blocking=False):raise ValueError(FAILED)
     try:
         n,pcm=_read_pcm(asset,path)
@@ -201,7 +207,7 @@ def derive(asset,path,gain,target,*,prior_pcm_digest=None):
             fd=os.open(program,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o700)
             with os.fdopen(fd,'wb') as f:f.write(worker)
             try:
-                out=subprocess.run([str(program),'--frames',str(n),'--gain-db',str(gain),'--render'],
+                out=subprocess.run([str(program),'--frames',str(n),'--gain-db',str(gain),'--center-hz',str(center),'--render'],
                                    input=pcm,capture_output=True,timeout=15,env=ENV,cwd=stage)
             except (OSError,subprocess.TimeoutExpired) as error:
                 raise ValueError(FAILED) from error
@@ -218,7 +224,8 @@ def derive(asset,path,gain,target,*,prior_pcm_digest=None):
         with wave.open(str(target),'wb') as w:
             w.setparams((2,3,RATE,n,'NONE','not compressed'))
             w.writeframes(result)
-        return {'gainDb':gain,'centerHz':1000,'bandwidthOctaves':.5,'frames':n,'inputPcmSha256':digest}
+        return {'recipeVersion':RECIPE_VERSION,'gainDb':gain,'centerHz':center,'bandwidthOctaves':.5,
+                'frames':n,'inputPcmSha256':digest}
     finally:
         LOCK.release()
 

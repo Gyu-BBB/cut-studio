@@ -20,6 +20,17 @@ class RestoreRecipe(unittest.TestCase):
         self.assertEqual(apple_eq_local.replay_settings(
             COPY|{'appleEq':RECIPE|{'inputPcmSha256':digest}},PATH,SOURCE),digest)
 
+    def test_recipe_v2_accepts_only_fixed_centers_with_source_digest(self):
+        v2=RECIPE|{'recipeVersion':2,'inputPcmSha256':'a'*64}
+        for hz in (250,1000,4000):
+            with self.subTest(hz=hz):
+                self.assertEqual(apple_eq_local.replay_settings(
+                    COPY|{'appleEq':v2|{'centerHz':hz}},PATH,SOURCE),'a'*64)
+        for info in [RECIPE|{'centerHz':250},RECIPE|{'recipeVersion':2},v2|{'recipeVersion':3},
+                     v2|{'centerHz':250.0},v2|{'centerHz':4001}]:
+            with self.subTest(info=info),self.assertRaises(ValueError):
+                apple_eq_local.replay_settings(COPY|{'appleEq':info},PATH,SOURCE)
+
     def test_refuse_wrong_asset_duration_or_noncanonical_controls(self):
         for edit in [{'sourceId':'replacement'},{'frames':24001},{'gainDb':True},{'gainDb':0},
                      {'centerHz':950},{'bandwidthOctaves':1},{'inputPcmSha256':'invalid'},

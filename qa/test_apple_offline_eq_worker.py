@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / 'native/apple_offline_eq_worker.swift'
-RECIPE = {'schema': 'cut-studio.qa.apple-eq.v1', 'gainDb': 6}
+RECIPE = {'schema': 'cut-studio.qa.apple-eq.v1', 'gainDb': 6, 'centerHz': 1000}
 FRAMES = 24000
 SAMPLE_RATE = 48000
 TIMEOUT = 8
@@ -28,8 +28,8 @@ class BuiltinEQ:
                         '-D', 'QA_FAILURE', '-O', str(SOURCE), '-o', str(self.binary)], cwd=scratch,
                        check=True, capture_output=True, timeout=90, env=ENV)
 
-    def run(self, frames, gain, pcm, reject=False):
-        return subprocess.run([str(self.binary), '--frames', str(frames), '--gain-db', str(gain),
+    def run(self, frames, gain, pcm, reject=False, center=1000):
+        return subprocess.run([str(self.binary), '--frames', str(frames), '--gain-db', str(gain), '--center-hz', str(center),
                                '--qa-reject-result' if reject else '--render'],
                               input=pcm, capture_output=True, cwd=self.scratch,
                               env=ENV, timeout=TIMEOUT, check=False)
@@ -37,11 +37,12 @@ class BuiltinEQ:
     def apply(self, recipe, pcm, reject=False):
         if (type(recipe) is not dict or recipe.keys() != RECIPE.keys()
                 or recipe['schema'] != RECIPE['schema'] or type(recipe['gainDb']) is not int
-                or recipe['gainDb'] not in (-6, 0, 6) or type(pcm) is not bytes
+                or recipe['gainDb'] not in (-6, 0, 6) or type(recipe['centerHz']) is not int
+                or recipe['centerHz'] not in (250,1000,4000) or type(pcm) is not bytes
                 or len(pcm) % 8 or not 8 <= len(pcm) <= FRAMES*8):
             raise WorkerError('invalid fixed EQ input')
         try:
-            r = self.run(len(pcm)//8, recipe['gainDb'], pcm, reject=reject)
+            r = self.run(len(pcm)//8, recipe['gainDb'], pcm, reject=reject, center=recipe['centerHz'])
         except (OSError, subprocess.TimeoutExpired) as error:
             raise WorkerError('offline EQ worker failed') from error
         if r.returncode or len(r.stdout) != len(pcm) or r.stderr:
@@ -91,10 +92,24 @@ class FixedAppleEQ(unittest.TestCase):
                 if gain==0:self.assertEqual(output,self.pcm)
                 else:self.assertNotEqual(output,self.pcm)
 
+    def test_native_low_and_high_bands_at_their_exact_center(self):
+        for center,ch in [(250,0),(4000,1)]:
+            for gain in (-6,6):
+                output=self.worker.apply(RECIPE|{'gainDb':gain,'centerHz':center},self.pcm)
+                with self.subTest(center=center,gain=gain):
+                    observed=20*math.log10(amplitude(output,center,ch)/amplitude(self.pcm,center,ch))
+                    reference=20*math.log10(amplitude(output,1000,ch)/amplitude(self.pcm,1000,ch))
+                    self.assertAlmostEqual(observed,gain,delta=.22)
+                    self.assertAlmostEqual(reference,0,delta=.25)
+        invalid=self.worker.run(FRAMES,6,self.pcm,center=1200)
+        self.assertEqual(invalid.returncode,64)
+        self.assertFalse(invalid.stdout)
+
     def test_parameter_restore_replays_exact_pcm_with_fresh_worker(self):
         f=self.scratch/'fixed-recipe.json'
-        f.write_text(json.dumps(RECIPE))
-        output=self.worker.apply(RECIPE,self.pcm)
+        stored=RECIPE|{'centerHz':4000}
+        f.write_text(json.dumps(stored))
+        output=self.worker.apply(stored,self.pcm)
         self.assertEqual(self.worker.apply(json.loads(f.read_bytes()),self.pcm),output)
 
     def test_invalid_contract_and_worker_result_are_not_adopted(self):

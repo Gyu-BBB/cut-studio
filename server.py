@@ -2096,21 +2096,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/assets/apple-eq':
                 req=json.loads(self.data(2048))
                 fields={'assetId','gainDb','approve'}
-                if (type(req) is not dict or set(req) not in (fields,fields|{'previousAssetId'})
+                if (type(req) is not dict or not fields<=req.keys() or req.keys()-fields-{'centerHz','previousAssetId'}
                         or req['approve'] is not True or not cleanid(req['assetId'])
                         or ('previousAssetId' in req and not cleanid(req['previousAssetId']))):
                     raise ValueError('Apple EQ 사본의 원본과 설정을 확인한 뒤 동의하세요.')
                 source,source_path=read_asset(req['assetId'])
                 prior_pcm_digest=None
+                center=req.get('centerHz',1000)
                 if 'previousAssetId' in req:
                     prior,prior_path=read_asset(req['previousAssetId'])
                     prior_pcm_digest=apple_eq_local.replay_settings(prior,prior_path,source)
+                    center=req.get('centerHz',prior['appleEq']['centerHz'])
                 aid=uuid.uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='.apple-eq-media-',dir=MEDIA) as d:
                     temp=Path(d)
                     wave=temp/'derived.wav'
-                    proof=apple_eq_local.derive(source,source_path,req['gainDb'],wave,prior_pcm_digest=prior_pcm_digest)
-                    name='Apple EQ '+('+6' if proof['gainDb']>0 else '-6')+' dB · '+Path(source['name']).stem[:40]+'.wav'
+                    proof=apple_eq_local.derive(source,source_path,req['gainDb'],wave,center=center,prior_pcm_digest=prior_pcm_digest)
+                    name=f"Apple EQ {proof['centerHz']} Hz {proof['gainDb']:+d} dB · "+Path(source['name']).stem[:40]+'.wav'
                     result=store_media(wave,aid,name,media_dir=temp,source_ext='.wav')
                     item=temp/(aid+'.json')
                     metadata=load(item)

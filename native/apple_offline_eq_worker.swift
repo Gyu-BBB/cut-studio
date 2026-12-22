@@ -19,10 +19,11 @@ private func permitted(_ mode: String) -> Bool {
 }
 
 private func process(_ args: [String]) throws -> (Data, Bool) {
-    guard args.count == 5, args[0] == "--frames", args[2] == "--gain-db",
+    guard args.count == 7, args[0] == "--frames", args[2] == "--gain-db", args[4] == "--center-hz",
           let count = Int(args[1]), (1...frameLimit).contains(count),
           let gain = Int(args[3]), [-6, 0, 6].contains(gain),
-          permitted(args[4])
+          let center = Int(args[5]), [250, 1000, 4000].contains(center),
+          permitted(args[6])
     else { throw Failure.contract }
 
     let byteCount = count * frameBytes
@@ -60,12 +61,12 @@ private func process(_ args: [String]) throws -> (Data, Bool) {
           let band = eq.bands.first
     else { throw Failure.engine }
     band.filterType = .parametric
-    band.frequency = 1000
+    band.frequency = Float(center)
     band.bandwidth = 0.5
     band.gain = Float(gain)
     band.bypass = gain == 0
     eq.globalGain = 0
-    guard band.frequency == 1000, band.gain == Float(gain), band.bandwidth == 0.5,
+    guard band.frequency == Float(center), band.gain == Float(gain), band.bandwidth == 0.5,
           band.bypass == (gain == 0)
     else { throw Failure.engine }
 
@@ -101,7 +102,7 @@ private func process(_ args: [String]) throws -> (Data, Bool) {
         }
         remaining -= Int(size)
     }
-    return (result, args[4] == "--qa-reject-result")
+    return (result, args[6] == "--qa-reject-result")
 }
 
 do {

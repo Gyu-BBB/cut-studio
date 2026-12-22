@@ -3,10 +3,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
+const sweep=process.env.CUT_STUDIO_QA_APPLE_EQ_CENTERS==='1';
 const pcm24=process.env.CUT_STUDIO_QA_APPLE_EQ_PCM24==='1';
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{timeout:15000});
 (async()=>{
- const c=await launch(),p=c.page,receipt=path.resolve(__dirname,'../.apple-eq-local-v1/receipt.json');
+ const c=await launch(),p=c.page,receipt=path.resolve(__dirname,'../.apple-eq-local-v2/receipt.json');
  const goodReceipt=fs.readFileSync(receipt);
  try{
   const tiny=path.join(c.store,'wooden-synthetic.wav'),loud=path.join(c.store,'headroom-control.wav');
@@ -61,7 +62,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   const {asset}=await response.json();assert.notEqual(asset.id,quiet.id);
   const {inputPcmSha256}=asset.appleEq;
   assert.match(inputPcmSha256,/^[0-9a-f]{64}$/);
-  assert.deepEqual(asset.appleEq,{sourceId:quiet.id,gainDb:6,centerHz:1000,bandwidthOctaves:.5,frames:24000,inputPcmSha256});
+  assert.deepEqual(asset.appleEq,{sourceId:quiet.id,recipeVersion:2,gainDb:6,centerHz:1000,bandwidthOctaves:.5,frames:24000,inputPcmSha256});
   await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
   assert.deepEqual(fs.readFileSync(saved),before); // doesn't auto-save or retarget the clip
   const eqPath=path.join(media,asset.id+'.wav');
@@ -77,8 +78,8 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    }),'source deliberately exercises precision past PCM16');
    // Independent reference input decoding with FFmpeg, directly to the same fixed AU.
    // The point is the registered WAV read/quantization and boundary clock, not a new EQ algorithm.
-   const executable=path.resolve(__dirname,'../.apple-eq-local-v1/worker');
-   const ref=execFileSync(executable,['--frames','24000','--gain-db','6','--render'],
+   const executable=path.resolve(__dirname,'../.apple-eq-local-v2/worker');
+   const ref=execFileSync(executable,['--frames','24000','--gain-db','6','--center-hz','1000','--render'],
                          {input:source,maxBuffer:300000,timeout:15000});
    assert.equal(ref.length,processed.length);
    for(const frame of [0,1,511,512,513,1023,1024,23998,23999]){
@@ -119,14 +120,16 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    assert.match((await changed.json()).error,/샘플이 이전 사본/);
   }finally{fs.writeFileSync(registered,original);}
   assert.deepEqual(inventory(),inventoryAfter);
-  async function reuse(gain){
+  async function reuse(gain,center=1000,prior=asset){
    await p.click('#apple-eq-open');
    assert.equal(await p.$eval('#apple-eq-source',(n,id)=>[...n.options].some(o=>o.value===id),asset.id),false);
-   await p.select('#apple-eq-previous',asset.id);
+   await p.select('#apple-eq-previous',prior.id);
    assert.equal(await p.$eval('#apple-eq-source',n=>n.value),quiet.id);
-   assert.equal(await p.$eval('#apple-eq-gain',n=>n.value),'6');
+   assert.equal(await p.$eval('#apple-eq-gain',n=>n.value),String(prior.appleEq.gainDb));
+   assert.equal(await p.$eval('#apple-eq-center',n=>n.value),String(prior.appleEq.centerHz));
    assert.equal(await p.$eval('#apple-eq-create',n=>n.disabled),true);
-   if(gain!==6)await p.select('#apple-eq-gain',String(gain));
+   if(gain!==prior.appleEq.gainDb)await p.select('#apple-eq-gain',String(gain));
+   if(center!==prior.appleEq.centerHz)await p.select('#apple-eq-center',String(center));
    await p.click('#apple-eq-approved');
    const ready=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/assets/apple-eq')&&r.ok());
    await p.click('#apple-eq-create');
@@ -135,7 +138,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    await p.waitForSelector('#apple-eq-dialog[open]',{hidden:true});
    assert.equal(newAsset.appleEq.sourceId,quiet.id);
    assert.equal(newAsset.appleEq.inputPcmSha256,inputPcmSha256);
-   assert.equal(newAsset.appleEq.gainDb,gain);
+   assert.equal(newAsset.appleEq.gainDb,gain);assert.equal(newAsset.appleEq.centerHz,center);
    return newAsset;
   }
   const replay=await reuse(6);
@@ -145,8 +148,22 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    const db=20*Math.log10(amp(readjusted,hz,ch)/amp(source,hz,ch));
    assert.ok(Math.abs(db-goal)<.25,JSON.stringify({hz,ch,db}));
   }
+  if(sweep){
+   for(const [center,ch,gain] of [[250,0,6],[4000,1,-6]]){
+    const copy=await reuse(gain,center);
+    const mix=decode(path.join(media,copy.id+'.wav'));
+    assert.equal(mix.length,source.length);
+    const primary=20*Math.log10(amp(mix,center,ch)/amp(source,center,ch));
+    const reference=20*Math.log10(amp(mix,1000,ch)/amp(source,1000,ch));
+    assert.ok(Math.abs(primary-gain)<.25&&Math.abs(reference)<.25,JSON.stringify({center,ch,gain,primary,reference}));
+    const replay=await reuse(gain,center,copy);
+    assert.deepEqual(fs.readFileSync(path.join(media,replay.id+'.wav')),fs.readFileSync(path.join(media,copy.id+'.wav')));
+   }
+   const denied=await send('api/assets/apple-eq',{...req,centerHz:800});
+   assert.equal(denied.status,400);
+  }
   await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
-  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===5);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(n=>document.querySelectorAll('.asset-card').length===n,{},sweep?9:5);
   assert.equal(JSON.parse(fs.readFileSync(saved)).clips[0].assetId,quiet.id);
   assert.deepEqual(fs.readFileSync(registered),original);
   assert.deepEqual(c.errors,[]);
