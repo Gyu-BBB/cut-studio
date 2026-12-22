@@ -15,6 +15,8 @@ _gain_spec.loader.exec_module(aaf_gain)
 
 FPS=(24,25,30)
 RATE=48_000
+MAX_CUTS={'video':2,'audio':4}
+MAX_SOURCES=2
 MAX_BYTES=4*1024**2
 PIN='1.7.1'
 KEYS={'id','kind','assetId','trackId','start','duration','sourceIn'}
@@ -50,11 +52,11 @@ def ready(raw,validate):
     fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
-    if not isinstance(items,list) or not 2<=len(items)<=4 or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
+    if not isinstance(items,list) or not 2<=len(items)<=sum(MAX_CUTS.values()) or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
         raise ExportError('scope')
     for kind in ('video','audio'):
         group=[c for c in items if c.get('kind')==kind]
-        if not 1<=len(group)<=2 or any(type(c.get('assetId')) is not str for c in group):
+        if not 1<=len(group)<=MAX_CUTS[kind] or any(type(c.get('assetId')) is not str for c in group):
             raise ExportError('scope')
         if len({c['trackId'] for c in group})!=1:raise ExportError('scope')
     if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
@@ -93,6 +95,7 @@ def ready(raw,validate):
     assets={a['id']:a for a in project['assets']}
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
+    long_audio=sum(c['kind']=='audio' for c in items)>2
     transition=None
     raw_fades=[c for c in items if 'audioCrossfade' in c]
     if raw_fades:
@@ -130,11 +133,12 @@ def ready(raw,validate):
         else:
             meta=a.get('aafPcmSource',{})
             if type(meta.get('samples')) is not int:raise ExportError('audio')
+            if long_audio and a.get('aafMonoSource') is not True:raise ExportError('audio')
             # The app's ordinary audio mix schedules delay in milliseconds.
             # Decline video-frame starts it rounds to a different sample.
             if at*1000%fps:raise ExportError('timing')
             unit,full=RATE//fps,meta['samples']
-        if start*unit+length*unit>full or min(at,start)<0 or length<1:
+        if start*unit+length*unit>full or min(at,start)<0 or length<1 or at+length>1800*fps:
             raise ExportError('timing')
         gain=aaf_gain.ppm(c['volume'])
         if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
@@ -151,7 +155,7 @@ def ready(raw,validate):
                 raise ExportError('timing')
             cursor=at+length
             index,old_full=sources.setdefault(aid,(len(sources),full))
-            if full!=old_full:raise ExportError('scope')
+            if full!=old_full or len(sources)>MAX_SOURCES:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     if transition is not None:answer['tracks']['audio']['linearDissolveSamples']=transition[1]

@@ -21,6 +21,8 @@ MAX_TRACKS=32
 MAX_PARTS=256
 CFBF=b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
 PIN='1.7.1'
+OFFLINE_MAX_CUTS={'video':2,'audio':4}
+OFFLINE_MAX_SOURCES=2
 LOCK=threading.BoundedSemaphore(1)
 UMID=re.compile(r'urn:smpte:umid:[0-9a-f]{8}(?:\.[0-9a-f]{8}){7}')
 
@@ -188,7 +190,7 @@ def offline_document(aaf2,p):
             if type(seq) is c.OperationGroup:
                 check(key=='audio' and seq.media_kind==kind)
                 seq,track_gain=aaf_gain.unwrap(seq,check,track=True)
-            check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=4)
+            check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*OFFLINE_MAX_CUTS[key])
             parts=list(seq.components)
             sources={}
             def source_record(cut,ref):
@@ -234,9 +236,11 @@ def offline_document(aaf2,p):
                     check(key=='audio' and dissolve is None)
                     item,gain=aaf_gain.unwrap(item,check)
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
-                check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<2)
+                check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<OFFLINE_MAX_CUTS[key])
                 ref=uid(item.mob_id)
-                if ref not in sources:sources[ref]=source_record(item,ref)
+                if ref not in sources:
+                    check(len(sources)<OFFLINE_MAX_SOURCES)
+                    sources[ref]=source_record(item,ref)
                 source=sources[ref]
                 check(item.slot_id==source['slot'])
                 start=bounded(item.start)

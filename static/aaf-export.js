@@ -4,12 +4,12 @@
     ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
-      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
+      note:'검증된 원본은 트랙당 두 개까지 연결해요. 영상 컷은 두 개, 48kHz PCM16 WAV는 모노만 사용하면 네 개까지 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
       unsupported:'지원하지 않는 효과·음량·레이어·마커 또는 범위가 있어요. 어떤 내용도 생략하여 저장하지 않았어요.',
-      scope:'24/25/30fps에서 영상·WAV 각각 한 트랙, 트랙마다 한두 개의 컷만 지원해요.',
+      scope:'24/25/30fps에서 영상·WAV 각각 한 트랙을 지원해요. 영상 최대 2컷, 모노 WAV 최대 4컷, 트랙당 원본 2개까지 가능해요.',
       audio:'단일 48kHz PCM16 WAV를 가져온 뒤 별도 오디오 컷을 사용하세요.',
       video:'같은 FPS의 검증된 짧은 BT.709 H.264 무음 영상을 사용하세요.',
       timing:'편집 경계가 원본 범위를 넘거나 프레임과 오디오 샘플의 시각이 정확히 맞지 않아요.',
@@ -19,12 +19,12 @@
     en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
-      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
+      note:'Supports two silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
       unsupported:'Unsupported effects, gain, layers, markers or range. No settings were silently dropped.',
-      scope:'Supports one silent video track and one WAV track, with one or two cuts per track at 24/25/30 fps.',
+      scope:'Supports one silent video track and one WAV track, up to two video cuts, four mono WAV cuts, and two originals per lane at 24/25/30 fps.',
       audio:'Import a single 48 kHz PCM16 WAV and use it as a separate audio cut.',
       video:'Use a verified short silent BT.709 H.264 clip with the same frame rate.',
       timing:'An edit exceeds the source or does not align precisely to the frame and audio sample timing.',
@@ -61,7 +61,7 @@
       if(!t||!Array.isArray(t.editRate)||t.editRate.length!==2||t.editRate[0]!==rate||t.editRate[1]!==1||
          t.unit!==perFrame)throw Error('structure');
       const cuts=t.cuts??[t],sources=t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal}];
-      if(!Array.isArray(cuts)||cuts.length<1||cuts.length>2||!Array.isArray(sources)||sources.length<1||sources.length>2||
+      if(!Array.isArray(cuts)||cuts.length<1||cuts.length>(kind==='audio'?4:2)||!Array.isArray(sources)||sources.length<1||sources.length>2||
          sources.some((src,i)=>!src||src.key!==kind+'-'+(i+1)||!good(src.sourceTotal)))throw Error('structure');
       let cursor=0,index=0,priorSpan=0;
       for(const {offset,sourceStart,length:span,sourceKey=kind+'-1',linearGainPpm} of cuts){
