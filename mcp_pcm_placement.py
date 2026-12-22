@@ -114,6 +114,13 @@ class PcmPlacementStore(ProjectStore):
         return plan
 
 
+def append_preflighted_pcm(project,asset,plan,clip_id):
+    """Apply only the native values derived by a trusted in-process preflight."""
+    project['clips'].append({'id':clip_id,'trackId':plan['trackId'],'assetId':asset['id'],'kind':'audio',
+        'start':plan['timelineInFrame']/plan['fps'],'sourceIn':plan['sourceInSample']/SAMPLE_RATE,
+        'duration':(plan['sourceOutSampleExclusive']-plan['sourceInSample'])/SAMPLE_RATE})
+
+
 class ApprovedPcmPlacementStore(PrivateApprovedCopyPublisher,PcmPlacementStore):
     """Immutable-source exact placement into one private new project."""
 
@@ -144,9 +151,7 @@ class ApprovedPcmPlacementStore(PrivateApprovedCopyPublisher,PcmPlacementStore):
             reserved=_reserved_ids(project)
             if pid==cid or pid in reserved or cid in reserved:raise ReadFault('ID_COLLISION')
             project['id']=pid
-            project['clips'].append({'id':cid,'trackId':track_id,'assetId':asset['id'],'kind':'audio',
-                'start':destination_start_frame/plan['fps'],
-                'sourceIn':source_in_sample/SAMPLE_RATE,'duration':(source_out_sample_exclusive-source_in_sample)/SAMPLE_RATE})
+            append_preflighted_pcm(project,asset,plan,cid)
             result,payload=_validated_result(plan|{'kind':'pcm_placement_copy','sourceProjectId':project_id,
                 'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),
                 'createdClipId':cid,'project':project})

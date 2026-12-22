@@ -120,6 +120,17 @@ class ShotAssemblyStore(ProjectStore):
         return plan
 
 
+def append_preflighted_shots(project,assets,plan,new_clip_ids):
+    """Apply a trusted local preflight result only; never accept client patch fields."""
+    fps=plan['fps']
+    for new_id,step in zip(new_clip_ids,plan['shots'],strict=True):
+        project['clips'].append({'id':new_id,'kind':'video','trackId':plan['trackId'],
+            'assetId':assets[step['sourceSlot']-1]['id'],
+            'start':step['timelineInFrame']/fps,
+            'duration':(step['timelineOutFrameExclusive']-step['timelineInFrame'])/fps,
+            'sourceIn':step['sourceInFrame']/fps})
+
+
 class ApprovedShotSequenceStore(PrivateApprovedCopyPublisher,ShotAssemblyStore):
     """An exact reviewed ordered shot list may publish one separate native copy."""
 
@@ -144,14 +155,8 @@ class ApprovedShotSequenceStore(PrivateApprovedCopyPublisher,ShotAssemblyStore):
             ids=[uuid4().hex for _ in range(len(shots)+1)]
             if len(set(ids))!=len(ids) or reserved.intersection(ids):raise ReadFault('ID_COLLISION')
             pid,*new_clips=ids
-            fps=plan['fps']
             project['id']=pid
-            for new_id,step in zip(new_clips,plan['shots']):
-                project['clips'].append({'id':new_id,'kind':'video','trackId':track_id,
-                    'assetId':assets[step['sourceSlot']-1]['id'],
-                    'start':step['timelineInFrame']/fps,
-                    'duration':(step['timelineOutFrameExclusive']-step['timelineInFrame'])/fps,
-                    'sourceIn':step['sourceInFrame']/fps})
+            append_preflighted_shots(project,assets,plan,new_clips)
             result,payload=_validated_result(plan|{'kind':'shot_sequence_copy','sourceProjectId':project_id,
                 'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),
                 'createdClipIds':new_clips,'project':project})
