@@ -213,7 +213,7 @@ window.CutStudioPresets=(()=>{
       await withLibraryWrite(()=>storeLibrary(readLibrary().filter(p=>identity(p)!==title)));choices();notify(tr('namedRemoved'));
     }));
     function download(preset){
-      const uri=URL.createObjectURL(new Blob([JSON.stringify(preset,null,2)+'\n'],{type:'application/json;charset=utf-8'}));
+      const uri=URL.createObjectURL(new Blob([window.CutStudioNativePresetCodec.serialize(preset)],{type:'application/json;charset=utf-8'}));
       const a=make('a');a.href=uri;a.download=(preset.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+(preset.release?'-r'+preset.release:'')+'.cutpreset.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
     }

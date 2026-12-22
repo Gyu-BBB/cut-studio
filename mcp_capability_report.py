@@ -93,6 +93,8 @@ MODES=(
     ('--approve-title-alignment-copy',('preview_title_alignment','apply_approved_title_alignment_copy'),'approved_copy_only',True,False,'One exact title alignment in a new private copy; no text input or exposure.'),
     ('--enable-srt-import-preview',('preview_srt_import',),'read_only',False,False,'Validate caller-supplied literal UTF-8 SRT for one new caption track; no file input or returned cue text.'),
     ('--approve-srt-import-copy',('preview_srt_import','apply_approved_srt_import_copy'),'approved_copy_only',True,False,'Append one caption track in a private copy from the exact approved literal UTF-8 SRT digest.'),
+    ('--enable-native-visual-preset-preview',('preview_native_visual_preset',),'read_only',False,False,'Check eligibility of one native visual preset from an ordinary saved clip without returning settings or opening assets.'),
+    ('--approve-native-visual-preset',('preview_native_visual_preset','apply_approved_native_visual_preset'),'approved_native_preset_output_only',True,False,'Write one native data-only effect preset to private local output, without media, plugins, or returning raw preset data.'),
     ('--enable-srt-export-preview',('preview_srt_export',),'read_only',False,False,'Count cues across all caption tracks without revealing text or paths.'),
     ('--approve-srt-export',('preview_srt_export','apply_approved_srt_export'),'approved_srt_output_only',True,False,'Write one native SRT for every caption track, including muted or locked tracks, in private local output; no returned text or paths.'),
     ('--enable-caption-style-preview',('preview_caption_style',),'read_only',False,False,'Preview native caption track styling and cue counts without revealing the cue text.'),

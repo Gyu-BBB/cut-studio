@@ -1920,6 +1920,32 @@ class SrtImportCopy(SrtImportFields):
     sourceRevision: str
 
 
+class NativeVisualPresetArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+
+
+class NativeVisualPresetFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectCount: int
+    formatVersion: Literal[1]
+
+
+class NativeVisualPresetPreview(NativeVisualPresetFields):
+    kind: Literal['visual_preset_export_preview']
+
+
+class NativeVisualPresetReceipt(NativeVisualPresetFields):
+    kind: Literal['visual_preset_export_receipt']
+    exportId: str
+
+
 class SrtExportArguments(TypedDict):
     project_id: ProjectId
     scope: Literal['all_caption_tracks']
@@ -3674,6 +3700,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_alignment_copy': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_COPY_ARGUMENTS'),
         'preview_srt_import': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_PREVIEW_ARGUMENTS'),
         'apply_approved_srt_import_copy': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_ARGUMENTS'),
+        'preview_native_visual_preset': (TypeAdapter(NativeVisualPresetArguments),NativeVisualPresetArguments.__required_keys__, 'INVALID_VISUAL_PRESET_PREVIEW_ARGUMENTS'),
+        'apply_approved_native_visual_preset': (TypeAdapter(NativeVisualPresetArguments),NativeVisualPresetArguments.__required_keys__, 'INVALID_VISUAL_PRESET_EXPORT_ARGUMENTS'),
         'preview_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_PREVIEW_ARGUMENTS'),
         'apply_approved_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_ARGUMENTS'),
         'preview_caption_style': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_PREVIEW_ARGUMENTS'),
@@ -4003,6 +4031,8 @@ def create_server(
     allow_title_alignment_copy=False,
     allow_srt_import_preview=False,
     allow_srt_import_copy=False,
+    allow_native_visual_preset_preview=False,
+    allow_native_visual_preset=False,
     allow_srt_export_preview=False,
     allow_srt_export=False,
     allow_caption_style_preview=False,
@@ -4176,6 +4206,8 @@ def create_server(
         allow_title_alignment_copy,
         allow_srt_import_preview,
         allow_srt_import_copy,
+        allow_native_visual_preset_preview,
+        allow_native_visual_preset,
         allow_srt_export_preview,
         allow_srt_export,
         allow_caption_style_preview,
@@ -4279,6 +4311,7 @@ def create_server(
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
         'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else
         'Cut Studio Approved SRT Import Copy' if allow_srt_import_copy else
+        'Cut Studio Approved Native Visual Preset' if allow_native_visual_preset else
         'Cut Studio Approved SRT Export' if allow_srt_export else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
         'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
@@ -5676,6 +5709,29 @@ def create_server(
             try:return store.apply(project_id,scope,srt_text,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_native_visual_preset_preview or allow_native_visual_preset:
+        from mcp_native_visual_preset import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_native_visual_preset(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                         expected_revision:Revision)->NativeVisualPresetPreview:
+            """Check one supported existing native effect stack without returning settings, paths or media."""
+            try:return preview_saved(store,project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_native_visual_preset:
+        from mcp_native_visual_preset import ApprovedNativeVisualPresetStore
+        if not isinstance(store,ApprovedNativeVisualPresetStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_native_visual_preset(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                expected_revision:Revision)->NativeVisualPresetReceipt:
+            """Export one approved native data-only effect preset privately; return a receipt rather than JSON or paths."""
+            try:return store.apply(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_srt_export_preview or allow_srt_export:
         from mcp_srt_export import preview_saved
 
@@ -6760,6 +6816,11 @@ def main():
     modes.add_argument('--approve-srt-import-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','NEW_CAPTION_TRACK','SRT_SHA256','REVISION'),
                        help='Append one exact UTF-8 digest-approved SRT as a caption track only in a private new project.')
+    modes.add_argument('--enable-native-visual-preset-preview',action='store_true',
+                       help='Preview native data-only preset eligibility of one exact saved clip.')
+    modes.add_argument('--approve-native-visual-preset',nargs=4,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Approve one exact saved ordinary clip as a private native visual preset.')
     modes.add_argument('--enable-srt-export-preview',action='store_true',
                        help='Count exportable cues on all caption tracks at the exact revision without disclosure.')
     modes.add_argument('--approve-srt-export',nargs=3,action='append',
@@ -7432,6 +7493,11 @@ def main():
             if len(args.approve_srt_import_copy)!=1:
                 raise ReadFault('INVALID_SRT_IMPORT_APPROVAL')
             store=ApprovedSrtImportCopyStore(args.data_root,tuple(args.approve_srt_import_copy[0]))
+        elif args.approve_native_visual_preset is not None:
+            from mcp_native_visual_preset import ApprovedNativeVisualPresetStore
+            if len(args.approve_native_visual_preset)!=1:
+                raise ReadFault('INVALID_VISUAL_PRESET_EXPORT_APPROVAL')
+            store=ApprovedNativeVisualPresetStore(args.data_root,tuple(args.approve_native_visual_preset[0]))
         elif args.approve_srt_export is not None:
             from mcp_srt_export import ApprovedSrtExportStore
             if len(args.approve_srt_export)!=1:
@@ -7792,6 +7858,8 @@ def main():
                       allow_title_alignment_copy=args.approve_title_alignment_copy is not None,
                       allow_srt_import_preview=args.enable_srt_import_preview,
                       allow_srt_import_copy=args.approve_srt_import_copy is not None,
+                      allow_native_visual_preset_preview=args.enable_native_visual_preset_preview,
+                      allow_native_visual_preset=args.approve_native_visual_preset is not None,
                       allow_srt_export_preview=args.enable_srt_export_preview,
                       allow_srt_export=args.approve_srt_export is not None,
                       allow_caption_style_preview=args.enable_caption_style_preview,
