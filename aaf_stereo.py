@@ -8,7 +8,7 @@ LOCATOR='Locator'
 CHANNEL_FIELDS=('ChannelIDs','MonoSourceSlotIDs','FadeInLength','FadeInType','FadeOutLength','FadeOutType')
 
 
-def write(f,comp,spec,wrap_gain):
+def write(f,comp,spec,wrap_gain,write_dissolve):
     masters=[]
     for index,full in enumerate(spec['sourceTotals'],1):
         source=f.create.SourceMob(f'Stereo PCM original {index} offline')
@@ -41,6 +41,7 @@ def write(f,comp,spec,wrap_gain):
         cursor=0
         for at,start,length,source_index,*clip_gain in spec['cuts']:
             if at>cursor:sequence.components.append(f.create.Filler('sound',at-cursor))
+            if at<cursor:sequence.components.append(write_dissolve(f,spec['linearDissolveSamples']))
             clip=masters[source_index].create_source_clip(lane,start=start,length=length)
             sequence.components.append(wrap_gain(f,clip,clip_gain[0]) if clip_gain else clip)
             cursor=at+length
@@ -50,7 +51,7 @@ def write(f,comp,spec,wrap_gain):
     return cursor
 
 
-def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack):
+def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_dissolve):
     """Require matched left/right structure and no unsupported channel remapping."""
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     unit=CLOCK//fps
@@ -72,20 +73,28 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack):
             check(seq.media_kind=='Sound')
             seq,gain=unwrap_gain(seq,check,track=True)
         check(type(seq) is c.Sequence and seq.media_kind=='Sound' and 1<=len(seq.components)<=2*MAX_CUTS)
-        cuts=[];gap=False;cursor=0;sources={};seen_sources=set()
+        cuts=[];gap=False;cursor=0;sources={};seen_sources=set();dissolve=None
         for item in seq.components:
             check(item.media_kind=='Sound')
             span=bounded(item.length,1)
             check(span%unit==0)
             if type(item) is c.Filler:
-                check(not gap);gap=True;cursor+=span
+                check(not gap and dissolve is None);gap=True;cursor+=span
+                continue
+            if type(item) is c.Transition:
+                check(gain is None and dissolve is None and len(cuts)==1 and not gap and
+                      'linearGainPpm' not in cuts[0] and 768<=span<=120*CLOCK and span<cuts[0]['length'])
+                check_dissolve(item,check)
+                dissolve=span;cursor-=span
                 continue
             clip_gain=None
             if type(item) is c.OperationGroup:
+                check(dissolve is None)
                 item,clip_gain=unwrap_gain(item,check)
                 check(gain is None or exact_stack(gain,clip_gain))
             clean_link(item)
             check(len(cuts)<MAX_CUTS and item.slot_id==lane)
+            if dissolve is not None:check(len(cuts)==1 and span>dissolve)
             master=item.mob
             check(type(master) is m.MasterMob and len(master.slots)==2)
             refs=[x.slot_id for x in master.slots]
@@ -126,15 +135,17 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack):
             if clip_gain is not None:cuts[-1]['linearGainPpm']=clip_gain
             cursor+=span;gap=False
         check(cuts and not gap and cursor==seq.length)
-        facts=(list(sources.items()),cuts,gain)
+        if dissolve is not None:check(len(cuts)==2)
+        facts=(list(sources.items()),cuts,gain,dissolve)
         if common is None:common=facts
         else:check(common==facts)
-    pairs,cuts,gain=common
+    pairs,cuts,gain,dissolve=common
     for master,spec in pairs:
         source=spec['sourceId']
         check(master!=source and master not in seen and source not in seen)
         seen.update((master,source))
     base={'editRate':[CLOCK,1],'unit':unit,'pairedStereo':True}
+    if dissolve is not None:base['linearDissolveSamples']=dissolve
     if gain is not None:base['trackGainPpm']=gain
     if len(pairs)==1:
         master,one=pairs[0]

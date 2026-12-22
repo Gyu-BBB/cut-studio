@@ -87,14 +87,17 @@ LEVEL='e4962320-2267-11d3-8a4c-0050040ef7d2'
 
 def dissolve(f,span):
     from aaf2.auid import AUID
-    level=f.create.ParameterDef(AUID(LEVEL),'Level',typedef='Rational')
-    f.dictionary.register_def(level)
-    op=f.create.OperationDef(AUID(DISSOLVE),'Mono Audio Dissolve')
-    op.media_kind='Sound'
-    op.number_inputs=2
-    op['IsTimeWarp'].value=False
-    op.parameters.append(level)
-    f.dictionary.register_def(op)
+    # The paired stereo writer emits a mono dissolve for each physical lane.
+    op=f.dictionary.lookup_operationdef(AUID(DISSOLVE))
+    if op is None:
+        level=f.create.ParameterDef(AUID(LEVEL),'Level',typedef='Rational')
+        f.dictionary.register_def(level)
+        op=f.create.OperationDef(AUID(DISSOLVE),'Mono Audio Dissolve')
+        op.media_kind='Sound'
+        op.number_inputs=2
+        op['IsTimeWarp'].value=False
+        op.parameters.append(level)
+        f.dictionary.register_def(op)
     transition=f.create.Transition('Sound',span)
     transition.cutpoint=span//2
     transition['OperationGroup'].value=f.create.OperationGroup(AUID(DISSOLVE),span,'Sound')

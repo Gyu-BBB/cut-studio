@@ -110,7 +110,7 @@ def ready(raw,validate,paired_stereo=False):
         raw_fade=raw_fades[0]['audioCrossfade']
         if (type(raw_fade) is not dict or set(raw_fade)!={'fromId','kind','duration'} or not fade or
             fade['kind']!='gain' or fade['fromId']!=out['id'] or
-            any(a['volume']!=1 or assets[a['assetId']].get('aafMonoSource') is not True for a in audio)):
+            any(a['volume']!=1 or assets[a['assetId']].get('aafStereoSource' if paired_stereo else 'aafMonoSource') is not True for a in audio)):
             raise ExportError('unsupported')
         u=RATE//fps
         start=round(inc['start']*fps)*u
@@ -164,8 +164,7 @@ def ready(raw,validate,paired_stereo=False):
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     if paired_stereo:
         audio=answer['tracks']['audio']
-        if (transition is not None
-            or any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio')):
+        if any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio'):
             raise ExportError('pairedStereo')
         audio['pairedStereo']=True
     if transition is not None:answer['tracks']['audio']['linearDissolveSamples']=transition[1]
@@ -206,7 +205,7 @@ def write(aaf2,plan,target):
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
             spec=plan['tracks'][kind]
             if kind=='audio' and spec.get('pairedStereo') is True:
-                last=max(last,aaf_stereo.write(f,comp,spec,aaf_gain.wrap)*fps//clock)
+                last=max(last,aaf_stereo.write(f,comp,spec,aaf_gain.wrap,aaf_gain.dissolve)*fps//clock)
                 continue
             totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
             masters=[]
