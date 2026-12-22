@@ -10,9 +10,15 @@ MAX_EDL_BYTES=220_000
 MAX_EVENTS=180
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 TC=re.compile(r'\d{2}:\d{2}:\d{2}:\d{2}\Z')
-EVENT=re.compile(r'(\d{1,3})\s+([A-Z0-9_][A-Z0-9_.-]{0,7})\s+V\s+C\s+'
-                 r'(\d{2}:\d{2}:\d{2}:\d{2})\s+(\d{2}:\d{2}:\d{2}:\d{2})\s+'
-                 r'(\d{2}:\d{2}:\d{2}:\d{2})\s+(\d{2}:\d{2}:\d{2}:\d{2})\Z',re.ASCII|re.I)
+EVENT_PREFIX=r'(\d{1,3})\s+([A-Z0-9_][A-Z0-9_.-]{0,7})\s+V\s+C\s+'
+def _event_pattern(code):
+    return re.compile(EVENT_PREFIX+r'\s+'.join([f'({code})']*4)+r'\Z',re.ASCII|re.I)
+
+EVENT=_event_pattern(r'\d{2}:\d{2}:\d{2}:\d{2}')
+DF_CODE=r'[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}'
+DF_TC=re.compile(DF_CODE+r'\Z')
+DF_EVENT=_event_pattern(DF_CODE)
+DF_RATE='30000/1001'
 NAME=re.compile(r'\*\s*FROM (CLIP NAME|FILE):\s*(.*)\Z',re.I)
 METADATA=re.compile(r'\*\s*CUT STUDIO (FPS|RECORD ORIGIN|SOURCE ORIGIN):\s*(.*)\Z',re.I)
 TEXT_RE=re.compile(r'[\x00-\x1F\x7F-\x9F\u2028\u2029]')
@@ -87,7 +93,7 @@ def _label(name):
     # A remote URL or absolute path is never opened; only its final literal label is inspected.
     return unicodedata.normalize('NFC',(name or '').strip().replace('\\','/').rsplit('/',1)[-1]).casefold()
 
-def _parse(text):
+def _parse(text, *, drop_report=False):
     if not isinstance(text,str) or len(text.encode('utf-8',errors='surrogatepass'))>MAX_EDL_BYTES:
         raise ValueError('EDL 파일은 220KB 이하만 지원해요.')
     if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\ud800-\udfff]',text):
@@ -103,7 +109,8 @@ def _parse(text):
         if line.upper().startswith('FCM:'):
             if mode is not None:raise ValueError('EDL FCM 선언은 하나만 지원해요.')
             mode=line.split(':',1)[1].strip().upper()
-            if mode!='NON-DROP FRAME':raise ValueError('드롭 프레임 EDL은 지원하지 않아요.')
+            if drop_report and mode!='DROP FRAME':raise ValueError('검사하려면 FCM: DROP FRAME을 명시하세요.')
+            if not drop_report and mode!='NON-DROP FRAME':raise ValueError('드롭 프레임 EDL은 타임라인에 가져올 수 없어요. 읽기 전용 검사만 지원해요.')
             continue
         mm=METADATA.fullmatch(line)
         if mm:
@@ -121,7 +128,7 @@ def _parse(text):
             if line.upper().startswith(('* FREEZE FRAME','* REVERSE','* MOTION')):
                 raise ValueError(f'EDL {n}행에 지원하지 않는 속도 변경이 있어요.')
             continue
-        m=EVENT.fullmatch(line)
+        m=(DF_EVENT if drop_report else EVENT).fullmatch(line)
         if not m:
             raise ValueError(f'EDL {n}행을 지원하지 않아요. 단일 영상 V 트랙의 컷 C만 사용할 수 있어요.')
         eid,reel,*times=m.groups();i=int(eid)
@@ -130,8 +137,55 @@ def _parse(text):
         cur=(n,(reel.upper(),*times),{})
         events.append(cur)
         if len(events)>MAX_EVENTS:raise ValueError('EDL은 최대 180개 컷을 지원해요.')
-    if not events or mode is None:raise ValueError('FCM: NON-DROP FRAME 및 영상 컷이 포함된 EDL이 필요해요.')
+    if not events or mode is None:
+        fcm='DROP FRAME' if drop_report else 'NON-DROP FRAME'
+        raise ValueError(f'FCM: {fcm} 및 영상 컷이 포함된 EDL이 필요해요.')
     return title,metadata,events
+
+def df_frame(label):
+    if not isinstance(label,str) or not DF_TC.fullmatch(label):
+        raise ValueError('29.97 DF 타임코드 형식이 올바르지 않아요.')
+    h,m,s,f=(int(label[i:i+2]) for i in (0,3,6,9))
+    if h>=24 or m>=60 or s>=60 or f>=30:
+        raise ValueError('29.97 DF 숫자가 시각·프레임 범위를 벗어났어요.')
+    if m%10 and s==0 and f<2:
+        raise ValueError('29.97 DF에서 건너뛰는 프레임 라벨이에요: '+label)
+    minutes=h*60+m
+    return ((minutes*60+s)*30+f)-2*(minutes-minutes//10)
+
+
+def inspect_drop_frame(payload):
+    """Read only; report absolute 30000/1001 frame indices. Never read or connect media."""
+    if not isinstance(payload,dict) or set(payload)!={'edl'}:
+        raise ValueError('올바른 EDL 검사 요청이 아니에요.')
+    _title,metadata,events=_parse(payload['edl'],drop_report=True)
+    if metadata.get('FPS',DF_RATE) not in {DF_RATE,'29.97'}:
+        raise ValueError('29.97 (30000/1001) 드롭 프레임만 검사할 수 있어요.')
+    separators={tc[8] for _,(_, *times),_ in events for tc in times}
+    if len(separators)!=1:
+        raise ValueError('콜론(:)과 세미콜론(;)이 섞인 29.97 DF 타임코드는 검사할 수 없어요.')
+    sep=separators.pop()
+    for key in ('SOURCE ORIGIN','RECORD ORIGIN'):
+        if key in metadata:
+            value=metadata[key]
+            if len(value)!=11 or value[8]!=sep:
+                raise ValueError('EDL 시작값의 타임코드 구분자가 컷과 달라요.')
+            df_frame(value)
+    rows=[];last=0
+    for line,(reel,*times),_hints in events:
+        try:si,so,ri,ro=(df_frame(tc) for tc in times)
+        except ValueError as exc:raise ValueError(f'EDL {line}행: {exc}') from None
+        if si>=so or ri>=ro or so-si!=ro-ri:
+            raise ValueError(f'EDL {line}행의 소스·레코드 컷 길이가 일치하지 않아요.')
+        if ri<last:
+            raise ValueError(f'EDL {line}행의 레코드 구간이 겹치거나 시간순이 아니에요.')
+        last=ro
+        # Intentionally omit TITLE, source names, file comments and arbitrary metadata.
+        rows.append({'line':line,'reel':reel,
+                     'sourceLabels':times[:2],'recordLabels':times[2:],
+                     'sourceFrames':[si,so],'recordFrames':[ri,ro],'frames':ro-ri})
+    return {'mode':'dropFrameReadOnly','rate':DF_RATE,'rows':rows}
+
 
 def import_edl(payload,read_asset,validate):
     if not isinstance(payload,dict):raise ValueError('올바른 EDL 요청이 아니에요.')

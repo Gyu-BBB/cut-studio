@@ -9,3 +9,18 @@
 - UTF-8 텍스트, 최대 220KB / 180 이벤트. Adobe는 [CMX 3600 EDL 내보내기](https://helpx.adobe.com/kr/premiere/desktop/render-and-export/export-files/export-a-project-as-an-edl-file.html)를 안내하지만, 이번 작업에서 Premiere 또는 다른 외부 편집기로 직접 왕복 검증하지는 않았습니다.
 
 검증: `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_edl.py` 6개, 기존 `qa/test_exchange.py` 5개 통과. 독립 Mac Chrome에서 실제 가져온 영상 파일로 EDL 다운로드 → 파일 선택기에서 재가져오기 → 별도 프로젝트에 저장 → 프레임 단위 시작·길이·소스 위치 및 원래 프로젝트 유지 확인. 한국어/영어 메뉴 전환 확인.
+
+## 29.97 드롭 프레임: 읽기 전용 검사 (XCH-13 부분 지원)
+
+교환 → 영상 컷 EDL 가져오기에서 `FCM: DROP FRAME`이 명시된 파일을 고르면 가져오기 대신 검사만 열립니다. **프로젝트와 미디어는 변경되지 않으며 30fps로 바꾸지 않습니다.** 소스·레코드 모두 동일한 29.97 DF(30000/1001)를 사용하는 한 트랙의 CMX 스타일 `V C` 하드컷에 한정합니다. 소스·레코드의 원래 라벨, 끝 제외 절대 프레임 범위, 길이, 릴, 파일 행을 표시합니다. 파일·클립 경로와 제목은 검사 응답에 넣지 않습니다.
+
+세미콜론 표기와, 명시적 DF 선언이 있는 전 구간 콜론 표기를 지원하되 파일 안에서 섞인 구분자, 빠지는 프레임 라벨, 다른 트랙, 디졸브·전환, 비순차/겹치는 레코드 구간, 소스/레코드 길이 차이 및 명시된 다른 프레임률은 전체 결과 없이 거절합니다. 선언만으로 혼합 소스 프레임률이나 59.94를 구별할 수 없는 경우를 처리했다고 보지 않습니다. 기존 24/25/30 FPS 논드롭 가져오기·내보내기와 별개이고, 분수 FPS 타임라인·DF 쓰기와 Adobe 편집기 왕복은 지원하지 않습니다.
+
+기준: [SMPTE ST 12-1 §5.2.2](https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=9) 및 [Apple TN2310](https://developer.apple.com/library/archive/technotes/tn2310/_index.html). 1분 경계는 `00:00:59;29 → 00:01:00;02` (1799→1800), 10분 경계는 `00:09:59;29 → 00:10:00;00` (17981→17982)입니다.
+
+```sh
+python3 -m unittest qa.test_edl qa.test_edl_df
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_edl_df_browser.cjs
+```
+
+실제 Mac Chrome에서 두 경계의 결과 표시, 여러 형식 오류 후 보고서 행 0건과 기존 프로젝트 바이트 동일, 25 fps 논드롭 파일 다운로드 및 재가져오기 후 컷 범위 일치를 확인했습니다.

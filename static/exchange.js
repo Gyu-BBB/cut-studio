@@ -96,11 +96,52 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const cancel=document.createElement('button');cancel.type='button';cancel.addEventListener('click',()=>panel.close());
   const apply=document.createElement('button');apply.type='submit';actions.append(cancel,apply);
   form.append(lines,issue,actions);panel.append(heading,help,form);document.body.append(panel);
+  const dfPanel=document.createElement('dialog');dfPanel.id='edl-df-report';dfPanel.setAttribute('aria-labelledby','edl-df-title');
+  dfPanel.style.cssText='width:min(780px,95vw);max-height:84vh;color:#e9edf3;background:#1e1f27;border:1px solid #494855;border-radius:9px;padding:17px';
+  const dfTitle=document.createElement('h2');dfTitle.id='edl-df-title';
+  const dfNotice=document.createElement('p');
+  const dfStatus=document.createElement('p');dfStatus.id='edl-df-status';dfStatus.setAttribute('role','status');
+  const dfTable=document.createElement('table');dfTable.id='edl-df-rows';dfTable.style.cssText='width:100%;border-spacing:8px 5px;text-align:left';
+  const dfHead=dfTable.createTHead().insertRow(),dfBody=dfTable.createTBody();
+  const dfClose=document.createElement('button');dfClose.type='button';dfClose.addEventListener('click',()=>dfPanel.close());
+  dfPanel.append(dfTitle,dfNotice,dfStatus,dfTable,dfClose);document.body.append(dfPanel);
+  const dfWords=()=>{
+    dfTitle.textContent=tr('29.97 드롭 프레임 EDL 검사','Inspect 29.97 drop-frame EDL');
+    dfNotice.textContent=tr(
+      '읽기 전용입니다. 프로젝트에 가져오지 않았어요. 소스와 레코드 모두 30000/1001 DF로 보고, 끝을 포함하지 않는 절대 프레임 번호를 표시합니다.',
+      'Read only. Nothing was imported. Source and record are both treated as 30000/1001 DF. Absolute frame indices exclude the end.');
+    dfClose.textContent=tr('닫기','Close');
+    const labels=[tr('파일 행','File line'),tr('릴','Reel'),tr('소스 (절대 프레임)','Source (absolute frames)'),
+                  tr('레코드 (절대 프레임)','Record (absolute frames)'),tr('길이 (프레임)','Length (frames)')];
+    dfHead.replaceChildren(...labels.map(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;return th;}));
+  };
   let pendingEdl=null, busy=false;
+  async function showDropFrameReport(data){
+    busy=true;
+    dfBody.replaceChildren();dfTable.hidden=true;
+    dfStatus.textContent=tr('드롭 프레임 컷을 확인하는 중…','Checking drop-frame cuts…');
+    dfWords();dfPanel.showModal();
+    try{
+      const report=await json('/api/exchange/edl/inspect-df',{edl:data});
+      if(!dfPanel.open)return;
+      for(const row of report.rows){
+        const cells=[row.line,row.reel,
+          row.sourceLabels.join(' → ')+' ('+row.sourceFrames.join(' → ')+')',
+          row.recordLabels.join(' → ')+' ('+row.recordFrames.join(' → ')+')',row.frames];
+        const tr=dfBody.insertRow();
+        for(const value of cells)tr.insertCell().textContent=String(value);
+      }
+      dfTable.hidden=false;
+      dfStatus.textContent=tr('영상 컷 또는 블랙 구간: ','Video cuts or black gaps: ')+report.rows.length;
+    }catch(e){
+      dfStatus.textContent=e?.message||String(e);
+    }finally{busy=false;}
+  }
   const refreshEDL=()=>{
     const label=tr('교환','Exchange');summary.textContent=label;summary.title=tr('프로젝트 교환 (XML / EDL)','Project exchange (XML / EDL)');
     edlButtons[0].textContent=tr('영상 컷 EDL 내보내기','Export video cuts EDL');
     edlButtons[1].textContent=tr('영상 컷 EDL 가져오기','Import video cuts EDL');
+    dfWords();
     heading.textContent=tr('CMX3600 EDL 가져오기','Import CMX3600 EDL');
     help.textContent=tr('원본 영상은 현재 프로젝트에 먼저 가져오세요. 한 영상 트랙의 논드롭 컷만 지원합니다. 시작값은 EDL 작성 시의 타임코드와 맞춰야 하며, 모든 소스에 하나의 소스 시작값을 적용합니다.',
       'Import source videos into the current project first. Only one non-drop video track of cuts is supported. Set the original timecode origins; one source origin applies to all media.');
@@ -130,7 +171,11 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     const f=edlPicker.files?.[0];edlPicker.value='';if(!f||busy)return;
     if(f.size>220_000){notify(tr('EDL 파일은 220KB 이하만 지원해요.','EDL must be no larger than 220 KB.'),true);return;}
     try{
-      const data=await f.text(), p=getProject();
+      const data=await f.text();
+      if(/^\s*FCM:\s*DROP FRAME\s*$/im.test(data)){
+        await showDropFrameReport(data);return;
+      }
+      const p=getProject();
       const custom=key=>data.match(new RegExp('^\\s*\\*\\s*CUT STUDIO '+key+':\\s*([^\\r\\n]*)','im'))?.[1]?.trim();
       const origin=key=>custom(key)||'00:00:00:00';
       const fcm=String(p.fps);
