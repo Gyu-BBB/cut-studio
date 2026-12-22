@@ -1,8 +1,8 @@
 """Narrow AMWA AS-01 §12.17 constant Mono Audio Gain clip operation.
 
 https://static.amwa.tv/as-01-aaf-edit-protocol-spec.pdf#page=45
-This is an offline, mono PCM16 clip only. Values use the native renderer's
-six-decimal precision; no track gain, keyframes, fades or plug-in state.
+Offline mono PCM16. Clip or track, not stacked. Values use native renderer
+six-decimal precision; no keyframes, fades or plug-in state.
 """
 from fractions import Fraction
 import math
@@ -17,6 +17,16 @@ def ppm(value):
     if type(value) not in (int,float) or not 0<=value<=2 or not math.isfinite(value) or float(f'{value:.6f}')!=value:
         raise ValueError('unsupported')
     return round(value*SCALE)
+
+
+def track_ppm(tenths):
+    # The native render uses volume={value:.6f}. Frames on this track have
+    # unity clip volume, so this is the exact scalar it passes to FFmpeg.
+    return round(float(f'{10**(tenths/200):.6f}')*SCALE)
+
+
+TRACK_GAINS={track_ppm(n):n for n in range(-360,121)}
+assert len(TRACK_GAINS)==481
 
 
 def wrap(f,clip,value):
@@ -38,7 +48,7 @@ def wrap(f,clip,value):
     return group
 
 
-def unwrap(group,check):
+def unwrap(group,check,*,track=False):
     from aaf2 import components as c, misc
     op=group.operation
     check(str(op.auid)==OP and op.media_kind=='Sound' and op.number_inputs==1 and
@@ -54,7 +64,8 @@ def unwrap(group,check):
     prop=parameter['Value']
     check(len(prop.data)==25 and str(prop.typedef.decode_typedef(prop.data).auid)==RATIONAL)
     value=parameter.value*SCALE
-    check(value.denominator==1 and 0<=value<=2*SCALE)
+    check(value.denominator==1)
+    check(value.numerator in TRACK_GAINS if track else 0<=value<=2*SCALE)
     clip=next(iter(group.segments))
-    check(type(clip) is c.SourceClip and clip.length==group.length)
+    check(type(clip) is (c.Sequence if track else c.SourceClip) and clip.length==group.length and clip.media_kind=='Sound')
     return clip,value.numerator

@@ -184,6 +184,10 @@ def offline_document(aaf2,p):
         for slot,key,kind,clock in [(picture,'video','Picture',fps),(sound,'audio','Sound',48_000)]:
             check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
             seq=slot.segment
+            track_gain=None
+            if type(seq) is c.OperationGroup:
+                check(key=='audio' and seq.media_kind==kind)
+                seq,track_gain=aaf_gain.unwrap(seq,check,track=True)
             check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=4)
             parts=list(seq.components)
             sources={}
@@ -220,7 +224,7 @@ def offline_document(aaf2,p):
                     gap=True;cursor+=span;continue
                 gain=None
                 if type(item) is c.OperationGroup:
-                    check(key=='audio')
+                    check(key=='audio' and track_gain is None)
                     item,gain=aaf_gain.unwrap(item,check)
                 check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<2)
                 ref=uid(item.mob_id)
@@ -235,6 +239,7 @@ def offline_document(aaf2,p):
                 cursor+=span;gap=False
             check(cuts and not gap and cursor==seq.length)
             base={'editRate':[clock,1],'unit':unit}
+            if track_gain is not None:base['trackGainPpm']=track_gain
             if len(sources)==1:
                 source=next(iter(sources.values()))
                 plain=[{k:v for k,v in x.items() if k!='sourceKey'} for x in cuts]

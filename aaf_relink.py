@@ -50,7 +50,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
                        asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
-                if any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
+                if 'trackGainPpm' in info or any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
                     valid=valid and asset.get('aafMonoSource') is True
             if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps
@@ -60,11 +60,16 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
             clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
                           'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit,'volume':gain})
     width,height=map(int,size.split('x'))
+    tracks=[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}]
+    track_gain=report['tracks']['audio'].get('trackGainPpm')
+    if track_gain is not None:tracks[1]['audioGainDb']=aaf_gain.TRACK_GAINS[track_gain]/10
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
-                      'tracks':[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}],
+                      'tracks':tracks,
                       'assets':[{'id':aid} for aid in mapping.values()],'clips':clips})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
+    if track_gain is not None and out['tracks'][1].get('audioGainDb',0)!=tracks[1]['audioGainDb']:
+        raise aaf_inspect.InspectorError('timing')
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
     for original,checked in zip(clips,out['clips'],strict=True):
         if any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind','volume')):

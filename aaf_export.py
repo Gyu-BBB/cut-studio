@@ -62,13 +62,21 @@ def ready(raw,validate):
     if len({c['id'] for c in items})!=len(items):raise ExportError('scope')
     ts=raw.get('tracks')
     if not isinstance(ts,list) or any(type(t) is not dict or not isinstance(t.get('id'),str) for t in ts):raise ExportError('scope')
+    audio_track=next(c['trackId'] for c in items if c['kind']=='audio')
+    track_gain=None
     used={c.get('trackId') for c in items if isinstance(c.get('trackId'),str)}
     for t in ts:
         if set(t)-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','role'}:
             raise ExportError('unsupported')
         if t.get('role')=='caption' and t.get('id') in used:raise ExportError('unsupported')
-        if t.get('muted') or t.get('audioSolo') or t.get('audioGainDb',0)!=0 or t.get('role') not in (None,'caption'):
+        if t.get('muted') or t.get('audioSolo') or t.get('role') not in (None,'caption'):
             raise ExportError('unsupported')
+        db=t.get('audioGainDb',0)
+        if type(db) not in (int,float) or not -36<=db<=12 or db!=round(db,1):
+            raise ExportError('unsupported')
+        if db!=0:
+            if t['id']!=audio_track or track_gain is not None:raise ExportError('unsupported')
+            track_gain=aaf_gain.track_ppm(round(db*10))
     for c in items:
         for key,value in c.items():
             if key=='volume' and c['kind']=='audio':
@@ -109,6 +117,8 @@ def ready(raw,validate):
         gain=aaf_gain.ppm(c['volume'])
         if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
             raise ExportError('unsupported')
+        if c['kind']=='audio' and track_gain is not None and (gain!=aaf_gain.SCALE or a.get('aafMonoSource') is not True):
+            raise ExportError('unsupported')
         group=answer['tracks'].setdefault(c['kind'],[])
         group.append((at*unit,start*unit,length*unit,c['assetId'],full,gain))
     for kind,group in answer['tracks'].items():
@@ -120,6 +130,7 @@ def ready(raw,validate):
             if full!=old_full:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
+    if track_gain is not None:answer['tracks']['audio']['trackGainPpm']=track_gain
     return answer
 
 
@@ -169,15 +180,18 @@ def write(aaf2,plan,target):
                 master_slot.segment=source.create_source_clip(1,start=0,length=full)
                 f.content.mobs.append(master)
                 masters.append(master)
-            track=comp.create_empty_sequence_slot(clock,media_kind=medium)
+            track=comp.create_timeline_slot(clock)
+            sequence=f.create.Sequence(media_kind=medium)
+            sequence['Components'].value=[]
             cursor=0
             for at,start,length,*ref in spec['cuts']:
-                if at>cursor:track.segment.components.append(f.create.Filler(medium,at-cursor))
+                if at>cursor:sequence.components.append(f.create.Filler(medium,at-cursor))
                 master=masters[ref[0] if ref else 0]
                 clip=master.create_source_clip(1,start=start,length=length)
-                track.segment.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)
+                sequence.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)
                 cursor=at+length
-            track.segment.length=cursor
+            sequence.length=cursor
+            track.segment=aaf_gain.wrap(f,sequence,spec['trackGainPpm']) if 'trackGainPpm' in spec else sequence
             last=max(last,cursor*fps//clock)
         timecode=comp.create_timeline_slot(fps)
         timecode.segment=f.create.Timecode(fps,False,last)

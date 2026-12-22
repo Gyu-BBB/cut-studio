@@ -4,6 +4,7 @@ const {execFileSync}=require('node:child_process'), {launch}=require('./test_aud
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', python=process.env.CUT_STUDIO_AAF_PYTHON;
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{timeout:15000});
 const gain=process.env.CUT_STUDIO_QA_AAF_MONO_GAIN==='1';
+const trackGain=process.env.CUT_STUDIO_QA_AAF_TRACK_GAIN==='1';
 const multi=process.env.CUT_STUDIO_QA_AAF_DISTINCT_SOURCES==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
@@ -44,6 +45,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    clips:[clip('v2','video','v',videoB,7,8,4),clip('a2','audio','a',audioB,9,5,5),
           clip('a1','audio','a',audio,2,1,2),clip('v1','video','v',video,1,2,2)]};
   if(gain){assert.equal(audio.aafMonoSource,true);project.clips[1].volume=.5;project.clips[2].volume=1.25;}
+  if(trackGain){assert.ok(!gain&&audio.aafMonoSource);project.tracks[1].audioGainDb=-2;}
   const route='exchange/aaf/export-offline';
   for(const [change,reason] of [
     [d=>{d.tracks.push({type:'visual',id:'v-other'});d.clips[0].trackId='v-other';},'scope'],
@@ -56,7 +58,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    const bad=await post(route,{project:draft,acknowledgeOffline:true});
    assert.equal(bad.status,422,await bad.clone().text());assert.equal((await bad.json()).reason,reason);
   }
-  if(gain){
+  if(gain||trackGain){
    const stereoFile=path.join(root,'stereo.wav');
    run(['-f','lavfi','-i','sine=f=523:sample_rate=48000','-t','1','-ac','2','-c:a','pcm_s16le',stereoFile]);
    const stereo=await register(stereoFile);assert.equal(stereo.aafMonoSource,undefined);
@@ -64,7 +66,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     clips:project.clips.map(x=>x.kind==='audio'?{...x,assetId:stereo.id}:x)};
    const refused=await post(route,{project:stereoProject,acknowledgeOffline:true});
    assert.equal(refused.status,422);assert.equal((await refused.json()).reason,'unsupported');
-   const trackProject=structuredClone(project);trackProject.tracks[1].audioGainDb=-6;
+   const trackProject=structuredClone(project);
+   if(gain)trackProject.tracks[1].audioGainDb=-6;else trackProject.clips[1].volume=1.25;
    const trackGain=await post(route,{project:trackProject,acknowledgeOffline:true});
    assert.equal(trackGain.status,422);assert.equal((await trackGain.json()).reason,'unsupported');
   }
@@ -88,8 +91,19 @@ with aaf2.open(sys.argv[1], 'r') as f:
  c=list(f.content.compositionmobs())[0]
  count=int(sys.argv[2])
  gain=sys.argv[3]=='gain'
+ track_gain=sys.argv[3]=='track'
+ if track_gain:
+  k=c.slots[1].segment
+  assert type(k).__name__=='OperationGroup' and str(k.operation.auid)=='9d2ea894-0968-11d3-8a38-0050040ef7d2'
+  assert k.media_kind=='Sound' and k.length==26880 and len(k.parameters)==len(k.segments)==1
+  assert type(k.segments[0]).__name__=='Sequence' and k.segments[0].length==k.length
+  p=next(iter(k.parameters))
+  assert type(p).__name__=='ConstantValue' and str(p.parameterdef.auid)=='e4962321-2267-11d3-8a4c-0050040ef7d2'
+  assert str(p.parameterdef.typedef.auid)=='03010100-0000-0000-060e-2b3401040101'
+  assert (p.value.numerator,p.value.denominator)==(99291,125000)
+ def seq(slot): return slot.segment if type(slot.segment).__name__=='Sequence' else slot.segment.segments[0]
  def lane(slot):
-  s=slot.segment
+  s=seq(slot)
   rows=[]
   for k in s.components:
    if type(k).__name__=='OperationGroup':
@@ -106,11 +120,11 @@ with aaf2.open(sys.argv[1], 'r') as f:
  assert len(f.content.mobs)==1+4*count and not list(f.content.essencedata)
  assert all(not list(m.descriptor.locator) for m in f.content.sourcemobs())
  for s in list(c.slots)[:2]:
-  cuts=[(k if type(k).__name__=='SourceClip' else k.segments[0]) for k in s.segment.components
+  cuts=[(k if type(k).__name__=='SourceClip' else k.segments[0]) for k in seq(s).components
          if type(k).__name__ in ('SourceClip','OperationGroup')]
   assert len({str(k.mob_id) for k in cuts})==count
  print(json.dumps([lane(c.slots[0]),lane(c.slots[1]),c.slots[2].segment.length]))
-`,offline,multi?'2':'1',gain?'gain':'flat'],{encoding:'utf8'}));
+`,offline,multi?'2':'1',gain?'gain':trackGain?'track':'flat'],{encoding:'utf8'}));
   assert.deepEqual(parsed,[
    [['Filler',1,null],['SourceClip',2,2],['Filler',4,null],['SourceClip',4,8]],
    [['Filler',3840,null],(gain?['OperationGroup',3840,1920,5,4]:['SourceClip',3840,1920]),['Filler',9600,null],(gain?['OperationGroup',9600,9600,1,2]:['SourceClip',9600,9600])],14]);
@@ -126,7 +140,11 @@ with aaf2.open(sys.argv[1], 'r') as f:
    assert.match(csv,/linear_gain_ppm/);
    assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['1250000','500000']);
   }
-  if(multi&&!gain){
+  if(trackGain){
+   assert.match(csv,/track_gain_ppm/);
+   assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['794328','794328']);
+  }
+  if(multi&&!gain&&!trackGain){
    assert.deepEqual(csv.trim().split('\r\n').map(row=>row.split(',').at(-1)),
       ['source_key','video-1','video-2','audio-1','audio-2']);
    const raw=fs.readFileSync(offline);
@@ -152,6 +170,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-video-info').textContent.includes('[2]'));
   assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/\[2\].*17280.*9600/);
   if(gain)assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/×1.25.*×0.5/);
+  if(trackGain)assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/트랙 음량 ×0.794328/);
   assert.equal(await p.$eval('#aaf-relink-apply',n=>n.disabled),true);
   await p.select('#aaf-relink-video',video.id);await p.select('#aaf-relink-audio',audio.id);
   if(multi){
@@ -171,8 +190,9 @@ with aaf2.open(sys.argv[1], 'r') as f:
    [video.id,1/25,2/25,2/25],[videoB.id,7/25,8/25,4/25],
    [audio.id,2/25,1/25,2/25],[audioB.id,9/25,5/25,5/25],
   ]);
-  if(gain){
-   assert.deepEqual(draft.clips.map(x=>x.volume),[1,1,1.25,.5]);
+  if(gain||trackGain){
+   assert.deepEqual(draft.clips.map(x=>x.volume),gain?[1,1,1.25,.5]:[1,1,1,1]);
+   assert.equal(draft.tracks[1].audioGainDb,trackGain?-2:undefined);
    async function pcm(proj){
     const res=await post('render',{...proj,exportFormat:'wavPcm24'});
     assert.equal(res.status,202,await res.clone().text());
@@ -185,9 +205,9 @@ with aaf2.open(sys.argv[1], 'r') as f:
    }
    const original=await pcm(project),relinked=await pcm(draft);
    assert.deepEqual(relinked,original);assert.equal(relinked.length,26880*6);
-   const unity=structuredClone(project);for(const x of unity.clips)x.volume=1;
+   const unity=structuredClone(project);for(const x of unity.clips)x.volume=1;delete unity.tracks[1].audioGainDb;
    const ref=await pcm(unity);
-   for(const [begin,end,mul] of [[3840,7680,1.25],[17280,26880,.5]]){
+   for(const [begin,end,mul] of [[3840,7680,trackGain?.794328:1.25],[17280,26880,trackGain?.794328:.5]]){
     assert.ok(relinked.subarray(begin*6,end*6).some(x=>x!==0));
     for(let k=begin*6;k<end*6;k+=3)assert.ok(Math.abs(relinked.readIntLE(k,3)-ref.readIntLE(k,3)*mul)<2);
    }
@@ -197,8 +217,8 @@ with aaf2.open(sys.argv[1], 'r') as f:
   assert.equal(await p.evaluate(()=>localStorage.getItem('cutStudioLast')),outId);
   assert.deepEqual(fs.readFileSync(saved),before);
   assert.deepEqual(inputs.map(x=>fs.readFileSync(x)),src);
-  if(!gain)assert.deepEqual(fs.readdirSync(exports),exportsBefore);
+  if(!gain&&!trackGain)assert.deepEqual(fs.readdirSync(exports),exportsBefore);
   assert.deepEqual(c.errors,[]);
-  console.log('Offline AAF '+(multi?'distinct sources':'same sources')+': verified fillers, frame/sample intervals, CSV, approved relink and safe refusals.'+(gain?' Both gain cuts are sample-identical after relink and match independent gain ratios.':' No timeline media render run.'));
+  console.log('Offline AAF '+(multi?'distinct sources':'same sources')+': verified fillers, frame/sample intervals, CSV, approved relink and safe refusals.'+(gain||trackGain?' Both gain cuts are sample-identical after relink and match independent gain ratios.':' No timeline media render run.'));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
