@@ -23,7 +23,7 @@ function apply(input,data,t,aw,ah){
 function render(root,c,fps,analyze,update){
  const old=root.querySelector('#stabilization-controls');
  if(c?.kind!=='video'){old?.remove();return;}
- const signature=JSON.stringify([c.id,fps,c.duration,c.ratePercent,c.freezeAt,c.stabilization,document.documentElement.lang]);
+ const signature=JSON.stringify([c.id,fps,c.duration,c.ratePercent,c.freezeAt,c.reverseVideo,c.stabilization,document.documentElement.lang]);
  if(old?.dataset.signature===signature)return;old?.remove();
  const el=(t,p,label)=>{const n=document.createElement(t);if(label)n.textContent=label;p?.append(n);return n;};
  const box=el('section',root);box.id='stabilization-controls';box.className='ceiSection';box.dataset.signature=signature;
@@ -31,7 +31,7 @@ function render(root,c,fps,analyze,update){
  const hint=el('p',box,text('0.5~2초 단일 장면에서 카메라 이동 흔들림을 줄입니다. 필요하면 저장할 안전 영역만 자동으로 잘라냅니다.','Reduce translation jitter in a single 0.5–2 second shot. The clipped border is cropped to stay safe.'));hint.className='ceiHint';
  const grid=el('div',box);grid.className='ceiGrid';
  const button=el('button',grid,text('흔들림 분석·적용','Analyze and stabilize'));button.id='stabilization-analyze';button.type='button';
- button.disabled=!([24,25,30].includes(fps)&&c.duration>=.5&&c.duration<=2&&(c.ratePercent??100)===100&&c.freezeAt==null);
+ button.disabled=!([24,25,30].includes(fps)&&c.duration>=.5&&c.duration<=2&&(c.ratePercent??100)===100&&c.freezeAt==null&&!c.reverseVideo);
  button.addEventListener('click',()=>analyze(c.id));
  if(c.stabilization){
   const [x,y]=params(c.stabilization).map(p=>Math.round(p*1000)/10);

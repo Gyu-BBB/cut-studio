@@ -4,7 +4,7 @@ const MAX=32;
 const text=(ko,en)=>document.documentElement.lang==='en'?en:ko;
 const frame=(t,fps)=>Math.round((t||0)*fps);
 const available=c=>c?.kind==='video'&&['rectangle','ellipse'].includes(c.maskShape)&&
- (!c.ratePercent||c.ratePercent===100)&&c.freezeAt==null;
+ (!c.ratePercent||c.ratePercent===100)&&c.freezeAt==null&&!c.reverseVideo;
 function at(c,t,fps){
  if(!c.maskFrameEdits?.length||!available(c))return null;
  const n=Math.floor((t-c.start)*fps+1e-6);

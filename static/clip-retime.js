@@ -2,14 +2,17 @@
 (() => {
   'use strict';
   const rates=[50,75,100,125,150,200];
-  const active=c=>!!c&&(c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null);
+  const active=c=>!!c&&(c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
   const frame=(n,fps)=>Math.floor(n*fps+.5+1e-8);
-  const time=(c,t)=>c.freezeAt??(c.sourceIn+Math.max(0,t-c.start)*rate(c));
+  const time=(c,t,fps)=>c.reverseVideo?
+    (frame(c.sourceIn,fps)+Math.max(0,frame(c.duration,fps)-1-Math.max(0,frame(t-c.start,fps)))+.5)/fps:
+    c.freezeAt??(c.sourceIn+Math.max(0,t-c.start)*rate(c));
   const sourceFrames=(length,percent)=>Math.ceil(length*percent/100);
   const ko={name:'속도 · 정지 프레임',selection:'타임라인에서 영상 또는 오디오를 선택하세요.',locked:'잠긴 트랙은 변경할 수 없어요.',
     linked:'분리되거나 링크된 영상·오디오는 지원하지 않아요.',available:'이 속도로 재생할 원본 프레임이 부족해요.',
     freezePosition:'정지할 프레임에 재생 헤드를 놓으세요.',mask:'기존 마스크 추적을 지운 뒤 적용하세요.',close:'닫기',
+    reverse:'1× 역재생 (무음)',reverseLimit:'시퀀스와 프레임률이 같은 호환 MP4/M4V의 짧은 구간만 역재생할 수 있어요.',
     position:'재생 위치의 프레임 고정 (무음)',fixed:'타임라인 시작점과 길이는 유지돼요. 속도를 바꾸면 같은 길이에 쓰는 원본 구간이 달라져요.',
     setting:'설정', apply:'적용',changed:'클립 속도 또는 정지 프레임을 적용했어요.',
     reset:'1× 보통 재생', unchanged:'이미 이 설정이 적용되어 있어요.',
@@ -17,6 +20,7 @@
   const en={name:'Speed · Freeze Frame',selection:'Select a video or audio clip on the timeline.',locked:'A locked track cannot be changed.',
     linked:'Linked or detached audio/video is not supported.',available:'There are not enough source frames at this speed.',
     freezePosition:'Put the playhead on the frame to freeze.',mask:'Clear the tracked mask before applying.',close:'Close',
+    reverse:'1× Reverse (silent)',reverseLimit:'Reverse needs a short span of compatible MP4/M4V matching the sequence frame rate.',
     position:'Freeze frame at playhead (silent)',fixed:'Timeline start and duration stay fixed. Changing speed changes how much of the source is used.',
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
     restricted:'Set the clip back to 1× before using this edit.'};
@@ -28,10 +32,15 @@
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
+    if(mode==='reverse'){
+      if(c.kind!=='video'||a.reverseSource?.fps!==fps||src+len>a.reverseSource.frames||len>3*fps||a.width*a.height*len>90_000_000)return error('reverseLimit');
+      if(c.maskSimilarity?.length)return error('mask');
+      return c.reverseVideo?error('unchanged'):{reverseVideo:true,source:[src+len-1,src]};
+    }
     if(mode==='freeze'){
       const delta=frame(playhead,fps)-frame(c.start,fps);
       if(c.kind!=='video'||delta<0||delta>=len)return error('freezePosition');
-      const hold=c.freezeAt==null?src+Math.floor(delta*(c.ratePercent??100)/100):frame(c.freezeAt,fps);
+      const hold=c.reverseVideo?src+len-1-delta:c.freezeAt==null?src+Math.floor(delta*(c.ratePercent??100)/100):frame(c.freezeAt,fps);
       if(hold<0||hold>=limit||src+len>limit)return error('available');
       const freezeAt=hold/fps;
       if(c.freezeAt===freezeAt)return error('unchanged');
@@ -39,7 +48,7 @@
     }
     const percent=Number(mode);
     if(!rates.includes(percent)||src+sourceFrames(len,percent)>limit)return error('available');
-    if(c.freezeAt==null&&(c.ratePercent??100)===percent)return error('unchanged');
+    if(!c.reverseVideo&&c.freezeAt==null&&(c.ratePercent??100)===percent)return error('unchanged');
     return {percent,source:[src,src+sourceFrames(len,percent)]};
   }
   function mount({get,stop,apply,notify}){
@@ -53,6 +62,7 @@
     const row=node('div',form);row.className='precision-edit-row';
     const wrap=node('label',row),name=node('span',wrap),select=node('select',wrap,'clip-retime-mode');
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
+    const reverse=node('option',select);reverse.value='reverse';
     const freeze=node('option',select);freeze.value='freeze';
     const result=node('p',form,'clip-retime-status');result.setAttribute('role','status');
     const actions=node('div',form);actions.className='form-actions';
@@ -64,20 +74,20 @@
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
       result.textContent=out.error?t[out.error]:out.hold!=null?(english?'Source frame ':'원본 프레임 ')+out.hold
-        :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(english?' (end excluded)':' (끝 제외)');
+        :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(out.reverseVideo?(english?' (inclusive; silent)':' (양끝 포함, 무음)'):(english?' (end excluded)':' (끝 제외)'));
       return out;
     }
     function localize(){
       const t=words();launch.textContent=heading.textContent=t.name;
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
-      freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=x.clip?.kind!=='video';
-      select.value=x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100);
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=x.clip?.kind!=='video';
+      select.value=x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100);
       dialog.showModal();localize();select.focus();
     });
     select.addEventListener('change',status);

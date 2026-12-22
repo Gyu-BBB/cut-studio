@@ -19,6 +19,23 @@ class Retime(unittest.TestCase):
         with self.assertRaises(ValueError): clip_retime.validate_explicit({'ratePercent':200},30,0,60,70,'video',54000,6)
         self.assertEqual(clip_retime.validate_explicit({'freezeAt':.2},30,0,0,100,'video',54000,30),(30,{'freezeAt':.2}))
 
+    def test_reverse_guards(self):
+        native={'r_frame_rate':'30/1','avg_frame_rate':'30/1','codec_name':'h264',
+                'pix_fmt':'yuv420p','nb_frames':'90','duration':'3','start_time':'0'}
+        self.assertEqual(clip_retime.reverse_source_info(native,'.mp4',True),{'fps':30,'frames':90})
+        for updates in ({'avg_frame_rate':'30000/1001'},{'duration':'2.5'},
+                        {'start_time':'0.1'},{'duration':'NaN'},{'codec_name':'hevc'}):
+            self.assertIsNone(clip_retime.reverse_source_info({**native,**updates},'.mp4',True))
+        asset={'width':1280,'height':720,'reverseSource':{'fps':30,'frames':90}}
+        clip_retime.validate_reverse(asset,30,4,65)
+        for args in ((asset,25,4,30),(asset,30,80,11),(asset,30,0,91),({**asset,'width':4096},30,0,50)):
+            with self.assertRaises(ValueError):clip_retime.validate_reverse(*args)
+        for settings in ({'reverseVideo':1},{'reverseVideo':True,'ratePercent':125},
+                         {'reverseVideo':True,'freezeAt':.1},{'reverseVideo':True,'avPeerId':'peer'},
+                         {'reverseVideo':True,'maskKeys':[{}]}):
+            with self.assertRaises(ValueError):clip_retime.spec(settings,'video')
+        with self.assertRaises(ValueError):clip_retime.spec({'reverseVideo':True},'audio')
+
     def test_frame_identity(self):
         for fps in (24,25,30,50,60):
             for rate in clip_retime.RATES:

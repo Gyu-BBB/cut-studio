@@ -191,7 +191,7 @@ def _preview_media_edit(project, request, *, mode):
     if (any(clip.get(k) for k in ('avPeerId','audioFromVideo','audioDetached','avOriginId')) or
         any(p.get('avPeerId')==clip['id'] or p.get('avOriginId')==clip['id'] for p in clips.values())):
         return _error('LINKED_MEDIA')
-    if clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None:
+    if clip.get('reverseVideo') or clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None:
         return _error('RETIME_UNSUPPORTED')
     kind = clip.get('kind')
     if kind not in ('video','audio'):

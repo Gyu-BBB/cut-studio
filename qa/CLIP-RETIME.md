@@ -9,3 +9,16 @@ Locked tracks and linked/detached/extracted audio are rejected. First remove exi
 Run on Mac:
 - `python3 qa/test_clip_retime.py`: bounded schema / source checks, exact decoded same-rate CFR frame identities for five non-default speeds at 24/25/30/50/60 fps;
 - `node qa/test_clip_retime_browser.cjs`: isolated real Chrome, 30 fps synthetic source, Korean + English dialog, nonzero source In and timeline start, locked/out-of-source refusals, project save/reopen, preview pixel checks, output MP4 decoded boundary pixels for 0.5× / 2× and freeze; decoded source tone frequency at 2× and silence for held video; single undo.
+
+## Reverse subset (CUT-21)
+
+The speed dialog offers **1× Reverse (silent)** for an unlinked local video. The selected source span is played and rendered from its last frame through its first frame; timeline start, length, and the in point stay fixed. Reverse is always silent for this clip (other timeline tracks remain audible). It uses paused frame-indexed original-video seeks in preview, not negative browser playback rate or a proxy. Existing project operations requiring a forward timing model stay blocked until normal speed is restored.
+
+Supported inputs are newly imported browser-compatible H.264 MP4/M4V (supported AAC if audio is present), with declared matching integer sequence/source FPS and consistent duration, zero video start, and frame-count metadata. Existing media without the timing metadata must be imported again. Video is capped at three seconds, 90 million decoded source pixel-frames per clip and 180 million per render. Matching metadata guards declared cadence; VFR or mixed-rate accuracy is not guaranteed. Ramps, optical flow, reverse audio, MCP approved export, and linked/tracked editing are not implemented by this subset.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_reverse_video_browser.cjs
+python3 -m unittest qa.test_clip_retime
+```
+
+Actual isolated Mac Chrome test: select on a trimmed CFR 30fps H.264/AAC asset, scrub frames 7 down through 2 with a nonzero timeline start, save and reopen, decode all six emitted clip frames in reverse order, verify zero audio samples in its export while the source has a tone, preserve source bytes, and restore normal playback using the speed dialog.

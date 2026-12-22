@@ -407,7 +407,7 @@
     const snapshot=JSON.stringify(c),pid=project.id;
     trackingMasks.add(id);notify('마스크 추적 중…');
     try{
-      const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,maskPath:c.maskPath,mode});
+      const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,reverseVideo:c.reverseVideo,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,maskPath:c.maskPath,mode});
       if(project.id!==pid||JSON.stringify(project.clips.find(x=>x.id===id))!==snapshot){
         notify('영상 구간이 바뀌어 추적을 적용하지 않았어요.',true);return;
       }
@@ -421,7 +421,7 @@
     const pid=project.id, fps=project.fps, signature=JSON.stringify(c);
     analyzingStabilization.add(id);notify('흔들림 분석 중…');
     try{
-      const {stabilization}=await json('/api/stabilize',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,fps});
+      const {stabilization}=await json('/api/stabilize',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,reverseVideo:c.reverseVideo,fps});
       if(project.id!==pid||project.fps!==fps||JSON.stringify(project.clips.find(x=>x.id===id))!==signature)return;
       updateClip(id,{stabilization});notify('흔들림 안정화를 적용했어요.');
     }catch(err){alertError(err);}
@@ -1113,7 +1113,7 @@
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
-        const suffix=c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+        const suffix=c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
         clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         clip.addEventListener('dblclick',()=>setTime(c.start));
@@ -1275,7 +1275,7 @@
     const choice=el('select');choice.id='multicam-angle-choice';choice.setAttribute('aria-label',tr('멀티캠 앵글 다시 선택'));
     const inspect=c=>{
       const anchor=c.multicamGroup.angles.find(a=>a.assetId===c.assetId);
-      if(!anchor||c.multicamGroup.fps!==project.fps||retimed(c)||c.freezeAt!=null||c.avPeerId||c.audioDetached||c.maskKeys||c.maskFrameEdits||c.maskSimilarity)return null;
+      if(!anchor||c.multicamGroup.fps!==project.fps||retimed(c)||c.freezeAt!=null||c.avPeerId||c.audioDetached||c.maskKeys||c.maskFrameEdits||c.maskSimilarity||c.stabilization)return null;
       const offset=Math.round(c.sourceIn*project.fps)-anchor.offsetFrame;
       return {offset,length:Math.round(c.duration*project.fps)};
     };
@@ -1386,9 +1386,9 @@
     n.addEventListener('error',()=>{failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
     for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{
       if(!playing)syncAndDraw(false);
-      else if(transportRate<0)syncAndDraw(false,null,true);
+      else if(c.reverseVideo||transportRate<0)syncAndDraw(false,null,true);
     });
-    n.src=previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
+    n.src=c.reverseVideo?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
     const elapsed=t-c.start, left=c.duration-elapsed;
@@ -1396,7 +1396,7 @@
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
   function mediaTime(asset,clip,t){
-    const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t);
+    const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t,project.fps);
     if(stabilized){
       const n=Math.min(stabilized.offsets.length-1,Math.max(0,Math.floor((time-clip.sourceIn)*stabilized.fps+1e-5)));
       return Math.max(0,Math.min((asset.duration||0)-.001,clip.sourceIn+(n+.5)/stabilized.fps));
@@ -1415,13 +1415,13 @@
     const view=project.clips.filter(c=>!matteTracks.has(c.trackId)&&t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
     const reverse=!snap&&playing&&transportRate<0;
-    if(reverse){
+    if(reverse||!snap&&view.some(c=>c.reverseVideo)){
       // Seeking invalidates the current video frame. Keep the preceding canvas
       // until every active clip has decoded a usable frame, then repaint without
       // queuing a new seek in the same callback.
       let waiting=false;
       for(const c of view){
-        if(c.kind!=='video'||failed.has(c.id))continue;
+        if(c.kind!=='video'||failed.has(c.id)||!reverse&&!c.reverseVideo)continue;
         const media=sourceMedia(c), asset=sourceOf(c);
         if(!media||!asset)continue;
         if(media.seeking||media.readyState===0){waiting=true;continue;}
@@ -1445,10 +1445,10 @@
       if(!snap && media && media instanceof HTMLMediaElement){
         active.add(c.id);
         const desired=mediaTime(a,c,t);
-        const audible=playing&&transportRate===1&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
+        const audible=playing&&transportRate===1&&!c.reverseVideo&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
         // Browsers do not reliably support negative playbackRate. Reverse uses paused
         // video seeks; silence audio-only assets when shuttling above ordinary speed.
-        let native=playing&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
+        let native=playing&&!c.reverseVideo&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
         const nativeRate=native?transportRate*window.CutStudioRetime.rate(c):1;
         if(media.playbackRate!==nativeRate){
           try{media.playbackRate=nativeRate;}catch{native=false;}
@@ -1595,11 +1595,11 @@
         if(c.kind==='text')continue;
         const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');
-        cleanup.push(m);m.src=a.previewUrl||a.url;
+        cleanup.push(m);m.src=c.reverseVideo?a.url:a.previewUrl||a.url;
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
-          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time),0,Math.max(0,m.duration-.001));
+          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time,project.fps),0,Math.max(0,m.duration-.001));
           m.currentTime=at;
           await wait(m,()=>m.readyState>=2&&!m.seeking&&Math.abs(m.currentTime-at)<.075,['loadeddata','seeked','canplay']);
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);
@@ -2171,8 +2171,9 @@
     };},
     stop,notify,apply:(id,setting)=>mutate(()=>{
       const c=project.clips.find(c=>c.id===id);if(!c)return;
-      delete c.ratePercent;delete c.freezeAt;
-      if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
+      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;
+      if(setting.reverseVideo)c.reverseVideo=true;
+      else if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
       else if(setting.percent!==100)c.ratePercent=setting.percent;
       releaseAll();
     })
