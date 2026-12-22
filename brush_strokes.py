@@ -25,15 +25,23 @@ def normalize(doc, asset):
         raise ValueError(INVALID)
     total=0; strokes=[]
     for stroke in source:
-        if (type(stroke) is not dict or set(stroke)!={'erase','width','color','points'}
+        if (type(stroke) is not dict or set(stroke) not in ({'erase','width','color','points'},{'erase','width','color','points','tip'})
             or type(stroke['erase']) is not bool or not _inside(stroke['width'],.5,180)
             or type(stroke['color']) is not str or not COLOR.fullmatch(stroke['color'])):
+            raise ValueError(INVALID)
+        tip=stroke.get('tip')
+        if ('tip' in stroke and (type(tip) is not dict or set(tip)!={'curve','hardness','texture','spacing'}
+                or tip['curve'] not in ('soft','linear','firm') or not _inside(tip['hardness'],0,1)
+                or tip['texture'] not in ('smooth','grain') or not _inside(tip['spacing'],.05,1))):
             raise ValueError(INVALID)
         pts=stroke['points']
         if type(pts) is not list or not 1<=len(pts)<=MAX_STROKE_POINTS:
             raise ValueError(INVALID)
         total+=len(pts)
-        if total>MAX_POINTS or any(type(pt) is not list or len(pt)!=2 or not _inside(pt[0],0,w) or not _inside(pt[1],0,h) for pt in pts):
+        if total>MAX_POINTS or any(type(pt) is not list or len(pt)!=(3 if tip else 2) or
+                not _inside(pt[0],0,w) or not _inside(pt[1],0,h) or (tip and not _inside(pt[2],.01,1)) for pt in pts):
             raise ValueError(INVALID)
-        strokes.append({'erase':stroke['erase'],'width':stroke['width'],'color':stroke['color'],'points':[p.copy() for p in pts]})
+        result={'erase':stroke['erase'],'width':stroke['width'],'color':stroke['color'],'points':[p.copy() for p in pts]}
+        if tip:result['tip']=tip.copy()
+        strokes.append(result)
     return {'version':1,'width':w,'height':h,'strokes':strokes}

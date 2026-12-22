@@ -407,3 +407,7 @@
 #vector-bounds[hidden],#vector-path[hidden]{display:none}
 #vector-form input[type=number]{width:66px}
 #vector-nodes{max-height:128px;overflow:auto}
+
+#paint-tip-tools{display:flex;flex-wrap:wrap;gap:8px;padding:2px 14px 9px}
+#paint-tip-tools label{display:flex;gap:4px;align-items:center}
+#paint-tip-tools input[type=number]{width:57px}

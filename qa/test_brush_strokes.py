@@ -23,3 +23,14 @@ class BrushDocumentTest(unittest.TestCase):
         stroke=dict(self.stroke,points=[[1,1]]*2000)
         with self.assertRaises(ValueError):
             brush_strokes.normalize(dict(self.doc,strokes=[stroke]*6),self.asset)
+
+    def test_tip_roundtrip_and_bounds(self):
+        tip={'curve':'firm','hardness':.2,'texture':'grain','spacing':.7}
+        style=dict(self.stroke,points=[[10,20,.25],[20,25,.85]],tip=tip)
+        self.assertEqual(brush_strokes.normalize(dict(self.doc,strokes=[style]),self.asset)['strokes'],[style])
+        for options in ({'curve':'invalid'},{'spacing':0},{'texture':'external.png'},{'hardness':1.1}):
+            with self.assertRaises(ValueError):
+                brush_strokes.normalize(dict(self.doc,strokes=[dict(style,tip=dict(tip,**options))]),self.asset)
+        for point in ([10,20,False],[10,20,0],[10,20],[10,20,.2,5]):
+            with self.assertRaises(ValueError):
+                brush_strokes.normalize(dict(self.doc,strokes=[dict(style,points=[point])]),self.asset)

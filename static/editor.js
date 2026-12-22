@@ -2089,12 +2089,13 @@
   (() => {
     const dialog=$('paint-dialog'), ink=$('paint-ink'), bg=$('paint-backdrop');
     const brush=ink.getContext('2d'), under=bg.getContext('2d');
+    const tipped=window.CutStudioBrushTip.mount(brush);
     const size=$('paint-size'), eraser=$('paint-eraser'), color=$('paint-color');
     window.CutStudioASE?.bind(color);
     window.CutStudioASE?.mount();
     const add=$('paint-add'), undoStroke=$('paint-undo'), status=$('paint-status'), list=$('paint-strokes');
     const MAX_STROKES=100, MAX_POINTS=10000, MAX_STROKE_POINTS=2000;
-    let strokes=[], current=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
+    let strokes=[], current=null, tipState=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
     const update=()=>{
       undoStroke.disabled=pending||!!current||!strokes.length;
       add.disabled=pending||!!current||(!editId&&!strokes.some(s=>!s.erase));
@@ -2129,14 +2130,17 @@
       pointCount=0;
       for(const s of strokes){
         pointCount+=s.points.length;
-        s.points.forEach((pt,i)=>brushStroke(s,s.points[i-1],pt));
+        if(s.tip){
+          const state=tipped.start(s,s.points[0]);
+          s.points.slice(1).forEach((pt,i)=>tipped.line(s,s.points[i],pt,state));
+        }else s.points.forEach((pt,i)=>brushStroke(s,s.points[i-1],pt));
       }
       update();
     }
     const point=e=>{
       const r=ink.getBoundingClientRect();
       return [limit((e.clientX-r.left)*ink.width/r.width,0,ink.width),limit((e.clientY-r.top)*ink.height/r.height,0,ink.height)]
-        .map(v=>Number(v.toFixed(3)));
+        .map(v=>Number(v.toFixed(3))).concat(window.CutStudioBrushTip.pressure(e));
     };
     function openBrush(id=null){
       if(dialog.open)return;
@@ -2164,16 +2168,20 @@
       if(pending||current||e.button!==0)return;
       if(strokes.length>=MAX_STROKES||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
       const coord=point(e);
-      current={erase:eraser.checked,width:Number(limit(Number(size.value)*ink.width/preview.width,.5,180).toFixed(3)),color:color.value,points:[coord]};
-      pointer=e.pointerId;pointCount++;strokes.push(current);ink.setPointerCapture(pointer);brushStroke(current,null,coord);strokeList();
+      const numeric=(id,fallback,min,max)=>Number(limit(Number.isFinite($(id).valueAsNumber)?$(id).valueAsNumber:fallback,min,max).toFixed(0))/100;
+      const tip={curve:$('paint-pressure').value,hardness:numeric('paint-hardness',100,0,100),texture:$('paint-texture').value,spacing:numeric('paint-spacing',15,5,100)};
+      current={erase:eraser.checked,width:Number(limit(Number(size.value)*ink.width/preview.width,.5,180).toFixed(3)),color:color.value,points:[coord],tip};
+      pointer=e.pointerId;pointCount++;strokes.push(current);ink.setPointerCapture(pointer);tipState=tipped.start(current,coord);strokeList();
     });
     ink.addEventListener('pointermove',e=>{
       if(!current||pointer!==e.pointerId)return;
       if(current.points.length>=MAX_STROKE_POINTS||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
-      const p=point(e);brushStroke(current,current.points.at(-1),p);current.points.push(p);pointCount++;
+      const p=point(e);
+      if(!tipped.line(current,current.points.at(-1),p,tipState))status.textContent=tr('기록할 수 있는 브러시 이동 한도에 도달했어요.');
+      current.points.push(p);pointCount++;
     });
     for(const key of ['pointerup','lostpointercapture','pointercancel'])
-      ink.addEventListener(key,e=>{if(pointer===e.pointerId){pointer=null;current=null;update();}});
+      ink.addEventListener(key,e=>{if(pointer===e.pointerId){pointer=null;current=null;tipState=null;update();}});
     undoStroke.addEventListener('click',()=>{if(!pending&&!current){strokes.pop();redraw();strokeList();}});
     add.addEventListener('click',async()=>{
       if(add.disabled||pending||current||project.id!==openedProject)return;

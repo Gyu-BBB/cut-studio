@@ -1,0 +1,5 @@
+# GFX-16 · Brush tip profiles
+
+Inside Brush, choose a pressure curve, hardness, built-in smooth/grain alpha texture, and stamp spacing. Pen PointerEvents supply pressure; mouse and other pointer types use fixed full pressure. The curves alter radius while retaining a 15% floor. Hardness controls the alpha edge, grain is a deterministic built-in mask, and spacing is a percentage of the unpressured brush diameter. There is no texture-file import, tilt or arbitrary curve editor. Captured samples and chosen settings remain with each native editable stroke. Older geometry-only strokes keep the exact old raster replay method. Limits bound retained points and the amount of stamps one stroke can draw.
+
+Mac Chrome check: `node qa/test_brush_tips_browser.cjs` uses normal mouse plus synthetic CDP pen events with real browser pressure fields, compares pixels and saves/reopens before a real PNG download. It does not claim verification on physical tablet hardware. Run `node qa/test_editable_brush_browser.cjs` to verify existing stroke edit behavior.
