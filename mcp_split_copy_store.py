@@ -10,7 +10,7 @@ from title_color_edit import is_title_color, title_color_copy
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, title_size_copy
 from audio_fade_edit import MAX_FADE_FRAMES, audio_fades_copy
 from video_fade_edit import video_fades_copy
-from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, dissolve_copy, wipe_copy, spatial_transition_copy, color_dip_copy
+from dissolve_edit import MATCH_OFFSET_PERCENT, MATCH_MCP_MAX_FRAMES, motion_match_copy, MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, dissolve_copy, wipe_copy, spatial_transition_copy, color_dip_copy
 from clip_property_batch import property_batch, valid_shape
 from motion_split_edit import motion_split_copy
 from position_ease_edit import POSITION_EASES, position_ease_copy
@@ -1270,6 +1270,44 @@ class ApprovedColorDipCopyStore(PrivateApprovedCopyPublisher):
                 raise ReadFault('REVISION_MISMATCH')
             result,payload=_validated_result(color_dip_copy(project,{'projectId':project_id,'clipId':clip_id,
                 'trackId':track_id,'fromClipId':from_clip_id,'durationFrames':duration_frames,'transitionKind':transition_kind,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedMotionMatchCopyStore(PrivateApprovedCopyPublisher):
+    """Set one exact motion match in a new local project copy only."""
+
+    def __init__(self,data_root,approval):
+        project_id,clip_id,track_id,from_id,duration_frames,dx_percent,dy_percent,revision=approval
+        _id(project_id); _id(clip_id); _id(track_id)
+        _id(from_id); _int(duration_frames,1,MATCH_MCP_MAX_FRAMES)
+        _int(dx_percent,-MATCH_OFFSET_PERCENT,MATCH_OFFSET_PERCENT)
+        _int(dy_percent,-MATCH_OFFSET_PERCENT,MATCH_OFFSET_PERCENT)
+        if not (dx_percent or dy_percent) or not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_MOTION_MATCH_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_motion_match_copy(self,project_id,clip_id,track_id,from_clip_id,duration_frames,dx_percent,dy_percent,expected_revision):
+        if (any(type(v) is not int for v in (duration_frames,dx_percent,dy_percent))
+            or (project_id,clip_id,track_id,from_clip_id,duration_frames,dx_percent,dy_percent,expected_revision)!=self._approval):
+            raise ReadFault('MOTION_MATCH_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(motion_match_copy(project,{'projectId':project_id,'clipId':clip_id,
+                'trackId':track_id,'fromClipId':from_clip_id,'durationFrames':duration_frames,'dxPercent':dx_percent,'dyPercent':dy_percent,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex))
             response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)

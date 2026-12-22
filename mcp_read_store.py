@@ -13,7 +13,7 @@ from title_color_edit import is_title_color, preview_title_color
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, preview_title_size
 from audio_fade_edit import MAX_FADE_FRAMES, preview_audio_fades
 from video_fade_edit import preview_video_fades
-from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, preview_dissolve, preview_wipe, preview_spatial_transition, preview_color_dip
+from dissolve_edit import MATCH_OFFSET_PERCENT, MATCH_MCP_MAX_FRAMES, preview_motion_match, MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, preview_dissolve, preview_wipe, preview_spatial_transition, preview_color_dip
 from motion_split_edit import preview_motion_split
 from position_ease_edit import POSITION_EASES, preview_position_ease
 from brightness_keys_edit import preview_brightness_keys
@@ -597,6 +597,23 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_color_dip(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'fromClipId':from_clip_id,'durationFrames':duration_frames,'transitionKind':transition_kind,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_motion_match(self,project_id,clip_id,track_id,from_clip_id,duration_frames,dx_percent,dy_percent,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        _id(from_clip_id); _int(duration_frames,1,MATCH_MCP_MAX_FRAMES)
+        _int(dx_percent,-MATCH_OFFSET_PERCENT,MATCH_OFFSET_PERCENT)
+        _int(dy_percent,-MATCH_OFFSET_PERCENT,MATCH_OFFSET_PERCENT)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_motion_match(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'fromClipId':from_clip_id,'durationFrames':duration_frames,'dxPercent':dx_percent,'dyPercent':dy_percent,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result
