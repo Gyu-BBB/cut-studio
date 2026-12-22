@@ -423,6 +423,7 @@ window.CutStudioLocale = (() => {
   "현재 컷 전체를 덮는 앵글만 선택할 수 있어요.": "Only angles covering the full cut can be selected.",
   "배속·정지 프레임·분리 오디오·추적 마스크가 있는 컷은 앵글을 바꿀 수 없어요.": "Angles cannot be replaced on retimed, frozen, detached-audio, or tracked-mask clips.",
   "컷 위치와 길이를 유지한 채 앵글을 바꿨어요.": "Switched angles without moving or resizing the cut.",
+  "혼합 모드와 레이어 스타일의 합성 크기 한도를 넘었어요.": "The combined blend and layer styles exceed the compositing size limit.",
   "레이어 스타일 · 광택": "Layer style · Gloss",
   "광택 켜기": "Enable gloss",
   "광택 강도 (%)": "Gloss strength (%)",

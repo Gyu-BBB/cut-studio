@@ -78,15 +78,15 @@ position. Shadow → image color/gloss → outer outline preserves the same
 ordering as the Mac compositor. H.264 MP4 composites onto black where
 nothing else occupies the frame. PNG sequences retain transparency.
 
-The eligible clip is a stationary, unrotated local PNG still, normally
-blended and at 100% clip opacity, with integer fitted size and placement,
+The eligible clip is a stationary, unrotated local PNG still, at
+100% clip opacity, with integer fitted size and placement,
 no crop, fade, mask/matte, color/effect stack, per-layer adjustment,
 animation, or transition. The output must use the same logical project
 resolution. Source, fitted size and project are limited to 1,920 px per
 side and 2.2 million pixels, with a 12-million-pixel aggregate bake
 budget and the existing outline bounds. Active styles on incompatible
 visible clips fail preflight. HEVC, ProRes, movies as styled sources,
-and non-normal blend modes are not supported by this new path.
+and blend modes other than Normal, Multiply, Screen, and Overlay are not supported by this path.
 
 Mac Chrome: `node qa/test_layer_style_output_browser.cjs` compares an
 independently captured preview frame, the downloaded still image, an
@@ -95,3 +95,27 @@ synthetic layer is offset in both dimensions. Sample tolerances are
 within three RGBA values for sequence vs. standalone PNG and nine
 encoded channel values for H.264 vs. opaque preview; not a global
 pixel-exact claim.
+
+### Combining a blend mode with styles
+
+For a styled image using **Multiply**, **Screen**, or **Overlay**, the
+preview/still compositor first draws shadow, glossy image, and outline
+into one transparent scratch layer. It applies the blend operation once
+to this layer and the current backdrop rather than blending each element
+separately. The encoded path uses that same order and the existing
+straight-alpha blend filters. Transparent PNG sequences preserve the
+backdrop alpha; MP4 blends against the opaque program (including black
+in otherwise clear areas). Editable PSD style/blend exchange is not
+included.
+
+The existing blend pixel-frame cap remains in force. The combined
+browser canvas is limited to 1,920 px on either side and 2.2 million
+pixels. The static PNG, placement, and other export restrictions
+above are unchanged.
+
+Mac Chrome: `node qa/test_styled_blend_browser.cjs` verifies a delayed
+styled clip over transparent, half-alpha, and opaque backdrops in all
+three modes. It captures preview separately from the standalone PNG,
+checks that PNG against source-over blend math, and compares decoded
+transparent PNG sequence and MP4 outputs. It verifies the blend mode
+and all three styles after native reopen and portable package import.

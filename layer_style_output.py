@@ -52,7 +52,8 @@ def plans(project, region, read_asset, excluded, export_format, output_dimension
         if (output_dimensions is not None or c['kind']!='image' or c['opacity']!=1
             or c['id'] in outgoing or c['trackId'] in adjust_tracks
             or c.get('maskShape','none')!='none' or c.get('brightness',0)!=0
-            or c.get('contrast',1)!=1 or c.get('saturation',1)!=1 or c.get('blendMode') not in (None,'normal')
+            or c.get('contrast',1)!=1 or c.get('saturation',1)!=1
+            or c.get('blendMode') not in (None,'normal','multiply','screen','overlay')
             or any(c.get(k) for k in ('rotation','cropLeft','cropRight','cropTop','cropBottom','maskCompound',
                                      'trackMatte','lutId','transformKeys','motionKeys','transition','fadeIn','fadeOut'))
             or any(fx.get('enabled') for fx in c.get('effects',[]))

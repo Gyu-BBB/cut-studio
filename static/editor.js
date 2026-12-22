@@ -1448,7 +1448,8 @@
     }
     return Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),time));
   }
-  const mosaicWarned=new Set(),outlineWarned=new Set(),glossWarned=new Set();
+  const mosaicWarned=new Set(),outlineWarned=new Set(),glossWarned=new Set(),styledBlendWarned=new Set();
+  let styleBlendCanvas;
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
@@ -1592,29 +1593,59 @@
         }
         const outline=c.kind==='image'&&c.layerOutline;
         const gloss=c.kind==='image'&&c.layerGloss;
+        const activeStyle=d=>d?.enabled&&d.opacity>0;
+        const groupStyle=['multiply','screen','overlay'].includes(c.blendMode)&&[shadow,outline,gloss].some(activeStyle);
         const drawStyled=(input,box,x,y,dw,dh)=>{
-          const shine=gloss?.enabled&&gloss.opacity>0;
+          let target=draw;
+          if(groupStyle){
+            if(w>1920||h>1920||w*h>2_200_000){
+              if(snap)throw Error(tr('혼합 모드와 레이어 스타일의 합성 크기 한도를 넘었어요.'));
+              if(!styledBlendWarned.has(c.id)){styledBlendWarned.add(c.id);notify('혼합 모드와 레이어 스타일의 합성 크기 한도를 넘었어요.',true);}
+              return;
+            }
+            styleBlendCanvas??=document.createElement('canvas');
+            if(styleBlendCanvas.width!==w)styleBlendCanvas.width=w;
+            if(styleBlendCanvas.height!==h)styleBlendCanvas.height=h;
+            target=styleBlendCanvas.getContext('2d');
+            if(typeof target.reset==='function')target.reset();
+            else{styleBlendCanvas.width=w;target=styleBlendCanvas.getContext('2d');}
+            target.setTransform(draw.getTransform());
+            target.globalAlpha=draw.globalAlpha;
+            target.filter=draw.filter;
+            target.shadowColor=draw.shadowColor;
+            target.shadowBlur=draw.shadowBlur;
+            target.shadowOffsetX=draw.shadowOffsetX;target.shadowOffsetY=draw.shadowOffsetY;
+          }
+          const shine=activeStyle(gloss);
           const surface=shine?window.CutStudioLayerGloss?.image(input,box,gloss):null;
           if(shine&&!surface){
             if(snap)throw Error(tr('광택 이미지 처리 한도를 넘었어요.'));
             if(!glossWarned.has(c.id)){glossWarned.add(c.id);notify('광택 이미지 처리 한도를 넘었어요.',true);}
           }
-          if(surface)draw.drawImage(surface,...box,x,y,dw,dh);
-          else draw.drawImage(input,...box,x,y,dw,dh);
-          if(!outline?.enabled||!outline.opacity)return;
-          const raster=window.CutStudioLayerOutline?.image(input,box,dw,dh,outline);
-          if(!raster){
-            if(snap)throw Error(tr('외곽선 이미지 처리 한도를 넘었어요.'));
-            if(!outlineWarned.has(c.id)){
-              outlineWarned.add(c.id);notify('외곽선 이미지 처리 한도를 넘었어요.',true);
+          if(surface)target.drawImage(surface,...box,x,y,dw,dh);
+          else target.drawImage(input,...box,x,y,dw,dh);
+          if(activeStyle(outline)){
+            const raster=window.CutStudioLayerOutline?.image(input,box,dw,dh,outline);
+            if(!raster){
+              if(snap)throw Error(tr('외곽선 이미지 처리 한도를 넘었어요.'));
+              if(!outlineWarned.has(c.id)){
+                outlineWarned.add(c.id);notify('외곽선 이미지 처리 한도를 넘었어요.',true);
+              }
+            }else{
+              target.save();
+              try{
+                target.shadowColor='rgba(0,0,0,0)';target.filter='none';
+                target.drawImage(raster,x-outline.width,y-outline.width,dw+2*outline.width,dh+2*outline.width);
+              }finally{target.restore();}
             }
-            return;
           }
-          draw.save();
-          try{
-            draw.shadowColor='rgba(0,0,0,0)';draw.filter='none';
-            draw.drawImage(raster,x-outline.width,y-outline.width,dw+2*outline.width,dh+2*outline.width);
-          }finally{draw.restore();}
+          if(groupStyle){
+            draw.save();
+            try{
+              draw.resetTransform();draw.globalAlpha=1;draw.filter='none';draw.shadowColor='rgba(0,0,0,0)';
+              draw.drawImage(styleBlendCanvas,0,0);
+            }finally{draw.restore();}
+          }
         };
         try{
           if(combined){

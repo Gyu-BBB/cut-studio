@@ -939,8 +939,16 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     graph.append(f'[{j}:v]loop=loop=-1:size=1:start=0,trim=end_frame={count},'
                                  f'setpts=N/({fps}*TB)+{start:.9f}/TB[styled{i}]')
                     visible=f'gte(t,{start-1e-7:.9f})*lt(t,{start+d-1e-7:.9f})'
-                    graph.append(f'[{visual}][styled{i}]overlay=x=0:y=0:enable={quote_graph(visible)}:'
-                                 f'eof_action=pass:repeatlast=0:format=auto:alpha=straight[v{i}]')
+                    overlay=f'overlay=x=0:y=0:enable={quote_graph(visible)}:eof_action=pass:repeatlast=0:format=auto:alpha=straight'
+                    if c.get('blendMode'):
+                        # Use a full-length transparent styled foreground exactly once per layer.
+                        clear=nxt;nxt+=1
+                        args+=['-f','lavfi','-i',f'color=c=black@0:s={w}x{h}:r={fps}:d={duration:.6f},format=rgba']
+                        graph.append(f'[{clear}:v][styled{i}]{overlay}[gbfront{i}]')
+                        # The foreground is clear outside the exact frame gate above.
+                        graph.extend(graphic_blend.render_filters(visual,i,c['blendMode'],start-1e-6,d+2e-6,transparent))
+                    else:
+                        graph.append(f'[{visual}][styled{i}]{overlay}[v{i}]')
                     visual=f'v{i}'
                     continue
                 keys=c.get('transformKeys',{})

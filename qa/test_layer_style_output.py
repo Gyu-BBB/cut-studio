@@ -13,9 +13,11 @@ class LayerStyleOutputTest(unittest.TestCase):
         plan=styles.plans(self.project,(0,30),self.asset,[],'mp4',None)
         self.assertEqual((plan['x'].x,plan['x'].y,plan['x'].width,plan['x'].height),(0,0,320,180))
         for patch in (dict(x=.5001),dict(rotation=1),dict(opacity=.9),dict(effects=[dict(enabled=True)]),
-                      dict(endX=.6),dict(maskShape='ellipse'),dict(blendMode='screen')):
+                      dict(endX=.6),dict(maskShape='ellipse')):
             with self.subTest(patch=patch),self.assertRaises(ValueError):
                 styles.plans(dict(self.project,clips=[dict(self.doc,**patch)]),(0,30),self.asset,[],'mp4',None)
+        for mode in ('multiply','screen','overlay'):
+            self.assertIn('x',styles.plans(dict(self.project,clips=[dict(self.doc,blendMode=mode)]),None,self.asset,[],'mp4',None))
         self.assertEqual(styles.plans(self.project,(30,60),self.asset,[],'hevc',None),{})
 
     def test_outline_never_overwrites_source_and_retains_partial_alpha(self):
