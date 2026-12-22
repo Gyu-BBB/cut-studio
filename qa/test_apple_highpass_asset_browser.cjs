@@ -5,8 +5,9 @@ const {launch}=require('./test_audio_meter_browser.cjs'),assert=require('node:as
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{timeout:12000});
 (async()=>{
- const c=await launch(),p=c.page,install=path.resolve(__dirname,'../.apple-highpass-local-v1');
+ const install=path.resolve(__dirname,'../.apple-highpass-local-v1');
  const receipt=path.join(install,'receipt.json'),good=fs.readFileSync(receipt);
+ const c=await launch(),p=c.page;
  try{
   const file=path.join(c.store,'highpass-reference.wav'),peakFile=path.join(c.store,'peak-reference.wav');
   const hz=[20,80,120,250,1000],tone=(amp)=>hz.map(x=>amp+`*sin(2*PI*${x}*t)`).join('+');

@@ -160,6 +160,6 @@ const {execFileSync}=require('node:child_process');
   const swapped=execFileSync(process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',['-v','error','-i',blue,'-vf','crop=1:1:640:360,format=rgb24','-f','rawvideo','-']);
   assert.ok(swapped.length===3&&swapped[2]>220&&swapped[0]<20&&swapped[1]<20,JSON.stringify([...swapped]));
   assert.deepEqual(c.errors,[]);
-  console.log('PST-12 partial: same-name file diagnosis, malformed/version/LUT rejection without stopping later rows, cancel, duplicate conflicts, explicit batch save and reload, no project or LUT mutations');
+  console.log('PST-12 native preset batch: version distinction, invalid row exclusion, backup/restore, explicit LUT apply and decoded PNG verification');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
