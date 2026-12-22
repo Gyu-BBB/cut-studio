@@ -737,6 +737,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         if native_aac_samples is not None:asset['nativeAacSamples']=native_aac_samples
     if kind=='video':
         if native_webm:asset['nativeWebmClock']=True
+        if vfr_predecessor.integer_seek_candidate(d,ext):asset['integerVfrSeek']=True
         if source_df.original_mov_candidate(ext,d):asset['originalClockPreview']=True
         reverse_info=clip_retime.reverse_source_info(v,ext,not audio or browser_aac(primary_audio))
         if reverse_info:
@@ -1152,6 +1153,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0; curve_audio_samples=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
+        integer_vfr_seeks=0
         predecessor_adjustments=0
         webm_prefix_cost=0; native_audio_prefix_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence or stems else None) as temp:
@@ -1221,7 +1223,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 visible=not audio_only and (c['opacity']>0 or 'opacity' in keys)
                 if kind=='text' and not visible:
                     continue
-                preroll=0;video_preroll=0;held_video=None; native_webm_cut=False; native_pcm_input=False; native_aac_end=None; native_wav_trim=None
+                preroll=0;video_preroll=0;held_video=None;integer_video=None; native_webm_cut=False; native_pcm_input=False; native_aac_end=None; native_wav_trim=None
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
@@ -1309,7 +1311,16 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         # decoded video packet. Do not touch the original
                         # audio decoder or its sample-zero trim.
                         observed=predecessor_probes.seek(path,source,preroll,file_input(path.suffix.lower()))
-                        if observed is not None:
+                        if (integer_vfr_seeks<6 and a.get('integerVfrSeek') is True and path.suffix.lower() in vfr_predecessor.FORMATS
+                                and exact_bounds and simple_bounds and export_format=='mp4' and not audio_only
+                                and not interp and not a.get('colorConversion')):
+                            integer_video=vfr_predecessor.integer_video_seek(source,preroll,observed)
+                            held_video=nxt;nxt+=1;integer_vfr_seeks+=1
+                            args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0','-an',
+                                '-threads','1']
+                            if integer_video:args+=['-ss',str(integer_video)]
+                            args+=['-t',f'{(source-integer_video+d+.12):.6f}','-i',str(path)]
+                        elif observed is not None:
                             held_video=nxt;nxt+=1
                             video_preroll=source-observed
                             args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0']
@@ -1367,6 +1378,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
                         offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
                         chain=[f'{src}setpts=PTS-{video_preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
+                    if integer_video is not None:
+                        chain=vfr_predecessor.integer_video_filter(src,fps,first,round(source*fps),count,integer_video)
                     if native_webm_cut:
                         chain=webm_clock.video_trim(src,fps,first,round(source*fps),count)
                     if dynamic_grain:

@@ -1,5 +1,6 @@
 """Bounded local MOV-family display-frame seek preparation for normal cuts."""
 from dataclasses import dataclass, field
+from fractions import Fraction
 import math
 import json
 import subprocess
@@ -94,3 +95,34 @@ class PredecessorProbes:
         finally:
             self.elapsed+=time.monotonic()-start
         return self.cache[key]
+
+
+def integer_seek_candidate(info,ext):
+    """Support a strictly zero-origin ordinary MOV clock, not a proxy."""
+    try:
+        fmt=info['format']
+        video=[s for s in info['streams'] if s['codec_type']=='video']
+        if (ext not in FORMATS or not 300<=Fraction(fmt['duration'])<=720
+                or Fraction(fmt['start_time'])!=0 or not {'mov','mp4'}<=set(fmt['format_name'].split(','))
+                or len(video)!=1 or video[0].get('disposition',{}).get('attached_pic')):
+            return False
+        v=video[0]
+        tb=Fraction(v['time_base'])
+        return (v['codec_name'] in ('h264','hevc') and not hdr_color.hdr_flag(v)
+                and 0<int(v['width'])*int(v['height'])<=1920*1080
+                and v.get('start_pts')==0 and tb.numerator==1 and tb.denominator>=1000)
+    except (KeyError,ValueError,TypeError,ZeroDivisionError):return False
+
+
+def integer_video_seek(source,ordinary,observed):
+    # A first frame just before the integer seek can still be held. Take
+    # one extra second of context locally, never decode a long prefix.
+    prior=min(source-ordinary,observed) if observed is not None else source-ordinary
+    return max(0,math.floor(prior)-1)
+
+
+def integer_video_filter(src,fps,start_frame,source_frame,count,seek):
+    lead=source_frame-seek*fps
+    if lead<0:raise ValueError('원본 프레임 범위를 검사하지 못했어요.')
+    return [f'{src}fps={fps}:start_time=0:round=up',
+            f'trim=start_frame={lead}:end_frame={lead+count}',f'setpts=PTS-{lead}+{start_frame}']
