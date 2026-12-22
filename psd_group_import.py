@@ -1,4 +1,4 @@
-"""Opt-in RGB8 PSD pass-through folder disassembly into editable raster tracks."""
+"""Opt-in RGB8 Pass Through folder membership and editable raster tracks."""
 import tempfile
 import uuid
 from pathlib import Path
@@ -59,7 +59,7 @@ def record(info,w,h):
     if divider==b'\0\0\0\3' and blend==b'norm':
         return {'marker':'boundary','planes':planes}
     if divider[:4] in (b'\0\0\0\1',b'\0\0\0\2') and divider[4:] in (b'8BIMpass',b'8BIMpass\0\0\0\0') and blend in (b'norm',b'pass'):
-        return {'marker':'folder','planes':planes}
+        return {'marker':'folder','planes':planes,'name':clean_name(name,'Folder'),'closed':divider[3]==2}
     raise ValueError(ERROR)
 
 
@@ -99,6 +99,9 @@ def read(data,capacity,geometry):
         elif marker=='folder':
             if child_start is None or child_start==len(layers_out):
                 raise ValueError(ERROR)
+            spec={'name':r['name'],'closed':r['closed'],'id':str(folders)}
+            for child in layers_out[child_start:]:
+                child['folder']=spec
             child_start=None
             folders+=1
         else:
@@ -126,12 +129,13 @@ def dispatch(handler,store_media):
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'folder_unsupported','level':'block'}]}})
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
         return handler.payload(409,{'report':{'width':w,'height':h,'depth':8,'mode':'RGB','layerCount':len(records),
-          'issues':[{'code':'folder_flatten_hierarchy','level':'notice'}]}})
+          'issues':[{'code':'folder_keep_hierarchy','level':'notice'}]}})
     with tempfile.TemporaryDirectory(prefix='cut-psd-folder-') as tmp:
         result=[]
         for i,r in enumerate(records):
             png=Path(tmp)/f'layer-{i}.png'
             image(png,w,h,{**r,'opacity':255},r['channels'],profile)
             asset=store_media(png,uuid.uuid4().hex,r['name']+'.png')
-            result.append({'name':r['name'],'visible':True,'opacity':r['opacity']/255,'asset':asset})
+            result.append({'name':r['name'],'visible':True,'opacity':r['opacity']/255,'asset':asset,
+                           'psdRaster':{'bounds':r['bounds'],'folder':r.get('folder')}})
     return handler.payload(201,{'layers':result,'mode':'folder-children'})

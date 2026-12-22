@@ -21,10 +21,10 @@
       extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'이 ICC 프로필이나 색상 정책은 유지하지 않아요. 가져온 색이 달라질 수 있어요.',icc_srgb:'이 Mac의 sRGB와 동일한 프로필을 PNG에도 유지해요.',icc_unverified:'확인하지 못한 ICC',icc_invalid:'손상되었거나 읽을 수 없는 ICC',icc_ambiguous:'중복 ICC',icc_untagged:'프로필을 적용하지 않도록 지정된 원본',
       no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
-      folder_unsupported:'보이는 통과 혼합 폴더 하나와 일반 픽셀 하위 레이어만 지원해요. 문서와 프로젝트 크기가 같아야 해요.',
+      folder_unsupported:'같은 크기의 캔버스에서 한 단계 통과 혼합 폴더와 일반 픽셀 레이어만 지원해요.',
       invert_editable:'원본 레이어와 색 반전·포스터화 조정을 각각 편집할 수 있어요.',
       invert_unsupported:'일치하는 합성 이미지가 있는 불투명 RGB8 픽셀 레이어 하나와 마스크 없는 색 반전 또는 포스터화 조정 하나만 지원해요.',
-      folder_flatten_hierarchy:'픽셀 레이어(폴더 안과 밖)와 순서는 보존하지만 폴더 이름과 계층은 유지하지 않아요.',
+      folder_keep_hierarchy:'픽셀 레이어와 순서뿐 아니라 한 단계 폴더 이름과 소속도 유지해요. 문서 설정은 유지하지 않아요.',
       masked_blend_block:'불투명 기본 레이어와 전체 래스터 마스크가 있는 곱하기/스크린 레이어 하나만 지원해요.',
       masked_blend_ready:'레이어 두 장과 알파 매트를 별도로 가져와요. 혼합 모드와 레이어 불투명도도 유지합니다.',
       psb_editable_block:'내장 합성과 일치하는 기본 RGB8 레이어 최대 세 장, 같은 Full HD·QHD 캔버스에서는 잘린 레이어 포함 최대 여덟 장을 지원해요.',
@@ -71,10 +71,10 @@
       extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'This ICC profile or color policy is not retained. Imported colors may look different.',icc_srgb:'The embedded profile matches the local Mac sRGB profile and is carried into the PNG.',icc_unverified:'Unverified ICC',icc_invalid:'Invalid or unreadable ICC',icc_ambiguous:'Duplicate ICC profiles',icc_untagged:'Source intentionally untagged',
       no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
-      folder_unsupported:'Requires one visible Pass Through folder containing ordinary pixel layers, and matching canvas size.',
+      folder_unsupported:'Requires one-level visible Pass Through folders, ordinary pixel layers and matching canvas size.',
       invert_editable:'The original raster and the Invert or Posterize adjustment will remain independently editable.',
       invert_unsupported:'Requires one opaque RGB8 raster, one unmasked Invert or Posterize adjustment, and a matching stored composite.',
-      folder_flatten_hierarchy:'Raster layers inside and outside folders and their order are retained. The folder name and hierarchy are not retained.',
+      folder_keep_hierarchy:'Raster order and one-level folder names and membership are retained. Other document settings are not retained.',
       masked_blend_block:'Requires one opaque base and one Multiply/Screen raster layer with a full-canvas mask.',
       masked_blend_ready:'Preserve two editable raster layers and a separate alpha matte, with blend and opacity kept independently.',
       psb_editable_block:'Requires matching basic RGB8 pixels: up to three dense layers or eight cropped layers on a matching Full HD or QHD canvas.',
@@ -150,7 +150,7 @@
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
       const masked=mode==='masked-layers'||mode==='masked-blend',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
-      const choices=mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
+      const choices=mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import raster layers and folder names':'픽셀 레이어와 폴더 이름 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);

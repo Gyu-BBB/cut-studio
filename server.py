@@ -822,6 +822,11 @@ def validate(d, *, isolated_assets=None):
         if not isinstance(t,dict) or not cleanid(t.get('id')) or t['id'] in tracks or t.get('type') not in ('visual','audio'):
             raise ValueError('트랙 목록이 올바르지 않아요.')
         tracks[t['id']]={'id':t['id'],'name':slug(t.get('name'),'트랙'),'type':t['type'],'muted':bool(t.get('muted')),'locked':t.get('locked') is True,'syncRipple':t.get('syncRipple') is True}
+        if 'psdRaster' in t:
+            if t['type']!='visual' or t.get('role')=='caption':
+                raise ValueError('PSD 폴더는 일반 시각 트랙에서만 보존할 수 있어요.')
+            from psd_folder_spec import normalize as normalize_psd_raster
+            tracks[t['id']]['psdRaster']=normalize_psd_raster(t['psdRaster'],*frame)
         if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
         else:
             gain=round(number(t.get('audioGainDb'),0,MIN_GAIN_DB,MAX_GAIN_DB),1)
@@ -2717,6 +2722,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/masked-blend':
                 import psd_masked_blend
                 return psd_masked_blend.dispatch_import(self,store_media,MEDIA)
+            if self.path=='/api/psd/export-folders':
+                import psd_group_export
+                return psd_group_export.dispatch(self,validate,read_asset,FFMPEG)
             if self.path=='/api/psd/export-invert':
                 import psd_invert_export
                 return psd_invert_export.dispatch(self,validate,read_asset,FFMPEG)

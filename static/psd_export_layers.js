@@ -129,6 +129,27 @@
         finally{invert.disabled=false;}
       });
     }
+    if(getMatteRequest){
+      const folders=document.createElement('button');folders.type='button';folders.id='psd-folders-export';viewer.append(folders);
+      const en=()=>document.documentElement.lang==='en';
+      function labels(){folders.textContent=en()?'PSD with folders':'PSD 폴더 포함 저장';}labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      folders.addEventListener('click',async()=>{
+        if(folders.disabled)return;
+        folders.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-folders',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-folders.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved PSD raster layers and their folder structure.':'PSD 픽셀 레이어와 폴더 구조를 저장했어요.');
+        }catch{notify(en()?'This frame cannot preserve the original PSD folders. Use composite PNG for an edited snapshot.':
+          '이 프레임에서는 원래의 PSD 폴더를 유지할 수 없어요. 합성 결과만 필요하면 PNG를 선택하세요.',true);}
+        finally{folders.disabled=false;}
+      });
+    }
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }

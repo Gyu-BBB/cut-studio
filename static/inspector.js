@@ -635,6 +635,9 @@ window.CutStudioLocale = (() => {
   "겹치는 길이를 뒤 클립의 절반 이하로 줄여주세요.": "Make the overlap no longer than half the incoming clip.",
 
   "QHD 16:9 · 2560 × 1440": "QHD landscape 16:9 · 2560 × 1440",
+  "PSD 폴더: {0}": "PSD folder: {0}",
+  "PSD 폴더 이름: {0}": "PSD folder name: {0}",
+  "PSD 폴더 이름을 바꿨어요.": "Renamed the PSD folder.",
   "4K 가로 16:9 · 3840 × 2160": "4K landscape 16:9 · 3840 × 2160",
   "4K 세로 9:16 · 2160 × 3840": "4K portrait 9:16 · 2160 × 3840",
   "프레임 속도": "Frame rate",

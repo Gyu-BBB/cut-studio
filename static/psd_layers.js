@@ -66,7 +66,7 @@
       folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
       invertButton.textContent=en()?'Import PSD Invert / Posterize':'PSD 색 반전·포스터화 가져오기';
       invertButton.title=en()?'Imports one opaque RGB8 raster and one editable full-canvas Invert or Posterize adjustment':'불투명 RGB8 레이어와 캔버스 전체 색 반전 또는 포스터화 조정을 각각 가져오기';
-      folderButton.title=en()?'Imports raster layers inside and outside folders as separate tracks, without the folder structure':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
+      folderButton.title=en()?'Imports folder names and membership while keeping each raster layer separately editable':'폴더 이름과 소속을 보존하고 각 픽셀 레이어는 별도 트랙으로 가져오기';
       psbButton.textContent=en()?'Import PSB raster layers':'PSB 픽셀 레이어 가져오기';
       psbButton.title=en()?'Up to three dense RGB8 layers, or up to eight cropped layers on a matching Full HD or QHD canvas':'RGB8 레이어 최대 세 장, 같은 Full HD·QHD 캔버스에서는 잘린 레이어 포함 최대 여덟 장';
       blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';

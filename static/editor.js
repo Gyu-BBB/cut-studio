@@ -111,6 +111,7 @@
     const list=$('layer-groups');
     const opened=new Set([...list.querySelectorAll('.layer-group')].filter(row=>row.querySelector('details')?.open).map(row=>row.dataset.layerGroup));
     list.replaceChildren();
+    const shownFolders=new Set();
     for(const t of [...layerTracks()].reverse()){
       const row=el('li','layer-group');row.dataset.layerGroup=t.id;
       const entry=el('div','layer-entry');
@@ -127,6 +128,26 @@
       name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
       const state=el('span','layer-state',[t.locked?tr('잠김'):tr('잠금 해제'),t.muted?tr('숨김'):tr('표시')].join(' · '));
       entry.append(check,name,state);
+      const folder=t.psdRaster?.folder;
+      if(folder){
+        if(shownFolders.has(folder.id)){
+          entry.append(el('span','layer-state',tr('PSD 폴더: {0}',folder.name)));
+        }else{
+          shownFolders.add(folder.id);
+          const input=el('input','layer-name');input.type='text';input.dataset.psdFolderName=folder.id;
+          input.maxLength=80;input.value=folder.name;input.setAttribute('aria-label',tr('PSD 폴더 이름: {0}',folder.name));
+          const members=layerTracks().filter(x=>x.psdRaster?.folder?.id===folder.id);
+          input.disabled=members.some(x=>x.locked);
+          input.addEventListener('change',()=>{
+            const value=input.value.trim();
+            if(!value||value===folder.name||/\p{C}/u.test(value)){input.value=folder.name;return;}
+            mutate(()=>{for(const track of members)track.psdRaster.folder.name=value;});
+            layerStatus('PSD 폴더 이름을 바꿨어요.');
+          });
+          input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}});
+          entry.append(input);
+        }
+      }
       const details=el('details','layer-children'), children=el('ul');
       const items=project.clips.filter(c=>c.trackId===t.id).sort((a,b)=>a.start-b.start);
       details.append(el('summary',null,tr('클립 {0}개',items.length)));
@@ -1387,7 +1408,7 @@
     for(const t of [...project.tracks].reverse()){
       const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
       const head=el('div','tl-label');
-      const name=el('button','tl-track-name',t.name);name.type='button';name.title=tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
+      const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
       const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
       head.append(name,mute); const track=el('div','tl-line');
       track.style.setProperty('--second',zoom+'px');
@@ -3605,6 +3626,7 @@
       if(mode==='psb-layers'&&(project.clips.length||layers.length>(sparse?8:3)||!layers.every((l,i)=>l?.visible===true&&!l.matteAsset&&
           (sparse?validSparse(l,i):l.asset?.width===layers[0].asset.width&&l.asset?.height===layers[0].asset.height))))return false;
       if(mode==='folder-children'&&(project.clips.length||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
+          Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       if(mode==='masked-blend'&&(project.clips.length||layers.length!==2||layers[0]?.blendMode!=='normal'||
         !['multiply','screen'].includes(layers[1]?.blendMode)||layers[0]?.matteAsset||!layers[1]?.matteAsset||
@@ -3618,8 +3640,15 @@
            l.matteAsset.type==='image'&&[l.asset,l.matteAsset].every(a=>a.width===project.width&&a.height===project.height))))return false;
       mutate(()=>{
         let first=null;
+        const folders=new Map();
         for(const l of layers){
-          const t={id:uid(),name:l.name.slice(0,80),type:'visual',muted:l.visible===false};project.tracks.push(t);
+          const t={id:uid(),name:l.name.slice(0,80),type:'visual',muted:l.visible===false};
+          if(mode==='folder-children'){
+            const folder=l.psdRaster.folder;
+            if(folder&&!folders.has(folder.id))folders.set(folder.id,uid());
+            t.psdRaster={bounds:l.psdRaster.bounds,folder:folder?{...folder,id:folders.get(folder.id)}:null};
+          }
+          project.tracks.push(t);
           if(!project.assets.some(a=>a.id===l.asset.id))project.assets.push(l.asset);
           let trackMatte;
           if(l.matteAsset){
