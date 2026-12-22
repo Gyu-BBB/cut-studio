@@ -24,7 +24,8 @@ and untagged sources are not reclassified.
 The imported SDR asset is explicitly tagged Rec.709 and its optional AAC
 decoded samples remain unchanged. Ordinary timeline rendering uses its SDR
 pixels (no second tone map); the existing timeline MP4 encoder may still emit
-unspecified transfer metadata. This does not establish HDR monitoring,
+unspecified transfer metadata. The optional explicitly selected copy-export lane below can preserve the color tags.
+Neither lane establishes HDR monitoring,
 end-to-end HDR project or output color management, wide-gamut grading, arbitrary
 HDR mastering, calibrated visual parity, or VideoToolbox HDR conversion.
 
@@ -40,3 +41,28 @@ samples (Möbius followed by nominal BT.1886 display inverse, as used in
 zimg's display-referred Rec.709 transform), distinct near-white patches, SDR
 tags, tested HLG rejection, ordinary import blocking, both browser source and
 actual timeline MP4 samples, and avoidance of double conversion.
+
+## Untouched Rec.709 MP4 export
+
+In **Export format**, use **Rec.709 MP4 원본 보존 / Export untouched Rec.709
+MP4**. It does not change the normal MP4 profile or apply settings from that
+dialog. It is available only for one complete PQ-derived SDR clip, from source
+and sequence frame zero, with no other clips, opacity/transform/color/mask/
+retime changes, track mix, gain or other audio/video effects. Source and
+sequence dimensions and integer frame rate must match. When present, the AAC
+stream must start at zero and exactly cover the same duration. Variable
+cadence, trims, subtitle overlays, output resize/reframe, replaced media and
+unverified imports do not use this route. Job-level source probe confirms every
+decoded frame's cadence and Rec.709 tags. Export uses MP4 stream copy, not a
+compositor followed by color relabelling, and revalidates the resulting streams
+before publishing. It does not imply mixed-source or general timeline Rec.709
+tagging and never outputs HDR.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 REC709_COPY_QA=1 node qa/test_pq_sdr_browser.cjs
+```
+
+The 1280×720 fixture verifies `bt709` primaries/transfer/matrix, limited-range
+8-bit 4:2:0, all frame and audio sample equality (decoded frame digests and
+timestamps), independent physical-chart values and pre-queue refusal of source,
+clip, mix, range and output-setting changes. Ordinary export remains unchanged.

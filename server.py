@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import hdr_color
+import hdr_color, rec709_export
 import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1434,6 +1434,47 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     except Exception as e:
         progress(state='failed', error=str(e)[:1900])
 
+def render_rec709_copy(project, spec, token):
+    progress=lambda **values: update_task(token,**values)
+    if not progress(state='rendering',percent=0):return
+    try:
+        _,source=read_asset(spec[0])
+        audio=rec709_export.verify(source,spec,FFPROBE,file_input)
+        if not progress(percent=35):return
+        with tempfile.TemporaryDirectory(prefix='cut-rec709-') as directory:
+            result=Path(directory)/'copy.mp4'
+            args=[FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-xerror','-y',
+                  *file_input('.mp4'),'-i',str(source),'-map','0:v:0','-map','0:a:0?',
+                  '-c','copy','-movflags','+faststart',str(result)]
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                ACTIVE_RENDER[token]=proc
+            try:
+                try:rc=proc.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill();proc.wait();raise ValueError(rec709_export.OUTPUT)
+            finally:
+                with LOCK:ACTIVE_RENDER.pop(token,None)
+            if not progress(percent=75):return
+            if rc:raise ValueError(rec709_export.OUTPUT)
+            try:
+                if rec709_export.verify(result,spec,FFPROBE,file_input)!=audio:
+                    raise ValueError(rec709_export.OUTPUT)
+            except ValueError as exc:
+                raise ValueError(rec709_export.OUTPUT) from exc
+            title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'Rec.709'
+            filename=title+' · Rec.709 · '+time.strftime('%Y%m%d-%H%M%S')+'-'+token[:8]+'.mp4'
+            output=EXPORTS/filename
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                shutil.move(result,output)
+                TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
+                                    size=output.stat().st_size,sourceColor=dict(zip(hdr_color.COLOR_KEYS,hdr_color.SDR)),encoderPath='stream-copy')
+    except (ValueError,OSError) as exc:
+        progress(state='failed',error=str(exc))
+
+
 def quote_graph(s): return "'"+s+"'"
 
 def update_task(token,**values):
@@ -1871,6 +1912,14 @@ class Handler(BaseHTTPRequestHandler):
                 if any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
                 export_format=request.get('exportFormat','mp4')
+                if export_format==rec709_export.PRESET:
+                    spec=rec709_export.choose(d,request,self.path,read_asset)
+                    with LOCK:
+                        if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
+                        token=uuid.uuid4().hex
+                        TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
+                    POOL.submit(render_rec709_copy,d,spec,token)
+                    return self.payload(202,{'id':token,'encodingRoute':None})
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format!=png_sequence.PRESET:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')
                 region=None

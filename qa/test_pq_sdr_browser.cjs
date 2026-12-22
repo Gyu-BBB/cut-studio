@@ -1,7 +1,8 @@
 const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const {launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
-const luminance=[0,18,100,300,600,1000], w=384,h=96;
+const sameSize=process.env.REC709_COPY_QA==='1';
+const luminance=[0,18,100,300,600,1000], w=sameSize?1280:384,h=sameSize?720:96;
 function st2084(nits){
   const m1=2610/16384,m2=2523/32,c1=3424/4096,c2=2413/128,c3=2392/128;
   const y=(nits/10000)**m1;
@@ -14,7 +15,7 @@ function expected(nits){
 }
 function video(f, transfer){
   const raw=Buffer.alloc(w*h*3);
-  for(let i=0;i<w*h;i++)raw.writeUInt16LE(Math.round(64+876*st2084(luminance[Math.floor((i%w)/64)])),i*2);
+  for(let i=0;i<w*h;i++)raw.writeUInt16LE(Math.round(64+876*st2084(luminance[Math.floor((i%w)*6/w)])),i*2);
   for(let i=w*h;i<w*h*1.5;i++)raw.writeUInt16LE(512,i*2);
   execFileSync(ff,['-v','error','-f','rawvideo','-pix_fmt','yuv420p10le','-s',w+'x'+h,'-r','30','-i','pipe:0',
     '-f','lavfi','-i','sine=frequency=430:sample_rate=48000','-t','0.5','-c:v','libx265','-x265-params',`log-level=error:lossless=1:colorprim=9:transfer=${transfer==='smpte2084'?16:18}:colormatrix=9`,
@@ -63,7 +64,7 @@ function chart(file,W,H){
   const samples=await p.$eval('#source-screen video',async e=>{
     await Promise.race([new Promise(resolve=>{e.addEventListener('seeked',resolve,{once:true});e.currentTime=.18;}),new Promise(resolve=>setTimeout(resolve,800))]);
     const c=document.createElement('canvas');c.width=e.videoWidth;c.height=e.videoHeight;
-    const ctx=c.getContext('2d');ctx.drawImage(e,0,0);return Array.from({length:6},(_,i)=>ctx.getImageData(32+i*64,48,1,1).data[0]);
+    const ctx=c.getContext('2d');ctx.drawImage(e,0,0);return Array.from({length:6},(_,i)=>ctx.getImageData(Math.floor((.5+i)*c.width/6),Math.floor(c.height/2),1,1).data[0]);
   });
   assert.ok(samples[2]<samples[3]&&samples[3]<samples[4]&&samples[4]<samples[5],JSON.stringify(samples));
   await p.click('#source-close');await p.click('.asset-add');await p.waitForSelector('.tl-clip[data-kind=video]');
@@ -82,6 +83,42 @@ function chart(file,W,H){
   assert.equal(sdr.colorConversion,undefined);
   assert.deepEqual(fs.readFileSync(path.join(c.store,'media',sdr.filename)),fs.readFileSync(derived));
   console.log({expectedY,srcSamples,browserRGB:samples,outY,outputTransfer:streams(out)[0].color_transfer||'untagged'});
+  if(sameSize){
+    const projects=path.join(c.store,'projects'), project=fs.readdirSync(projects).map(f=>JSON.parse(fs.readFileSync(path.join(projects,f)))).find(x=>x.clips.length===1&&x.clips[0].assetId===id);
+    assert.ok(project);
+    // Request the UI export command, not a standalone FFmpeg reproduction.
+    await p.keyboard.press('Escape');
+    await p.click('#export-format-open');await p.click('#export-rec709-copy');
+    await p.waitForFunction(()=>!document.querySelector('#export-link').hidden || document.querySelector('#project-status').dataset.state==='error',{timeout:20000});
+    assert.ok(!await p.$eval('#export-link', e=>e.hidden),await p.$eval('#project-status',e=>e.textContent));
+    const preserved=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
+    assert.match(preserved,/ · Rec.709 · /);
+    const keys=['color_primaries','color_transfer','color_space','color_range','pix_fmt'];
+    assert.deepEqual(keys.map(k=>streams(preserved)[0][k]),['bt709','bt709','bt709','tv','yuv420p']);
+    assert.deepEqual(chart(preserved,w,h),expectedY);
+    const frameMd5=f=>execFileSync(ff,['-v','error','-i',f,'-map','0:v:0','-map','0:a:0','-f','framemd5','-']).toString();
+    assert.equal(frameMd5(preserved),frameMd5(derived)); // all decoded planes, PTS and PCM
+    const copyError=async (mutate, endpoint='/api/render')=>{
+      const body=structuredClone(project);body.exportFormat='rec709Copy';mutate(body);
+      const r=await p.evaluate(async({body,endpoint})=>{
+        const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},body:JSON.stringify(body)});
+        return [r.status,await r.json()];
+      },{body,endpoint});
+      assert.equal(r[0],400,JSON.stringify(r));assert.ok(!r[1].id,JSON.stringify(r));return r[1].error;
+    };
+    assert.match(await copyError(q=>q.clips[0].duration-=1/30),/한 클립 전체/);
+    assert.match(await copyError(q=>q.clips[0].scale=.8),/한 클립 전체/);
+    assert.match(await copyError(q=>q.clips[0].opacity=.9),/한 클립 전체/);
+    assert.match(await copyError(q=>q.clips[0].brightness=.1),/한 클립 전체/);
+    assert.match(await copyError(q=>q.clips[0].volume=.9),/한 클립 전체/);
+    assert.match(await copyError(q=>{q.width=1920;q.height=1080;}),/한 클립 전체/);
+    assert.match(await copyError(q=>{q.assets.push({id:last});q.clips.push({...q.clips[0],id:'second',assetId:last});}),/한 클립 전체/);
+    assert.match(await copyError(q=>{q.assets.push({id:last});q.clips[0].assetId=last;}),/한 클립 전체/);
+    assert.match(await copyError(q=>q.outputSize='1920x1080'),/설정 변경/);
+    assert.match(await copyError(()=>{},'/api/render-range'),/설정 변경/);
+    assert.equal(fs.readdirSync(path.join(c.store,'exports')).length,2);
+    console.log('Rec.709 passthrough: verified full decoded video/audio equality and explicit refusal of unsupported project shapes');
+  }
   assert.deepEqual(c.errors,[]);
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
