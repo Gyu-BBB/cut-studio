@@ -13,24 +13,30 @@ class PackageValidation(unittest.TestCase):
                   'media':[{'id':'asset-1','name':'source.png','file':'media/000.png'}]}
         with tempfile.TemporaryDirectory() as root:
             path=Path(root)/'sample.zip'
-            for case in ('valid','extra','link','compressed','comment','duplicate-fields'):
+            for case in ('valid','missing','missing-extra','extra','link','compressed','comment','duplicate-fields'):
                 with self.subTest(case=case):
                     with zipfile.ZipFile(path,'w',compression=zipfile.ZIP_DEFLATED if case=='compressed' else zipfile.ZIP_STORED) as z:
                         data=json.dumps(manifest)
                         if case=='duplicate-fields':data=data.replace('"version": 1','"version": 9, "version": 1')
                         z.writestr('manifest.json',data)
-                        if case=='extra':z.writestr('undeclared.txt','test')
+                        if case in ('extra','missing-extra'):z.writestr('undeclared.txt','test')
                         if case=='comment':z.comment=b'not in this format'
                         info=zipfile.ZipInfo('media/000.png')
                         if case=='link':info.create_system=3;info.external_attr=stat.S_IFLNK<<16
-                        z.writestr(info,b'synthetic')
+                        if not case.startswith('missing'):z.writestr(info,b'synthetic')
                     if case=='valid':
                         package._check_directory(path)
                         with zipfile.ZipFile(path) as z:self.assertEqual(package._check(z,{'.png'}),manifest)
+                    elif case=='missing':
+                        package._check_directory(path)
+                        with self.assertRaises(ValueError) as raised, zipfile.ZipFile(path) as z:
+                            package._check(z,{'.png'})
+                        self.assertEqual(str(raised.exception),package.MISSING_MEDIA)
                     else:
-                        with self.assertRaises(ValueError):
+                        with self.assertRaises(ValueError) as raised:
                             package._check_directory(path)
                             with zipfile.ZipFile(path) as z:package._check(z,{'.png'})
+                        self.assertEqual(str(raised.exception),package.BAD)
 
     def test_v3_binds_one_hdr10_member_to_declared_mp4(self):
         asset='sdrcopy'

@@ -783,6 +783,7 @@ window.CutStudioLocale = (() => {
   "원본 미디어와 함께 새 프로젝트 사본을 열었어요.": "Opened a new project copy with its original media.",
   "원본 미디어를 포함한 패키지를 저장했어요.": "Saved a package with original media.",
   "지원하지 않거나 손상된 프로젝트 패키지예요.": "This project package is not supported or is damaged.",
+  "패키지에 원본 미디어가 빠져 있어요. 원본이 포함된 패키지를 다시 저장해 주세요.": "Original media is missing. Export a new package that includes the originals.",
   "패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.": "A package supports up to 32 assets and 512 MiB of originals.",
   "LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.": "Projects using LUTs or non-default fonts cannot yet be packaged.",
   "다른 패키지 작업이 진행 중이에요.": "Another project package is in progress.",

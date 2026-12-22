@@ -15,6 +15,7 @@ MAX_COUNT=32
 MAX_PROJECT=2*1024**2
 MAX_PACKAGE=MAX_MEDIA+MAX_PROJECT+64*1024
 BAD='지원하지 않거나 손상된 프로젝트 패키지예요.'
+MISSING_MEDIA='패키지에 원본 미디어가 빠져 있어요. 원본이 포함된 패키지를 다시 저장해 주세요.'
 LIMIT='패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.'
 DEPEND='LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.'
 RGB16_PATH='source/original-rgb16.psd'
@@ -122,8 +123,11 @@ def _check(z, extensions):
                 or not any(r['id']==row['assetId'] and r['file'].endswith('.mp4') for r in doc['media'])):
             raise ValueError(BAD)
         expected.add(hdr10_package.ENTRY)
-    if {i.filename for i in infos}!=expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
+    actual={i.filename for i in infos}
+    if actual-expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
         raise ValueError(BAD)
+    if expected-actual:
+        raise ValueError(MISSING_MEDIA)
     return doc
 
 def _check_directory(file):
@@ -219,7 +223,7 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
     except (zipfile.BadZipFile,KeyError,TypeError,ValueError,OSError,RecursionError,RuntimeError) as exc:
         for destination in reversed(installed):
             with contextlib.suppress(OSError):destination.unlink()
-        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND,psd_rgb16_source.DENIED,hdr10_package.DENIED,hdr10_package.COMPARISON) else BAD) from exc
+        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,MISSING_MEDIA,LIMIT,DEPEND,psd_rgb16_source.DENIED,hdr10_package.DENIED,hdr10_package.COMPARISON) else BAD) from exc
     finally:
         if archive_lock:archive_lock.release()
 

@@ -106,4 +106,8 @@ with zipfile.ZipFile(sys.argv[1]) as src,zipfile.ZipFile(sys.argv[3],'w') as out
   assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
   console.log('Mac Chrome v3 HDR10 ZIP: explicit source only, independent SDR reproduction, new IDs/private byte-identical original, preserved full and eligible keyframe trim output; ordinary v1 and mismatched package guards.');
  }finally{await Promise.all([a.cleanup(),b.cleanup()]);}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{
+ // The serial runner owns this process; by now the cleanup in finally has
+ // completed. Do not wait indefinitely on idle HTTP client handles.
+ if(process.env.CUT_STUDIO_QA_NATIVE_SERIAL==='1')process.exit(0);
+}).catch(e=>{console.error(e);process.exitCode=1;});

@@ -143,7 +143,24 @@ function pcmPower(bytes,hz,start,end){
   const bundle=await downloadPackage(a);
   assert.ok(!fs.readFileSync(bundle).includes(Buffer.from(a.store)));
   await q.goto(b.info,{waitUntil:'networkidle0'});
-  await q.click('#project-open');await (await q.$('#project-package-input')).uploadFile(bundle);
+  const missing=path.join(a.store,'missing-wave.zip');
+  execFileSync('python3',['-c',`import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as out:
+    manifest=json.loads(src.read('manifest.json'))
+    gap=next(entry['file'] for entry in manifest['media'] if entry['name']=='separate.wav')
+    for item in src.namelist():
+        if item != gap: out.writestr(item, src.read(item))
+`,bundle,missing]);
+  const files=()=>['projects','media'].map(dir=>fs.readdirSync(path.join(b.store,dir)).sort());
+  const before=files();
+  await q.click('#project-open');
+  const transfer=q.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/package/import'));
+  await (await q.$('#project-package-input')).uploadFile(missing);
+  assert.equal((await transfer).status(),400);
+  await q.waitForFunction(()=>document.querySelector('#project-package-status').textContent.includes('원본 미디어가 빠져'));
+  assert.deepEqual(files(),before,'missing media aborts before files or project are installed');
+  assert.ok(await q.$('#open-overlay[open]'));
+  await (await q.$('#project-package-input')).uploadFile(bundle);
   await q.waitForFunction(name=>!document.querySelector('#open-overlay').open&&document.querySelector('#project-name').value===name,{},projectName);
   const rid=await q.evaluate(()=>localStorage.getItem('cutStudioLast'));
   assert.notEqual(rid,payload.id);
@@ -188,6 +205,10 @@ function pcmPower(bytes,hz,start,end){
   assert.ok(changedTitlePixels>300,changedTitlePixels);
   assert.deepEqual(fs.readFileSync(sourcePath),sourceBefore);
   assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
-  console.log('QA-01 native editable multitrack handoff; '+JSON.stringify({media:4,tracks:4,clips:5,frames:36,sampled:[3,14,20,27,34],rgb,alpha,pcmBytes:after.pcm.length,pcmSampleDelta:0,changedTitlePixels,unsupportedFontRefused:true,tones:tones.map(Math.round)}));
+  console.log('QA-01 native editable multitrack handoff; '+JSON.stringify({media:4,tracks:4,clips:5,frames:36,sampled:[3,14,20,27,34],rgb,alpha,pcmBytes:after.pcm.length,pcmSampleDelta:0,changedTitlePixels,unsupportedFontRefused:true,missingMediaRefused:true,tones:tones.map(Math.round)}));
  }finally{await Promise.all([a.cleanup(),b?.cleanup()].filter(Boolean));}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{
+ // The serial runner owns this process; by now the cleanup in finally has
+ // completed. Do not wait indefinitely on idle HTTP client handles.
+ if(process.env.CUT_STUDIO_QA_NATIVE_SERIAL==='1')process.exit(0);
+}).catch(e=>{console.error(e);process.exitCode=1;});

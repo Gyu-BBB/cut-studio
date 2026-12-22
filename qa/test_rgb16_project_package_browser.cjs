@@ -82,4 +82,8 @@ with zipfile.ZipFile(sys.argv[1]) as inp, zipfile.ZipFile(sys.argv[3],'w') as ou
   assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
   console.log('Actual Mac Chrome: local unedited 16-bit PSD carried by explicit v2 ZIP; ordinary ZIP omits it; independent store remapped IDs and recovered original bytes; mismatch/edited state refused.');
  }finally{await Promise.all([a.cleanup(),b.cleanup()]);}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{
+ // The serial runner owns this process; by now the cleanup in finally has
+ // completed. Do not wait indefinitely on idle HTTP client handles.
+ if(process.env.CUT_STUDIO_QA_NATIVE_SERIAL==='1')process.exit(0);
+}).catch(e=>{console.error(e);process.exitCode=1;});
