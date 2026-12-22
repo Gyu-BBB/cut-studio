@@ -2091,6 +2091,41 @@ class TitleMotionRecipeCopy(TitleMotionRecipeFields):
 SolidFillColorHex=Annotated[str,Field(min_length=7,max_length=7,pattern=r'^#[0-9a-f]{6}$',strict=True)]
 
 
+LinkedRasterDigest=Annotated[str,Field(min_length=64,max_length=64,pattern='^[0-9a-f]{64}$',strict=True)]
+
+
+class LinkedRasterSourceArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    target_asset_id: ProjectId
+    target_sha256: LinkedRasterDigest
+    expected_revision: Revision
+
+
+class LinkedRasterSourceFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    targetAssetId: str
+    restoresOriginal: bool
+    width: int
+    height: int
+    filesVerified: bool
+
+
+class LinkedRasterSourcePreview(LinkedRasterSourceFields):
+    kind: Literal['linked_raster_source_preview']
+
+
+class LinkedRasterSourceCopy(LinkedRasterSourceFields):
+    kind: Literal['linked_raster_source_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class SolidFillColorArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3867,6 +3902,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_caption_style_copy': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_COPY_ARGUMENTS'),
         'preview_title_motion_recipe': (TypeAdapter(TitleMotionRecipeArguments),TitleMotionRecipeArguments.__required_keys__, 'INVALID_TITLE_MOTION_PREVIEW_ARGUMENTS'),
         'apply_approved_title_motion_recipe_copy': (TypeAdapter(TitleMotionRecipeArguments),TitleMotionRecipeArguments.__required_keys__, 'INVALID_TITLE_MOTION_COPY_ARGUMENTS'),
+        'preview_linked_raster_source': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_PREVIEW_ARGUMENTS'),
+        'apply_approved_linked_raster_source_copy': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_COPY_ARGUMENTS'),
         'preview_solid_fill_color': (TypeAdapter(SolidFillColorArguments),SolidFillColorArguments.__required_keys__, 'INVALID_SOLID_FILL_COLOR_PREVIEW_ARGUMENTS'),
         'apply_approved_solid_fill_color_copy': (TypeAdapter(SolidFillColorArguments),SolidFillColorArguments.__required_keys__, 'INVALID_SOLID_FILL_COLOR_COPY_ARGUMENTS'),
         'preview_title_text': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_PREVIEW_ARGUMENTS'),
@@ -4212,6 +4249,8 @@ def create_server(
     allow_caption_style_copy=False,
     allow_title_motion_recipe_preview=False,
     allow_title_motion_recipe_copy=False,
+    allow_linked_raster_source_preview=False,
+    allow_linked_raster_source_copy=False,
     allow_solid_fill_color_preview=False,
     allow_solid_fill_color_copy=False,
     allow_title_text_preview=False,
@@ -4395,6 +4434,8 @@ def create_server(
         allow_caption_style_copy,
         allow_title_motion_recipe_preview,
         allow_title_motion_recipe_copy,
+        allow_linked_raster_source_preview,
+        allow_linked_raster_source_copy,
         allow_solid_fill_color_preview,
         allow_solid_fill_color_copy,
         allow_title_text_preview,
@@ -4503,6 +4544,7 @@ def create_server(
         'Cut Studio Approved SRT Export' if allow_srt_export else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
         'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
+        'Cut Studio Approved Linked Raster Source Copy' if allow_linked_raster_source_copy else
         'Cut Studio Approved Solid Fill Color Copy' if allow_solid_fill_color_copy else
         'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
         'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else
@@ -6072,6 +6114,31 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,recipe,duration_frames,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_linked_raster_source_preview or allow_linked_raster_source_copy:
+        from mcp_linked_raster_source import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_linked_raster_source(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                         target_asset_id:ProjectId,target_sha256:LinkedRasterDigest,
+                                         expected_revision:Revision)->LinkedRasterSourcePreview:
+            """Check exact linked raster source metadata without opening media or disclosing content."""
+            try:return preview_saved(store,project_id,clip_id,track_id,target_asset_id,target_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_linked_raster_source_copy:
+        from mcp_linked_raster_source import ApprovedLinkedRasterSourceCopyStore
+        if not isinstance(store,ApprovedLinkedRasterSourceCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_linked_raster_source_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                    target_asset_id:ProjectId,target_sha256:LinkedRasterDigest,
+                                                    expected_revision:Revision)->LinkedRasterSourceCopy:
+            """Change or restore one pinned, digest-approved compatible PNG in a new private project only."""
+            try:return store.apply(project_id,clip_id,track_id,target_asset_id,target_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_solid_fill_color_preview or allow_solid_fill_color_copy:
         from mcp_solid_fill_color import preview_saved
 
@@ -7134,6 +7201,11 @@ def main():
     modes.add_argument('--approve-title-motion-recipe-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','RECIPE','DURATION_FRAMES','REVISION'),
                        help='Approve one exact existing built-in title animation and frame duration in a new private project.')
+    modes.add_argument('--enable-linked-raster-source-preview',action='store_true',
+                       help='Preview exact linked raster replacement or restore metadata.')
+    modes.add_argument('--approve-linked-raster-source-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','PNG_ASSET_ID','PNG_SHA256','REVISION'),
+                       help='Approve one exact registered compatible PNG as the linked current source in a private copy.')
     modes.add_argument('--enable-solid-fill-color-preview',action='store_true',
                        help='Preview an exact opaque native solid fill color change, without opening assets.')
     modes.add_argument('--approve-solid-fill-color-copy',nargs=5,action='append',
@@ -7855,6 +7927,11 @@ def main():
             if raw not in {str(value) for value in range(1,601)}:
                 raise ReadFault('INVALID_TITLE_MOTION_COPY_APPROVAL')
             store=ApprovedTitleMotionRecipeCopyStore(args.data_root,(pid,cid,tid,recipe,int(raw),rev))
+        elif args.approve_linked_raster_source_copy is not None:
+            from mcp_linked_raster_source import ApprovedLinkedRasterSourceCopyStore
+            if len(args.approve_linked_raster_source_copy)!=1:
+                raise ReadFault('INVALID_LINKED_RASTER_COPY_APPROVAL')
+            store=ApprovedLinkedRasterSourceCopyStore(args.data_root,tuple(args.approve_linked_raster_source_copy[0]))
         elif args.approve_solid_fill_color_copy is not None:
             from mcp_solid_fill_color import ApprovedSolidFillColorCopyStore
             if len(args.approve_solid_fill_color_copy)!=1:
@@ -8209,6 +8286,8 @@ def main():
                       allow_caption_style_copy=args.approve_caption_style_copy is not None,
                       allow_title_motion_recipe_preview=args.enable_title_motion_recipe_preview,
                       allow_title_motion_recipe_copy=args.approve_title_motion_recipe_copy is not None,
+                      allow_linked_raster_source_preview=args.enable_linked_raster_source_preview,
+                      allow_linked_raster_source_copy=args.approve_linked_raster_source_copy is not None,
                       allow_solid_fill_color_preview=args.enable_solid_fill_color_preview,
                       allow_solid_fill_color_copy=args.approve_solid_fill_color_copy is not None,
                       allow_title_text_preview=args.enable_title_text_preview,

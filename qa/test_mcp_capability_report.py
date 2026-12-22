@@ -13,7 +13,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import',
-    '--approve-solid-fill-color-copy',
+    '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
 
 
@@ -102,6 +102,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-srt-export':('project','all_caption_tracks',rev),
                 '--approve-caption-style-copy':('project','v1',rev,'{"font_size_px":64,"x_percent":60,"y_percent":30,"line_spacing_px":17,"color_hex":"#00ff00","alignment":"left"}'),
                 '--approve-title-motion-recipe-copy':('project','clip','v1','lower','36',rev),
+                '--approve-linked-raster-source-copy':('project','clip','v1','asset','0'*64,rev),
                 '--approve-solid-fill-color-copy':('project','clip','v1','#219bea',rev),
                 '--approve-title-text-copy':('project','clip','v1','sha256:'+'0'*64,rev),
                 '--approve-title-spacing-copy':('project','clip','v1','34',rev),
@@ -228,6 +229,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-srt-export-preview',
                     '--enable-caption-style-preview',
                     '--enable-title-motion-recipe-preview',
+                    '--enable-linked-raster-source-preview',
                     '--enable-solid-fill-color-preview',
                     '--enable-title-text-preview',
                     '--enable-title-spacing-preview',
