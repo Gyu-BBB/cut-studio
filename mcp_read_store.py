@@ -21,6 +21,7 @@ MAX_CLIP_PAGE=100
 MAX_GAP_RESULTS=20
 MAX_SPLIT_BATCH=8
 MAX_TRIM_BATCH=8
+MAX_REDUCE_BATCH=8
 MAX_MARKERS=100
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
@@ -548,4 +549,52 @@ class ProjectStore:
         return {'ok':True,'kind':'trim_batch_preview','projectId':project_id,
                 'revision':expected_revision,'fps':summary['fps'],'ripple':False,'plans':plans,
                 'clipCount':summary['clipCount'],'durationFramesBefore':summary['durationFrames'],
+                'plannedDurationFrames':max(retained_ends,default=0)}
+
+
+    def preview_reduce_edit_batch(self, project_id, edits, expected_revision):
+        """Validate independent per-clip trims/removals without simulating chained edits."""
+        from edit_preflight import preview_trim,preview_delete_clip
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        if type(edits) is not list or not 1<=len(edits)<=MAX_REDUCE_BATCH:
+            _fault('INVALID_REDUCE_BATCH_ARGUMENTS')
+        targets=set()
+        for i,edit in enumerate(edits,1):
+            if type(edit) is not dict:_fault('INVALID_REDUCE_BATCH_ARGUMENTS')
+            mode=edit.get('op')
+            if mode=='trim' and set(edit)=={'op','clip_id','start_frame','end_frame_exclusive'}:
+                _int(edit['start_frame'],0,MAX_SECONDS*max(FPS))
+                _int(edit['end_frame_exclusive'],0,MAX_SECONDS*max(FPS))
+            elif not (mode=='delete' and set(edit)=={'op','clip_id'}):
+                _fault('INVALID_REDUCE_BATCH_ARGUMENTS')
+            clip_id=_id(edit['clip_id'])
+            if clip_id in targets:
+                _fault(f'REDUCE_BATCH_ITEM_REJECTED:{i}:DUPLICATE_CLIP')
+            targets.add(clip_id)
+        with self._lock:
+            summary,_,clips,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        retained_ends=[clip['endFrameExclusive'] for clip in clips if clip['clipId'] not in targets]
+        plans=[]; deleted=0
+        for i,edit in enumerate(edits,1):
+            args={'projectId':project_id,'clipId':edit['clip_id'],'expectedRevision':expected_revision}
+            if edit['op']=='trim':
+                result=preview_trim(project,{**args,'startFrame':edit['start_frame'],
+                    'endFrameExclusive':edit['end_frame_exclusive']})
+            else:
+                result=preview_delete_clip(project,args)
+            if not result['ok']:
+                _fault(f"REDUCE_BATCH_ITEM_REJECTED:{i}:{result['error']['code']}")
+            plans.append(_public_edit(result))
+            if edit['op']=='trim':
+                retained_ends.append(result['changes'][0]['sequenceOutFrame'])
+            else:
+                deleted+=1
+        return {'ok':True,'kind':'reduce_edit_batch_preview','projectId':project_id,
+                'revision':expected_revision,'fps':summary['fps'],'ripple':False,'plans':plans,
+                'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']-deleted,
+                'durationFramesBefore':summary['durationFrames'],
                 'plannedDurationFrames':max(retained_ends,default=0)}

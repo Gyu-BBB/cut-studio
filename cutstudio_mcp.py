@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
-from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, ProjectStore, ReadFault
+from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
 Revision=Annotated[str,Field(min_length=71,max_length=71,pattern=r'^sha256:[a-f0-9]{64}$',strict=True)]
@@ -406,7 +406,7 @@ class DeleteClipArguments(TypedDict):
     expected_revision: Revision
 
 
-class DeleteClipPreview(TypedDict):
+class DeleteClipStepPreview(TypedDict):
     ok: Literal[True]
     kind: Literal['delete_clip_preview']
     projectId: str
@@ -416,11 +416,52 @@ class DeleteClipPreview(TypedDict):
     ripple: Literal[False]
     before: TrimRow
     changes: list[TrimRow]
+
+
+class DeleteClipPreview(DeleteClipStepPreview):
     clipCountBefore: int
     plannedClipCount: int
     durationFramesBefore: int
     plannedDurationFrames: int
     remainingSameTrackOverlapCount: int
+
+
+class ReduceTrimStep(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    op: Literal['trim']
+    clip_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+
+
+class ReduceDeleteStep(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+    op: Literal['delete']
+    clip_id: ProjectId
+
+
+ReduceStep=Annotated[ReduceTrimStep|ReduceDeleteStep,Field(discriminator='op')]
+ReduceSteps=Annotated[list[ReduceStep],Field(min_length=1,max_length=MAX_REDUCE_BATCH)]
+
+
+class ReduceBatchArguments(TypedDict):
+    project_id: ProjectId
+    edits: ReduceSteps
+    expected_revision: Revision
+
+
+class ReduceBatchPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['reduce_edit_batch_preview']
+    projectId: str
+    revision: str
+    fps: int
+    ripple: Literal[False]
+    plans: list[TrimPreview|DeleteClipStepPreview]
+    clipCountBefore: int
+    plannedClipCount: int
+    durationFramesBefore: int
+    plannedDurationFrames: int
 
 
 class TrimBatchStep(TypedDict):
@@ -493,6 +534,8 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'preview_reduce_edit_batch': (TypeAdapter(ReduceBatchArguments),
+            ReduceBatchArguments.__required_keys__, 'INVALID_REDUCE_BATCH_ARGUMENTS'),
         'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
             TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
@@ -637,6 +680,12 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
     def preview_trim_batch(project_id:ProjectId,trims:TrimSteps,expected_revision:Revision)->TrimBatchPreview:
         """Validate 1–8 distinct shortening trims on one saved snapshot. No writes, media opens or partial plans."""
         try:return store.preview_trim_batch(project_id,trims,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def preview_reduce_edit_batch(project_id:ProjectId,edits:ReduceSteps,expected_revision:Revision)->ReduceBatchPreview:
+        """Preview 1–8 independent shorten/remove edits on one revision. Never applies or chains operations."""
+        try:return store.preview_reduce_edit_batch(project_id,edits,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_source_status:
