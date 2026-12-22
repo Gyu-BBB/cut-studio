@@ -448,3 +448,6 @@
 .exchange-preflight-body{padding:14px 18px;display:grid;gap:8px}
 .exchange-preflight-body p,.exchange-preflight-body ul{margin:0;overflow-wrap:anywhere}
 #exchange-preflight-run{justify-self:start}
+
+#icc-proof-image{display:block;max-width:100%;max-height:280px;object-fit:contain}
+#icc-proof-image[hidden],#icc-proof-section[hidden]{display:none}

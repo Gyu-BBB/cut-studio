@@ -980,7 +980,7 @@
     a.max=b.max=String(asset.duration||0);
     $('source-range').hidden=asset.type==='image';
     $('source-name').textContent=asset.name;err.textContent='';
-    $('source-metadata').open=false;renderSourceMetadata(asset);
+    $('source-metadata').open=false;renderSourceMetadata(asset);window.CutStudioColorProof?.setSource(asset);
     node.addEventListener('error',()=>{if(sourceSession?.node===node)err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');});
     const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
     sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
