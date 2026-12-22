@@ -77,7 +77,8 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   assert.equal(browser.w,w);assert.equal(browser.h,h);assert.ok(Math.abs(browser.duration-16*1001/30000)<.001);
   assert.equal(await p.$eval('#frac-download',e=>e.hidden),false);
   const res=JSON.parse(run(fp,['-show_streams','-show_frames','-of','json',out]));
-  assert.equal(res.streams.length,1);const v=res.streams[0];
+  assert.equal(res.streams.length,2);const [v,t]=res.streams;
+  assert.deepEqual([t.codec_tag_string,t.duration_ts,t.tags.timecode],['tmcd',16016,'00:00:00;00']);
   assert.deepEqual([v.avg_frame_rate,v.time_base,v.duration_ts,v.nb_frames],['30000/1001','1/30000',16016,'16']);
   assert.deepEqual(res.frames.map(x=>[x.best_effort_timestamp,x.duration]),Array.from({length:16},(_,i)=>[i*1001,1001]));
   const decoded=run(ff,['-i',out,'-vf','format=rgb24,crop=1:1:160:90','-threads','1','-f','rawvideo','-']);

@@ -2271,8 +2271,8 @@ class Handler(BaseHTTPRequestHandler):
             if os.environ.get(fractional_project.MODE)=='1':
                 if route in ('/fractional-workbench.html','/fractional-workbench.js'):
                     return self.file(STATIC/route[1:])
-                if route.startswith('/api/fractional/projects/'):
-                    return self.payload(200,{'project':fractional_project.open_project(DATA,route.rsplit('/',1)[1])})
+                if match:=re.fullmatch(r'/api/fractional/projects/([a-f0-9]{32})',route):
+                    return self.payload(200,{'project':fractional_project.open_project(DATA,match[1])})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-114'})

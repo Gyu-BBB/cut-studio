@@ -60,8 +60,10 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   await p.waitForFunction(()=>!document.querySelector('#frac-download').hidden);
   assert.equal(await p.$eval('#frac-download',e=>e.download),'fractional-2997.mov');
   const proof=JSON.parse(run(fp,['-show_frames','-show_streams','-of','json',out]));
-  assert.equal(proof.streams.length,2);
-  const [v,a]=proof.streams;
+  assert.equal(proof.streams.length,3);
+  const [v,a,t]=proof.streams;
+  assert.deepEqual([t.codec_tag_string,t.avg_frame_rate,t.time_base,t.duration_ts,t.start_pts,t.tags.timecode],
+   ['tmcd','30000/1001','1/30000',25025,0,'00:00:00;00']);
   assert.deepEqual([v.avg_frame_rate,v.time_base,v.nb_frames,v.duration_ts],['30000/1001','1/30000','25',25025]);
   assert.deepEqual([a.codec_name,a.sample_rate,a.channels,a.time_base,a.duration_ts],['pcm_s24le','48000',2,'1/48000',40040]);
   assert.deepEqual(proof.frames.filter(x=>x.media_type==='video').map(x=>x.best_effort_timestamp),Array.from({length:25},(_,i)=>i*1001));
