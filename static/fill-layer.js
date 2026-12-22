@@ -21,11 +21,11 @@
     }else ctx.fillStyle=d.first;
     ctx.fillRect(0,0,w,h);ctx.restore();
   }
-  function mount({get,commit,notify}){
+  function mount({get,commit,notify,collection}){
     const dialog=$('fill-layer-dialog'), form=$('fill-layer-form'), preview=$('fill-layer-preview');
     let selected=null, draft=null, busy=false, generation=0, importBlocked=false;
     const grdFile=$('fill-grd-file'), grdStops=$('fill-grd-stops');
-    const GRD=window.CutStudioGRD, grdExport=$('fill-grd-export');
+    const GRD=window.CutStudioGRD, grdExport=$('fill-grd-export'), grdCollection=$('fill-grd-collection-export');
     const grdInspect=$('fill-grd-inspect'), grdChoose=$('fill-grd-selection'), grdUse=$('fill-grd-use'), readout=$('fill-grd-inspect-values');
     let entries=[];
     const node=(type,text)=>{const el=document.createElement(type);el.textContent=text;return el;};
@@ -113,6 +113,12 @@
       grdExport.textContent=msg('GRD 정지점 저장','Export GRD stops');
       grdExport.title=msg('RGB와 불투명도 정지점만 저장해요. 채우기 각도와 전체 불투명도는 포함하지 않아요.', 'Export RGB and opacity stops only. Fill angle and overall opacity are not included.');
       $('fill-layer-size-control').hidden=draft.mode!=='checker';
+      const quantity=collection(selected.projectId).length;
+      grdCollection.hidden=quantity<2;
+      grdCollection.disabled=quantity>16;
+      grdCollection.textContent=msg('프로젝트 GRD 컬렉션 저장','Export project GRD collection')+' ('+quantity+')';
+      grdCollection.title=msg('현재 프로젝트에 반영된 그라디언트 정지점을 모아 저장합니다. 편집 중인 초안은 빠집니다.',
+        'Export the gradients applied to this project. Unapplied edits are omitted.');
       draw(preview,draft);
     };
     function open(id=null){
@@ -167,6 +173,22 @@
           'Saved RGB and opacity stops. Fill angle and overall opacity were not included.'));
       }catch{
         status(msg('이 정지점은 GRD로 저장할 수 없어요.','These stops cannot be written as a GRD.'));
+      }
+    });
+    grdCollection.addEventListener('click',()=>{
+      if(busy||!selected)return;
+      const presets=collection(selected.projectId);
+      if(presets.length<2||presets.length>16)return;
+      try{
+        const bytes=GRD.encodeCollection(presets);
+        const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+        const link=document.createElement('a');link.href=url;link.download='cut-studio-gradient-collection.grd';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+        status(msg('프로젝트에 적용된 정지점만 저장했어요. 편집 중인 초안, 각도와 전체 불투명도는 제외했어요.',
+          'Saved applied project stops only. Unapplied edits, fill angle and overall opacity were omitted.'));
+      }catch{
+        status(msg('컬렉션이 GRD 정지점 지원 범위 또는 파일 한도를 넘어요. 개별 그라디언트를 저장해 주세요.',
+          'The collection exceeds GRD stop or file limits. Export individual gradients instead.'));
       }
     });
     const read=ev=>{

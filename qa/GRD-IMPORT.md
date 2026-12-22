@@ -62,3 +62,9 @@ downloads and imports the resulting GRD into a fresh project, and compares
 every decoded RGBA sample in the exported PNG against the previous native
 edit (exact equality). The pinned external fixture remains a negative
 control and was not executed or modified.
+
+### Export applied project gradients as a collection
+
+The Fill Layer dialog also offers a project GRD collection when at least two GRD stop gradients are already applied to project layers. It writes one standard 8BGR v5 descriptor containing the editable, zero-smoothing RGB and opacity preset for each such layer, in the project's stored clip order. Layer geometry, angle, overall opacity, and the unapplied dialog draft are not included. An oversized collection or a stop set outside the existing v5 limits is refused as a whole, rather than returning a partial download. Single-gradient files retain their existing output.
+
+The Mac Chrome test downloads two independently edited presets (including a Unicode name), compares every byte to an independent descriptor writer, and reopens each entry separately to verify its distinct opacity. It also exercises the previous byte-exact single-preset pathway, the rendered RGBA regression, collection bounds and the read-only external fixture. No Photoshop host was run.

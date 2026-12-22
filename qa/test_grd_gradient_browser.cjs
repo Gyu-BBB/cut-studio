@@ -15,10 +15,10 @@ const at=n=>field('Lctn','long',u(4,n)), mid=n=>field('Mdpn','long',u(4,n));
 const color=(stop,r,g,b,m=50)=>obj('Clrt',field('Type','enum',en('Clry','UsrS')),at(stop),mid(m),
   field('Clr ','Objc',obj('RGBC',field('Rd  ','doub',dbl(r)),field('Grn ','doub',dbl(g)),field('Bl  ','doub',dbl(b)))));
 const alpha=(stop,a)=>obj('TrnS',at(stop),mid(50),field('Opct','UntF',cat([bytes('#Prc'),dbl(a)])));
-function member(smooth=0,name='RGB alpha chart',midpoint=50){
+function member(smooth=0,name='RGB alpha chart',midpoint=50,alphaOne=75){
  const g=obj('Grdn',field('Nm  ','TEXT',str(name)),field('GrdF','enum',en('GrdF','CstS')),
    field('Intr','doub',dbl(smooth)),field('Clrs','VlLs',list(color(0,12,42,222,midpoint),color(2048,132,102,142),color(4096,212,182,42))),
-   field('Trns','VlLs',list(alpha(0,100),alpha(1024,75),alpha(3072,50),alpha(4096,100))));
+   field('Trns','VlLs',list(alpha(0,100),alpha(1024,alphaOne),alpha(3072,50),alpha(4096,100))));
  return obj('Grdn',field('Grad','Objc',g));
 }
 function collection(...members){
@@ -174,6 +174,41 @@ const check=p=>p.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-table[
  assert.deepEqual(decode(await waitImage(regen)),beforeRoundtrip);
  await p.click('#fill-layer-edit');
  assert.match(await p.$eval('#fill-grd-stops legend',n=>n.textContent),/Color stops/);
+ await p.click('#fill-layer-close');await p.click('#fill-layer-open');
+ const second=path.join(root,'Second.grd');fs.writeFileSync(second,collection(member(0,'둘째 RGB',50,37)));
+ await (await p.$('#fill-grd-file')).uploadFile(second);
+ await p.waitForFunction(()=>document.querySelector('#fill-layer-mode').value==='grd');
+ await p.$eval('[data-grd-stop-value=alphas-1]',e=>{e.value='38';e.dispatchEvent(new Event('change',{bubbles:true}));});
+ await finish();
+ await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+ const collectionSave=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/save'&&r.ok());
+ await p.click('#project-save');
+ const applied=(await (await collectionSave).json()).project.clips;
+ assert.equal(applied.length,2);
+ await p.click('#fill-layer-open');
+ await p.waitForSelector('#fill-grd-collection-export',{visible:true});
+ assert.match(await p.$eval('#fill-grd-collection-export',e=>e.textContent),/\(2\)/);
+ const outDir=path.join(c.store,'collection-export');fs.mkdirSync(outDir);
+ await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:outDir});
+ await p.click('#fill-grd-collection-export');
+ const packFile=path.join(outDir,'cut-studio-gradient-collection.grd');
+ for(let i=0;i<150&&!fs.existsSync(packFile);i++)await new Promise(r=>setTimeout(r,50));
+ assert.ok(fs.existsSync(packFile));
+ const expected=collection(...applied.map(clip=>member(0,clip.fillDocument.grd.name,50,clip.fillDocument.grd.alphas[1].value)));
+ assert.deepEqual(fs.readFileSync(packFile),expected);
+ assert.match(await p.$eval('#fill-layer-status',e=>e.textContent),/Unapplied edits|편집 중인 초안/);
+ await (await p.$('#fill-grd-file')).uploadFile(packFile);
+ await p.waitForFunction(()=>document.querySelector('#fill-grd-selection').options.length===2);
+ for(let i=0;i<applied.length;i++){
+  await p.select('#fill-grd-selection',String(i));
+  await p.click('#fill-grd-use');
+  assert.equal(Number(await p.$eval('[data-grd-stop-value=alphas-1]',e=>e.value)),applied[i].fillDocument.grd.alphas[1].value);
+ }
+ const limitRefused=await p.evaluate(d=>{
+  try{window.CutStudioGRD.encodeCollection(Array(20).fill(d));return false;}catch(e){return e.message==='GRD_UNSUPPORTED';}
+ },applied[0].fillDocument.grd);
+ assert.equal(limitRefused,true);
+ await p.click('#fill-layer-close');
  assert.deepEqual(c.errors,[]);
  console.log('PST-08 collection PASS: actual downloadable PNG five stops, maximum RGB delta 2 and alpha delta 1; native independent stop edit/reopen, unsupported inputs rejected.',actual);
  }finally{await c.cleanup();}

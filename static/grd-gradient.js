@@ -105,18 +105,22 @@ function toEditable(preset){
  return {name:preset.name,colors:preset.colors.map(({at,value})=>({at,value})),
     alphas:preset.alphas.map(({at,value})=>({at,value}))};
 }
-function encode(preset){
+function validatePreset(preset){
  if(!preset||typeof preset.name!=='string'||preset.name.length>120)unsupported();
- const name=preset.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim();
+ if(preset.smoothness!==undefined&&preset.smoothness!==0)unsupported();
  for(const [list,isColor] of [[preset.colors,true],[preset.alphas,false]]){
   if(!Array.isArray(list)||list.some(x=>!x||typeof x!=='object'))unsupported();
   ordered(list);
   for(const row of list){
-   if(!row||typeof row!=='object')unsupported();
    loc(row.at);
+   if(row.midpoint!==undefined&&row.midpoint!==50)unsupported();
    if(isColor?typeof row.value!=='string'||!/^#[\da-f]{6}$/i.test(row.value):!check(row.value,0,100))unsupported();
   }
  }
+}
+function encodeCollection(presets){
+ if(!Array.isArray(presets)||presets.length<1||presets.length>16)unsupported();
+ presets.forEach(validatePreset);
  const output=[];
  const n=(v,size)=>{const a=new ArrayBuffer(size),d=new DataView(a);if(size===2)d.setUint16(0,v);else d.setUint32(0,v);output.push(...new Uint8Array(a));};
  const text=(v)=>{for(const ch of v)output.push(ch.charCodeAt(0));};
@@ -133,15 +137,19 @@ function encode(preset){
   ['Clr ','Objc',()=>object('RGBC',['Rd  ','Grn ','Bl  '].map((key,i)=>[key,'doub',()=>double(parseInt(value.slice(1+2*i,3+2*i),16))]))]
  ]);
  const writeAlpha=({at,value})=>object('TrnS',[location(at),mid,['Opct','UntF',()=>{text('#Prc');double(value);}]]);
- const writeGradient=()=>object('Grdn',[
-  ['Nm  ','TEXT',()=>string(name)],['GrdF','enum',()=>enumValue('GrdF','CstS')],
+ const writeGradient=preset=>object('Grdn',[
+  ['Nm  ','TEXT',()=>string(preset.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim())],['GrdF','enum',()=>enumValue('GrdF','CstS')],
   ['Intr','doub',()=>double(0)],['Clrs','VlLs',()=>list(preset.colors,writeColor)],
   ['Trns','VlLs',()=>list(preset.alphas,writeAlpha)]
  ]);
  text('8BGR');n(5,2);n(16,4);
- object('null',[['GrdL','VlLs',()=>list([preset],()=>object('Grdn',[['Grad','Objc',writeGradient]]))]]);
- return Uint8Array.from(output);
+ object('null',[['GrdL','VlLs',()=>list(presets,preset=>object('Grdn',[['Grad','Objc',()=>writeGradient(preset)]]))]]);
+ const encoded=Uint8Array.from(output);
+ // Do not emit a collection this reader cannot reopen within its byte/item/depth limits.
+ if(pack(encoded).length!==presets.length)unsupported();
+ return encoded;
 }
+const encode=preset=>encodeCollection([preset]);
 function raster(canvas,g,angle,opacity){
  const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h),px=img.data;
  const channels=s=>[1,3,5].map(v=>parseInt(s.slice(v,v+2),16));
@@ -165,5 +173,5 @@ function raster(canvas,g,angle,opacity){
  }
  ctx.putImageData(img,0,0);
 }
-window.CutStudioGRD=Object.freeze({parse,inspect,toEditable,encode,raster,MAX_FILE});
+window.CutStudioGRD=Object.freeze({parse,inspect,toEditable,encode,encodeCollection,raster,MAX_FILE});
 })();

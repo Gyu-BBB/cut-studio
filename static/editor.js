@@ -2878,6 +2878,9 @@
   });
   fillEditor=window.CutStudioFillLayer?.mount({
     notify,
+    collection:id=>project.id===id?project.clips.filter(c=>c.fillDocument?.mode==='grd')
+      .map(c=>c.fillDocument.grd):[],
+
     get:id=>{
       const clip=id&&project.clips.find(x=>x.id===id&&x.fillDocument);
       if(id&&(!clip||clipLocked(clip)))return null;
