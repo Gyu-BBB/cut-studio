@@ -473,6 +473,21 @@ class ProjectStore:
                             'expectedRevision':expected_revision})
         return _public_edit(result) if result['ok'] else result
 
+    def preview_slip_clip(self,project_id,clip_id,delta_frames,expected_revision):
+        from edit_preflight import preview_slip_clip
+        _id(project_id); _id(clip_id); _int(delta_frames,-MAX_SECONDS*max(FPS),MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_slip_clip(project,{'projectId':project_id,'clipId':clip_id,
+                                         'deltaFrames':delta_frames,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return _public_edit(result)
+
     def preview_move_clip(self, project_id, clip_id, target_start_frame, expected_revision):
         """Predict a same-track absolute relocation without modifying a saved snapshot."""
         from edit_preflight import preview_move_clip

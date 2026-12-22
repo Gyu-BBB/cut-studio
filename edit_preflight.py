@@ -10,10 +10,15 @@ _FPS = frozenset((24, 25, 30, 50, 60))
 _ID = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 _REV = re.compile(r'sha256:[a-f0-9]{64}\Z')
 _FIELDS = frozenset(('projectId', 'clipId', 'atFrame', 'expectedRevision'))
+_SLIP_FIELDS = frozenset(('projectId','clipId','deltaFrames','expectedRevision'))
 _MOVE_FIELDS = frozenset(('projectId','clipId','targetStartFrame','expectedRevision'))
 _DELETE_FIELDS = frozenset(('projectId','clipId','expectedRevision'))
 _TRIM_FIELDS = frozenset(('projectId','clipId','startFrame','endFrameExclusive','expectedRevision'))
 _MESSAGES = {
+    'BAD_SLIP_REQUEST': 'Supply exact IDs, a signed integer source offset and expected revision.',
+    'SLIP_NO_CHANGE': 'The source offset must not be zero.',
+    'SLIP_SOURCE_RANGE_INVALID': 'The new source interval must fit within the saved source.',
+    'SLIP_OVERLAP': 'The target clip overlaps another clip on its track.',
     'BAD_DUPLICATE_REQUEST': 'Supply exact IDs, an integer destination start and expected revision.',
     'DUPLICATE_RANGE_INVALID': 'Copy must stay within the timeline limit.',
     'DUPLICATE_OVERLAP': 'Copy would overlap a clip on the same track.',
@@ -146,8 +151,14 @@ def preview_duplicate_clip(project, request):
     return _preview_media_edit(project, request, mode='duplicate')
 
 
+def preview_slip_clip(project, request):
+    """Shift only the source window of one eligible saved A/V clip."""
+    return _preview_media_edit(project,request,mode='slip')
+
+
 def _preview_media_edit(project, request, *, mode):
     fields,bounds,bad = {
+        'slip':(_SLIP_FIELDS,('deltaFrames',),'BAD_SLIP_REQUEST'),
         'split':(_FIELDS,('atFrame',),'BAD_REQUEST'),
         'trim':(_TRIM_FIELDS,('startFrame','endFrameExclusive'),'BAD_TRIM_REQUEST'),
         'delete':(_DELETE_FIELDS,(),'BAD_DELETE_REQUEST'),
@@ -156,7 +167,7 @@ def _preview_media_edit(project, request, *, mode):
     }[mode]
     if (type(request) is not dict or set(request) != fields or not _id(request.get('projectId'))
         or not _id(request.get('clipId'))
-        or any(type(request[k]) is not int or not 0 <= request[k] <= _MAX_SECONDS*max(_FPS) for k in bounds)
+        or any(type(request[k]) is not int or not (-_MAX_SECONDS*max(_FPS) if mode=='slip' else 0) <= request[k] <= _MAX_SECONDS*max(_FPS) for k in bounds)
         or type(request.get('expectedRevision')) is not str
         or not _REV.fullmatch(request['expectedRevision'])):
         return _error(bad)
@@ -186,6 +197,8 @@ def _preview_media_edit(project, request, *, mode):
     track = tracks.get(tid) if _id(tid) else None
     if not track or track.get('type') not in ('audio','visual'):
         return _error('BAD_SNAPSHOT')
+    if mode=='slip' and track.get('role')=='caption':
+        return _error('UNSUPPORTED_KIND')
     if track.get('locked') is True:
         return _error('TRACK_LOCKED')
     if (any(clip.get(k) for k in ('avPeerId','audioFromVideo','audioDetached','avOriginId')) or
@@ -232,9 +245,26 @@ def _preview_media_edit(project, request, *, mode):
                 return _error('BAD_SNAPSHOT')
             if move_in < peer_in+peer_len and peer_in < move_out:
                 return _error('MOVE_OVERLAP' if mode=='move' else 'DUPLICATE_OVERLAP')
+    if mode=='slip':
+        delta=request['deltaFrames']
+        if delta==0:
+            return _error('SLIP_NO_CHANGE')
+        new_source=source+delta
+        if abs(delta)>_MAX_SECONDS*fps or not 0<=new_source<=math.floor(duration*fps+1e-6)-length:
+            return _error('SLIP_SOURCE_RANGE_INVALID')
+        for peer in clips.values():
+            if peer is clip or peer.get('trackId')!=tid:
+                continue
+            peer_in=_frame(peer.get('start'),fps)
+            peer_len=_frame(peer.get('duration'),fps)
+            if peer_in is None or peer_len is None or peer_len<1 or peer_in+peer_len>_MAX_SECONDS*fps:
+                return _error('BAD_SNAPSHOT')
+            if start<peer_in+peer_len and peer_in<end:
+                return _error('SLIP_OVERLAP')
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
     if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys','maskFrameEdits','stabilization'))
+        or (mode=='slip' and clip.get('maskSimilarity'))
         or clip.get('endX') is not None or clip.get('endY') is not None):
         return _error('KEYFRAMES_UNSUPPORTED')
     if any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut')):
@@ -249,6 +279,12 @@ def _preview_media_edit(project, request, *, mode):
     def row(role, identifier, a, b, s):
         return {'role':role,'clipId':identifier,'kind':kind,'trackId':tid,'assetId':aid,
                 'sequenceInFrame':a,'sequenceOutFrame':b,'sourceInFrame':s,'sourceOutFrame':s+b-a}
+
+    if mode=='slip':
+        return {'ok':True,'kind':'slip_clip_preview','projectId':canonical['id'],'revision':revision,
+                'clipId':clip['id'],'fps':fps,'ripple':False,'deltaFrames':delta,
+                'before':row('original',clip['id'],start,end,source),
+                'changes':[row('slipped',clip['id'],start,end,new_source)]}
 
     if mode=='duplicate':
         return {'ok':True,'kind':'duplicate_clip_preview','projectId':canonical['id'],'revision':revision,

@@ -3,7 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
-from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip, preview_delete_clip, preview_duplicate_clip
+from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip, preview_delete_clip, preview_duplicate_clip, preview_slip_clip
 
 _MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
 _COPY_ERRORS = {
@@ -218,3 +218,32 @@ def duplicate_copy(project, request, *, approved_track_id=None, new_project_id=N
             'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
             'fps': fps, 'ripple': False, 'before': check['before'],
             'changes': [row|{'clipId':new_clip_id}], 'project': copied}
+
+def slip_copy(project,request,*,approved_track_id,new_project_id):
+    """Apply the shared slip preflight to exactly one source offset in a copy."""
+    try:
+        copied=json.loads(_canonical(project))
+    except (ValueError,RecursionError,OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check=preview_slip_clip(copied,request)
+    if not check['ok']:
+        return check
+    row,=check['changes']
+    if not _id(approved_track_id) or not approved_track_id==check['before']['trackId']==row['trackId']:
+        return _error('TRACK_MISMATCH')
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if new_project_id in _reserved_ids(copied):
+        return _error('ID_COLLISION')
+    clip=next(c for c in copied['clips'] if c['id']==check['clipId'])
+    fps=check['fps']
+    clip['sourceIn']=row['sourceInFrame']/fps
+    copied['id']=new_project_id
+    try:
+        data=_canonical(copied)
+    except (ValueError,RecursionError,OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(data)>_MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return check|{'kind':'slip_copy','sourceProjectId':check['projectId'],'sourceRevision':check['revision'],
+                  'projectId':new_project_id,'revision':'sha256:'+sha256(data).hexdigest(),'project':copied}

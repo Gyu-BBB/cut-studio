@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-slip-preview',('preview_slip_clip',),'read_only',False,False,'Exact-revision signed source-only slip preflight for one eligible A/V clip.'),
+    ('--approve-slip-copy',('preview_slip_clip','apply_approved_slip_copy'),'approved_copy_only',True,False,'One exact signed source-only slip in a new native project.'),
     ('--enable-marker-omission-preview',('preview_marker_omission',),'read_only',False,False,'Exact saved marker identity/frame and peer count; no labels.'),
     ('--approve-marker-omit-copy',('preview_marker_omission','apply_approved_marker_omit_copy'),'approved_copy_only',True,False,'One exact existing marker omitted in a new native project only.'),
     ('--enable-marker-move-preview',('preview_marker_move',),'read_only',False,False,'Exact-revision movement of one existing marker; no labels.'),
@@ -67,7 +69,7 @@ MODES=(
 COVERAGE=(
     ('saved_timeline_metadata','bounded','Paged saved project/timeline/clip metadata, guides, track state and gaps; not full editor state.'),
     ('nonmutating_edit_plans','bounded','Frame-accurate eligible single-clip previews and limited independent batches; not arbitrary edits.'),
-    ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate or clip omission in a new native copy only.'),
+    ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate, source-only slip or clip omission in a new native copy only.'),
     ('source_frame_pixels','proof_only','One explicitly approved pinned synthetic source frame; no composite, proxy browse or arbitrary source access.'),
     ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
     ('marker_edit','bounded','Plain marker placement, move and omission preview with exact approved new-copy application; no arbitrary text, rename, or in-place edits.'),

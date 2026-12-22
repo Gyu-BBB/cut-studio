@@ -269,3 +269,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 This exclusive mode enables the preview and `apply_approved_marker_omit_copy(project_id, marker_id, frame, expected_revision)`. The operator's frame must match the exact saved marker as well as the ID and revision. The new UUID project omits only that ID, including when other authored markers share its frame. Other markers and their labels remain untouched. No originals or files are deleted or overwritten and no media is opened. There is no general marker batch or rename support.
+
+### Source-only clip slip in a new project copy
+
+`--enable-slip-preview` exposes `preview_slip_clip(project_id, clip_id, delta_frames, expected_revision)` for one ordinary audio or video clip in a saved revision. The signed nonzero frame delta moves the source In and exclusive Out by the same amount. The clip's timeline start, duration, track and media identity stay unchanged. The saved source must contain the complete resulting window. Locked and caption tracks, same-track overlap, AV links, retiming, transitions, fades, time-dependent settings and enabled audio effects are fail-closed. This bounded native subset uses the same frame geometry as browser CUT-15 Slip, not browser Roll or Slide.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-slip-copy SOURCE_ID CLIP_ID TRACK_ID SIGNED_DELTA sha256:REVIEWED_REVISION
+```
+
+This separate opt-in enables read-only slip preview and `apply_approved_slip_copy(project_id, clip_id, track_id, delta_frames, expected_revision)`. The signed offset, clip, track, project and saved revision must match the operator's exact tuple. The copy only changes the selected clip's `sourceIn` and the project identity; all assets and peer clips stay unchanged. The owner-only pinned store publishes at most one never-overwriting UUID copy. The original file and media are not opened for writing, and the operation never reads media, decodes frames, runs programs or communicates externally. MCP returns redacted before/after frame rows only.

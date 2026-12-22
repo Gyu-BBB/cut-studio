@@ -1,0 +1,14 @@
+[
+  {"fps":24,"kind":"video","start":6,"length":10,"source":12,"available":40,"delta":4,"after":16},
+  {"fps":30,"kind":"video","start":6,"length":10,"source":12,"available":40,"delta":-12,"after":0},
+  {"fps":60,"kind":"audio","start":42,"length":14,"source":20,"available":60,"delta":26,"after":46},
+  {"fps":30,"kind":"audio","start":3,"length":10,"source":12,"available":40,"delta":-13,"native":"SLIP_SOURCE_RANGE_INVALID","browser":"source"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":19,"native":"SLIP_SOURCE_RANGE_INVALID","browser":"source"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":0,"native":"SLIP_NO_CHANGE","browser":"zero"},
+  {"fps":25,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":4,"locked":true,"native":"TRACK_LOCKED","browser":"locked"},
+  {"fps":50,"kind":"audio","start":3,"length":10,"source":12,"available":40,"delta":4,"overlap":true,"native":"SLIP_OVERLAP","browser":"overlap"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":4,"retime":true,"native":"RETIME_UNSUPPORTED","browser":"effects"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":4,"linked":true,"native":"LINKED_MEDIA","browser":"link"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":4,"fade":true,"native":"FADES_UNSUPPORTED","browser":"effects"},
+  {"fps":30,"kind":"video","start":3,"length":10,"source":12,"available":40,"delta":4,"transition":true,"native":"TRANSITION_UNSUPPORTED","browser":"transition"}
+]
