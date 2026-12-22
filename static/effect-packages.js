@@ -38,6 +38,7 @@ window.CutStudioEffectPackages=(()=>{
       'Uses built-in visual filters only. Existing effects stay in place and installed packages are not needed to render saved projects.'));
     const ask=payload=>api('/api/effect-packages',payload);
     let list=[],params=[],busy=false;
+    const release=v=>v===null||v===undefined?tr('개정 미지정','Unversioned'):'r'+v;
     const current=()=>list.find(p=>p.id===select.value);
     const init=getSelection();
     const selected=()=>{
@@ -64,7 +65,7 @@ window.CutStudioEffectPackages=(()=>{
     async function reload(id=select.value){
       list=(await ask({action:'list'})).items.filter(p=>p.contract===contract);
       select.replaceChildren(new Option(tr('패키지 선택','Choose a package'),''));
-      for(const p of list)select.append(new Option(p.name+' ('+p.id+')',p.id));
+      for(const p of list)select.append(new Option(p.name+' ('+p.id+') · '+release(p.release),p.id));
       if(list.some(p=>p.id===id))select.value=id;
       rebuild();
     }
@@ -88,7 +89,7 @@ window.CutStudioEffectPackages=(()=>{
         if(item.contract!==contract)throw Error(tr('선택한 클립과 패키지 종류가 달라요.','Package and selected clip types differ.'));
         const message=tr('효과 패키지를 비활성 상태로 설치할까요? 클립은 바뀌지 않아요.',
           'Install this package disabled? This does not change any clip.');
-        if(!box.isConnected||!confirm(message+'\n'+item.name+' ('+item.id+')\n'+item.filters.join(', ')))return;
+        if(!box.isConnected||!confirm(message+'\n'+item.name+' ('+item.id+') · '+release(item.release)+'\n'+item.filters.join(', ')))return;
         await ask({action:'install',manifest});
         await reload(item.id);notify(tr('효과 패키지를 설치했어요.','Effect package installed.'));
       });
@@ -96,6 +97,8 @@ window.CutStudioEffectPackages=(()=>{
     const batchAsk=(action,entries)=>api('/api/effect-packages/batch',{action,entries});
     const rowLabel={
       install:tr('신규 설치','New install'),update:tr('업데이트 (설치 후 비활성)','Update (disabled afterwards)'),
+      rollback:tr('이전 개정으로 복원 (비활성)','Restore older release (disabled afterwards)'),
+      'release-conflict':tr('같은 개정의 내용 또는 패키지 종류 충돌','Release content or package type conflict'),
       invalid:tr('형식 오류 또는 크기 초과','Invalid or oversized manifest'),
       unchanged:tr('같은 내용이 이미 설치됨','Identical package installed'),
       collision:tr('선택 파일의 패키지 ID 중복','Package ID repeats in this selection')
@@ -103,8 +106,8 @@ window.CutStudioEffectPackages=(()=>{
     const dependencies=row=>{
       if(row.action==='missing')return tr('현재 앱에 없는 내장 효과','Built-in filters unavailable in this app')+
         ' ('+row.contract+'): '+row.filters.join(', ');
-      if(row.action==='update')return tr('내장 효과 변경','Built-in filters before → after')+': '+
-        row.installedFilters.join(', ')+' → '+row.item.filters.join(', ');
+      if(['update','rollback'].includes(row.action))return tr('내장 효과 변경','Built-in filters before → after')+': '+
+        row.installedFilters.join(', ')+' → '+row.item.filters.join(', ')+' · '+release(row.installedRelease)+' → '+release(row.item.release);
       return row.item?tr('내장 효과','Built-in filters')+': '+row.item.filters.join(', '):'';
     };
     batchOpen.addEventListener('click',()=>batchPicker.click());
@@ -127,12 +130,12 @@ window.CutStudioEffectPackages=(()=>{
         if(!box.isConnected)return;
         for(const [i,row] of rows.entries()){
           const li=make('li');li.dataset.action=row.action;
-          const name=row.item?' · '+row.item.name+' ('+row.item.id+') · '+row.item.contract+' · v'+row.item.version:'';
-          const revision=row.item?' · '+(row.action==='update'?row.expectedRevision.slice(0,8)+' → ':'')+
+          const name=row.item?' · '+row.item.name+' ('+row.item.id+') · '+row.item.contract+' · '+release(row.item.release)+' · '+tr('형식 v','Schema v')+row.item.version:'';
+          const revision=row.item?' · '+(['update','rollback'].includes(row.action)?row.expectedRevision.slice(0,8)+' → ':'')+
             row.item.revision.slice(0,8):'';
           const dep=dependencies(row);
           const line=make('span',files[i].name+name+revision+(rowLabel[row.action]?' · '+rowLabel[row.action]:'')+(dep?' · '+dep:''));
-          if(['install','update'].includes(row.action)){
+          if(['install','update','rollback'].includes(row.action)){
             const check=make('input');check.type='checkbox';
             const label=make('label');label.append(check,line);li.append(label);
             check.addEventListener('change',status);
@@ -149,9 +152,15 @@ window.CutStudioEffectPackages=(()=>{
       const titles=chosen.map(x=>x.row.item.name+' · '+rowLabel[x.row.action]+' · '+dependencies(x.row));
       const intro=tr('선택 항목을 한 번에 저장할까요? 신규·업데이트 모두 비활성 상태로 저장되며 클립은 변경하지 않아요.',
         'Save selected changes atomically? New or updated packages are disabled; clips do not change.');
-      if(!confirm(intro+'\n'+titles.join('\n')))return;
+      const rollback=chosen.some(x=>x.row.action==='rollback');
+      const rollbackNote=rollback?'\n'+tr(
+        '선택 항목에는 이전 개정 복원이 포함됩니다. 확인하면 목록의 현재 개정을 바꿔요.',
+        'The selection includes restoring an older release. Confirm to replace the current catalog recipe.'
+      ):'';
+      if(!confirm(intro+rollbackNote+'\n'+titles.join('\n')))return;
       const result=await batchAsk('commit',chosen.map(({manifest,row})=>({
-        manifest,expectedRevision:row.expectedRevision,expectedEnabled:row.expectedEnabled,candidateRevision:row.item.revision
+        manifest,expectedRevision:row.expectedRevision,expectedEnabled:row.expectedEnabled,candidateRevision:row.item.revision,
+        ...(row.action==='rollback'?{allowRollback:true}:{})
       })));
       candidates.length=0;batchRows.replaceChildren();
       batchStatus.textContent=tr('설치 / 업데이트: ','Installed / updated: ')+result.installed+' / '+result.updated;

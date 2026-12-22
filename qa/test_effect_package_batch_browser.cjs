@@ -5,13 +5,14 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 (async()=>{
  const c=await launch(),p=c.page;
  try {
-  const visual=fs.readFileSync(path.resolve(__dirname,'../examples/soft-mono.cutfx.json'),'utf8');
+  const visual=JSON.stringify({...JSON.parse(fs.readFileSync(path.resolve(__dirname,'../examples/soft-mono.cutfx.json'),'utf8')),release:1});
   const audio=fs.readFileSync(path.resolve(__dirname,'../examples/voice-presence.cutfx.json'),'utf8');
-  const revision=JSON.stringify({...JSON.parse(visual),name:'Soft Monochrome Revision',
+  const revision=JSON.stringify({...JSON.parse(visual),name:'Soft Monochrome Revision',release:2,
     controls:[{id:'levels',label:'Poster Levels',type:'integer',min:2,max:32,default:8}],
     filters:[{type:'posterize',settings:{levels:{control:'levels'}}}]});
   const missing=JSON.stringify({...JSON.parse(visual),id:'example.unavailable',
     filters:[{type:'futureNativeBlur',settings:{x:{control:'softness'}}}]});
+  const conflict=JSON.stringify({...JSON.parse(visual),name:'Changed Within Release'});
   const third=JSON.stringify({...JSON.parse(visual),id:'example.candidate'});
   const registry=path.join(c.store,'effect-packages-v1.json');
   async function post(route,data,file){
@@ -39,7 +40,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
    await p.click('#effect-packages summary');
   }
   const fixtures={};
-  for(const [name,body] of Object.entries({revision,missing,audio,broken:'{',third,duplicate:third,tooBig:' '.repeat(25000),same:visual})){
+  for(const [name,body] of Object.entries({revision,conflict,missing,audio,broken:'{',third,duplicate:third,tooBig:' '.repeat(25000),same:visual})){
    fixtures[name]=path.join(c.store,name+'.json');fs.writeFileSync(fixtures[name],body);
   }
   let cancel=true,dialogs=0;
@@ -72,6 +73,8 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   assert.deepEqual(backup,JSON.parse(visual));
   assert.deepEqual(fs.readFileSync(registry),registryOriginal);
   assert.deepEqual(fs.readFileSync(file),projectOriginal);
+  assert.deepEqual(await rows(['conflict']),['release-conflict']);
+  assert.equal(await p.$$('#fxpkg-batch-report input[type=checkbox]').then(a=>a.length),0);
   assert.deepEqual(await rows(['same','third','duplicate','tooBig']),['unchanged','collision','collision','invalid']);
   assert.equal(await p.$$('#fxpkg-batch-report input[type=checkbox]').then(a=>a.length),0);
   assert.deepEqual(fs.readFileSync(registry),registryOriginal);
@@ -107,11 +110,18 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   assert.equal(invalid.status,400);
   const decode=f=>execFileSync(ff,['-v','error','-i',f,'-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],
    {maxBuffer:1280*720*4+65536});
+  const release2=(await post('api/effect-packages',{action:'list'})).items.find(i=>i.id===base.item.id);
+  assert.equal(release2.release,2);
+  const r=await fetch(c.info+'api/effect-packages/batch',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
+   body:JSON.stringify({action:'commit',entries:[{manifest:visual,expectedRevision:release2.revision,expectedEnabled:release2.enabled,
+    candidateRevision:base.item.revision}]})});
+  assert.equal(r.status,400);assert.equal((await post('api/effect-packages',{action:'list'})).items[0].release,2);
   const pixels=decode(await download('#export-frame-png','.png'));
-  assert.deepEqual(await rows(['backup']),['update']);
+  assert.deepEqual(await rows(['backup']),['rollback']);
+  assert.match(await p.$eval('#fxpkg-batch-report [data-action=rollback]',e=>e.textContent),/r2 → r1/);
   await selectAll();await p.click('#fxpkg-batch-commit');await status('설치 / 업데이트: 0 / 1');
   const restored=(await post('api/effect-packages',{action:'list'})).items.find(i=>i.id===base.item.id);
-  assert.equal(restored.revision,base.item.revision);assert.equal(restored.enabled,false);
+  assert.equal(restored.revision,base.item.revision);assert.equal(restored.enabled,false);assert.equal(restored.release,1);
   assert.deepEqual(fs.readFileSync(file),snapshot);
   await p.reload({waitUntil:'networkidle0'});
   await p.waitForSelector('.tl-clip');

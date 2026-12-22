@@ -159,3 +159,20 @@ The Mac browser test downloads a real backup, compares it against the original
 recipe, rejects a stale revision, replaces then restores the recipe by explicit
 confirmation, checks the original catalog revision is restored disabled, and
 checks identical decoded RGBA and unchanged saved project bytes before/after.
+
+## Compare package releases before updating
+
+Recipe authors can include an optional integer `release` (1–9999); this is
+independent of the envelope's fixed `version: 1`. Older packages stay readable
+and are labelled Unversioned. Inspection distinguishes schema, recipe release,
+local filename, before/after built-in filters, and short content revision. A
+filename is source context, not trusted publisher information. For an installed
+ID, identical bytes by canonical revision are unchanged; a different payload
+claiming the same release or a changed contract is not eligible for install.
+A higher release is an update; an older release or an unversioned recipe
+replacing a numbered one is an explicitly labelled rollback. Such rollback
+requires an additional affirmative flag derived from the operator's explicit
+confirmation, checked together with the inspected source/destination revisions.
+An invalid entry does not prevent unrelated explicitly selected valid entries
+from proceeding. Updates and rollbacks still leave applied project effects and
+saved clips untouched. The manifest does not auto-fetch resources or run code.

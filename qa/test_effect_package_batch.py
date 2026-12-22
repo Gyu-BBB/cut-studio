@@ -32,6 +32,29 @@ class BatchTest(unittest.TestCase):
     def handle(self,action,**extra):
         return effect_packages.handle(dict(action=action,**extra),self.data,server.write_json,server.normalize_effects)
 
+    def test_release_revision_conflicts_and_downgrade_authorization(self):
+        self.assertEqual(self.plan(json.dumps(json.loads(VIS)|{'release':True})),[dict(action='invalid')])
+        version1=json.dumps(json.loads(VIS)|{'release':1})
+        version2=json.dumps(json.loads(VIS)|{'release':2})
+        self.handle('install',manifest=version1)
+        conflict=json.dumps(json.loads(VIS)|{'release':1,'name':'Conflicting Recipe'})
+        self.assertEqual(self.plan(conflict)[0]['action'],'release-conflict')
+        row=self.plan(version2)[0]
+        self.assertEqual(row['installedRelease'],1)
+        self.assertEqual(self.commit((row,version2)),dict(installed=0,updated=1))
+        row=self.plan(version1)[0]
+        self.assertEqual(row['action'],'rollback')
+        before=self.registry.read_bytes()
+        with self.assertRaisesRegex(ValueError,'변경 없이 중단'):
+            self.commit((row,version1))
+        self.assertEqual(self.registry.read_bytes(),before)
+        self.assertEqual(self.plan(VIS)[0]['action'],'rollback')
+        restored=effect_packages.batch(dict(action='commit',entries=[dict(manifest=version1,
+            expectedRevision=row['expectedRevision'],expectedEnabled=row['expectedEnabled'],
+            candidateRevision=row['item']['revision'],allowRollback=True)]),self.data,server.write_json)
+        self.assertEqual(restored,dict(installed=0,updated=1))
+        self.assertEqual(self.handle('list')['items'][0]['release'],1)
+
     def test_mixed_rows_update_and_atomic_failure(self):
         first, invalid, later=self.plan(VIS,'{',AUD)
         self.assertEqual([r['action'] for r in (first,invalid,later)],['install','invalid','install'])

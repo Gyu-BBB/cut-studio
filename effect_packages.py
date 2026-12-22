@@ -74,7 +74,11 @@ def _manifest(text):
 
 
 def _verify(doc):
-    _keys(doc, {'schema','version','id','name','contract','controls','filters'})
+    fields={'schema','version','id','name','contract','controls','filters'}
+    if not isinstance(doc,dict) or doc.keys()-fields-{'release'} or not fields<=doc.keys():
+        raise ValueError(BAD)
+    if 'release' in doc and (type(doc['release']) is not int or not 1<=doc['release']<=9999):
+        raise ValueError(BAD)
     if doc['schema'] != SCHEMA or type(doc['version']) is not int or doc['version'] != 1 or not isinstance(doc['contract'],str) or doc['contract'] not in CONTRACTS:
         raise ValueError(BAD)
     _id(doc['id']); _label(doc['name'])
@@ -159,7 +163,7 @@ def _revision(doc):
 def _summary(item):
     doc = item['manifest']
     return {k:doc[k] for k in ('id','name','version','contract','controls')} | {
-        'filters':[f['type'] for f in doc['filters']], 'enabled':item['enabled'], 'revision':_revision(doc)}
+        'filters':[f['type'] for f in doc['filters']], 'enabled':item['enabled'], 'revision':_revision(doc), 'release':doc.get('release')}
 
 
 def handle(request, data, write_json, normalize_effects):
@@ -256,10 +260,18 @@ def _batch_rows(manifests, items):
         installed = items.get(doc['id'])
         revision = _revision(installed['manifest']) if installed else None
         summary = _summary({'manifest':doc,'enabled':False})
+        previous = _summary(installed) if installed else None
+        release = summary['release']
+        previous_release = previous['release'] if previous else None
         action = 'install' if not installed else 'unchanged' if revision==summary['revision'] else 'update'
+        if action=='update':
+            if previous['contract']!=summary['contract'] or previous_release is not None and previous_release==release:
+                action='release-conflict'
+            elif previous_release is not None and (release is None or release<previous_release):
+                action='rollback'
         rows.append({'action':action,'item':summary,'expectedRevision':revision,
                      'expectedEnabled':installed['enabled'] if installed else None,
-                     **({'installedFilters':_summary(installed)['filters']} if action=='update' else {})})
+                     **({'installedFilters':previous['filters'],'installedRelease':previous_release} if previous else {})})
     counts = {}
     for row in rows:
         if 'item' in row:
@@ -281,7 +293,11 @@ def batch(request, data, write_json):
     else:
         texts = []
         for entry in entries:
-            _keys(entry,{'manifest','expectedRevision','expectedEnabled','candidateRevision'})
+            normal={'manifest','expectedRevision','expectedEnabled','candidateRevision'}
+            if not isinstance(entry,dict) or not normal<=entry.keys() or entry.keys()-normal-{'allowRollback'}:
+                raise ValueError(BAD)
+            if 'allowRollback' in entry and entry['allowRollback'] is not True:
+                raise ValueError(BAD)
             if (not _valid_revision(entry['candidateRevision'])
                     or entry['expectedRevision'] is not None and not _valid_revision(entry['expectedRevision'])
                     or entry['expectedEnabled'] is not None and type(entry['expectedEnabled']) is not bool):
@@ -299,7 +315,7 @@ def batch(request, data, write_json):
         if len(items)+incoming>REGISTRY_CAP:
             raise ValueError('효과 패키지 설치 한도(20개)를 넘어서 아무것도 변경하지 않았어요.')
         for entry,row in zip(entries,rows,strict=True):
-            if (row['action'] not in ('install','update') or entry['expectedRevision']!=row['expectedRevision']
+            if (row['action'] not in ('install','update','rollback') or (entry.get('allowRollback') is True)!=(row['action']=='rollback') or entry['expectedRevision']!=row['expectedRevision']
                     or entry['candidateRevision']!=row['item']['revision']
                     or entry['expectedEnabled'] is not row['expectedEnabled']):
                 raise ValueError(STALE)
