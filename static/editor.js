@@ -1475,7 +1475,8 @@
   function sourceMedia(c){
     const a=sourceOf(c);if(!a)return null;
     let m=mediaByClip.get(c.id);
-    if(m&&m.asset===a.id)return m.el;
+    const rgbOriginal=window.CutStudioAdjustment?.videoRoute(project,c,a)==='original';
+    if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal)return m.el;
     if(m)releaseItem(m);
     const n=document.createElement(c.kind==='image'?'img':c.kind==='audio'?'audio':'video');
     if(c.kind!=='image'){n.preload='auto';n.playsInline=true;}
@@ -1484,7 +1485,7 @@
       if(!playing)syncAndDraw(false);
       else if(c.reverseVideo||c.speedCurve||transportRate<0)syncAndDraw(false,null,true);
     });
-    n.src=(c.reverseVideo||c.speedCurve)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id});return n;
+    n.src=(c.reverseVideo||c.speedCurve||rgbOriginal)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id,rgbOriginal});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
     const elapsed=t-c.start, left=c.duration-elapsed;
@@ -1499,6 +1500,7 @@
     }
     return Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),time));
   }
+  const rgbVideoWarned=new Set();
   const mosaicWarned=new Set(),outlineWarned=new Set(),glossWarned=new Set(),styledBlendWarned=new Set();
   let styleBlendCanvas;
   function syncAndDraw(force=false,snap=null,decoded=false){
@@ -1612,7 +1614,12 @@
         let adjusted;
         try{
           const stable=c.stabilization?window.CutStudioStabilization.apply(media,c.stabilization,t-c.start,aw,ah):media;
-          adjusted=window.CutStudioAdjustment?.apply(project,c,stable,aw,ah)??stable;
+          const rgb=window.CutStudioAdjustment;
+          if(rgb?.videoRoute(project,c,a)==='unsupported'){
+            if(snap)snap.incomplete=true;
+            if(!snap&&!rgbVideoWarned.has(c.id)){rgbVideoWarned.add(c.id);notify(rgb.videoMessage(),true);}
+          }
+          adjusted=rgb?.apply(project,c,stable,aw,ah,a)??stable;
         }
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
@@ -1769,7 +1776,7 @@
         if(c.kind==='text')continue;
         const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');
-        cleanup.push(m);m.src=(c.reverseVideo||c.speedCurve)?a.url:a.previewUrl||a.url;
+        cleanup.push(m);m.src=(c.reverseVideo||c.speedCurve||window.CutStudioAdjustment?.videoRoute(project,c,a)==='original')?a.url:a.previewUrl||a.url;
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);

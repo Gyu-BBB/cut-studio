@@ -198,13 +198,15 @@
 <dialog id="adjustment-dialog" aria-labelledby="adjustment-heading">
 <header class="modal-head"><h2 id="adjustment-heading">하위 트랙 조정</h2><button id="adjustment-close" type="button" aria-label="닫기" title="닫기">×</button></header>
 <form id="adjustment-form">
-  <p>제어 트랙 아래에서 선택한 그룹의 정지 이미지만 보정합니다. 영상과 텍스트는 그대로 유지됩니다. 여러 그룹을 선택하려면 Command 또는 Ctrl을 누르세요.</p>
+  <p>제어 트랙 아래에서 선택한 그룹의 정지 이미지를 보정합니다. 영상은 RGB에서 직접 선택한 경우만 적용됩니다. 여러 그룹을 선택하려면 Command 또는 Ctrl을 누르세요.</p>
   <div class="adjustment-fields"><label>제어 트랙<select id="adjustment-owner"></select></label><label>대상 하위 그룹<select id="adjustment-target" multiple size="4" required></select></label></div>
   <div class="adjustment-fields"><label><input id="adjustment-enabled" type="checkbox">보정 켜기</label><label id="adjustment-amount-row">밝기 (%)<input id="adjustment-amount" type="number" min="-50" max="50" step="1"></label></div>
   <fieldset id="adjustment-rgb-row" class="adjustment-fields" hidden><legend>RGB 채널 가감 (−64~64)</legend>
     <label>빨강<input id="adjustment-red" type="number" min="-64" max="64" step="1" value="0"></label>
     <label>초록<input id="adjustment-green" type="number" min="-64" max="64" step="1" value="0"></label>
     <label>파랑<input id="adjustment-blue" type="number" min="-64" max="64" step="1" value="0"></label>
+    <label><input id="adjustment-video" type="checkbox">호환 영상에도 RGB 적용</label>
+    <p>새로 가져온 짧은 BT.709 H.264 원본 중 프로젝트와 프레임률이 같은 일반 컷만 지원합니다.</p>
   </fieldset>
   <div class="adjustment-fields"><label>X (%)<input id="adjustment-x" type="number" min="0" max="99" step=".01"></label><label>Y (%)<input id="adjustment-y" type="number" min="0" max="99" step=".01"></label>
     <label>너비 (%)<input id="adjustment-width" type="number" min="1" max="100" step=".01"></label><label>높이 (%)<input id="adjustment-height" type="number" min="1" max="100" step=".01"></label></div>

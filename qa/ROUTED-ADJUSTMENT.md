@@ -20,8 +20,8 @@ Both slots are native, and native reopen or portable package preserves
 each selection and mask. Any nonzero enabled route must have an unmuted
 control track above the target. This is a static full-sequence source-local
 effect on supported still images (1,920 px maximum per source side);
-it does not adjust video frames, text, a nested/composited layer group,
-or HDR. Native preview, standalone frame PNG, and the normal video
+it does not adjust video frames by default (see the optional video
+path below), text, a nested/composited layer group, or HDR. Native preview, standalone frame PNG, and the normal video
 renderer use the same ordering. The shared render input budget is still
 24 million adjusted source pixels, counting each enabled pass separately.
 Exchange and restricted styled-PNG renders retain their explicit
@@ -31,3 +31,33 @@ Mac Chrome: `node qa/test_rgb_group_adjustment_browser.cjs`
 checks independent edits and enable switches, original-byte and outside-
 mask/group equality, an untouched video on a routed track, save/reopen
 and portable preservation, and actual PNG and decoded MP4.
+
+### Optional RGB on certified moving-video sources
+
+Check **Also apply RGB to compatible video** on the RGB slot. Existing
+projects remain still-only without that explicit flag. Video import
+certifies newly imported MP4/M4V H.264 8-bit 4:2:0, limited-range BT.709,
+square-pixel progressive originals up to 15 seconds. Verification uses
+actual monotonically indexed **presentation** timestamps and constant
+packet durations rather than trusting only nominal/average FPS;
+24/25/30 fps must match the project. Older imports lacking this evidence
+need re-importing. Qualified video uses the original instead of its proxy
+while the route is active.
+
+Only plain opaque forward 1× cuts of up to 180 frames, with source in-point
+zero, fixed even raster size and integer placement, are covered. Source and
+fitted rasters are limited to 640 px on either side and 307,200 total
+pixels, with a 48-million-pixel-frame render budget. Retimed/reversed or
+frozen video, transitions, multicam, linked/detached sound, rotation,
+crops/fades, tracking, additional clip effects, HDR, alpha video and VFR
+are excluded. The independent brightness adjustment remains still-only.
+Unsupported targeted clips block saving the proposed RGB route or prevent
+export if a later edit made that route ineligible.
+
+The moving RGB pass operates after the normal resize-to-RGBA, touching
+only mask pixels. Mac Chrome `node qa/test_rgb_video_adjustment_browser.cjs`
+checks live playback and actual frame samples from start through the last
+frame, independently compares decoded H.264 and exported PNG sequence,
+checks bit-exact outside-mask, other-video, and artwork RGB with the route
+on/off, and verifies save/reopen, portable re-certification, and untouched
+source bytes.

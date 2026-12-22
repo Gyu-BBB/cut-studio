@@ -15,6 +15,9 @@ def normalize(d, tracks, *, color=False):
         raise ValueError(INVALID)
     v=d['version']
     fields={'version','ownerId','enabled','bounds','targetId' if v==1 else 'targetIds','rgb' if color else 'amount'}
+    if color and 'includeVideo' in d:
+        if type(d['includeVideo']) is not bool:raise ValueError(INVALID)
+        fields.add('includeVideo')
     if set(d)!=fields or type(d['enabled']) is not bool:raise ValueError(INVALID)
     if color:
         rgb=d['rgb']

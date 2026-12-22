@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
-import layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity, range_prefix
@@ -587,6 +587,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if kind=='video':
         reverse_info=clip_retime.reverse_source_info(v,ext,not audio or browser_aac(primary_audio))
         if reverse_info:asset['reverseSource']=reverse_info
+        eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,file_input)
+        if eligible_rgb:asset['rgbVideoSource']=eligible_rgb
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata
     preview=None
@@ -903,6 +905,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         matte_tracks,matte_sources=track_matte.sources(project)
         enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
+        rgb_video=rgb_video_adjustment.plan(project,region,matte_tracks)
         styled=layer_style_output.plans(project,region,read_asset,matte_tracks,export_format,output_dimensions) if isolated_assets is None else {}
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
@@ -1018,14 +1021,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         chain+=['setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=up',
                                 stabilization.crop(c['stabilization']['offsets']),f'setpts=PTS+{start:.6f}/TB']
                     if kind!='text':
-                        adjust=[recipe for recipe in routed if c['trackId'] in adjustment_layers.targets(recipe)] if kind=='image' and adjustment_layers.supported(a) else []
-                        if adjust:
+                        adjust=([recipe for recipe in routed if c['trackId'] in adjustment_layers.targets(recipe)] if kind=='image' and adjustment_layers.supported(a)
+                                else [recipe for recipe in routed if recipe['version']==3] if c['id'] in rgb_video else [])
+                        if adjust and kind=='image':
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
                         static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
-                        if adjust:static_effect=True
+                        if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
                         if soft_focus_keys and any(key['v'] for key in soft_focus_keys):
                             # The filter follows the visual stack and precedes masks. Retain timeline PTS.
@@ -1034,10 +1038,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             soft_focus_keys=None
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
-                        for recipe in adjust:chain+=adjustment_layers.filters(recipe)
+                        if kind=='image':
+                            for recipe in adjust:chain+=adjustment_layers.filters(recipe)
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
                         chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']
+                        if c['id'] in rgb_video:
+                            # Apply after the normal YUV-to-RGBA resize so the
+                            # unmasked RGB bytes are identical to the normal path.
+                            for recipe in adjust:chain+=adjustment_layers.filters(recipe)
                         if c.get('lutId'):
                             lut=DATA/'luts'/(c['lutId']+'.cube')
                             chain += [f"lut3d=file={localpath(lut)}:interp=trilinear",'format=rgba']
@@ -1726,6 +1735,7 @@ class Handler(BaseHTTPRequestHandler):
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
                 layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],export_format,output_dimensions)
+                rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
                 target=loudness_export.target(request.get('loudnessTarget'),export_format==png_sequence.PRESET)
                 peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
