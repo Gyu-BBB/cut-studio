@@ -76,7 +76,10 @@
     return data;
   }
   const json = (path, obj) => api(path, JSON.stringify(obj), {'Content-Type':'application/json'});
-  const anim = () => project.clips.length ? Math.max(...project.clips.map(c=>c.start+c.duration)) : 0;
+  const anim = () => {
+    const refs=window.CutStudioTrackMatte.sourceRefs(project);
+    return Math.max(0,...project.clips.filter(c=>!refs.has(c.trackId)).map(c=>c.start+c.duration));
+  };
   const timecode = t => { const f = Math.max(0,Math.round(t*project.fps)); const s = Math.floor(f/project.fps); return [Math.floor(s/60),s%60,f%project.fps].map(x=>String(x).padStart(2,'0')).join(':'); };
   const shortTime = t => {const s = Math.floor(t);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
   const frameCount = n => Math.floor(Number(n)*project.fps+.5+1e-8);
@@ -1257,6 +1260,7 @@
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
+    window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
@@ -1343,8 +1347,9 @@
     const t=snap?.time??playhead, active=new Set();
     let diagnostics=0;
     const tracks=Object.fromEntries(project.tracks.map((tr,i)=>[tr.id,{...tr,order:i}]));
-    const trScene=project.clips.filter(c=>!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
-    const view=project.clips.filter(c=>t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
+    const matteApi=window.CutStudioTrackMatte, matteTracks=matteApi.sourceRefs(project);
+    const trScene=project.clips.filter(c=>!matteTracks.has(c.trackId)&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
+    const view=project.clips.filter(c=>!matteTracks.has(c.trackId)&&t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
     const reverse=!snap&&playing&&transportRate<0;
     if(reverse){
@@ -1434,7 +1439,7 @@
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
         const filters=viz.softFocus>0?[...(c.effects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:c.effects;
-        const colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale))??graded):graded;
+        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale))??graded):graded;
         if(snap&&(c.lutId&&graded===adjusted||filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         if(colored===graded&&c.effects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
           // Never draw the unfiltered source if this privacy effect fell back.
@@ -1442,6 +1447,17 @@
             mosaicWarned.add(c.id);notify('미리보기에서 모자이크를 적용하지 못해 해당 클립을 가렸어요. 정확한 결과는 합성 내보내기로 확인하세요.',true);
           }
           draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;
+        }
+        if(c.trackMatte){
+          const source=matteApi.png(project,c.trackMatte.track,c);
+          const m=source&&(snap?snap.media.get(source.id):sourceMedia(source));
+          if(m?.complete&&m.naturalWidth){
+            try{
+              const iw=colored.videoWidth||colored.naturalWidth||colored.width, ih=colored.videoHeight||colored.naturalHeight||colored.height;
+              colored=matteApi.apply(colored,m,c.trackMatte.mode,iw,ih,aw*size,ah*size);
+            }catch{colored=null;}
+          }else colored=null;
+          if(!colored){if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         }
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
         try{
@@ -1482,7 +1498,8 @@
     const live=project.clips.filter(c=>project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(window.CutStudioTransitions?.spatialAt(live,time))
       throw Error(stillCanvas?message('푸시·슬라이드 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push or slide transitions.'):tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
-    const active=project.clips.filter(c=>c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
+    const matteApi=window.CutStudioTrackMatte, matteTracks=matteApi.sourceRefs(project);
+    const active=project.clips.filter(c=>!matteTracks.has(c.trackId)&&c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(active.some(c=>c.kind==='text'&&!availableTitleFonts.includes(c.fontFamily??titleFonts[0])))throw Error(tr('내보내기 전에 누락 글꼴을 선택해 교체하세요.'));
     if(!single&&active.some(c=>c.blendMode&&c.blendMode!=='normal'))throw Error(tr('혼합 모드는 레이어 PSD로 보존할 수 없어요. 합성 PNG를 저장하세요.'));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
@@ -1490,6 +1507,12 @@
     if(active.filter(c=>c.kind!=='text').length>24||(single?1:tracks.length+1)*width*height*4>96*1024**2)
       throw Error(stillCanvas?message('이 프레임은 정지 이미지 내보내기 한도를 넘어요.','This frame exceeds still image export limits.'):png?message('이 프레임은 PNG 내보내기 한도를 넘어요.','This frame exceeds PNG export limits.'):
         tr('이 프레임은 PSD 레이어 내보내기 한도를 넘어요.'));
+    const loadable=new Map(active.map(c=>[c.id,c]));
+    for(const c of active)if(c.trackMatte){
+      const m=matteApi.png(project,c.trackMatte.track,c);
+      if(!m)throw Error(unreadable());
+      loadable.set(m.id,m);
+    }
     const media=new Map(), cleanup=[];
     function wait(el,ready,events){
       return new Promise((resolve,reject)=>{
@@ -1502,7 +1525,7 @@
     }
     try{
       await document.fonts.ready;
-      for(const c of active){
+      for(const c of loadable.values()){
         if(c.kind==='text')continue;
         const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');

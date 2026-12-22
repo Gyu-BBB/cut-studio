@@ -35,7 +35,9 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+import track_matte
+
+UI_ASSETS = {'track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -495,6 +497,7 @@ def exchange_project(raw):
     if any(c.get('stampDocument') for c in project['clips']):
         raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
+    if any(c.get('trackMatte') for c in project['clips']):raise ValueError(track_matte.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
         raise ValueError(mask_compound.INTERCHANGE)
     if any(c['maskShape']=='polygon' and c.get('maskKeys') for c in project['clips']):
@@ -752,6 +755,11 @@ def validate(d, *, isolated_assets=None):
             peer=cleanid(c.get('avPeerId'))
             if not peer:raise ValueError('영상·오디오 링크가 일치하지 않아요.')
             patch['avPeerId']=peer
+        matte=c.get('trackMatte')
+        if matte is not None:
+            if kind not in ('image','video') or not isinstance(matte,dict) or not cleanid(matte.get('track')) or matte.get('mode') not in ('alpha','luma'):
+                raise ValueError(track_matte.ERROR)
+            patch['trackMatte']={'track':matte['track'],'mode':matte['mode']}
         clips[c['id']]=patch
     for c in clips.values():
         if 'avPeerId' not in c:continue
@@ -825,7 +833,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         transparent=bool(sequence) or export_format=='prores4444Alpha'
         observed_codec,observed_path=hardware_diagnostics.media_encoder(codec_args)
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
-        duration=max(c['start']+c['duration'] for c in project['clips'])
+        duration=track_matte.end_time(project)
+        if not duration:raise ValueError(track_matte.ERROR)
         fps=project['fps']; duration=round(duration*fps)/fps
         effective=duration if region is None else (region[1]-region[0])/fps
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
@@ -849,7 +858,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     for t in project['tracks'] if not t['muted'] and (not solo or t['id'] in solo)}
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
-        enabled=[c for c in ordered if c['trackId'] not in muted]
+        matte_tracks,matte_sources=track_matte.sources(project)
+        enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
@@ -984,6 +994,22 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             if soft_focus_pixel_frames>MAX_SOFT_FOCUS_PIXEL_FRAMES:
                                 raise ValueError('소프트 블러 키프레임의 출력 계산량이 너무 커요. 해상도, 길이 또는 대상 클립 수를 줄이세요.')
                             chain.append(animated_soft_focus_filter(soft_focus_keys,start,d))
+                        if c['id'] in matte_sources:
+                            aid=matte_sources[c['id']]
+                            _,mpath=isolated_assets[aid] if isolated_assets is not None else read_asset(aid)
+                            if mpath.suffix.lower()!='.png' or isolated_assets is not None:
+                                raise ValueError(track_matte.ERROR)
+                            matte_input=nxt;nxt+=1
+                            args+=file_input('.png')+['-framerate',str(fps),'-i',str(mpath)]
+                            begin=0 if static_effect or static_refined_mask else start
+                            coverage=track_matte.mask_filter(c['trackMatte']['mode'],cw,ch,begin)
+                            graph.extend([
+                                ','.join(chain)+f',format=rgba,split=2[mtbase{i}][mtin{i}]',
+                                f'[mtin{i}]alphaextract[mtalpha{i}]',
+                                f'[{matte_input}:v]{coverage}[mtcoverage{i}]',
+                                f'[mtalpha{i}][mtcoverage{i}]blend=all_mode=multiply:repeatlast=1[mtproduct{i}]',
+                                f'[mtbase{i}][mtproduct{i}]alphamerge[mtout{i}]'])
+                            chain=[f'[mtout{i}]format=rgba']
                         if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
@@ -1558,14 +1584,14 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=='/api/render-range':
                     bounds=d['exportRange']
                     fps=d['fps']
-                    end=round(max((c['start']+c['duration'] for c in d['clips']),default=0)*fps)
+                    end=round(track_matte.end_time(d)*fps)
                     if 'in' not in bounds or 'out' not in bounds:
                         raise ValueError('내보낼 구간의 시작과 끝을 지정하세요.')
                     region=(round(bounds['in']*fps),round(bounds['out']*fps))
                     if not 0<=region[0]<region[1]<=end:
                         raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
                 project_fps=d['fps']
-                length=region[1]-region[0] if region else round(max((c['start']+c['duration'] for c in d['clips']),default=0)*project_fps)
+                length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
