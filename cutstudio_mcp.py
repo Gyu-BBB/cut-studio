@@ -1308,6 +1308,39 @@ class RgbCurveMidpointCopy(RgbCurveMidpointFields):
     sourceRevision: str
 
 
+PosterizeLevelsValue=Annotated[int,Field(ge=2,le=32,strict=True)]
+
+
+class PosterizeLevelsArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    levels: PosterizeLevelsValue
+    expected_revision: Revision
+
+
+class PosterizeLevelsFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    beforeLevels: PosterizeLevelsValue
+    targetLevels: PosterizeLevelsValue
+    filesVerified: Literal[False]
+
+
+class PosterizeLevelsPreview(PosterizeLevelsFields):
+    kind: Literal['posterize_levels_preview']
+
+
+class PosterizeLevelsCopy(PosterizeLevelsFields):
+    kind: Literal['posterize_levels_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class SharpenAmountArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3370,6 +3403,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_rgb_curve_midpoint_copy': (TypeAdapter(RgbCurveMidpointArguments),RgbCurveMidpointArguments.__required_keys__, 'INVALID_RGB_CURVE_MIDPOINT_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_sharpen_amount_copy': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_COPY_ARGUMENTS'),
+        'preview_posterize_levels': (TypeAdapter(PosterizeLevelsArguments),PosterizeLevelsArguments.__required_keys__, 'INVALID_POSTERIZE_LEVELS_PREVIEW_ARGUMENTS'),
+        'apply_approved_posterize_levels_copy': (TypeAdapter(PosterizeLevelsArguments),PosterizeLevelsArguments.__required_keys__, 'INVALID_POSTERIZE_LEVELS_COPY_ARGUMENTS'),
         'preview_lens_amount': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_lens_amount_copy': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_COPY_ARGUMENTS'),
         'preview_mask_feather': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_PREVIEW_ARGUMENTS'),
@@ -3741,6 +3776,8 @@ def create_server(
     allow_rgb_curve_midpoint_copy=False,
     allow_sharpen_amount_preview=False,
     allow_sharpen_amount_copy=False,
+    allow_posterize_levels_preview=False,
+    allow_posterize_levels_copy=False,
     allow_lens_amount_preview=False,
     allow_lens_amount_copy=False,
     allow_track_rename_preview=False,
@@ -3900,6 +3937,8 @@ def create_server(
         allow_rgb_curve_midpoint_copy,
         allow_sharpen_amount_preview,
         allow_sharpen_amount_copy,
+        allow_posterize_levels_preview,
+        allow_posterize_levels_copy,
         allow_lens_amount_preview,
         allow_lens_amount_copy,
         allow_track_rename_preview,
@@ -3943,6 +3982,7 @@ def create_server(
         'Cut Studio Approved Effect Order Copy' if allow_effect_order_copy else
         'Cut Studio Approved RGB Curve Midpoint Copy' if allow_rgb_curve_midpoint_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
+        'Cut Studio Approved Posterize Levels Copy' if allow_posterize_levels_copy else
         'Cut Studio Approved Lens Amount Copy' if allow_lens_amount_copy else
         'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
         'Cut Studio Approved Sync Ripple Trim Copy' if allow_sync_ripple_copy else
@@ -4970,6 +5010,29 @@ def create_server(
                                             amount:SharpenAmountValue,expected_revision:Revision)->SharpenAmountCopy:
             """Set one approved native sharpen amount in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,amount,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_posterize_levels_preview or allow_posterize_levels_copy:
+        from mcp_posterize_levels import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_posterize_levels(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 levels:PosterizeLevelsValue,expected_revision:Revision)->PosterizeLevelsPreview:
+            """Preview the exact palette levels for one existing canonical native posterize row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,levels,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_posterize_levels_copy:
+        from mcp_posterize_levels import ApprovedPosterizeLevelsCopyStore
+        if not isinstance(store,ApprovedPosterizeLevelsCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_posterize_levels_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            levels:PosterizeLevelsValue,expected_revision:Revision)->PosterizeLevelsCopy:
+            """Set one approved native posterize levels in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,levels,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_lens_amount_preview or allow_lens_amount_copy:
@@ -6183,6 +6246,11 @@ def main():
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','AMOUNT','REVISION'),
                        help='Allow one exact 0–200 native sharpen amount in a new project only.')
+    modes.add_argument('--enable-posterize-levels-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native posterize levels preview.')
+    modes.add_argument('--approve-posterize-levels-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','LEVELS','REVISION'),
+                       help='Allow one exact 2–32 native posterize levels in a new project only.')
     modes.add_argument('--enable-lens-amount-preview',action='store_true',
                        help='Enable read-only exact-revision existing native signed lens amount preview.')
     modes.add_argument('--approve-lens-amount-copy',nargs=5,action='append',
@@ -6772,6 +6840,14 @@ def main():
             if target not in {str(x) for x in range(201)}:
                 raise ReadFault('INVALID_SHARPEN_AMOUNT_COPY_APPROVAL')
             store=ApprovedSharpenAmountCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
+        elif args.approve_posterize_levels_copy is not None:
+            from mcp_posterize_levels import ApprovedPosterizeLevelsCopyStore
+            if len(args.approve_posterize_levels_copy)!=1:
+                raise ReadFault('INVALID_POSTERIZE_LEVELS_COPY_APPROVAL')
+            pid,cid,tid,target,rev=args.approve_posterize_levels_copy[0]
+            if target not in {str(x) for x in range(2,33)}:
+                raise ReadFault('INVALID_POSTERIZE_LEVELS_COPY_APPROVAL')
+            store=ApprovedPosterizeLevelsCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
         elif args.approve_lens_amount_copy is not None:
             from mcp_lens_amount import ApprovedLensAmountCopyStore
             if len(args.approve_lens_amount_copy)!=1:
@@ -7171,6 +7247,8 @@ def main():
                       allow_rgb_curve_midpoint_copy=args.approve_rgb_curve_midpoint_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
                       allow_sharpen_amount_copy=args.approve_sharpen_amount_copy is not None,
+                      allow_posterize_levels_preview=args.enable_posterize_levels_preview,
+                      allow_posterize_levels_copy=args.approve_posterize_levels_copy is not None,
                       allow_lens_amount_preview=args.enable_lens_amount_preview,
                       allow_lens_amount_copy=args.approve_lens_amount_copy is not None,
                       allow_mask_feather_preview=args.enable_mask_feather_preview,

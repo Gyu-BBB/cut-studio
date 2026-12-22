@@ -59,6 +59,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-lens-amount-copy':('project','clip','v1','-24',rev),
                 '--approve-effect-order-copy':('project','clip','v1','swap_adjacent_pair',rev),
                 '--approve-rgb-curve-midpoint-copy':('project','clip','v1','red','73',rev),
+                '--approve-posterize-levels-copy':('project','clip','v1','5',rev),
                 '--approve-sharpen-amount-copy':('project','clip','v1','125',rev),
                 '--approve-sdr-white-balance-copy':('project','clip','v1','-20','34',rev),
                 '--approve-sdr-exposure-copy':('project','clip','v1','-12',rev),
@@ -198,7 +199,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-color-controls-preview',
                     '--enable-sdr-white-balance-preview',
                     '--enable-effect-order-preview',
-                    '--enable-rgb-curve-midpoint-preview','--enable-sharpen-amount-preview',
+                    '--enable-rgb-curve-midpoint-preview','--enable-sharpen-amount-preview','--enable-posterize-levels-preview',
                     '--enable-lens-amount-preview',
                     '--enable-mask-feather-preview',
                     '--enable-title-color-preview',
@@ -249,6 +250,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_sdr_grade_exposure'],'bounded')
                 self.assertEqual(gaps['ordinary_sdr_white_balance'],'bounded')
                 self.assertEqual(gaps['ordinary_sharpen_amount'],'bounded')
+                self.assertEqual(gaps['ordinary_posterize_levels'],'bounded')
                 self.assertEqual(gaps['ordinary_lens_amount'],'bounded')
                 self.assertEqual(gaps['ordinary_mask_feather'],'bounded')
                 self.assertEqual(gaps['ordinary_directional_blur'],'bounded')
