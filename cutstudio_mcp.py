@@ -33,6 +33,7 @@ from clip_opacity_edit import OPACITY_PERCENT_MIN, OPACITY_PERCENT_MAX
 from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX
 from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
+from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
@@ -3970,6 +3971,8 @@ class ScopedToolServer(MCPServer):
                              'list_pcm_placement_sources':ShotCatalogArguments.__optional_keys__}
 
     async def call_tool(self, name, arguments, context=None):
+        if name=='list_native_transitions' and (not isinstance(arguments,dict) or arguments):
+            raise ToolError('INVALID_TRANSITION_CATALOG_ARGUMENTS')
         if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
             raise ToolError('INVALID_CAPABILITY_REPORT_ARGUMENTS')
         if name in self._contracts:
@@ -4000,6 +4003,7 @@ def create_server(
     allow_delete_copy=False,
     allow_duplicate_copy=False,
     allow_capability_report=False,
+    allow_transition_catalog=False,
     allow_marker_preview=False,
     allow_marker_copy=False,
     allow_marker_move_preview=False,
@@ -4178,6 +4182,7 @@ def create_server(
         allow_delete_copy,
         allow_duplicate_copy,
         allow_capability_report,
+        allow_transition_catalog,
         allow_marker_preview,
         allow_marker_copy,
         allow_marker_move_preview,
@@ -4613,6 +4618,12 @@ def create_server(
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+    if allow_transition_catalog:
+        @server.tool(annotations=safety)
+        def list_native_transitions()->TransitionCatalog:
+            """List native transition types, bilingual labels, and constraints, without project or media reads."""
+            return transition_catalog()
 
     if allow_track_solo_preview or allow_track_solo_copy:
         @server.tool(annotations=safety)
@@ -7064,6 +7075,8 @@ def main():
     modes.add_argument('--approve-marker-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
+    modes.add_argument('--enable-transition-catalog',action='store_true',
+                       help='Enable the static read-only native transition catalog.')
     modes.add_argument('--enable-capability-report',action='store_true',
                        help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-loudness-range-render-job',nargs=6,action='append',
@@ -7892,6 +7905,7 @@ def main():
                       allow_delete_copy=args.approve_delete_copy is not None,
                       allow_duplicate_copy=args.approve_duplicate_copy is not None,
                       allow_capability_report=args.enable_capability_report,
+                      allow_transition_catalog=args.enable_transition_catalog,
                       allow_marker_preview=args.enable_marker_placement_preview,
                       allow_marker_copy=args.approve_marker_copy is not None,
                       allow_marker_move_preview=args.enable_marker_move_preview,

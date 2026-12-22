@@ -164,6 +164,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{
                     FLAG,
+                    '--enable-transition-catalog',
                     '--enable-analysis-window',
                     '--enable-av-detach-preview',
                     '--enable-three-point-insert-preview',

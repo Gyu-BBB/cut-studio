@@ -121,6 +121,7 @@ MODES=(
     ('--enable-dissolve-preview',('preview_dissolve',),'read_only',False,False,'One exact whole-frame opaque dissolve across an ordinary saved overlap.'),
     ('--enable-wipe-preview',('preview_wipe',),'read_only',False,False,'One exact directional wipe across an ordinary saved overlap.'),
     ('--enable-spatial-transition-preview',('preview_spatial_transition',),'read_only',False,False,'One exact directional push or slide across an ordinary saved overlap.'),
+    ('--enable-transition-catalog',('list_native_transitions',),'read_only',False,False,'Discover native transition types, bilingual labels and frame/format constraints without project or media reads.'),
     ('--enable-color-dip-preview',('preview_color_dip',),'read_only',False,False,'One exact dip to black or white across an ordinary saved overlap.'),
     ('--approve-video-fades-copy',('preview_video_fades','apply_approved_video_fades_copy'),'approved_copy_only',True,False,'One exact picture fade pair in a new native project; audio and originals stay unchanged.'),
     ('--approve-dissolve-copy',('preview_dissolve','apply_approved_dissolve_copy'),'approved_copy_only',True,False,'One exact native dissolve in a private copy; no clip movement or audio edits.'),
