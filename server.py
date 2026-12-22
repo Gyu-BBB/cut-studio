@@ -2367,6 +2367,13 @@ class Handler(BaseHTTPRequestHandler):
                 try:self.wfile.write(output)
                 except (BrokenPipeError,ConnectionResetError):pass
                 return
+            if self.path=='/api/source-clock-audit':
+                import long_source_clock
+                request=json.loads(self.data(1024))
+                if type(request) is not dict or set(request)!={'assetId'} or not cleanid(request['assetId']):
+                    raise ValueError(long_source_clock.ERROR)
+                asset,path=read_asset(request['assetId'])
+                return self.payload(200,long_source_clock.inspect(asset,path,FFPROBE,file_input))
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
                 if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo'} or type(raw.get('pairedStereo',False)) is not bool:

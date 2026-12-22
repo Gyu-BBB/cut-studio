@@ -1013,6 +1013,10 @@
     const metadata=asset?.sourceMetadata ?? {};
     const add=(label,value)=>values.append(el('dt',null,tr(label)),el('dd',null,value || tr('기록 없음')));
     values.replaceChildren();
+    $('source-clock-audit-run').textContent=locale()==='en-US'?'Check long source clock':'긴 원본 시간축 검사';
+    $('source-clock-audit').hidden=!(asset?.type==='video'&&!asset.colorConversion&&
+      asset.duration>=300&&asset.hasAudio&&/\.(mov|mp4|m4v)$/i.test(asset.name));
+    $('source-clock-audit-result').replaceChildren();
     if(asset?.type==='video'){
       add('원본 시작 타임코드',metadata.timecode);
       add('릴 이름',metadata.reel);
@@ -1056,6 +1060,31 @@
       values.append(el('dt',null,tr('원본 오디오 트랙 {0}',order+1)),el('dd',null,details));
     }
   }
+
+  let auditingSourceClock=false;
+  button('source-clock-audit-run',async()=>{
+    if(auditingSourceClock||!sourceSession?.asset)return;
+    const session=sourceSession, run=$('source-clock-audit-run'), result=$('source-clock-audit-result');
+    const language=(ko,en)=>locale()==='en-US'?en:ko;
+    auditingSourceClock=true;run.disabled=true;
+    result.textContent=language('원본 패킷을 검사하고 있어요…','Checking source packets…');
+    try{
+      const audit=await json('/api/source-clock-audit',{assetId:session.asset.id});
+      if(sourceSession!==session)return;
+      const summary=language(
+        `${audit.variable?'가변':'고정'} 표시 간격 · 영상 ${audit.videoFrames}프레임 / ${audit.videoDuration}초 · 오디오 ${audit.audioSamples}샘플 / ${audit.audioDuration}초 (${audit.audioRate}Hz)`,
+        `${audit.variable?'Variable':'Constant'} display intervals · Video ${audit.videoFrames} frames / ${audit.videoDuration}s · Audio ${audit.audioSamples} samples / ${audit.audioDuration}s (${audit.audioRate}Hz)`);
+      const details=audit.points.map(p=>language(
+        `${p.requested}초: 영상 프레임 ${p.videoFrame} (${p.videoPts}–${p.videoNext}초), 오디오 샘플 ${p.audioSample}`,
+        `${p.requested}s: video frame ${p.videoFrame} (${p.videoPts}–${p.videoNext}s), audio sample ${p.audioSample}`)).join(' · ');
+      result.textContent=summary+' · '+details+' · '+language(
+        '패킷 기준이에요. 실제 장면과 소리의 동기나 출력 동작은 검증하지 않아요.',
+        'Packet-clock check only; actual visual/audio synchronization and exports were not tested.');
+    }catch(e){
+      if(sourceSession===session)result.textContent=language(e.message,
+        'The native packet clock could not be verified within supported limits.');
+    }finally{auditingSourceClock=false;run.disabled=false;}
+  });
 
   function nativeSourceFrame(session){
     if(!session.clock||session.presentedTime==null)return null;
