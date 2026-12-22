@@ -379,3 +379,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive mode exposes \`apply_approved_clip_scale_copy\` for the same exact tuple. It publishes one new UUID in the pinned owner-only projects directory without overwriting. Only the selected copied clip's native \`scale\` scalar changes; original data and source media are untouched and no media is read or rendered. Read preview reports the prior scalar and requested percentage, not a pixel-size prediction.
+
+### Ordinary clip rotation in a new project copy
+
+\`--enable-clip-rotation-preview\` exposes \`preview_clip_rotation(project_id, clip_id, track_id, rotation_degrees, expected_revision)\`. It accepts a strict signed integer from −180° to +180°, matching native degree storage and the inspector. It does not round, wrap, or clamp the requested angle. A previously saved fractional degree is reported as-is. The same ordinary image/video eligibility as opacity, brightness and scale applies; locked, linked, retimed, keyframed, masked, composited, transitioned, faded or overlapping same-track clips are refused.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-rotation-copy SOURCE_ID CLIP_ID TRACK_ID SIGNED_ROTATION_DEGREES sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive mode also exposes \`apply_approved_clip_rotation_copy\` for the exact approved tuple. It changes the selected clip's native \`rotation\` field and the new project's identity only. The pinned owner-only publisher never replaces any entry or alters the source project. Other transforms, all project settings and all media are untouched. This is metadata only: no render and no predicted visible pixels.

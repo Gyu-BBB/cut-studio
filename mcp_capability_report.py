@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-clip-rotation-preview',('preview_clip_rotation',),'read_only',False,False,'Exact signed −180..180-degree ordinary image/video rotation preview.'),
+    ('--approve-clip-rotation-copy',('preview_clip_rotation','apply_approved_clip_rotation_copy'),'approved_copy_only',True,False,'One approved rotation value in a new native project.'),
     ('--enable-clip-scale-preview',('preview_clip_scale',),'read_only',False,False,'Exact 5–400% uniform scale preview for one ordinary image or video clip.'),
     ('--approve-clip-scale-copy',('preview_clip_scale','apply_approved_clip_scale_copy'),'approved_copy_only',True,False,'One approved uniform scale value in a new native project.'),
     ('--enable-clip-brightness-preview',('preview_clip_brightness',),'read_only',False,False,'Exact signed −50..50% brightness scalar preview for one ordinary visual clip.'),

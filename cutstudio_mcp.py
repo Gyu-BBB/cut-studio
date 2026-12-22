@@ -14,6 +14,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from mcp_frame_source_address import MAX_FRAMES
+from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX
 from clip_brightness_edit import BRIGHTNESS_PERCENT_MIN, BRIGHTNESS_PERCENT_MAX
 from clip_opacity_edit import OPACITY_PERCENT_MIN, OPACITY_PERCENT_MAX
@@ -584,6 +585,38 @@ class ClipScalePreview(ClipScaleFields):
 
 class ClipScaleCopy(ClipScaleFields):
     kind: Literal['clip_scale_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
+RotationDegrees=Annotated[int,Field(ge=ROTATION_MIN,le=ROTATION_MAX,strict=True)]
+
+
+class ClipRotationArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    rotation_degrees: RotationDegrees
+    expected_revision: Revision
+
+
+class ClipRotationFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    clipKind: Literal['image','video']
+    beforeRotationDegrees: float
+    targetRotationDegrees: int
+
+
+class ClipRotationPreview(ClipRotationFields):
+    kind: Literal['clip_rotation_preview']
+
+
+class ClipRotationCopy(ClipRotationFields):
+    kind: Literal['clip_rotation_copy']
     sourceProjectId: str
     sourceRevision: str
 
@@ -1177,6 +1210,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_clip_brightness_copy': (TypeAdapter(ClipBrightnessArguments),ClipBrightnessArguments.__required_keys__, 'INVALID_CLIP_BRIGHTNESS_COPY_ARGUMENTS'),
         'preview_clip_scale': (TypeAdapter(ClipScaleArguments),ClipScaleArguments.__required_keys__, 'INVALID_CLIP_SCALE_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_scale_copy': (TypeAdapter(ClipScaleArguments),ClipScaleArguments.__required_keys__, 'INVALID_CLIP_SCALE_COPY_ARGUMENTS'),
+        'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
+        'apply_approved_clip_rotation_copy': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_COPY_ARGUMENTS'),
         'preview_track_mute': (TypeAdapter(TrackMuteArguments),TrackMuteArguments.__required_keys__, 'INVALID_TRACK_MUTE_PREVIEW_ARGUMENTS'),
         'apply_approved_track_mute_copy': (TypeAdapter(TrackMuteArguments),TrackMuteArguments.__required_keys__, 'INVALID_TRACK_MUTE_COPY_ARGUMENTS'),
         'preview_track_gain': (TypeAdapter(TrackGainArguments),TrackGainArguments.__required_keys__, 'INVALID_TRACK_GAIN_PREVIEW_ARGUMENTS'),
@@ -1248,14 +1283,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
           + (' One reviewed clip brightness may change in a new project only.' if allow_clip_brightness_copy else '')
           + (' One reviewed clip opacity may change in a new project only.' if allow_clip_opacity_copy else '')
@@ -1503,6 +1539,27 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                             scale_percent:ScalePercent,expected_revision:Revision)->ClipScaleCopy:
             """Set one reviewed uniform scale value in a new native project only; never touch media."""
             try:return store.apply_approved_clip_scale_copy(project_id,clip_id,track_id,scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_rotation_preview or allow_clip_rotation_copy:
+        @server.tool(annotations=safety)
+        def preview_clip_rotation(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                rotation_degrees:RotationDegrees,expected_revision:Revision)->ClipRotationPreview:
+            """Preview one exact saved clip's stored rotation value without processing frames."""
+            try:return store.preview_clip_rotation(project_id,clip_id,track_id,rotation_degrees,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_clip_rotation_copy:
+        from mcp_split_copy_store import ApprovedClipRotationCopyStore
+        if not isinstance(store,ApprovedClipRotationCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_clip_rotation_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            rotation_degrees:RotationDegrees,expected_revision:Revision)->ClipRotationCopy:
+            """Set one reviewed rotation value in a new native project only; never touch media."""
+            try:return store.apply_approved_clip_rotation_copy(project_id,clip_id,track_id,rotation_degrees,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_track_mute_preview or allow_track_mute_copy:
@@ -1868,6 +1925,11 @@ def main():
     modes.add_argument('--approve-clip-scale-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SCALE_PERCENT','REVISION'),
                        help='Allow one exact clip scale value in a new project only.')
+    modes.add_argument('--enable-clip-rotation-preview',action='store_true',
+                       help='Enable read-only exact-revision clip rotation preview.')
+    modes.add_argument('--approve-clip-rotation-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SIGNED_ROTATION_DEGREES','REVISION'),
+                       help='Allow one exact clip rotation value in a new project only.')
     modes.add_argument('--enable-track-mute-preview',action='store_true',
                        help='Enable read-only exact-revision track mute/visibility preview.')
     modes.add_argument('--approve-track-mute-copy',nargs=4,action='append',
@@ -2012,6 +2074,15 @@ def main():
             if not scale.isascii() or not scale.isdecimal() or len(scale)>3:
                 raise ReadFault('INVALID_CLIP_SCALE_COPY_APPROVAL')
             store=ApprovedClipScaleCopyStore(args.data_root,(pid,cid,tid,int(scale),rev))
+        elif args.approve_clip_rotation_copy is not None:
+            from mcp_split_copy_store import ApprovedClipRotationCopyStore
+            if len(args.approve_clip_rotation_copy)!=1:
+                raise ReadFault('INVALID_CLIP_ROTATION_COPY_APPROVAL')
+            pid,cid,tid,degrees,rev=args.approve_clip_rotation_copy[0]
+            digits=degrees[1:] if degrees.startswith(('-', '+')) else degrees
+            if not digits.isascii() or not digits.isdecimal() or len(digits)>3:
+                raise ReadFault('INVALID_CLIP_ROTATION_COPY_APPROVAL')
+            store=ApprovedClipRotationCopyStore(args.data_root,(pid,cid,tid,int(degrees),rev))
         elif args.approve_track_mute_copy is not None:
             from mcp_split_copy_store import ApprovedTrackMuteCopyStore
             if len(args.approve_track_mute_copy)!=1:
@@ -2159,7 +2230,9 @@ def main():
                       allow_clip_brightness_preview=args.enable_clip_brightness_preview,
                       allow_clip_brightness_copy=args.approve_clip_brightness_copy is not None,
                       allow_clip_scale_preview=args.enable_clip_scale_preview,
-                      allow_clip_scale_copy=args.approve_clip_scale_copy is not None).run(transport='stdio')
+                      allow_clip_scale_copy=args.approve_clip_scale_copy is not None,
+                      allow_clip_rotation_preview=args.enable_clip_rotation_preview,
+                      allow_clip_rotation_copy=args.approve_clip_rotation_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
