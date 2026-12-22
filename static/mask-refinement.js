@@ -6,19 +6,28 @@
   const matteCtx=matte.getContext('2d'), layerCtx=layer.getContext('2d');
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   function amount(v){return typeof v!=='boolean'&&Number.isFinite(Number(v))?clamp(Number(v),0,max):0;}
-  function path(draw,clip,width,height,cx,cy){
+  function pose(keys,t){
+    if(!keys?.length)return {angle:0,scale:1};
+    const i=keys.findIndex(k=>k.t>t),b=keys[i],a=i===-1?keys.at(-1):keys[Math.max(0,i-1)];
+    const u=i>0?clamp((t-a.t)/(b.t-a.t),0,1):0;
+    return {angle:(a.angle+u*((b?.angle??a.angle)-a.angle))*Math.PI/180,scale:a.scale+u*((b?.scale??a.scale)-a.scale)};
+  }
+  function path(draw,clip,width,height,cx,cy,{angle,scale}=pose()){
     if(clip.maskShape==='polygon'){
       clip.maskPath.forEach(([x,y],i)=>draw[i?'lineTo':'moveTo']((x-.5)*width,(y-.5)*height));
       draw.closePath();return;
     }
-    const mx=(cx-.5)*width,my=(cy-.5)*height,rx=(clip.maskWidth??.7)*width/2,ry=(clip.maskHeight??.7)*height/2;
+    const mx=(cx-.5)*width,my=(cy-.5)*height,rx=(clip.maskWidth??.7)*width/2*scale,ry=(clip.maskHeight??.7)*height/2*scale;
+    draw.save();draw.translate(mx,my);draw.rotate(angle);
     if(clip.maskShape==='ellipse'){
-      draw.moveTo(mx+rx,my);draw.ellipse(mx,my,rx,ry,0,0,Math.PI*2);draw.closePath();
-    }else draw.rect(mx-rx,my-ry,2*rx,2*ry);
+      draw.moveTo(rx,0);draw.ellipse(0,0,rx,ry,0,0,Math.PI*2);draw.closePath();
+    }else draw.rect(-rx,-ry,2*rx,2*ry);
+    draw.restore();
   }
-  function generate(width,height,clip,w,h,cx,cy,feather){
+  function generate(width,height,clip,w,h,cx,cy,feather,{angle,scale}){
     const frame=matteCtx.createImageData(width,height), alpha=frame.data;
-    const kind=clip.maskShape, inv=clip.maskInvert===true, rx=(clip.maskWidth??.7)*w/2,ry=(clip.maskHeight??.7)*h/2;
+    const kind=clip.maskShape, inv=clip.maskInvert===true, rx=(clip.maskWidth??.7)*w/2*scale,ry=(clip.maskHeight??.7)*h/2*scale;
+    const co=Math.cos(angle),si=Math.sin(angle);
     const pts=kind==='polygon'?clip.maskPath.map(([x,y])=>[x*w,y*h]):[];
     const edges=pts.map(([x,y],i)=>{
       const [u,v]=pts[(i+1)%pts.length], ex=u-x,ey=v-y;
@@ -28,11 +37,11 @@
     for(let j=0;j<height;j++){
       const y=(j+.5)*h/height, dy=y-cy*h;
       for(let i=0;i<width;i++,at+=4){
-        const x=(i+.5)*w/width,dx=x-cx*w;
+        const x=(i+.5)*w/width,dx=x-cx*w,u=dx*co+dy*si,v=-dx*si+dy*co;
         let distance;
-        if(kind==='rectangle')distance=Math.min(rx-Math.abs(dx),ry-Math.abs(dy));
+        if(kind==='rectangle')distance=Math.min(rx-Math.abs(u),ry-Math.abs(v));
         else if(kind==='ellipse'){
-          const nx=dx/rx,ny=dy/ry,k=Math.hypot(nx,ny);
+          const nx=u/rx,ny=v/ry,k=Math.hypot(nx,ny);
           distance=k<1e-6?Math.min(rx,ry):(1-k)*k/Math.max(Math.hypot(nx/rx,ny/ry),1e-6);
         }else{
           let nearest=Infinity, crossings=0;
@@ -50,16 +59,16 @@
     }
     return frame;
   }
-  function apply(input,clip,cx,cy,planeW,planeH,l,t,sw,sh,aw,ah){
+  function apply(input,clip,cx,cy,planeW,planeH,l,t,sw,sh,aw,ah,transform=pose()){
     const feather=amount(clip.maskFeather);
     // Limit matte CPU work; full-sized projects reuse a bounded interpolated matte.
     const resolution=Math.min(1,1280/Math.max(planeW,planeH),Math.sqrt(750000/(planeW*planeH)));
     const width=Math.max(1,Math.round(planeW*resolution)),height=Math.max(1,Math.round(planeH*resolution));
     if(matte.width!==width)matte.width=width;if(matte.height!==height)matte.height=height;
-    const key=JSON.stringify([width,height,planeW,planeH,clip.maskShape,clip.maskPath,cx,cy,clip.maskWidth,clip.maskHeight,clip.maskInvert,feather]);
+    const key=JSON.stringify([width,height,planeW,planeH,clip.maskShape,clip.maskPath,cx,cy,clip.maskWidth,clip.maskHeight,clip.maskInvert,feather,transform]);
     let frame=cached.get(key);
     if(!frame){
-      frame=generate(width,height,clip,planeW,planeH,cx,cy,feather);
+      frame=generate(width,height,clip,planeW,planeH,cx,cy,feather,transform);
       if(cached.size>=3)cached.delete(cached.keys().next().value);
       cached.set(key,frame);
     }
@@ -74,5 +83,5 @@
     layerCtx.globalCompositeOperation='source-over';
     return layer;
   }
-  window.CutStudioMask=Object.freeze({amount,path,apply});
+  window.CutStudioMask=Object.freeze({amount,path,apply,pose});
 })();

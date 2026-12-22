@@ -12,17 +12,23 @@ def feather_amount(value):
     return min(MAX_FEATHER,max(0,amount)) if isfinite(amount) else 0
 
 
-def alpha_filter(clip,cx,cy,shape):
+def alpha_filter(clip,cx,cy,shape,geometry=None):
     feather=clip.get('maskFeather',0)
     inverted=clip.get('maskInvert') is True
+    prep,dx,dy=geometry or ([],None,None)
+    if geometry:
+        iw=f'({clip["maskWidth"]/2:.8f}*W*ld(7))';ih=f'({clip["maskHeight"]/2:.8f}*H*ld(7))'
+        u,v=f'({dx}/{iw})',f'({dy}/{ih})'
+        shape=f'lte(pow({u},2)+pow({v},2),1)' if clip['maskShape']=='ellipse' else f'lte(max(abs({u}),abs({v})),1)'
     if feather<=0:
         coverage=f'(1-{shape})' if inverted else shape
         # Keep the pre-refinement branch byte-identical at default settings.
         alpha=f'alpha(X,Y)*{coverage}'
     else:
         cx=f'({cx})*W';cy=f'({cy})*H'
-        dx=f'(X+.5-{cx})';dy=f'(Y+.5-{cy})'
-        iw=f'({clip["maskWidth"]/2:.8f}*W)';ih=f'({clip["maskHeight"]/2:.8f}*H)'
+        if not geometry:
+            dx=f'(X+.5-{cx})';dy=f'(Y+.5-{cy})'
+            iw=f'({clip["maskWidth"]/2:.8f}*W)';ih=f'({clip["maskHeight"]/2:.8f}*H)'
         kind=clip['maskShape']
         if kind=='rectangle':
             steps=[]
@@ -48,4 +54,5 @@ def alpha_filter(clip,cx,cy,shape):
         smooth='ld(5)*ld(5)*(3-2*ld(5))'
         if inverted:smooth=f'1-({smooth})'
         alpha=';'.join(steps+[f'floor(alpha(X,Y)*({smooth})+.5)'])
+    alpha=";".join([*prep,alpha])
     return f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha}':interpolation=nearest"

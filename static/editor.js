@@ -364,8 +364,8 @@
     const audio=$('inspector').querySelector('[data-clip-field=volume]')?.closest('.ceiSection');
     if(audio&&!audio.hidden)audio.before(box);else root.append(box);
   }
-  const blockFrameMask=c=>c?.maskFrameEdits?.length;
-  const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정을 먼저 지우세요.',true);
+  const blockFrameMask=c=>c?.maskFrameEdits?.length||c?.maskSimilarity?.length;
+  const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 회전·크기 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
@@ -380,7 +380,7 @@
       mutate(()=>{c.start=mate.start=at/project.fps;});
       notify('영상·오디오를 함께 이동했어요.');return;
     }
-    mutate(()=>{if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch))c.maskKeys=null;Object.assign(c,patch);normaliseClip(c);});
+    mutate(()=>{if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch)){c.maskKeys=null;c.maskSimilarity=null;}Object.assign(c,patch);normaliseClip(c);});
   }
   function removeClip(id=selected) {
     const c=project.clips.find(q=>q.id===id);if(!c||clipLocked(c))return;
@@ -397,17 +397,17 @@
     }catch(e){alertError(e);}
   }
   const trackingMasks=new Set();
-  async function trackMask(id){
+  async function trackMask(id,mode){
     const c=project.clips.find(x=>x.id===id);if(!c||c.kind!=='video'||trackingMasks.has(id))return;
     if(retimed(c)){retimeBlocked();return;}
     const snapshot=JSON.stringify(c),pid=project.id;
     trackingMasks.add(id);notify('마스크 추적 중…');
     try{
-      const {keys}=await json('/api/mask-track',c);
+      const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,mode});
       if(project.id!==pid||JSON.stringify(project.clips.find(x=>x.id===id))!==snapshot){
         notify('영상 구간이 바뀌어 추적을 적용하지 않았어요.',true);return;
       }
-      updateClip(id,{maskKeys:keys});notify('마스크 추적을 적용했어요.');
+      updateClip(id,{maskKeys:keys,maskSimilarity:similarity??null});notify('마스크 추적을 적용했어요.');
     }catch(e){alertError(e);}
     finally{trackingMasks.delete(id);}
   }
@@ -1370,7 +1370,7 @@
         if(hasMask&&!soft){
           draw.beginPath();
           if(c.maskInvert)draw.rect(-aw*size/2,-ah*size/2,aw*size,ah*size);
-          mask.path(draw,c,aw*size,ah*size,mx,my);
+          mask.path(draw,c,aw*size,ah*size,mx,my,mask.pose(c.maskSimilarity,fraction));
           draw.clip('evenodd');
         }
         if(c.brightness||(c.contrast??1)!==1||(c.saturation??1)!==1)
@@ -1395,7 +1395,7 @@
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else if(soft){
             const fit=Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale);
-            const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah);
+            const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah,mask.pose(c.maskSimilarity,fraction));
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
           if(!snap){

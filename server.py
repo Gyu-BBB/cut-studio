@@ -14,6 +14,7 @@ import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
+import mask_similarity
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -483,6 +484,8 @@ def exchange_project(raw):
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
         raise ValueError(mask_compound.INTERCHANGE)
+    if any(c.get('maskSimilarity') for c in project['clips']):
+        raise ValueError('회전·크기 마스크 추적은 편집 교환 파일에 보존할 수 없어요.')
     if any(c.get('maskFrameEdits') for c in project['clips']):
         raise ValueError('프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.')
     if any(mosaic_effect.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
@@ -701,6 +704,9 @@ def validate(d, *, isolated_assets=None):
         mask_points=normalize_motion(c.get('maskKeys'))
         if mask_points and kind=='video':patch['maskKeys']=mask_points
         if kind=='video' and patch['maskShape'] in ('rectangle','ellipse') and not retime:
+            similarity=mask_similarity.normalize(c.get('maskSimilarity'))
+            if similarity and [k['t'] for k in similarity]==[k['t'] for k in mask_points]:
+                patch['maskSimilarity']=similarity
             corrected=mask_frame_edits.normalize_frames(c.get('maskFrameEdits'),length_f)
             if corrected:patch['maskFrameEdits']=corrected
         transform_keys=normalize_transform_keys(c.get('transformKeys'))
@@ -825,7 +831,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -997,7 +1003,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                     crossing=f'lt((X+.5)/W,{x0:.8f}+{y}*{(x1-x0)/(y1-y0):.8f})'
                                     edges.append(f'gte((Y+.5)/H,{min(y0,y1):.8f})*lt((Y+.5)/H,{max(y0,y1):.8f})*{crossing}')
                                 shape=f"mod({'+'.join(edges)},2)" if edges else '0'
-                            chain += [alpha_filter(c,mx,my,shape)]
+                            keys=c.get('maskSimilarity')
+                            if keys:
+                                similarity_pixels+=cw*ch*max(1,round(d*fps))
+                                if similarity_pixels>mask_similarity.MAX_RENDER_PIXELS:
+                                    raise ValueError('회전·크기 마스크 추적의 출력 계산량이 너무 커요. 해상도, 추적 클립 수 또는 길이를 줄이세요.')
+                            geometry=mask_similarity.alpha_coordinates(keys,start,d,mx,my) if keys else None
+                            chain += [alpha_filter(c,mx,my,shape,geometry)]
                         if static_refined_mask:
                             # Cache the fully masked still once; fades and transform keyframes remain timed.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
@@ -1418,6 +1430,13 @@ class Handler(BaseHTTPRequestHandler):
                 if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
                 src=number(q.get('sourceIn'),0,0,a['duration'])
                 d=min(a['duration']-src,number(q.get('duration'),0,0,1800))
+                if q.get('mode')=='similarity':
+                    if q.get('maskShape') not in ('rectangle','ellipse') or not a.get('height'):
+                        raise ValueError(mask_similarity.FAIL)
+                    keys,similarity=mask_similarity.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,
+                        number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
+                        number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'])
+                    return self.payload(200,{'keys':normalize_motion(keys),'similarity':mask_similarity.normalize(similarity)})
                 keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1))
                 return self.payload(200,{'keys':normalize_motion(keys)})
             if self.path=='/api/recovery':
