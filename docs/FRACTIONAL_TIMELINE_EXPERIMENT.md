@@ -98,3 +98,36 @@ The test verifies two AAC-backed cuts around a genuinely silent cut.
 It matches all 25 picture IDs and 40,040 stereo PCM samples against the
 decoded input slices and verifies the exact 8,008-sample silent section,
 Chrome MOV readiness, and rejection of off-lattice source or timeline edits.
+
+## Physical source frames and DF display
+
+One native MP4 `tmcd` track is supported if its 29.97 DF start, sample
+extent and repeated video metadata agree and every physical picture
+frame is on the exact source clock. A lone label without the track is
+not accepted as proof. The workbench opens the registered original
+rather than a playback derivative. It reads only the frame timestamp
+that Chromium actually presents, not the requested seek point, to step
+or mark a source In / exclusive Out. Untagged sources have physical frame
+indices but no invented embedded display label. With no marks, Add Cut
+still adds a one-frame editable cut. Once one marker is set, both are
+required and Out must be after In. From saved rows, Open Source reopens
+that original without changing the cut. For a bound at the end of media,
+an editable frame count can include the final frame.
+
+A sequence can have a saved starting DF label different from its sources
+and can wrap at midnight. The displayed DF marks are not PTS and are not
+written as a timecode track into the output. The output clock still starts
+at zero and stores exact ticks. When an audible edit is saved, the original
+five-frame audio lattice restrictions still apply; a source mark is never
+rounded to nearest audio sample.
+
+```sh
+CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_timecode_browser.cjs
+```
+
+The Chrome check crosses the source hour boundary with actual decoded
+pictures, sets two source intervals from those pictures, saves a distinct
+sequence DF start across midnight, reopens, and verifies seven expected
+decoded output frames with exact 1001-tick cadence. Skipped DF labels
+are refused rather than normalized. This does not certify real-time source
+scrubbing or export any remote media.

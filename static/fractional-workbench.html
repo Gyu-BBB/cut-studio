@@ -21,7 +21,21 @@
 <section id="frac-project" hidden>
 <h2 id="frac-project-name"></h2>
 <p id="frac-clock"></p>
+<div class="bar"><label><span data-i18n="startTc">시퀀스 시작 타임코드 (DF)</span> <input id="frac-start-tc" maxlength="11" value="00:00:00;00"></label>
+<button id="frac-start-apply" type="button" data-i18n="startApply">표시 시계 적용</button></div>
 <label><span data-i18n="asset">원본 미디어 가져오기</span> <input id="frac-upload" type="file" accept="video/mp4,.mp4"></label>
+<section id="frac-source-panel" hidden>
+<video id="frac-source-preview" width="320" height="180" controls playsinline preload="metadata"></video>
+<p id="frac-source-clock" role="status"></p>
+<div class="bar">
+<button id="frac-source-prev" type="button" data-i18n="prev">이전 원본 프레임</button>
+<button id="frac-source-next" type="button" data-i18n="next">다음 원본 프레임</button>
+<button id="frac-source-in" type="button" data-i18n="markIn">현재 프레임을 시작으로</button>
+<button id="frac-source-out" type="button" data-i18n="markOut">현재 프레임을 끝으로 (미포함)</button>
+<button id="frac-source-clear" type="button" data-i18n="clearMarks">표시 지우기</button>
+</div>
+<p id="frac-source-marks"></p>
+</section>
 <button id="frac-add" type="button" data-i18n="add">컷 추가</button>
 <table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작 (DF)</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
 <tbody id="frac-cuts"></tbody></table>

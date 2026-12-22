@@ -1,15 +1,17 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'29.97 fps experimental editor',scope:'30000/1001 · drop frame · up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 only. Audio requires 48 kHz stereo AAC and five-frame boundaries. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start (DF)',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file'};
- let project=null,busy=false,dirty=false,media=null,result=null;
+ const dict={title:'29.97 fps experimental editor',scope:'30000/1001 · drop frame · up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 only. Audio requires 48 kHz stereo AAC and five-frame boundaries. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start (DF)',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode (DF)',startApply:'Apply display clock',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks'};
+ let project=null,busy=false,dirty=false,media=null,result=null,source=null;
+ const tc=window.CutStudioTimecode, mode='2997-df', zero='00:00:00;00';
+ const day=tc.toIndex('23:59:59;29',mode)+1;
  const korean=new Map([...document.querySelectorAll('[data-i18n]')].map(n=>[n.dataset.i18n,n.textContent]));
  const en=()=>$('language').value==='en',w=(ko,eng)=>en()?eng:ko;
  function status(ko,eng=ko){$('status').textContent=w(ko,eng);}
  function language(){
   document.documentElement.lang=$('language').value;
   for(const n of document.querySelectorAll('[data-i18n]'))n.textContent=en()?dict[n.dataset.i18n]:korean.get(n.dataset.i18n);
-  draw();
+  draw();drawSource();
  }
  $('language').value=localStorage.getItem('cutStudioLanguage')==='en'?'en':'ko';
  $('language').onchange=()=>{localStorage.setItem('cutStudioLanguage',$('language').value);language();};
@@ -21,12 +23,89 @@
  function changed(){dirty=true;videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');}
  function controls(){
   for(const key of ['new','open','id','name','size'])$(key).disabled=busy;
-  $('upload').disabled=busy||!project;$('add').disabled=busy||!project||!media||project.cuts.length>=4;
+  $('upload').disabled=busy||!project;$('add').disabled=busy||!project||!media||project.cuts.length>=4||!selectedSourceRange();
+  $('start-tc').disabled=$('start-apply').disabled=busy||!project;
   $('save').disabled=busy||!project||!dirty;
   $('render').disabled=busy||!project||dirty||project.cuts.length===0;
   document.querySelectorAll('#frac-cuts input,#frac-cuts button').forEach(e=>{e.disabled=busy;});
  }
- function labels(n){return window.CutStudioTimecode.toLabel(n,'2997-df');}
+ function labels(n){return tc.toLabel((tc.toIndex(project?.startTimecode??zero,mode)+n)%day,mode);}
+ function originalLabel(n){
+  const base=source?.proof?.startTimecode;
+  return base?tc.toLabel((tc.toIndex(base,mode)+n)%day,mode):null;
+ }
+ function sourceTag(n){const label=originalLabel(n);return label?label+' · '+n:String(n);}
+ function selectedSourceRange(){
+  if(!source||source.proof.assetId!==media)return null;
+  if(source.in===null&&source.out===null)return [0,1];
+  if(source.in===null||source.out===null||source.out<=source.in||source.out-source.in>120)return null;
+  return [source.in,source.out-source.in];
+ }
+ function visibleSourceFrame(){
+  const v=$('source-preview');
+  if(!source||source.pending!==null||v.seeking||source.pts===null)return null;
+  const frame=Math.round(source.pts*30000/1001);
+  return frame>=0&&frame<source.proof.frameCount&&Math.abs(source.pts-frame*1001/30000)<=.000002?frame:null;
+ }
+ function drawSource(){
+  const n=visibleSourceFrame();
+  $('source-panel').hidden=!source;
+  for(const which of ['in','out'])$('source-'+which).disabled=busy||n===null;
+  $('source-prev').disabled=busy||n===null||n===0;
+  $('source-next').disabled=busy||n===null||n>=source.proof.frameCount-1;
+  if(!source)return;
+  const info=n===null?w('검증된 표시 프레임을 기다리는 중…','Waiting for a verified presented frame…'):
+   sourceTag(n)+w(' · 원본 프레임',' · source frame')+(source.proof.startTimecode?' · DF':w(' · 원본 태그 없음',' · untagged source'));
+  $('source-clock').textContent=info;
+  $('source-marks').textContent='In: '+(source.in===null?'—':sourceTag(source.in))+' / Out: '+(source.out===null?'—':sourceTag(source.out));
+  controls();
+ }
+ function closeSource(){
+  const v=$('source-preview');
+  if(source?.callback!=null)v.cancelVideoFrameCallback?.(source.callback);
+  if(source?.timer)clearTimeout(source.timer);
+  source=null;media=null;v.pause();v.removeAttribute('src');v.load();drawSource();
+ }
+ async function showSource(assetId){
+  closeSource();
+  const proof=(await request('source',{assetId,width:project.width,height:project.height})).source;
+  const v=$('source-preview');
+  const current={proof,in:null,out:null,pending:null,pts:null,timer:null,callback:null};
+  source=current;media=assetId;v.src='/media/'+encodeURIComponent(assetId);
+  if(typeof v.requestVideoFrameCallback==='function'){
+   const observe=(_now,meta)=>{
+    if(source!==current)return;
+    current.pts=meta.mediaTime;
+    if(current.pending!==null&&Math.abs(meta.mediaTime-current.pending*1001/30000)<=.000002){
+     clearTimeout(current.timer);current.pending=null;
+    }
+    drawSource();current.callback=v.requestVideoFrameCallback(observe);
+   };
+   current.callback=v.requestVideoFrameCallback(observe);
+  }
+  drawSource();
+ }
+ function stepSource(delta){
+  const n=visibleSourceFrame(),v=$('source-preview');
+  if(n===null||n+delta<0||n+delta>=source.proof.frameCount)return;
+  const current=source;v.pause();current.pending=n+delta;current.pts=null;
+  current.timer=setTimeout(()=>{if(source===current){current.pending=null;current.pts=null;drawSource();}},2200);
+  // Chromium may not present paused frames while the source is scrolled
+  // out of view. Bring the source into view before making a labelled step.
+  v.scrollIntoView({block:'nearest'});
+  requestAnimationFrame(()=>{if(source===current&&current.pending===n+delta)v.currentTime=(n+delta+.15)*1001/30000;});
+  drawSource();
+ }
+ $('source-preview').onerror=()=>{if(source){source.pts=null;drawSource();}};
+ $('source-preview').onseeking=()=>{if(source&&source.pending===null){source.pts=null;drawSource();}};
+ $('source-preview').onseeked=drawSource;
+ $('source-prev').onclick=()=>stepSource(-1);$('source-next').onclick=()=>stepSource(1);
+ for(const which of ['in','out'])$('source-'+which).onclick=()=>{
+  const n=visibleSourceFrame();if(n===null)return;
+  source[which]=n;drawSource();
+ };
+ $('source-clear').onclick=()=>{if(source){source.in=source.out=null;drawSource();}};
+
  function clock(){
   if(!project)return;
   let point=0;
@@ -40,6 +119,7 @@
   $('project').hidden=!project;controls();
   if(!project)return;
   $('project-name').textContent=project.name+' · '+project.width+'×'+project.height+' · r'+project.revision;
+  $('start-tc').value=project.startTimecode??zero;
   $('cuts').replaceChildren();
   project.cuts.forEach((clip,index)=>{
    const row=$('cuts').insertRow();
@@ -55,6 +135,7 @@
    const button=(text,action)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=action;actions.append(b);};
    if(index)button('↑',()=>{[project.cuts[index-1],project.cuts[index]]=[clip,project.cuts[index-1]];changed();draw();});
    if(index+1<project.cuts.length)button('↓',()=>{[project.cuts[index+1],project.cuts[index]]=[clip,project.cuts[index+1]];changed();draw();});
+   button(w('원본 열기','Open source'),run(()=>showSource(clip.assetId)));
    button(w('삭제','Remove'),()=>{project.cuts.splice(index,1);changed();draw();});
   });
   clock();controls();
@@ -67,7 +148,7 @@
   return blob?response.blob():response.json();
  }
  function replace(p){
-  videoClear();project=p;dirty=false;media=null;$('id').value=p.id;
+  videoClear();closeSource();project=p;dirty=false;$('id').value=p.id;
   history.replaceState(null,'','?id='+encodeURIComponent(p.id));draw();
  }
  function run(action){return async()=>{
@@ -75,7 +156,7 @@
   busy=true;controls();
   try{await action();}
   catch(e){status(e.message);}
-  finally{busy=false;controls();}
+  finally{busy=false;drawSource();controls();}
  };}
  const discard=()=>!dirty||confirm(w('저장하지 않은 편집을 버릴까요?','Discard unsaved edits?'));
  $('new').onclick=run(async()=>{
@@ -89,6 +170,13 @@
   const result=await request('projects/'+encodeURIComponent($('id').value.trim()));
   replace(result.project);status('저장된 편집을 열었어요.','Opened the saved edit.');
  });
+ $('start-apply').onclick=()=>{
+  if(!project||busy)return;
+  const label=$('start-tc').value.trim();
+  try{tc.toIndex(label,mode);}catch{status('올바른 DF 타임코드를 입력하세요.','Enter a valid drop-frame label.');return;}
+  if(label===(project.startTimecode??zero))return;
+  project.startTimecode=label;changed();
+ };
  $('upload').onchange=run(async()=>{
   const file=$('upload').files[0];$('upload').value='';
   if(!file||!project)return;
@@ -96,12 +184,14 @@
   const response=await fetch('/api/assets',{method:'POST',headers:{'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),
    'Content-Type':'application/octet-stream'},body:file});
   const data=await response.json();if(!response.ok)throw Error(data.error);
-  media=data.asset.id;
+  await showSource(data.asset.id);
   status(w('미디어 등록: ','Media registered: ')+file.name+w(' · 컷 추가 후 저장하면 정속·색상·무음을 검증해요.',' · adding and saving a cut verifies rate, color and no audio.'));
  });
  $('add').onclick=()=>{
   if(busy||!media||!project||project.cuts.length>=4)return;
-  project.cuts.push({assetId:media,sourceInFrame:0,lengthFrames:1});changed();draw();
+  const range=selectedSourceRange();if(!range)return;
+  project.cuts.push({assetId:media,sourceInFrame:range[0],lengthFrames:range[1]});
+  source.in=source.out=null;changed();draw();drawSource();
  };
  $('save').onclick=run(async()=>{
   const result=await request('save',project);project=result.project;dirty=false;draw();
