@@ -4,6 +4,9 @@ import math
 
 MAX_KEYS = 16
 EASES = {'linear', 'easeIn', 'easeOut', 'smooth', 'hold'}
+TIME1, TIME2 = 1/3, 2/3
+EPS = 1e-8
+BISECTIONS = 30
 
 
 def _unit(value, default):
@@ -31,6 +34,10 @@ def normalize_motion(value):
         if mode=='bezier':
             row['bezier1']=_unit(source.get('bezier1'), .2)
             row['bezier2']=max(row['bezier1'], _unit(source.get('bezier2'), .8))
+            x1=_unit(source.get('bezierTime1'), TIME1)
+            x2=max(x1,_unit(source.get('bezierTime2'),TIME2))
+            if abs(x1-TIME1)>EPS or abs(x2-TIME2)>EPS:
+                row.update(bezierTime1=x1,bezierTime2=x2)
         if b-a>0.00000002 and (a!=0 or b!=1):
             row.update(curveA=a,curveB=b)
         points[when] = row
@@ -41,9 +48,24 @@ def _n(x):
     return f'{x:.12f}'
 
 
-def _ease(mode, s, p1=.2, p2=.8):
+def _cubic(t, first, second):
+    return t*(3*first+t*(3*second-6*first+t*(1+3*first-3*second)))
+
+
+def _ease(mode, s, p1=.2, p2=.8, x1=TIME1, x2=TIME2):
     if mode == 'bezier':
-        return 3*p1*s*(1-s)**2+3*p2*s*s*(1-s)+s**3
+        if s<=0 or s>=1:
+            return min(1,max(0,s))
+        if abs(x1-TIME1)>EPS or abs(x2-TIME2)>EPS:
+            lo,hi=0,1
+            for _ in range(BISECTIONS):
+                mid=(lo+hi)/2
+                if _cubic(mid,x1,x2)<s:
+                    lo=mid
+                else:
+                    hi=mid
+            s=(lo+hi)/2
+        return _cubic(s,p1,p2)
     if mode == 'easeIn':
         return s*s
     if mode == 'easeOut':
@@ -53,10 +75,22 @@ def _ease(mode, s, p1=.2, p2=.8):
     return s
 
 
-def _ease_expr(mode, s, p1=.2, p2=.8):
+def _cubic_expr(t, first, second):
+    return f'(({t})*({_n(3*first)}+({t})*({_n(3*second-6*first)}+({t})*{_n(1+3*first-3*second)})))'
+
+
+def _ease_expr(mode, s, p1=.2, p2=.8, x1=TIME1, x2=TIME2):
     if mode == 'bezier':
-        # Horner form for the cubic with equally spaced time handles.
-        return f'(({s})*({_n(3*p1)}+({s})*({_n(3*p2-6*p1)}+({s})*{_n(1+3*p1-3*p2)})))'
+        if abs(x1-TIME1)<=EPS and abs(x2-TIME2)<=EPS:
+            return _cubic_expr(s,p1,p2)
+        # AVExpr registers are private to each parsed x/y expression. All
+        # inputs are normalized numbers; the fixed iteration cap is not data.
+        x_mid=_cubic_expr('ld(3)',x1,x2)
+        y_end=_cubic_expr('(ld(1)+ld(2))/2',p1,p2)
+        return (f'(st(0,{s});if(lte(ld(0),0),0,if(gte(ld(0),1),1,'
+                f'st(1,0);st(2,1);st(4,0);while(lt(ld(4),{BISECTIONS}),'
+                f'st(3,(ld(1)+ld(2))/2);if(lt({x_mid},ld(0)),st(1,ld(3)),st(2,ld(3)));'
+                f'st(4,ld(4)+1));{y_end})))')
     if mode == 'easeIn':
         return f'pow({s},2)'
     if mode == 'easeOut':
@@ -83,7 +117,8 @@ def overlay_position(keys, start, duration):
                 u = f'clip((t-{_n(ta)})/{_n(tb-ta)},0,1)'
                 a,b=left.get('curveA',0.0),left.get('curveB',1.0)
                 # Cubic easing is normalized after splitting inside an existing segment.
-                handles=left.get('bezier1',.2),left.get('bezier2',.8)
+                handles=(left.get('bezier1',.2),left.get('bezier2',.8),
+                         left.get('bezierTime1',TIME1),left.get('bezierTime2',TIME2))
                 ea,eb=_ease(mode,a,*handles),_ease(mode,b,*handles)
                 if eb-ea > 1e-12:
                     p=_ease_expr(mode,f'({_n(a)}+{_n(b-a)}*{u})',*handles)
