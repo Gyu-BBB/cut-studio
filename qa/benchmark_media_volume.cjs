@@ -3,16 +3,20 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const {execFileSync} = require('node:child_process');
+const {execFileSync,spawn} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
 const {createHash}=require('node:crypto');
 const {launch} = require('./test_audio_meter_browser.cjs');
 const ff = process.env.FFMPEG || '/opt/homebrew/bin/ffmpeg';
 const fp = process.env.FFPROBE || '/opt/homebrew/bin/ffprobe';
 const late = process.argv.includes('--late'), scrub=process.argv.includes('--scrub-cache');
+const long=process.argv.includes('--long-4k');
 const expected=Number(process.env.CUT_STUDIO_QA_IDLE_BUDGET??9);
-assert.ok(process.argv.slice(2).every(arg=>['--late','--scrub-cache'].includes(arg)) && process.argv.length <= 4,
- 'Usage: node qa/benchmark_media_volume.cjs [--late] [--scrub-cache]');
+assert.ok(process.argv.slice(2).every(arg=>['--late','--scrub-cache','--long-4k'].includes(arg))
+   && process.argv.length <= 4 && !(late&&long),
+ 'Usage: node qa/benchmark_media_volume.cjs [--late | --long-4k] [--scrub-cache]');
+const LONG={start:288,seconds:120,firstClip:24,frameCount:3600,freeStart:55,freeMin:40,rssMax:5500,
+  renderMs:300000,decodeMs:120000,bytesMax:256*1024**2};
 const count = 50, clipSeconds = 12, duration = count * clipSeconds;
 const names = Array.from({length: count}, (_, i) => 'Volume-' + String(i + 1).padStart(2, '0') + '.mp4');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -23,20 +27,120 @@ function pressure() {
  const info = cmd('/usr/bin/memory_pressure', ['-Q']).toString();
  return Number(info.match(/System-wide memory free percentage: (\d+)%/)?.[1] ?? NaN);
 }
-function treeRssMiB() {
- const refs = cmd('/bin/ps', ['-axo', 'pid=,ppid=,rss=']).toString().trim().split('\n').map(x => x.trim().split(/\s+/).map(Number));
- const pids = new Set([process.pid]);
- let lastSize = 0;
- while (lastSize !== pids.size) {
-  lastSize = pids.size;
-  for (const [pid, ppid] of refs) if (pids.has(ppid)) pids.add(pid);
- }
- return Math.ceil(refs.reduce((n, [pid,, rss]) => n + (pids.has(pid) ? rss : 0), 0) / 1024);
+function processTable() {
+ return cmd('/bin/ps',['-axo','pid=,ppid=,rss=,comm=']).toString().trim().split('\n').map(line=>{
+  const [pid,ppid,rss,...name]=line.trim().split(/\s+/);
+  return {pid:+pid,ppid:+ppid,rss:+rss,name:path.basename(name.join(' '))};
+ });
 }
-(async () => {
+function tree(rows) {
+ const pids = new Set([process.pid]);
+ let lastSize=0;
+ while(lastSize!==pids.size){
+  lastSize=pids.size;
+  for(const {pid,ppid} of rows)if(pids.has(ppid))pids.add(pid);
+ }
+ return pids;
+}
+function resources() {
+ const rows=processTable(), pids=tree(rows);
+ return {freePercent:pressure(),treeRssMiB:Math.ceil(rows.reduce((n,p)=>n+(pids.has(p.pid)?p.rss:0),0)/1024),
+  otherFfmpeg:rows.filter(p=>!pids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(p=>p.pid)};
+}
+function temporaryOutputBytes(dir){
+ let size=0;
+ for(const candidate of fs.readdirSync(dir,{withFileTypes:true})){
+  if(!candidate.isDirectory()||!candidate.name.startsWith('cut-export-'))continue;
+  const output=path.join(dir,candidate.name);
+  try{
+   for(const f of fs.readdirSync(output,{withFileTypes:true}))
+    if(f.isFile())try{size+=fs.statSync(path.join(output,f.name)).size;}catch(e){if(e.code!=='ENOENT')throw e;}
+  }catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+ return size;
+}
+function gate(stage,{starting=false,file=null,serverTemp=null}={}){
+ const r=resources();
+ if(!Number.isFinite(r.freePercent)||r.freePercent<(starting?LONG.freeStart:LONG.freeMin)||
+   r.treeRssMiB>LONG.rssMax||r.otherFfmpeg.length||
+   (file&&fs.statSync(file).size>LONG.bytesMax)||(serverTemp&&temporaryOutputBytes(serverTemp)>LONG.bytesMax))throw Error('Bounded long 4K gate stopped: '+JSON.stringify({stage,...r}));
+ return r;
+}
+function monitoredDecode(file,args,maxBuffer){
+ return new Promise((resolve,reject)=>{
+  const child=spawn(ff,args,{stdio:['ignore','pipe','pipe']});
+  const output=[], errors=[];let bytes=0,failure=null,peak=0,free=100;
+  const started=performance.now();
+  const stop=error=>{failure??=error;child.kill('SIGKILL');};
+  const timer=setInterval(()=>{
+   try{
+    const info=gate('decode',{file});
+    peak=Math.max(peak,info.treeRssMiB);free=Math.min(free,info.freePercent);
+    if(performance.now()-started>LONG.decodeMs)throw Error('Timed out during bounded 4K decode');
+   }catch(e){stop(e);}
+  },1500);
+  child.stdout.on('data',b=>{bytes+=b.length;if(bytes>maxBuffer)stop(Error('bounded decode output exceeded'));else output.push(b);});
+  child.stderr.on('data',e=>{if(errors.length<10)errors.push(e);});
+  child.once('error',e=>{clearInterval(timer);reject(e);});
+  child.once('close',code=>{
+   clearInterval(timer);
+   if(failure||code!==0)reject(failure||Error(Buffer.concat(errors).toString()||'decode failed'));
+   else resolve({buffer:Buffer.concat(output),wallMs:Math.round(performance.now()-started),peak,free});
+  });
+ });
+}
+function tone(buffer,center,hz){
+ let real=0,imag=0;
+ // 0.2 s contains an integer number of periods of every 10 Hz-spaced
+ // stimulus and comparison tone; no rectangular-window leakage between them.
+ const begin=Math.round((center-.1)*48000),end=begin+9600;
+ for(let i=begin;i<end;i++){
+   const value=buffer.readInt16LE(i*2),angle=2*Math.PI*hz*(i-begin)/48000;
+   real+=value*Math.cos(angle);imag+=value*Math.sin(angle);
+ }
+ return Math.hypot(real,imag)/4800;
+}
+async function verifyLongOutput(file){
+ gate('verification',{file});
+ const info=JSON.parse(cmd(fp,['-v','error','-show_streams','-of','json',file])).streams;
+ const v=info.find(s=>s.codec_type==='video'),a=info.find(s=>s.codec_type==='audio');
+ assert.deepEqual([v.codec_name,v.width,v.height,v.avg_frame_rate,Number(v.nb_frames),Number(v.duration),a.codec_name],
+  ['hevc',3840,2160,'30/1',LONG.frameCount,LONG.seconds,'aac']);
+ // Decode once, downsample neither timeline cadence nor sample coverage.
+ // The center of every native decoded frame gives a distinctive 2×2 patch.
+ const video=await monitoredDecode(file,['-v','error','-nostdin','-xerror','-threads','2','-hwaccel','videotoolbox','-i',file,'-an',
+    '-filter_threads','1','-vf','crop=2:2:1920:1080,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-'],LONG.frameCount*12);
+ assert.equal(video.buffer.length,LONG.frameCount*12);
+ for(let i=0;i<LONG.frameCount;i++){
+  const [r,g,b]=video.buffer.subarray(i*12,i*12+3),red=(LONG.firstClip+Math.floor(i/360))%2===0;
+  assert.ok(g<25&&(red?r>220&&b<25:b>220&&r<25),JSON.stringify({frame:i,r,g,b,red}));
+ }
+ const {audio,signals}=await verifyLongAudio(file);
+ phase('long_verify',{seconds:LONG.seconds,frames:video.buffer.length/12,cutBoundaries:9,audioWindows:30,signals,
+  videoDecodeMs:video.wallMs,audioDecodeMs:audio.wallMs,decodePeakMiB:Math.max(video.peak,audio.peak),
+  minDecodeFreePercent:Math.min(video.free,audio.free)});
+}
+async function verifyLongAudio(file){
+ const audio=await monitoredDecode(file,['-v','error','-nostdin','-xerror','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-'],LONG.seconds*2*48000+8192);
+ assert.ok(Math.abs(audio.buffer.length/2-48000*LONG.seconds)<=1024);
+ const signals=[];
+ for(let index=0;index<10;index++){
+  const hz=250+10*(LONG.firstClip+index);
+  for(const offset of [.5,6,11.5]){
+   const t=index*12+offset,expected=tone(audio.buffer,t,hz);
+   const wrong=Math.max(tone(audio.buffer,t,hz-10),tone(audio.buffer,t,hz+10));
+   assert.ok(expected>500&&expected>8*wrong,JSON.stringify({index,t,hz,expected,wrong}));
+  }
+  signals.push(hz);
+ }
+ return {audio,signals};
+}
+module.exports={verifyLongOutput,verifyLongAudio,tone};
+if(require.main===module)(async () => {
  process.env.CUT_STUDIO_QA_LOOPBACK_ONLY = '1';
- const c = await launch(), p = c.page, hosts = {chip: sys('machdep.cpu.brand_string'), memoryGiB: Number(sys('hw.memsize')) / 1024 ** 3};
- const responseErrors = [], sample = () => ({freePercent: pressure(), treeRssMiB: treeRssMiB()});
+ if(long)phase('long_precheck',gate('before fixtures',{starting:true}));
+ const c = await launch({isolatedServerTemp:long}), p = c.page, hosts = {chip: sys('machdep.cpu.brand_string'), memoryGiB: Number(sys('hw.memsize')) / 1024 ** 3};
+ const responseErrors = [], sample = resources;
  const measurements = [sample()];
  let timer, pendingRender;
  p.on('response', r => {if (r.status() >= 400 && new URL(r.url()).pathname.startsWith('/api/')) responseErrors.push(r.status());});
@@ -90,9 +194,14 @@ function treeRssMiB() {
    await seek(i*clipSeconds);
    const id = await p.$$eval('.asset-card',(cards,name)=>cards.find(e=>e.querySelector('.asset-name')?.textContent===name)?.dataset.assetId,name);
    assert.ok(id, name);
-   await p.click('.asset-card[data-asset-id="'+id+'"] .asset-add');
+   const button='.asset-card[data-asset-id="'+id+'"] .asset-add';
+   await p.$eval(button,e=>e.click());
   }
+  assert.equal(await p.$$eval('.tl-clip[data-kind=video]',e=>e.length),50,JSON.stringify({errors:c.errors,status:await p.$eval('#project-status',e=>e.textContent)}));
+  const saveRequest=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
   await p.click('#project-save');
+  const saved=await saveRequest;
+  assert.equal(saved.status(),200);assert.equal(JSON.parse(saved.request().postData()).clips.length,50);
   await p.waitForFunction(() => document.querySelector('#project-status').textContent.includes('저장했어요'));
   const current = () => p.evaluate(async()=> (await fetch('/api/project/'+localStorage.getItem('cutStudioLast')).then(r=>r.json())).project);
   const verify = project => {
@@ -153,19 +262,49 @@ function treeRssMiB() {
    maxTotal+=playback.total;maxDropped=Math.max(maxDropped,playback.dropped);
    phase('playback_window', playback);
   }
-  // Exercise both sides of the selected cut, not a 10-minute export.
   const cut=late?300:12;
-  await seek(cut-8/30);
+  if(long){
+   phase('long_pre_render',gate('before submit',{starting:true}));
+   await p.click('#export-format-open');await p.click('input[name=format][value="hevc"]');
+   await p.select('#export-encode-acceleration','preferHardware');
+   await p.click('#export-format-form button[type=submit]');
+  }
+  await seek(long?LONG.start:cut-8/30);
   await p.click('#sequence-marks');await p.click('#range-in');await p.click('#marks-close');
-  await seek(cut+7/30);
+  await seek(long?LONG.start+LONG.seconds:cut+7/30);
   await p.click('#sequence-marks');await p.click('#range-out');
   const submitted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render-range');
   start=performance.now();
   await p.click('#range-export');
   const response=await submitted;assert.equal(response.status(),202,await response.text());
   const {id}=await response.json();pendingRender=id;
-  await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status').dataset.state==='error',{timeout:60000});
-  const state=await p.evaluate(async id=>await (await fetch('/api/render/'+id)).json(),id);
+  if(long){
+   let state, bucket=-1;
+   const deadline=start+LONG.renderMs;
+   while(performance.now()<deadline){
+    const live=gate('render',{serverTemp:c.serverTemp});
+    state=await fetch(c.info+'api/render/'+id,{signal:AbortSignal.timeout(4000)}).then(r=>r.json());
+    assert.notEqual(state.state,'failed',JSON.stringify(state));
+    assert.notEqual(state.state,'cancelled',JSON.stringify(state));
+    const nextBucket=Math.floor(Number(state.percent||0)/10);
+    if(nextBucket!==bucket){bucket=nextBucket;phase('long_progress',{percent:state.percent,...live});}
+    if(state.state==='complete')break;
+    await sleep(1500);
+   }
+   assert.equal(state?.state,'complete','bounded 4K render timed out');
+   pendingRender=null;
+   assert.deepEqual([state.renderFormat,state.encoderPath,state.encoderCodec],['hevc','videotoolbox-nosw','hevc_videotoolbox']);
+   assert.equal(state.rangePrefixSkippedFrames,8280);
+   await p.waitForSelector('#export-link:not([hidden])',{timeout:10000});
+   assert.equal(await p.$eval('#export-link',e=>e.download),state.filename);
+   const file=path.join(c.store,'exports',state.filename);
+   gate('after render',{file});
+   phase('long_render',{wallMs:Math.round(performance.now()-start),bytes:fs.statSync(file).size,
+    seconds:LONG.seconds,skippedFrames:state.rangePrefixSkippedFrames});
+   await verifyLongOutput(file);
+  }else{
+   await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status').dataset.state==='error',{timeout:60000});
+   const state=await p.evaluate(async id=>await (await fetch('/api/render/'+id)).json(),id);
   assert.equal(state.state,'complete',JSON.stringify(state));pendingRender=null;
   if(late)assert.equal(state.rangePrefixSkippedFrames,8640);
   else assert.equal(state.rangePrefixSkippedFrames,undefined);
@@ -180,6 +319,7 @@ function treeRssMiB() {
   const hashes=cmd(ff,['-v','error','-xerror','-i',out,'-map','0:v:0','-map','0:a:0','-f','framemd5','-']);
   const decodedFrameAudioHash=createHash('sha256').update(hashes).digest('hex');
   phase('4k_cut_output', {decodedFrameAudioHash,wallMs:Math.round(performance.now()-start),frames:Number(v.nb_read_frames),cut,skippedFrames:state.rangePrefixSkippedFrames??0,before,after});
+  }
   phase('result',{minSystemFreePercent:Math.min(...measurements.map(x=>x.freePercent)),
    peakProcessTreeRssMiB:Math.max(...measurements.map(x=>x.treeRssMiB)),sampleCount:measurements.length,
    observedBrowserErrors:c.errors.length,observedHttpApiErrors:responseErrors.length,maxSampledDecoderDrops:maxDropped,sampledDecodedFrames:maxTotal});
@@ -189,9 +329,15 @@ function treeRssMiB() {
   clearInterval(timer);
   if (pendingRender) {
    try {
-    await fetch(c.info+'api/render-cancel', {method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},
+    const r=await fetch(c.info+'api/render-cancel', {method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},
      body: JSON.stringify({id:pendingRender}),signal:AbortSignal.timeout(4000)});
-   } catch (error) { console.error('Could not cancel isolated render:', error.message); }
+    if(!r.ok)throw Error('isolated cancellation response '+r.status);
+   } catch (error) {
+    console.error('Could not cancel through isolated API:',error.message);
+    if(long)for(const p of processTable()){
+     if(p.ppid===c.serverPid&&['ffmpeg','ffprobe'].includes(p.name))try{process.kill(p.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}
+    }
+   }
   }
   await c.cleanup();
  }

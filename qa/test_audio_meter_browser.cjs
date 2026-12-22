@@ -3,10 +3,12 @@ const fs=require('node:fs'), path=require('node:path'), child=require('node:chil
 const os=require('node:os');
 const puppeteer=require(process.env.CUT_STUDIO_PUPPETEER||path.join(os.homedir(),'workspace/projects/local-ai-tools/hyperframes/node_modules/puppeteer-core'));
 const app=path.resolve(__dirname,'..');
-async function launch({verifyNetworkGuard=false}={}){
+async function launch({verifyNetworkGuard=false,isolatedServerTemp=false}={}){
   const store=fs.mkdtempSync(path.join(os.tmpdir(),'cut-studio-meter-'));
+  const serverTemp=isolatedServerTemp?path.join(store,'server-temp'):null;
+  if(serverTemp)fs.mkdirSync(serverTemp);
   const server=child.spawn(process.env.PYTHON||'python3',[path.join(app,'server.py'),'--port','0'],{
-    cwd:app, env:{...process.env,CUT_STUDIO_DATA:store,PYTHONDONTWRITEBYTECODE:'1'},
+    cwd:app, env:{...process.env,CUT_STUDIO_DATA:store,PYTHONDONTWRITEBYTECODE:'1',...(serverTemp?{TMPDIR:serverTemp}:{})},
   });
   server.stderr.pipe(process.stderr);
   let browser;
@@ -67,7 +69,7 @@ async function launch({verifyNetworkGuard=false}={}){
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
     await page.setViewport({width:1480,height:920});
-    return {page,info,cleanup,errors,store};
+    return {page,info,cleanup,errors,store,serverTemp,serverPid:server.pid};
   }catch(e){await cleanup();throw e;}
 }
 

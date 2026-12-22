@@ -86,3 +86,63 @@ the render dominated peak measurements and the visits show that far
 revisits can be colder. The output equality check covers only the benchmarked
 cut. This is not a 50-camera-master, continuous playback, complex composite
 or full 10-minute 4K export acceptance.
+
+## Bounded multi-minute 4K gate
+
+On a quiet Mac, opt in with:
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/benchmark_media_volume.cjs --long-4k
+```
+
+The existing 50-source/600-second project is created and reopened in an
+isolated browser/server. The harness sends click events to each real timeline
+add control, so off-screen scrolling or sticky controls cannot click the wrong
+element in headless Chrome. The save POST and all 50 clip spans are verified.
+Via the actual 4K export format dialog, select hardware-required HEVC and
+render **288–408 s** (ten different synthetic sources, 120 seconds). Independent
+loopback HTTP polls have short timeouts and use the returned job ID. Original
+preview content, live projects and application servers are not touched.
+
+Before the run and before submission, require at least 55% sampled system-wide
+free memory and no other visible FFmpeg/FFprobe process. During the render and
+decode polls, stop on under 40% free, over 5,500 MiB summed child-process RSS,
+or another FFmpeg/FFprobe job. Limit rendering to 300 s and each verification
+decode to 120 s. The server writes into a private temporary directory and the
+gate cancels if its in-progress output exceeds 256 MiB. A normal cancellation
+is sent only to the isolated job; if the local cancellation call is unavailable,
+the benchmark terminates media processes parented by its isolated server.
+These are sampled, cooperative boundaries, not OS quotas or a machine SLA.
+
+Verify the output uses HEVC VideoToolbox with software fallback disabled,
+3840×2160/30fps for 120s with AAC, and records the expected range-prefix parity
+path. Decode every frame with `-xerror` and compare its native center patch
+against the 10 segment colors (all 9 cut boundaries). Decode audio and compare
+the expected unique tone with both neighboring frequencies at offsets
+0.5, 6 and 11.5 seconds within every segment. This gate does not test audio
+dropouts at other instants, per-pixel fidelity, long camera media, or the full
+600-second output in one file.
+
+### 0.72.0 M1/16 GiB measurement
+
+- 50 synthesized A/V sources (6,044,391 bytes) imported in 3,158 ms; placed
+  and saved in 1,926 ms; reloaded in 119 ms. 0 dropped in 90 sampled decoder
+  frames at first/middle/last preview positions.
+- 120-second range finished in **179,479 ms**, 5,537,516 output bytes,
+  hardware-required HEVC + AAC; 8,280 idle prefix frames skipped. At the
+  90% progress sample, summed process-tree RSS was 4,367 MiB and system-wide
+  free percentage was 69%; no resource guard tripped. This was not a measured
+  worst-case physical-memory peak.
+- All 3,600 video frames fully decoded and matched their respective native
+  center color, including each of 9 cut boundaries. Audio decoded to exactly
+  5,760,000 mono PCM samples and all 30 window/frequency checks passed
+  (490–580 Hz, 10 Hz spacing).
+- The first audio oracle used a 0.25 s rectangular window: a coherent 490 Hz
+  signal leaked into the ±10 Hz comparators and was rejected at expected
+  magnitude 2982.77 vs 380.96. Rechecking the **same saved synthetic output**
+  with corrected 0.20 s coherent windows passed; the expensive 4K render was
+  not repeated. The committed version uses the corrected oracle.
+  `node qa/test_volume_tone_window.cjs` checks its selectivity with independently
+  generated known tones. Browser layout, hardware job delivery, and decoded
+  video assertions were executed by the original run; the audio confirmation
+  was the separate corrected run on its preserved output.
