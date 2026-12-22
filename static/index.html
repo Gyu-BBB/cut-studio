@@ -240,6 +240,15 @@
 <header class="modal-head"><h2 id="stamp-heading">복제 스탬프</h2><button id="stamp-close" type="button" aria-label="닫기">×</button></header>
 <form id="stamp-form">
   <p>이미지 안의 샘플과 대상을 클릭하세요. 두 원이 이미지 안에 들어와야 합니다.</p>
+  <button id="stamp-operation-add" type="button">리터칭 작업 추가 (최대 6개)</button>
+  <fieldset id="stamp-stack-controls" hidden>
+    <legend>개별 리터칭 작업</legend>
+    <label>리터칭 작업<select id="stamp-operation"></select></label>
+    <label><input id="stamp-operation-enabled" type="checkbox">선택 작업 표시</label>
+    <button id="stamp-operation-up" type="button">작업 순서 위로</button>
+    <button id="stamp-operation-down" type="button">작업 순서 아래로</button>
+    <button id="stamp-operation-remove" type="button">선택 작업 삭제</button>
+  </fieldset>
   <label>리터칭 방식<select id="stamp-mode"><option value="clone">복제</option><option value="healing">색조 맞춤 힐링</option></select></label>
   <label>선택 도구<select id="stamp-point"><option value="source">샘플 위치</option><option value="target">대상 위치</option></select></label>
   <label>반경 (px)<input id="stamp-radius" type="number" min="1" max="128" step="1"></label>

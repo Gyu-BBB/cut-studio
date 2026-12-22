@@ -28,3 +28,16 @@ class CloneStampTest(unittest.TestCase):
         for patch in (dict(mode='clone'),dict(version=1),dict(mode=[]),dict(radius=3)):
             with self.subTest(patch=patch),self.assertRaises(ValueError):
                 clone_stamp.normalize(dict(healing,**patch),'r',self.assets)
+
+    def test_stack_order_independent_visibility_and_strict_bounds(self):
+        first=dict(mode='clone',enabled=True,source=[80,90],target=[240,90],radius=16)
+        second=dict(mode='healing',enabled=False,source=[138,64],target=[260,125],radius=12)
+        stack=dict(version=3,originalId='o',rasterId='r',enabled=True,operations=[first,second])
+        out=clone_stamp.normalize(stack,'r',self.assets)
+        self.assertEqual(out,stack)
+        self.assertIsNot(out['operations'][1]['target'],second['target'])
+        self.assertEqual(clone_stamp.normalize(dict(stack,enabled=False),'o',self.assets)['operations'],[first,second])
+        for ops in ([],[first]*7,[first,dict(second,mode='blur')],[dict(first,enabled=1)],
+                    [dict(second,radius=3)],[dict(first,source=[319,50])],[dict(first,hidden=None)]):
+            with self.subTest(ops=ops),self.assertRaises(ValueError):
+                clone_stamp.normalize(dict(stack,operations=ops),'r',self.assets)

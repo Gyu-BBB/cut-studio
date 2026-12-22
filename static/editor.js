@@ -2466,7 +2466,7 @@
       const old=ctx.doc?.rasterId;
       const replace=old&&!project.clips.some(c=>c!==clip&&(c.assetId===old||c.regionDocument?.originalId===old||storedImageRef(c,old)));
       if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
-      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===2?'Healing.png':'Clone stamp.png')});
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===3?'Retouch stack.png':doc.version===2?'Healing.png':'Clone stamp.png')});
       if(!same())throw Error(tr('편집하는 동안 클립이 변경됐어요.'));
       mutate(()=>{
         project.assets.push(asset);clip.stampDocument={...doc,rasterId:asset.id};clip.assetId=asset.id;
