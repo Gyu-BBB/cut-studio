@@ -60,6 +60,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
+                '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
                 '--approve-fcp7-relink-import':('a'*32,'asset','1'*64,'2'*64),
@@ -326,6 +327,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['short_native_proxy_generation'],'bounded')
                 self.assertEqual(gaps['original_render_with_proxy'],'bounded')
                 self.assertEqual(gaps['native_source_technical_inspection'],'bounded')
+                self.assertEqual(gaps['ordinary_speed_curve_map'],'bounded')
                 self.assertEqual(gaps['native_png_import'],'bounded')
                 self.assertEqual(gaps['native_small_png_sequence'],'bounded')
                 self.assertEqual(gaps['native_media_bin_assignment'],'bounded')

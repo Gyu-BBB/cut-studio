@@ -4480,6 +4480,32 @@ class SourceTechnicalReceipt(TypedDict):
     technical: SourceTechnicalFields | None
 
 
+
+class SpeedCurveMapArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+
+
+class SpeedCurveMapReceipt(TypedDict):
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    basis: Literal['saved_native_clock']
+    profile: str
+    fps: int
+    startSpeedPercent: int
+    endSpeedPercent: int
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    sourceFramesByTimelineOffset: Annotated[list[int],Field(min_length=8,max_length=180)]
+    filesVerified: Literal[False]
+
+
 class ApprovedFcp7ImportReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_fcp7_relink_import']
@@ -4632,6 +4658,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_SEQUENCE_ARGUMENTS'),
         'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
+        'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
+            SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
         'apply_approved_short_proxy': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_SHORT_PROXY_ARGUMENTS'),
         'apply_approved_preview_recovery': (TypeAdapter(ApprovedShortProxyArguments),
@@ -5165,6 +5193,7 @@ def create_server(
     allow_proxy_original=False,
     allow_preview_recovery=False,
     allow_source_technical=False,
+    allow_speed_curve_map=False,
     allow_psd_composite=False,
     allow_png_import=False,
     allow_png_sequence=False,
@@ -5397,6 +5426,7 @@ def create_server(
         allow_proxy_original,
         allow_preview_recovery,
         allow_source_technical,
+        allow_speed_curve_map,
         allow_psd_composite,
         allow_png_import,
         allow_png_sequence,
@@ -5497,6 +5527,7 @@ def create_server(
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
+        'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
         'Cut Studio Approved Original Only While Proxy Exists' if allow_proxy_original else
@@ -6080,6 +6111,17 @@ def create_server(
                                               expected_revision:Revision)->SourceTechnicalReceipt:
             """Describe one approved registered source from saved native metadata, without opening the original."""
             try:return store.inspect_approved_source_technical(project_id,asset_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_speed_curve_map:
+        from mcp_speed_curve_map import ApprovedSpeedCurveMapStore
+        if not isinstance(store,ApprovedSpeedCurveMapStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_speed_curve_map(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              expected_revision:Revision)->SpeedCurveMapReceipt:
+            """Read one approved saved native speed curve frame map without opening media."""
+            try:return store.inspect_approved_speed_curve_map(project_id,clip_id,track_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_fcp7_import:
@@ -8475,6 +8517,9 @@ def main():
     modes.add_argument('--approve-source-technical',nargs=3,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION'),
                        help='Read only a locally approved registered source technical report.')
+    modes.add_argument('--approve-speed-curve-map',nargs=4,action='append',
+                       metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Read only a locally approved saved native speed curve frame map.')
     modes.add_argument('--approve-short-proxy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Generate one exact approved private 320x180 short proxy, no overwrite.')
@@ -9057,6 +9102,11 @@ def main():
             if len(args.approve_source_technical)!=1:
                 raise ReadFault('INVALID_SOURCE_TECHNICAL_APPROVAL')
             store=ApprovedSourceTechnicalStore(args.data_root,tuple(args.approve_source_technical[0]))
+        elif args.approve_speed_curve_map is not None:
+            from mcp_speed_curve_map import ApprovedSpeedCurveMapStore
+            if len(args.approve_speed_curve_map)!=1:
+                raise ReadFault('INVALID_SPEED_CURVE_MAP_APPROVAL')
+            store=ApprovedSpeedCurveMapStore(args.data_root,tuple(args.approve_speed_curve_map[0]))
         elif args.approve_short_proxy is not None:
             from mcp_approved_short_proxy import ApprovedShortProxyStore
             if len(args.approve_short_proxy)!=1:
@@ -10041,6 +10091,7 @@ def main():
                       allow_proxy_original=args.approve_proxy_original_render is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
+                      allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
