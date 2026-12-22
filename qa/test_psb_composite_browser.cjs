@@ -66,16 +66,23 @@ function file(dir,name,kind,{big=false}={}){
    await p.waitForFunction(n=>document.querySelectorAll('.asset-card').length===n,{},i+1+offset);
    const card='.asset-card:nth-child('+(i+1+offset)+')';
    assert.match(await p.$eval(card+' .asset-name',e=>e.textContent),/\(PSB\)\.png$/);
-   await p.click(card+' .asset-info');
+   await p.waitForSelector('.psd-import-report[open]',{hidden:true});
+   await p.$eval(card+' .asset-info',n=>n.focus());
+   await p.keyboard.press('Enter');
+   await p.waitForSelector('#source-overlay[open] #source-screen img');
    const px=await p.$eval('#source-screen img',async img=>{
     await img.decode();const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
     const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
     return [c.width,c.height,...ctx.getImageData(8,4,1,1).data,...ctx.getImageData(0,0,1,1).data];
    });
-   assert.deepEqual(px,[9,5,24,79,134,255,20,75,130,255]);await p.click('#source-close');
+   assert.deepEqual(px,[9,5,24,79,134,255,20,75,130,255]);
+   await p.$eval(i===1?'#source-add':'#source-close',n=>n.focus());
+   await p.keyboard.press('Enter');
+   await p.waitForSelector('#source-overlay[open]',{hidden:true});
   }
-  await p.click('.asset-card:nth-child(2) .asset-add');await p.waitForSelector('.tl-clip[data-kind=image]');
-  await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+  await p.waitForSelector('.tl-clip[data-kind=image]');
+  const saved=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+  await p.click('#project-save');assert.equal((await saved).status(),200);await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
   await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip[data-kind=image]');
   assert.equal(await p.$$eval('.asset-card',x=>x.length),2+offset);
   await p.select('#ui-language','en');assert.match(await p.$eval('#psd-import-button',e=>e.textContent),/PSD\/PSB composite/);
