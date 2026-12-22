@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 from mcp.server.mcpserver.utilities.types import Image
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BeforeValidator, ConfigDict, Field, TypeAdapter, ValidationError
 
 from mcp_pcm_placement import MAX_SOURCE_SAMPLES
 from mcp_shot_assembly import MAX_CATALOG_PAGE, MAX_SHOTS, MAX_SOURCE_SLOTS
@@ -219,6 +219,64 @@ class SavedExportRange(TypedDict):
     startFrame: int | None
     endFrameExclusive: int | None
     status: Literal['unset','incomplete','invalid','ready']
+
+
+def _strict_integer_rate(value):
+    if type(value) is not int:raise ValueError('Expected an integer native speed')
+    return value
+
+
+class ApprovedSpeedSetting(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    mode: Literal['speed']
+    rate_percent: Annotated[Literal[50,75,125,150,200],BeforeValidator(_strict_integer_rate)]
+
+
+class ApprovedFreezeSetting(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    mode: Literal['freeze']
+    timeline_frame: Frame
+
+
+VideoRetimeSetting=Annotated[ApprovedSpeedSetting|ApprovedFreezeSetting,Field(discriminator='mode')]
+
+
+class VideoRetimeArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    setting: VideoRetimeSetting
+    expected_revision: Revision
+
+
+class VideoRetimeFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    fps: int
+    clipId: str
+    trackId: str
+    mode: Literal['speed','freeze']
+    ratePercent: int|None
+    freezeTimelineFrame: int|None
+    freezeSourceFrame: int|None
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    sourceInFrame: int
+    readInFrame: int
+    readOutFrameExclusive: int
+    audioPolicy: Literal['silent','native_tempo']
+    filesVerified: Literal[False]
+
+
+class VideoRetimePreview(VideoRetimeFields):
+    kind: Literal['video_clip_retime_preview']
+
+
+class VideoRetimeCopy(VideoRetimeFields):
+    kind: Literal['video_clip_retime_copy']
+    sourceProjectId: str
+    sourceRevision: str
 
 
 class ExportRangeMarksArguments(TypedDict):
@@ -1761,6 +1819,10 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'preview_video_clip_retime': (TypeAdapter(VideoRetimeArguments),
+            VideoRetimeArguments.__required_keys__, 'INVALID_CLIP_RETIME_ARGUMENTS'),
+        'apply_approved_video_clip_retime_copy': (TypeAdapter(VideoRetimeArguments),
+            VideoRetimeArguments.__required_keys__, 'INVALID_CLIP_RETIME_ARGUMENTS'),
         'preview_export_range_marks': (TypeAdapter(ExportRangeMarksArguments),
             ExportRangeMarksArguments.__required_keys__, 'INVALID_EXPORT_RANGE_MARKS_ARGUMENTS'),
         'apply_approved_export_range_marks_copy': (TypeAdapter(ExportRangeMarksArguments),
@@ -1861,14 +1923,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False, allow_pcm_preview=False, allow_pcm_copy=False, allow_av_preview=False, allow_av_copy=False, allow_export_marks_preview=False, allow_export_marks_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy,allow_pcm_preview,allow_pcm_copy,allow_av_preview,allow_av_copy,allow_export_marks_preview,allow_export_marks_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False, allow_pcm_preview=False, allow_pcm_copy=False, allow_av_preview=False, allow_av_copy=False, allow_export_marks_preview=False, allow_export_marks_copy=False, allow_video_retime_preview=False, allow_video_retime_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy,allow_pcm_preview,allow_pcm_copy,allow_av_preview,allow_av_copy,allow_export_marks_preview,allow_export_marks_copy,allow_video_retime_preview,allow_video_retime_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else 'Cut Studio Approved AV Assembly Copy' if allow_av_copy else 'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else 'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Video Retime Copy' if allow_video_retime_copy else 'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else 'Cut Studio Approved AV Assembly Copy' if allow_av_copy else 'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else 'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One exact ordinary video speed or silent freeze may change a private copy only.' if allow_video_retime_copy else '')
           + (' One exact export In/Out mark pair can change a new private project copy only.' if allow_export_marks_copy else '')
           + (' One exact synchronized A/V assembly can publish a new private copy only.' if allow_av_copy else '')
           + (' One exact PCM audio placement may produce a private new project only.' if allow_pcm_copy else '')
@@ -2150,6 +2213,29 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                            font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
             """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
             try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_video_retime_preview or allow_video_retime_copy:
+        from mcp_clip_retime import McpClipRetimeStore
+        if not isinstance(store,McpClipRetimeStore):raise TypeError('Explicit saved video retime opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_video_clip_retime(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                      setting:VideoRetimeSetting,expected_revision:Revision)->VideoRetimePreview:
+            """Read an exact ordinary video rate or silent freeze plan without opening original media."""
+            try:return store.preview_video_clip_retime(project_id,clip_id,track_id,setting,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_video_retime_copy:
+        from mcp_clip_retime import ApprovedVideoClipRetimeStore
+        if not isinstance(store,ApprovedVideoClipRetimeStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_video_clip_retime_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                   setting:VideoRetimeSetting,expected_revision:Revision)->VideoRetimeCopy:
+            """Apply one exact reviewed video speed or freeze setting to a distinct private project."""
+            try:return store.apply_approved_video_clip_retime_copy(project_id,clip_id,track_id,setting,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_export_marks_preview or allow_export_marks_copy:
@@ -2826,6 +2912,11 @@ def main():
     modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
                        help='Allow one exact title font size in a new project only.')
+    modes.add_argument('--enable-video-clip-retime-preview',action='store_true',
+                       help='Read exact ordinary video constant rate or silent freeze eligibility.')
+    modes.add_argument('--approve-video-clip-retime-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION','SETTING_JSON'),
+                       help='Allow an exact ordinary video constant rate or silent freeze in a new project only.')
     modes.add_argument('--enable-export-range-marks-preview',action='store_true',
                        help='Preview one exact saved project In/Out mark pair without rendering.')
     modes.add_argument('--approve-export-range-marks-copy',nargs=4,action='append',
@@ -3041,6 +3132,16 @@ def main():
             if not size.isascii() or not size.isdecimal() or len(size)>3:
                 raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
             store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
+        elif args.enable_video_clip_retime_preview:
+            from mcp_clip_retime import McpClipRetimeStore
+            store=McpClipRetimeStore(args.data_root)
+        elif args.approve_video_clip_retime_copy is not None:
+            from mcp_clip_retime import ApprovedVideoClipRetimeStore
+            if len(args.approve_video_clip_retime_copy)!=1:
+                raise ReadFault('INVALID_CLIP_RETIME_APPROVAL')
+            pid,cid,tid,rev,raw=args.approve_video_clip_retime_copy[0]
+            setting=_approved_edit_list(raw,VideoRetimeSetting,'INVALID_CLIP_RETIME_APPROVAL')
+            store=ApprovedVideoClipRetimeStore(args.data_root,pid,cid,tid,setting,rev)
         elif args.enable_export_range_marks_preview:
             from mcp_export_range_marks import ExportRangeMarksStore
             store=ExportRangeMarksStore(args.data_root)
@@ -3308,7 +3409,9 @@ def main():
                       allow_av_preview=args.enable_av_assembly_preview,
                       allow_av_copy=args.approve_av_assembly_copy is not None,
                       allow_export_marks_preview=args.enable_export_range_marks_preview,
-                      allow_export_marks_copy=args.approve_export_range_marks_copy is not None).run(transport='stdio')
+                      allow_export_marks_copy=args.approve_export_range_marks_copy is not None,
+                      allow_video_retime_preview=args.enable_video_clip_retime_preview,
+                      allow_video_retime_copy=args.approve_video_clip_retime_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
