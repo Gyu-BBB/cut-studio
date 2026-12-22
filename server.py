@@ -687,6 +687,9 @@ def validate(d, *, isolated_assets=None):
         retime=(clip_retime.validate_curve(c,a,fps,start_f,source_f,source_end,kind,max_frame,requested)
                 if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested))
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)
+        if 'frameInterpolation' in c:
+            clip_retime.validate_interpolation(c,a,fps,source_f,requested)
+
         length_f=retime[0] if retime else min(max_length,requested)
         start,src,dur=start_f/fps,source_f/fps,length_f/fps
         if (c.get('speedCurve') and c.get('maskKeys') and
@@ -728,6 +731,7 @@ def validate(d, *, isolated_assets=None):
             if kind!='image':raise ValueError(brush_strokes.INVALID)
             patch['brushDocument']=brush_strokes.normalize(c['brushDocument'],a)
         if retime:patch.update(retime[1])
+        if 'frameInterpolation' in c:patch['frameInterpolation']=clip_retime.MOTION_INTERPOLATION
         for k in ('cropLeft','cropRight','cropTop','cropBottom'):
             patch[k]=number(c.get(k),0,0,.45)
         patch['maskShape']=c.get('maskShape') if c.get('maskShape') in ('rectangle','ellipse') else 'none'
@@ -865,6 +869,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        if any(c.get('frameInterpolation') for c in project['clips']):
+            if isolated_assets is not None or region or export_format!='mp4' or output_fps not in (None,project['fps']):
+                raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
+            if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
         if isolated_assets is not None:
             if any(c.get('speedCurve') for c in project['clips']):raise ValueError(clip_retime.INVALID)
             layer_shadow.require_video_supported(project,region)
@@ -930,7 +938,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             match_pixels+=round(hint['duration']*fps)*w*h
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -944,6 +952,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 speed_curve=c.get('speedCurve')==clip_retime.LINEAR_CURVE
+                interp=c.get('frameInterpolation')==clip_retime.MOTION_INTERPOLATION
                 simple_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
                                c['maskShape']=='none' and not any(c.get(k) for k in
                                    ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
@@ -1004,6 +1013,18 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         elif read_source>preroll:args+=['-ss',f'{read_source-preroll:.6f}']
                         read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
+                    if interp:
+                        # Leave the original 0.5× audio input/seek untouched.
+                        # Read video from an independent whole-second decoder
+                        # and trim the exact source-frame interval.
+                        interp_video=nxt;nxt+=1
+                        seek,span,offset=clip_retime.interpolation_input(c,fps)
+                        interpolation_pixels+=srcw*srch*(round(d*fps)//2+offset)
+                        if interpolation_pixels>2*clip_retime.INTERPOLATION_BUDGET:
+                            raise ValueError(clip_retime.INTERPOLATION_LIMIT)
+                        args+=file_input(path.suffix.lower())
+                        if seek:args+=['-ss',str(seek)]
+                        args+=['-t',f'{span:.6f}','-i',str(path)]
                 if kind=='text':
                     px=max(9,math.floor(c['fontSize']*scale+.5))
                     layout=','.join(title_typography.filters(c,temp,i,px,localpath))
@@ -1011,7 +1032,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     graph.append(base_title+(','+layout if layout else '')+f'[orig{i}]')
                     src=f'[orig{i}]'
                 elif kind in ('video','image'):
-                    src=f'[{j}:v]'
+                    src=f'[{interp_video if interp else j}:v]'
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
@@ -1027,7 +1048,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
                         offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
                         chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
-                    if kind=='video' and (rate!=100 or hold is not None or reversed_video or speed_curve):
+                    if interp:
+                        chain=clip_retime.interpolation_filters(src,c,fps)
+                    elif kind=='video' and (rate!=100 or hold is not None or reversed_video or speed_curve):
                         chain=clip_retime.video_filters(src,c,fps)
                     if c.get('stabilization') and any(x or y for x,y in c['stabilization']['offsets']):
                         chain+=['setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=up',
@@ -1485,6 +1508,7 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-64'})
+            if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
             if route=='/api/hardware-diagnostics':
                 with LOCK:
                     jobs=[{k:job[k] for k in ('renderFormat','encoderCodec','encoderPath','state') if k in job}
@@ -1761,6 +1785,10 @@ class Handler(BaseHTTPRequestHandler):
                 project_fps=d['fps']
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
+                if any(c.get('frameInterpolation') for c in d['clips']):
+                    if region or export_format!='mp4' or output_fps not in (None,project_fps):
+                        raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
+                    if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
                 layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],export_format,output_dimensions)
                 rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])

@@ -7,7 +7,9 @@
     ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
-  const CURVE='linear-150-50';
+  const CURVE='linear-150-50', INTERPOLATE='half-motion';
+  const interpolationConflict=c=>curveConflict(c)||!!c.maskKeys?.length||(c.maskShape??'none')!=='none';
+
   const curveMask=c=>{
     const keys=c.maskKeys;
     if(!['rectangle','ellipse'].includes(c.maskShape)||c.maskFeather||c.maskInvert||
@@ -58,6 +60,12 @@
     twoStepPlain:'기본 영상 클립에서만 적용할 수 있어요. 배속·전환·추적·키프레임 또는 같은 트랙의 겹침을 먼저 제거하세요.',
     twoStepNote:'원본 구간과 전체 길이를 유지하고, 두 배속 클립으로 나눕니다. 부드러운 속도 램프는 아닙니다.',
     twoStepDone:'원본 구간과 전체 길이를 유지한 두 단계 배속을 적용했어요.',
+    halfMotion:'0.5× 모션 보간 (내보내기 전용)',
+    halfMotionNote:'미리보기는 기존 0.5×와 같아요. 전체 H.264 MP4를 시퀀스 프레임률로 내보낼 때만 중간 프레임을 생성합니다.',
+    halfMotionLimit:'같은 프레임률인 최대 720p 호환 MP4/M4V 영상만 지원해요. 8프레임 이상, 2초 이하인 짝수 프레임 구간을 선택하세요.',
+    halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5× 또는 1×로 바꿔 모션 보간을 해제하세요.',
+    halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
+    halfMotionChecking:'모션 보간 필터 지원 확인 중…',
     curve:'1.5× → 0.5× 연속 속도 곡선 (무음)',
     curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
     curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 낮춥니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
@@ -76,6 +84,12 @@
     twoStepPlain:'Use a plain video clip without retiming, transitions, tracking, keyframes or overlapping clips on the same track.',
     twoStepNote:'Keep the source span and total duration. Creates two speed segments, not a continuous ramp.',
     twoStepDone:'Applied two speed segments without changing the source span or total duration.',
+    halfMotion:'0.5× Motion interpolation (export only)',
+    halfMotionNote:'Preview uses ordinary 0.5×. Intermediate frames are only generated for full H.264 MP4 export at the sequence frame rate.',
+    halfMotionLimit:'Use matching-frame-rate compatible MP4/M4V up to 720p and an even span of at least eight frames and at most two seconds.',
+    halfMotionConflict:'Choose ordinary 0.5× or 1× to remove interpolation before using another speed.',
+    halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',
+    halfMotionChecking:'Checking motion interpolation filter support…',
     curve:'1.5× → 0.5× continuous speed curve (silent)',
     curveDone:'Applied a silent speed curve without changing clip duration.',
     curveNote:'Gradually slows playback without changing In, Out, or clip duration. This clip is muted in preview and output.',
@@ -93,6 +107,16 @@
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&mode!==CURVE&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
+    if(c.frameInterpolation&&!['50','100',INTERPOLATE].includes(mode))return error('halfMotionConflict');
+    if(mode===INTERPOLATE){
+      if(c.frameInterpolation==='motion')return error('unchanged');
+      if(c.speedCurve||c.reverseVideo||c.freezeAt!=null||(c.ratePercent!=null&&![50,100].includes(c.ratePercent))||interpolationConflict(c))return error('halfMotionLimit');
+      const w=a.width,h=a.height;
+      if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>2*fps||len%2||
+         src+len/2>Math.min(limit,a.reverseSource.frames)||!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<64||Math.min(w,h)>720||Math.max(w,h)>1280||w%2||h%2||
+         w*h*(len/2+src%fps)>30_000_000)return error('halfMotionLimit');
+      return {percent:50,frameInterpolation:'motion',source:[src,src+len/2]};
+    }
     if(mode===CURVE){
       if(c.speedCurve===CURVE)return error('unchanged');
       if(active(c)||curveConflict(c))return error('curveConflict');
@@ -137,7 +161,7 @@
     }
     const percent=Number(mode);
     if(!rates.includes(percent)||src+sourceFrames(len,percent)>limit)return error('available');
-    if(!c.reverseVideo&&c.freezeAt==null&&(c.ratePercent??100)===percent)return error('unchanged');
+    if(!c.frameInterpolation&&!c.reverseVideo&&c.freezeAt==null&&(c.ratePercent??100)===percent)return error('unchanged');
     return {percent,source:[src,src+sourceFrames(len,percent)]};
   }
   function mount({get,stop,apply,notify}){
@@ -153,18 +177,20 @@
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
     const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
     const curve=node('option',select);curve.value=CURVE;
+    const motion=node('option',select);motion.value=INTERPOLATE;
     const reverse=node('option',select);reverse.value='reverse';
     const freeze=node('option',select);freeze.value='freeze';
     const result=node('p',form,'clip-retime-status');result.setAttribute('role','status');
     const actions=node('div',form);actions.className='form-actions';
     const submit=node('button',actions,'clip-retime-apply');submit.type='submit';submit.className='primary';
-    let id, projectId;
+    let id,projectId,available=null,checking=false;
     function status(){
       const t=words(),x=get(), valid=x.clip?.id===id&&x.projectId===projectId;
-      const out=valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile):{error:'selection'};
+      const out=select.value===INTERPOLATE&&available!==true?{error:available===null?'halfMotionChecking':'halfMotionEngine'}:
+        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
-      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:t.fixed;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:select.value===INTERPOLATE?t.halfMotionNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
         (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
@@ -177,15 +203,21 @@
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
-      curve.textContent=t.curve;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      motion.textContent=t.halfMotion;curve.textContent=t.curve;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=curve.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=curve.disabled=motion.disabled=x.clip?.kind!=='video';
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
-      select.value=x.clip?.speedCurve??(x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
+      select.value=x.clip?.frameInterpolation?INTERPOLATE:x.clip?.speedCurve??(x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
       dialog.showModal();localize();select.focus();
+      if(available===null&&!checking){
+        checking=true;
+        fetch('/api/retime-capabilities').then(r=>r.ok?r.json():null)
+          .then(x=>{available=x?.motionInterpolation===true;},()=>{available=false;})
+          .finally(()=>{checking=false;if(dialog.open)status();});
+      }
     });
     select.addEventListener('change',status);
     close.addEventListener('click',()=>dialog.close());
@@ -195,7 +227,7 @@
     });
     window.addEventListener('cutstudio:language',localize);localize();
   }
-  const api={active,rate,time,plan,sourceFrames,curveConflict,curveMaskFits,curveMaskFraction,words,mount};
+  const api={active,rate,time,plan,sourceFrames,interpolationConflict,curveConflict,curveMaskFits,curveMaskFraction,words,mount};
   if(typeof module==='object')module.exports=api;
   else window.CutStudioRetime=api;
 })();

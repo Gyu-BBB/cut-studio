@@ -147,3 +147,47 @@ save/reopen, with all original position keys preserved. At output frame
 instead of the 157.5 px expected if it had incorrectly followed timeline
 time. This verifies application of known keys, not tracker accuracy on
 real footage.
+
+### Optional 0.5× motion interpolation (full H.264 export only)
+
+Choose **0.5× Motion interpolation (export only)** in Speed / Freeze Frame.
+It preserves ordinary 0.5× clip and source ranges and uses the exact same
+pitch-preserving audio path. The browser preview still repeats source frames;
+the scene-aware optical interpolation is in full H.264 MP4 output at the
+sequence frame rate. Other video formats, changing output FPS and range export
+are rejected with a message; the named option never silently falls back to
+nearest in an unsupported video export. A host without FFmpeg minterpolate
+cannot apply the option. Switch back to ordinary 0.5× or, where source length
+allows, 1× before using a conflicting retime. Ordinary still previews are not
+optically interpolated.
+
+The clip must use compatible H.264 MP4/M4V meeting the importer's conservative
+integer-rate check and matching project FPS. Source resolution is bounded to
+720p equivalent (both orientations), dimensions must be even, and the requested
+output must contain an even number of frames, at least eight frames and at most
+two seconds. Source decode pixel budget, clean visual clips and no linked/multicam
+media, tracking, masks, effects or transitions. This gate does not prove all
+real camera footage is CFR. It is an opt-in motion estimate, not a promise of
+perfect optical flow in occlusions, complex scenes or all hard cuts.
+
+The MPEG input for the audio chain is unchanged. An independent video input
+seeks to a whole second and trims the exact selected source frames before
+FFmpeg motion-compensated interpolation with frame-difference scene detection.
+Only in-range endpoint clones are used for interpolation context; exact output
+PTS trimming drops the padding and retains the selected first/final signatures.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_motion_interpolation qa.test_clip_retime qa.test_render_preflight
+    PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_motion_interpolation_browser.cjs
+
+On Mac Chrome in the generated 160×90/30 fps source fixture: exact 40-frame
+H.264 clip, start/source/duration persisted through undo/redo and reopen. The
+decoded x center was 25.5 px on the first anchor, 28.5 px at its generated
+midpoint, 31.5 px on the next anchor. Ten tested moving midpoints matched the
+3 px advance; ordinary preview still held the prior anchor. The hard-cut test
+held the dark left scene at the midpoint ([23,23,23]) and jumped to green on the
+right anchor ([17,129,47]); no intermediate mixture in that fixture. The final
+two frames matched the last selected source's color, not adjacent media. AAC
+decoded to exactly the same 139,264 PCM bytes as the ordinary 0.5× reference.
+Actual browser check was 30 fps; 15 raw FFmpeg timing/anchor cases separately
+passed at 24/25/30/50/60 fps. This does not certify browser preview parity or
+whole-editor optical flow.

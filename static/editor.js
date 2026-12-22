@@ -401,6 +401,9 @@
   const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
+    if(c.frameInterpolation&&window.CutStudioRetime.interpolationConflict({...c,...patch})){
+      notify(window.CutStudioRetime.words().halfMotionLimit,true);return;
+    }
     if(c.speedCurve){
       const retime=window.CutStudioRetime, next={...c,...patch};
       if(retime.curveConflict(next)||c.maskKeys?.length&&Object.keys(patch).some(k=>k.startsWith('mask'))){
@@ -1152,7 +1155,7 @@
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
-        const suffix=c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
+        const suffix=c.frameInterpolation?' · '+(locale()==='en-US'?'0.5× Motion (export only)':'0.5× 모션 보간 (내보내기 전용)'):c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
         clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         clip.addEventListener('dblclick',()=>setTime(c.start));
@@ -2372,11 +2375,12 @@
         selected=right.id;
         releaseAll();return;
       }
-      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;delete c.speedCurve;
+      delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;delete c.speedCurve;delete c.frameInterpolation;
       if(setting.speedCurve)c.speedCurve=setting.speedCurve;
       else if(setting.reverseVideo)c.reverseVideo=true;
       else if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
       else if(setting.percent!==100)c.ratePercent=setting.percent;
+      if(setting.frameInterpolation)c.frameInterpolation=setting.frameInterpolation;
       releaseAll();
     })
   });
