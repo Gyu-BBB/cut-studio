@@ -100,11 +100,17 @@ def _ease_expr(mode, s, p1=.2, p2=.8, x1=TIME1, x2=TIME2):
     return s
 
 
-def overlay_position(keys, start, duration):
+def linear_endpoint_motion(keys):
+    return (len(keys)==2 and keys[0]['t']==0 and keys[1]['t']==1
+            and all(k['ease']=='linear' for k in keys))
+
+
+def overlay_position(keys, start, duration, *, stabilize_linear=False):
     """Return x,y AVExpr, expected to be passed through quote_graph by the caller."""
     keys = normalize_motion(keys)
     if not keys:
         return '(main_w-overlay_w)/2', '(main_h-overlay_h)/2'
+    linear_endpoints=stabilize_linear and linear_endpoint_motion(keys)
     def axis(prop, main, layer):
         result = _n(keys[-1][prop])
         for left, right in reversed(list(zip(keys,keys[1:]))):
@@ -127,5 +133,10 @@ def overlay_position(keys, start, duration):
                     p=u
                 v = f'({_n(origin)}+({_n(delta)})*{p})'
             result = f'if(lt(t,{_n(tb)}),{v},{result})'
-        return f'({main}*({result})-{layer}/2)'
+        offset=f'({main}*({result})-{layer}/2)'
+        # An exact integer must not fall to the preceding pixel after a line
+        # is reparameterized by a split. Native keys round at 1e-8; round
+        # endpoint-line overlays only at a subpixel scale before FFmpeg's
+        # integer coordinate truncation. Nonlinear/longer curves are unchanged.
+        return f'(round({offset}*10000)/10000)' if linear_endpoints else offset
     return axis('x','main_w','overlay_w'),axis('y','main_h','overlay_h')

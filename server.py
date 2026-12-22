@@ -33,7 +33,7 @@ import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, out
 import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
-from motion import normalize_motion, overlay_position
+from motion import linear_endpoint_motion, normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES, animated_soft_focus_filter, MAX_SOFT_FOCUS_PIXEL_FRAMES
 
 ROOT = Path(__file__).resolve().parent
@@ -1258,11 +1258,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 effects=c.get('effects',[])
                 gray_cfr=(kind=='video' and bool(effects) and all(fx['type']=='photoGray' for fx in effects)
                           and (assets_by_id[c['assetId']].get('reverseSource') or {}).get('fps')==fps)
-                simple_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
-                               c['maskShape']=='none' and (not effects or gray_cfr) and not any(c.get(k) for k in
-                                   ('transition','blendMode','maskCompound','motionKeys','transformKeys',
-                                    'stabilization','trackMatte','fadeIn','fadeOut')))
-                exact_still=(kind=='image' and (simple_bounds or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
+                plain_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
+                              c['maskShape']=='none' and (not effects or gray_cfr) and not any(c.get(k) for k in
+                                  ('transition','blendMode','maskCompound','transformKeys',
+                                   'stabilization','trackMatte','fadeIn','fadeOut')))
+                simple_bounds=plain_bounds and not c.get('motionKeys')
+                linear_still=(kind=='image' and plain_bounds and not c.get('maskKeys')
+                              and linear_endpoint_motion(c.get('motionKeys',[])))
+                exact_still=(kind=='image' and (simple_bounds or linear_still or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
                 dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
                 exact_bounds=exact_still or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
                                              and not speed_curve and simple_bounds)
@@ -1676,7 +1679,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     y0=c['y'];y1=c['endY'] if c['endY'] is not None else y0
                     x=f'(main_w*({x0:.6f}+({x1-x0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_w/2)'
                     y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
-                    if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
+                    if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d,stabilize_linear=linear_still and exact_still)
                     # Eligible overlays all have the CFR canvas as their main
                     # input. A half-open frame interval includes the first frame
                     # and cannot accidentally include or exclude a cut boundary
