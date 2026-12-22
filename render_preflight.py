@@ -125,7 +125,7 @@ def _plan_range_render(project, request, *, verified_asset_ids, inspect_only):
         start_f,duration_f=(_frame(c.get(k),fps) for k in ('start','duration'))
         if start_f is None or duration_f is None or duration_f<1 or start_f+duration_f>fps*MAX_SECONDS:
             return _failure('BAD_SNAPSHOT')
-        if c.get('frameInterpolation') or c.get('speedCurve') or c.get('reverseVideo'):return _failure('UNSUPPORTED_CLIP_FEATURE')
+        if c.get('maskSourceSpan') or c.get('frameInterpolation') or c.get('speedCurve') or c.get('reverseVideo'):return _failure('UNSUPPORTED_CLIP_FEATURE')
         try:rate,hold=clip_retime.spec(c,kind)
         except ValueError:return _failure('UNSUPPORTED_CLIP_FEATURE')
         opacity,volume=c.get('opacity',1),c.get('volume',1)

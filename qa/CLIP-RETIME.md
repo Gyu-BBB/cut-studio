@@ -232,3 +232,40 @@ the plateau. Every output ID matched the independent rational reference,
 silent. Save/reopen, undo/redo and returning to the original curve were
 checked. Raw FFmpeg tests also check exact endpoint IDs and frame counts
 at 24/25/30/50/60 fps for different short hold and clip lengths.
+
+### Existing position tracking across the original 2× → 0.5× split
+
+Before applying **2× → 0.5× two-step speed**, track a hard rectangle or
+ellipse mask at 1×, or reopen a project containing that track. Both
+created parts retain the original 2–16 ordered linear position keys
+and the original source span, asset and FPS as an anchor. Their mask
+centers are evaluated at the decoded source frame corresponding to
+each local output frame. The fast part skips source frames; the slow
+part holds and repeats both the video and its mask position. Audio
+still uses the existing pitch-preserving two-step tempo filter.
+
+This narrower tracked variant requires a compatible matching integer-rate
+video asset, 18 or more frames divisible by three, at most three seconds,
+and the bounded working-mask pixel-frame budget. It does not add a new
+tracker, polygon/inverted/feathered or nonlinear tracks, crop with
+tracking, frame corrections, transform keys, alternate tracking speed
+presets, optical interpolation, linked audio or multicam. Clear tracking
+on an affected part or undo the split before changing its speed or
+geometry. Native package round trip remaps the anchor to the copied
+media ID and preserves the original keys and frame span.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_two_step_tracked_mask qa.test_speed_curve_hold qa.test_linear_speed_curve qa.test_clip_retime qa.test_render_preflight
+    PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_two_step_tracked_mask_browser.cjs
+
+Mac Chrome synthetic marker check: both rectangle and ellipse preserved
+source In 6 / Out 66 and all 60 expected H.264 frames (20 at 2×, 40 at
+0.5×) after undo/redo and native save/reopen. The sequence across the
+pivot was 42, 44, 46, 46, 47. At the first slow frame the mask center
+was 191.5 px in the 320px measured ROI, while stale timeline-time tracking
+would place it at 127.5 px. Every decoded marker and mask center agreed
+within 3 px; 13 preview scrub positions per shape matched. Decoded
+audio tones of 431/719 Hz dominated their intended sides of the split,
+including windows close to the pivot. Both masks produced identical
+decoded PCM. This verifies source-time tracking and output pitch on
+known footage, not live browser playback drops or tracker accuracy in
+uncontrolled footage.

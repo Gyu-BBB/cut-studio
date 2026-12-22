@@ -75,6 +75,41 @@ def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, lengt
     hold=validate_curve_hold(raw,length)
     return length,({'speedCurve':LINEAR_CURVE,'curveHold':hold} if hold is not None else {'speedCurve':LINEAR_CURVE})
 
+TRACKED_STEP_LIMIT = '추적이 있는 두 단계 배속은 같은 프레임률의 3초 이하 영상에서 사각형·타원의 기존 직선 위치 추적만 지원해요.'
+TRACKED_STEP_LOCKED = '이 배속이나 마스크를 바꾸려면 현재 추적을 끄거나 두 단계 배속을 실행 취소하세요.'
+
+def validate_step_mask(raw, asset, fps, source, limit, length):
+    span=raw.get('maskSourceSpan')
+    if (not isinstance(span,dict) or set(span)!={'assetId','fps','startFrame','frames'}
+        or span['assetId']!=raw.get('assetId') or not asset or span['assetId']!=asset['id']
+        or type(span['fps']) is not int or span['fps']!=fps
+        or type(span['startFrame']) is not int or type(span['frames']) is not int
+        or raw.get('kind')!='video' or curve_conflict(raw) or not curve_mask(raw)
+        or raw.get('frameInterpolation') or raw.get('speedCurve') or raw.get('reverseVideo')
+        or raw.get('curveHold') or raw.get('freezeAt') is not None):
+        raise ValueError(TRACKED_STEP_LIMIT)
+    first,total=span['startFrame'],span['frames']
+    profile=asset.get('reverseSource') or {}
+    if (profile.get('fps')!=fps or first<0 or not 18<=total<=3*fps or total%3
+        or first+total>min(limit,profile.get('frames',0))):
+        raise ValueError(TRACKED_STEP_LIMIT)
+    allowed=((200,first,total//3),(50,first+2*total//3,2*total//3))
+    if (raw.get('ratePercent'),source,length) not in allowed:
+        raise ValueError(TRACKED_STEP_LIMIT)
+    return dict(span)
+
+def step_mask_clock(clip, fps):
+    # Convert the sampled source frame back into the authored track's
+    # normalized domain. Map that progress onto overlay_position's virtual
+    # timeline clock; the underlying key positions/times remain untouched.
+    span=clip['maskSourceSpan']
+    start=round(clip['start']*fps)
+    length=round(clip['duration']*fps)
+    off=round(clip['sourceIn']*fps)-span['startFrame']
+    j=f'clip(floor(T*{fps}-{start}+0.5),0,{length-1})'
+    return f'(({start}+{length}*({off}+floor(({j})*{clip["ratePercent"]}/100))/{span["frames"]})/{fps})'
+
+
 def curve_input(clip, fps):
     # Seek to a whole second, then trim exact decoded frames in the bounded filter.
     source=round(clip['sourceIn']*fps)
@@ -153,7 +188,7 @@ def validate_reverse(asset,fps,source,length):
 
 RANGE = '이 속도로 재생할 원본 프레임이 부족해요.'
 
-def spec(clip, kind):
+def spec(clip, kind, *, allow_step_mask=False):
     rate = clip.get('ratePercent', 100)
     freeze = clip.get('freezeAt')
     reverse = clip.get('reverseVideo',False)
@@ -164,7 +199,7 @@ def spec(clip, kind):
     if freeze is not None and (isinstance(freeze, bool) or not isinstance(freeze, (int, float)) or not 0 <= freeze < 1800):
         raise ValueError(INVALID)
     if (rate != 100 or freeze is not None or reverse) and (
-        kind not in ('audio', 'video') or clip.get('avPeerId') or clip.get('audioDetached') or clip.get('maskKeys') or clip.get('maskFrameEdits') or (reverse and clip.get('maskSimilarity'))
+        kind not in ('audio', 'video') or clip.get('avPeerId') or clip.get('audioDetached') or (clip.get('maskKeys') and not allow_step_mask) or clip.get('maskFrameEdits') or (reverse and clip.get('maskSimilarity'))
         or clip.get('audioFromVideo') or (freeze is not None and (kind != 'video' or rate != 100))
     ):
         raise ValueError(INVALID)
@@ -180,8 +215,8 @@ def source_end(clip, fps):
     length = round(clip['duration'] * fps)
     return clip['sourceIn'] + source_frames(length, clip.get('ratePercent', 100)) / fps
 
-def validate_explicit(raw, fps, start, source, source_cap, kind, max_frame, length):
-    rate, freeze = spec(raw, kind)
+def validate_explicit(raw, fps, start, source, source_cap, kind, max_frame, length, *, allow_step_mask=False):
+    rate, freeze = spec(raw, kind, allow_step_mask=allow_step_mask)
     if rate == 100 and freeze is None and not raw.get('reverseVideo'):
         return None
     if start + length > max_frame:

@@ -56,6 +56,10 @@
     const len=frame(clip.duration,fps);
     return curveFrame(frame(t-clip.start,fps),len,clip.curveHold)/len;
   };
+  const stepMaskFraction=(clip,t,fps)=>{
+    const span=clip.maskSourceSpan,len=frame(clip.duration,fps),j=Math.max(0,Math.min(len-1,frame(t-clip.start,fps)));
+    return (frame(clip.sourceIn,fps)-span.startFrame+Math.floor(j*clip.ratePercent/100))/span.frames;
+  };
   const sourceFrames=(length,percent)=>Math.ceil(length*percent/100);
   const ko={name:'속도 · 정지 프레임',selection:'타임라인에서 영상 또는 오디오를 선택하세요.',locked:'잠긴 트랙은 변경할 수 없어요.',
     linked:'분리되거나 링크된 영상·오디오는 지원하지 않아요.',available:'이 속도로 재생할 원본 프레임이 부족해요.',
@@ -65,6 +69,10 @@
     twoStepPlain:'기본 영상 클립에서만 적용할 수 있어요. 배속·전환·추적·키프레임 또는 같은 트랙의 겹침을 먼저 제거하세요.',
     twoStepNote:'원본 구간과 전체 길이를 유지하고, 두 배속 클립으로 나눕니다. 부드러운 속도 램프는 아닙니다.',
     twoStepDone:'원본 구간과 전체 길이를 유지한 두 단계 배속을 적용했어요.',
+    trackedStepLimit:'시퀀스와 프레임률이 같은 3초 이하 영상에서 기존 사각형·타원 직선 위치 추적만 유지할 수 있어요.',
+    trackedStepLocked:'이 배속이나 마스크를 변경하려면 추적을 끄거나 두 단계 배속을 실행 취소하세요.',
+    trackedStepDone:'원본 프레임에 맞춰 기존 마스크 추적도 유지했어요.',
+
     halfMotion:'0.5× 모션 보간 (내보내기 전용)',
     halfMotionNote:'미리보기는 기존 0.5×와 같아요. 전체 H.264 MP4를 시퀀스 프레임률로 내보낼 때만 중간 프레임을 생성합니다.',
     halfMotionLimit:'같은 프레임률인 최대 720p 호환 MP4/M4V 영상만 지원해요. 8프레임 이상, 2초 이하인 짝수 프레임 구간을 선택하세요.',
@@ -94,6 +102,10 @@
     twoStepPlain:'Use a plain video clip without retiming, transitions, tracking, keyframes or overlapping clips on the same track.',
     twoStepNote:'Keep the source span and total duration. Creates two speed segments, not a continuous ramp.',
     twoStepDone:'Applied two speed segments without changing the source span or total duration.',
+    trackedStepLimit:'Tracking is supported only for existing linear rectangle or ellipse masks on matching-frame-rate video up to three seconds.',
+    trackedStepLocked:'Clear tracking or undo the two-step speed before changing this speed or mask setup.',
+    trackedStepDone:'Existing mask tracking stays aligned to the source frames.',
+
     halfMotion:'0.5× Motion interpolation (export only)',
     halfMotionNote:'Preview uses ordinary 0.5×. Intermediate frames are only generated for full H.264 MP4 export at the sequence frame rate.',
     halfMotionLimit:'Use matching-frame-rate compatible MP4/M4V up to 720p and an even span of at least eight frames and at most two seconds.',
@@ -120,7 +132,9 @@
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
-    if(mode!=='100'&&mode!==CURVE&&mode!==HOLD&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
+    if(c.maskSourceSpan)return error('trackedStepLocked');
+    if(mode!=='100'&&mode!==CURVE&&mode!==HOLD&&
+       (c.maskKeys?.length&&mode!=='two-step'||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(c.frameInterpolation&&!['50','100',INTERPOLATE].includes(mode))return error('halfMotionConflict');
     if(mode===INTERPOLATE){
@@ -156,7 +170,10 @@
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<18||src+len>Math.min(limit,a.reverseSource.frames)||
          !Number.isInteger(first)||!Number.isInteger(usedFast)||!Number.isInteger(usedSlow)||
          first<=0||first>=len||usedFast+usedSlow!==len)return error(two.invalid);
-      const keys=['motionKeys','maskKeys','maskFrameEdits','maskSimilarity','effects'];
+      const tracked=!!c.maskKeys?.length;
+      if(tracked&&(mode!=='two-step'||len>3*fps||!curveMask(c)||curveConflict(c)||
+         profile&&!curveMaskFits(c,a,profile.width,profile.height,len)))return error('trackedStepLimit');
+      const keys=['motionKeys','maskFrameEdits','maskSimilarity','effects'];
       if(active(c)||c.transition||c.audioCrossfade||c.stabilization||c.multicamGroup||c.trackMatte||keys.some(key=>c[key]?.length)||
          Object.keys(c.transformKeys??{}).length||c.endX!=null||c.endY!=null||
          ['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(key=>c[key]>0)||
@@ -166,7 +183,7 @@
       return {twoStep:[
         {startFrame:start,sourceFrame:src,length:first,rate:fast},
         {startFrame:start+first,sourceFrame:cut,length:len-first,rate:slow},
-      ],source:[src,cut,src+len]};
+      ],source:[src,cut,src+len],...(tracked?{maskSourceSpan:{assetId:a.id,fps,startFrame:src,frames:len}}:{})};
     }
     if(mode==='reverse'){
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||src+len>a.reverseSource.frames||len>3*fps||a.width*a.height*len>90_000_000)return error('reverseLimit');
@@ -258,11 +275,11 @@
     close.addEventListener('click',()=>dialog.close());
     form.addEventListener('submit',ev=>{
       ev.preventDefault();const out=status();if(out.error)return;
-      apply(id,out);dialog.close();notify(out.twoStep?words().twoStepDone:out.speedCurve?words().curveDone:words().changed);
+      apply(id,out);dialog.close();notify(out.maskSourceSpan?words().trackedStepDone:out.twoStep?words().twoStepDone:out.speedCurve?words().curveDone:words().changed);
     });
     window.addEventListener('cutstudio:language',localize);localize();
   }
-  const api={active,rate,time,plan,sourceFrames,interpolationConflict,curveConflict,curveMaskFits,curveMaskFraction,words,mount};
+  const api={active,rate,time,plan,sourceFrames,interpolationConflict,curveConflict,curveMaskFits,curveMaskFraction,stepMaskFraction,words,mount};
   if(typeof module==='object')module.exports=api;
   else window.CutStudioRetime=api;
 })();

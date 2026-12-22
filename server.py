@@ -686,15 +686,18 @@ def validate(d, *, isolated_assets=None):
             max_length=min(max_length,source_end-source_f)
         requested=max(1,frame_of(c.get('duration'),5))
         if 'curveHold' in c and 'speedCurve' not in c:raise ValueError(clip_retime.INVALID)
+        mask_span=(clip_retime.validate_step_mask(c,a,fps,source_f,source_end,requested)
+                   if 'maskSourceSpan' in c else None)
         retime=(clip_retime.validate_curve(c,a,fps,start_f,source_f,source_end,kind,max_frame,requested)
-                if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested))
+                if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,
+                                                                       requested,allow_step_mask=mask_span is not None))
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)
         if 'frameInterpolation' in c:
             clip_retime.validate_interpolation(c,a,fps,source_f,requested)
 
         length_f=retime[0] if retime else min(max_length,requested)
         start,src,dur=start_f/fps,source_f/fps,length_f/fps
-        if (c.get('speedCurve') and c.get('maskKeys') and
+        if ((c.get('speedCurve') or mask_span) and c.get('maskKeys') and
             clip_retime.curve_mask_cost(a,*frame,number(c.get('scale'),1,.05,4),length_f)>clip_retime.CURVE_MASK_PIXELS):
             raise ValueError(clip_retime.CURVE_LIMIT)
         patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
@@ -733,6 +736,7 @@ def validate(d, *, isolated_assets=None):
             if kind!='image':raise ValueError(brush_strokes.INVALID)
             patch['brushDocument']=brush_strokes.normalize(c['brushDocument'],a)
         if retime:patch.update(retime[1])
+        if mask_span is not None:patch['maskSourceSpan']=mask_span
         if 'frameInterpolation' in c:patch['frameInterpolation']=clip_retime.MOTION_INTERPOLATION
         for k in ('cropLeft','cropRight','cropTop','cropBottom'):
             patch[k]=number(c.get(k),0,0,.45)
@@ -1210,11 +1214,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             polygon_shift=None;source_clock=None
                             if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse','polygon'):
                                 mx,my=overlay_position(c['maskKeys'],start,d)
-                                if speed_curve:
+                                if speed_curve or c.get('maskSourceSpan'):
                                     if not clip_retime.curve_mask(c):raise ValueError(clip_retime.CURVE_CONFLICT)
                                     similarity_pixels+=cw*ch*round(d*fps)
                                     if similarity_pixels>clip_retime.CURVE_MASK_PIXELS:raise ValueError(clip_retime.CURVE_LIMIT)
-                                    source_clock=clip_retime.curve_source_clock(c,fps)
+                                    source_clock=(clip_retime.curve_source_clock(c,fps) if speed_curve else clip_retime.step_mask_clock(c,fps))
                                 clock='ld(6)' if source_clock else 'T'
                                 mx=re.sub(r'\bt\b',clock,mx).replace('main_w','1').replace('overlay_w','0')
                                 my=re.sub(r'\bt\b',clock,my).replace('main_h','1').replace('overlay_h','0')

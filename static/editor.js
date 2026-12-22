@@ -404,6 +404,15 @@
     if(c.frameInterpolation&&window.CutStudioRetime.interpolationConflict({...c,...patch})){
       notify(window.CutStudioRetime.words().halfMotionLimit,true);return;
     }
+    const clearStepMask=c.maskSourceSpan&&Object.hasOwn(patch,'maskKeys')&&patch.maskKeys===null&&
+      Object.keys(patch).every(k=>['maskKeys','maskSimilarity'].includes(k));
+    if(c.maskSourceSpan&&!clearStepMask){
+      const retime=window.CutStudioRetime,next={...c,...patch};
+      if(Object.keys(patch).some(k=>k.startsWith('mask')||k==='assetId')||retime.curveConflict(next)||
+         !retime.curveMaskFits(next,sourceOf(c),project.width,project.height,frameCount(c.duration))){
+        notify(retime.words().trackedStepLocked,true);return;
+      }
+    }
     if(c.speedCurve){
       const retime=window.CutStudioRetime, next={...c,...patch};
       if(retime.curveConflict(next)||c.curveHold&&next.maskKeys?.length||c.maskKeys?.length&&Object.keys(patch).some(k=>k.startsWith('mask'))){
@@ -426,7 +435,8 @@
       mutate(()=>{c.start=mate.start=at/project.fps;});
       notify('영상·오디오를 함께 이동했어요.');return;
     }
-    mutate(()=>{if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch)){c.maskKeys=null;c.maskSimilarity=null;}Object.assign(c,patch);normaliseClip(c);});
+    mutate(()=>{if(clearStepMask)delete c.maskSourceSpan;
+      if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch)){c.maskKeys=null;c.maskSimilarity=null;}Object.assign(c,patch);normaliseClip(c);});
   }
   function removeClip(id=selected) {
     const c=project.clips.find(q=>q.id===id);if(!c||clipLocked(c))return;
@@ -1603,7 +1613,8 @@
         const l=aw*(c.cropLeft||0),r=aw*(c.cropRight||0),top=ah*(c.cropTop||0), bottom=ah*(c.cropBottom||0);
         const sw=aw-l-r,sh=ah-top-bottom;
         const mask=window.CutStudioMask;
-        const maskTime=c.speedCurve&&c.maskKeys?.length?window.CutStudioRetime.curveMaskFraction(c,t,project.fps):fraction;
+        const maskTime=c.maskSourceSpan?window.CutStudioRetime.stepMaskFraction(c,t,project.fps):
+          c.speedCurve&&c.maskKeys?.length?window.CutStudioRetime.curveMaskFraction(c,t,project.fps):fraction;
         const tracked=window.CutStudioMotion?.sample(c.maskKeys,maskTime);
         const combined=c.maskCompound&&window.CutStudioCompoundMask;
         const hasMask=!combined&&((c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape));
@@ -2366,7 +2377,8 @@
       if(setting.twoStep){
         const fps=project.fps;
         const makePart=({startFrame,sourceFrame,length,rate})=>({
-          start:startFrame/fps,sourceIn:sourceFrame/fps,duration:length/fps,ratePercent:rate
+          start:startFrame/fps,sourceIn:sourceFrame/fps,duration:length/fps,ratePercent:rate,
+          ...(setting.maskSourceSpan?{maskSourceSpan:{...setting.maskSourceSpan}}:{})
         });
         const [first,second]=setting.twoStep;
         const right={...c,...makePart(second),id:uid()};
