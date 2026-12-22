@@ -133,3 +133,33 @@ The Mac Chrome audio test (`CUT_STUDIO_HDR10_CUTS_PCM=1`) verifies
 two and three cuts from distinct synthetic stereo sources, 14,400 and
 17,600 exact sample words per channel, and refusal of mixed sound
 availability. Unsupported jobs publish no output.
+
+## Native HDR10 edited crop (lossless picture, bounded)
+
+**HDR10 10-bit crop MP4 (silent)** is a separate opt-in **render**, not
+packet copy. It uses one retained silent 720p30 PQ/BT.2020 Main10 original
+up to four seconds, with native left-sited 4:2:0 chroma. Choose an even-pixel
+crop plus optional source trim (start need not be a keyframe). Output is
+limited to 12 frames. It keeps the 720p canvas, replacing pixels outside
+the crop with native limited-range PQ black (Y64, Cb/Cr512) without resizing
+or converting through SDR or eight bits. Decoded source words in the kept
+rectangle and matte words anywhere else must match every output sample
+before the encode is published. Non-matching chroma, audio, effects,
+transitions, general compositing, edits beyond crop/trim and output
+overrides are unsupported.
+
+Output is encoded as lossless Main10 HEVC hvc1, with original
+verified mastering display information, native PQ/BT.2020 tags and exact
+integer frame timing. Because editing can change picture-derived MaxCLL
+or MaxFALL, this output explicitly carries zero for both (unknown), not
+the input clip's measured light levels. See [x265 content-light signaling](https://x265.readthedocs.io/en/stable/cli.html#cmdoption-max-cll)
+and [ITU-T H.222.0 content light level unknown representation](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-H.222.0-202308-S%21%21PDF-E&lang=e&type=items#page=139).
+The earlier packet-copy/import modes are unchanged and still require
+their verified static content light tags. Browser editing preview uses the
+existing SDR derivative, not an HDR grading canvas.
+
+The Mac Chrome download test starts at non-keyframe 3 and verifies
+5 pictures (6,912,000 decoded native Y/U/V words) against an independent
+source-plus-neutral-matte construction, including low-order highlight
+detail and preserved static mastering fields. Odd crop or other edits
+are rejected with no output. This is not a full HDR editing pipeline.

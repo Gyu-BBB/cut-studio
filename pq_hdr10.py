@@ -32,13 +32,14 @@ def _entry(row):
         raise ValueError(UNSUPPORTED) from exc
 
 
-def _light(row):
+def _light(row,allow_unknown=False):
     a,b=row.get('max_content'),row.get('max_average')
-    if type(a) is not int or type(b) is not int or not 0<b<=a<=max(PEAKS):raise ValueError(UNSUPPORTED)
+    if type(a) is not int or type(b) is not int or not (0<b<=a<=max(PEAKS) or allow_unknown and a==b==0):
+        raise ValueError(UNSUPPORTED)
     return {'maxContentNits':a,'maxAverageNits':b}
 
 
-def _metadata(items,*,is_frame):
+def _metadata(items,*,is_frame,allow_unknown=False):
     result={}
     found=set()
     for row in items:
@@ -46,15 +47,15 @@ def _metadata(items,*,is_frame):
         if is_frame and kind in LEGACY_SIDE:continue
         if kind in found or kind not in (MASTERING,LIGHT):raise ValueError(UNSUPPORTED)
         found.add(kind)
-        result.update(_entry(row) if kind==MASTERING else _light(row))
+        result.update(_entry(row) if kind==MASTERING else _light(row,allow_unknown))
     if is_frame and found and found!={MASTERING,LIGHT}:raise ValueError(UNSUPPORTED)
     return result
 
 
-def verify(stream,frames):
+def verify(stream,frames,*,allow_unknown=False):
     stream_tags=stream.get('side_data_list',[])
-    observed=_metadata(stream_tags,is_frame=False)
-    per_frame=[_metadata(f.get('side_data_list',[]),is_frame=True) for f in frames]
+    observed=_metadata(stream_tags,is_frame=False,allow_unknown=allow_unknown)
+    per_frame=[_metadata(f.get('side_data_list',[]),is_frame=True,allow_unknown=allow_unknown) for f in frames]
     if not observed and not any(per_frame):return None  # previous plain PQ path
     reference=per_frame[0]
     if (not reference or reference['maxContentNits']>reference['peakNits']

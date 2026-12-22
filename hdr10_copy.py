@@ -65,7 +65,7 @@ def locate(root,asset):
     return source
 
 
-def inspect(path,ffprobe,file_input,*,pcm=False):
+def inspect(path,ffprobe,file_input,*,pcm=False,edited_crop=False):
     def probe(*args):
         job=subprocess.run([ffprobe,'-v','error','-threads','1',*file_input('.mp4'),
              '-enable_drefs','0','-use_absolute_path','0',*args,'-of','json',str(path)],
@@ -95,7 +95,7 @@ def inspect(path,ffprobe,file_input,*,pcm=False):
                 or any(t!=Fraction(i,FPS) or hdr_color.key(f)!=hdr_color.PQ or (f['width'],f['height'])!=DIMS
                        for i,(f,t) in enumerate(zip(frames,pts)))):
             raise ValueError(SOURCE)
-        mastering=pq_hdr10.verify(v,frames)
+        mastering=pq_hdr10.verify(v,frames,allow_unknown=edited_crop)
         if not mastering:
             raise ValueError(SOURCE)
         half=Fraction(1,scale)

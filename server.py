@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import hdr10_copy, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
+from fractions import Fraction
+import hdr10_copy, hdr10_crop, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1997,6 +1998,58 @@ def render_hdr10_copy(project,spec,token,*,trim=False):
         progress(state='failed',error=str(exc))
 
 
+def render_hdr10_crop(project,spec,token):
+    progress=lambda **values:update_task(token,**values)
+    if not progress(state='rendering',percent=0):return
+    try:
+        aid,start,count,native,crop=spec
+        asset,_=read_asset(aid)
+        source=hdr10_copy.locate(DATA/hdr10_copy.ROOT,asset)
+        info=hdr10_copy.inspect(source,FFPROBE,file_input)
+        if (info['audio'] is not None or info['frames']!=native or info['mastering']!=asset['colorConversion']['mastering']):
+            raise ValueError(hdr10_crop.PROJECT)
+        hdr10_crop.chroma(source,FFPROBE,file_input)
+        source_pixels=hdr10_crop.raw(source,FFMPEG,file_input,start,count)
+        if not progress(percent=30):return
+        with tempfile.TemporaryDirectory(prefix='cut-hdr10-crop-',dir=DATA) as work:
+            result=Path(work)/'crop.mp4'
+            args=hdr10_crop.command(FFMPEG,source,result,spec,info['mastering'],file_input)
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                ACTIVE_RENDER[token]=proc
+            try:
+                try:rc=proc.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill();proc.wait();raise ValueError(hdr10_crop.OUTPUT) from None
+            finally:
+                with LOCK:ACTIVE_RENDER.pop(token,None)
+            if not progress(percent=70):return
+            if rc:raise ValueError(hdr10_crop.OUTPUT)
+            hdr10_crop.chroma(result,FFPROBE,file_input)
+            actual=hdr10_copy.inspect(result,FFPROBE,file_input,edited_crop=True)
+            master={**info['mastering'],'maxContentNits':0,'maxAverageNits':0}
+            duration=Fraction(1,hdr10_copy.FPS)
+            if (actual['audio'] is not None or actual['frames']!=count or actual['mastering']!=master
+                    or any(pts!=i*duration or dts!=pts or span!=duration
+                           for i,(_,pts,dts,span,_) in enumerate(actual['packets']))
+                    or not hdr10_crop.exact_crop(source_pixels,hdr10_crop.raw(result,FFMPEG,file_input,0,count),
+                                                 count,crop,hdr10_copy.DIMS)
+                    or hdr10_copy.digest(source)!=asset['nativeHdr10']['digest']):
+                raise ValueError(hdr10_crop.OUTPUT)
+            title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'HDR10'
+            filename=title+' · HDR10 native crop · '+token[:10]+'.mp4'
+            output=EXPORTS/filename
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return
+                os.link(result,output)
+                TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
+                    size=output.stat().st_size,sourceColor=dict(zip(hdr_color.COLOR_KEYS,hdr_color.PQ)),
+                    mastering=master,encoderCodec='hevc',encoderPath='software-lossless')
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+        progress(state='failed',error=hdr10_crop.OUTPUT if isinstance(exc,subprocess.SubprocessError) else str(exc))
+
+
 def render_hdr10_cuts(project,spec,token):
     progress=lambda **values:update_task(token,**values)
     if not progress(state='rendering',percent=0):return
@@ -3020,8 +3073,8 @@ class Handler(BaseHTTPRequestHandler):
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
-                if export_format in (rec709_trim_crop.PRESET,rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET,hdr10_trim.PRESET,hdr10_cuts.PRESET):
-                    lane={rec709_trim_crop.PRESET:rec709_trim_crop,rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy,hdr10_trim.PRESET:hdr10_trim,hdr10_cuts.PRESET:hdr10_cuts}[export_format]
+                if export_format in (rec709_trim_crop.PRESET,rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET,hdr10_trim.PRESET,hdr10_cuts.PRESET,hdr10_crop.PRESET):
+                    lane={rec709_trim_crop.PRESET:rec709_trim_crop,rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy,hdr10_trim.PRESET:hdr10_trim,hdr10_cuts.PRESET:hdr10_cuts,hdr10_crop.PRESET:hdr10_crop}[export_format]
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:
                         if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
@@ -3030,7 +3083,7 @@ class Handler(BaseHTTPRequestHandler):
                     if lane is hdr10_trim:
                         POOL.submit(render_hdr10_copy,d,spec,token,trim=True)
                     else:
-                        POOL.submit({rec709_trim_crop:render_rec709_trim_crop,rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy,hdr10_cuts:render_hdr10_cuts}[lane],d,spec,token)
+                        POOL.submit({rec709_trim_crop:render_rec709_trim_crop,rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy,hdr10_cuts:render_hdr10_cuts,hdr10_crop:render_hdr10_crop}[lane],d,spec,token)
                     return self.payload(202,{'id':token,'encodingRoute':None})
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format not in png_sequence.PRESETS:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')
