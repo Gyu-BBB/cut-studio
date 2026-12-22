@@ -46,7 +46,9 @@ import aaf_relink
 
 UI_ASSETS = {'mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
+WAV_EXPORT='wavPcm24'
 EXPORT_PROFILES = {
+    WAV_EXPORT: ('.wav', None, ('-vn','-c:a','pcm_s24le','-ar','48000','-ac','2','-f','wav')),
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
         '-c:a','aac','-b:a','192k','-movflags','+faststart')),
@@ -908,7 +910,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
-        interpolated=any(c.get('frameInterpolation') for c in project['clips'])
+        audio_only=export_format==WAV_EXPORT
+        interpolated=not audio_only and any(c.get('frameInterpolation') for c in project['clips'])
         if interpolated:
             clip_retime.validate_interpolation_output(export_format,output_fps,project['fps'],isolated=isolated_assets is not None)
             if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
@@ -923,7 +926,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if encoding_plan is not None:codec_args=encoding_plan.args
             codec_args=export_bitrate.codec_args(codec_args,rates)
         transparent=bool(sequence) or export_format=='prores4444Alpha'
-        observed_codec,observed_path=hardware_diagnostics.media_encoder(codec_args)
+        observed_codec,observed_path=('pcm_s24le','software') if audio_only else hardware_diagnostics.media_encoder(codec_args)
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=track_matte.end_time(project)
         if not duration:raise ValueError(track_matte.ERROR)
@@ -934,7 +937,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         # Keep the full selected clip's optical context and original audio clock.
         # Only the final composited picture and audio are trimmed to the range.
-        prefix=None if isolated_assets is not None or interpolated else range_prefix.plan(project,region,export_format)
+        prefix=None if audio_only or isolated_assets is not None or interpolated else range_prefix.plan(project,region,export_format)
         if prefix:
             project={**project,'clips':prefix.clips}
             region=prefix.region
@@ -948,7 +951,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         executable='/opt/homebrew/bin/ffmpeg' if isolated_assets is not None else FFMPEG
         args=[executable,'-hide_banner','-loglevel','error','-nostdin','-y','-filter_complex_threads','2','-progress','pipe:1',
               *(['-max_alloc','134217728'] if isolated_assets is not None else []),
-              '-f','lavfi','-i',base,
+              *([] if audio_only else ['-f','lavfi','-i',base]),
               '-f','lavfi','-i',f'anullsrc=r=48000:cl=stereo:d={duration:.6f}']
         ts={t['id']:j for j,t in enumerate(project['tracks'])}
         muted={t['id'] for t in project['tracks'] if t['muted']}
@@ -960,15 +963,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         matte_tracks,matte_sources=track_matte.sources(project)
         enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
-        rgb_video=rgb_video_adjustment.plan(project,region,matte_tracks)
-        styled=layer_style_output.plans(project,region,read_asset,matte_tracks,png_sequence.PRESET if sequence else export_format,output_dimensions) if isolated_assets is None else {}
+        rgb_video={} if audio_only else rgb_video_adjustment.plan(project,region,matte_tracks)
+        styled=layer_style_output.plans(project,region,read_asset,matte_tracks,png_sequence.PRESET if sequence else export_format,output_dimensions) if isolated_assets is None and not audio_only else {}
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
-        if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
+        if not audio_only and blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         by_id={c['id']:c for c in enabled}
         assets_by_id={a['id']:a for a in project['assets']}
         match_pixels=0
-        for c in enabled:
+        for c in (() if audio_only else enabled):
             hint=c.get('transition') or {}
             if hint.get('kind')!=MATCH:continue
             if region and (c['start']>=region[1]/fps or c['start']+hint['duration']<=region[0]/fps):continue
@@ -979,7 +982,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             match_pixels+=round(hint['duration']*fps)*w*h
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
+        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         predecessor_adjustments=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
@@ -989,13 +992,18 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if sequence:
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.msg(export_format,png_sequence.DISK_LOW))
                 frames=temp/'frames';frames.mkdir(mode=0o700)
-            grade_luts={};curve_luts={};routed=adjustment_layers.active_all(project);adjustment_pixels=0
+            grade_luts={};curve_luts={};routed=[] if audio_only else adjustment_layers.active_all(project);adjustment_pixels=0
             has_transitions=any(c.get('transition') for c in enabled)
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 speed_curve=c.get('speedCurve')==clip_retime.LINEAR_CURVE
-                interp=c.get('frameInterpolation')==clip_retime.MOTION_INTERPOLATION
+                if audio_only and (kind not in ('audio','video') or volume<=0
+                                   or not assets_by_id[c['assetId']]['hasAudio']
+                                   or (not c.get('reverseAudio') and (c.get('audioDetached') or hold is not None
+                                                                     or reversed_video or speed_curve))):
+                    continue
+                interp=not audio_only and c.get('frameInterpolation')==clip_retime.MOTION_INTERPOLATION
                 simple_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
                                c['maskShape']=='none' and not any(c.get(k) for k in
                                    ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
@@ -1030,7 +1038,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     continue
                 keys=c.get('transformKeys',{})
                 scale=1 if 'scale' in keys else c['scale']
-                visible=c['opacity']>0 or 'opacity' in keys
+                visible=not audio_only and (c['opacity']>0 or 'opacity' in keys)
                 if kind=='text' and not visible:
                     continue
                 preroll=0;video_preroll=0;held_video=None
@@ -1038,7 +1046,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
-                    if reversed_video or speed_curve:
+                    if not audio_only and (reversed_video or speed_curve):
                         reverse_pixels+=srcw*srch*(round(d*fps)+(round(source*fps)%fps if speed_curve or c.get('reverseAudio') else 0))
                         if reverse_pixels>2*clip_retime.MAX_REVERSE_PIXELS:
                             raise ValueError(clip_retime.CURVE_LIMIT if speed_curve else clip_retime.REVERSE_LIMIT)
@@ -1085,7 +1093,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         args+=file_input(path.suffix.lower())
                         if seek:args+=['-ss',str(seek)]
                         args+=['-t',f'{span:.6f}','-i',str(path)]
-                if kind=='text':
+                if audio_only:
+                    src=None
+                elif kind=='text':
                     px=max(9,math.floor(c['fontSize']*scale+.5))
                     layout=','.join(title_typography.filters(c,temp,i,px,localpath))
                     base_title=f'color=c=black@0.0:s={w}x{h}:r={fps}:d={d:.6f},format=rgba'
@@ -1385,19 +1395,21 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
-            graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
+            if not audio_only:graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
             if not sequence:
                 graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
             filters.write_text(';'.join(graph),encoding='utf-8')
-            args+=['-/filter_complex',str(filters),'-map','[outv]']
+            args+=['-/filter_complex',str(filters)]
+            if not audio_only:args+=['-map','[outv]']
             if sequence:
                 codec, options=sequence.codec
                 args+=['-an','-frames:v',str(sequence.count),'-c:v',codec,'-threads','2',
                        *options,'-fps_mode','passthrough','-start_number',str(sequence.start),
                        '-f','image2',str(frames/('frame_%08d.'+codec))]
             else:
-                args+=['-map','[outa]','-t',f'{effective:.6f}','-r',str(output_fps or fps),*codec_args,str(result)]
+                args+=['-map','[outa]','-t',f'{effective:.6f}',
+                       *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
                 with LOCK:
                     already_cancelled=TASKS[token]['state']=='cancelled'
@@ -1752,7 +1764,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(MEDIA/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
-                if name!=Path(name).name or not (name.endswith(('.mp4','.mov')) or
+                if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav')) or
                         re.fullmatch(r'.+ · (?:PNG|TIFF) sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
                     raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
@@ -2093,10 +2105,11 @@ class Handler(BaseHTTPRequestHandler):
                             nested_project_store.reject(load(path))
                         write_json(path,d)
                     return self.payload(200,{'project':d})
-                muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
-                if any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
-                    raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
                 export_format=request.get('exportFormat','mp4')
+                audio_only=export_format==WAV_EXPORT
+                muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
+                if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
+                    raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
                 if export_format in (rec709_export.PRESET,rec709_hard_cuts.PRESET):
                     lane=rec709_export if export_format==rec709_export.PRESET else rec709_hard_cuts
                     spec=lane.choose(d,request,self.path,read_asset)
@@ -2121,12 +2134,15 @@ class Handler(BaseHTTPRequestHandler):
                 project_fps=d['fps']
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
-                if any(c.get('frameInterpolation') for c in d['clips']):
+                if not audio_only and any(c.get("frameInterpolation") for c in d["clips"]):
                     clip_retime.validate_interpolation_output(export_format,output_fps,project_fps)
                     if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
-                layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],png_sequence.PRESET if export_format in png_sequence.PRESETS else export_format,output_dimensions)
-                rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])
+                if not audio_only:
+                    layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],png_sequence.PRESET if export_format in png_sequence.PRESETS else export_format,output_dimensions)
+                    rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])
+                elif any(request.get(k) is not None for k in ('loudnessTarget','loudnessPeak')):
+                    raise ValueError('WAV는 편집 믹스를 그대로 저장하므로 별도 음량 정상화를 지원하지 않아요.')
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
                 try:target=loudness_export.target(request.get('loudnessTarget'),export_format in png_sequence.PRESETS)
                 except ValueError as exc:raise ValueError(png_sequence.msg(export_format,str(exc))) from exc
@@ -2134,7 +2150,7 @@ class Handler(BaseHTTPRequestHandler):
                 policy=encode_policy.check_policy(request.get('encodeAcceleration','auto'))
                 plan=None
                 if export_format in png_sequence.PRESETS:png_sequence.plan(region,d['width'],d['height'],export_format)
-                else:
+                elif not audio_only:
                     listed=hardware_diagnostics.build_encoders(FFMPEG)
                     plan=encode_policy.choose(export_format,policy,EXPORT_PROFILES[export_format][2],listed).require()
                 route_info=plan.public() if plan else None

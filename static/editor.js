@@ -2330,7 +2330,7 @@
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
     for(const k of ['in','out'])$('range-'+k+'-value').textContent=Number.isFinite(bounds[k])?timecode(bounds[k]):tr('지정하지 않음');
-    $('range-export').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
+    $('range-export').disabled=$('range-export-wav').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
@@ -2356,6 +2356,7 @@
   button('range-clear',()=>{mutate(()=>{project.exportRange={};});refreshMarkers();});
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
   button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
+  button('range-export-wav',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavPcm24');}});
   button('range-tiff-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'tiffSequence');}});
   const sequenceFormat={start:'이 맥에서 PNG 시퀀스 렌더링을 시작했어요.',finished:'PNG 시퀀스 ZIP을 만들었어요.',
                         saved:'PNG 시퀀스를 저장했어요: {0}',download:'PNG 시퀀스 ZIP 열기'};
@@ -2367,6 +2368,8 @@
     prores422:{full:'MOV 내보내기',range:'구간 MOV 내보내기',start:'이 맥에서 ProRes 렌더링을 시작했어요.',finished:'MOV 내보내기를 완료했어요.',saved:'MOV를 저장했어요: {0}',download:'MOV 열기'},
     prores4444Alpha:{full:'투명 MOV 내보내기',range:'구간 투명 MOV 내보내기',start:'이 맥에서 투명 MOV 렌더링을 시작했어요.',finished:'투명 MOV 내보내기를 완료했어요.',saved:'투명 MOV를 저장했어요: {0}',download:'투명 MOV 열기'}
   };
+  const wavFormat={start:'WAV 내보내기를 시작했어요.',finished:'WAV 내보내기를 완료했어요.',
+                   saved:'WAV를 저장했어요: {0}',download:'WAV 받기'};
   const rec709Format={start:'Rec.709 사본을 확인하는 중…',finished:'Rec.709 MP4 원본 보존을 완료했어요.',saved:'Rec.709 MP4를 저장했어요: {0}',download:'Rec.709 MP4 열기'};
   const rec709CutsFormat={start:'Rec.709 컷을 확인하는 중…',finished:'Rec.709 컷 보존 MOV를 저장했어요.',saved:'Rec.709 컷 MOV를 저장했어요: {0}',download:'Rec.709 컷 보존 MOV 받기'};
   let exportFormat='mp4', completedFormat=null;
@@ -2379,7 +2382,12 @@
     const full=tr(fmt.full);
     b.querySelector('span').textContent=full;b.title=full;b.setAttribute('aria-label',full);
     $('range-export').textContent=tr(fmt.range);
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
+    const en=document.documentElement.lang==='en';
+    $('range-export-wav').textContent=en?'Export range WAV':'구간 WAV 내보내기';
+    $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
+    $('export-wav-note').textContent=en?'48 kHz · 24-bit stereo PCM · Edit mix without video or additional loudness normalization.':
+       '48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.';
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -2425,6 +2433,7 @@
     encoderPolicy?.open();exportPresets?.open();
   });
   button('export-format-close',()=>formatDialog.close());
+  button('export-wav',()=>{formatDialog.close();void exportProject(false,'wavPcm24');});
   button('export-rec709-copy',()=>{formatDialog.close();void exportProject(false,'rec709Copy');});
   button('export-rec709-cuts',()=>{formatDialog.close();void exportProject(false,'rec709HardCuts');});
   formatForm.addEventListener('submit',ev=>{
@@ -2463,14 +2472,14 @@
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
     const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
+          fmt=selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
     notify(fmt.start);
     try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts'].includes(selectedFormat)?{...project,exportFormat:selectedFormat}:{
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24'].includes(selectedFormat)?{...project,exportFormat:selectedFormat}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
         outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?Number(outputFps):null,
