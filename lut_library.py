@@ -9,7 +9,7 @@ import threading
 import unicodedata
 import uuid
 
-from lut_io import parse_cube
+from lut_io import canonical_cube,parse_cube
 
 PALETTE_ID=re.compile('[0-9a-f]{64}\\Z')
 DIMENSION=re.compile(rb'LUT_3D_SIZE (\d{1,2})\n')
@@ -153,7 +153,7 @@ def upload(data,request):
     if len(text.encode('utf-8'))>MAX_CUBE:raise ValueError('LUT 파일은 1.5 MB 이하여야 해요.')
     size,rows=parse_cube(text)
     # Preserve the exact canonical formatting and IDs already used by clips/presets.
-    safe=('LUT_3D_SIZE '+str(size)+'\n'+'\n'.join(' '.join(f'{v:.8f}' for v in row) for row in rows)+'\n').encode('ascii')
+    safe=canonical_cube(size,rows)
     if len(safe)>MAX_CUBE:raise ValueError('LUT 파일은 1.5 MB 이하여야 해요.')
     key=hashlib.sha256(safe).hexdigest()
     name=_label(request.get('name'),80,'LUT '+key[:12])

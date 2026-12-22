@@ -24,3 +24,8 @@ def parse_cube(text):
         if len(rows)>size**3:raise ValueError('LUT 행 수가 맞지 않아요.')
     if not size or len(rows)!=size**3:raise ValueError('LUT 행 수가 맞지 않아요.')
     return size,rows
+
+
+def canonical_cube(size,rows):
+    """Same passive ASCII table used for native catalog storage and export."""
+    return ('LUT_3D_SIZE '+str(size)+'\n'+'\n'.join(' '.join(f'{v:.8f}' for v in row) for row in rows)+'\n').encode('ascii')
