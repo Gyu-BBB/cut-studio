@@ -1,0 +1,10 @@
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#16191d;color:#e8ecf1}
+main{max-width:60rem;margin:2rem auto;padding:0 1rem}
+header,.bar{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin:.75rem 0}
+header{justify-content:space-between}
+table{width:100%;border-collapse:collapse}
+td,th{padding:.55rem .35rem;text-align:left;border-block-end:1px solid #666}
+input[type=number]{width:6rem}
+input,button,select{font:inherit}
+canvas{width:min(100%,52rem);height:auto;display:block;background:#000}
+a{color:#9dd8ff}

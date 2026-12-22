@@ -38,7 +38,7 @@ AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 import track_matte
 import stabilization
 
-UI_ASSETS = {'atn-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -1723,6 +1723,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.payload(200,{'ok':True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
+            if self.path=='/api/nested-edit':
+                request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
+                recipe,snapshot,revision=nested_preview.edit_recipe(request,read_asset)
+                return self.payload(200,{'recipe':recipe,'project':validate(snapshot),'graphRevision':revision,'previewOnly':True})
             if self.path=='/api/nested-preview':
                 request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
                 snapshot,revision=nested_preview.project(request,read_asset)

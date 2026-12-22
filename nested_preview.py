@@ -59,7 +59,7 @@ def read_request(blob):
         raise ValueError(INPUT) from e
 
 
-def project(request, read_asset):
+def _validate_recipe(request, read_asset):
     if type(request) is not dict or set(request)!={'graph','assetIds','width','height'}:
         raise ValueError(INPUT)
     w,h=request['width'],request['height']
@@ -80,7 +80,12 @@ def project(request, read_asset):
         if asset.get('type')!='image' or asset.get('hasAudio') is not False or not static_png(path):
             raise ValueError(MEDIA)
     fps=g['fps']
-    graph=nested_sequences.parse(g,{ident:nested_sequences.MAX_SECONDS*fps for ident in ids})
+    return nested_sequences.parse(g,{ident:nested_sequences.MAX_SECONDS*fps for ident in ids})
+
+
+def project(request, read_asset):
+    graph=_validate_recipe(request,read_asset)
+    fps=graph.fps;w,h=request['width'],request['height']
     leaves=nested_sequences.resolve(graph)
     if not leaves or leaves[-1].start_frame+leaves[-1].length_frames!=graph.nodes[graph.root_id].duration:
         # The existing native renderer ends at its last clip, and cannot
@@ -100,3 +105,24 @@ def project(request, read_asset):
               'width':w,'height':h,'fps':fps,'tracks':[{'id':'nested-visual','name':'Nested preview','type':'visual','locked':True}],
               'clips':generated,'assets':[{'id':item} for item in sorted({f.asset_id for f in leaves})]}
     return snapshot,revision
+
+
+def edit_recipe(request,read_asset):
+    # Optimistic guard on the submitted document, not a server-side lock.
+    # The separate editor owns its working copy and serializes writes.
+    if type(request) is not dict or set(request)!={'recipe','expectedRevision','node','assetIds'}:
+        raise ValueError(INPUT)
+    recipe=request['recipe']
+    graph=_validate_recipe(recipe,read_asset)
+    if request['expectedRevision']!=graph.revision:
+        raise ValueError(nested_sequences.STALE)
+    node=request['node']
+    if type(node) is not dict or type(node.get('id')) is not str or node['id'] not in graph.nodes:
+        raise ValueError(INPUT)
+    document=graph.document()
+    document['nodes']=[node if n['id']==node['id'] else n for n in document['nodes']]
+    candidate={**recipe,'graph':document,'assetIds':request['assetIds']}
+    edited=_validate_recipe(candidate,read_asset)
+    candidate['graph']=edited.document()
+    snapshot,revision=project(candidate,read_asset)
+    return candidate,snapshot,revision

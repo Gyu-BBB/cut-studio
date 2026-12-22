@@ -70,3 +70,31 @@ copies through the existing app path. Prior snapshot and original PNG
 bytes remain unchanged. `qa.test_nested_preview` checks input
 provenance, duplicate JSON members, animated PNG rejection, and
 boundary conditions.
+
+## CUT-17 standalone nested workbench (experimental)
+
+Open **중첩 편집 · Nested** from the editor top bar. A new graph starts
+with one child and two linked parent instances. Set the start frame,
+source frame or duration independently on each parent instance. Select
+the child to change the still or edit its frame interval. **Apply**
+validates the graph and refreshes parent playback and scrubbing. Save a
+separate editable JSON and reopen it on the same installation. The file
+contains managed media IDs, not paths or copies of the media. MP4 travels
+through the ordinary renderer using only the last applied snapshot, and
+is unavailable while row edits remain unapplied.
+
+The endpoint verifies the submitted graph revision and refuses overlaps,
+invalid child boundaries and non-PNG inputs before accepting a new graph.
+This is a working-copy guard, not a filesystem concurrency lock. No
+ordinary project is created or overwritten; explicitly uploading a PNG
+registers it in the media store. No audio, video, cross-install portable
+bundle, new graph node authoring, or ordinary timeline nesting is claimed.
+Canvas and FFmpeg can differ in resampling/encoding at edges.
+
+The loopback-only Mac Chrome test test_nested_workbench_browser.cjs
+opens the product entry, uploads two synthetic PNGs, independently
+moves one instance, edits the child, saves and reopens a browser download,
+plays and scrubs the parent and decodes 72 frames of H.264. Tested interior
+pixels are within five levels per channel at starts, gaps and final frame.
+It also checks stale and invalid edits leave the working revision intact,
+and the normal project store remains untouched.
