@@ -259,10 +259,16 @@ def import_fcpxml(payload,read_asset,validate):
             clips.append({'id':uuid.uuid4().hex,'trackId':'fcpxml-v1','assetId':aid,'kind':'video','start':start/fps,
                           'duration':length/fps,'sourceIn':src/fps,'volume':0})
             used.add(aid)
-            if len(anchors)>1:
-                raise ValueError(f'FCPXML {where}: 영상 컷에 연결 WAV 하나만 지원해요.')
-            if anchors:
-                clip,omitted=connected_audio(anchors[0],start,length,origin,where+' WAV')
+            if len(anchors)>2:
+                raise ValueError(f'FCPXML {where}: 영상 컷에 연결 WAV 최대 두 개를 지원해요.')
+            approved=sorted((connected_audio(anchor,start,length,origin,where+' WAV') for anchor in anchors),
+                            key=lambda entry:entry[0]['start'])
+            end_wav=start
+            for clip,omitted in approved:
+                at=round(clip['start']*fps)
+                if at<end_wav:
+                    raise ValueError(f'FCPXML {where}: 연결 WAV가 겹쳐요. 겹치지 않는 lane -1만 지원해요.')
+                end_wav=at+round(clip['duration']*fps)
                 audio.append(clip);used.add(clip['assetId']);warnings['omittedRoles']+=omitted
         else:
             length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')

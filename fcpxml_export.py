@@ -11,7 +11,7 @@ PROFILES={(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3
 VERSION='1.14'
 PCM_VERSION='1.10'
 PCM_SCOPE=('FCPXML 영상 + WAV는 같은 영상 컷 안에 완전히 들어오는 48 kHz PCM16 WAV만 지원해요. '
-           '오디오 트랙 하나, 영상 컷마다 WAV 하나, 효과·페이드·솔로·게인 변경 없는 음원만 내보내요.')
+           '오디오 트랙 하나, 영상 컷마다 겹치지 않는 WAV 최대 두 개, 효과·페이드·솔로·게인 변경 없는 음원만 내보내요.')
 MAX_CUTS=180
 MAX_TIME=1800
 
@@ -154,7 +154,7 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
         if include_wav and asset.get('hasAudio') and c.get('volume',1)!=0:
             raise ValueError('FCPXML 영상 + WAV에서는 영상 원본의 내장 오디오를 먼저 음소거해야 해요.')
         descriptors.append((rid,label,start,length,source,c['id']))
-    for c in wav_clips:
+    for c in sorted(wav_clips,key=lambda c:c['start']):
         track=all_tracks[c['trackId']]
         if (track['type']!='audio' or track.get('muted') or _audio_edit(c,track)
                 or c.get('audioDetached') or c.get('audioFromVideo') or c.get('speedCurve')
@@ -166,7 +166,9 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
         if len(parents)!=1 or source<0 or length<=0 or start*1000%fps:
             raise ValueError(PCM_SCOPE)
         parent,begin,parent_in=parents[0]
-        if parent['id'] in connected:
+        group=connected.setdefault(parent['id'],[])
+        offset=parent_in+(start-begin)
+        if len(group)>=2 or (group and offset<group[-1][2]+group[-1][3]):
             raise ValueError(PCM_SCOPE)
         aid=c['assetId']
         if aid not in pcm_refs:
@@ -188,7 +190,7 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
         path,label,samples,channels,rid=pcm_refs[aid]
         if (source+length)*48000>samples*fps:
             raise ValueError('FCPXML에 넣을 WAV의 컷 범위가 원본 샘플 수를 넘어요.')
-        connected[parent['id']]=(rid,label,parent_in+(start-begin),length,source)
+        group.append((rid,label,offset,length,source))
 
     for asset,path,label,available,source_id,rid in refs.values():
         node=ET.SubElement(res,'asset',id=rid,name=label,start='0s',duration=seconds(available,fps),
@@ -210,16 +212,16 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False):
         if start>end:ET.SubElement(spine,'gap',name='Gap',offset=seconds(end,fps),start='0s',duration=seconds(start-end,fps))
         primary=ET.SubElement(spine,'asset-clip',ref=rid,name=label,offset=seconds(start,fps),
                       start=seconds(src,fps),duration=seconds(length,fps),srcEnable='video')
-        if cid in connected:
-            aref,alabel,offset,alen,asrc=connected[cid]
+        for aref,alabel,offset,alen,asrc in connected.get(cid,()):
             ET.SubElement(primary,'asset-clip',ref=aref,name=alabel,lane='-1',offset=seconds(offset,fps),
                           start=seconds(asrc,fps),duration=seconds(alen,fps),srcEnable='audio')
         end=start+length
     ET.indent(root)
     xml='<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'+ET.tostring(root,encoding='unicode')+'\n'
     # Preserve local filename information but never copy the referenced media bytes into the XML.
-    return {'xml':xml,'version':version,'cuts':len(cuts),'audioCuts':len(connected),
-            'omittedClips':len(project['clips'])-len(cuts)-len(connected),
+    connected_count=sum(map(len,connected.values()))
+    return {'xml':xml,'version':version,'cuts':len(cuts),'audioCuts':connected_count,
+            'omittedClips':len(project['clips'])-len(cuts)-connected_count,
             'omittedEffects':sum(bool(_effect(c)) for c in cuts),'omittedMarkers':len(project.get('markers',[])),
             'omittedAudioCuts':sum(bool(refs[c['assetId']][0].get('hasAudio')) for c in cuts),'ignoredRange':bool(project.get('exportRange')),
             'omittedAudioEdits':sum(bool(_audio_edit(c,all_tracks[c['trackId']])) for c in cuts)}

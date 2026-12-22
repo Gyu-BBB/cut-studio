@@ -34,6 +34,32 @@ class ExportWAVFCPXMLTest(unittest.TestCase):
         times=lambda p:[(c['kind'],c['assetId'],c['start'],c['duration'],c['sourceIn']) for c in p['clips']]
         self.assertEqual(times(imported['project']),times(project()))
 
+    def test_two_plain_anchors_under_same_picture_and_overlap_refusal(self):
+        p=project()
+        p['clips'].insert(1,dict(p['clips'][-1],id='a2',start=.56,duration=.04,sourceIn=.12))
+        out=export_fcpxml(p,read_asset,probe,include_wav=True)
+        self.assertEqual((out['audioCuts'],out['omittedClips']),(2,0))
+        doc=ET.fromstring(out['xml'])
+        group=doc.find('./library/event/project/sequence/spine/asset-clip')
+        first,second=group.findall('asset-clip')
+        self.assertEqual([second.get(k) for k in ('lane','offset','start','duration')],
+                         ['-1','24/25s','3/25s','1/25s'])
+        group.remove(first);group.append(first)
+        reread=import_fcpxml({'xml':ET.tostring(doc,encoding='unicode'),'assetIds':['wav','b']},read_asset,lambda p:p)
+        self.assertEqual([(c['start'],c['sourceIn'],c['duration']) for c in reread['project']['clips']],
+                         [(.08,.48,.52),(.2,.32,.24),(.56,.12,.04)])
+        second.set('offset','16/25s')
+        with self.assertRaisesRegex(ValueError,'겹쳐요'):
+            import_fcpxml({'xml':ET.tostring(doc,encoding='unicode'),'assetIds':['wav','b']},read_asset,lambda p:p)
+        p['clips'][1]['start']=.24
+        with self.assertRaises(ValueError):
+            export_fcpxml(p,read_asset,probe,include_wav=True)
+        p=project()
+        p['clips']+= [dict(p['clips'][1],id='a2',start=.08,duration=.04),
+                      dict(p['clips'][1],id='a3',start=.56,duration=.04)]
+        with self.assertRaises(ValueError):
+            export_fcpxml(p,read_asset,probe,include_wav=True)
+
     def test_wav_is_optional_and_strict(self):
         out=export_fcpxml(project(),read_asset,probe)
         self.assertEqual((out['version'],out['audioCuts'],out['omittedClips']),('1.14',0,1))

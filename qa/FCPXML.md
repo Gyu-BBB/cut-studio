@@ -18,7 +18,7 @@
 ## 연결 WAV 가져오기 (XCH-14 부분)
 
 FCPXML 1.10–1.14 표기에서 기본 영상 컷 아래에 연결된
-`asset-clip lane="-1"` 하나가 오디오 전용 자산을 참조할 때 지원합니다.
+`asset-clip lane="-1"`이 오디오 전용 자산을 참조할 때 지원합니다. 기본 영상 컷 하나에 서로 겹치지 않는 WAV 연결 컷 최대 두 개를 지원합니다.
 원본 48 kHz PCM16 WAV를 현재 프로젝트에 먼저 가져오면 이름을 비교합니다.
 유일한 원본만 연결하며, XML의 URI를 열거나 파일/네트워크에서 찾아오지
 않습니다. WAV는 원래 비디오의 내장음과 별도로 편집 가능한 A1 트랙이
@@ -70,8 +70,8 @@ FCPXML 1.14 및 오디오 제외 경고는 바뀌지 않습니다. 새 옵션을
 선택하면 이 Mac의 영상과 WAV 경로만 XML에 기록하고 미디어 파일은
 포함하지 않는다는 안내가 나타납니다. 공유 전 경로를 확인하세요.
 
-단일 영상 트랙과 오디오 트랙 하나, 영상 컷 하나의 범위 안에
-완전히 들어오는 연결 WAV 하나까지만 처리합니다. 겹치거나 범위를
+단일 영상 트랙과 오디오 트랙 하나를 지원합니다. 영상 컷 각각의 범위 안에
+완전히 들어오는 서로 겹치지 않는 연결 WAV를 최대 두 개까지 처리합니다. 겹치거나 범위를
 벗어난 컷, 트랙 뮤트/솔로/게인, 클립 레벨 변경, 페이드·효과,
 부정확한 WAV 형식·채널·샘플 범위, 밀리초 경계가 아닌 위치는
 거절합니다. 영상 소스에 내장 오디오가 있으면 먼저 음소거해야
@@ -95,3 +95,28 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_APPLE_FCPXML_DTD=/path/to/Apple-FCPXML-
 28,800샘플은 왕복 전후 바이트가 같았습니다. 이 비교는 오디오 효과
 교환을 뜻하지 않습니다. Final Cut Pro 앱, 다른 기기에서의 재연결,
 원본 라이브러리 보존은 검증하지 않았습니다.
+
+### 한 영상 컷 안의 두 WAV 연결 컷
+
+[Apple의 스토리 요소](https://developer.apple.com/documentation/professional-video-applications/story-elements)과
+[1.10 DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition)에
+따라 같은 영상 컷 아래 두 개의 `asset-clip lane="-1"`을 기술합니다.
+연결 오프셋은 각각 부모 영상의 소스 시간 기준으로 쓰며, 하나의 로컬
+A1 트랙에서 시각순으로 유지합니다. 서로 다른 WAV도 됩니다. 겹치는
+두 컷, 세 번째 연결 컷, 다른 레인, 부모 영상 범위를 벗어난 클립은
+변경 없이 거절합니다.
+
+```sh
+CUT_STUDIO_QA_FCPXML_TWO_WAV=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
+ CUT_STUDIO_APPLE_FCPXML_DTD=/path/to/Apple-FCPXML-1.10.dtd \
+ node qa/test_fcpxml_wav_roundtrip_browser.cjs
+```
+
+실제 Mac Chrome에서 서로 다른 두 48 kHz PCM16 WAV의 등록·별도
+프로젝트 저장, 1.10 다운로드의 DTD 검증과 다시 가져오기·재열기를
+확인했습니다. 25fps에서 재가져오기 전후 ProRes의 영상 15프레임과
+스테레오 PCM 28,800샘플이 일치했습니다. 두 번째 소스는 타임라인
+샘플 [26,880,28,800), 원본 시작 샘플 5,760으로, 이전 컷과의
+사이 구간이 무음이고 내부 샘플이 예정한 원본 위치에 있는 것을
+비교했습니다. 기존 단일 WAV와 WAV 없는 내보내기는 별도 경로로
+유지합니다. 실제 Final Cut Pro 실행 검증은 하지 않았습니다.
