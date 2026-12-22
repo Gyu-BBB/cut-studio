@@ -16,3 +16,38 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_
 관측한 최대 RGB·알파·PCM 차이는 모두 0이었습니다. 세 표본 위치의 가시 영역은 X 294–601, 438–745, 649–956 px였고, 전경 알파는 255/202/149, 키잉한 안쪽 표본은 모두 0이었습니다. 비무음 PCM 비교 길이는 115,200바이트입니다.
 
 이 검증은 **자체 v1 시각 프리셋**의 재현성을 다룹니다. 마스크와 오디오 효과를 프리셋에 넣어 전송했다는 의미가 아니며, Adobe 원본 앱 설정·출력, 외부 Adobe 프리셋, 전체 효과 조합이나 여러 배포 버전 간의 호환성을 평가하지 않았습니다.
+
+## 별도 외부 대조: Kdenlive Video Equalizer의 밝기 (부분 검증)
+
+기존 Kdenlive 26.12 macOS 번들의 기본 Video Equalizer 정의
+(`Contents/Resources/effects/avfilter_eq.xml`, SHA-256
+`f6a52bcdcdf2a5f5a8b765afb44df23862335cf68921169aed73cecd73b0c49a`)와
+같은 번들의 MLT 7.43.0 `melt`로 `avfilter.eq`의 밝기만 바꿉니다.
+Kdenlive GUI 프로젝트나 외부 플러그인을 불러오지 않습니다. 컷 스튜디오는
+별도 Chrome 프로필·서버에서 자체 시각 프리셋 파일을 승인해 불러오고,
+저장된 값을 검사한 다음 실제 MP4 출력을 디코딩합니다. Kdenlive 쪽은
+무손실 FFV1 출력으로 비교합니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
+  CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_kdenlive_brightness_reference_browser.cjs
+```
+
+30fps, 720p, 12프레임의 합성 회색 계단 영상입니다. 생성 시 프레임마다
+휘도가 달라지도록 했으며 인덱스 0·5·11에서 5개 위치의 샘플을 비교합니다.
+기본 밝기 0에서는 디코딩된 8비트 회색 15개 표본이 전부 일치했습니다.
+아래는 프레임 인덱스 5의 결과입니다.
+
+| 설정 | 어두움 → 밝음의 회색값 |
+|---|---|
+| 두 프로그램 모두 밝기 0 | 24, 71, 118, 164, 211 |
+| Kdenlive 기본 Video Equalizer 밝기 +0.20 | 83, 129, 176, 222, 255 |
+| 컷 스튜디오 자체 프리셋 밝기 +0.20 | 29, 85, 142, 197, 253 |
+
+Kdenlive 쪽은 포화되기 전 거의 일정한 값이 더해졌고, 컷 스튜디오는
+기존 밝기에 비례해 변화했습니다. 따라서 같은 이름과 숫자를 그대로
+옮기면 시각 결과가 보존되지 않습니다. 이는 Kdenlive 번들의 내장
+효과와 컷 스튜디오 자체 프리셋의 **동작 차이를 재현한 대조 검사**입니다.
+Kdenlive 프리셋 파일 가져오기/GUI 왕복이나 Adobe 프리셋의 설정·출력,
+효과 전체나 오디오 호환성을 증명하지 않습니다. QA-02는 여전히 부분 완료입니다.
