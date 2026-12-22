@@ -1355,7 +1355,7 @@
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
-    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
+    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps,project);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
     if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&!clip.fillDocument&&!clip.stampDocument&&!clip.linkedSource&&regionEditor){
@@ -1499,6 +1499,19 @@
       }
       if(c.kind==='audio')continue;
       const transitionState=window.CutStudioTransitions?.begin(draw,c,trScene,t,w,h,tracks);
+      if(transitionState?.match){
+        const previous=trScene.find(x=>x.id===c.transition.fromId);
+        const api=window.CutStudioMotionMatch;
+        const order=tracks[c.trackId].order;
+        const lower=trScene.some(x=>x.kind!=='audio'&&tracks[x.trackId]?.order<order&&(x.opacity>0||x.transformKeys?.opacity?.length)&&
+          x.start<c.start+c.transition.duration-1e-4&&x.start+x.duration>c.start+1e-4);
+        if(!lower&&api.supported(c,previous,project)){
+          if(!api.render(draw,media,transitionState,w,h)&&snap)snap.incomplete=true;
+          continue;
+        }
+        if(snap){snap.incomplete=true;continue;}
+        if(!mosaicWarned.has(c.id+'-match')){mosaicWarned.add(c.id+'-match');notify(api.warning(),true);}
+      }
       if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
       draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
       if(c.kind==='image'&&['multiply','screen','overlay'].includes(c.blendMode))draw.globalCompositeOperation=c.blendMode;
@@ -1603,7 +1616,7 @@
     if(end<1)throw Error(message('내보낼 타임라인이 비어 있어요.','There is nothing on the timeline to export.'));
     const live=project.clips.filter(c=>project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(window.CutStudioTransitions?.spatialAt(live,time))
-      throw Error(stillCanvas?message('푸시·슬라이드 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push or slide transitions.'):tr('푸시·슬라이드 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
+      throw Error(stillCanvas?message('푸시·슬라이드·모션 연결 전환 중에는 합성 프레임을 저장할 수 없어요.','Still frames cannot be saved during push, slide, or motion match transitions.'):tr('푸시·슬라이드·모션 연결 전환 중에는 투명 PNG 또는 레이어 PSD를 내보낼 수 없어요.'));
     const matteApi=window.CutStudioTrackMatte, matteTracks=matteApi.sourceRefs(project);
     const active=project.clips.filter(c=>!matteTracks.has(c.trackId)&&c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(active.some(c=>c.kind==='text'&&!availableTitleFonts.includes(c.fontFamily??titleFonts[0])))throw Error(tr('내보내기 전에 누락 글꼴을 선택해 교체하세요.'));

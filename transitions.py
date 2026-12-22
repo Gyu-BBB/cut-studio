@@ -5,7 +5,7 @@ import re
 
 DIRECTIONS={'Left':(-1,0),'Right':(1,0),'Up':(0,1),'Down':(0,-1)}
 SPATIAL={kind+direction for kind in ('push','slide') for direction in DIRECTIONS}
-KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite'} | SPATIAL
+KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite','matchMove'} | SPATIAL
 _VISUAL={'video','image'}
 _ID=re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _EPS=0.0001
@@ -21,6 +21,11 @@ def normalize_transition(source):
     if type(dur) not in (int,float) or not .016<=dur<=_MAX_DURATION or not math.isfinite(dur):
         return None
     result={'kind':kind,'fromId':from_id,'duration':round(dur,8)}
+    if kind=='matchMove':
+        dx,dy=(source.get(k) for k in ('dx','dy'))
+        if not .25<=dur<=2 or any(type(v) not in (int,float) or not -.15<=v<=.15 for v in (dx,dy)) or not (dx or dy):
+            return None
+        result.update(dx=round(dx,8),dy=round(dy,8))
     if 'overlapDuration' in source:
         overlap=source['overlapDuration']
         if type(overlap) not in (int,float) or not math.isfinite(overlap) or not dur<=overlap<=_MAX_DURATION:
@@ -119,3 +124,47 @@ def wrap_spatial_transition(visual, index, clip, transition, x, y):
     output=f'v{index}'
     pieces.append(f"[{backdrop}][clip{index}]overlay=x='({x})+{sx}':y='({y})+{sy}':enable='gte(t,{start:.6f})*lt(t,{stop:.6f})':eof_action=pass:repeatlast=0:format=auto[{output}]")
     return pieces,output
+
+
+MATCH='matchMove'
+MATCH_WARN='모션 연결은 화면 비율이 같은 불투명 JPEG·H.264 MP4 두 클립의 깨끗한 겹침에만 사용할 수 있어요. 왜곡이 보이면 일반 디졸브를 사용하세요.'
+MATCH_MAX_PIXELS=75_000_000
+MATCH_BUDGET='모션 연결 전환의 계산량이 너무 커요. 전환 길이·개수 또는 프로젝트 해상도를 줄이세요.'
+MATCH_OUTPUT='모션 연결 전환은 불투명 합성 출력만 지원해요.'
+
+
+def motion_match_supported(clip,old,assets,w,h):
+    """Only clean opaque clips filling the stage: preview and RGB export are the same scene pair."""
+    defaults={'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':1,'brightness':0,'saturation':1,'contrast':1,
+              'maskShape':'none','ratePercent':100,'freezeAt':None,'endX':None,'endY':None}
+    blocked=('effects','lutId','motionKeys','transformKeys','maskKeys','maskSimilarity','maskFrameEdits',
+              'maskCompound','trackMatte','blendMode','stabilization','reverseVideo',
+              'cropLeft','cropRight','cropTop','cropBottom','fadeIn','fadeOut')
+    for c in (clip,old):
+        if not c:return False
+        a=assets.get(c.get('assetId'),{})
+        name=a.get('name','').lower()
+        plain=(c['kind']=='image' and name.endswith(('.jpg','.jpeg'))
+               or c['kind']=='video' and name.endswith('.mp4') and not a.get('previewUrl'))
+        if not plain or not a.get('width') or a['width']*h!=a.get('height',0)*w:return False
+        if any(c.get(k,v)!=v for k,v in defaults.items()) or any(c.get(k) for k in blocked):return False
+    return not old.get('transition')
+
+
+def wrap_motion_match(visual,overlay_line,index,transition,start):
+    n=index; d=transition['duration']
+    window=f'gte(t,{start-1e-8:.12f})*lt(t,{start+d-1e-8:.12f})'
+    def warp(src,new,period):
+        p=f'clip((T-{start:.12f})/{d:.12f},0,1)'
+        # Sample with edge extension so a fractional shift never exposes black gutters.
+        dx=f'round({transition["dx"]:.8f}*W*{period(p)})'
+        dy=f'round({transition["dy"]:.8f}*H*{period(p)})'
+        x=f'clip(X-({dx}),0,W-1)';y=f'clip(Y-({dy}),0,H-1)'
+        channels=':'.join(f"{c}='{c}({x},{y})'" for c in 'rgb')
+        return f"[{src}]format=gbrp,geq={channels}:interpolation=nearest:enable='{window}'[{new}]"
+    norm=overlay_line.replace(f'[{visual}]',f'[mmin{n}]',1)
+    blend=f'clip((T-{start:.12f})/{d:.12f},0,1)'
+    return [f'[{visual}]split=2[mmin{n}][mmold{n}]',norm,
+            warp(f'v{n}',f'mmnewshift{n}',lambda p:f'({p}-1)'),
+            warp(f'mmold{n}',f'mmoldshift{n}',lambda p:p),
+            f"[mmnewshift{n}][mmoldshift{n}]blend=all_expr='A*{blend}+B*(1-{blend})':enable='{window}'[mmout{n}]"],f'mmout{n}'

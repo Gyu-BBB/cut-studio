@@ -25,7 +25,7 @@ const assertColors=(pixels,...names)=>names.forEach((n,i)=>assert.ok(tags[n](pix
   const focus=async()=>{await p.focus('.tl-clip[data-clip-id=new]');await p.keyboard.press('Enter');};
   await p.waitForSelector('.tl-clip[data-clip-id=new]');await focus();
   assert.equal(await p.$eval('#cut-transition-frames',x=>x.max),'30');
-  assert.equal(await p.$$eval('#cut-transition-kind optgroup',a=>a.length),4);
+  assert.equal(await p.$$eval('#cut-transition-kind optgroup',a=>a.length),5);
   const setFrames=v=>p.$eval('#cut-transition-frames',(n,v)=>{n.value=String(v);},v);
   const apply=()=>p.$eval('#cut-transition-apply',e=>e.click());
   await setFrames(31);await apply();
@@ -62,7 +62,7 @@ const assertColors=(pixels,...names)=>names.forEach((n,i)=>assert.ok(tags[n](pix
   assert.equal(await p.$eval('#cut-transition-kind',n=>n.value),'dipBlack');
   assert.equal(await p.$eval('#cut-transition-frames',n=>n.value),'24');
   await p.select('#ui-language','en');
-  assert.deepEqual(await p.$$eval('#cut-transition-kind optgroup',a=>a.map(n=>n.label)),['Wipe','Push','Slide','Dip to color']);
+  assert.deepEqual(await p.$$eval('#cut-transition-kind optgroup',a=>a.map(n=>n.label)),['Wipe','Push','Slide','Dip to color','Motion']);
   assert.deepEqual(c.errors,[]);
   console.log('FX-03 verified: 12-frame wipe, 18-frame push, 24-frame dip; MP4 before/start/midpoint/end/after pixels, no clip movement, save/reopen, blocked duration, English groups.');
  }finally{await c.cleanup();}

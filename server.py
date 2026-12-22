@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
-from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
+from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
 import layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
@@ -38,7 +38,7 @@ AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 import track_matte
 import stabilization
 
-UI_ASSETS = {'stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -740,6 +740,7 @@ def validate(d, *, isolated_assets=None):
         if cross and kind=='audio':patch['audioCrossfade']=cross
         blend=graphic_blend.normalize(c,kind)
         tr=normalize_transition(c.get('transition'))
+        if isinstance(c.get('transition'),dict) and c['transition'].get('kind')==MATCH and not tr:raise ValueError(MATCH_WARN)
         if blend!='normal':
             if tr:raise ValueError(graphic_blend.TRANSITION)
             patch['blendMode']=blend
@@ -886,6 +887,19 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
+        by_id={c['id']:c for c in enabled}
+        assets_by_id={a['id']:a for a in project['assets']}
+        match_pixels=0
+        for c in enabled:
+            hint=c.get('transition') or {}
+            if hint.get('kind')!=MATCH:continue
+            if region and (c['start']>=region[1]/fps or c['start']+hint['duration']<=region[0]/fps):continue
+            transition=active_transition(c,enabled)
+            if not transition or not motion_match_supported(c,by_id.get(hint['fromId']),assets_by_id,w,h) or has_lower_visual(c,hint,enabled,ts):
+                raise ValueError(MATCH_WARN)
+            if transparent:raise ValueError(MATCH_OUTPUT)
+            match_pixels+=round(hint['duration']*fps)*w*h
+            if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
@@ -1140,7 +1154,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
                         overlay_line=overlay_line.removesuffix(f'[v{i}]')+f':alpha=straight[v{i}]'
                     transition=active_transition(c,enabled)
-                    if transition and (sequence or transition['kind'] in SPATIAL) and region and (
+                    if transition and (sequence or transition['kind'] in SPATIAL or transition['kind']==MATCH) and region and (
                             start>=region[1]/fps or start+transition['duration']<=region[0]/fps):
                         transition=None
                     if sequence and transition and not transition['kind'].startswith('wipe'):
@@ -1150,6 +1164,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if has_lower_visual(c,transition,enabled,ts):
                             raise ValueError('푸시·슬라이드 전환과 아래 영상 트랙이 겹쳐요. 아래 트랙을 숨기거나 전환을 바꾸세요.')
                         parts,visual=wrap_spatial_transition(visual,i,c,transition,x,y)
+                        graph.extend(parts)
+                    elif transition and transition['kind']==MATCH:
+                        parts,visual=wrap_motion_match(visual,overlay_line,i,transition,start)
                         graph.extend(parts)
                     elif transition:
                         parts,visual=wrap_transition(visual,overlay_line,i,transition,start,transparent=transparent)
