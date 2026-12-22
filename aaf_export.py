@@ -49,6 +49,33 @@ def pcm_metadata(d,kind,ext):
     return {'samples':n} if type(n) is int and 0<n<=86_400*RATE else None
 
 
+def stereo_pcm_metadata(d,kind,ext):
+    streams=d.get('streams',[])
+    if kind!='audio' or ext!='.wav' or len(streams)!=1:return None
+    s=streams[0]
+    bits={'pcm_s16le':16,'pcm_s24le':24}.get(s.get('codec_name'))
+    n=s.get('duration_ts')
+    if (s.get('codec_type')!='audio' or bits is None or s.get('bits_per_sample')!=bits or
+        s.get('time_base')!='1/48000' or s.get('sample_rate')!='48000' or s.get('start_pts',0)!=0 or
+        s.get('channels')!=2 or s.get('channel_layout') not in (None,'','unknown','stereo') or
+        type(n) is not int or not 0<n<=86_400*RATE):return None
+    return {'samples':n,'bits':bits}
+
+
+def stereo_pcm_source(asset):
+    if asset.get('aafStereoSource') is not True:return None
+    proof=asset.get('aafStereoPcmSource')
+    if proof is not None:
+        if (type(proof) is dict and proof.keys()=={'samples','bits'} and
+            type(proof['samples']) is int and 0<proof['samples']<=86_400*RATE and type(proof['bits']) is int and
+            proof['bits'] in (16,24)):return proof
+        return None
+    # Older app registrations only attached aafStereoSource to PCM16 metadata.
+    legacy=asset.get('aafPcmSource')
+    n=legacy.get('samples') if type(legacy) is dict else None
+    return {'samples':n,'bits':16} if type(n) is int and 0<n<=86_400*RATE else None
+
+
 def ready(raw,validate,paired_stereo=False):
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
@@ -110,7 +137,8 @@ def ready(raw,validate,paired_stereo=False):
         raw_fade=raw_fades[0]['audioCrossfade']
         if (type(raw_fade) is not dict or set(raw_fade)!={'fromId','kind','duration'} or not fade or
             fade['kind']!='gain' or fade['fromId']!=out['id'] or
-            any(a['volume']!=1 or assets[a['assetId']].get('aafStereoSource' if paired_stereo else 'aafMonoSource') is not True for a in audio)):
+            any(a['volume']!=1 or (stereo_pcm_source(assets[a['assetId']]) is None if paired_stereo else
+                                  assets[a['assetId']].get('aafMonoSource') is not True) for a in audio)):
             raise ExportError('unsupported')
         u=RATE//fps
         start=round(inc['start']*fps)*u
@@ -134,8 +162,9 @@ def ready(raw,validate,paired_stereo=False):
                 raise ExportError('video')
             unit,full=1,meta['frames']
         else:
-            meta=a.get('aafPcmSource',{})
-            if type(meta.get('samples')) is not int:raise ExportError('audio')
+            meta=stereo_pcm_source(a) if paired_stereo else a.get('aafPcmSource')
+            if not meta or type(meta.get('samples')) is not int:
+                raise ExportError('pairedStereo' if paired_stereo else 'audio')
             if long_audio and not paired_stereo and a.get('aafMonoSource') is not True:raise ExportError('audio')
             # The app's ordinary audio mix schedules delay in milliseconds.
             # Decline video-frame starts it rounds to a different sample.
@@ -162,10 +191,10 @@ def ready(raw,validate,paired_stereo=False):
             if full!=old_full or len(sources)>MAX_SOURCES:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
+        if kind=='audio' and paired_stereo:
+            answer['tracks'][kind]['sourceBits']=[stereo_pcm_source(assets[aid])['bits'] for aid in sources]
     if paired_stereo:
         audio=answer['tracks']['audio']
-        if any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio'):
-            raise ExportError('pairedStereo')
         audio['pairedStereo']=True
     if transition is not None:answer['tracks']['audio']['linearDissolveSamples']=transition[1]
     if track_gain is not None:answer['tracks']['audio']['trackGainPpm']=track_gain

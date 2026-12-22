@@ -7,6 +7,7 @@ import uuid
 
 import aaf_inspect
 import aaf_gain
+from aaf_export import stereo_pcm_source
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
 SIZES={'1280x720','1920x1080','1080x1920','1080x1080','720x1280','720x720','3840x2160','2160x3840'}
@@ -23,7 +24,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
     if size not in SIZES:raise aaf_inspect.InspectorError('selection')
     report=aaf_inspect.inspect(data,offline=True)
     fps=report['fps'];clips=[]
-    specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal']}])
+    specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal'],'sourceBits':info.get('sourceBits',16)}])
            for kind,info in report['tracks'].items()}
     expected={entry['key'] for group in specs.values() for entry in group}
     if source_map is None:
@@ -50,7 +51,8 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
                        asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
-                if info.get('pairedStereo') is True:valid=valid and asset.get('aafStereoSource') is True
+                if info.get('pairedStereo') is True:
+                    valid=asset.get('type')=='audio' and stereo_pcm_source(asset)=={'samples':total,'bits':spec.get('sourceBits',16)}
                 if not info.get('pairedStereo') and (
                         len(info.get('cuts',[info]))>2 or 'trackGainPpm' in info or 'linearDissolveSamples' in info or
                         any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info]))):

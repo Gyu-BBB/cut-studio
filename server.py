@@ -749,8 +749,9 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if pcm:=aaf_export.pcm_metadata(d,kind,ext):
         asset['aafPcmSource']=pcm
         if primary_audio.get('channels')==1:asset['aafMonoSource']=True
-        if primary_audio.get('channels')==2 and primary_audio.get('channel_layout') in (None,'','unknown','stereo'):
-            asset['aafStereoSource']=True
+    if stereo_pcm:=aaf_export.stereo_pcm_metadata(d,kind,ext):
+        asset['aafStereoSource']=True
+        asset['aafStereoPcmSource']=stereo_pcm
     if eqpcm:=apple_eq_local.registration_proof(d,kind,ext):asset['appleEqPcmSource']=eqpcm
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata

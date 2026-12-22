@@ -31,7 +31,7 @@
     const selector=(kind,i)=>kind+(i?'-2':'');
     const sources=kind=>{
       const t=report?.tracks[kind];
-      return t?(t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal}]):[];
+      return t?(t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal,sourceBits:t.sourceBits}]):[];
     };
     function mapping(){
       return Object.fromEntries(kinds.flatMap(kind=>sources(kind).map((src,i)=>[src.key,$(selector(kind,i)).value])));
@@ -52,7 +52,7 @@
         const positions=cuts.map((c,i)=>'['+(i+1)+'] '+(c.sourceKey?c.sourceKey+' · ':'')+
           [t.offset+' '+c.offset,t.start+' '+c.sourceStart,t.length+' '+c.length].join(' · ') +
           (Number.isInteger(c.linearGainPpm)?' · '+t.gain+' ×'+(c.linearGainPpm/1000000):''));
-        const totals=slots.map(src=>(slots.length>1?src.key+' ':'')+t.total+' '+src.sourceTotal).join(' / ');
+        const totals=slots.map(src=>(slots.length>1?src.key+' ':'')+t.total+' '+src.sourceTotal+(Number.isInteger(src.sourceBits)?' · PCM'+src.sourceBits:'')).join(' / ');
         $(kind+'-info').textContent=t[kind+'Info']+' ('+totals+'): '+positions.join(' / ') +
           (Number.isInteger(k.trackGainPpm)?' · '+t.trackGain+' ×'+(k.trackGainPpm/1000000):'') +
           (Number.isInteger(k.linearDissolveSamples)?' · '+t.dissolve+' '+k.linearDissolveSamples:'')+(k.pairedStereo===true?' · '+t.stereo:'');
@@ -78,7 +78,10 @@
             c.linearGainPpm!==undefined&&(c.sourceKey??'audio-1')===src.key));
           const matches=getProject().assets.filter(a=>kind==='video'?
             a.type==='video'&&!a.hasAudio&&a.rgbVideoSource?.fps===report.fps&&a.rgbVideoSource.frames===src.sourceTotal:
-            a.type==='audio'&&a.aafPcmSource?.samples===src.sourceTotal&&(!needMono||a.aafMonoSource===true)&&(!track.pairedStereo||a.aafStereoSource===true));
+            a.type==='audio'&&(track.pairedStereo?
+              a.aafStereoSource===true&&(a.aafStereoPcmSource?.samples??a.aafPcmSource?.samples)===src.sourceTotal&&
+                (a.aafStereoPcmSource?.bits??16)===(src.sourceBits??16):
+              a.aafPcmSource?.samples===src.sourceTotal&&(!needMono||a.aafMonoSource===true)));
           $(selector(kind,i)).replaceChildren(new Option(matches.length?w().choose:w().none,''),
                                               ...matches.map(a=>new Option(a.name,a.id)));
         });

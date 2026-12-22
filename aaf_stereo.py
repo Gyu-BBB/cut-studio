@@ -11,6 +11,8 @@ CHANNEL_FIELDS=('ChannelIDs','MonoSourceSlotIDs','FadeInLength','FadeInType','Fa
 def write(f,comp,spec,wrap_gain,write_dissolve):
     masters=[]
     for index,full in enumerate(spec['sourceTotals'],1):
+        bits=spec.get('sourceBits',[16]*len(spec['sourceTotals']))[index-1]
+        width=bits//8
         source=f.create.SourceMob(f'Stereo PCM original {index} offline')
         master=f.create.MasterMob(f'Stereo PCM pair {index}')
         f.content.mobs.append(source)
@@ -21,8 +23,8 @@ def write(f,comp,spec,wrap_gain,write_dissolve):
         multi.length=full
         for lane in TRACKS:
             desc=f.create.PCMDescriptor()
-            for key,value in {'LinkedSlotID':lane,'Channels':1,'BlockAlign':2,'SampleRate':CLOCK,
-                              'AverageBPS':CLOCK*2,'QuantizationBits':16,'AudioSamplingRate':CLOCK}.items():
+            for key,value in {'LinkedSlotID':lane,'Channels':1,'BlockAlign':width,'SampleRate':CLOCK,
+                              'AverageBPS':CLOCK*width,'QuantizationBits':bits,'AudioSamplingRate':CLOCK}.items():
                 desc[key].value=value
             desc.length=full
             multi['FileDescriptors'].append(desc)
@@ -115,10 +117,15 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
             check(type(multi) is e.MultipleDescriptor and multi.length==length and rate(multi['SampleRate'].value)==[CLOCK,1] and
                   len(multi['FileDescriptors'])==2)
             no_locator(multi)
+            bits=None
             for channel,descriptor in zip(TRACKS,multi['FileDescriptors'],strict=True):
                 check(type(descriptor) is e.PCMDescriptor)
                 no_locator(descriptor)
-                for key,value in {'LinkedSlotID':channel,'Channels':1,'BlockAlign':2,'AverageBPS':CLOCK*2,'QuantizationBits':16}.items():
+                channel_bits=descriptor.getvalue('QuantizationBits')
+                check(type(channel_bits) is int and channel_bits in (16,24) and bits in (None,channel_bits))
+                bits=channel_bits
+                width=bits//8
+                for key,value in {'LinkedSlotID':channel,'Channels':1,'BlockAlign':width,'AverageBPS':CLOCK*width}.items():
                     check(descriptor.getvalue(key)==value)
                 check(descriptor.length==length and all(rate(descriptor[k].value)==[CLOCK,1] for k in ('SampleRate','AudioSamplingRate')))
                 check(all(descriptor.get(k,allkeys=False) is None for k in ('ContainerFormat','CodecDefinition','Compression')))
@@ -126,9 +133,9 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
             if master_id not in sources:
                 check(len(sources)<MAX_SOURCES and source_id not in seen_sources)
                 seen_sources.add(source_id)
-                sources[master_id]={'key':f'audio-{len(sources)+1}','sourceTotal':length,'sourceId':source_id}
+                sources[master_id]={'key':f'audio-{len(sources)+1}','sourceTotal':length,'sourceId':source_id,'sourceBits':bits}
             spec=sources[master_id]
-            check((spec['sourceId'],spec['sourceTotal'])==(source_id,length))
+            check((spec['sourceId'],spec['sourceTotal'],spec['sourceBits'])==(source_id,length,bits))
             start=bounded(item.start)
             check(start%unit==0 and start+span<=length and (cursor//unit)*1000%fps==0)
             cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':spec['key']})
@@ -150,6 +157,6 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
     if len(pairs)==1:
         master,one=pairs[0]
         plain=[{k:v for k,v in cut.items() if k!='sourceKey'} for cut in cuts]
-        return {**base,'sourceTotal':one['sourceTotal'],'sourceId':master,
+        return {**base,'sourceTotal':one['sourceTotal'],'sourceId':master,'sourceBits':one['sourceBits'],
                 **(plain[0] if len(plain)==1 else {'cuts':plain})}
     return {**base,'sources':[{k:v for k,v in spec.items() if k!='sourceId'} for _,spec in pairs],'cuts':cuts}

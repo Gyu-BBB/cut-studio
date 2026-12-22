@@ -6,7 +6,7 @@
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 원본은 트랙당 두 개까지 연결해요. 영상 컷은 두 개, 48kHz PCM16 WAV는 모노만 사용하면 네 개까지 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
       stereo:'스테레오 원본의 L/R 채널을 별도 오프라인 트랙으로 기록 (원본 2개·컷 4개까지)',
-      pairedStereo:'48 kHz PCM16 스테레오 WAV 원본 두 개까지, 지원 외 효과 없는 최대 4컷을 선택하세요. 고정 음량 또는 2컷 사이 선형 오디오 전환 하나는 좌우에 똑같이 적용돼요.',
+      pairedStereo:'48 kHz PCM16/PCM24 스테레오 WAV 원본 두 개까지, 지원 외 효과 없는 최대 4컷을 선택하세요. 고정 음량 또는 2컷 사이 선형 오디오 전환 하나는 좌우에 똑같이 적용돼요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
@@ -23,7 +23,7 @@
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports two silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
       stereo:'Write separate offline L/R tracks (up to two stereo originals and four cuts)',
-      pairedStereo:'Choose up to four cuts from one or two registered 48 kHz stereo PCM16 WAV files, without other effects. Constant gain or one linear dissolve between two cuts must match on both channels.',
+      pairedStereo:'Choose up to four cuts from one or two registered 48 kHz stereo PCM16/PCM24 WAV files, without other effects. Constant gain or one linear dissolve between two cuts must match on both channels.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
@@ -60,19 +60,20 @@
       rows[0].push('linear_dissolve_samples');
     }
     const paired=tracks?.audio?.pairedStereo===true;
-    if(paired)rows[0].push('paired_stereo_channels');
+    if(paired)rows[0].push('paired_stereo_channels','paired_stereo_bits');
     let max=0;
     for(const [kind,unit,rate] of [['video','frame',fps],['audio','sample',48000]]){
       const t=tracks?.[kind],perFrame=rate/fps;
       if(!t||!Array.isArray(t.editRate)||t.editRate.length!==2||t.editRate[0]!==rate||t.editRate[1]!==1||
          t.unit!==perFrame)throw Error('structure');
-      const cuts=t.cuts??[t],sources=t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal}];
+      const cuts=t.cuts??[t],sources=t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal,sourceBits:t.sourceBits}];
       if(!Array.isArray(cuts)||cuts.length<1||cuts.length>(kind==='audio'?4:2)||!Array.isArray(sources)||sources.length<1||sources.length>2||
          sources.some((src,i)=>!src||src.key!==kind+'-'+(i+1)||!good(src.sourceTotal)))throw Error('structure');
       let cursor=0,index=0,priorSpan=0;
       for(const {offset,sourceStart,length:span,sourceKey=kind+'-1',linearGainPpm} of cuts){
         if(linearGainPpm!==undefined&&(kind!=='audio'||!good(linearGainPpm)||linearGainPpm>2000000))throw Error('structure');
-        const sourceTotal=sources.find(src=>src.key===sourceKey)?.sourceTotal;
+        const source=sources.find(src=>src.key===sourceKey),sourceTotal=source?.sourceTotal;
+        if(paired&&kind==='audio'&&![16,24].includes(source?.sourceBits))throw Error('structure');
         const overlap=kind==='audio'&&dissolve!==undefined&&index===1;
         if(overlap&&(offset!==cursor-dissolve||dissolve>=Math.min(priorSpan,span)))throw Error('structure');
         if(!good(sourceTotal)||![offset,sourceStart,span].every(good)||!span||(!overlap&&offset<cursor)||
@@ -81,7 +82,7 @@
         if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
         cursor=end;priorSpan=span;index++;max=Math.max(max,end/perFrame);
         rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
-                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[]),...(paired?[kind==='audio'?'L/R':'']:[])]);
+                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[]),...(paired?kind==='audio'?['L/R',source.sourceBits]:['','']:[])]);
       }
     }
     if(max!==length)throw Error('structure');
