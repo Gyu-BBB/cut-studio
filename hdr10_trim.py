@@ -90,7 +90,7 @@ def trimmed_info(info,start,count,*,allow_audio=False):
             'packets':tuple((digest,p-offset,d-offset,m,flag) for digest,p,d,m,flag in packets[start:start+count])}
 
 
-def command(ffmpeg,source,output,info,start,count,file_input,pcm=None):
+def command(ffmpeg,source,output,info,start,count,file_input,pcm=None,*,video_only=False):
     ticks=Fraction(start*info['scale'],hdr10_copy.FPS)
     if ticks.denominator!=1:
         raise ValueError(BOUNDARY)
@@ -98,7 +98,7 @@ def command(ffmpeg,source,output,info,start,count,file_input,pcm=None):
     # one presentation-ordered video packet per frame, verified separately.
     selector=f"noise=amount=0:drop='lt(n,{start})+gte(n,{start+count})',setts=pts=PTS-{ticks.numerator}:dts=DTS-{ticks.numerator}"
     args=hdr10_copy.command(ffmpeg,source,output,info,file_input)
-    if pcm is None:return args[:-1]+['-bsf:v',selector,args[-1]]
+    if pcm is None:return args[:-1]+(['-an'] if video_only else [])+['-bsf:v',selector,args[-1]]
     _,channels,layout,_,_=info['audio']
     at=args.index('-map')
     return args[:at]+['-f','f32le','-ar','48000','-ac',str(channels),'-channel_layout',layout,'-i',str(pcm),

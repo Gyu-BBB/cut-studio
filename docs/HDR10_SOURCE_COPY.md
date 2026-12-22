@@ -94,13 +94,13 @@ refused because it did not reproduce the SDR copy.
 
 ## Join native HDR10 cuts
 
-**Join HDR10 cuts as MP4 (silent sources)** handles two or three contiguous
+**Join HDR10 cuts (silent MP4 · audio PCM MOV)** handles two or three contiguous
 unedited clips on one track starting at zero. Sources may differ, but the
 verified video codec configuration bytes, native time base, PQ/BT.2020 color
-and static mastering/CLL must match. All sources must be silent, present packets in decoding order, and start each chosen
+and static mastering/CLL must match. All sources must present packets in decoding order and start each chosen
 span on a verified keyframe. Per-source limit four seconds, combined
 distinct source duration eight seconds, output at most four seconds,
-1280×720 at 30 fps only. Gaps, overlaps, effects, audio and mixed metadata
+1280×720 at 30 fps only. Gaps, overlaps, effects and mixed metadata
 are refused rather than rendered or converted.
 
 The selected packet spans are copied and verified individually. Their
@@ -117,3 +117,19 @@ an exact stride, and metadata stayed unchanged. The incompatible
 4000-nit reference and a one-frame timeline gap were refused. A third cut from
 one of the retained sources was also verified against the decoded frame sequence. The v3
 package still transports at most one distinct retained HDR10 original.
+
+
+For audio output, every source must carry verified same-layout 48 kHz
+mono or stereo AAC with exact zero-origin timing and supported priming.
+The application decodes from source zero and joins the exact sample
+intervals in cut order before muxing float PCM MOV. It compares the
+actual delivered audio bytes, zero-based continuous sample clock and
+duration with the expected concatenation, independently verifying the
+video packets, decoded 10-bit picture and static HDR metadata as usual.
+Mixed silence/audio, mismatched channels, effects, unknown clocks and
+AAC output re-encoding are unsupported. Silent sources still use MP4.
+
+The Mac Chrome audio test (`CUT_STUDIO_HDR10_CUTS_PCM=1`) verifies
+two and three cuts from distinct synthetic stereo sources, 14,400 and
+17,600 exact sample words per channel, and refusal of mixed sound
+availability. Unsupported jobs publish no output.

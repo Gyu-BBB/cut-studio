@@ -1962,29 +1962,49 @@ def render_hdr10_cuts(project,spec,token):
                     raise ValueError(hdr10_copy.SOURCE)
                 sources[aid]=(asset,path,info)
             _,path,info=sources[aid]
-            plan.append((path,info,start,count,hdr10_trim.trimmed_info(info,start,count)))
+            plan.append((path,info,start,count,hdr10_trim.trimmed_info(info,start,count,allow_audio=True)))
+        audio=hdr10_cuts.common_audio([row[-1] for row in plan])
         expected=hdr10_cuts.combined_info([row[-1] for row in plan])
         if not progress(percent=20):return
         with tempfile.TemporaryDirectory(prefix='cut-hdr10-cuts-',dir=DATA) as work:
-            working=Path(work); names=[]; decoded=[]
+            working=Path(work); names=[]; decoded=[]; pcm_archive={}; pcm_parts=[]
             for index,(path,info,start,count,selected) in enumerate(plan):
                 part=working/f'part-{index}.mp4'; names.append(part.name)
-                if not run_command(hdr10_trim.command(FFMPEG,path,part,info,start,count,file_input)):return
+                if audio is not None:
+                    channels=audio[1]
+                    if path not in pcm_archive:
+                        pcm_archive[path]=hdr10_trim.decode_pcm(path,FFMPEG,file_input,channels,info['duration'],allow_tail=True)
+                    step=1600*channels*4
+                    pcm_parts.append(pcm_archive[path][start*step:(start+count)*step])
+                    selected={**selected,'audio':None,'audioCodecHash':None,'mux':info['scale']}
+                if not run_command(hdr10_trim.command(FFMPEG,path,part,info,start,count,file_input,video_only=True)):return
                 if hdr10_copy.inspect(part,FFPROBE,file_input)!=selected:
                     raise ValueError(hdr10_cuts.OUTPUT)
                 decoded.extend(hdr10_trim.decoded_hashes(path,FFMPEG,file_input,start,count))
                 if not progress(percent=30+15*index):return
             playlist=working/'parts.ffconcat'
             playlist.write_text('ffconcat version 1.0\n'+''.join(f"file '{name}'\n" for name in names),encoding='ascii')
-            result=working/'joined.mp4'
-            if not run_command(hdr10_cuts.command(FFMPEG,playlist,result,expected)):return
-            if (hdr10_copy.inspect(result,FFPROBE,file_input)!=expected
+            pcm=None
+            if audio is not None:
+                pcm=working/'selected.f32le'
+                samples=b''.join(pcm_parts)
+                if len(samples)!=expected['frames']*step:raise ValueError(hdr10_cuts.OUTPUT)
+                pcm.write_bytes(samples)
+            result=working/('joined.mov' if pcm is not None else 'joined.mp4')
+            if not run_command(hdr10_cuts.command(FFMPEG,playlist,result,expected,pcm,audio[2] if audio else None)):return
+            actual=hdr10_copy.inspect(result,FFPROBE,file_input,pcm=pcm is not None)
+            if pcm is not None:
+                if (not hdr10_trim.pcm_ok(actual['audio'],audio,expected['duration'])
+                        or hdr10_trim.decode_pcm(result,FFMPEG,file_input,channels,expected['duration'])!=samples):
+                    raise ValueError(hdr10_cuts.OUTPUT)
+                actual.update(audio=None,audioCodecHash=None)
+            if (actual!=expected
                     or hdr10_trim.decoded_hashes(result,FFMPEG,file_input,0,expected['frames'])!=tuple(decoded)):
                 raise ValueError(hdr10_cuts.OUTPUT)
             if any(hdr10_copy.digest(path)!=asset['nativeHdr10']['digest'] for asset,path,_ in sources.values()):
                 raise ValueError(hdr10_copy.SOURCE)
             title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'HDR10'
-            filename=title+' · HDR10 cuts · '+token[:10]+'.mp4'; output=EXPORTS/filename
+            filename=title+' · HDR10 cuts · '+token[:10]+result.suffix; output=EXPORTS/filename
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
                 os.link(result,output)
