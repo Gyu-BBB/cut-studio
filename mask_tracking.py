@@ -3,12 +3,12 @@ import math, statistics, subprocess
 
 W,H,FPS=144,96,6
 
-def track(ffmpeg,source,options,src,duration,x,y, width,height):
+def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=False):
     if not .5<=duration<=8:
         raise ValueError('자동 추적은 0.5~8초 영상 구간에서 사용할 수 있어요.')
     # Decode a bounded grayscale ROI reference sequence. Output dimensions are fixed.
     args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
-          '-an','-vf',f'fps={FPS},scale={W}:{H}:flags=area,format=gray','-frames:v',str(math.ceil(duration*FPS)),
+          '-an','-vf',f'fps={FPS}'+(':round=up' if first_frame else '')+f',scale={W}:{H}:flags=area,format=gray','-frames:v',str(math.ceil(duration*FPS)),
           '-f','rawvideo','-']
     proc=subprocess.run(args,capture_output=True,timeout=25)
     if proc.returncode or len(proc.stdout)<W*H*3:
@@ -50,3 +50,32 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height):
         points.append((lx,ly))
     picks={round(i*(len(points)-1)/min(14,len(points)-1)) for i in range(min(14,len(points)-1)+1)}
     return [{'t':i/(FPS*duration),'x':px/(W-1),'y':py/(H-1),'ease':'linear'} for i,(px,py) in enumerate(points) if i in picks]
+
+
+def polygon_seed(raw):
+    """Choose a reproducible, interior patch from 3–12 normalized vertices."""
+    fail='다각형 안에 자동 추적에 쓸 충분한 영역이 없어요.'
+    if not isinstance(raw,list) or not 3<=len(raw)<=12:
+        raise ValueError(fail)
+    if any(not isinstance(p,list) or len(p)!=2 or any(type(v) not in (int,float) or not 0<=v<=1 for v in p) for p in raw):
+        raise ValueError(fail)
+    vertices=[(x*(W-1),y*(H-1)) for x,y in raw]
+    edges=[]
+    for (x,y),(u,v) in zip(vertices,vertices[1:]+vertices[:1]):
+        dx,dy=u-x,v-y
+        den=dx*dx+dy*dy
+        if den:edges.append((x,y,dx,dy,den))
+    if len(edges)<3:raise ValueError(fail)
+    def margin(px,py):
+        inside=False; d2=W*W+H*H
+        for x,y,dx,dy,den in edges:
+            ax,ay=px-x,py-y
+            if (y>py)!=(y+dy>py) and ax<ay*dx/dy:inside=not inside
+            u=max(0,min(1,(dx*ax+dy*ay)/den))
+            d2=min(d2,(ax-u*dx)**2+(ay-u*dy)**2)
+        return math.sqrt(d2) if inside else -1
+    safe,px,py=max((margin(x,y),x,y) for x in range(6,W-6,2) for y in range(6,H-6,2))
+    if safe<5:raise ValueError(fail)
+    rx=min(11,max(3,int((safe-.5)/math.sqrt(2))),px-1,W-px-2)
+    ry=min(9,rx,py-1,H-py-2)
+    return px/(W-1),py/(H-1),rx*4/W,ry*4/H

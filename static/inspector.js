@@ -320,11 +320,13 @@ window.CutStudioLocale = (() => {
 
   "프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.": "This exchange format cannot preserve frame mask corrections.",
   "구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정을 먼저 지우세요.": "Clear the frame mask corrections before changing the clip range or mask shape.",
+  "다각형 안에 자동 추적에 쓸 충분한 영역이 없어요.": "There is not enough room inside the polygon to start tracking.",
+  "다각형 마스크 추적은 편집 교환 파일에 보존할 수 없어요.": "Polygon mask tracking cannot be preserved in an edit interchange file.",
   "마스크 추적": "Track mask",
   "회전·크기 추적": "Track rotation and scale",
   "회전·크기를 안정적으로 추적하지 못해 마스크를 변경하지 않았어요.": "The tracker could not reliably follow rotation and scale. The mask was not changed.",
   "회전·크기 추적은 0.67~6초, 가로세로 비율 0.5~2.4인 영상 구간에서 사용할 수 있어요.": "Rotation and scale tracking supports clips of 0.67–6 seconds with a 0.5–2.4 aspect ratio.",
-  "구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 회전·크기 추적을 먼저 지우세요.": "Clear frame mask corrections or rotation and scale tracking before changing the range or mask shape.",
+  "구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.": "Clear frame mask corrections or mask tracking before changing the range or mask shape.",
   "회전·크기 마스크 추적의 출력 계산량이 너무 커요. 해상도, 추적 클립 수 또는 길이를 줄이세요.": "This export exceeds the rotation and scale mask limit. Reduce the resolution, tracked clip count, or clip length.",
   "추적 끄기": "Clear tracking",
   "마스크 추적 중…": "Tracking the mask…",
@@ -912,6 +914,7 @@ window.CutStudioLocale = (() => {
     const similarityTrack=make('button',null,tr('회전·크기 추적'));similarityTrack.dataset.maskSimilarity='track';
     similarityTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'similarity');});
     for(const b of [trackMask,similarityTrack,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
+    trackMask.dataset.maskTranslation='track';
     trackMask.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id);});
     clearTrack.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{maskKeys:null,maskSimilarity:null});});
     const fade=group(tr('화면 페이드'));
@@ -1003,9 +1006,9 @@ window.CutStudioLocale = (() => {
       all.get('maskFeather').wrapper.hidden=invertWrapper.hidden=featherHint.hidden=!['ellipse','rectangle','polygon'].includes(clip.maskShape);
       maskInvert.checked=clip.maskInvert===true;
       dissolve.hidden=!visual||typeof actions.dissolveOverlap!=='function';
-      trackMask.hidden=clip.kind!=='video'||!['ellipse','rectangle'].includes(clip.maskShape);
-      similarityTrack.hidden=trackMask.hidden||Boolean(clip.maskCompound);
-      clearTrack.hidden=trackMask.hidden||!clip.maskKeys?.length;
+      trackMask.hidden=clip.kind!=='video'||Boolean(clip.maskCompound)||!(['ellipse','rectangle'].includes(clip.maskShape)||clip.maskShape==='polygon'&&clip.maskPath?.length>=3);
+      similarityTrack.hidden=trackMask.hidden||clip.maskShape==='polygon';
+      clearTrack.hidden=clip.kind!=='video'||!clip.maskKeys?.length;
       fade.section.hidden=!visual;
       tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
       lutClear.disabled=!clip.lutId;lutLabel.textContent=clip.lutName||'';

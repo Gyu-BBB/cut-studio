@@ -364,8 +364,8 @@
     const audio=$('inspector').querySelector('[data-clip-field=volume]')?.closest('.ceiSection');
     if(audio&&!audio.hidden)audio.before(box);else root.append(box);
   }
-  const blockFrameMask=c=>c?.maskFrameEdits?.length||c?.maskSimilarity?.length;
-  const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 회전·크기 추적을 먼저 지우세요.',true);
+  const blockFrameMask=c=>c?.maskFrameEdits?.length||c?.maskSimilarity?.length||(c?.maskShape==='polygon'&&c.maskKeys?.length);
+  const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
@@ -403,7 +403,7 @@
     const snapshot=JSON.stringify(c),pid=project.id;
     trackingMasks.add(id);notify('마스크 추적 중…');
     try{
-      const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,mode});
+      const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,maskPath:c.maskPath,mode});
       if(project.id!==pid||JSON.stringify(project.clips.find(x=>x.id===id))!==snapshot){
         notify('영상 구간이 바뀌어 추적을 적용하지 않았어요.',true);return;
       }
@@ -438,7 +438,7 @@
     polygon={id,media:el,points:clone(c.maskPath||[])};
     if(c.kind==='video'){
       el.preload='auto';el.muted=true;
-      el.addEventListener('loadedmetadata',()=>{el.currentTime=mediaTime(a,c,c.start+limit(playhead-c.start,0,c.duration-1/project.fps));});
+      el.addEventListener('loadedmetadata',()=>{el.currentTime=mediaTime(a,c,c.start);});
       el.addEventListener('loadeddata',paintPolygon);el.addEventListener('seeked',paintPolygon);
     }else el.addEventListener('load',paintPolygon);
     el.src=previewSource(a);
@@ -1383,10 +1383,12 @@
         const corrected=window.CutStudioMaskFrames?.at(c,t,project.fps);
         const mx=corrected?.x??tracked?.x??c.maskX??.5,my=corrected?.y??tracked?.y??c.maskY??.5;
         const soft=hasMask&&mask?.amount(c.maskFeather)>0;
+        const origin=c.maskShape==='polygon'&&tracked&&c.maskKeys[0];
+        const maskPose={...mask.pose(c.maskSimilarity,fraction),dx:origin?tracked.x-origin.x:0,dy:origin?tracked.y-origin.y:0};
         if(hasMask&&!soft){
           draw.beginPath();
           if(c.maskInvert)draw.rect(-aw*size/2,-ah*size/2,aw*size,ah*size);
-          mask.path(draw,c,aw*size,ah*size,mx,my,mask.pose(c.maskSimilarity,fraction));
+          mask.path(draw,c,aw*size,ah*size,mx,my,maskPose);
           draw.clip('evenodd');
         }
         const brightness=viz.brightness??c.brightness;
@@ -1412,7 +1414,7 @@
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else if(soft){
             const fit=Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale);
-            const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah,mask.pose(c.maskSimilarity,fraction));
+            const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah,maskPose);
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
           }else draw.drawImage(colored,l*fx,top*fy,sw*fx,sh*fy,(l-aw/2)*size,(top-ah/2)*size,sw*size,sh*size);
           if(!snap){

@@ -491,6 +491,8 @@ def exchange_project(raw):
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
         raise ValueError(mask_compound.INTERCHANGE)
+    if any(c['maskShape']=='polygon' and c.get('maskKeys') for c in project['clips']):
+        raise ValueError('다각형 마스크 추적은 편집 교환 파일에 보존할 수 없어요.')
     if any(c.get('maskSimilarity') for c in project['clips']):
         raise ValueError('회전·크기 마스크 추적은 편집 교환 파일에 보존할 수 없어요.')
     if any(c.get('maskFrameEdits') for c in project['clips']):
@@ -712,7 +714,8 @@ def validate(d, *, isolated_assets=None):
         effects=normalize_effects(c.get('effects'))
         if effects and kind in ('image','video'):patch['effects']=effects
         mask_points=normalize_motion(c.get('maskKeys'))
-        if mask_points and kind=='video':patch['maskKeys']=mask_points
+        if mask_points and kind=='video' and patch['maskShape'] in ('ellipse','rectangle','polygon'):
+            patch['maskKeys']=mask_points
         if kind=='video' and patch['maskShape'] in ('rectangle','ellipse') and not retime:
             similarity=mask_similarity.normalize(c.get('maskSimilarity'))
             if similarity and [k['t'] for k in similarity]==[k['t'] for k in mask_points]:
@@ -1007,10 +1010,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain=[f'[cmout{i}]format=rgba']
                         elif c['maskShape']!='none':
                             mx,my=f"{c['maskX']:.6f}",f"{c['maskY']:.6f}"
-                            if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse'):
+                            polygon_shift=None
+                            if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse','polygon'):
                                 mx,my=overlay_position(c['maskKeys'],start,d)
                                 mx=re.sub(r'\bt\b','T',mx).replace('main_w','1').replace('overlay_w','0')
                                 my=re.sub(r'\bt\b','T',my).replace('main_h','1').replace('overlay_h','0')
+                                if c['maskShape']=='polygon':
+                                    origin=c['maskKeys'][0]
+                                    polygon_shift=(f'({mx})-{origin["x"]:.12f}',f'({my})-{origin["y"]:.12f}')
                             mx,my=mask_frame_edits.expressions(c.get('maskFrameEdits'),start,fps,mx,my)
                             dx=f"((X+.5)/W-{mx})/{c['maskWidth']/2:.6f}"
                             dy=f"((Y+.5)/H-{my})/{c['maskHeight']/2:.6f}"
@@ -1018,11 +1025,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             if c['maskShape']=='polygon':
                                 edges=[]
                                 pts=c['maskPath']
+                                polygon_x,polygon_y=('ld(8)/W','ld(9)/H') if polygon_shift else ('(X+.5)/W','(Y+.5)/H')
                                 for (x0,y0),(x1,y1) in zip(pts,pts[1:]+pts[:1]):
                                     if abs(y1-y0)<.0000001:continue
-                                    y=f'((Y+.5)/H-{y0:.8f})'
-                                    crossing=f'lt((X+.5)/W,{x0:.8f}+{y}*{(x1-x0)/(y1-y0):.8f})'
-                                    edges.append(f'gte((Y+.5)/H,{min(y0,y1):.8f})*lt((Y+.5)/H,{max(y0,y1):.8f})*{crossing}')
+                                    y=f'({polygon_y}-{y0:.8f})'
+                                    crossing=f'lt({polygon_x},{x0:.8f}+{y}*{(x1-x0)/(y1-y0):.8f})'
+                                    edges.append(f'gte({polygon_y},{min(y0,y1):.8f})*lt({polygon_y},{max(y0,y1):.8f})*{crossing}')
                                 shape=f"mod({'+'.join(edges)},2)" if edges else '0'
                             keys=c.get('maskSimilarity')
                             if keys:
@@ -1030,7 +1038,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 if similarity_pixels>mask_similarity.MAX_RENDER_PIXELS:
                                     raise ValueError('회전·크기 마스크 추적의 출력 계산량이 너무 커요. 해상도, 추적 클립 수 또는 길이를 줄이세요.')
                             geometry=mask_similarity.alpha_coordinates(keys,start,d,mx,my) if keys else None
-                            chain += [alpha_filter(c,mx,my,shape,geometry)]
+                            chain += [alpha_filter(c,mx,my,shape,geometry,polygon_shift)]
                         if static_refined_mask:
                             # Cache the fully masked still once; fades and transform keyframes remain timed.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
@@ -1459,6 +1467,10 @@ class Handler(BaseHTTPRequestHandler):
                         number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
                         number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'])
                     return self.payload(200,{'keys':normalize_motion(keys),'similarity':mask_similarity.normalize(similarity)})
+                if q.get('maskShape')=='polygon':
+                    seed=mask_tracking.polygon_seed(q.get('maskPath'))
+                    keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,*seed,first_frame=True)
+                    return self.payload(200,{'keys':normalize_motion(keys)})
                 keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1))
                 return self.payload(200,{'keys':normalize_motion(keys)})
             if self.path=='/api/recovery':

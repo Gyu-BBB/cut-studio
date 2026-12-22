@@ -12,10 +12,13 @@ def feather_amount(value):
     return min(MAX_FEATHER,max(0,amount)) if isfinite(amount) else 0
 
 
-def alpha_filter(clip,cx,cy,shape,geometry=None):
+def alpha_filter(clip,cx,cy,shape,geometry=None,polygon_shift=None):
     feather=clip.get('maskFeather',0)
     inverted=clip.get('maskInvert') is True
     prep,dx,dy=geometry or ([],None,None)
+    if polygon_shift:
+        sx,sy=polygon_shift
+        prep=[f'st(8,X+.5-({sx})*W)',f'st(9,Y+.5-({sy})*H)']
     if geometry:
         iw=f'({clip["maskWidth"]/2:.8f}*W*ld(7))';ih=f'({clip["maskHeight"]/2:.8f}*H*ld(7))'
         u,v=f'({dx}/{iw})',f'({dy}/{ih})'
@@ -39,7 +42,8 @@ def alpha_filter(clip,cx,cy,shape,geometry=None):
             distance=f'(1-ld(2))*ld(2)/max(hypot(ld(0)/{iw},ld(1)/{ih}),.000001)'
             distance=f'if(lt(ld(2),.000001),min({iw},{ih}),{distance})'
         else:
-            steps=['st(0,X+.5)','st(1,Y+.5)','st(2,W*W+H*H)','st(3,0)']
+            sx,sy=('ld(8)','ld(9)') if polygon_shift else ('X+.5','Y+.5')
+            steps=[f'st(0,{sx})',f'st(1,{sy})','st(2,W*W+H*H)','st(3,0)']
             points=clip['maskPath']
             for (x0,y0),(x1,y1) in zip(points,points[1:]+points[:1]):
                 ex=f'({x1-x0:.8f}*W)';ey=f'({y1-y0:.8f}*H)'

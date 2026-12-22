@@ -12,9 +12,9 @@
     const u=i>0?clamp((t-a.t)/(b.t-a.t),0,1):0;
     return {angle:(a.angle+u*((b?.angle??a.angle)-a.angle))*Math.PI/180,scale:a.scale+u*((b?.scale??a.scale)-a.scale)};
   }
-  function path(draw,clip,width,height,cx,cy,{angle,scale}=pose()){
+  function path(draw,clip,width,height,cx,cy,{angle,scale,dx=0,dy=0}=pose()){
     if(clip.maskShape==='polygon'){
-      clip.maskPath.forEach(([x,y],i)=>draw[i?'lineTo':'moveTo']((x-.5)*width,(y-.5)*height));
+      clip.maskPath.forEach(([x,y],i)=>draw[i?'lineTo':'moveTo']((x+dx-.5)*width,(y+dy-.5)*height));
       draw.closePath();return;
     }
     const mx=(cx-.5)*width,my=(cy-.5)*height,rx=(clip.maskWidth??.7)*width/2*scale,ry=(clip.maskHeight??.7)*height/2*scale;
@@ -24,11 +24,11 @@
     }else draw.rect(-rx,-ry,2*rx,2*ry);
     draw.restore();
   }
-  function generate(width,height,clip,w,h,cx,cy,feather,{angle,scale}){
+  function generate(width,height,clip,w,h,cx,cy,feather,{angle,scale,dx=0,dy=0}){
     const frame=matteCtx.createImageData(width,height), alpha=frame.data;
     const kind=clip.maskShape, inv=clip.maskInvert===true, rx=(clip.maskWidth??.7)*w/2*scale,ry=(clip.maskHeight??.7)*h/2*scale;
     const co=Math.cos(angle),si=Math.sin(angle);
-    const pts=kind==='polygon'?clip.maskPath.map(([x,y])=>[x*w,y*h]):[];
+    const pts=kind==='polygon'?clip.maskPath.map(([x,y])=>[(x+dx)*w,(y+dy)*h]):[];
     const edges=pts.map(([x,y],i)=>{
       const [u,v]=pts[(i+1)%pts.length], ex=u-x,ey=v-y;
       return {x,y,ex,ey,min:Math.min(y,v),max:Math.max(y,v),slope:Math.abs(ey)<1e-8?0:ex/ey,den:Math.max(ex*ex+ey*ey,1e-6)};
