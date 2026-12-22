@@ -69,6 +69,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
+                '--scope-native-nested-structure':('nest-native-fixture','0'*64),
                 '--approve-native-recovery-copy':('project','a'*32+'-project',rev,rev),
                 '--scope-project-effect-review':('project',rev),
                 '--approve-missing-media-relink-copy':('project','offline-asset','replacement',rev),
@@ -287,6 +288,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
+                self.assertEqual(gaps['native_protected_nested_structure'],'bounded')
                 self.assertEqual(gaps['native_autosave_recovery_copy'],'bounded')
                 self.assertEqual(gaps['native_project_recovery_effect_diagnostics'],'bounded')
                 self.assertEqual(gaps['native_missing_media_relink'],'bounded')

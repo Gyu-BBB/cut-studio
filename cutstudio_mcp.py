@@ -3442,6 +3442,37 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+NativeNestedRevision=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+
+
+class NestedStructureArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: NativeNestedRevision
+
+
+class NestedStructureRange(TypedDict):
+    startFrame: int
+    endFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+
+
+class NestedStructure(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: NativeNestedRevision
+    graphRevision: NativeNestedRevision
+    scope: Literal['protected_native_structure_only']
+    fps: int
+    ordinaryClipCount: int
+    childSequenceCount: int
+    placementCount: int
+    resolvedLeafCount: int
+    maximumExpandedLeafDepth: int
+    placements: list[NestedStructureRange]
+    physicalSourcesChecked: Literal[False]
+
+
 RecoverySlot=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}-[A-Za-z0-9_-]{1,64}$')]
 
 
@@ -4129,6 +4160,8 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'inspect_native_nested_structure': (TypeAdapter(NestedStructureArguments),
+            NestedStructureArguments.__required_keys__, 'INVALID_NESTED_STRUCTURE_ARGUMENTS'),
         'preview_native_recovery': (TypeAdapter(NativeRecoveryArguments),
             NativeRecoveryArguments.__required_keys__, 'INVALID_NATIVE_RECOVERY_ARGUMENTS'),
         'apply_approved_native_recovery_copy': (TypeAdapter(NativeRecoveryArguments),
@@ -4310,6 +4343,7 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_nested_structure=False,
     allow_native_recovery_copy=False,
     allow_project_effect_review=False,
     allow_missing_relink_copy=False,
@@ -4501,6 +4535,7 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_nested_structure,
         allow_native_recovery_copy,
         allow_project_effect_review,
         allow_missing_relink_copy,
@@ -4685,6 +4720,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Scoped Protected Nested Structure' if allow_nested_structure else
         'Cut Studio Approved Native Recovery Copy' if allow_native_recovery_copy else
         'Cut Studio Scoped Project Effect Review' if allow_project_effect_review else
         'Cut Studio Approved Missing Media Relink Copy' if allow_missing_relink_copy else
@@ -5526,6 +5562,16 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_nested_structure:
+        from mcp_nested_structure import ProtectedNestedStructureStore
+        if not isinstance(store,ProtectedNestedStructureStore):raise TypeError('Explicit native nested structure scope required')
+
+        @server.tool(annotations=safety)
+        def inspect_native_nested_structure(project_id:ProjectId,expected_revision:NativeNestedRevision)->NestedStructure:
+            """Return only native protected nested graph structure for one approved saved revision."""
+            try:return store.inspect_native_nested_structure(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_native_recovery_copy:
@@ -7250,6 +7296,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--scope-native-nested-structure',nargs=2,action='append',
+                       metavar=('NESTED_PROJECT','NATIVE_REVISION'),
+                       help='Scope read-only native nested graph structure to one exact saved revision.')
     modes.add_argument('--approve-native-recovery-copy',nargs=4,action='append',
                        metavar=('PROJECT','SLOT','SAVED_REVISION','DRAFT_REVISION'),
                        help='Approve one exact owner-private native autosave restoration to a new copy.')
@@ -7900,6 +7949,11 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.scope_native_nested_structure is not None:
+            from mcp_nested_structure import ProtectedNestedStructureStore
+            if len(args.scope_native_nested_structure)!=1:
+                raise ReadFault('INVALID_NESTED_STRUCTURE_SCOPE')
+            store=ProtectedNestedStructureStore(args.data_root,tuple(args.scope_native_nested_structure[0]))
         elif args.approve_native_recovery_copy is not None:
             from mcp_native_recovery import ApprovedNativeRecoveryStore
             if len(args.approve_native_recovery_copy)!=1:
@@ -8552,6 +8606,7 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_nested_structure=args.scope_native_nested_structure is not None,
                       allow_native_recovery_copy=args.approve_native_recovery_copy is not None,
                       allow_project_effect_review=args.scope_project_effect_review is not None,
                       allow_missing_relink_copy=args.approve_missing_media_relink_copy is not None,
