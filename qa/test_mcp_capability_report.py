@@ -41,6 +41,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-ripple-delete-copy':('project','clip','v1',rev),
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
+                '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-video-import':('1'*32,'2'*64),
@@ -255,6 +256,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['portable_project_export'],'bounded')
                 self.assertEqual(gaps['native_video_import'],'bounded')
                 self.assertEqual(gaps['native_png_import'],'bounded')
+                self.assertEqual(gaps['native_media_bin_assignment'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')

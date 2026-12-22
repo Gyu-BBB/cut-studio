@@ -2522,6 +2522,24 @@ class TrackLockPreview(TrackLockFields):
     kind: Literal['track_lock_preview']
 
 
+class MediaBinAssignArguments(TypedDict):
+    project_id: ProjectId
+    asset_id: ProjectId
+    folder_id: ProjectId
+    expected_revision: Revision
+
+
+class MediaBinAssignReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['media_bin_assign_copy']
+    projectId: ProjectId
+    revision: Revision
+    sourceProjectId: ProjectId
+    sourceRevision: Revision
+    assetId: ProjectId
+    folderId: ProjectId
+
+
 class TrackLockCopy(TrackLockFields):
     kind: Literal['track_lock_copy']
     sourceProjectId: str
@@ -3554,6 +3572,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
+            MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
         'apply_approved_audio_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -3964,6 +3984,7 @@ def create_server(
     allow_audio_import=False,
     allow_video_import=False,
     allow_png_import=False,
+    allow_media_bin_assign=False,
     allow_sync_ripple_preview=False,
     allow_sync_ripple_copy=False,
     allow_ripple_trim_preview=False,
@@ -4135,6 +4156,7 @@ def create_server(
         allow_audio_import,
         allow_video_import,
         allow_png_import,
+        allow_media_bin_assign,
         allow_sync_ripple_preview,
         allow_sync_ripple_copy,
         allow_ripple_trim_preview,
@@ -4204,6 +4226,7 @@ def create_server(
         'Cut Studio Approved Sync Ripple Trim Copy' if allow_sync_ripple_copy else
         'Cut Studio Approved Ripple Trim Copy' if allow_ripple_trim_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
+        'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Video Import' if allow_video_import else
@@ -4688,6 +4711,18 @@ def create_server(
                                             direction:TrackOrderDirection,expected_revision:Revision)->TrackOrderCopy:
             """Apply one operator-approved empty-track swap to a separate private project."""
             try:return store.apply_approved_track_order_copy(project_id,track_id,neighbor_id,direction,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_media_bin_assign:
+        from mcp_media_bin_assign import ApprovedMediaBinAssignStore
+        if not isinstance(store,ApprovedMediaBinAssignStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_media_bin_assign_copy(project_id:ProjectId,asset_id:ProjectId,folder_id:ProjectId,
+                                                 expected_revision:Revision)->MediaBinAssignReceipt:
+            """Move one exact saved asset into one existing folder in a private copy, without reading media."""
+            try:return store.apply_approved_media_bin_assign_copy(project_id,asset_id,folder_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_png_import:
@@ -6426,6 +6461,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
+                       help='Move one exact saved asset to one existing folder in a private new project.')
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
@@ -6832,7 +6870,12 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_png_import is not None:
+        if args.approve_media_bin_assign_copy is not None:
+            from mcp_media_bin_assign import ApprovedMediaBinAssignStore
+            if len(args.approve_media_bin_assign_copy)!=1:
+                raise ReadFault('INVALID_MEDIA_BIN_ASSIGN_APPROVAL')
+            store=ApprovedMediaBinAssignStore(args.data_root,tuple(args.approve_media_bin_assign_copy[0]))
+        elif args.approve_png_import is not None:
             from mcp_approved_png_import import ApprovedPngImportStore
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
@@ -7574,7 +7617,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_png_import=args.approve_png_import is not None,
+    try:create_server(store,allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
+                      allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,
                       allow_package=args.approve_project_package is not None,

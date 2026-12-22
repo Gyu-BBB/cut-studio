@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-audio-import',('apply_approved_audio_import',),'approved_audio_import_only',True,True,'MED-03: exact operator-staged canonical 48 kHz PCM16/24 mono/stereo WAV, at most 30 seconds. Byte-identical private registration, opaque technical receipt, no source path/data.'),
@@ -216,6 +217,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_media_bin_assignment','bounded','One native existing-folder assignment per exact approval; no folder creation or deletion, batch edits, or search.'),
     ('native_png_import','bounded','One private approved transparent RGBA8 PNG; preserves alpha and exact registered bytes, no animation or color conversion.'),
     ('native_video_import','bounded','One approved browser-native SDR H.264 MP4, no path discovery, remote download, or general format import.'),
     ('portable_project_export','bounded','Private native v1 ZIP export of one approved MP4 saved project; no MCP import, optional sidecars, LUT, or media disclosure.'),
