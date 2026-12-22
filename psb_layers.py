@@ -1,0 +1,213 @@
+"""Editable PSB v2 subset: opaque ordinary RGB8 base, optional ordinary raster overlay."""
+import struct
+import tempfile
+import threading
+import uuid
+from pathlib import Path
+
+import psb_composite
+import psd_icc
+from psd_layers import Reader, DEFAULT_RANGE, clean_name, image, packbits
+from psd_io import HEADER
+
+MAX_BYTES=24*1024**2
+MAX_PIXELS=2_000_000
+ACTIVE=threading.BoundedSemaphore(1)
+ERROR='This PSB does not match the verified one- or two-layer raster subset.'
+# Known inert layer metadata only; never dispatch a descriptor or read its references.
+ANNOTATION_SIZES={b'lyid':4,b'lnsr':4,b'lclr':8,b'fxrp':16,b'lspf':4,
+                  b'clbl':4,b'infx':4,b'knko':4}
+TIME_PREFIX=bytes.fromhex('000000013842494d63757374000000000000003400000010000000010000000000086d6574616461746100000001000000096c6179657254696d65646f7562')
+
+
+def section64(r):
+    return Reader(r.take(r.n('Q')))
+
+
+def profile_for(resources):
+    profiles=[];untagged=False;count=0
+    while resources.remaining():
+        count+=1
+        sig,key,n=resources.unpack('4sHB')
+        if sig!=b'8BIM' or count>256:
+            raise ValueError(ERROR)
+        resources.take(n+(n+1)%2)
+        k=resources.n('I');payload=resources.take(k);resources.take(k%2)
+        if key==1039:
+            if profiles or k>psd_icc.MAX_PROFILE:
+                raise ValueError(ERROR)
+            profiles.append(bytes(payload))
+        if key==1041:
+            if k!=1:
+                raise ValueError(ERROR)
+            untagged=payload[0]!=0
+    if profiles:
+        if untagged or profiles[0]!=psd_icc.srgb():
+            raise ValueError(ERROR)
+        return profiles[0]
+    return None
+
+
+def layer_name(extra, fallback):
+    ranges=extra.section().d
+    if ranges and (len(ranges)>40 or bytes(ranges)!=DEFAULT_RANGE*(len(ranges)//8)):
+        raise ValueError(ERROR)
+    n=extra.n('B');name=bytes(extra.take(n)).decode('mac_roman','replace')
+    extra.take((-(n+1))%4)
+    keys=set()
+    while extra.remaining():
+        if extra.remaining()<12 and not any(extra.take(extra.remaining())):
+            break
+        sig,key,size=extra.unpack('4s4sI')
+        if sig!=b'8BIM' or key in keys or len(keys)>=16 or key not in ANNOTATION_SIZES.keys()|{b'luni',b'shmd'}:
+            raise ValueError(ERROR)
+        keys.add(key)
+        payload=extra.take(size);extra.take(size%2)
+        if key==b'luni':
+            s=Reader(payload);n=s.n('I')
+            if n>80 or not 0<=s.remaining()-n*2<=3:
+                raise ValueError(ERROR)
+            name=bytes(s.take(n*2)).decode('utf-16-be','strict').rstrip('\0')
+            if any(s.take(s.remaining())):raise ValueError(ERROR)
+        elif key==b'shmd':
+            # The pinned external file has one private timestamp-shaped
+            # annotation. Do not interpret its value or other 'shmd' variants.
+            if size!=72 or bytes(payload[:len(TIME_PREFIX)])!=TIME_PREFIX or payload[-1]:
+                raise ValueError(ERROR)
+        elif size!=ANNOTATION_SIZES[key]:
+            raise ValueError(ERROR)
+        elif key in (b'infx',b'knko') and any(payload):
+            raise ValueError(ERROR)
+        elif key==b'clbl' and bytes(payload) not in (bytes(4),b'\x01\0\0\0'):
+            raise ValueError(ERROR)
+    return clean_name(name,fallback,80)
+
+
+def decode(desc,w,h):
+    r=Reader(desc)
+    compression=r.n('H')
+    if compression==0 and r.remaining()==w*h:
+        return r.take(w*h)
+    if compression!=1:
+        raise ValueError(ERROR)
+    sizes=r.take(4*h)
+    return decode_rle_rows(r,sizes,w)
+
+
+def decode_rle_rows(r,sizes,w):
+    lengths=[n for (n,) in struct.iter_unpack('>I',sizes)]
+    if any(not 1<=n<=2*w+16 for n in lengths) or sum(lengths)!=r.remaining():
+        raise ValueError(ERROR)
+    return b''.join(packbits(r.take(n),w) for n in lengths)
+
+
+def prove_composite(records,merged):
+    w,h=merged.width,merged.height
+    base=records[0]['channels']
+    overlay=records[1] if len(records)==2 else None
+    plane=overlay['channels'] if overlay else {}
+    l,t,sw,sh=overlay['bounds'] if overlay else (0,0,0,0)
+    for k in range(3):
+        for y in range(h):
+            row=k*h+y
+            if merged.compression:
+                expected=packbits(merged.image[merged.offsets[row]:merged.offsets[row+1]],w)
+            else:
+                expected=merged.image[row*w:(row+1)*w]
+            start=y*w
+            expected=bytes(expected)
+            actual=bytearray(base[k][start:start+w])
+            if t<=y<t+sh:
+                src=(y-t)*sw
+                for x in range(sw):
+                    p=src+x
+                    a=(plane[-1][p] if -1 in plane else 255)*overlay['opacity']
+                    actual[l+x]=(actual[l+x]*(65025-a)+plane[k][p]*a+32512)//65025
+            if actual!=expected and any(abs(a-b)>1 for a,b in zip(actual,expected)):
+                raise ValueError(ERROR)
+
+
+def read(body, capacity):
+    if len(body)>MAX_BYTES:
+        raise ValueError(ERROR)
+    merged=psb_composite.inspect(body)
+    w,h=merged.width,merged.height
+    if w*h>MAX_PIXELS:
+        raise ValueError(ERROR)
+    r=Reader(body);r.take(HEADER.size)
+    if r.section().remaining():
+        raise ValueError(ERROR)
+    resources=r.section()
+    if resources.remaining()>2*1024**2:
+        raise ValueError(ERROR)
+    profile=profile_for(resources)
+    layers=section64(r); info=section64(layers)
+    n=info.n('h')
+    if not 1<=n<=min(capacity,2) or layers.n('I'):
+        raise ValueError(ERROR)
+    seen=set()
+    # No alternate layer metadata, real patterns or filter data. These
+    # bounded document annotations are not used for any rendering decision.
+    while layers.remaining():
+        sig,key=layers.unpack('4s4s')
+        if key in seen or (sig,key) not in ((b'8BIM',b'Patt'),(b'8B64',b'FMsk')):
+            raise ValueError(ERROR)
+        seen.add(key)
+        length=layers.n('Q' if key==b'FMsk' else 'I')
+        if (key,length) not in ((b'Patt',0),(b'FMsk',12)):
+            raise ValueError(ERROR)
+        layers.take(length)
+    records=[]
+    for i in range(n):
+        t,l,b,rr,nc=info.unpack('iiiiH')
+        if not(0<=l<rr<=w and 0<=t<b<=h and 3<=nc<=4):
+            raise ValueError(ERROR)
+        parts=[info.unpack('hQ') for _ in range(nc)]
+        ids={k for k,_ in parts}
+        if len(ids)!=nc or ids not in ({0,1,2},{-1,0,1,2}):
+            raise ValueError(ERROR)
+        sig,mode,opacity,clip,flags,pad=info.unpack('4s4sBBBB')
+        if (sig,mode,clip,pad)!=(b'8BIM',b'norm',0,0) or flags&~9:
+            raise ValueError(ERROR)
+        if i==0 and ((l,t,rr,b)!=(0,0,w,h) or opacity!=255):
+            raise ValueError(ERROR)
+        extra=info.section()
+        if extra.section().remaining():
+            raise ValueError(ERROR)
+        records.append({'name':layer_name(extra,f'Pixel layer {i+1}'),'bounds':(l,t,rr-l,b-t),
+                        'opacity':opacity,'parts':parts})
+    for rec in records:
+        _,_,rw,rh=rec['bounds']
+        rec['channels']={key:decode(info.take(n),rw,rh) for key,n in rec['parts']}
+    if info.remaining()>3 or any(info.take(info.remaining())) or any(x!=255 for x in records[0]['channels'].get(-1,())):
+        raise ValueError(ERROR)
+    prove_composite(records,merged)
+    return w,h,profile,records
+
+
+def dispatch(handler,store_media):
+    body=handler.data(MAX_BYTES)
+    if not ACTIVE.acquire(blocking=False):
+        raise ValueError('Another PSB layer inspection is running.')
+    try:
+        return confirmed(handler,store_media,body)
+    finally:
+        ACTIVE.release()
+
+
+def confirmed(handler,store_media,body):
+    try:
+        w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')))
+    except ValueError:
+        return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'psb_editable_block','level':'block'}]}})
+    if handler.headers.get('X-PSD-Confirm-Loss')!='1':
+        return handler.payload(409,{'report':{'format':'PSB','mode':'RGB','width':w,'height':h,'depth':8,
+          'layerCount':len(records),'issues':[{'code':'psb_editable_confirm','level':'notice'}]}})
+    with tempfile.TemporaryDirectory(prefix='cut-psb-layers-') as tmp:
+        out=[]
+        for i,record in enumerate(records):
+            png=Path(tmp)/f'layer-{i}.png'
+            image(png,w,h,{**record,'opacity':255},record['channels'],profile)
+            asset=store_media(png,uuid.uuid4().hex,record['name']+'.png')
+            out.append({'asset':asset,'name':record['name'],'opacity':record['opacity']/255,'visible':True})
+    return handler.payload(201,{'layers':out,'mode':'psb-layers'})

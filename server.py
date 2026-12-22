@@ -1982,6 +1982,9 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media,allow_mask=True)
             if self.path=='/api/psd/layers':
                 return psd_layers.dispatch(self,store_media)
+            if self.path=='/api/psb/editable-layers':
+                import psb_layers
+                return psb_layers.dispatch(self,store_media)
             if self.path=='/api/psb/header-preflight':
                 from psb_composite import header_report
                 raw_size=self.headers.get('X-PSB-Size','')

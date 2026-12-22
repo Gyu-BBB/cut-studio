@@ -24,34 +24,39 @@
     const blendInput=document.createElement('input');blendInput.type='file';blendInput.id='psd-blend-pair-input';blendInput.accept=input.accept;blendInput.hidden=true;
     const folderButton=document.createElement('button');folderButton.type='button';folderButton.id='psd-folder-children-button';
     const folderInput=document.createElement('input');folderInput.type='file';folderInput.id='psd-folder-children-input';folderInput.accept=input.accept;folderInput.hidden=true;
+    const psbButton=document.createElement('button');psbButton.type='button';psbButton.id='psb-editable-layers-button';
+    const psbInput=document.createElement('input');psbInput.type='file';psbInput.id='psb-editable-layers-input';psbInput.accept='.psb,image/vnd.adobe.photoshop';psbInput.hidden=true;
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=blendButton.disabled=folderButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=busy;
       folderButton.textContent=en()?'Import PSD folder children':'PSD 폴더의 하위 레이어 가져오기';
       folderButton.title=en()?'Imports raster children as separate tracks, not a Photoshop folder':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
+      psbButton.textContent=en()?'Import PSB raster layers':'PSB 픽셀 레이어 가져오기';
+      psbButton.title=en()?'One or two verified RGB8 pixel layers, not the flattened composite':'합성 이미지가 아닌 검증 가능한 RGB 8비트 픽셀 레이어 한두 장';
       blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,blendButton,blendInput,folderButton,folderInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput);
     folderButton.addEventListener('click',()=>folderInput.click());
     blendButton.addEventListener('click',()=>blendInput.click());
+    psbButton.addEventListener('click',()=>psbInput.click());
     b.addEventListener('click',()=>input.click());
     maskButton.addEventListener('click',()=>maskInput.click());
     async function selected(picker,mode){
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
-      if((mode==='blend-pair'||mode==='folder-children')&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
+      if(['blend-pair','folder-children','psb-layers'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
       if(room<1){notify(label().room,true);return;}
-      if(file.size>96*1024**2){notify(label().size,true);return;}
+      if(file.size>(mode==='psb-layers'?24:96)*1024**2){notify(mode==='psb-layers'?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
           (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&
-          (!['blend-pair','folder-children'].includes(mode)||!now.clips);};
+          (!['blend-pair','folder-children','psb-layers'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
@@ -69,6 +74,7 @@
     }
     input.addEventListener('change',()=>selected(input,'layers'));
     folderInput.addEventListener('change',()=>selected(folderInput,'folder-children'));
+    psbInput.addEventListener('change',()=>selected(psbInput,'psb-layers'));
     blendInput.addEventListener('change',()=>selected(blendInput,'blend-pair'));
     maskInput.addEventListener('change',()=>selected(maskInput,'masked-layers'));
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});

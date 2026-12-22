@@ -47,3 +47,7 @@ Mac Chrome에서 이 101×55px RGB8/RLE 문서의 레코드 2개가 표시되고
 전체 가져오기 요청을 만들지 않으며, 치수와 약 95 MiB 픽셀 메모리
 추정치를 보여줍니다. 기존 고정 MIT 2레이어 PSB 파일과 5,555
 픽셀 독립 macOS 비교도 유지됩니다.
+
+For the separate, opt-in and much narrower editable pixel-layer route, see
+[PSB editable raster layers](PSB-EDITABLE-LAYERS.md). The limits and behavior
+on this page apply only to the composite import.
