@@ -10,14 +10,20 @@ const {launch} = require('./test_audio_meter_browser.cjs');
 const ff = process.env.FFMPEG || '/opt/homebrew/bin/ffmpeg';
 const fp = process.env.FFPROBE || '/opt/homebrew/bin/ffprobe';
 const late = process.argv.includes('--late'), scrub=process.argv.includes('--scrub-cache');
-const long=process.argv.includes('--long-4k');
+const fullCheck=process.argv.includes('--check-full-4k');
+const full=fullCheck||process.argv.includes('--full-4k'), long=full||process.argv.includes('--long-4k');
 const expected=Number(process.env.CUT_STUDIO_QA_IDLE_BUDGET??9);
-assert.ok(process.argv.slice(2).every(arg=>['--late','--scrub-cache','--long-4k'].includes(arg))
-   && process.argv.length <= 4 && !(late&&long),
- 'Usage: node qa/benchmark_media_volume.cjs [--late | --long-4k] [--scrub-cache]');
-const LONG={start:288,seconds:120,firstClip:24,frameCount:3600,freeStart:55,freeMin:40,rssMax:5500,
-  renderMs:300000,decodeMs:120000,bytesMax:256*1024**2};
+assert.ok(process.argv.slice(2).every(arg=>['--late','--scrub-cache','--long-4k','--full-4k','--check-full-4k'].includes(arg))
+   && process.argv.length <= 4 && !(late&&long) && (!full||process.argv.length===3),
+ 'Usage: node qa/benchmark_media_volume.cjs [--late | --long-4k] [--scrub-cache], --check-full-4k, or --full-4k alone');
 const count = 50, clipSeconds = 12, duration = count * clipSeconds;
+const LONG={start:full?0:288,seconds:full?duration:120,firstClip:full?0:24,
+  frameCount:full?18000:3600,segments:full?50:10,
+  freeStart:full?65:55,freeMin:full?45:40,rssMax:5500,
+  renderMs:full?18*60_000:300000,decodeMs:full?6*60_000:120000,bytesMax:256*1024**2};
+const FULL_GATE={niceMin:12,startIdle:90,minIdle:15,otherCpuMax:200,diskMinGiB:2};
+let stopSignal=null;
+const checkStop=()=>{if(stopSignal)throw Error('Isolated QA interrupted by '+stopSignal);};
 const names = Array.from({length: count}, (_, i) => 'Volume-' + String(i + 1).padStart(2, '0') + '.mp4');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const cmd = (file, args) => execFileSync(file, args, {timeout: 120_000, maxBuffer: 4 * 1024 * 1024});
@@ -28,9 +34,9 @@ function pressure() {
  return Number(info.match(/System-wide memory free percentage: (\d+)%/)?.[1] ?? NaN);
 }
 function processTable() {
- return cmd('/bin/ps',['-axo','pid=,ppid=,rss=,comm=']).toString().trim().split('\n').map(line=>{
-  const [pid,ppid,rss,...name]=line.trim().split(/\s+/);
-  return {pid:+pid,ppid:+ppid,rss:+rss,name:path.basename(name.join(' '))};
+ return cmd('/bin/ps',['-axo','pid=,ppid=,rss=,pcpu=,comm=']).toString().trim().split('\n').map(line=>{
+  const [pid,ppid,rss,pcpu,...name]=line.trim().split(/\s+/);
+  return {pid:+pid,ppid:+ppid,rss:+rss,pcpu:+pcpu,name:path.basename(name.join(' '))};
  });
 }
 function tree(rows) {
@@ -45,6 +51,7 @@ function tree(rows) {
 function resources() {
  const rows=processTable(), pids=tree(rows);
  return {freePercent:pressure(),treeRssMiB:Math.ceil(rows.reduce((n,p)=>n+(pids.has(p.pid)?p.rss:0),0)/1024),
+  otherCpu:Math.round(rows.reduce((n,p)=>n+(!pids.has(p.pid)?p.pcpu:0),0)),
   otherFfmpeg:rows.filter(p=>!pids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(p=>p.pid)};
 }
 function temporaryOutputBytes(dir){
@@ -59,12 +66,23 @@ function temporaryOutputBytes(dir){
  }
  return size;
 }
+function fullResources(){
+ const hid=cmd('/usr/sbin/ioreg',['-r','-c','IOHIDSystem','-d','1']).toString();
+ const idleSeconds=Number(hid.match(/"HIDIdleTime"\s*=\s*(\d+)/)?.[1])/1e9;
+ const df=fs.statfsSync('/tmp'),diskFreeGiB=df.bsize*df.bavail/(1024**3);
+ const nice=Number(cmd('/bin/ps',['-o','nice=','-p',String(process.pid)]).toString().trim());
+ return {idleSeconds:Math.round(idleSeconds),diskFreeGiB:Math.floor(diskFreeGiB),nice};
+}
 function gate(stage,{starting=false,file=null,serverTemp=null}={}){
- const r=resources();
+ checkStop();
+ const r=resources(), extra=full?fullResources():{};
+ const bytes=file?fs.statSync(file).size:serverTemp?temporaryOutputBytes(serverTemp):0;
  if(!Number.isFinite(r.freePercent)||r.freePercent<(starting?LONG.freeStart:LONG.freeMin)||
-   r.treeRssMiB>LONG.rssMax||r.otherFfmpeg.length||
-   (file&&fs.statSync(file).size>LONG.bytesMax)||(serverTemp&&temporaryOutputBytes(serverTemp)>LONG.bytesMax))throw Error('Bounded long 4K gate stopped: '+JSON.stringify({stage,...r}));
- return r;
+   r.treeRssMiB>LONG.rssMax||r.otherFfmpeg.length||bytes>LONG.bytesMax||
+   (full&&(!Number.isFinite(extra.idleSeconds)||extra.idleSeconds<(starting?FULL_GATE.startIdle:FULL_GATE.minIdle)||
+     !Number.isFinite(extra.nice)||extra.nice<FULL_GATE.niceMin||extra.diskFreeGiB<FULL_GATE.diskMinGiB||
+     r.otherCpu>FULL_GATE.otherCpuMax)))throw Error('Bounded '+(full?'full ':'long ')+'4K gate stopped: '+JSON.stringify({stage,...r,...extra,bytes}));
+ return {...r,...extra,bytes};
 }
 function monitoredDecode(file,args,maxBuffer){
  return new Promise((resolve,reject)=>{
@@ -78,7 +96,7 @@ function monitoredDecode(file,args,maxBuffer){
     peak=Math.max(peak,info.treeRssMiB);free=Math.min(free,info.freePercent);
     if(performance.now()-started>LONG.decodeMs)throw Error('Timed out during bounded 4K decode');
    }catch(e){stop(e);}
-  },1500);
+  },full?1000:1500);
   child.stdout.on('data',b=>{bytes+=b.length;if(bytes>maxBuffer)stop(Error('bounded decode output exceeded'));else output.push(b);});
   child.stderr.on('data',e=>{if(errors.length<10)errors.push(e);});
   child.once('error',e=>{clearInterval(timer);reject(e);});
@@ -100,12 +118,31 @@ function tone(buffer,center,hz){
  }
  return Math.hypot(real,imag)/4800;
 }
+function verifyPresentationTicks(video, rows, frames){
+ const [numerator,denominator]=video.time_base.split('/').map(Number);
+ const tick=denominator/(numerator*30);
+ assert.ok(Number.isSafeInteger(tick)&&tick>0,'expected exact 30fps integer PTS tick size');
+ assert.equal(rows.length,frames);
+ const seen=new Uint8Array(frames);
+ for(const [pts,duration] of rows){
+  const i=Number(pts)/tick;
+  assert.ok(Number.isSafeInteger(i)&&i>=0&&i<frames&&!seen[i]&&Number(duration)===tick,
+    JSON.stringify({pts,duration,frame:i,tick}));
+  seen[i]=1;
+ }
+}
 async function verifyLongOutput(file){
  gate('verification',{file});
  const info=JSON.parse(cmd(fp,['-v','error','-show_streams','-of','json',file])).streams;
  const v=info.find(s=>s.codec_type==='video'),a=info.find(s=>s.codec_type==='audio');
  assert.deepEqual([v.codec_name,v.width,v.height,v.avg_frame_rate,Number(v.nb_frames),Number(v.duration),a.codec_name],
   ['hevc',3840,2160,'30/1',LONG.frameCount,LONG.seconds,'aac']);
+ if(full){
+  const ticks=cmd(fp,['-v','error','-select_streams','v:0','-show_packets','-show_entries','packet=pts,duration',
+    '-of','json',file]);
+  verifyPresentationTicks(v,JSON.parse(ticks).packets.map(p=>[p.pts,p.duration]),LONG.frameCount);
+  phase('full_timestamps',{exactVideoPresentationTicks:LONG.frameCount,fps:30});
+ }
  // Decode once, downsample neither timeline cadence nor sample coverage.
  // The center of every native decoded frame gives a distinctive 2×2 patch.
  const video=await monitoredDecode(file,['-v','error','-nostdin','-xerror','-threads','2','-hwaccel','videotoolbox','-i',file,'-an',
@@ -116,7 +153,7 @@ async function verifyLongOutput(file){
   assert.ok(g<25&&(red?r>220&&b<25:b>220&&r<25),JSON.stringify({frame:i,r,g,b,red}));
  }
  const {audio,signals}=await verifyLongAudio(file);
- phase('long_verify',{seconds:LONG.seconds,frames:video.buffer.length/12,cutBoundaries:9,audioWindows:30,signals,
+ phase('long_verify',{seconds:LONG.seconds,frames:video.buffer.length/12,cutBoundaries:LONG.segments-1,audioWindows:LONG.segments*3,signals,
   videoDecodeMs:video.wallMs,audioDecodeMs:audio.wallMs,decodePeakMiB:Math.max(video.peak,audio.peak),
   minDecodeFreePercent:Math.min(video.free,audio.free)});
 }
@@ -124,7 +161,7 @@ async function verifyLongAudio(file){
  const audio=await monitoredDecode(file,['-v','error','-nostdin','-xerror','-i',file,'-vn','-ac','1','-ar','48000','-f','s16le','-'],LONG.seconds*2*48000+8192);
  assert.ok(Math.abs(audio.buffer.length/2-48000*LONG.seconds)<=1024);
  const signals=[];
- for(let index=0;index<10;index++){
+ for(let index=0;index<LONG.segments;index++){
   const hz=250+10*(LONG.firstClip+index);
   for(const offset of [.5,6,11.5]){
    const t=index*12+offset,expected=tone(audio.buffer,t,hz);
@@ -135,10 +172,14 @@ async function verifyLongAudio(file){
  }
  return {audio,signals};
 }
-module.exports={verifyLongOutput,verifyLongAudio,tone};
+module.exports={verifyLongOutput,verifyLongAudio,verifyPresentationTicks,tone};
 if(require.main===module)(async () => {
  process.env.CUT_STUDIO_QA_LOOPBACK_ONLY = '1';
+ if(full){
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{stopSignal=signal;});
+ }
  if(long)phase('long_precheck',gate('before fixtures',{starting:true}));
+ if(fullCheck)return;
  const c = await launch({isolatedServerTemp:long}), p = c.page, hosts = {chip: sys('machdep.cpu.brand_string'), memoryGiB: Number(sys('hw.memsize')) / 1024 ** 3};
  const responseErrors = [], sample = resources;
  const measurements = [sample()];
@@ -269,13 +310,17 @@ if(require.main===module)(async () => {
    await p.select('#export-encode-acceleration','preferHardware');
    await p.click('#export-format-form button[type=submit]');
   }
-  await seek(long?LONG.start:cut-8/30);
-  await p.click('#sequence-marks');await p.click('#range-in');await p.click('#marks-close');
-  await seek(long?LONG.start+LONG.seconds:cut+7/30);
-  await p.click('#sequence-marks');await p.click('#range-out');
-  const submitted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render-range');
+  if(!full){
+   await seek(long?LONG.start:cut-8/30);
+   await p.click('#sequence-marks');await p.click('#range-in');await p.click('#marks-close');
+   await seek(long?LONG.start+LONG.seconds:cut+7/30);
+   await p.click('#sequence-marks');await p.click('#range-out');
+  }
+  const route=full?'/api/render':'/api/render-range';
+  if(full)gate('immediately before full export',{starting:true});
+  const submitted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===route,{timeout:10000});
   start=performance.now();
-  await p.click('#range-export');
+  await p.click(full?'#project-export':'#range-export');
   const response=await submitted;assert.equal(response.status(),202,await response.text());
   const {id}=await response.json();pendingRender=id;
   if(long){
@@ -289,18 +334,18 @@ if(require.main===module)(async () => {
     const nextBucket=Math.floor(Number(state.percent||0)/10);
     if(nextBucket!==bucket){bucket=nextBucket;phase('long_progress',{percent:state.percent,...live});}
     if(state.state==='complete')break;
-    await sleep(1500);
+    await sleep(full?1000:1500);
    }
    assert.equal(state?.state,'complete','bounded 4K render timed out');
    pendingRender=null;
    assert.deepEqual([state.renderFormat,state.encoderPath,state.encoderCodec],['hevc','videotoolbox-nosw','hevc_videotoolbox']);
-   assert.equal(state.rangePrefixSkippedFrames,8280);
+   assert.equal(state.rangePrefixSkippedFrames,full?undefined:8280);
    await p.waitForSelector('#export-link:not([hidden])',{timeout:10000});
    assert.equal(await p.$eval('#export-link',e=>e.download),state.filename);
    const file=path.join(c.store,'exports',state.filename);
    gate('after render',{file});
    phase('long_render',{wallMs:Math.round(performance.now()-start),bytes:fs.statSync(file).size,
-    seconds:LONG.seconds,skippedFrames:state.rangePrefixSkippedFrames});
+    seconds:LONG.seconds,skippedFrames:state.rangePrefixSkippedFrames??0});
    await verifyLongOutput(file);
   }else{
    await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status').dataset.state==='error',{timeout:60000});
