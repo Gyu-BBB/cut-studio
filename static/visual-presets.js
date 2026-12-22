@@ -29,7 +29,8 @@ window.CutStudioPresets=(()=>{
     inspect:['여러 프리셋 검사','Inspect preset files'],batchLimit:['최대 10개, 합계 8 MiB 이하로 선택하세요.','Choose up to 10 files totaling at most 8 MiB.'],
     batchOk:['{0}개 사용 가능 / {1}개 검사 실패. 적용하거나 저장하지 않았어요.','{0} valid / {1} failed. Nothing was applied or saved.'],
     saveBatch:['선택 항목을 라이브러리에 저장','Save selected presets to library'],
-    batchPick:['{0} 선택','Select {0}'],batchNoLut:['LUT 포함 파일은 개별 가져오기를 이용하세요.','Import LUT-containing files individually.'],
+    batchPick:['{0} 선택','Select {0}'],embedded:['LUT 데이터 포함 · 적용 후 설치','Embedded LUT data · installed only when applied'],
+    backup:['선택 프리셋 백업','Back up selected preset'],
     batchConfirm:['선택한 프리셋 {0}개를 이 브라우저에 저장할까요? 프로젝트에는 적용하지 않아요.','Save these {0} presets in this browser without applying them to a project?'],
     batchConflict:['이름이 겹쳐 아무것도 저장하지 않았어요: {0}','Nothing was saved because these names conflict: {0}'],
     batchSaved:['라이브러리에 {0}개를 저장했어요.','Saved {0} presets to the library.'],
@@ -124,13 +125,14 @@ window.CutStudioPresets=(()=>{
     const library=make('div');library.className='ceiActions';
     const select=make('select');select.id='preset-library';select.setAttribute('aria-label',tr('library'));
     const remember=make('button',tr('saveNamed')), apply=make('button',tr('loadNamed')), remove=make('button',tr('removeNamed'));
+    const backup=make('button',tr('backup'));backup.id='preset-export-library';backup.type='button';
     remember.id='preset-save-named';apply.id='preset-load-named';remove.id='preset-remove-named';
     for(const btn of [remember,apply,remove])btn.type='button';
     function mode(){
       batchMode();
       const hasPreset=select.value!=='';
       for(const btn of [save,open,remember,inspect,kden])btn.disabled=busy;
-      for(const btn of [apply,remove])btn.disabled=busy||!hasPreset;
+      for(const btn of [apply,remove,backup])btn.disabled=busy||!hasPreset;
     }
     function choices(selected=''){
       let presets=[];
@@ -143,9 +145,9 @@ window.CutStudioPresets=(()=>{
     select.addEventListener('change',mode);
     const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
       busy=false;batchMode();
-      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-inspect','kdenlive-stack-import']){
+      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-export-library','preset-inspect','kdenlive-stack-import']){
         const b=document.getElementById(k);
-        if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named')&&!document.getElementById('preset-library')?.value;
+        if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named'||k==='preset-export-library')&&!document.getElementById('preset-library')?.value;
       }
     }};
     async function applyPreset(preset){
@@ -184,12 +186,22 @@ window.CutStudioPresets=(()=>{
       if(!title||!confirm(tr('removeConfirm')))return;
       await withLibraryWrite(()=>storeLibrary(readLibrary().filter(p=>identity(p)!==title)));choices();notify(tr('namedRemoved'));
     }));
-    save.addEventListener('click',()=>run(async()=>{
-      const {preset}=await api('/api/preset/export',exportParams(name.value.trim()||tr('pickName')));
-      if(!stillSelected())throw Error(tr('changed'));
+    function download(preset){
       const uri=URL.createObjectURL(new Blob([JSON.stringify(preset,null,2)+'\n'],{type:'application/json;charset=utf-8'}));
       const a=make('a');a.href=uri;a.download=(preset.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+(preset.release?'-r'+preset.release:'')+'.cutpreset.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
+    }
+    save.addEventListener('click',()=>run(async()=>{
+      const {preset}=await api('/api/preset/export',exportParams(name.value.trim()||tr('pickName')));
+      if(!stillSelected())throw Error(tr('changed'));
+      download(preset);
+    }));
+    backup.addEventListener('click',()=>run(async()=>{
+      const preset=readLibrary().find(p=>identity(p)===select.value);
+      if(!preset)return;
+      await api('/api/preset/check',preset);
+      if(!stillSelected()||!section.isConnected)throw Error(tr('changed'));
+      download(preset);
     }));
     async function readPreset(file){
       if(file.name.toLowerCase().endsWith('.prfpset'))throw Error(tr('adobeOnly'));
@@ -213,9 +225,8 @@ window.CutStudioPresets=(()=>{
             if(preset.version!==1)throw Error((Number.isSafeInteger(preset.version)?tr('version',preset.version)+' · ':'')+tr('unsupported'));
             const {summary}=await api('/api/preset/check',preset);
             detail=[summary.name,tr('version',preset.version),summary.release?tr('release',summary.release):null,tr('items',summary.effects,summary.motion,summary.transform),summary.lut?tr('lut'):null].filter(Boolean).join(' · ');
-            if(summary.lut||preset.lut!=null){
-              detail+=' · '+tr('batchNoLut');
-            }else if(preset.name===summary.name){
+            if(summary.lut)detail+=' · '+tr('embedded')+' · SHA-256 '+summary.lutDigest;
+            if(preset.name===summary.name){
               check=make('input');check.type='checkbox';check.setAttribute('aria-label',tr('batchPick',file.name));
               check.addEventListener('change',batchMode);
               candidates.push({check,preset});
@@ -259,7 +270,7 @@ window.CutStudioPresets=(()=>{
         await applyPreset(await readPreset(file));
       });
     });
-    row.append(save,open,picker,inspect,batch,kden,kdenFile);library.append(select,remember,apply,remove);section.append(h,name,release,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
+    row.append(save,open,picker,inspect,batch,kden,kdenFile);library.append(select,remember,apply,backup,remove);section.append(h,name,release,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
   }
   return Object.freeze({mount,render});
 })();

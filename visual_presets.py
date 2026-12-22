@@ -1,7 +1,7 @@
 
 """Portable, data-only visual effect presets. Never opens a supplied path."""
 from __future__ import annotations
-import hashlib, math, re, os, uuid, contextlib
+import hashlib, math, re, os, stat, uuid, contextlib
 from motion import normalize_motion
 from transform_keys import normalize_transform_keys
 from lut_io import parse_cube
@@ -82,21 +82,54 @@ def validate_preset(preset, normalize_effects):
     return {'name':label(preset.get('name'),'Cut Studio preset'),'settings':settings,'lut':lut,
             'release':release_label(preset['release']) if 'release' in preset else None}
 
+def lut_digest(valid):
+    return hashlib.sha256(valid['lut']['cube'].encode('ascii')).hexdigest() if valid['lut'] else None
+
+
+def _install_lut(path,payload,key):
+    issue='저장된 LUT의 무결성이 맞지 않아 프리셋을 적용하지 않았어요.'
+    if path.is_symlink():
+        raise ValueError(issue)
+    path.mkdir(exist_ok=True)
+    dst=path/(key+'.cube')
+    def verified():
+        fd=os.open(dst,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode) or f.read(len(payload)+1)!=payload:
+                raise ValueError(issue)
+    try:
+        verified()
+        return
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise ValueError(issue) from None
+    temp=path/('.'+uuid.uuid4().hex+'.cube')
+    try:
+        with temp.open('xb') as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            # Publish only a complete new file. Never replace unexpected data
+            # already present under this content-addressed name.
+            os.link(temp,dst,follow_symlinks=False)
+        except FileExistsError:
+            verified()
+    except OSError:
+        raise ValueError(issue) from None
+    finally:
+        with contextlib.suppress(FileNotFoundError):temp.unlink()
+
+
 def apply_preset(preset,data,normalize_effects):
     valid=validate_preset(preset,normalize_effects)
     patch=valid['settings']
     # Applying replaces the supported visual settings as a single operation.
     patch.update(lutId=None,lutName=None)
     if valid['lut']:
-        text=valid['lut']['cube']; payload=text.encode('ascii'); key=hashlib.sha256(payload).hexdigest()
-        path=data/'luts';path.mkdir(exist_ok=True)
-        dst=path/(key+'.cube')
-        if not dst.is_file() or dst.is_symlink():
-            temp=path/('.'+uuid.uuid4().hex+'.cube')
-            try:
-                with temp.open('xb') as f:f.write(payload)
-                os.replace(temp,dst)
-            finally:
-                with contextlib.suppress(FileNotFoundError):temp.unlink()
+        payload=valid['lut']['cube'].encode('ascii')
+        key=lut_digest(valid)
+        _install_lut(data/'luts',payload,key)
         patch.update(lutId=key,lutName=valid['lut']['name'])
     return patch
