@@ -8,6 +8,13 @@ from test_mcp_approved_copy import parameters
 from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
+OPEN_MEDIA_FLAGS={
+    '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
+    '--approve-source-thumbnail', '--approve-project-package',
+    '--approve-video-import', '--approve-png-import', '--approve-audio-import',
+    '--approve-solid-fill-color-copy',
+}
+
 
 class CapabilityReportQA(unittest.TestCase):
     def test_report_schema_validates_all_mode_records_before_startup(self):
@@ -18,6 +25,7 @@ class CapabilityReportQA(unittest.TestCase):
         self.assertEqual(modes['--approve-video-import']['access'],'approved_video_import_only')
         self.assertTrue(modes['--approve-video-import']['requiresExactOperatorApproval'])
         self.assertTrue(modes['--approve-video-import']['opensMedia'])
+        self.assertEqual({flag for flag,row in modes.items() if row['opensMedia']},OPEN_MEDIA_FLAGS)
 
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
@@ -233,7 +241,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertEqual(set(observed),set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
-                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-loudness-range-render-job','--approve-source-thumbnail','--approve-project-package','--approve-video-import','--approve-png-import','--approve-audio-import'},flag)
+                    self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
                         {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job'}},flag)
                     if flag!=FLAG:
