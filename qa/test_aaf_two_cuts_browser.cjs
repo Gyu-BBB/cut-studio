@@ -203,7 +203,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
   await p.waitForSelector("#aaf-relink-dialog[open]");
   const review=p.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/exchange/aaf/relink-check");
   await (await p.$('#aaf-relink-file')).uploadFile(offline);
-  const checkedReview=await review;assert.ok(checkedReview.ok(),await checkedReview.text());
+  const checkedReview=await review;assert.equal(checkedReview.status(),200);
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-video-info').textContent.includes('[2]'));
   assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),dissolve?/\[2\].*9600.*선형 오디오 전환 3840/:/\[2\].*17280.*9600/);
   if(gain)assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/×1.25.*×0.5/);
