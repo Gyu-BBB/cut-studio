@@ -110,15 +110,48 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   assert.deepEqual(manifest(soloZip).tracks.map(x=>x.routing),['excludedBySolo','preserved','muted','excludedBySolo']);
   for(const n of [1,3,4])silence(stream(soloZip,n),0,42240);
   assert.deepEqual(stream(soloZip,2),arrays[1]);
+  const expectedMaster={file:'master-reference.wav',sampleFormat:'pcm_s24le',masterLimiterApplied:true,purpose:'finalProgramMix'};
+  function pcm24(data){
+   return run(['-f','wav','-i','pipe:0','-map','0:a','-c:a','pcm_s24le','-f','s24le','-'],{input:data});
+  }
+  assert.equal(full.masterReference,undefined);
+  async function compareMaster(archive,normal,reference,extent){
+   const names=execFileSync('/usr/bin/unzip',['-Z','-1',archive],{encoding:'utf8'}).trim().split('\n');
+   assert.deepEqual(names,['track-01.wav','track-02.wav','track-03.wav','track-04.wav','master-reference.wav','manifest.json']);
+   const master=pcm24(entry(archive,'master-reference.wav'));
+   assert.equal(master.length,extent*6);
+   assert.deepEqual(master,pcm24(fs.readFileSync(normal)));
+   for(let n=1;n<=4;n++)assert.deepEqual(stream(archive,n),stream(reference,n));
+   const data=JSON.parse(entry(archive,'manifest.json'));
+   const {masterReference,...others}=data;
+   assert.deepEqual(masterReference,expectedMaster);
+   assert.deepEqual(others,manifest(reference));
+  }
+  const fullWithMaster=await formatAction(async()=>{
+   await p.click('#export-format-open');await p.click('#export-stems-master');await p.click('#export-stems');
+  },'.zip');
+  await compareMaster(fullWithMaster,mix,local,42240);
+  const rangeMix=await formatAction(async()=>{await p.click('#sequence-marks');await p.click('#range-export-wav');},'.wav');
+  const rangeWithMaster=await formatAction(async()=>{
+   await p.click('#sequence-marks');await p.click('#range-stems-master');await p.click('#range-export-stems');
+  },'.zip');
+  await compareMaster(rangeWithMaster,rangeMix,range,11520);
+  const noMaster=await formatAction(async()=>{
+   await p.click('#export-format-open');await p.click('#export-stems-master');await p.click('#export-stems');
+  },'.zip');
+  assert.deepEqual(manifest(noMaster),full);
   const baseline=fs.readdirSync(exports).sort();
   const long=structuredClone(project);long.clips[0].start=31;
   for(const extra of [{...long},{outputSize:'1920x1080'},{loudnessTarget:-16},{videoBitrateKbps:1000}]){
    r=await post('api/render',{...project,...extra,exportFormat:'wavTrackStems'});assert.equal(r.status,400);
   }
+  for(const [exportFormat,stemsMasterReference] of [['wavTrackStems','false'],['wavTrackStems',{}],['wavPcm24',true]]){
+   r=await post('api/render',{...project,exportFormat,stemsMasterReference});assert.equal(r.status,400);
+  }
   assert.deepEqual(fs.readdirSync(exports).sort(),baseline);
   assert.deepEqual(fs.readFileSync(savedFile),before);
   assert.deepEqual([vid,wav].map(f=>fs.readFileSync(f)),originals);
   assert.deepEqual(c.errors,[]);
-  console.log('Chrome full/range stereo float stems ZIP, exact clocks, track gain/solo/mute/silence, >1.0 headroom preserved, pre-master sum and normal WAV unchanged.');
+  console.log('Chrome full/range stereo float stems ZIP, exact clocks, track gain/solo/mute/silence, >1.0 headroom preserved, optional full/range PCM24 reference exact against normal WAV, unchanged pre-master stems.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

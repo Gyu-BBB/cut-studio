@@ -910,7 +910,7 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False):
     if ((isolated_assets is None)!=(private_result is None)
         or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None)):
         raise ValueError('invalid isolated render configuration')
@@ -940,7 +940,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         fps=project['fps']; duration=round(duration*fps)/fps
         effective=duration if region is None else (region[1]-region[0])/fps
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
-        stems=audio_stems.plan(project,region,round(duration*fps)) if export_format==audio_stems.PRESET else None
+        stems=audio_stems.plan(project,region,round(duration*fps),stems_master_reference) if export_format==audio_stems.PRESET else None
         stem_labels={t.track_id:[] for t in stems.stems} if stems else {}
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
@@ -1399,7 +1399,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     args+=file_input(path.suffix.lower())+['-vn','-t',f'{source+d+.05:.6f}','-i',str(path)]
                     reverse_audio=clip_retime.reverse_audio_filter(source_frame,count,first,fps)
                     graph.append(f'[{index}:a]{reverse_audio},volume={volume:.6f}[a{i}]')
-                    (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
+                    if stems and stems.master_reference:
+                        graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
+                        stem_labels[c['trackId']].append(f'stema{i}')
+                        aud.append(f'mastera{i}')
+                    else:
+                        (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
                 if not sequence and j is not None and a['hasAudio'] and kind in ('audio','video') and volume>0 and not c.get('audioDetached') and hold is None and not reversed_video and not speed_curve:
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
@@ -1411,7 +1416,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     tempo=(f'atrim=duration={d*rate/100:.6f},asetpts=PTS-STARTPTS,atempo={rate/100:.2f},apad,' if rate!=100 else '')
                     trim_source=f'atrim=start={preroll:.6f},asetpts=PTS-STARTPTS,' if preroll else ''
                     graph.append(f'[{j}:a]{trim_source}{tempo}atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
-                    (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
+                    if stems and stems.master_reference:
+                        graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
+                        stem_labels[c['trackId']].append(f'stema{i}')
+                        aud.append(f'mastera{i}')
+                    else:
+                        (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
             vtrim=atrim=''
             if region:
                 vtrim=f'trim=start_frame={region[0]}:end_frame={region[1]},setpts=PTS-STARTPTS,'
@@ -1420,7 +1430,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
             if not audio_only:graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
             if stems:
-                audio_stems.append_mix(graph,stems,stem_labels)
+                audio_stems.append_mix(graph,stems,stem_labels,aud[1:],atrim)
             elif not sequence:
                 graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
@@ -1435,6 +1445,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             elif stems:
                 for i,t in enumerate(stems.stems):
                     args+=['-map',f'[stemout{i}]',*codec_args,str(temp/t.filename)]
+                if stems.master_reference:
+                    args+=['-map','[masterout]','-t',f'{effective:.6f}',*audio_stems.MASTER_CODEC,str(temp/audio_stems.MASTER_FILENAME)]
             else:
                 args+=['-map','[outa]','-t',f'{effective:.6f}',
                        *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,str(result)]
@@ -2239,7 +2251,10 @@ class Handler(BaseHTTPRequestHandler):
                 project_fps=d['fps']
                 whole_frames=round(track_matte.end_time(d)*project_fps)
                 length=region[1]-region[0] if region else whole_frames
-                if export_format==audio_stems.PRESET:audio_stems.plan(d,region,whole_frames)
+                stems_master_reference=request.get('stemsMasterReference',False)
+                if type(stems_master_reference) is not bool or stems_master_reference and export_format!=audio_stems.PRESET:
+                    raise ValueError(audio_stems.MASTER_OPTION)
+                if export_format==audio_stems.PRESET:audio_stems.plan(d,region,whole_frames,stems_master_reference)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 if not audio_only and any(c.get("frameInterpolation") for c in d["clips"]):
                     clip_retime.validate_interpolation_output(export_format,output_fps,project_fps)
@@ -2268,7 +2283,7 @@ class Handler(BaseHTTPRequestHandler):
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
-                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions)
+                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

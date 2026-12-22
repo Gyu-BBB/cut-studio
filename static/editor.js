@@ -2441,6 +2441,11 @@
     $('export-stems').textContent=en?'Export full stems ZIP':'전체 트랙 스템 ZIP';
     $('export-stems-note').textContent=en?'48 kHz Float32 stereo · Up to 30 seconds and six audio tracks · Pre-master · Includes track labels':
        '48 kHz 스테레오 Float32 · 전체 30초, 오디오 6트랙까지 · 마스터 처리 전 · 목록에 트랙 이름 포함';
+    $('range-stems-master-label').textContent=$('export-stems-master-label').textContent=en?
+      'Include final mix reference WAV in stems ZIP':'스템 ZIP에 최종 믹스 참조 WAV도 포함';
+    $('range-stems-master-label').title=$('export-stems-master-label').title=en?
+      '48 kHz PCM24 stereo · Program mix with master limiter · Track stems stay Float32 pre-master':
+      '48 kHz 스테레오 PCM24 · 마스터 리미터 적용 최종 믹스 · 트랙 스템은 기존 Float32 유지';
     $('range-export-stems').title=$('export-stems-note').textContent;
     $('range-export-wav').textContent=en?'Export range WAV':'구간 WAV 내보내기';
     $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
@@ -2539,7 +2544,8 @@
     if(overlay&&!overlay.open)overlay.showModal();
     notify(fmt.start);
     try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat}:{
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+        ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
         outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?Number(outputFps):null,

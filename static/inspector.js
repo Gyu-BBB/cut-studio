@@ -159,6 +159,7 @@ window.CutStudioLocale = (() => {
   "트랙 스템은 30초 이내 타임라인, 오디오가 있는 최대 6트랙·24클립을 지원해요.": "Track stems support timelines up to 30 seconds, with up to six audio-bearing tracks and 24 clips.",
   "스템으로 내보낼 오디오 포함 트랙이 없어요.": "There are no audio-bearing tracks to export.",
   "역재생 오디오가 있는 프로젝트는 트랙 스템으로 내보낼 수 없어요.": "Track stems cannot include reversed audio.",
+  "최종 믹스 참조 옵션은 트랙 스템 ZIP에서만 사용할 수 있어요.": "The final mix reference option is only available for stems ZIPs.",
   "트랙 스템은 마스터 리미터 및 별도 음량 정상화 없이 저장해요.": "Track stems exclude the master limiter and additional loudness normalization.",
   "스템의 PCM 길이 또는 형식을 검증하지 못했어요.": "Could not verify stem PCM timing or format.",
   "WAV 내보내기를 시작했어요.": "Started WAV export.",
