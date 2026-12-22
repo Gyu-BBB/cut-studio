@@ -3,12 +3,13 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
-from edit_preflight import _canonical, _id, preview_split, preview_trim
+from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip
 
 _MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
 _COPY_ERRORS = {
     'BAD_SNAPSHOT': 'The supplied Cut Studio project snapshot is malformed or beyond the preview limits.',
     'BAD_COPY_IDS': 'Supply valid copy IDs.',
+    'TRACK_MISMATCH': 'The clip is not on the approved track.',
     'ID_COLLISION': 'The new IDs must be distinct and not used or referenced in the source project.',
     'COPY_TOO_LARGE': 'The resulting project exceeds the compact project payload limit.',
 }
@@ -116,6 +117,37 @@ def trim_copy(project, request, *, new_project_id=None):
     if len(data) > _MAX_COPY_JSON:
         return _error('COPY_TOO_LARGE')
     return {'ok': True, 'kind': 'trim_copy', 'sourceProjectId': check['projectId'],
+            'sourceRevision': check['revision'], 'projectId': new_project_id,
+            'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
+            'fps': fps, 'ripple': False, 'before': check['before'], 'changes': [row], 'project': copied}
+
+def move_copy(project, request, *, approved_track_id=None, new_project_id=None):
+    """Build one same-track move in a detached copy using the exact shared plan."""
+    try:
+        copied = json.loads(_canonical(project))
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check = preview_move_clip(copied, request)
+    if not check['ok']:
+        return check
+    row, = check['changes']
+    if (not _id(approved_track_id) or approved_track_id != check['before']['trackId']
+        or approved_track_id != row['trackId']):
+        return _error('TRACK_MISMATCH')
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if new_project_id in _reserved_ids(copied):
+        return _error('ID_COLLISION')
+    fps = check['fps']
+    next(c for c in copied['clips'] if c['id'] == check['clipId'])['start'] = row['sequenceInFrame']/fps
+    copied['id'] = new_project_id
+    try:
+        data = _canonical(copied)
+    except (ValueError, RecursionError, OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(data) > _MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return {'ok': True, 'kind': 'move_copy', 'sourceProjectId': check['projectId'],
             'sourceRevision': check['revision'], 'projectId': new_project_id,
             'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
             'fps': fps, 'ripple': False, 'before': check['before'], 'changes': [row], 'project': copied}

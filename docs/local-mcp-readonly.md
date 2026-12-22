@@ -195,3 +195,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 The selected directory contains an owner-only `projects/` directory, normally mode `0700`. This startup mode is mutually exclusive with all other opt-ins and adds only `apply_approved_trim_copy`, which accepts the same fields as `preview_trim`. It permits one published native project copy, with a host-generated UUID, in the pinned directory. It cannot accept a destination, overwrite an existing entry, alter the original project, open a media asset, execute a command or reach any network service. Relaunch without the approval flag to remove the tool. An approval is bound to the running process, not a token usable by a client; do not add it permanently to an agent's configuration.
 
 The in-memory edit uses the same non-ripple single-clip trim planner: a strictly shorter, nonempty frame interval on a supported audio/video clip. The planner still rejects unsupported linked, retimed, locked, transitioned and animated cases. The source revision is checked before planning and again when publishing the staged result; an occupied destination leaves both the source and the occupying entry unchanged. Response fields are project IDs, revisions and the same technical timeline rows available from preview. Asset references are retained as native project data; no media is copied or disclosed to the MCP client. This is not a general agent write interface, multi-edit transaction or undo workflow.
+
+### Operator-approved same-track move to a separate native project
+
+Review `preview_move_clip` first. The local operator then launches a separate host with the reviewed tuple, including the existing track ID shown in the preview:
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-move-copy SOURCE_ID CLIP_ID TRACK_ID TARGET_START sha256:REVIEWED_REVISION
+```
+
+The exclusive opt-in adds `apply_approved_move_copy(project_id, clip_id, track_id, target_start_frame, expected_revision)`. It allows one successful publication of a new native project under a host-generated UUID in the pinned owner-only projects directory. Like the preview, it accepts only a supported media clip on the same track, an actual change in timeline position, and an empty target interval. The approved existing track ID must match the planner. It never reassigns a track, shifts another clip, changes the original range or source file, opens media, or accepts an output destination. Invalid requests do not consume the approval. The same saved-revision checks and atomic non-overwriting publisher as trim-copy apply. The result contains only redacted timeline rows and IDs/revisions. This is not a generic write API, ripple move, or cross-track move.

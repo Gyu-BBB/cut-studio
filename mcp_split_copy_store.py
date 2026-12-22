@@ -4,7 +4,7 @@ import os
 import stat
 from uuid import uuid4
 
-from edit_split_copy import _reserved_ids, split_copy, trim_copy
+from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
 
 
@@ -168,7 +168,14 @@ class ApprovedSplitCopyStore(ApprovedCopyPublisher):
             return response
 
 
-class ApprovedTrimCopyStore(ApprovedCopyPublisher):
+class PrivateApprovedCopyPublisher(ApprovedCopyPublisher):
+    def _ensure_publisher_private(self):
+        super()._ensure_publisher_private()
+        if os.fstat(self._fd).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise ReadFault('COPY_ROOT_NOT_PRIVATE')
+
+
+class ApprovedTrimCopyStore(PrivateApprovedCopyPublisher):
     """A single exact startup approval to shorten a clip in a new project only."""
 
     def __init__(self, data_root, approval):
@@ -186,11 +193,6 @@ class ApprovedTrimCopyStore(ApprovedCopyPublisher):
             raise
         self._approval = approval
         self._used = False
-
-    def _ensure_publisher_private(self):
-        super()._ensure_publisher_private()
-        if os.fstat(self._fd).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise ReadFault('COPY_ROOT_NOT_PRIVATE')
 
     def apply_approved_trim_copy(self, project_id, clip_id, start_frame, end_frame_exclusive, expected_revision):
         if (type(start_frame) is not int or type(end_frame_exclusive) is not int or
@@ -214,4 +216,46 @@ class ApprovedTrimCopyStore(ApprovedCopyPublisher):
             response['before'] = {key: result['before'][key] for key in public}
             response['changes'] = [{key: row[key] for key in public} for row in result['changes']]
             self._publish(payload, result['projectId'], project_id, expected_revision)
+            return response
+
+class ApprovedMoveCopyStore(PrivateApprovedCopyPublisher):
+    """Create one exact same-track move copy with a private pinned publisher."""
+
+    def __init__(self, data_root, approval):
+        project_id, clip_id, track_id, target_frame, revision = approval
+        _id(project_id); _id(clip_id); _id(track_id)
+        _int(target_frame, 0, MAX_SECONDS * max(FPS))
+        if not isinstance(revision, str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_MOVE_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval = approval
+        self._used = False
+
+    def apply_approved_move_copy(self, project_id, clip_id, track_id, target_start_frame, expected_revision):
+        if (type(target_start_frame) is not int or
+            (project_id, clip_id, track_id, target_start_frame, expected_revision) != self._approval):
+            raise ReadFault('MOVE_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary, _, _, project = self._read(project_id, include_project=True)
+            if summary['revision'] != expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload = _validated_result(move_copy(project, {
+                'projectId': project_id, 'clipId': clip_id, 'targetStartFrame': target_start_frame,
+                'expectedRevision': expected_revision,
+            }, approved_track_id=track_id, new_project_id=uuid4().hex))
+            public = ('role', 'clipId', 'kind', 'trackId', 'sequenceInFrame', 'sequenceOutFrame',
+                      'sourceInFrame', 'sourceOutFrame')
+            response = {k:result[k] for k in ('ok','kind','sourceProjectId','sourceRevision',
+                        'projectId','revision','clipId','fps','ripple')}
+            response['before']={key:result['before'][key] for key in public}
+            response['changes']=[{key:row[key] for key in public} for row in result['changes']]
+            self._publish(payload,result['projectId'],project_id,expected_revision)
             return response
