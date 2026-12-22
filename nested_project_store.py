@@ -80,7 +80,7 @@ def materialize(project,validate,read_asset):
     timeline=nested_timeline.parse(native,project[KEY],cap)
     if any(t['id']==timeline.track_id and t.get('role') for t in native['tracks']):
         raise ValueError(UNSUPPORTED)
-    return timeline,validate(nested_timeline.project_for_render(native,timeline,cap))
+    return timeline,validate(nested_timeline.project_for_render(native,timeline,cap)),sorted(cap)
 
 
 def save(directory,request,validate,read_asset,write_json):
@@ -89,7 +89,7 @@ def save(directory,request,validate,read_asset,write_json):
     project=request['project'];expected=request['expectedRevision'];id_=project.get('id')
     path=target(directory,id_)
     revision_=revision(project)
-    timeline,_=materialize(project,validate,read_asset)
+    timeline,_,still_ids=materialize(project,validate,read_asset)
     with LOCK:
         if path.exists() or path.is_symlink():
             previous=read_file(path)
@@ -100,12 +100,12 @@ def save(directory,request,validate,read_asset,write_json):
         if len(json.dumps(project,ensure_ascii=False,indent=2).encode())+1>nested_preview.nested_sequences.MAX_BYTES:
             raise ValueError(BAD)
         write_json(path,project)
-    return {'project':project,'revision':revision_,'graphRevision':timeline.revision}
+    return {'project':project,'revision':revision_,'graphRevision':timeline.revision,'stillAssetIds':still_ids}
 
 
 def open_project(directory,id_,validate,read_asset):
     with LOCK:
         project=read_file(target(directory,id_))
     if not nested(project) or project.get('id')!=id_:raise ValueError(BAD)
-    timeline,output=materialize(project,validate,read_asset)
-    return {'project':project,'revision':revision(project),'graphRevision':timeline.revision},output
+    timeline,output,still_ids=materialize(project,validate,read_asset)
+    return {'project':project,'revision':revision(project),'graphRevision':timeline.revision,'stillAssetIds':still_ids},output

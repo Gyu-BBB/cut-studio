@@ -6,12 +6,22 @@
 <script defer src="/nested-native-view.js"></script>
 </head>
 <body><main>
-<header><h1 data-text="title">보호 프로젝트 보기 (읽기 전용)</h1><label>언어 / Language <select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
-<p data-text="about">일반 컷 스튜디오의 H.264/AAC 렌더러로 저장된 버전을 재생합니다. 원본 프로젝트를 열어 편집하거나 덮어쓰지 않습니다.</p>
+<header><h1 data-text="title">보호 프로젝트 편집 (실험)</h1><label>언어 / Language <select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-text="about">일반 컷 스튜디오의 H.264/AAC 렌더러로 저장된 버전을 재생합니다. 중첩 구간과 자식 PNG만 명시적으로 저장할 수 있습니다. 일반 트랙과 미디어는 그대로 유지됩니다.</p>
 <p data-text="scope">정지 PNG 중첩, 720p30, 최대 1분. 미리보기를 만들면 같은 파일을 MP4로 받을 수 있습니다.</p>
 <form id="form" class="bar">
 <label><span data-text="project">보호 프로젝트 ID</span> <input id="identifier" required maxlength="54" autocomplete="off"></label>
 <button id="refresh" data-text="refresh">최신 버전 미리보기</button>
+</form>
+<form id="protected-edit" hidden>
+<h2 data-text="timeline">상위 클립</h2>
+<p data-text="explain">일반 클립은 참고용입니다. 각 중첩 인스턴스의 위치와 길이는 따로 바꿀 수 있습니다.</p>
+<table><thead><tr><th data-text="item">항목</th><th data-text="track">트랙</th><th data-text="start">시작 프레임</th><th data-text="source">원본 프레임</th><th data-text="length">길이 (프레임)</th></tr></thead><tbody id="parent-rows"></tbody></table>
+<h2 data-text="children">공유 자식 시퀀스</h2>
+<p data-text="shared">같은 자식을 참조하는 상위 항목에 함께 반영됩니다.</p>
+<div id="child-rows"></div>
+<div class="bar"><button type="submit" id="save-project" data-text="save" disabled>변경 저장 및 미리보기</button>
+<button type="button" id="discard-project" data-text="discard" disabled>저장하지 않은 변경 취소</button></div>
 </form>
 <p id="status" role="status" aria-live="polite"></p>
 <dl><dt data-text="revision">렌더 버전</dt><dd id="revision">—</dd></dl>

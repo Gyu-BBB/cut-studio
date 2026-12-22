@@ -128,3 +128,31 @@ still sampled the correct frame/color, with black gaps exact. The
 downloaded MP4's non-silent decoded PCM is byte-identical across both
 revisions. The same test confirms the workbench issues an independent
 protected ID and legacy open still refuses it.
+
+## Protected parent/child editing (experimental)
+
+In the separate protected page, **Preview latest revision** now loads
+editable native data as well as rendering the current preview. The
+parent table shows ordinary clips as read-only ranges and each linked
+instance as one row. Set a linked row's start, source offset or frame
+length independently. Edit the timing and still selection of an
+existing child item once to update all linked windows. The still picker
+only exposes inspected same-project PNG IDs. There is no new-track,
+new-node, media upload or regular clip editing in this view.
+
+Input changes live in the browser until **Save changes and preview**.
+Saving uses the same whole-project expected revision as the protected
+API, persists the nested descriptor (not flattened clips), and requests
+a new ordinary H.264/AAC file. Switching revisions with pending edits
+asks before discarding. Another writer's revision causes a visible error,
+leaves the unsaved draft available, and keeps the newly saved project
+unchanged. A failed render after successful save is reported separately.
+The legacy app still cannot open, save or flatten a protected project.
+
+The Mac Chrome native store test now changes parent placement and source
+trim and edits the shared child through actual protected UI fields, saves,
+reopens, verifies values, and seeks the new actual MP4. Ordinary ranges
+have no input controls. Pixel expectations remain separate for Chrome
+and FFmpeg, and non-silent decoded PCM matches the previous render
+byte-for-byte. A simulated concurrent revision rejects the UI save and
+preserves both the winning file bytes and the losing local draft.

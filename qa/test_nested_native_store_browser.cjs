@@ -52,8 +52,8 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
     'except ReadFault as e: print(str(e))'
   ].join('\n'),c.store,id],{env:{...process.env,PYTHONPATH:'.',PYTHONDONTWRITEBYTECODE:'1'}}).toString().trim();
   assert.equal(mcp,'INVALID_PROJECT');
-  async function render(revision,expected){
-    await p.click('#refresh');
+  async function render(revision,expected,refresh=true){
+    if(refresh)await p.click('#refresh');
     await p.waitForFunction(rev=>document.querySelector('#revision').dataset.revision===rev&&document.querySelector('#preview').readyState>=2,{timeout:30000},revision);
     const urls=await p.evaluate(()=>[document.querySelector('video').currentSrc,document.querySelector('#download').href]);
     assert.equal(new URL(urls[0]).pathname,new URL(urls[1]).pathname);
@@ -92,23 +92,46 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
   const next=structuredClone(project);
   next.nestedTimeline.children[0].items[0].assetId=assets[2].id;
   next.nestedTimeline.instances[0].startFrame=3;
+  next.nestedTimeline.instances[0].sourceFrame=0;
   await json(store+'save',{project:next,expectedRevision:null},400);
   assert.deepEqual(fs.readFileSync(projectFile),originalBytes);
-  const after=await json(store+'save',{project:next,expectedRevision:before.revision});
-  await json(store+'render',{id,expectedRevision:before.revision},400);
   const oldSrc=await p.$eval('#preview',v=>v.currentSrc);
-  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await p.waitForFunction(()=>document.querySelector('#preview').hidden&&document.querySelector('#status').textContent.includes('새 버전'));
-  const reopened=await json(store+id);
-  assert.deepEqual(reopened.project,next);assert.equal(reopened.revision,after.revision);
-  assert.notEqual(reopened.graphRevision,before.graphRevision);
-  const bytes=fs.readFileSync(projectFile);
-  const newAudio=await render(after.revision,[[0,colors[0]],[2,[0,0,0]],[3,colors[2]],[4,colors[2]],[5,[0,0,0]],[7,colors[2]],[11,colors[3]]]);
+  assert.equal(await p.$$eval('#parent-rows [data-kind="nested"]',rows=>rows.length),2);
+  assert.equal(await p.$$eval('#parent-rows [data-kind="ordinary"] input',rows=>rows.length),0);
+  const field=async(selector,value)=>p.$eval(selector,(node,value)=>{
+    node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));
+  },value);
+  await field('[data-clip-id="left"] [data-field="startFrame"]',3);
+  await field('[data-clip-id="left"] [data-field="sourceFrame"]',0);
+  await p.select('[data-child-item="still"] [data-field="assetId"]',assets[2].id);
+  assert.deepEqual(fs.readFileSync(projectFile),originalBytes);
+  await p.click('#save-project');
+  await p.waitForFunction(()=>document.querySelector('#revision').dataset.revision&&
+    !document.querySelector('#refresh').disabled&&document.querySelector('#preview').readyState>=2);
+  const after=await json(store+id);
+  assert.deepEqual(after.project,next);assert.notEqual(after.graphRevision,before.graphRevision);
+  await json(store+'render',{id,expectedRevision:before.revision},400);
+  const newAudio=await render(after.revision,[[0,colors[0]],[2,[0,0,0]],[3,colors[2]],[4,colors[2]],[5,[0,0,0]],[7,colors[2]],[11,colors[3]]],false);
   assert.deepEqual(newAudio,originalAudio);
   assert.notEqual(await p.$eval('#preview',v=>v.currentSrc),oldSrc);
+  await p.reload({waitUntil:'networkidle0'});await p.click('#refresh');
+  await p.waitForFunction(rev=>document.querySelector('#revision').dataset.revision===rev&&!document.querySelector('#refresh').disabled,{},after.revision);
+  assert.equal(await p.$eval('[data-clip-id="left"] [data-field="startFrame"]',x=>x.valueAsNumber),3);
+  assert.equal(await p.$eval('[data-clip-id="left"] [data-field="sourceFrame"]',x=>x.valueAsNumber),0);
+  assert.equal(await p.$eval('[data-clip-id="right"] [data-field="startFrame"]',x=>x.valueAsNumber),7);
+  assert.equal(await p.$eval('[data-child-item="still"] [data-field="assetId"]',x=>x.value),assets[2].id);
+  await field('[data-clip-id="left"] [data-field="startFrame"]',4);
+  const otherWindow=structuredClone(next);otherWindow.name='Another revision';
+  const concurrent=await json(store+'save',{project:otherWindow,expectedRevision:after.revision});
+  const bytes=fs.readFileSync(projectFile);
+  await p.click('#save-project');
+  await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('바뀌었어요')&&!document.querySelector('#refresh').disabled);
+  assert.equal(await p.$eval('[data-clip-id="left"] [data-field="startFrame"]',x=>x.valueAsNumber),4);
+  assert.deepEqual(fs.readFileSync(projectFile),bytes);
+  assert.equal((await json(store+id)).revision,concurrent.revision);
   const unsafe=structuredClone(next);
   unsafe.nestedTimeline.children[0].items[0].assetId=assets[4].id;
-  await json(store+'save',{project:unsafe,expectedRevision:after.revision},400);
+  await json(store+'save',{project:unsafe,expectedRevision:concurrent.revision},400);
   assert.deepEqual(fs.readFileSync(projectFile),bytes);
   await p.goto(c.info+'nested-workbench.html',{waitUntil:'networkidle0'});
   const recipe={width:1280,height:720,assetIds:assets.slice(0,4).map(a=>a.id),
