@@ -4,15 +4,23 @@
   if(!dialog||!picker||!notice||!report)return;
   const en=()=>by('ui-language')?.value==='en';
   const lang=(ko,english)=>en()?english:ko;
-  let request;
+  let request,getContext,addTitle,context;
+  const nativeText=value=>{
+    if(typeof value!=='string')return null;
+    const clean=value.replace(/\r\n?/g,'\n');
+    return clean.trim()&&clean.length<=240&&clean.split('\n').length<=16&&
+      !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(clean)?clean:null;
+  };
+  window.CutStudioMogrtText={mount:({context,add})=>{getContext=context;addTitle=add;}};
   const abort=()=>{request?.abort();request=null;};
   const text=(tag,label,parent)=>{
     const node=document.createElement(tag); node.textContent=label; parent.append(node); return node;
   };
   by('mogrt-open').addEventListener('click',()=>{
     by('mogrt-title').textContent=lang('MOGRT 템플릿 검사','Inspect MOGRT template');
-    by('mogrt-hint').textContent=lang('선언된 설정만 읽어요. 템플릿 실행·편집·설치 및 의존성 확인은 하지 않아요.',
-      'Reads declarations only. The template is not run, edited, or installed; dependencies are not resolved.');
+    by('mogrt-hint').textContent=lang('템플릿 선언만 검사해요. 원할 때 소스 텍스트만 새 컷 스튜디오 제목으로 넣을 수 있어요. MOGRT는 실행·설치하지 않아요.',
+      'Inspects template declarations. You can optionally add source text as a new Cut Studio title. MOGRTs are never run or installed.');
+    context=getContext?.();
     by('mogrt-label').textContent=lang('MOGRT 파일','MOGRT file');
     by('mogrt-close').setAttribute('aria-label',lang('닫기','Close'));
     picker.value='';notice.textContent='';report.replaceChildren();dialog.showModal();
@@ -36,9 +44,26 @@
       const list=text('dl','',report);
       for(const c of data.controls){
         text('dt',c.label||lang('이름 없음','Unnamed control'),list);
-        text('dd',c.kind==='text'?c.value:c.kind==='slider'?
+        const row=text('dd',c.kind==='text'?c.value:c.kind==='slider'?
           lang('슬라이더','Slider')+' '+c.value+' ('+c.min+'–'+c.max+')':
           lang('미지원 타입 ','Unsupported type ')+c.type,list);
+        const value=c.kind==='text'?nativeText(c.value):null;
+        if(value&&context&&addTitle){
+          const action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
+          action.type='button';action.dataset.mogrtPlainTitle='1';
+          action.title=lang('텍스트만 가져와요. 디자인, 글꼴, 색, 애니메이션, 효과는 가져오지 않아요.',
+            'Text only. Template layout, font, color, animation and effects are not carried over.');
+          action.addEventListener('click',()=>{
+            if(!dialog.open||request!==current)return;
+            if(addTitle(context,value))dialog.close();
+            else notice.textContent=lang('프로젝트가 바뀌었거나 제목을 넣을 자리가 없어요.','The project changed or has no room for this title.');
+          });
+        }
+      }
+      if(report.querySelector('[data-mogrt-plain-title]')){
+        const note=text('p',lang('일반 제목은 글자만 사용해요. 원본 레이아웃·글꼴·색상·애니메이션·효과는 포함되지 않아요.',
+          'A plain title uses only the text. Original layout, fonts, colors, animation and effects are not included.'),report);
+        list.before(note);
       }
       const deps=text('dl','',report);
       for(const [label,items] of [[lang('선언된 글꼴','Declared fonts'),data.fonts],[lang('선언된 효과','Declared effects'),data.effects],

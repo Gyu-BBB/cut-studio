@@ -2697,6 +2697,26 @@
       return true;
     }
   });
+  window.CutStudioMogrtText?.mount({
+    context:()=>({id:project.id,at:frame(playhead)}),
+    add:({id,at},value)=>{
+      const duration=3;
+      if(id!==project.id||project.clips.length>=180||at<0||at+duration>UPPER_TIME+1e-8)return false;
+      const t=[...project.tracks].reverse().find(row=>row.type==='visual'&&row.role!=='caption'&&!row.muted&&!row.locked&&
+        !project.clips.some(c=>c.trackId===row.id&&at<c.start+c.duration-1e-6&&at+duration>c.start+1e-6));
+      if(!t&&project.tracks.length>=16)return false;
+      stop();
+      mutate(()=>{
+        const track=t??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported title':'가져온 제목',muted:false};
+        if(!t)project.tracks.push(track);
+        const clip=normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',start:at,duration,text:value,
+          fontFamily:availableTitleFonts[0],fontSize:Math.max(24,Math.round(project.height*.10)),color:'#ffffff'});
+        project.clips.push(clip);selected=clip.id;activeTrack=track.id;
+      });
+      notify(locale()==='en-US'?'Added the source text as a plain title.':'소스 텍스트를 일반 제목으로 추가했어요.');
+      return true;
+    }
+  });
   window.CutStudioPremierePreset?.mount();
   function atnDestination(){
     const clip=project.clips.find(c=>c.id===selected);

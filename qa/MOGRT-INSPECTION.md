@@ -1,8 +1,8 @@
 # PST-05 부분: Adobe MOGRT 선언 읽기
 
 타임라인의 **MOGRT 검사**는 명시적으로 선택한 템플릿에서 읽기 전용
-리포트를 보여 줍니다. 프로젝트에 레이어를 추가하거나 프리셋을 설치하지
-않습니다. Adobe 실행, 템플릿 렌더 및 변환, 글꼴 검색/활성화, 외부 링크
+리포트를 보여 줍니다. 검사 자체는 프로젝트에 레이어를 추가하거나
+프리셋을 설치하지 않습니다. Adobe 실행, 템플릿 렌더 및 변환, 글꼴 검색/활성화, 외부 링크
 접근은 하지 않습니다. 신고된 의존성은 함께 보여주지만, 설치 여부나
 실제 필요한 파일명은 확인하지 않습니다.
 
@@ -36,5 +36,30 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
 
 튜토리얼을 생략하면 자체 제작 합성 선언으로 같은 경로를 검사할 수
 있습니다. Mac Chrome 검증에서 로컬 검사 API 이외의 요청이 없었고,
-미디어·프로젝트·출력 파일 바이트가 바뀌지 않았습니다. 텍스트/색 변경
-및 편집 가능한 MOGRT 가져오기는 아직 검증·구현하지 않았습니다.
+미디어·프로젝트·출력 파일 바이트가 바뀌지 않았습니다. 아래 버튼으로
+새 제목을 만들 수 있지만 MOGRT 자체의 편집 및 렌더는 지원하지 않습니다.
+
+
+## Source Text → plain editable title
+[Adobe's Essential Graphics documentation](https://helpx.adobe.com/after-effects/desktop/motion-graphics/work-with-motion-graphics-templates/creating-motion-graphics-templates.html)
+identifies Source Text as a property exposed by a template, distinct from
+font and styling controls. The pinned Adobe tutorial verifies the narrow
+type-6/localized-string mapping. **Add as plain title** uses one explicitly
+selected default Source Text string to create a plain, editable, three-second
+Cut Studio title at the captured playhead. It uses a local default font and
+white text. It does not identify or recreate the original template layout,
+fonts, text style, color, timing, expressions, media or controls. Numeric
+Color Choice remains a slider in inspection, not a title color.
+
+No changes are made before this action; only regular Cut Studio clip/project
+state changes on insertion/save. Single empty eligible tracks may be reused;
+otherwise an available new track is added without overwriting another clip.
+Limits follow the native title editor: nonblank, at most 240 UTF-16 code
+units and 16 lines, no disallowed control characters. Plain line breaks are
+normalized to LF. Excess text remains inspectable and is not silently cut.
+
+Actual isolated Mac Chrome with the pinned Sports Title opened three text
+declarations, inserted one as a single native text clip without adding media,
+saved and reopened the exact declared text, edited it normally, and rendered
+the actual changed title to a transparent PNG. The pinned CSV template
+offered no native title action. No Adobe host or package payload was run.
