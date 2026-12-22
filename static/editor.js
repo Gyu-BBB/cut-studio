@@ -2576,6 +2576,7 @@
       return true;
     }
   });
+  window.CutStudioPremierePreset?.mount();
   function atnDestination(){
     const clip=project.clips.find(c=>c.id===selected);
     if(clip?.kind!=='image'||trackLocked(clip.trackId)||clip.vectorDocument||clip.brushDocument||

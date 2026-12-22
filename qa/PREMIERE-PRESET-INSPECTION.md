@@ -1,0 +1,56 @@
+# PST-03 partial: offline Premiere .prfpset inspection
+
+Choose **Inspect PRFPSET** from the timeline. The file remains in the browser
+and the report is read-only. It does not create an effect, install a preset,
+modify a project, read another file, or contact a server.
+
+The inspected subset is plain UTF-8 `PremiereData` v3 XML with bounded preset
+bins and known item, filter and video-component object records. References
+resolve only to numeric IDs **inside the same document**. Cyclic, duplicate,
+missing, mismatched or nonnumeric references are rejected. DTDs, entities
+declared in DTDs, stylesheets, other processing instructions, namespaces and
+non-UTF-8/compressed files are not supported. Read limits include 512 KiB,
+512 indexed objects, 32 presets, 96 filters, 256 parameters and 512 recognized
+keyframes. The parser does not use opaque/private fields; safe editorial
+labels are shown as text, not markup.
+
+The report distinguishes recognized video component descriptions from
+unsupported effect kinds. It shows the effect name/match name, bypass flag,
+stored numeric timing-mode code, exact In/Out anchor tick strings, and
+supported parameter labels, explicit units, numeric or point values. A
+narrow scalar-keyframe layout reports exact stored ticks and numeric values
+with approximate seconds. Interpolation/easing, timing codes and clip-relative
+offsets are **not** inferred, point/keyframe variants may be reported as
+unsupported, and no Premiere effect is recreated. The known start-value
+placeholder in static params is not reported as a keyframe.
+
+References: Adobe’s [effect preset timing explanation](https://helpx.adobe.com/sg/premiere/desktop/add-video-effects/apply-video-effects/create-effect-presets.html)
+describes scale and in/out anchoring in the editor but does not specify a
+complete on-disk contract. Adobe’s [TickTime API](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/ticktime)
+and [DVATicks reference](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/)
+support the 254,016,000,000 ticks per second display conversion.
+
+## Evidence
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_premiere_preset_inspect_browser.cjs`
+runs actual Mac Chrome on an isolated app. The synthetic fixture covers
+recognized labels, scalar timing, explicit units and opaque field omission.
+Malformed/oversized files, cycles, duplicate/wrong-type/nonnumeric refs, a plain DTD and
+a benign processing instruction are rejected. Browser requests are empty during inspection,
+and the saved project bytes are exactly unchanged.
+
+Optional local fixture variables (external files are not vendored, installed
+or applied):
+
+- `CUT_STUDIO_ADOBE_PRFPSET` points to [Adobe's CEP sample of Effect Presets and Custom Items](https://github.com/Adobe-CEP/Samples/blob/master/TypeScript/PProPanel-vscode/payloads/Effect%20Presets%20and%20Custom%20Items.prfpset),
+  SHA-256 `12d6bac5a56f081e2eafc0661ad58887d20c8483b623dd1dd755d71fa275d8f4`.
+  It lists a single Spherize with Radius and Center of Sphere records.
+- `CUT_STUDIO_ROTATION_PRFPSET` points to [the independently published Rotation Transition sample](https://github.com/Deep0902/Adobe-Premiere-Pro-Free-Rotation-Transition-Pre-set/blob/main/Rotation%20Transition%20-%20FREE%20PRESET.prfpset),
+  SHA-256 `32912484d5c5e531f0801feeb7a42b1516239adcfe3ab9392e3664ad7922395f`.
+  It lists eight presets and includes a verified rotation parameter whose two
+  stored keys are at ticks 13370365008000 and 13432346496426 with values 90 and 0.
+
+Both pinned fixtures passed. This is **inspection-only** PST-03 coverage;
+application would need representative reference exports with single native
+effects, independently measured parameter units, timing-mode encodings and
+evaluated expected keyframe times/pixels at known target clip ranges.
