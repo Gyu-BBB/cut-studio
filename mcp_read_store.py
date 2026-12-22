@@ -13,6 +13,7 @@ from title_color_edit import is_title_color, preview_title_color
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, preview_title_size
 from audio_fade_edit import MAX_FADE_FRAMES, preview_audio_fades
 from video_fade_edit import preview_video_fades
+from dissolve_edit import MAX_DISSOLVE_FRAMES, preview_dissolve
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, preview_clip_position
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, preview_clip_rotation
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX, preview_clip_scale
@@ -513,6 +514,21 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_video_fades(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'fadeInFrames':fade_in_frames,'fadeOutFrames':fade_out_frames,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_dissolve(self,project_id,clip_id,track_id,from_clip_id,duration_frames,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        _id(from_clip_id); _int(duration_frames,1,MAX_DISSOLVE_FRAMES)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_dissolve(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'fromClipId':from_clip_id,'durationFrames':duration_frames,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

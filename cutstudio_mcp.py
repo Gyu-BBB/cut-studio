@@ -23,6 +23,7 @@ from title_color_edit import TITLE_COLOR_PATTERN
 from title_typography import FONTS as BUILTIN_TITLE_FONTS
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX
 from audio_fade_edit import MAX_FADE_FRAMES
+from dissolve_edit import MAX_DISSOLVE_FRAMES
 from clip_property_batch import MAX_PROPERTY_STEPS
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX
@@ -1797,6 +1798,41 @@ class VideoFadesCopy(VideoFadesFields):
     sourceRevision: str
 
 
+DissolveFrameCount=Annotated[int,Field(ge=1,le=MAX_DISSOLVE_FRAMES,strict=True)]
+
+
+class DissolveArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    from_clip_id: ProjectId
+    duration_frames: DissolveFrameCount
+    expected_revision: Revision
+
+
+class DissolveFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    fromClipId: str
+    trackId: str
+    fps: int
+    durationFrames: int
+    overlapFrames: int
+    startFrame: int
+
+
+class DissolvePreview(DissolveFields):
+    kind: Literal['dissolve_preview']
+
+
+class DissolveCopy(DissolveFields):
+    kind: Literal['dissolve_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 PositionPercent=Annotated[int,Field(ge=POSITION_PERCENT_MIN,le=POSITION_PERCENT_MAX,strict=True)]
 
 
@@ -2882,8 +2918,10 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_color_copy': (TypeAdapter(TitleColorArguments),TitleColorArguments.__required_keys__, 'INVALID_TITLE_COLOR_COPY_ARGUMENTS'),
         'preview_audio_fades': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_PREVIEW_ARGUMENTS'),
         'preview_video_fades': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_VIDEO_FADES_PREVIEW_ARGUMENTS'),
+        'preview_dissolve': (TypeAdapter(DissolveArguments),DissolveArguments.__required_keys__, 'INVALID_DISSOLVE_PREVIEW_ARGUMENTS'),
         'apply_approved_audio_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_COPY_ARGUMENTS'),
         'apply_approved_video_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_VIDEO_FADES_COPY_ARGUMENTS'),
+        'apply_approved_dissolve_copy': (TypeAdapter(DissolveArguments),DissolveArguments.__required_keys__, 'INVALID_DISSOLVE_COPY_ARGUMENTS'),
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
@@ -3106,8 +3144,10 @@ def create_server(
     allow_clip_position_copy=False,
     allow_audio_fades_preview=False,
     allow_video_fades_preview=False,
+    allow_dissolve_preview=False,
     allow_audio_fades_copy=False,
     allow_video_fades_copy=False,
+    allow_dissolve_copy=False,
     allow_title_size_preview=False,
     allow_title_size_copy=False,
     allow_title_color_preview=False,
@@ -3233,8 +3273,10 @@ def create_server(
         allow_clip_position_copy,
         allow_audio_fades_preview,
         allow_video_fades_preview,
+        allow_dissolve_preview,
         allow_audio_fades_copy,
         allow_video_fades_copy,
+        allow_dissolve_copy,
         allow_title_size_preview,
         allow_title_size_copy,
         allow_title_color_preview,
@@ -3358,6 +3400,7 @@ def create_server(
         'Cut Studio Approved Title Size Copy' if allow_title_size_copy else
         'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else
         'Cut Studio Approved Video Fades Copy' if allow_video_fades_copy else
+        'Cut Studio Approved Dissolve Copy' if allow_dissolve_copy else
         'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
         'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else
@@ -3403,6 +3446,7 @@ def create_server(
           + (' One reviewed title size may change in a new project only; text is never disclosed.' if allow_title_size_copy else '')
           + (' One reviewed audio fade pair may change in a new project only.' if allow_audio_fades_copy else '')
           + (' One reviewed picture fade pair may change in a new project only.' if allow_video_fades_copy else '')
+          + (' One reviewed opaque dissolve may change in a new project only.' if allow_dissolve_copy else '')
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
@@ -4543,6 +4587,29 @@ def create_server(
             try:return store.apply_approved_video_fades_copy(project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_dissolve_preview or allow_dissolve_copy:
+        @server.tool(annotations=safety)
+        def preview_dissolve(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                from_clip_id:ProjectId,duration_frames:DissolveFrameCount,
+                                expected_revision:Revision)->DissolvePreview:
+            """Preview a whole-frame opaque dissolve across two existing clips, without moving them."""
+            try:return store.preview_dissolve(project_id,clip_id,track_id,from_clip_id,duration_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_dissolve_copy:
+        from mcp_split_copy_store import ApprovedDissolveCopyStore
+        if not isinstance(store,ApprovedDissolveCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_dissolve_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            from_clip_id:ProjectId,duration_frames:DissolveFrameCount,
+                                            expected_revision:Revision)->DissolveCopy:
+            """Apply one approved opaque dissolve in a private copy; never move clips or change audio."""
+            try:return store.apply_approved_dissolve_copy(project_id,clip_id,track_id,from_clip_id,duration_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_clip_position_preview or allow_clip_position_copy:
         @server.tool(annotations=safety)
         def preview_clip_position(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -5229,6 +5296,11 @@ def main():
     modes.add_argument('--approve-video-fades-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FADE_IN_FRAMES','FADE_OUT_FRAMES','REVISION'),
                        help='Allow one reviewed picture fade pair in a new project only.')
+    modes.add_argument('--enable-dissolve-preview',action='store_true',
+                       help='Enable read-only exact-revision ordinary cross-dissolve preview.')
+    modes.add_argument('--approve-dissolve-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FROM_CLIP_ID','DURATION_FRAMES','REVISION'),
+                       help='Allow one reviewed opaque cross-dissolve in a new project only.')
     modes.add_argument('--enable-clip-position-preview',action='store_true',
                        help='Enable read-only exact-revision paired clip position preview.')
     modes.add_argument('--approve-clip-position-copy',nargs=6,action='append',
@@ -5727,6 +5799,14 @@ def main():
             if any(not v.isascii() or not v.isdecimal() or len(v)>5 for v in (fade_in,fade_out)):
                 raise ReadFault('INVALID_VIDEO_FADES_COPY_APPROVAL')
             store=ApprovedVideoFadesCopyStore(args.data_root,(pid,cid,tid,int(fade_in),int(fade_out),rev))
+        elif args.approve_dissolve_copy is not None:
+            from mcp_split_copy_store import ApprovedDissolveCopyStore
+            if len(args.approve_dissolve_copy)!=1:
+                raise ReadFault('INVALID_DISSOLVE_COPY_APPROVAL')
+            pid,cid,tid,from_id,duration,rev=args.approve_dissolve_copy[0]
+            if not duration.isascii() or not duration.isdecimal() or len(duration)>3:
+                raise ReadFault('INVALID_DISSOLVE_COPY_APPROVAL')
+            store=ApprovedDissolveCopyStore(args.data_root,(pid,cid,tid,from_id,int(duration),rev))
         elif args.approve_clip_position_copy is not None:
             from mcp_split_copy_store import ApprovedClipPositionCopyStore
             if len(args.approve_clip_position_copy)!=1:
@@ -5925,8 +6005,10 @@ def main():
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,
                       allow_video_fades_preview=args.enable_video_fades_preview,
+                      allow_dissolve_preview=args.enable_dissolve_preview,
                       allow_audio_fades_copy=args.approve_audio_fades_copy is not None,
                       allow_video_fades_copy=args.approve_video_fades_copy is not None,
+                      allow_dissolve_copy=args.approve_dissolve_copy is not None,
                       allow_title_size_preview=args.enable_title_size_preview,
                       allow_title_size_copy=args.approve_title_size_copy is not None,
                       allow_sdr_white_balance_preview=args.enable_sdr_white_balance_preview,
