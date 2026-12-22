@@ -14,6 +14,17 @@ MAX_REVERSE_PIXELS=90_000_000
 LINEAR_CURVE = 'linear-150-50'
 ASCENDING_CURVE = 'linear-50-150'
 CURVES=(LINEAR_CURVE,ASCENDING_CURVE)
+_CUSTOM_CURVE=re.compile(r'linear-custom-([1-9][0-9]{1,2})')
+
+def curve_start(mode):
+    if mode==LINEAR_CURVE:return 150
+    if mode==ASCENDING_CURVE:return 50
+    if type(mode) is str:
+        m=_CUSTOM_CURVE.fullmatch(mode)
+        if m:
+            start=int(m[1])
+            if 25<=start<=175 and start!=100:return start
+    return None
 CURVE_LIMIT = '속도 곡선은 시퀀스와 같은 프레임률의 3초 이하 호환 MP4/M4V 영상만 지원해요.'
 CURVE_CONFLICT = '이 속도 곡선은 기존 사각형·타원형 위치 추적만 지원해요. 다른 추적·마스크·효과나 미디어 연결은 먼저 해제하세요.'
 CURVE_MASK_PIXELS = 90_000_000
@@ -57,9 +68,9 @@ def curve_source_clock(clip, fps):
     start=round(clip['start']*fps)
     length=round(clip['duration']*fps)
     j=f'clip(floor(T*{fps}-{start}+0.5),0,{length-1})'
-    ascending=clip.get('speedCurve')==ASCENDING_CURVE
-    num=f'{length}*({j})+({j})*({j})' if ascending else f'3*{length}*({j})-({j})*({j})'
-    return f'(({start}+floor(({num})/{2*length}))/{fps})'
+    rate=curve_start(clip['speedCurve'])
+    num=f'{rate}*{length}*({j})+({100-rate})*({j})*({j})'
+    return f'(({start}+floor(({num})/{100*length}))/{fps})'
 
 
 def curve_conflict(clip):
@@ -70,7 +81,7 @@ def curve_conflict(clip):
         (((clip.get('maskShape') or 'none')!='none' or clip.get('maskKeys')) and not curve_mask(clip)) or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
 
 def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, length):
-    if raw.get('speedCurve') not in CURVES or raw.get('frameInterpolation') or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
+    if curve_start(raw.get('speedCurve')) is None or raw.get('frameInterpolation') or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
         raise ValueError(INVALID)
     if curve_conflict(raw):
         raise ValueError(CURVE_CONFLICT)
@@ -346,16 +357,16 @@ def reverse_input(clip, fps):
 
 def video_filters(src, clip, fps):
     duration, start = clip['duration'], clip['start']
-    if clip.get('speedCurve') in CURVES:
+    rate=curve_start(clip.get('speedCurve'))
+    if rate is not None:
         length=round(duration*fps)
         _,_,offset=curve_input(clip,fps)
         # Map each input frame k to the earliest output j with S(j)>=k.
         # fps takes the newest frame at equal timestamps and holds across
         # gaps. The exact decoded output sequence is floor(S(j)).
-        if clip.get('speedCurve')==ASCENDING_CURVE:
-            root=f'(sqrt({length}*{length}+8*{length}*N)-{length})/2'
-        else:
-            root=f'(3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2'
+        # Rationalized quadratic root avoids subtracting two nearly equal
+        # values for shallow ramps. Both endpoints stay strictly positive.
+        root=f'(200*{length}*N/({rate}*{length}+sqrt({rate}*{rate}*{length}*{length}+400*({100-rate})*{length}*N)))'
         if clip.get('curveHold'):
             h=clip['curveHold']
             p,extra=h['frame'],h['frames']

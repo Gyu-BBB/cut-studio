@@ -55,3 +55,28 @@ class LinearSpeedCurve(unittest.TestCase):
         asset={'width':160,'height':90}
         self.assertEqual(cr.curve_mask_cost(asset,1280,720,.25,49),320*180*49)
         self.assertGreater(cr.curve_mask_cost(asset,3840,2160,4,49),cr.CURVE_MASK_PIXELS)
+
+    def test_custom_curve_shape_and_strict_endpoints(self):
+        asset={'reverseSource':{'fps':30,'frames':120},'width':160,'height':90}
+        for value in ('linear-custom-24','linear-custom-100','linear-custom-176',
+                      'linear-custom-025','linear-custom-62.5','linear-custom-85\n',[]):
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                cr.validate_curve({'speedCurve':value},asset,30,3,37,120,'video',300,61)
+        ff=shutil.which('ffmpeg')
+        if not ff:self.skipTest('FFmpeg unavailable')
+        for rate in (25,67,99,101,137,175):
+            n=67
+            raw=b''.join(bytes([i])*16 for i in range(n))
+            clip={'speedCurve':f'linear-custom-{rate}','start':0,'duration':n/30,'sourceIn':0,
+                  **({'curveHold':{'frame':19,'frames':6}} if rate in (25,101,175) else {})}
+            self.assertEqual(cr.validate_curve(clip,asset,30,0,0,120,'video',300,n)[0],n)
+            graph=','.join(cr.video_filters('[0:v]',clip,30))+'[v]'
+            r=subprocess.run([ff,'-v','error','-nostdin','-f','rawvideo','-pix_fmt','gray','-s','4x4','-r','30','-i','-',
+                '-filter_complex',graph,'-map','[v]','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','gray','-threads','1','-'],
+                input=raw,capture_output=True,check=True,timeout=10)
+            def shot(j):
+                from fractions import Fraction
+                u=Fraction(j)
+                if clip.get('curveHold') and j>19:u=19+Fraction(max(0,j-25)*48,42)
+                return int(Fraction(rate,100)*u+Fraction(100-rate,100*n)*u*u)
+            self.assertEqual(list(r.stdout[::16]),[shot(j) for j in range(n)])

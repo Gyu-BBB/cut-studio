@@ -7,8 +7,16 @@
     ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
-  const CURVE='linear-150-50', ASCENDING='linear-50-150', INTERPOLATE='half-motion', THREE_QUARTER='three-quarter-motion', HOLD='curve-hold';
-  const curveMode=mode=>mode===CURVE||mode===ASCENDING;
+  const CURVE='linear-150-50', ASCENDING='linear-50-150', CUSTOM='linear-custom', INTERPOLATE='half-motion', THREE_QUARTER='three-quarter-motion', HOLD='curve-hold';
+  const customValue=n=>Number.isInteger(n)&&n>=25&&n<=175&&n!==100;
+  function curveStart(mode){
+    if(mode===CURVE)return 150;
+    if(mode===ASCENDING)return 50;
+    const match=typeof mode==='string'&&/^linear-custom-([1-9][0-9]{1,2})$/.exec(mode);
+    const n=match&&match[0]===mode?Number(match[1]):null;
+    return customValue(n)?n:null;
+  }
+  const curveMode=mode=>curveStart(mode)!==null;
   const interpolationMode=mode=>mode===INTERPOLATE||mode===THREE_QUARTER;
   const interpolationConflict=c=>curveConflict(c)||!!c.maskKeys?.length||(c.maskShape??'none')!=='none';
 
@@ -36,13 +44,13 @@
     })||(((c.maskShape??'none')!=='none'||c.maskKeys?.length)&&!curveMask(c))||c.endX!=null||c.endY!=null;
   const curveFrame=(step,length,hold,mode=CURVE)=>{
     const j=Math.max(0,Math.min(step,length-1));
-    const ascending=mode===ASCENDING;
-    if(!hold||j<=hold.frame)return Math.floor((ascending?length*j+j*j:3*length*j-j*j)/(2*length));
+    const start=curveStart(mode);
+    if(!hold||j<=hold.frame)return Math.floor((start*length*j+(100-start)*j*j)/(100*length));
     const p=hold.frame,h=hold.frames,R=length-p,Q=R-h;
     // Keep the selected source at the plateau; use a rational virtual
     // clock after it so equality at integer source boundaries stays exact.
     const u=p*Q+Math.max(0,j-p-h)*R;
-    return Math.floor((ascending?length*u*Q+u*u:3*length*u*Q-u*u)/(2*length*Q*Q));
+    return Math.floor((start*length*u*Q+(100-start)*u*u)/(100*length*Q*Q));
   };
   const active=c=>!!c&&(!!c.speedCurve||c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
@@ -85,6 +93,10 @@
     halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5×·0.75× 또는 1×로 바꿔 모션 보간을 해제하세요.',
     halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
     halfMotionChecking:'모션 보간 필터 지원 확인 중…',
+    curveCustom:'사용자 지정 연속 속도 곡선 (무음)',
+    curveStartRate:'시작 속도 (%)',
+    curveCustomInvalid:'시작 속도를 25–175 사이의 정수(100 제외)로 입력하세요.',
+    curveCustomNote:'끝 속도를 200에서 시작 속도를 뺀 값으로 맞춰 길이와 원본 범위를 유지해요. 이 클립의 소리는 제외됩니다.',
     curveAscending:'연속 속도 곡선 0.5× → 1.5× (무음)',
     curveHold:'연속 속도 곡선 + 정지 구간 (무음)',
     curveHoldNote:'선택한 프레임을 지정한 만큼 더 유지합니다. 뒤의 곡선을 압축해 원본 인·아웃과 타임라인 길이를 유지해요.',
@@ -124,6 +136,10 @@
     halfMotionConflict:'Choose ordinary 0.5×, 0.75×, or 1× to remove interpolation before using another speed.',
     halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',
     halfMotionChecking:'Checking motion interpolation filter support…',
+    curveCustom:'Custom continuous speed curve (silent)',
+    curveStartRate:'Starting speed (%)',
+    curveCustomInvalid:'Enter a whole starting speed from 25 to 175, excluding 100.',
+    curveCustomNote:'The ending speed is 200 minus the start, preserving duration and source range. This clip is muted.',
     curveAscending:'Continuous speed curve 0.5× → 1.5× (silent)',
     curveHold:'Continuous speed curve + held section (silent)',
     curveHoldNote:'Hold the selected frame for extra frames, then compress the remaining curve to keep source In, Out and timeline duration.',
@@ -142,14 +158,14 @@
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
     restricted:'Set the clip back to 1× before using this edit.'};
   const words=()=>document.documentElement.lang==='en'?en:ko;
-  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null,holdOptions=null){
+  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null,holdOptions=null,customRate=null){
     const error=key=>({error:key});
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&c.effects?.some(f=>f.type==='noiseGrain'&&f.grainAnimate===true))return error('animatedGrain');
     if(c.maskSourceSpan)return error('trackedStepLocked');
-    if(mode!=='100'&&!curveMode(mode)&&mode!==HOLD&&
+    if(mode!=='100'&&!curveMode(mode)&&mode!==CUSTOM&&mode!==HOLD&&
        (c.maskKeys?.length&&mode!=='two-step'||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(c.frameInterpolation&&!['50','75','100',INTERPOLATE,THREE_QUARTER].includes(mode))return error('halfMotionConflict');
@@ -165,8 +181,9 @@
          w*h*(count+src%fps)*(quarter?2:1)>30_000_000)return error(blocked);
       return {percent,frameInterpolation:'motion',source:[src,src+count]};
     }
-    if(curveMode(mode)||mode===HOLD){
-      const direction=mode===HOLD?(curveMode(c.speedCurve)?c.speedCurve:CURVE):mode;
+    if(curveMode(mode)||mode===HOLD||mode===CUSTOM){
+      if(mode===CUSTOM&&!customValue(customRate))return error('curveCustomInvalid');
+      const direction=mode===HOLD?(curveMode(c.speedCurve)?c.speedCurve:CURVE):mode===CUSTOM?CUSTOM+'-'+customRate:mode;
       if(mode!==HOLD&&c.speedCurve===direction&&!c.curveHold)return error('unchanged');
       if(mode===HOLD&&c.maskKeys?.length)return error('curveHoldMask');
       if(active(c)&&!curveMode(c.speedCurve)||curveConflict(c))return error('curveConflict');
@@ -243,6 +260,10 @@
     const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
     const curve=node('option',select);curve.value=CURVE;
     const ascending=node('option',select);ascending.value=ASCENDING;
+    const custom=node('option',select);custom.value=CUSTOM;
+    const customRow=node('label',row);customRow.hidden=true;
+    const customLabel=node('span',customRow),customInput=node('input',customRow,'clip-curve-custom-start');
+    customInput.type='number';customInput.min='25';customInput.max='175';customInput.step='1';
     const curveHold=node('option',select);curveHold.value=HOLD;
     const holdRow=node('div',form,'clip-curve-hold-fields');holdRow.className='precision-edit-row';holdRow.hidden=true;
     const holdPos=node('label',holdRow),holdPosLabel=node('span',holdPos),holdPosition=node('input',holdPos,'clip-curve-hold-position');
@@ -262,18 +283,20 @@
     function status(){
       const t=words(),x=get(), valid=x.clip?.id===id&&x.projectId===projectId;
       const out=interpolationMode(select.value)&&available!==true?{error:available===null?'halfMotionChecking':'halfMotionEngine'}:
-        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile,{frame:holdPosition.valueAsNumber,frames:holdFrames.valueAsNumber}):{error:'selection'};
+        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile,{frame:holdPosition.valueAsNumber,frames:holdFrames.valueAsNumber},customInput.valueAsNumber):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
+      customRow.hidden=select.value!==CUSTOM;customRow.style.display=customRow.hidden?'none':'';customInput.disabled=customRow.hidden;
       holdRow.hidden=select.value!==HOLD;holdRow.style.display=holdRow.hidden?'none':'';
       for(const input of [holdPosition,holdFrames])input.disabled=holdRow.hidden;
-      note.textContent=twoSteps.has(select.value)?t.twoStepNote:curveMode(select.value)?t.curveNote:select.value===HOLD?t.curveHoldNote:interpolationMode(select.value)?t.halfMotionNote:select.value==='reverse-audio'?t.reverseAudioNote:t.fixed;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CUSTOM?t.curveCustomNote:curveMode(select.value)?t.curveNote:select.value===HOLD?t.curveHoldNote:interpolationMode(select.value)?t.halfMotionNote:select.value==='reverse-audio'?t.reverseAudioNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
         (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
         :out.curveHold?t.holdSource+' '+out.heldSource+' · '+t.holdLength+' '+out.curveHold.frames+' · '+out.source.join(' → ')
         :out.hold!=null?(english?'Source frame ':'원본 프레임 ')+out.hold
         :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(out.reverseVideo?(out.reverseAudio?(english?' (inclusive; audio export only)':' (양끝 포함, 소리는 내보내기 전용)'):(english?' (inclusive; silent)':' (양끝 포함, 무음)')):(english?' (end excluded)':' (끝 제외)'));
+      if(!out.error&&select.value===CUSTOM)result.textContent+=' · '+customInput.value+'% → '+(200-customInput.valueAsNumber)+'%';
       return out;
     }
     function localize(){
@@ -281,16 +304,18 @@
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
-      motion.textContent=t.halfMotion;motionQuarter.textContent=t.threeQuarterMotion;curve.textContent=t.curve;ascending.textContent=t.curveAscending;curveHold.textContent=t.curveHold;holdPosLabel.textContent=t.holdStart;holdSizeLabel.textContent=t.holdLength;reverse.textContent=t.reverse;reverseAudio.textContent=t.reverseAudio;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      motion.textContent=t.halfMotion;motionQuarter.textContent=t.threeQuarterMotion;curve.textContent=t.curve;ascending.textContent=t.curveAscending;custom.textContent=t.curveCustom;customLabel.textContent=t.curveStartRate;curveHold.textContent=t.curveHold;holdPosLabel.textContent=t.holdStart;holdSizeLabel.textContent=t.holdLength;reverse.textContent=t.reverse;reverseAudio.textContent=t.reverseAudio;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=reverseAudio.disabled=curve.disabled=ascending.disabled=curveHold.disabled=motion.disabled=motionQuarter.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=reverseAudio.disabled=curve.disabled=ascending.disabled=custom.disabled=curveHold.disabled=motion.disabled=motionQuarter.disabled=x.clip?.kind!=='video';
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
       holdPosition.value=x.clip?.curveHold?.frame??Math.max(0,frame(x.playhead,x.fps)-frame(x.clip?.start??0,x.fps));
       holdFrames.value=x.clip?.curveHold?.frames??4;
-      select.value=x.clip?.frameInterpolation?(x.clip.ratePercent===75?THREE_QUARTER:INTERPOLATE):x.clip?.curveHold?HOLD:x.clip?.speedCurve??(x.clip?.reverseVideo?(x.clip?.reverseAudio?'reverse-audio':'reverse'):x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
+      customInput.value=curveStart(x.clip?.speedCurve)??65;
+      const initialCurve=x.clip?.speedCurve?.startsWith(CUSTOM+'-')?CUSTOM:x.clip?.speedCurve;
+      select.value=x.clip?.frameInterpolation?(x.clip.ratePercent===75?THREE_QUARTER:INTERPOLATE):x.clip?.curveHold?HOLD:initialCurve??(x.clip?.reverseVideo?(x.clip?.reverseAudio?'reverse-audio':'reverse'):x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
       dialog.showModal();localize();select.focus();
       if(available===null&&!checking){
         checking=true;
@@ -299,6 +324,7 @@
           .finally(()=>{checking=false;if(dialog.open)status();});
       }
     });
+    customInput.addEventListener('input',status);
     select.addEventListener('change',status);for(const input of [holdPosition,holdFrames])input.addEventListener('input',status);
     close.addEventListener('click',()=>dialog.close());
     form.addEventListener('submit',ev=>{

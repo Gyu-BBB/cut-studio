@@ -4,7 +4,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 const mode=process.argv[2]??'linear-150-50';
-assert.ok(['linear-50-150','linear-150-50'].includes(mode));
+const start=mode==='linear-50-150'?50:mode==='linear-150-50'?150:Number(mode.match(/^linear-custom-(\d+)$/)?.[1]);
+assert.ok(Number.isInteger(start)&&start>=25&&start<=175&&start!==100);
+const custom=mode.startsWith('linear-custom-');
 (async()=>{
  const c=await launch(),p=c.page;
  try{
@@ -56,7 +58,18 @@ assert.ok(['linear-50-150','linear-150-50'].includes(mode));
     plan({...clip,transition:{kind:'dissolve'}},asset).error];
   },{clip,asset});
   assert.deepEqual(blocked,['curveLimit','curveLimit','curveConflict','curveConflict','curveConflict']);
-  await p.click('#clip-retime');await p.select('#clip-retime-mode',mode);
+  await p.click('#clip-retime');await p.select('#clip-retime-mode',custom?'linear-custom':mode);
+  const setRate=async n=>p.$eval('#clip-curve-custom-start',(e,n)=>{
+   e.value=String(n);e.dispatchEvent(new Event('input',{bubbles:true}));
+  },n);
+  if(custom){
+   for(const bad of [24,100,176,75.5]){
+    await setRate(bad);
+    assert.ok(await p.$eval('#clip-retime-apply',e=>e.disabled));
+   }
+   await setRate(start);
+   assert.match(await p.$eval('#clip-retime-status',e=>e.textContent),new RegExp(start+'% → '+(200-start)+'%'));
+  }
   assert.match(await p.$eval('#clip-retime-status',n=>n.textContent),/37 → 98/);
   assert.equal(await p.$eval('#clip-retime-apply',n=>n.disabled),false);
   await p.click('#clip-retime-apply');
@@ -69,10 +82,17 @@ assert.ok(['linear-50-150','linear-150-50'].includes(mode));
   const disk=JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json')));
   assert.deepEqual(disk.clips.map(c=>[c.id,c.start,c.sourceIn,c.duration,c.speedCurve]),[['clip',3/30,37/30,61/30,mode]]);
   await p.reload({waitUntil:'networkidle0'});
+  if(custom){
+   await p.waitForSelector('.tl-clip');await p.$eval('.tl-clip',n=>n.focus());await p.keyboard.press('Enter');
+   await p.click('#clip-retime');
+   assert.equal(await p.$eval('#clip-retime-mode',e=>e.value),'linear-custom');
+   assert.equal(await p.$eval('#clip-curve-custom-start',e=>e.valueAsNumber),start);
+   await p.click('#clip-retime-close');
+  }
   const edge=await p.$eval('.tl-ruler .tl-line',e=>{const r=e.getBoundingClientRect();return [r.left,r.top+r.height/2,Number(document.querySelector('#timeline-zoom').value)];});
   // Independent rational reference: integral of the selected linear
   // speed envelope. No use of the shipping planner to calculate expectations.
-  const N=61, expected=Array.from({length:N},(_,j)=>37+Math.floor((mode==='linear-50-150'?N*j+j*j:3*N*j-j*j)/(2*N)));
+  const N=61, expected=Array.from({length:N},(_,j)=>37+Math.floor((start*N*j+(100-start)*j*j)/(100*N)));
   for(const i of [0,1,2,6,9,14,30,40,49,59,60]){
    const frame=i+3,want=expected[i];
    await p.mouse.click(edge[0]+frame*edge[2]/30,edge[1]);

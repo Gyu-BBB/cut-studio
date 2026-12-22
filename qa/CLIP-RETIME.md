@@ -122,6 +122,28 @@ identifier is rejected without changing the existing project. Pass `linear-50-15
 check to verify acceleration. A held section keeps the currently selected
 curve direction when the extra hold is applied.
 
+### Custom continuous speed curve (silent)
+
+Choose **Custom continuous speed curve** and enter an integer starting
+speed of **25–175%**, except 100%. For example, 137% eases down linearly
+to 63%; 67% increases to 133%. The end is always 200% minus the start.
+This maintains the selected source extent, timeline start and clip length
+without invisible content or empty frames. Choose 1× for no speed change.
+The clip remains silent in preview and export; no pitch-preserving audio,
+unrestricted control points or optical flow is implied.
+
+For start percent A and N timeline frames the source index is
+`In + floor((A*N*j + (100-A)*j*j) / (100*N))`. The endpoint
+S(N)=N is exact, but source frames can repeat or skip within the range.
+The existing hold retains the chosen direction and speed; its plateau
+compresses the remaining curve and still reaches the same exclusive Out.
+The existing eligible tracked masks follow that exact source clock.
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_linear_speed_curve_browser.cjs linear-custom-137`
+tests invalid UI values, reopen with the exact setting, pixel-coded preview
+and exported frames, and exact PCM silence. Unit renders cover extremes,
+near-flat curves, both slopes and held custom sections.
+
 ### Existing mask tracking under the continuous curve
 
 First run ordinary **position mask tracking at 1×** (or open a project

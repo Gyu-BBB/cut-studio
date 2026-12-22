@@ -1161,7 +1161,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
-                speed_curve=c.get('speedCurve') in clip_retime.CURVES
+                speed_curve=clip_retime.curve_start(c.get('speedCurve')) is not None
                 if audio_only and (kind not in ('audio','video') or volume<=0
                                    or not assets_by_id[c['assetId']]['hasAudio']
                                    or (not c.get('reverseAudio') and (c.get('audioDetached') or hold is not None
