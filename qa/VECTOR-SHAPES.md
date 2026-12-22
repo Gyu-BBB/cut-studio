@@ -1,0 +1,7 @@
+# GFX-13 · Editable vector-authored shapes
+
+Add **Vector shapes** from the timeline toolbar. Choose rectangle, ellipse, or a pen path. The bounded pen path accepts up to 12 normalized points and either straight or cubic Bézier segments, with separate control-handle coordinates. Click the pen preview to add a point or use the keyboard-accessible node controls. Close the path for fill, and choose fill and outline colors independently.
+
+The native graphic clip stores the authored geometry and a transparent antialiased working raster. Select it later and open **Edit vector shape** to change the shape, endpoints, handles or colors. Applying creates a new image without replacing the previous raster on disk. Original source files are unchanged. Normal transforms and the existing rendering/export pipeline use this raster. The raster is rendered at up to 2× project size (up to 3840 per side and 10 megapixels). A 720p shape has 2560×1440 working resolution and retains enough raster resolution at 2× timeline enlargement. Beyond the working resolution and in exported/interchanged files this is raster, not infinitely scalable SVG or editable Adobe vector interchange. No imported scripts or SVG.
+
+Mac Chrome test: `node qa/test_vector_shapes_browser.cjs`. Tests ellipse preview, saved pen handles and fill/stroke, post-reload edits, 2× enlargement, and PNG pixels for fill, stroke and transparent exterior.

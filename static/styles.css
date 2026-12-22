@@ -399,3 +399,11 @@
 #paint-strokes li>button{margin-left:12px}
 #paint-sheet.is-stroke-edit{background-color:#303137;background-image:repeating-conic-gradient(#45464b 0 25%,transparent 0 50%);background-size:16px 16px}
 .edit-brush-layer{margin:10px 14px}
+
+#vector-dialog{width:min(700px,94vw)}
+#vector-form{padding:10px 14px}
+#vector-canvas{display:block;width:min(100%,420px,calc(32vh * var(--vector-ratio, 1)));margin:6px auto;background:repeating-conic-gradient(#45464b 0 25%,#303137 0 50%) 0/16px 16px}
+.vector-controls,.vector-node{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#vector-bounds[hidden],#vector-path[hidden]{display:none}
+#vector-form input[type=number]{width:66px}
+#vector-nodes{max-height:128px;overflow:auto}

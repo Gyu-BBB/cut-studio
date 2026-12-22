@@ -1209,7 +1209,7 @@
     };
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
-  let editBrushLayer=()=>{};
+  let editBrushLayer=()=>{}, vectorEditor=null;
   function renderInspector(){
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
@@ -1220,6 +1220,11 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
+    if(clip?.kind==='image'&&clip.vectorDocument&&vectorEditor){
+      const button=el('button','edit-brush-layer',vectorEditor.editLabel());
+      button.id='vector-edit';button.type='button';button.addEventListener('click',()=>vectorEditor.open(clip.id));
+      $('inspector').append(button);
+    }
     if(clip?.kind==='image'&&clip.brushDocument){
       const button=el('button','edit-brush-layer',tr('브러시 획 편집'));
       button.id='paint-edit';button.type='button';button.addEventListener('click',()=>editBrushLayer(clip.id));
@@ -2042,6 +2047,44 @@
     if(!action)return;
     ev.preventDefault();
     if(!ev.repeat||allowRepeat)void action();
+  });
+  vectorEditor=window.CutStudioVector?.mount({
+    notify,
+    get:id=>{
+      const clip=id&&project.clips.find(c=>c.id===id);
+      if(id&&(!clip?.vectorDocument||clipLocked(clip)))return null;
+      const track=clip?project.tracks.find(t=>t.id===clip.trackId&&!t.locked):
+        [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.muted&&!t.locked)
+        ??[...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked);
+      if(!track){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return null;}
+      stop();
+      return {projectId:project.id,trackId:track.id,clipId:clip?.id,width:project.width,height:project.height,doc:clip?.vectorDocument,time:playhead};
+    },
+    commit:async (selection,doc,blob)=>{
+      const {trackId,clipId,projectId,time}=selection;
+      const track=project.tracks.find(t=>t.id===trackId&&!t.locked);
+      const item=clipId&&project.clips.find(c=>c.id===clipId&&c.trackId===trackId);
+      if(project.id!==projectId||!track||clipId&&!item)throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
+      const old=item?.assetId, replace=old&&!project.clips.some(c=>c.id!==clipId&&c.assetId===old);
+      if(!replace&&project.assets.length>=500||!item&&project.clips.length>=180)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('벡터 도형')+'.png')});
+      if(project.id!==projectId||track.locked||!project.tracks.includes(track)||item&&!project.clips.includes(item))throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
+      mutate(()=>{
+        project.assets.push(asset);
+        if(item){
+          item.vectorDocument=doc;item.assetId=asset.id;selected=item.id;
+          if(replace){
+            project.assets=project.assets.filter(a=>a.id!==old);
+            const folders=project.mediaBin?.assignments;
+            if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
+          }
+        }else{
+          const clip=normaliseClip({...baseClip(),id:uid(),trackId,assetId:asset.id,kind:'image',start:time,duration:4,vectorDocument:doc});
+          project.clips.push(clip);selected=clip.id;
+        }
+        activeTrack=trackId;
+      });
+    }
   });
   (() => {
     const dialog=$('paint-dialog'), ink=$('paint-ink'), bg=$('paint-backdrop');

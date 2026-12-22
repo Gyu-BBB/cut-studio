@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -74,7 +74,7 @@
       <div class="timeline-title"><svg><use href="#i-track"/></svg><h2 id="timeline-heading">타임라인</h2></div>
       <div class="tool-group" aria-label="편집 도구"><button id="undo" title="실행 취소 (⌘Z)" aria-label="실행 취소"><svg><use href="#i-undo"/></svg></button><button id="redo" title="다시 실행 (⇧⌘Z)" aria-label="다시 실행"><svg><use href="#i-redo"/></svg></button></div>
       <div class="tool-group" aria-label="클립 작업"><button id="split-clip" title="재생 헤드 위치에서 분할"><svg><use href="#i-cut"/></svg><span>분할</span></button><button id="delete-clip" title="선택 클립 삭제"><svg><use href="#i-trash"/></svg><span>삭제</span></button><button id="add-text" title="텍스트 클립 추가"><svg><use href="#i-text"/></svg><span>텍스트</span></button></div>
-      <div class="tool-group"><button id="paint-layer" title="브러시 레이어"><span>브러시</span></button></div><div class="tool-group" aria-label="트랙 추가"><button id="add-track" title="영상 트랙 추가"><svg><use href="#i-plus"/></svg><span>영상 트랙</span></button><button id="add-audio-track" title="오디오 트랙 추가"><svg><use href="#i-audio"/></svg><span>오디오 트랙</span></button></div>
+      <div class="tool-group"><button id="paint-layer" title="브러시 레이어"><span>브러시</span></button><button id="vector-layer" type="button" aria-haspopup="dialog">벡터 도형</button></div><div class="tool-group" aria-label="트랙 추가"><button id="add-track" title="영상 트랙 추가"><svg><use href="#i-plus"/></svg><span>영상 트랙</span></button><button id="add-audio-track" title="오디오 트랙 추가"><svg><use href="#i-audio"/></svg><span>오디오 트랙</span></button></div>
       <div class="tool-group"><button id="manage-tracks" type="button">트랙 관리</button><button id="open-layers" type="button" aria-haspopup="dialog">레이어 목록</button></div>
       <div class="tool-group">
         <button id="timeline-snap" type="button" aria-pressed="true" aria-label="경계 스냅">
@@ -172,6 +172,22 @@
     </div>
   </div>
 </dialog>
+<dialog id="vector-dialog" aria-labelledby="vector-heading">
+<header class="modal-head"><h2 id="vector-heading">벡터 도형</h2><button id="vector-close" type="button" aria-label="닫기" title="닫기">×</button></header>
+<form id="vector-form">
+  <label>도형<select id="vector-kind"><option value="rectangle">사각형</option><option value="ellipse">타원</option><option value="pen">펜 경로</option></select></label>
+  <canvas id="vector-canvas" aria-label="벡터 도형 미리보기"></canvas>
+  <div id="vector-bounds" class="vector-controls">
+    <label>X (%)<input id="vector-x" type="number" min="0" max="100" step=".01"></label><label>Y (%)<input id="vector-y" type="number" min="0" max="100" step=".01"></label>
+    <label>너비 (%)<input id="vector-width" type="number" min="1" max="100" step=".01"></label><label>높이 (%)<input id="vector-height" type="number" min="1" max="100" step=".01"></label>
+  </div>
+  <div id="vector-path" hidden><label><input id="vector-closed" type="checkbox">경로 닫기</label><button id="vector-node-add" type="button">점 추가</button><div id="vector-nodes"></div></div>
+  <div class="vector-controls"><label><input id="vector-fill-toggle" type="checkbox">채우기</label><input id="vector-fill" type="color" aria-label="채우기 색">
+    <label><input id="vector-stroke-toggle" type="checkbox">외곽선</label><input id="vector-stroke" type="color" aria-label="외곽선 색"><label>외곽선 굵기 (%)<input id="vector-stroke-width" type="number" min=".1" max="10" step=".01"></label>
+  </div>
+  <p id="vector-status" role="status"></p>
+  <div class="form-actions"><button class="primary" id="vector-save" type="submit">도형 적용</button></div>
+</form></dialog>
 <dialog id="paint-dialog" aria-labelledby="paint-heading">
   <header class="modal-head"><div><p>그래픽</p><h2 id="paint-heading">브러시 레이어</h2></div><button id="paint-close" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div id="paint-tools">
