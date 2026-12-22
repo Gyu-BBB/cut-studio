@@ -25,7 +25,7 @@ from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import premiere_cut_import, premiere_cut_export
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
-import curve_audio, png_sequence, image_sequence_import, webm_clock, native_aac_clock, native_wav_clock
+import fractional_project, curve_audio, png_sequence, image_sequence_import, webm_clock, native_aac_clock, native_wav_clock
 import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
@@ -797,6 +797,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     return asset_public(asset)
 
 def validate(d, *, isolated_assets=None):
+    if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:
+        raise ValueError('29.97 fps 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
     nested_project_store.reject(d)
     if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
@@ -2189,6 +2191,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route=='/api/native-tone-capabilities':
                 return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
+            if os.environ.get(fractional_project.MODE)=='1':
+                if route in ('/fractional-workbench.html','/fractional-workbench.js'):
+                    return self.file(STATIC/route[1:])
+                if route.startswith('/api/fractional/projects/'):
+                    return self.payload(200,{'project':fractional_project.open_project(DATA,route.rsplit('/',1)[1])})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-111'})
@@ -2319,6 +2326,16 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if os.environ.get(fractional_project.MODE)=='1' and self.path.startswith('/api/fractional/'):
+                raw=json.loads(self.data(8192))
+                if self.path=='/api/fractional/new':
+                    return self.payload(201,{'project':fractional_project.new_project(DATA,raw,write_json)})
+                if self.path=='/api/fractional/save':
+                    p=fractional_project.save(DATA,raw,write_json,read_asset,FFPROBE,file_input)
+                    return self.payload(200,{'project':p})
+                if self.path=='/api/fractional/render':
+                    b=fractional_project.render(DATA,raw,read_asset,FFPROBE,FFMPEG,file_input)
+                    return self.file(Path('fractional-2997.mp4'),approved_body=b)
             if self.path=='/api/retime-audition':
                 raw=json.loads(self.data(4096))
                 if (type(raw) is not dict or set(raw)!={'assetId','fps','inFrame','frames','speedCurve'}
