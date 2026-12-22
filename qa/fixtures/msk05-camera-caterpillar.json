@@ -1,0 +1,101 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:A_moving_caterpillar.webm&oldid=778567155",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/d/d7/A_moving_caterpillar.webm",
+  "author": "dcz",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "2765095518c9346eb8343afb4542b157cbd540d55e30e0f57fbf41ded21edc97",
+  "clip": {
+    "sourceIn": 0.5,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "visible inchworm excluding railing",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    7,
+    94,
+    35,
+    115
+  ],
+  "annotations": [
+    [
+      0,
+      9,
+      99,
+      34,
+      110
+    ],
+    [
+      12,
+      31,
+      101,
+      51,
+      114
+    ],
+    [
+      24,
+      46,
+      100,
+      65,
+      113
+    ],
+    [
+      36,
+      56,
+      102,
+      80,
+      113
+    ],
+    [
+      48,
+      66,
+      100,
+      80,
+      115
+    ],
+    [
+      60,
+      83,
+      106,
+      99,
+      121
+    ],
+    [
+      72,
+      98,
+      102,
+      114,
+      115
+    ],
+    [
+      84,
+      108,
+      99,
+      124,
+      114
+    ],
+    [
+      96,
+      102,
+      100,
+      135,
+      111
+    ],
+    [
+      108,
+      104,
+      96,
+      134,
+      108
+    ],
+    [
+      120,
+      119,
+      92,
+      147,
+      103
+    ]
+  ]
+}

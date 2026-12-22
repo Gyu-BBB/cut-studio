@@ -1,11 +1,11 @@
-// Mac: CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_real_object_mask_browser.cjs /path/to/original.webm [ball|dive|pivot]
+// Mac: CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_real_object_mask_browser.cjs /path/to/original.webm [ball|dive|pivot|caterpillar|snail]
 const {launch}=require('./test_audio_meter_browser.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const caseId=process.argv[3]||'ball';
-const fixtures={ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json'};
-assert.ok(Object.hasOwn(fixtures,caseId),'expected ball, dive or pivot case');
+const fixtures={ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json',caterpillar:'./fixtures/msk05-camera-caterpillar.json',snail:'./fixtures/msk05-camera-snail.json'};
+assert.ok(Object.hasOwn(fixtures,caseId),'unknown camera case');
 const fixture=require(fixtures[caseId]);
 const visible=fixture.annotations.filter(([,x])=>x!==null);
 const occluded=fixture.annotations.filter(([,x])=>x===null).map(([frame])=>frame);
@@ -27,6 +27,7 @@ function measure(box,ref){
   if(box[0]!==null)assert.ok(box.length===4&&box[0]>=0&&box[1]>=0&&box[2]>box[0]&&box[3]>box[1]&&box[2]<=width&&box[3]<=height);
  }
  const source=process.argv[2];
+ assert.ok(fs.statSync(source).size<=32*1024*1024);
  assert.equal(createHash('sha256').update(fs.readFileSync(source)).digest('hex'),fixture.originalSHA256);
  const c=await launch(),p=c.page;
  try{
@@ -83,7 +84,7 @@ function measure(box,ref){
    });
    results.push({mode,outcome:'accepted',medianIoU:round(med(points.map(x=>x.iou))),
                  medianCenterPx:round(med(points.map(x=>x.err))),maxCenterPx:round(Math.max(...points.map(x=>x.err))),
-                 centerDriftFrames:points.filter(x=>x.err>12).map(x=>x.frame),
+                 missFrames:points.filter(x=>x.err>10||x.iou<0.65).map(x=>x.frame),
                  unsuppressedOccludedFrames:occluded});
   }
   const fixed=visible.map(([, ...box])=>measure(seed,box));

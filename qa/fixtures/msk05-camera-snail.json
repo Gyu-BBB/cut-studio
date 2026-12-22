@@ -1,0 +1,87 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Cepaea_nemoralis_Footage.webm&oldid=853186284",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/8/8d/Cepaea_nemoralis_Footage.webm",
+  "author": "Rick Hoppmann",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "originalSHA256": "9c8f8b05b7afefffae9c9f2ad0ae6b4dbbdc36b95f7da47fc8229656073d9ba9",
+  "clip": {
+    "sourceIn": 0.5,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "visible upper yellow shell patch excluding darker exposed lower shell, body and foreground twig",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    19,
+    23,
+    63,
+    68
+  ],
+  "annotations": [
+    [
+      24,
+      21,
+      29,
+      60,
+      62
+    ],
+    [
+      36,
+      26,
+      32,
+      66,
+      64
+    ],
+    [
+      48,
+      32,
+      35,
+      79,
+      70
+    ],
+    [
+      60,
+      36,
+      33,
+      83,
+      70
+    ],
+    [
+      72,
+      38,
+      30,
+      82,
+      63
+    ],
+    [
+      84,
+      42,
+      25,
+      90,
+      63
+    ],
+    [
+      96,
+      44,
+      23,
+      94,
+      59
+    ],
+    [
+      108,
+      48,
+      22,
+      93,
+      63
+    ],
+    [
+      120,
+      50,
+      22,
+      92,
+      61
+    ]
+  ]
+}

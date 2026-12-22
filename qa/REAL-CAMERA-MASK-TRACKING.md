@@ -61,4 +61,26 @@ node qa/test_real_object_mask_browser.cjs /tmp/msk05-pivot.webm pivot
 
 모두 실제 Mac Chrome에서 HTTP 400을 받고 저장 후 부분 추적 키와 마스크 변경이 없음을 확인했습니다. 낮은 신뢰도의 결과를 남기지 않는 검증은 통과했지만, **회전 대상 추적에 실패한 것**입니다. 잠수 쪽은 전체 구간이 거절됐으므로 정확히 어느 프레임의 관측으로 거절됐는지 단정할 수 없습니다. 두 영상 모두 자동 궤적이 반환되지 않아 추적기 자체 IoU·이탈률은 산출하지 않았습니다. 고정 수치는 앱 추적 결과가 아닙니다.
 
-현재 **독립 촬영 원본 4편**입니다. 정량 추적 결과가 나온 원본은 첫 오리 한 편이며, 공·잠수 오리·풍력 날개는 앱이 자동 추적을 거절한 사례입니다. 독립 6편과 자연 가림 후 재획득, 각도/스케일 정량 성능, 조명 및 속도 다양성은 아직 남았습니다.
+## 독립 원본 5·6: 몸이 늘어나는 자벌레와 밝기가 바뀌는 달팽이
+
+- **dcz**, [A moving caterpillar](https://commons.wikimedia.org/w/index.php?title=File:A_moving_caterpillar.webm&oldid=778567155), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). 실촬영 원본에서 난간 위를 이동하는 자벌레의 보이는 윤곽만 표시(난간 제외). 얇은 대상이 펴졌다 오므라들며 움직입니다.
+- **Rick Hoppmann**, [Cepaea nemoralis Footage](https://commons.wikimedia.org/w/index.php?title=File:Cepaea_nemoralis_Footage.webm&oldid=853186284), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 실촬영 원본에서 앞쪽 가지와 달팽이 몸통을 제외한 노란 껍질 윗부분을 표시했습니다. 앞부분의 페이드인 때문에 상자를 신뢰할 수 없는 처음 두 표본(0·12)은 좌표를 달거나 가림으로 세지 않았습니다. 자연 조도 시험이 아니라 **영상 밝기 변화** 시험입니다.
+
+```sh
+curl -fL --max-filesize 11000000 --max-time 25 'https://upload.wikimedia.org/wikipedia/commons/d/d7/A_moving_caterpillar.webm' -o /tmp/msk05-caterpillar.webm
+curl -fL --max-filesize 11000000 --max-time 25 'https://upload.wikimedia.org/wikipedia/commons/8/8d/Cepaea_nemoralis_Footage.webm' -o /tmp/msk05-snail.webm
+export CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin
+node qa/test_real_object_mask_browser.cjs /tmp/msk05-caterpillar.webm caterpillar
+node qa/test_real_object_mask_browser.cjs /tmp/msk05-snail.webm snail
+```
+
+두 영상은 각각 0.5초부터 4.4초를 음성 없이 320×180/30fps로 변환합니다. 아래의 독립 좌표는 추적기를 실행하기 전에 같은 FFmpeg 필터 순서로 생성한 접촉 시트에서 육안으로 하나씩 표시한 기준입니다. 라벨 작성자는 한 명이며, 여러 사람의 일치도는 측정하지 않았습니다. 원본 파일은 SHA-256으로 확인하고 영상/프레임을 버전 관리에 포함하지 않습니다.
+
+| 케이스 | 수동 가시 상자 | 평행이동 | 회전·크기 | 고정 초기 상자 중심 오차 (중앙값/최대) |
+|---|---:|---|---|---:|
+| 자벌레 | 11 | HTTP 400 거절 | HTTP 400 거절 | 70.576 / 112.219 px |
+| 달팽이 | 9 | HTTP 400 거절 | HTTP 400 거절 | 19.449 / 30.265 px |
+
+새 2편에서 추적 판정은 **성공 0편, 거절 2편, 오차로 실패한 출력 궤적 0편**(모드별 총 4회 거절)입니다. 거절된 요청에는 부분 추적 키가 없으며, 실제 앱에서 저장해도 마스크 상태가 그대로인 것을 확인했습니다. 예측 상자가 없으므로 수동 검증점 20개에는 추적 IoU나 이탈률을 매길 수 없습니다. 여기서 실패하지 않았다는 뜻은 아닙니다. 향후 예측이 반환되면 같은 시험에서 IoU <0.65 또는 중심 오차 >10px인 프레임을 구분합니다.
+
+현재 **독립 촬영 원본 6편: 추적을 반환한 원본 1편, 전체를 거절한 원본 5편, 반환된 궤적의 표본 이탈이 확인된 원본 0편**입니다. 원본 하나에서 얻은 좌표나 같은 원본의 파생 영상은 개수에 보태지 않았습니다. 독립 4편과 자연 가림 후 재획득, 각도/스케일 정량 성능, 조명 및 속도 다양성은 아직 남았습니다.
