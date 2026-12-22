@@ -7,6 +7,8 @@ const {execFileSync,spawn} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
 const {createHash}=require('node:crypto');
 const {launch} = require('./test_audio_meter_browser.cjs');
+const guard=require('./full_4k_resource_gate.cjs');
+const os=require('node:os');
 const ff = process.env.FFMPEG || '/opt/homebrew/bin/ffmpeg';
 const fp = process.env.FFPROBE || '/opt/homebrew/bin/ffprobe';
 const late = process.argv.includes('--late'), scrub=process.argv.includes('--scrub-cache');
@@ -21,7 +23,6 @@ const LONG={start:full?0:288,seconds:full?duration:120,firstClip:full?0:24,
   frameCount:full?18000:3600,segments:full?50:10,
   freeStart:full?65:55,freeMin:full?45:40,rssMax:5500,
   renderMs:full?18*60_000:300000,decodeMs:full?6*60_000:120000,bytesMax:256*1024**2};
-const FULL_GATE={niceMin:12,startIdle:90,minIdle:15,otherCpuMax:200,diskMinGiB:2};
 let stopSignal=null;
 const checkStop=()=>{if(stopSignal)throw Error('Isolated QA interrupted by '+stopSignal);};
 const names = Array.from({length: count}, (_, i) => 'Volume-' + String(i + 1).padStart(2, '0') + '.mp4');
@@ -69,19 +70,21 @@ function temporaryOutputBytes(dir){
 function fullResources(){
  const hid=cmd('/usr/sbin/ioreg',['-r','-c','IOHIDSystem','-d','1']).toString();
  const idleSeconds=Number(hid.match(/"HIDIdleTime"\s*=\s*(\d+)/)?.[1])/1e9;
- const df=fs.statfsSync('/tmp'),diskFreeGiB=df.bsize*df.bavail/(1024**3);
+ const df=fs.statfsSync(os.tmpdir()),diskFreeGiB=df.bsize*df.bavail/(1024**3);
  const nice=Number(cmd('/bin/ps',['-o','nice=','-p',String(process.pid)]).toString().trim());
  return {idleSeconds:Math.round(idleSeconds),diskFreeGiB:Math.floor(diskFreeGiB),nice};
 }
 function gate(stage,{starting=false,file=null,serverTemp=null}={}){
  checkStop();
- const r=resources(), extra=full?fullResources():{};
- const bytes=file?fs.statSync(file).size:serverTemp?temporaryOutputBytes(serverTemp):0;
+ let r,extra,bytes;
+ try{
+  r=resources();extra=full?fullResources():{};
+  bytes=file?fs.statSync(file).size:serverTemp?temporaryOutputBytes(serverTemp):0;
+ }catch(e){if(full)throw new guard.Deferred(stage,['telemetry-unavailable']);throw e;}
+ if(full)return guard.checkFull(stage,{...r,...extra,bytes},LONG,starting);
  if(!Number.isFinite(r.freePercent)||r.freePercent<(starting?LONG.freeStart:LONG.freeMin)||
-   r.treeRssMiB>LONG.rssMax||r.otherFfmpeg.length||bytes>LONG.bytesMax||
-   (full&&(!Number.isFinite(extra.idleSeconds)||extra.idleSeconds<(starting?FULL_GATE.startIdle:FULL_GATE.minIdle)||
-     !Number.isFinite(extra.nice)||extra.nice<FULL_GATE.niceMin||extra.diskFreeGiB<FULL_GATE.diskMinGiB||
-     r.otherCpu>FULL_GATE.otherCpuMax)))throw Error('Bounded '+(full?'full ':'long ')+'4K gate stopped: '+JSON.stringify({stage,...r,...extra,bytes}));
+   r.treeRssMiB>LONG.rssMax||r.otherFfmpeg.length||bytes>LONG.bytesMax)
+   throw Error('Bounded long 4K gate stopped: '+JSON.stringify({stage,...r,bytes}));
  return {...r,...extra,bytes};
 }
 function monitoredDecode(file,args,maxBuffer){
@@ -173,13 +176,9 @@ async function verifyLongAudio(file){
  return {audio,signals};
 }
 module.exports={verifyLongOutput,verifyLongAudio,verifyPresentationTicks,tone};
-if(require.main===module)(async () => {
+async function runBenchmark(){
  process.env.CUT_STUDIO_QA_LOOPBACK_ONLY = '1';
- if(full){
-  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{stopSignal=signal;});
- }
- if(long)phase('long_precheck',gate('before fixtures',{starting:true}));
- if(fullCheck)return;
+ if(long&&!full)phase('long_precheck',gate('before fixtures',{starting:true}));
  const c = await launch({isolatedServerTemp:long}), p = c.page, hosts = {chip: sys('machdep.cpu.brand_string'), memoryGiB: Number(sys('hw.memsize')) / 1024 ** 3};
  const responseErrors = [], sample = resources;
  const measurements = [sample()];
@@ -218,6 +217,7 @@ if(require.main===module)(async () => {
   let start = performance.now();
   // Ten mostly sequential local uploads per batch to preserve real browser upload entry point.
   for (let i=0;i<files.length;i+=10) {
+   if(full)gate('media import '+i);
    await (await p.$('#media-input')).uploadFile(...files.slice(i,i+10));
    await complete(i+10);
   }
@@ -232,6 +232,7 @@ if(require.main===module)(async () => {
   }
   start = performance.now();
   for (const [i, name] of names.entries()) {
+   if(full&&i%10===0)gate('place clips '+i);
    await seek(i*clipSeconds);
    const id = await p.$$eval('.asset-card',(cards,name)=>cards.find(e=>e.querySelector('.asset-name')?.textContent===name)?.dataset.assetId,name);
    assert.ok(id, name);
@@ -386,4 +387,24 @@ if(require.main===module)(async () => {
   }
   await c.cleanup();
  }
-})().catch(error => { console.error(error); process.exitCode=1; });
+}
+if(require.main===module)(async()=>{
+ if(!full)return runBenchmark();
+ for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{stopSignal=signal;});
+ if(fullCheck)guard.readReadiness();
+ const lease=fullCheck?null:guard.acquire();
+ let complete=false;
+ try{
+  await guard.onlyWhenQuiet({
+   sample:i=>gate('quiet sample '+(i+1),{starting:true}),wait:sleep,
+   work:async reports=>{
+    phase('full_ready',{observations:reports,checkOnly:fullCheck,retryScheduled:false});
+    if(!fullCheck)await runBenchmark();
+   },
+  });
+  complete=true;
+ }finally{lease?.release({deferred:!complete});}
+})().catch(error => {
+ if(error instanceof guard.Deferred){console.log(JSON.stringify(error.report()));process.exitCode=75;}
+ else {console.error(error);process.exitCode=1;}
+});

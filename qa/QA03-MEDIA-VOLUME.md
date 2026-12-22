@@ -157,8 +157,12 @@ PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 14 node qa/benchmark_media_volume.c
 PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 14 node qa/benchmark_media_volume.cjs --full-4k
 ```
 
-The precheck makes no fixtures, starts no server/browser and does not submit a
-job. The full variant opens the isolated 50-source, 600s project and clicks the
+The read-only precheck makes no fixtures, starts no server/browser and does
+not submit a job. Both commands require three passing quiet observations,
+two seconds apart; a failed observation immediately returns
+`phase: full_deferred`, actionable reason codes, exit status **75**, and
+`retryScheduled: false`. A ready precheck applies only to those observations
+and is not a reservation. Do not loop on exit 75. The full variant opens the isolated 50-source, 600s project and clicks the
 normal **entire project** output button for 3840×2160 HEVC VideoToolbox 30 fps
 with no software fallback, not a selected range or a padded one-source file.
 It demands 18,000 exact video packet PTS positions/durations, full native
@@ -174,6 +178,14 @@ process niceness at least 12. While rendering/decoding, a one-second gate
 stops the isolated workload on less than 45% free memory, less than 15 seconds
 of HID idle, over 5,500 MiB of summed isolated RSS, another FFmpeg/FFprobe,
 outside CPU above 200%, or output/temporary export over 256 MiB.
+The full run also checks resources every five fixture encodes, at each upload
+batch, and every ten clip placements. An owner-only temporary lease prevents
+two full runs on the same login; an interrupted or failed full invocation
+records a five-minute cooldown instead of retrying. If an abrupt kill leaves
+the lease active, first verify there is no full session; otherwise keep the
+guard closed. The check-only mode never creates the lease or cooldown.
+`node --test qa/test_full_4k_resource_gate.cjs` proves the no-work behavior
+with synthetic telemetry.
 The render cap is 18 minutes and each verification decode cap is 6 minutes;
 Control-C stops through the isolated cancel path. The idle/CPU observations are
 conservative heuristics, not proof a person is not working or OS-enforced
@@ -191,3 +203,12 @@ started. The exact 18,000-position packet timing oracle is independently
 unit-tested with reordered, duplicate, missing, off-grid and wrong-duration
 examples (`node qa/test_volume_tone_window.cjs`). The earlier verified
 120s range remains the longest 50-source-project export evidence.
+
+
+The newer guard's single Mac read-only verification exited 75 on its first
+sample (295% outside CPU and an outside media worker, 70% free memory).
+No browser, fixture or render started and no retry was scheduled.
+Read-only container headers still report the preserved 120-second synthetic
+file as 3840×2160 HEVC 30 fps, 3,600 video frames, with 120 seconds of AAC;
+this hardware/format check did not decode the output again and is not new
+performance or a full 600-second result.
