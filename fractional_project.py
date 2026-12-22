@@ -10,6 +10,7 @@ import uuid
 
 import clip_retime
 import native_aac_clock
+import source_df
 
 PROFILE='30000/1001'
 FRAME_DURATION=F(1001,30000)
@@ -47,7 +48,9 @@ def _id(value,pattern):
 
 
 def validate(raw):
-    if (type(raw) is not dict or set(raw)!={'schema','id','name','frameRate','width','height','revision','cuts'}
+    keys={'schema','id','name','frameRate','width','height','revision','cuts'}
+    if (type(raw) is not dict or set(raw)-{'startTimecode'}!=keys
+        or ('startTimecode' in raw and not source_df.label_ok(raw['startTimecode'],30,2))
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or raw['frameRate']!=PROFILE or type(raw['width']) is not int or type(raw['height']) is not int
@@ -102,9 +105,13 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False):
         return json.loads(result.stdout)
     try:
         streams=read(['-show_streams'])['streams']
-        if not 1<=len(streams)<=2 or needed is not None and len(streams)!=(2 if output_audio else 1):
+        videos=[v for v in streams if v.get('codec_type')=='video']
+        audios=[a for a in streams if a.get('codec_type')=='audio']
+        clocks=[t for t in streams if t.get('codec_type')=='data' and t.get('codec_tag_string')=='tmcd']
+        if (len(videos)!=1 or len(audios)>1 or len(clocks)>1 or len(streams)!=1+len(audios)+len(clocks)
+            or needed is not None and (clocks or bool(audios)!=output_audio)):
             raise ValueError(MEDIA)
-        v=streams[0]
+        v=videos[0]
         data=(v.get('codec_type'),v.get('codec_name'),v.get('codec_tag_string'),v.get('pix_fmt'),
               v.get('sample_aspect_ratio'),v.get('color_range'),v.get('color_space'),
               v.get('color_primaries'),v.get('color_transfer'),v.get('field_order'))
@@ -120,9 +127,17 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False):
         if len(records)!=frames or any(F(row['best_effort_timestamp'])*tb!=i*FRAME_DURATION
             or F(row['duration'])*tb!=FRAME_DURATION for i,row in enumerate(records)):
             raise ValueError(MEDIA)
+        clock=None
+        if clocks:
+            clock=source_df.verify(path,ffprobe,file_input)
+            if clock['mode']!='2997-df' or clock['frameCount']!=frames:raise ValueError(MEDIA)
+            clock=clock['start']
+        elif v.get('tags',{}).get('timecode'):
+            # A label without a verified native track is not source clock proof.
+            raise ValueError(MEDIA)
         audio_samples=0
-        if len(streams)==2:
-            a=streams[1]
+        if audios:
+            a=audios[0]
             if (a.get('codec_type')!='audio' or a.get('channels')!=2 or a.get('channel_layout')!='stereo'
                 or a.get('sample_rate')!='48000' or a.get('time_base')!='1/48000' or a.get('start_pts')!=0
                 or type(a.get('duration_ts')) is not int):
@@ -139,9 +154,25 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False):
                 if (not clip_retime.reverse_audio_packets(packets['packets'],audio_samples)
                     or native_aac_clock.verify(path,{'streams':streams},ffprobe,file_input('.mp4'))!=audio_samples):
                     raise ValueError(AUDIO)
-        return frames,audio_samples
+        return frames,audio_samples,clock
     except (KeyError,TypeError,ValueError,ZeroDivisionError,subprocess.SubprocessError,OSError) as exc:
         raise ValueError(AUDIO if str(exc)==AUDIO else MEDIA) from None
+
+
+def inspect_source(raw, read_asset, ffprobe, file_input):
+    if (type(raw) is not dict or set(raw)!={'assetId','width','height'} or not _id(raw['assetId'],ASSET)
+        or type(raw['width']) is not int or type(raw['height']) is not int
+        or (raw['width'],raw['height']) not in DIMS):
+        raise ValueError(MEDIA)
+    if not WORK.acquire(blocking=False):raise ValueError(BUSY)
+    try:
+        try:a,path=read_asset(raw['assetId'])
+        except (FileNotFoundError,ValueError):raise ValueError(MEDIA) from None
+        if a.get('type')!='video':raise ValueError(MEDIA)
+        n,audio,clock=probe(path,ffprobe,file_input,(raw['width'],raw['height']))
+        if bool(a.get('hasAudio'))!=bool(audio):raise ValueError(AUDIO)
+        return {'assetId':raw['assetId'],'frameCount':n,'startTimecode':clock,'hasAudio':bool(audio)}
+    finally:WORK.release()
 
 
 def sources(project, read_asset, ffprobe, file_input):
@@ -152,7 +183,7 @@ def sources(project, read_asset, ffprobe, file_input):
             try:asset,path=read_asset(aid)
             except (FileNotFoundError,ValueError):raise ValueError(MEDIA) from None
             if asset.get('type')!='video':raise ValueError(MEDIA)
-            frame_count,audio_samples=probe(path,ffprobe,file_input,(project['width'],project['height']))
+            frame_count,audio_samples,_=probe(path,ffprobe,file_input,(project['width'],project['height']))
             if bool(asset.get('hasAudio'))!=bool(audio_samples):raise ValueError(AUDIO)
             result[aid]=(path,frame_count,audio_samples)
         end=clip['sourceInFrame']+clip['lengthFrames']

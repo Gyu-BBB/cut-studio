@@ -2405,6 +2405,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if os.environ.get(fractional_project.MODE)=='1' and self.path.startswith('/api/fractional/'):
                 raw=json.loads(self.data(8192))
+                if self.path=='/api/fractional/source':
+                    return self.payload(200,{'source':fractional_project.inspect_source(raw,read_asset,FFPROBE,file_input)})
                 if self.path=='/api/fractional/new':
                     return self.payload(201,{'project':fractional_project.new_project(DATA,raw,write_json)})
                 if self.path=='/api/fractional/save':
