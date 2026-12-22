@@ -15,6 +15,9 @@ window.CutStudioPresets=(()=>{
     file:['2MB 이하의 컷 스튜디오 프리셋 파일을 고르세요.','Choose a Cut Studio preset file up to 2 MB.'],
     changed:['선택한 클립이 바뀌어 프리셋을 적용하지 않았어요.','The selection changed. No preset was applied.'],
     items:['효과 {0}개, 위치 키 {1}개, 변형 키 {2}개','{0} effects, {1} position keys, {2} transform keys'],
+    inspect:['여러 프리셋 검사','Inspect preset files'],batchLimit:['최대 10개, 합계 8 MiB 이하로 선택하세요.','Choose up to 10 files totaling at most 8 MiB.'],
+    batchOk:['{0}개 사용 가능 / {1}개 검사 실패. 적용하거나 저장하지 않았어요.','{0} valid / {1} failed. Nothing was applied or saved.'],
+    version:['형식 버전 {0}','Format version {0}'],unsupported:['지원하지 않는 프리셋 형식 또는 버전이에요.','Unsupported preset format or version.'],
     lut:['LUT 포함','Includes LUT'],replace:['현재 클립의 해당 효과·모션 설정을 이 프리셋으로 교체할까요? 클립 위치와 원본 파일은 바뀌지 않아요.','Replace supported effects and motion on this clip? The original media and timeline timing stay unchanged.']};
   const tr=(k,...p)=>K[k][document.documentElement.lang==='en'?1:0].replace(/\{(\d+)\}/g,(_,i)=>String(p[i]??''));
   const make=(tag,label)=>{const el=document.createElement(tag);if(label)el.textContent=label;return el;};
@@ -47,6 +50,9 @@ window.CutStudioPresets=(()=>{
     const name=make('input');name.id='preset-title';name.placeholder=tr('pickName');name.maxLength=80;name.setAttribute('aria-label',tr('name'));
     const save=make('button',tr('export')), open=make('button',tr('import')), picker=make('input');
     save.type=open.type='button';save.id='preset-export';open.id='preset-import';picker.type='file';picker.id='preset-file';picker.accept='.json,application/json';picker.hidden=true;
+    const inspect=make('button',tr('inspect')), batch=make('input'), report=make('div'), status=make('p'), results=make('ul');
+    inspect.id='preset-inspect';inspect.type='button';batch.id='preset-inspect-files';batch.type='file';batch.multiple=true;batch.hidden=true;batch.accept=picker.accept;
+    report.id='preset-inspect-report';report.hidden=true;status.setAttribute('role','status');report.append(status,results);
     const library=make('div');library.className='ceiActions';
     const select=make('select');select.id='preset-library';select.setAttribute('aria-label',tr('library'));
     const remember=make('button',tr('saveNamed')), apply=make('button',tr('loadNamed')), remove=make('button',tr('removeNamed'));
@@ -54,7 +60,7 @@ window.CutStudioPresets=(()=>{
     for(const btn of [remember,apply,remove])btn.type='button';
     function mode(){
       const hasPreset=select.value!=='';
-      for(const btn of [save,open,remember])btn.disabled=busy;
+      for(const btn of [save,open,remember,inspect])btn.disabled=busy;
       for(const btn of [apply,remove])btn.disabled=busy||!hasPreset;
     }
     function choices(selected=''){
@@ -70,7 +76,7 @@ window.CutStudioPresets=(()=>{
     const stillSelected=()=>getSelection().id===pid&&getSelection().clip?.id===clip.id&&!getSelection().locked;
     const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
       busy=false;
-      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named']){
+      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-inspect']){
         const b=document.getElementById(k);
         if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named')&&!document.getElementById('preset-library')?.value;
       }
@@ -114,16 +120,45 @@ window.CutStudioPresets=(()=>{
       const a=make('a');a.href=uri;a.download=(preset.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+'.cutpreset.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
     }));
+    async function readPreset(file){
+      if(file.size>capacity||!file.name.toLowerCase().endsWith('.json'))throw Error(tr('file'));
+      try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));}
+      catch{throw Error(tr('file'));}
+    }
+    inspect.addEventListener('click',()=>batch.click());
+    batch.addEventListener('change',()=>{
+      const files=[...batch.files];batch.value='';if(!files.length)return;
+      void run(async()=>{
+        report.hidden=false;results.replaceChildren();status.textContent='';
+        if(files.length>10||files.reduce((n,file)=>n+file.size,0)>8*1024**2){status.textContent=tr('batchLimit');return;}
+        let valid=0;
+        for(const file of files){
+          if(!report.isConnected)return;
+          const li=make('li');let detail;
+          try{
+            const preset=await readPreset(file);
+            if(preset?.schema!=='cut-studio.visual-preset')throw Error(tr('unsupported'));
+            if(preset.version!==1)throw Error((Number.isSafeInteger(preset.version)?tr('version',preset.version)+' · ':'')+tr('unsupported'));
+            const {summary}=await api('/api/preset/check',preset);
+            detail=[summary.name,tr('version',preset.version),tr('items',summary.effects,summary.motion,summary.transform),summary.lut?tr('lut'):null].filter(Boolean).join(' · ');
+            li.dataset.result='valid';valid++;
+          }catch(e){
+            detail=e.message;li.dataset.result='invalid';
+          }
+          li.textContent=file.name+': '+detail;
+          results.append(li);
+        }
+        status.textContent=tr('batchOk',valid,files.length-valid);
+      });
+    });
     open.addEventListener('click',()=>picker.click());
     picker.addEventListener('change',()=>{
       const file=picker.files?.[0];picker.value='';if(!file)return;
       void run(async()=>{
-        if(file.size>2*1024**2||!file.name.toLowerCase().endsWith('.json'))throw Error(tr('file'));
-        let preset;try{const payload=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());preset=JSON.parse(payload);}catch{throw Error(tr('file'));}
-        await applyPreset(preset);
+        await applyPreset(await readPreset(file));
       });
     });
-    row.append(save,open,picker);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row);root.append(section);
+    row.append(save,open,picker,inspect,batch);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row,report);root.append(section);
   }
   return Object.freeze({mount,render});
 })();
