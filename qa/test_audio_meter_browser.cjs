@@ -3,7 +3,7 @@ const fs=require('node:fs'), path=require('node:path'), child=require('node:chil
 const os=require('node:os');
 const puppeteer=require(process.env.CUT_STUDIO_PUPPETEER||path.join(os.homedir(),'workspace/projects/local-ai-tools/hyperframes/node_modules/puppeteer-core'));
 const app=path.resolve(__dirname,'..');
-async function launch(){
+async function launch({verifyNetworkGuard=false}={}){
   const store=fs.mkdtempSync(path.join(os.tmpdir(),'cut-studio-meter-'));
   const server=child.spawn(process.env.PYTHON||'python3',[path.join(app,'server.py'),'--port','0'],{
     cwd:app, env:{...process.env,CUT_STUDIO_DATA:store,PYTHONDONTWRITEBYTECODE:'1'},
@@ -37,8 +37,10 @@ async function launch(){
       args:['--disable-background-networking','--disable-component-update']
     });
     const page=await browser.newPage(),errors=[];
+    if(verifyNetworkGuard)assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
     if(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'){
       await page.setBypassServiceWorker(true);
+      await page.setCacheEnabled(false);
       await page.setRequestInterception(true);
       const origin=new URL(info).origin;
       page.on('request',r=>{
@@ -49,6 +51,18 @@ async function launch(){
         externalRequests.add(url.protocol+'//'+url.host);
         return r.abort('blockedbyclient');
       });
+      if(verifyNetworkGuard){
+        // Control requests are observed in this dedicated profile only.
+        // .invalid is reserved and the neighboring loopback port is not this app.
+        const probes=['https://cut-studio-offline.invalid/probe','http://127.0.0.1:12345/probe'];
+        await page.goto(info,{waitUntil:'networkidle0'});
+        assert.deepEqual([...externalRequests],[]);
+        for(const url of probes){
+          const expected=new URL(url).origin;
+          await assert.rejects(page.goto(url,{waitUntil:'domcontentloaded',timeout:5000}),/ERR_BLOCKED_BY_CLIENT/);
+          assert.ok(externalRequests.delete(expected),'probe did not hit the explicit network interceptor');
+        }
+      }
     }
     page.on('pageerror',e=>errors.push(e.message));
     page.on('dialog',d=>d.accept());
