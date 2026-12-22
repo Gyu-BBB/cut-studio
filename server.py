@@ -2754,6 +2754,13 @@ class Handler(BaseHTTPRequestHandler):
                 if (a.get('previewFilename') and not a.get('originalClockPreview')) or a.get('type')!='video':
                     raise ValueError(source_df.UNAVAILABLE)
                 return self.payload(200,{'clock':source_df.verify(path,FFPROBE,file_input)})
+            if self.path=='/api/audio/apple-au-self-check':
+                import apple_au_runtime_probe
+                req=json.loads(self.data(512))
+                if (type(req) is not dict or req.keys()!={'effect','approve'} or req['approve'] is not True
+                        or type(req['effect']) is not str or req['effect'] not in apple_au_runtime_probe.PLANS):
+                    raise ValueError('실행할 내장 Apple 필터를 선택하고 테스트 실행에 동의하세요.')
+                return self.payload(200,apple_au_runtime_probe.inspect(req['effect']))
             if self.path in ('/api/assets/apple-eq','/api/assets/apple-highpass','/api/assets/apple-dynamics'):
                 highpass=self.path.endswith('highpass')
                 dynamics=self.path.endswith('dynamics')

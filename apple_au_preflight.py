@@ -15,6 +15,7 @@ MAX_COMPONENTS = 256
 # effects and all vendor/extension discovery. No wildcard lookup or factory.
 UNITS = {
     "nbeq": ("Apple: AUNBandEQ", "kAudioUnitSubType_NBandEQ"),
+    "hpas": ("Apple: AUHipass", "kAudioUnitSubType_HighPassFilter"),
     "dcmp": ("Apple: AUDynamicsProcessor", "kAudioUnitSubType_DynamicsProcessor"),
     "lmtr": ("Apple: AUPeakLimiter", "kAudioUnitSubType_PeakLimiter"),
     "dely": ("Apple: AUDelay", "kAudioUnitSubType_Delay"),

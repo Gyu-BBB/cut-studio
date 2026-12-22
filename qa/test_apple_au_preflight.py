@@ -71,7 +71,7 @@ result = au.inspect()
 assert result['status'] == 'inspected', result
 assert result['runtimeAvailability'] == 'not-tested'
 assert result['hosting'] == 'unsupported'
-assert len(result['units']) == 5
+assert len(result['units']) == 6
 assert all(u['status'] == 'declared' for u in result['units']), result
 assert opened and opened[0] == str(au.MANIFEST)
 assert not any(type(entry) is str for entry in opened[1:]), opened
