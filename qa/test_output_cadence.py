@@ -21,3 +21,18 @@ class OutputCadenceTests(unittest.TestCase):
         self.assertEqual(cadence.video_filters(None,30,15),'')
         self.assertEqual(cadence.video_filters(24,30,15),
                          'tpad=stop_mode=clone:stop=1,fps=24:start_time=0:round=up,trim=end_frame=12,')
+
+    def test_exact_rational_export(self):
+        for rate,count in (("24000/1001",400),("30000/1001",500),("60000/1001",1000)):
+            with self.subTest(rate=rate):
+                self.assertEqual(cadence.choice(rate,"mp4",60,1001),rate)
+                self.assertEqual(cadence.frame_count(rate,60,1001),count)
+                self.assertIn(f"fps={rate}:start_time=0:round=up,trim=end_frame={count},",
+                              cadence.video_filters(rate,60,1001))
+                with self.assertRaisesRegex(ValueError,cadence.BAD_LENGTH):
+                    cadence.choice(rate,"mp4",60,1000)
+                with self.assertRaisesRegex(ValueError,cadence.BAD_FORMAT):
+                    cadence.choice(rate,"hevc",60,1001)
+        for bad in ("29.97","30000/1001 ",{"num":30000,"den":1001},"30000/1000"):
+            with self.assertRaisesRegex(ValueError,cadence.BAD_RATE):
+                cadence.choice(bad,"mp4",60,1001)

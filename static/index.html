@@ -564,7 +564,7 @@
       <select id="export-output-size" name="outputSize"><option value="">프로젝트와 같게</option><option value="1280x720">1280 × 720</option><option value="720x1280">720 × 1280</option><option value="720x720">720 × 720</option><option value="1920x1080">1920 × 1080</option><option value="1080x1920">1080 × 1920</option><option value="1080x1080">1080 × 1080</option><option value="3840x2160">3840 × 2160</option><option value="2160x3840">2160 × 3840</option></select>
     </label>
     <label class="export-format-choice" for="export-output-fps"><span><strong>출력 프레임 속도</strong><small>편집과 오디오 시간은 그대로 두고 영상만 다시 샘플링해요.</small></span>
-      <select id="export-output-fps" name="outputFps"><option value="">프로젝트와 같게</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option></select>
+      <select id="export-output-fps" name="outputFps"><option value="">프로젝트와 같게</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option><option value="24000/1001">23.976 fps (MP4)</option><option value="30000/1001">29.97 fps (MP4)</option><option value="60000/1001">59.94 fps (MP4)</option></select>
     </label>
     <label class="export-format-choice" for="export-video-bitrate"><span><strong>H.264 목표 영상 비트레이트</strong><small>500~80000 kbps. 비워 두면 기본 품질을 사용합니다. 실제 파일 비트레이트와 크기는 달라질 수 있어요.</small></span>
       <input id="export-video-bitrate" name="videoBitrateKbps" type="number" min="500" max="80000" step="1" inputmode="numeric" placeholder="기본값">

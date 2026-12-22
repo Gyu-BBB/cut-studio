@@ -2566,7 +2566,7 @@
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
   const loudnessPeaks=new Set(['-1','-2','-3']);
-  const outputFpsChoices=new Set(['','24','25','30','50','60']);
+  const outputFpsChoices=new Set(['','24','25','30','50','60','24000/1001','30000/1001','60000/1001']);
   let outputFps='', outputSize='';
   const sizeChoice=v=>[...formatForm.elements.outputSize.options].some(o=>o.value===v);
   try{
@@ -2674,7 +2674,7 @@
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
-        outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?Number(outputFps):null,
+        outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?(outputFps.includes('/')?outputFps:Number(outputFps)):null,
         videoBitrateKbps:selectedFormat==='mp4'&&videoBitrate?Number(videoBitrate):null,
         audioBitrateKbps:['mp4','hevc'].includes(selectedFormat)&&audioBitrate?Number(audioBitrate):null,
         loudnessTarget:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessTarget):null,

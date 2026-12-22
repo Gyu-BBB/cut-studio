@@ -9,7 +9,7 @@
   };
   const fail=(code)=>{throw new Error(code);};
   const bitrates=[96,128,192,256,320],targets=[-24,-23,-16,-14],peaks=[-1,-2,-3];
-  const frameRates=[24,25,30,50,60];
+  const frameRates=[24,25,30,50,60,"24000/1001","30000/1001","60000/1001"];
   const dimensions=['1280x720','720x1280','720x720','1920x1080','1080x1920','1080x1080','3840x2160','2160x3840'];
   const expandedKeys=['format','encodeAcceleration','videoBitrateKbps','audioBitrateKbps','loudnessTarget','loudnessPeak'];
   function preset(name,format,encodeAcceleration,extra=null){
@@ -18,6 +18,7 @@
     if(!extra)return {kind,version:1,name:name.trim(),settings:{format,encodeAcceleration}};
     const {videoBitrateKbps:v,audioBitrateKbps:a,loudnessTarget:t,loudnessPeak:p,outputFps:fps,outputSize:size}=extra;
     if(fps!==undefined&&!(size!==undefined&&fps===null)&&!frameRates.includes(fps))fail('unsupported');
+    if(typeof fps==='string'&&format!=='mp4')fail('unsupported');
     if(size!==undefined&&!dimensions.includes(size))fail('unsupported');
     if(v!==null&&(format!=='mp4'||!Number.isInteger(v)||v<500||v>80000))fail('unsupported');
     if(a!==null&&(!['mp4','hevc'].includes(format)||!bitrates.includes(a)))fail('unsupported');
@@ -72,7 +73,7 @@
       const a=audioBitrateKbps.disabled||!audioBitrateKbps.value?null:Number(audioBitrateKbps.value);
       const t=loudness.value?Number(loudness.value):null;
       const p=t===null?null:Number(truePeak.value);
-      const fps=outputFps.value?Number(outputFps.value):undefined;
+      const fps=outputFps.value?(outputFps.value.includes('/')?outputFps.value:Number(outputFps.value)):undefined;
       const size=outputSize.value||undefined;
       return preset(name.value,format.value,encodeAcceleration.value,v===null&&a===null&&t===null&&fps===undefined&&size===undefined?null:
         {videoBitrateKbps:v,audioBitrateKbps:a,loudnessTarget:t,loudnessPeak:p,outputFps:fps,outputSize:size});

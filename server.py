@@ -1649,7 +1649,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     args+=['-map','[masterout]','-t',f'{effective:.6f}',*audio_stems.MASTER_CODEC,str(temp/audio_stems.MASTER_FILENAME)]
             else:
                 args+=['-map','[outa]','-t',f'{effective:.6f}',
-                       *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,str(result)]
+                       *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,*output_cadence.container_args(output_fps),str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
                 with LOCK:
                     already_cancelled=TASKS[token]['state']=='cancelled'
