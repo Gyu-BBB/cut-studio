@@ -1,4 +1,4 @@
-"""One bounded source-local adjustment recipe routed from higher to lower still-image tracks."""
+"""One bounded source-local adjustment recipe for selected lower still-image groups."""
 from __future__ import annotations
 import math
 import re
@@ -11,27 +11,37 @@ def unit(v):
     return type(v) in (int,float) and 0<=v<=1 and math.isfinite(v)
 
 def normalize(d, tracks):
-    if (type(d) is not dict or set(d)!={'version','ownerId','targetId','enabled','amount','bounds'}
-        or type(d['version']) is not int or d['version']!=1 or type(d['enabled']) is not bool
+    if (type(d) is not dict or type(d.get('version')) is not int or d['version'] not in (1,2)
+        or set(d)!={'version','ownerId','enabled','amount','bounds', 'targetId' if d['version']==1 else 'targetIds'}
+        or type(d['enabled']) is not bool
         or type(d['amount']) not in (int,float) or not -.5<=d['amount']<=.5 or not math.isfinite(d['amount'])):
         raise ValueError(INVALID)
-    for k in ('ownerId','targetId'):
-        if type(d[k]) is not str or not ID.fullmatch(d[k]):raise ValueError(INVALID)
-        track=tracks.get(d[k])
+    ids=targets(d)
+    if type(ids) is not list or not 1<=len(ids)<=8:raise ValueError(INVALID)
+    for track_id in [d['ownerId'],*ids]:
+        if type(track_id) is not str or not ID.fullmatch(track_id):raise ValueError(INVALID)
+        track=tracks.get(track_id)
         if not track or track.get('type')!='visual' or track.get('role')=='caption':raise ValueError(INVALID)
+    if len(set(ids))!=len(ids) or d['ownerId'] in ids:raise ValueError(INVALID)
     b=d['bounds']
-    if (d['ownerId']==d['targetId'] or type(b) is not list or len(b)!=4 or not all(unit(v) for v in b)
+    if (type(b) is not list or len(b)!=4 or not all(unit(v) for v in b)
         or b[2]<.01 or b[3]<.01 or b[0]+b[2]>1.000000001 or b[1]+b[3]>1.000000001):
         raise ValueError(INVALID)
-    return {**d,'bounds':b.copy()}
+    return {**d,'bounds':b.copy(),**({'targetIds':ids.copy()} if d['version']==2 else {})}
+
+def targets(d):
+    return [d['targetId']] if d['version']==1 else d['targetIds']
 
 def active(project):
     d=project.get('trackAdjustment')
     if not d or not d['enabled'] or not d['amount']:return None
     tracks=project['tracks'];ids=[t['id'] for t in tracks]
-    if d['ownerId'] not in ids or d['targetId'] not in ids:return None
-    o,t=ids.index(d['ownerId']),ids.index(d['targetId'])
-    return d if o>t and not tracks[o]['muted'] and not tracks[t]['muted'] else None
+    if d['ownerId'] not in ids:return None
+    o=ids.index(d['ownerId'])
+    if tracks[o]['muted']:return None
+    allowed=[track['id'] for track in tracks[:o] if not track['muted'] and track['id'] in targets(d)]
+    if not allowed:return None
+    return d if d['version']==1 else {**d,'targetIds':allowed}
 
 def supported(asset):
     return asset is not None and all(type(asset.get(k)) is int and 1<=asset[k]<=1920 for k in ('width','height'))

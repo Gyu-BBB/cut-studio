@@ -876,7 +876,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
-                        adjust=kind=='image' and routed and c['trackId']==routed['targetId'] and adjustment_layers.supported(a)
+                        adjust=kind=='image' and routed and c['trackId'] in adjustment_layers.targets(routed) and adjustment_layers.supported(a)
                         if adjust:
                             adjustment_pixels+=srcw*srch
                             if adjustment_pixels>24_000_000:

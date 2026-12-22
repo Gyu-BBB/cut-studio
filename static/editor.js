@@ -2085,8 +2085,11 @@
     get:()=>project,stop,notify,
     commit:recipe=>{
       const o=project.tracks.findIndex(t=>t.id===recipe.ownerId&&t.type==='visual'&&t.role!=='caption');
-      const t=project.tracks.findIndex(t=>t.id===recipe.targetId&&t.type==='visual'&&t.role!=='caption');
-      if(t<0||o<=t)return false;
+      const targets=recipe.version===2?recipe.targetIds:[recipe.targetId];
+      if(!targets.length||targets.some(id=>{
+        const t=project.tracks.findIndex(t=>t.id===id&&t.type==='visual'&&t.role!=='caption');
+        return t<0||o<=t;
+      }))return false;
       mutate(()=>{project.trackAdjustment=recipe;});return true;
     },
     clear:()=>{if(project.trackAdjustment)mutate(()=>{delete project.trackAdjustment;});}

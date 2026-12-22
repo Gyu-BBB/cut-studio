@@ -21,3 +21,21 @@ class AdjustmentLayerTest(unittest.TestCase):
                 adjustment_layers.normalize(dict(self.doc,**patch),self.map)
         self.assertTrue(adjustment_layers.supported({'width':1920,'height':1080}))
         self.assertFalse(adjustment_layers.supported({'width':3840,'height':2160}))
+
+    def test_group_route_preserves_membership_and_scopes_reordered_tracks(self):
+        second={'id':'second','type':'visual','muted':False}
+        peer={'id':'peer','type':'visual','muted':False}
+        track_map={**self.map,'second':second,'peer':peer}
+        d=dict(self.doc,version=2,targetIds=['target','second'])
+        del d['targetId']
+        a=adjustment_layers.normalize(d,track_map)
+        self.assertEqual(a,d)
+        self.assertIsNot(a['targetIds'],d['targetIds'])
+        self.assertEqual(adjustment_layers.active({'tracks':[self.target,peer,self.owner,second],
+                                                   'trackAdjustment':a})['targetIds'],['target'])
+        self.assertEqual(adjustment_layers.active({'tracks':[dict(self.target,muted=True),peer,second,self.owner],
+                                                   'trackAdjustment':a})['targetIds'],['second'])
+        self.assertEqual(a['targetIds'],['target','second'])
+        for ids in ([], 'target', ['target','target'], ['owner'], [['target']], ['missing'], ['target']*9):
+            with self.subTest(ids=ids),self.assertRaises(ValueError):
+                adjustment_layers.normalize(dict(a,targetIds=ids),track_map)

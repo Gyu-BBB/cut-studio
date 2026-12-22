@@ -397,6 +397,8 @@ window.CutStudioLocale = (() => {
   "제어 트랙보다 아래에 있는 한 영상 트랙의 정지 이미지만 보정합니다. 영상과 텍스트는 바뀌지 않습니다.": "Adjusts still images on one visual track below the control track. Video and text are unchanged.",
   "제어 트랙": "Control track",
   "대상 하위 트랙": "Target lower track",
+  "대상 하위 그룹": "Target lower groups",
+  "제어 트랙 아래에서 선택한 그룹의 정지 이미지만 보정합니다. 영상과 텍스트는 그대로 유지됩니다. 여러 그룹을 선택하려면 Command 또는 Ctrl을 누르세요.": "This adjusts still images only in the selected groups below the control track. Video and text are not changed. Hold Command or Ctrl to select multiple groups.",
   "보정 켜기": "Enable adjustment",
   "보정 설정 삭제": "Remove adjustment",
   "보정 적용": "Apply adjustment",
