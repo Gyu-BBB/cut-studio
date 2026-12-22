@@ -66,8 +66,53 @@ print(json.dumps(dict(version=otio.__version__,timeline=s.name,track=v.kind,n=le
   assert.deepEqual(parsed.spans,[['Gap',0,3,0],['Clip',3,8,4],['Gap',11,6,0],['Clip',17,12,6]]);
   assert.equal(parsed.urls.length,2);
   assert.ok(parsed.urls.every(u=>u.startsWith('file://')&&decodeURIComponent(u).includes(c.store+'/media/')));
+  const request={otio:fs.readFileSync(file,'utf8'),fps:24,width:1280,height:720,assetIds:[red.id,blue.id]};
+  const projects=()=>fs.readdirSync(path.dirname(disk)).sort();
+  const before=projects();
+  const inspect=body=>post('api/exchange/otio/import-preview',body);
+  const successful=await inspect(request);assert.equal(successful.status,200,await successful.clone().text());
+  const plan=await successful.json();
+  assert.deepEqual([plan.cuts,plan.gaps,plan.frames],[2,2,29]);
+  const rejectEdit=async mutate=>{
+   const otio=JSON.parse(request.otio);mutate(otio,otio.tracks.children[0].children);
+   const r=await inspect({...request,otio:JSON.stringify(otio)});
+   assert.equal(r.status,400,await r.clone().text());
+   assert.ok(!('project' in await r.json()));
+  };
+  for(const url of ['https://does-not-resolve.invalid/test.mp4','file:///etc/passwd','file:///tmp/not-a-project-source.mp4'])
+   await rejectEdit((_,cuts)=>cuts[1].media_references.DEFAULT_MEDIA.target_url=url);
+  await rejectEdit((_,cuts)=>cuts[1].effects=[{OTIO_SCHEMA:'LinearTimeWarp.1'}]);
+  await rejectEdit((_,cuts)=>cuts[1].markers=[{OTIO_SCHEMA:'Marker.2'}]);
+  await rejectEdit((_,cuts)=>cuts[1].source_range.start_time.value=3.1);
+  await rejectEdit((_,cuts)=>cuts[3].source_range.start_time.value=2000);
+  await rejectEdit((_,cuts)=>cuts.push(cuts[0]));
+  await rejectEdit((t)=>t.tracks.children.push(t.tracks.children[0]));
+  const partial=await inspect({...request,assetIds:[red.id]});assert.equal(partial.status,400,await partial.clone().text());
+  const wrongFps=await inspect({...request,fps:30});assert.equal(wrongFps.status,400,await wrongFps.clone().text());
+  assert.deepEqual(projects(),before);
+
+  let importing=false,importDialogs=0;
+  p.removeAllListeners('dialog');
+  p.on('dialog',d=>{assert.match(d.message(),/덮어쓰지 않아요|will not be overwritten/);
+   assert.match(d.message(),/2 \/ 2 \/ 29/);importDialogs++;void (importing?d.accept():d.dismiss());});
+  const choose=async()=>{
+    await p.click('#exchange-menu summary');
+    const [chooser]=await Promise.all([p.waitForFileChooser(),p.click('[data-action=import-otio]')]);
+    await chooser.accept([file]);
+  };
+  await choose();await wait(()=>importDialogs===1);
+  assert.deepEqual(projects(),before);
+  importing=true;await choose();
+  const imported=path.join(path.dirname(disk),await wait(()=>projects().find(f=>!before.includes(f))));
+  const saved=JSON.parse(fs.readFileSync(imported,'utf8'));
+  assert.notEqual(saved.id,id);assert.equal(saved.fps,24);
+  assert.deepEqual(saved.clips.map(x=>[x.assetId,x.start*24,x.duration*24,x.sourceIn*24]),
+   [[red.id,3,8,4],[blue.id,17,12,6]]);
+  await p.waitForFunction(id=>localStorage.getItem('cutStudioLast')===id,{},saved.id);
+  await p.reload({waitUntil:'networkidle0'});
+  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
   assert.deepEqual(fs.readFileSync(disk),orig);
   assert.deepEqual(c.errors,[]);
-  console.log('OTIO 0.18.1 parsed actual Chrome download with exact source/sequence ranges, leading/interior gap, local refs and atomic rejection');
+  console.log('OTIO 0.18.1 parsed actual Chrome download; guarded import cancels without saving, reopens exact source/sequence frames and rejects unsupported edits atomically');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

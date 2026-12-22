@@ -72,6 +72,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       notify(tr('XML 컷과 지원하는 제목을 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles as a new project.'));
     }catch(e){handleError(e);}
   });
+  let busy=false;
   const otio=document.createElement('button');otio.type='button';otio.dataset.action='export-otio';list.append(otio);
   function otioWords(){otio.textContent=tr('영상 컷 OTIO 내보내기','Export video cuts OTIO');}
   otioWords();window.addEventListener('cutstudio:language',otioWords);
@@ -88,6 +89,33 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       setTimeout(()=>URL.revokeObjectURL(url),5000);
       notify(tr('영상 컷 OTIO를 내보냈어요.','Video cuts OTIO exported.'));
     }catch(e){handleError(e);}
+  });
+  const otioImport=document.createElement('button');otioImport.type='button';otioImport.dataset.action='import-otio';
+  const otioPicker=document.createElement('input');otioPicker.type='file';otioPicker.accept='.otio';otioPicker.hidden=true;
+  list.append(otioImport);host.append(otioPicker);
+  const refreshOtioImport=()=>{otioImport.textContent=tr('영상 컷 OTIO 가져오기','Import video cuts OTIO');};
+  refreshOtioImport();window.addEventListener('cutstudio:language',refreshOtioImport);
+  otioImport.addEventListener('click',()=>{if(!busy){host.open=false;otioPicker.click();}});
+  otioPicker.addEventListener('change',async()=>{
+    const file=otioPicker.files?.[0];otioPicker.value='';if(!file||busy)return;
+    if(file.size>1_000_000){notify(tr('OTIO 파일은 1MB 이하만 지원해요.','OTIO must be no larger than 1 MB.'),true);return;}
+    busy=true;
+    try{
+      const {id,fps,width,height,assets}=getProject();
+      const assetIds=assets.map(a=>a.id);
+      const reply=await json('/api/exchange/otio/import-preview',{otio:await file.text(),fps,width,height,assetIds});
+      const latest=getProject();
+      if(latest.id!==id||latest.fps!==fps||latest.width!==width||latest.height!==height||
+          JSON.stringify(latest.assets.map(a=>a.id))!==JSON.stringify(assetIds))return;
+      const summary=tr('단일 무음 영상 트랙을 새 프로젝트로 가져올까요? 원래 프로젝트는 덮어쓰지 않아요.',
+        'Import one silent video track as a new project? The original will not be overwritten.');
+      const details=tr('컷 / 공백 / 전체 프레임: ','Cuts / gaps / total frames: ')+
+        [reply.cuts,reply.gaps,reply.frames].join(' / ')+' ('+reply.project.fps+' FPS)';
+      if(!window.confirm(summary+'\n'+details)||!safeToChange())return;
+      const saved=await json('/api/save',reply.project);loadProject(saved.project);
+      notify(tr('OTIO 영상 컷을 새 프로젝트로 가져왔어요.','Imported OTIO video cuts as a new project.'));
+    }catch(e){handleError(e);}
+    finally{busy=false;}
   });
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
   const edlPicker=document.createElement('input');edlPicker.type='file';edlPicker.accept='.edl,text/plain';edlPicker.hidden=true;
@@ -133,7 +161,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
                   tr('레코드 (절대 프레임)','Record (absolute frames)'),tr('길이 (프레임)','Length (frames)')];
     dfHead.replaceChildren(...labels.map(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;return th;}));
   };
-  let pendingEdl=null, busy=false;
+  let pendingEdl=null;
   async function showDropFrameReport(data){
     busy=true;
     dfBody.replaceChildren();dfTable.hidden=true;

@@ -7,3 +7,20 @@
 [Kdenlive 도움말](https://docs.kdenlive.org/en/user_interface/menu/file_menu.html)의 별도 OTIO 가져오기 UI를 통한 실제 열기는 검증하지 않았습니다. Kdenlive CLI의 --verify-file은 native 프로젝트 검증용입니다. 이 검증을 Kdenlive 프로젝트 왕복 또는 기능 동등성으로 보지 않습니다. 컷 스튜디오의 OTIO 가져오기도 이 변경에 포함하지 않았습니다.
 
 재실행: CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_OTIO_PYTHON=/tmp/otio-qa/bin/python node qa/test_otio_export_browser.cjs
+
+## Guarded import round-trip
+
+Keep the original media registered in the active project's bin and use the same
+dimensions and 24/25/30 fps as the OTIO. The exchange menu's **Import video cuts
+OTIO** previews the cut, gap, and total frame counts. Cancel does not write a
+project. Confirm saves a separate editable project; the active project's file is
+not overwritten. Missing originals are not imported or relinked automatically.
+The serialized target URL is compared byte-for-byte to a URI generated from an
+existing Cut Studio registry entry, never interpreted as a path or fetched.
+Unsupported fields, multiple tracks, audio, transitions, effects, markers,
+fractional/padded frames, and trailing gaps fail the whole import. Limit: 1 MB,
+180 cuts, 24 video sources, 30 minutes. No guarantee of OTIO from other editors:
+the file must match this strict subset. Kdenlive application interchange is not
+claimed. Browser QA exports the file, parses it with official OpenTimelineIO,
+cancels once, then imports the same file and checks persisted source and sequence
+frame positions after reopening.

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, exchange_preflight, otio_export, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
 import nested_preview, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
@@ -1653,6 +1653,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,run_exchange_export('fcpxml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/import':
                 return self.payload(200,fcpxml_import.import_fcpxml(json.loads(self.data(6*1024**2)),read_asset,validate))
+            if self.path=='/api/exchange/otio/import-preview':
+                deadline=time.monotonic()+15
+                return self.payload(200,otio_import.preview(json.loads(self.data(5*1024**2)),read_asset,
+                    lambda path:inspect_fcpxml_asset(path,deadline),validate))
             if self.path=='/api/exchange/otio/export':
                 return self.payload(200,run_exchange_export('otio',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/edl/export':
