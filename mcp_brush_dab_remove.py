@@ -40,7 +40,7 @@ def _bounds(stroke,w,h):
     return max(0,floor(x-r)),max(0,floor(y-r)),min(w,ceil(x+r)),min(h,ceil(y+r))
 
 
-def _plan(store,request,stroke_number):
+def _artwork(store,request,*,minimum=2):
     summary,_,_,project=store._read(request['projectId'],include_project=True)
     if summary['revision']!=request['expectedRevision']:raise ReadFault('REVISION_MISMATCH')
     state,error=_checked_clip(project,request,set(request))
@@ -55,12 +55,22 @@ def _plan(store,request,stroke_number):
     try:doc=normalize(clip.get('brushDocument'),asset)
     except ValueError:raise ReadFault('BRUSH_DAB_DOCUMENT_UNAVAILABLE') from None
     w,h=doc['width'],doc['height']
-    if max(w,h)>MAX_EDGE or w*h>MAX_PIXELS or not 2<=len(doc['strokes'])<=8 or stroke_number>len(doc['strokes']):
+    if max(w,h)>MAX_EDGE or w*h>MAX_PIXELS or not minimum<=len(doc['strokes'])<=8:
         raise ReadFault('BRUSH_DAB_DOCUMENT_UNSUPPORTED')
     boxes=[_bounds(s,w,h) for s in doc['strokes']]
+    _disjoint(boxes)
+    return saved,revision,clip,track,asset,doc,boxes
+
+
+def _disjoint(boxes):
     for i,(a,b,c,d) in enumerate(boxes):
         if a>=c or b>=d or any(max(a,j)<min(c,l) and max(b,k)<min(d,m) for j,k,l,m in boxes[:i]):
             raise ReadFault('BRUSH_DAB_OVERLAP_UNSUPPORTED')
+
+
+def _plan(store,request,stroke_number):
+    saved,revision,clip,track,asset,doc,boxes=_artwork(store,request)
+    if stroke_number>len(boxes):raise ReadFault('BRUSH_DAB_DOCUMENT_UNSUPPORTED')
     return (saved,clip,asset,doc,boxes),{'ok':True,'kind':'brush_dab_remove_preview','projectId':saved['id'],
         'revision':revision,'clipId':clip['id'],'trackId':track['id'],'strokeNumber':stroke_number,
         'remainingStrokeCount':len(boxes)-1,'filesVerified':False}
@@ -116,31 +126,38 @@ class ApprovedBrushDabRemoveCopyStore(GeneratedRasterCopyPublisher):
                 (w,h,profile,pixels),signatures=_registered_png(fd,old,source_sha256,opaque=False,
                     max_edge=MAX_EDGE,max_pixels=MAX_PIXELS,error_tag='BRUSH_DAB')
                 raw=encode(w,h,profile,_without_dab(pixels,w,boxes,stroke_number-1))
-                pid,aid=uuid4().hex,uuid4().hex
-                if pid==aid or _reserved_ids(project).intersection((pid,aid)):raise ReadFault('ID_COLLISION')
-                from server import store_media
-                with tempfile.TemporaryDirectory(prefix='cut-brush-dab-') as td:
-                    temp=Path(td);rendered=temp/'art.png';rendered.write_bytes(raw)
-                    asset=store_media(rendered,aid,'브러시 레이어.png',media_dir=temp,source_ext='.png')
-                    png=(temp/(aid+'.png')).read_bytes();sidecar=(temp/(aid+'.json')).read_bytes()
-                    if (png!=raw or not 0<len(sidecar)<=64*1024 or
-                        (asset['type'],asset['width'],asset['height'],asset['hasAudio'])!=('image',w,h,False)
-                        or asset.get('previewUrl')):
-                        raise ReadFault('BRUSH_DAB_GENERATION_FAILED')
-                    project['id']=pid;project['assets']=[asset]
-                    clip['assetId']=aid
-                    doc['strokes'].pop(stroke_number-1)
-                    clip['brushDocument']=normalize(doc,asset)
-                    assignments=project.get('mediaBin',{}).get('assignments')
-                    if type(assignments) is dict and old['id'] in assignments:
-                        assignments[aid]=assignments.pop(old['id'])
-                    result,payload=_validated_result(plan|{'kind':'brush_dab_remove_copy','projectId':pid,
-                        'sourceProjectId':project_id,'sourceRevision':expected_revision,'filesVerified':True,
-                        'revision':snapshot_revision(project),'project':project})
-                    if any(_signature(os.stat(n,dir_fd=fd,follow_symlinks=False))!=v for n,v in signatures.items()):
-                        raise ReadFault('BRUSH_DAB_SOURCE_CHANGED')
-                    self._publish_generated(png,sidecar,aid,payload,pid,project_id,expected_revision)
+                doc['strokes'].pop(stroke_number-1)
+                result=_publish(self,project,clip,old,doc,plan,raw,w,h,signatures,
+                                project_id,expected_revision,'brush_dab_remove_copy')
             except ReadFault:raise
             except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError):
                 raise ReadFault('BRUSH_DAB_GENERATION_FAILED') from None
             return {k:v for k,v in result.items() if k!='project'}
+
+
+def _publish(store,project,clip,old,doc,plan,raw,w,h,signatures,project_id,expected_revision,kind):
+    fd=store._media_fd
+    pid,aid=uuid4().hex,uuid4().hex
+    if pid==aid or _reserved_ids(project).intersection((pid,aid)):raise ReadFault('ID_COLLISION')
+    from server import store_media
+    with tempfile.TemporaryDirectory(prefix='cut-brush-dab-') as td:
+        temp=Path(td);rendered=temp/'art.png';rendered.write_bytes(raw)
+        asset=store_media(rendered,aid,'브러시 레이어.png',media_dir=temp,source_ext='.png')
+        png=(temp/(aid+'.png')).read_bytes();sidecar=(temp/(aid+'.json')).read_bytes()
+        if (png!=raw or not 0<len(sidecar)<=64*1024 or
+            (asset['type'],asset['width'],asset['height'],asset['hasAudio'])!=('image',w,h,False)
+            or asset.get('previewUrl')):
+            raise ReadFault('BRUSH_DAB_GENERATION_FAILED')
+        project['id']=pid;project['assets']=[asset]
+        clip['assetId']=aid
+        clip['brushDocument']=normalize(doc,asset)
+        assignments=project.get('mediaBin',{}).get('assignments')
+        if type(assignments) is dict and old['id'] in assignments:
+            assignments[aid]=assignments.pop(old['id'])
+        result,payload=_validated_result(plan|{'kind':kind,'projectId':pid,
+            'sourceProjectId':project_id,'sourceRevision':expected_revision,'filesVerified':True,
+            'revision':snapshot_revision(project),'project':project})
+        if any(_signature(os.stat(n,dir_fd=fd,follow_symlinks=False))!=v for n,v in signatures.items()):
+            raise ReadFault('BRUSH_DAB_SOURCE_CHANGED')
+        store._publish_generated(png,sidecar,aid,payload,pid,project_id,expected_revision)
+        return result
