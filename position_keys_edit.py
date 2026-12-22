@@ -11,13 +11,7 @@ _NEUTRAL={'x':.5,'y':.5,'rotation':0,'opacity':1,'brightness':0,'saturation':1,'
           'cropLeft':0,'cropRight':0,'cropTop':0,'cropBottom':0}
 
 
-def _preview(project,request):
-    if (type(request) is not dict or any(type(request.get(k)) is not int
-                                         or not 0<=request[k]<=100 for k in _COORDS)):
-        return None,_error('BAD_POSITION_KEYS_REQUEST')
-    state,error=_checked_clip(project,request,_FIELDS)
-    if error:return None,error
-    saved,revision,clip,track,clips,assets=state
+def _neutral_still_length(saved,clip,track,clips,assets):
     if error:=ordinary_visual_error(saved,clip,track,clips,assets,kinds=('image',)):
         return None,error
     if (track.get('muted') or track.get('hidden') or any(clip.get(k,v)!=v for k,v in _NEUTRAL.items())
@@ -28,6 +22,18 @@ def _preview(project,request):
     fps=saved['fps']
     length=_frame(clip.get('duration'),fps)
     if not 2<=length<=_MAX_FRAMES:return None,_error('POSITION_KEYS_LENGTH')
+    return length,None
+
+
+def _preview(project,request):
+    if (type(request) is not dict or any(type(request.get(k)) is not int
+                                         or not 0<=request[k]<=100 for k in _COORDS)):
+        return None,_error('BAD_POSITION_KEYS_REQUEST')
+    state,error=_checked_clip(project,request,_FIELDS)
+    if error:return None,error
+    saved,revision,clip,track,clips,assets=state
+    length,error=_neutral_still_length(saved,clip,track,clips,assets)
+    if error:return None,error
     x,y,end_x,end_y=(request[k] for k in _COORDS)
     if (x,y)==(end_x,end_y):return None,_error('POSITION_KEYS_NO_MOTION')
     return saved,{'ok':True,'kind':'position_keys_preview','projectId':saved['id'],'revision':revision,

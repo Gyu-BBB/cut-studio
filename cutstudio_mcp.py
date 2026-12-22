@@ -2757,6 +2757,38 @@ class PositionKeysCopy(PositionKeysFields):
     sourceRevision: str
 
 
+PositionEaseMode=Literal['linear','easeIn','easeOut','smooth','hold']
+
+
+class PositionEaseArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    easing: PositionEaseMode
+    expected_revision: Revision
+
+
+class PositionEaseFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    durationFrames: int
+    beforeEasing: PositionEaseMode
+    targetEasing: PositionEaseMode
+
+
+class PositionEasePreview(PositionEaseFields):
+    kind: Literal['position_ease_preview']
+
+
+class PositionEaseCopy(PositionEaseFields):
+    kind: Literal['position_ease_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 RotationDegrees=Annotated[int,Field(ge=ROTATION_MIN,le=ROTATION_MAX,strict=True)]
 
 
@@ -4271,8 +4303,10 @@ class ScopedToolServer(MCPServer):
         'apply_approved_color_dip_copy': (TypeAdapter(ColorDipArguments),ColorDipArguments.__required_keys__, 'INVALID_COLOR_DIP_COPY_ARGUMENTS'),
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
         'preview_position_keys': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_PREVIEW_ARGUMENTS'),
+        'preview_position_ease': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'apply_approved_position_keys_copy': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_COPY_ARGUMENTS'),
+        'apply_approved_position_ease_copy': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_rotation_copy': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_COPY_ARGUMENTS'),
         'preview_track_rename': (TypeAdapter(TrackRenameArguments),TrackRenameArguments.__required_keys__, 'INVALID_TRACK_RENAME_ARGUMENTS'),
@@ -4529,8 +4563,10 @@ def create_server(
     allow_clip_rotation_copy=False,
     allow_clip_position_preview=False,
     allow_position_keys_preview=False,
+    allow_position_ease_preview=False,
     allow_clip_position_copy=False,
     allow_position_keys_copy=False,
+    allow_position_ease_copy=False,
     allow_audio_fades_preview=False,
     allow_video_fades_preview=False,
     allow_dissolve_preview=False,
@@ -4731,8 +4767,10 @@ def create_server(
         allow_clip_rotation_copy,
         allow_clip_position_preview,
         allow_position_keys_preview,
+        allow_position_ease_preview,
         allow_clip_position_copy,
         allow_position_keys_copy,
+        allow_position_ease_copy,
         allow_audio_fades_preview,
         allow_video_fades_preview,
         allow_dissolve_preview,
@@ -4973,6 +5011,7 @@ def create_server(
         'Cut Studio Approved Color Dip Copy' if allow_color_dip_copy else
         'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else
         'Cut Studio Approved Position Keys Copy' if allow_position_keys_copy else
+        'Cut Studio Approved Position Ease Copy' if allow_position_ease_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
         'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else
         'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else
@@ -5023,6 +5062,7 @@ def create_server(
           + (' One reviewed dip to black or white may change in a new project only.' if allow_color_dip_copy else '')
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed position endpoint key pair may change in a new project only.' if allow_position_keys_copy else '')
+          + (' One reviewed position easing mode may change in a new project only.' if allow_position_ease_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
           + (' One reviewed clip brightness may change in a new project only.' if allow_clip_brightness_copy else '')
@@ -7027,6 +7067,29 @@ def create_server(
             try:return store.apply_approved_position_keys_copy(project_id,clip_id,track_id,start_x_percent,start_y_percent,end_x_percent,end_y_percent,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_position_ease_preview or allow_position_ease_copy:
+        @server.tool(annotations=safety)
+        def preview_position_ease(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                  easing:PositionEaseMode,
+                                  expected_revision:Revision)->PositionEasePreview:
+            """Preview a saved ordinary clip's exact X/Y frame-percent pair without processing pixels."""
+            try:return store.preview_position_ease(project_id,clip_id,track_id,easing,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_position_ease_copy:
+        from mcp_split_copy_store import ApprovedPositionEaseCopyStore
+        if not isinstance(store,ApprovedPositionEaseCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_position_ease_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              easing:PositionEaseMode,
+                                              expected_revision:Revision)->PositionEaseCopy:
+            """Set both reviewed X/Y coordinates in a new native project only; never touch media."""
+            try:return store.apply_approved_position_ease_copy(project_id,clip_id,track_id,easing,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_clip_rotation_preview or allow_clip_rotation_copy:
         @server.tool(annotations=safety)
         def preview_clip_rotation(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -7905,6 +7968,11 @@ def main():
     modes.add_argument('--approve-position-keys-copy',nargs=8,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_X_PERCENT','START_Y_PERCENT','END_X_PERCENT','END_Y_PERCENT','REVISION'),
                        help='Allow one reviewed position endpoint key pair in a new project only.')
+    modes.add_argument('--enable-position-ease-preview',action='store_true',
+                       help='Enable read-only exact-revision position easing mode preview.')
+    modes.add_argument('--approve-position-ease-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','EASING','REVISION'),
+                       help='Allow one reviewed position easing mode in a new project only.')
     modes.add_argument('--enable-clip-rotation-preview',action='store_true',
                        help='Enable read-only exact-revision clip rotation preview.')
     modes.add_argument('--approve-clip-rotation-copy',nargs=5,action='append',
@@ -8751,6 +8819,12 @@ def main():
             if any(not value.isascii() or not value.isdecimal() or len(value)>3 for value in (x,y,end_x,end_y)):
                 raise ReadFault('INVALID_POSITION_KEYS_COPY_APPROVAL')
             store=ApprovedPositionKeysCopyStore(args.data_root,(pid,cid,tid,int(x),int(y),int(end_x),int(end_y),rev))
+        elif args.approve_position_ease_copy is not None:
+            from mcp_split_copy_store import ApprovedPositionEaseCopyStore
+            if len(args.approve_position_ease_copy)!=1:
+                raise ReadFault('INVALID_POSITION_EASE_COPY_APPROVAL')
+            pid,cid,tid,easing,rev=args.approve_position_ease_copy[0]
+            store=ApprovedPositionEaseCopyStore(args.data_root,(pid,cid,tid,easing,rev))
         elif args.approve_clip_rotation_copy is not None:
             from mcp_split_copy_store import ApprovedClipRotationCopyStore
             if len(args.approve_clip_rotation_copy)!=1:
@@ -8953,8 +9027,10 @@ def main():
                       allow_clip_rotation_copy=args.approve_clip_rotation_copy is not None,
                       allow_clip_position_preview=args.enable_clip_position_preview,
                       allow_position_keys_preview=args.enable_position_keys_preview,
+                      allow_position_ease_preview=args.enable_position_ease_preview,
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_position_keys_copy=args.approve_position_keys_copy is not None,
+                      allow_position_ease_copy=args.approve_position_ease_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,
                       allow_video_fades_preview=args.enable_video_fades_preview,
                       allow_dissolve_preview=args.enable_dissolve_preview,
