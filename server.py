@@ -1871,6 +1871,7 @@ def render_hdr10_copy(project,spec,token,*,trim=False):
     progress=lambda **values:update_task(token,**values)
     if not progress(state='rendering',percent=0):return
     try:
+        audio=None
         asset,_=read_asset(spec[0])
         source=hdr10_copy.locate(DATA/hdr10_copy.ROOT,asset)
         info=hdr10_copy.inspect(source,FFPROBE,file_input)
@@ -1878,13 +1879,22 @@ def render_hdr10_copy(project,spec,token,*,trim=False):
             raise ValueError(hdr10_copy.SOURCE)
         if trim:
             _,start,count,_=spec
-            expected=hdr10_trim.trimmed_info(info,start,count)
+            expected=hdr10_trim.trimmed_info(info,start,count,allow_audio=True)
+            if info['audio']:
+                channels=info['audio'][1]
+                original_audio=hdr10_trim.decode_pcm(source,FFMPEG,file_input,channels,info['duration'],allow_tail=True)
+                step=1600*channels*4
+                audio=original_audio[start*step:(start+count)*step]
             decoded=hdr10_trim.decoded_hashes(source,FFMPEG,file_input,start,count)
         else:expected=info
         if not progress(percent=35):return
         with tempfile.TemporaryDirectory(prefix='cut-hdr10-',dir=DATA) as tmp:
-            result=Path(tmp)/'proof.mp4'
-            args=(hdr10_trim.command(FFMPEG,source,result,info,start,count,file_input) if trim
+            result=Path(tmp)/('proof.mov' if audio is not None else 'proof.mp4')
+            pcm=None
+            if audio is not None:
+                pcm=Path(tmp)/'selected.f32le'
+                pcm.write_bytes(audio)
+            args=(hdr10_trim.command(FFMPEG,source,result,info,start,count,file_input,pcm) if trim
                   else hdr10_copy.command(FFMPEG,source,result,info,file_input))
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
@@ -1897,14 +1907,21 @@ def render_hdr10_copy(project,spec,token,*,trim=False):
             finally:
                 with LOCK:ACTIVE_RENDER.pop(token,None)
             if not progress(percent=75):return
-            if rc or hdr10_copy.inspect(result,FFPROBE,file_input)!=expected:
-                raise ValueError(hdr10_trim.OUTPUT if trim else hdr10_copy.OUTPUT)
+            if rc:raise ValueError(hdr10_trim.OUTPUT if trim else hdr10_copy.OUTPUT)
+            actual=hdr10_copy.inspect(result,FFPROBE,file_input,pcm=audio is not None)
+            if audio is not None:
+                if (not hdr10_trim.pcm_ok(actual['audio'],info['audio'],expected['duration'])
+                        or hdr10_trim.decode_pcm(result,FFMPEG,file_input,channels,expected['duration'])!=audio):
+                    raise ValueError(hdr10_trim.OUTPUT)
+                # The exact video proof is independent of the PCM muxer.
+                actual.update(audio=expected['audio'],audioCodecHash=expected['audioCodecHash'])
+            if actual!=expected:raise ValueError(hdr10_trim.OUTPUT if trim else hdr10_copy.OUTPUT)
             if trim and hdr10_trim.decoded_hashes(result,FFMPEG,file_input,0,count)!=decoded:
                 raise ValueError(hdr10_trim.OUTPUT)
             if hdr10_copy.digest(source)!=asset['nativeHdr10']['digest']:
                 raise ValueError(hdr10_copy.SOURCE)
             title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'HDR10'
-            filename=title+(' · HDR10 trim · ' if trim else ' · HDR10 · ')+token[:10]+'.mp4'
+            filename=title+(' · HDR10 trim · ' if trim else ' · HDR10 · ')+token[:10]+result.suffix
             output=EXPORTS/filename
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
@@ -2773,7 +2790,7 @@ class Handler(BaseHTTPRequestHandler):
                             stage=Path(d)/'staged';stage.mkdir()
                             asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',media_dir=stage,color_conversion=conversion)
                             metadata=load(stage/(id_+'.json'))
-                            proof={'frameCount':native['frames'],'digest':hdr10_copy.digest(filepath),'trimStartFrames':hdr10_trim.starts(native)}
+                            proof={'frameCount':native['frames'],'digest':hdr10_copy.digest(filepath),'trimStartFrames':hdr10_trim.starts(native,allow_audio=True)}
                             metadata['nativeHdr10']=proof
                             asset={**asset,'nativeHdr10':proof}
                             write_json(stage/(id_+'.json'),metadata)

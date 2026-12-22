@@ -34,18 +34,25 @@ hashes, exact decoded PCM, retained static SEI, and the browser download.
 Normal 8-bit output and the refusal of range, trim, opacity or rate edits
 are checked separately.
 
-## Native keyframe trim (silent sources only)
+## Native keyframe trim (silent MP4 or decoded-audio MOV)
 
-For a retained, wholly video-only source of at most four seconds, trim
+For a retained 720p30 source of at most four seconds, trim
 one clip to the desired window at project time zero, then choose **Export
-HDR10 keyframe trim (silent sources)**. The Source Monitor lists known
+HDR10 keyframe trim (silent MP4 · audio PCM MOV)**. The Source Monitor lists known
 zero-based starting frames for newly imported eligible media. A starting
 keyframe is required. A positive end boundary can fall between keyframes
 because all supported input samples appear in presentation/decoding order
 without reordered frames. The result is rebased to zero and retains exact
-duration at 30fps. No audio track is removed: source audio is an immediate
-refusal for this mode. The untouched full-clip output still supports AAC
-and B-frame reordering under its original rules.
+duration at 30fps. Silent sources retain the original MP4 behavior. With
+eligible 48 kHz mono/stereo AAC in a zero-origin continuous clock and
+verified AAC priming, the result is MOV with 32-bit float PCM preserving
+the exact decoded samples (1,600 samples per source frame).
+AAC packets are not re-encoded, and unsupported audio is refused rather
+than stripped. Output PCM has zero start, continuous sample timestamps,
+matching channels, and the exact number of samples at the same exclusive
+end. Older retained assets may need to be reimported for the Source
+Monitor’s start-frame list to refresh. The untouched full-clip mode
+still supports AAC and B-frame reordering under its original rules.
 
 The [FFmpeg packet filter](https://ffmpeg.org/ffmpeg-bitstream-filters.html#noise)
 is explicitly configured not to modify payload bytes. A timestamp-only
@@ -54,9 +61,9 @@ verifying the requested packet slice, its configuration and all static
 metadata, the application compares SHA-256 hashes of the 10-bit decoded
 picture frames from the full source against the result decoded independently.
 A candidate is never published if any check fails. Benchmarked in Mac Chrome
-with source frames 4–10 from a 15-frame known PQ chart. Audio, reordered
+with source frames 4–10 from a 15-frame known PQ chart. Reordered
 B-frames and a non-keyframe start were rejected. This is not general HDR
-editing or audio-preserving HDR trimming.
+editing, AAC-lossless packet editing, or native HDR canvas processing.
 
 ## Explicit native ZIP with original
 
@@ -90,8 +97,7 @@ refused because it did not reproduce the SDR copy.
 **Join HDR10 cuts as MP4 (silent sources)** handles two or three contiguous
 unedited clips on one track starting at zero. Sources may differ, but the
 verified video codec configuration bytes, native time base, PQ/BT.2020 color
-and static mastering/CLL must match. As with the one-clip trim, all sources
-must be silent, present packets in decoding order, and start each chosen
+and static mastering/CLL must match. All sources must be silent, present packets in decoding order, and start each chosen
 span on a verified keyframe. Per-source limit four seconds, combined
 distinct source duration eight seconds, output at most four seconds,
 1280×720 at 30 fps only. Gaps, overlaps, effects, audio and mixed metadata

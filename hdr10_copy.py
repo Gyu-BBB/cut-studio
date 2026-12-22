@@ -65,7 +65,7 @@ def locate(root,asset):
     return source
 
 
-def inspect(path,ffprobe,file_input):
+def inspect(path,ffprobe,file_input,*,pcm=False):
     def probe(*args):
         job=subprocess.run([ffprobe,'-v','error','-threads','1',*file_input('.mp4'),
              '-enable_drefs','0','-use_absolute_path','0',*args,'-of','json',str(path)],
@@ -84,7 +84,7 @@ def inspect(path,ffprobe,file_input):
                 or not 0<Fraction(raw['format']['duration'])<=30
                 or (v.get('width'),v.get('height'))!=DIMS or v.get('codec_tag_string')!='hvc1'
                 or hdr_color.key(v)!=hdr_color.PQ
-                or audio and (audio[0].get('codec_name')!='aac' or audio[0].get('channels') not in (1,2)
+                or pcm and not audio or audio and (audio[0].get('codec_name')!=('pcm_f32le' if pcm else 'aac') or audio[0].get('channels') not in (1,2)
                               or str(audio[0].get('sample_rate')) not in ('44100','48000'))):
             raise ValueError(SOURCE)
         frames=probe('-select_streams','v:0','-show_frames','-show_entries',
@@ -113,7 +113,7 @@ def inspect(path,ffprobe,file_input):
             raise ValueError(SOURCE)
         return {'frames':n,'scale':scale,'mux':mux,'duration':duration,'mastering':mastering,
                 'codecHash':v['extradata_hash'],'packets':packets,'audio':sound,
-                'audioCodecHash':audio[0]['extradata_hash'] if audio else None}
+                'audioCodecHash':audio[0].get('extradata_hash') if pcm and audio else audio[0]['extradata_hash'] if audio else None}
     except (ValueError, OSError, subprocess.SubprocessError, UnsupportedHLGContainer,
             KeyError, TypeError, IndexError, ZeroDivisionError) as exc:
         raise ValueError(SOURCE) from exc

@@ -66,7 +66,7 @@ def prepare(original,claim,replacement,normalized,local,staging,media,write_json
     record=staging/(replacement+'.json')
     with record.open('rb') as f:
         meta=json.load(f)
-    proof={'frameCount':info['frames'],'digest':claim,'trimStartFrames':hdr10_trim.starts(info)}
+    proof={'frameCount':info['frames'],'digest':claim,'trimStartFrames':hdr10_trim.starts(info,allow_audio=True)}
     for view in (asset,meta):
         view.update(colorConversion=conversion,nativeHdr10=proof)
     write_json(record,meta)
