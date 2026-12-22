@@ -13,6 +13,7 @@ from mcp.types import TextContent, ToolAnnotations
 from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
+from mcp_analysis_window import AnalysisWindow, MAX_ANALYSIS_ROWS
 from mcp_frame_source_address import MAX_FRAMES
 from title_color_edit import TITLE_COLOR_PATTERN
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX
@@ -112,6 +113,18 @@ class ApprovedThumbnailArguments(TypedDict):
     track_id: ProjectId
     timeline_frame: Frame
     expected_revision: Revision
+
+
+AnalysisLimit=Annotated[int,Field(ge=1,le=MAX_ANALYSIS_ROWS,strict=True)]
+
+
+class AnalysisWindowArguments(TypedDict):
+    project_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+    limit: NotRequired[AnalysisLimit]
+    offset: NotRequired[ClipOffset]
 
 
 class FrameSourceAddressArguments(TypedDict):
@@ -1555,6 +1568,8 @@ class ScopedToolServer(MCPServer):
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_source_thumbnail': (TypeAdapter(ApprovedThumbnailArguments),
             ApprovedThumbnailArguments.__required_keys__, 'INVALID_THUMBNAIL_ARGUMENTS'),
+        'inspect_saved_analysis_window': (TypeAdapter(AnalysisWindowArguments),
+            AnalysisWindowArguments.__required_keys__, 'INVALID_ANALYSIS_WINDOW_ARGUMENTS'),
         'get_frame_source_addresses': (TypeAdapter(FrameSourceAddressArguments),
             FrameSourceAddressArguments.__required_keys__, 'INVALID_FRAME_SOURCE_ADDRESS_ARGUMENTS'),
         'get_track_gaps': (TypeAdapter(TrackGapsArguments),
@@ -1585,12 +1600,15 @@ class ScopedToolServer(MCPServer):
             RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
     }
 
+    _optional_contract_keys={'inspect_saved_analysis_window':AnalysisWindowArguments.__optional_keys__}
+
     async def call_tool(self, name, arguments, context=None):
         if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
             raise ToolError('INVALID_CAPABILITY_REPORT_ARGUMENTS')
         if name in self._contracts:
             adapter, keys, error = self._contracts[name]
-            if not isinstance(arguments, dict) or arguments.keys() != keys:
+            optional=self._optional_contract_keys.get(name,frozenset())
+            if not isinstance(arguments, dict) or not keys<=arguments.keys()<=keys|optional:
                 raise ToolError(error)
             try:
                 arguments = adapter.validate_python(arguments)
@@ -1599,8 +1617,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -2217,6 +2235,19 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             except ReadFault as exc:raise ToolError(str(exc)) from None
             return [TextContent(type='text',text=json.dumps(meta,separators=(',',':'))),Image(data=png,format='png')]
 
+    if allow_analysis_window:
+        from mcp_analysis_window import AnalysisWindowStore
+        if not isinstance(store,AnalysisWindowStore):
+            raise TypeError('Explicit local metadata opt-in required')
+
+        @server.tool(annotations=safety)
+        def inspect_saved_analysis_window(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                          expected_revision:Revision,limit:AnalysisLimit=16,
+                                          offset:ClipOffset=0)->AnalysisWindow:
+            """Inspect a bounded saved timeline window and redacted source shape, without loading media."""
+            try:return store.inspect_saved_analysis_window(project_id,start_frame,end_frame_exclusive,expected_revision,limit,offset)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_frame_addresses:
         from mcp_frame_source_address import FrameSourceAddressStore
         if not isinstance(store,FrameSourceAddressStore):
@@ -2523,6 +2554,8 @@ def main():
     modes.add_argument('--approve-source-thumbnail',nargs=7,action='append',
                        metavar=('PROJECT_ID','TRACK_ID','TIMELINE_FRAME','ASSET_ID','SOURCE_FRAME','REVISION','SOURCE_SHA256'),
                        help='One exact synthetic source thumbnail from a private local fixture root.')
+    modes.add_argument('--enable-analysis-window',action='store_true',
+                       help='Allow bounded saved timeline and source analysis metadata only; no media.')
     modes.add_argument('--enable-frame-addresses',action='store_true',help='Enable local metadata-only source-frame addresses.')
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
@@ -2567,6 +2600,9 @@ def main():
             if any(not v.isascii() or not v.isdecimal() or len(v)>2 for v in (frame,source)):
                 raise ReadFault('INVALID_THUMBNAIL_APPROVAL')
             store=ApprovedThumbnailStore(args.data_root,(project_id,track_id,int(frame),asset_id,int(source),revision,digest))
+        elif args.enable_analysis_window:
+            from mcp_analysis_window import AnalysisWindowStore
+            store=AnalysisWindowStore(args.data_root)
         elif args.enable_frame_addresses:
             from mcp_frame_source_address import FrameSourceAddressStore
             store=FrameSourceAddressStore(args.data_root)
@@ -2796,6 +2832,7 @@ def main():
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
                       allow_range_compatibility=args.enable_range_compatibility,
                       allow_frame_addresses=args.enable_frame_addresses,
+                      allow_analysis_window=args.enable_analysis_window,
                       allow_thumbnail=args.approve_source_thumbnail is not None,
                       allow_trim_copy=args.approve_trim_copy is not None,
                       allow_move_copy=args.approve_move_copy is not None,

@@ -85,6 +85,7 @@ MODES=(
     ('--approve-marker-move-copy',('preview_marker_move','apply_approved_marker_move_copy'),'approved_copy_only',True,False,'One approved existing marker moved in a new native project, no name change.'),
     ('--enable-marker-placement-preview',('preview_marker_placement',),'read_only',False,False,'Exact-revision plain marker placement limits and counts, without labels.'),
     ('--approve-marker-copy',('preview_marker_placement','apply_approved_marker_copy'),'approved_copy_only',True,False,'One approved fixed-label plain marker in a new native project.'),
+    ('--enable-analysis-window',('inspect_saved_analysis_window',),'read_only',False,False,'Bounded exact-revision saved clip/source facts, redacted source slots and layout checks without media access.'),
     ('--enable-frame-addresses',('get_frame_source_addresses',),'read_only',False,False,'Exact-revision bounded source-frame addresses only; no frame pixels.'),
     ('--enable-source-status',('get_timeline_source_status',),'read_only',False,False,'Source availability counts only.'),
     ('--enable-range-compatibility',('inspect_range_export_compatibility',),'read_only',False,False,'Saved-range structural diagnostics, not media inspection or rendering.'),

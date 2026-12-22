@@ -80,7 +80,7 @@ class CapabilityReportQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,msg)
 
                 rows={m['startupFlag']:m for m in report['availableModes']}
-                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-frame-addresses','--enable-source-status',
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
