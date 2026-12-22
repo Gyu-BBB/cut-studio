@@ -3,7 +3,7 @@ const {launch}=require('./test_audio_meter_browser.cjs');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1280,H=720,frameBytes=W*H;
-const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE;
+const app=process.env.CUT_STUDIO_KDENLIVE_BUNDLE, importStock=process.argv.includes('--import-stock');
 assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
 assert.ok(app,'Point to an existing local Kdenlive application');
 const melt=path.join(app,'Contents','MacOS','melt');
@@ -25,7 +25,7 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   const native=(name,source,cut,alpha=false,invert=false)=>{
    const out=path.join(root,name+'.mkv');
    run('/usr/bin/sandbox-exec',[...sandbox,melt,'-profile','atsc_720p_30',source,'in=0','out='+(alpha?'0':'5'),'-filter','threshold',
-    'midpoint='+cut,'use_alpha='+(alpha?1:0),'invert='+(invert?1:0),
+    'midpoint='+(importStock?'0=':'')+cut,'use_alpha='+(alpha?1:0),'invert='+(invert?1:0),
     '-consumer','avformat:'+out,'vcodec=ffv1','pix_fmt='+(alpha?'bgra':'yuv420p'),'an=1','threads=1','real_time=-1','-silent'],{cwd:root,env});
    return samples(out,alpha?'rgba':'rgb24');
   };
@@ -64,9 +64,36 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   };
   const [a,id]=await open('video',src);
   const stats={};
-  await add();
+  let confirms=0;
+  if(importStock){
+   p.removeAllListeners('dialog');p.on('dialog',d=>{confirms++;return d.accept();});
+  }
+  const stock=async(name,cut,alpha=false,invert=null,invalid=false)=>{
+   const xmlPath=path.join(root,name+'.xml');
+   fs.writeFileSync(xmlPath,'<effectgroup id="Kdenlive '+name+'" parentIn="61">'+
+      (invalid?'<effect id="avfilter.hflip"/>':'')+'<effect id="threshold">'+
+      '<property name="midpoint">0='+cut+(invalid?';8=230':'')+'</property>'+
+      '<property name="use_alpha">'+Number(alpha)+'</property>'+
+      (invert===null?'':'<property name="invert">'+Number(invert)+'</property>')+'</effect></effectgroup>');
+   const result=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/kdenlive/effect-stack');
+   await (await p.$('#kdenlive-stack-file')).uploadFile(xmlPath);
+   const reply=await result;assert.equal(reply.status(),invalid?400:200);
+   await p.waitForFunction(invalid=>invalid?document.querySelector('#project-status')?.dataset.state==='error':
+     document.querySelector('#project-status')?.textContent.includes('프리셋을 적용'),{},invalid);
+   if(!invalid)await p.waitForSelector('[data-fx-type=binaryThreshold]');
+  };
+  if(!importStock)await add();
   for(const cut of [128,132]){
-   await set(cut);
+   if(importStock){
+    await stock('luma-'+cut,cut);
+    if(cut===128){
+     const before=confirms;
+     await stock('animated-refusal',cut,false,null,true);
+     assert.equal(confirms,before);
+     assert.deepEqual(await p.$$eval('.fx-row',rows=>rows.map(r=>r.dataset.fxType)),['binaryThreshold']);
+     assert.equal(await p.$eval('[data-fx-field=binCut]',e=>e.value),'128');
+    }
+   }else await set(cut);
    const c1=samples(await render()),k=native('luma-'+cut,src,cut);
    assert.equal(c1.length,frameBytes*6*3);assert.equal(k.length,c1.length);
    const delta=[];
@@ -91,14 +118,15 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   await p.waitForFunction(id=>document.querySelector('#project-name')?.value===id&&document.querySelector('.tl-clip'),{},id);
   await p.focus('.tl-clip');await p.keyboard.press('Enter');await p.waitForSelector('[data-fx-type=binaryThreshold]');
   assert.equal(await p.$eval('[data-fx-field=binCut]',e=>e.value),'132');
-  await open('image',png);await add();await p.click('[data-fx-field=binAlpha]');
+  await open('image',png);
+  if(importStock)await stock('alpha-normal',128,true);else{await add();await p.click('[data-fx-field=binAlpha]');}
   await p.waitForFunction(()=>document.querySelector('#viewer-canvas').getContext('2d').getImageData(1040,540,1,1).data[0]>190);
   await p.click('#export-format-open');await p.click('input[value="prores4444Alpha"]');await p.click('#export-format-form button[type=submit]');
   await p.click('[data-fx-type=binaryThreshold] .fx-enabled');
   const alphaBaseline=samples(await render(),'rgba');
   await p.click('[data-fx-type=binaryThreshold] .fx-enabled');
   for(const invert of [false,true]){
-   if(invert)await p.click('[data-fx-field=binInvert]');
+   if(invert){if(importStock)await stock('alpha-invert',128,true,true);else await p.click('[data-fx-field=binInvert]');}
    const alpha=samples(await render(),'rgba'),other=native('alpha-'+invert,png,128,true,invert);
    for(const [i,[x,y]] of points.entries()){
     const q=pixel(alpha,0,x,y,4),mq=pixel(other,0,x,y,4),expected=(i>=2)!==invert?255:0;
@@ -107,7 +135,8 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
    }
    assert.equal(pixel(alpha,0,600,380,4)[3],0);
   }
+  if(importStock)assert.equal(confirms,4);
   assert.deepEqual(c.errors,[]);
-  console.log(JSON.stringify({neutralThresholdEngineCodeDelta:stats,alpha:'exact classification at 127/128, normal/inverse, browser and decoded ProRes alpha verified'}));
+  console.log(JSON.stringify({importedStockEffectGroups:importStock,neutralThresholdEngineCodeDelta:stats,alpha:'exact classification at 127/128, normal/inverse, browser and decoded ProRes alpha verified'}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -172,12 +172,14 @@ Stack**의 `effectgroup` 형식 중 다음 항목만 지원합니다.
 - 좌우 반전 `avfilter.hflip`과 상하 반전 `avfilter.vflip`.
 - `avfilter.colorchannelmixer`의 명시적 RGB 3×3 고정 0/1 행렬.
   출력 채널마다 입력 하나를 고르는 경우만 허용합니다.
+- 흑백 임계값 `threshold`: 정수 `midpoint` 또는 고정 단일 `0=N`,
+  `use_alpha` 0/1, 선택적인 내장 MLT `invert` 0/1.
 - 효과 1–8개, 파일 최대 48 KiB. 원래 순서대로 적용하고, 확인을
   받기 전에는 클립을 더하거나 바꾸지 않습니다. 다른 클립 설정,
   미디어, 타임라인 배치와 기존 모션은 건드리지 않습니다.
 
 지원하지 않는 효과 하나라도 섞였거나, 누락된 행렬 계수, 가중치,
-키프레임, 사용자 정의 코드, DTD/외부 엔티티, 다른 문서 형식이
+다중 키프레임이나 움직이는 임계값, 사용자 정의 코드, DTD/외부 엔티티, 다른 문서 형식이
 있으면 전체를 거절합니다. 원본 타임라인에 해당하는 `parentIn`은
 효과가 모두 정적이므로 적용하지 않습니다. Kdenlive 프로젝트 자체,
 개별 사용자 효과 XML, Adobe 파일, 전체 스택 가져오기나 Kdenlive로
@@ -196,4 +198,27 @@ RGB 코드였습니다. 두 도구의 절대 RGB 차이는 최대 14코드로 �
 python3 -m unittest discover -s qa -p test_kdenlive_effect_stack.py
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_kdenlive_effect_stack_browser.cjs
+```
+
+
+### Kdenlive 흑백 임계값 스택 XML의 독립 대조
+
+번들 `threshold.xml`의 Kdenlive 기본 화면에는 `midpoint`와
+`use_alpha`가 있고, 내부 MLT 옵션인 `invert`는 해당 화면에 나오지
+않습니다. 저장 스택에 `invert`가 없으면 반전하지 않고, 이 데이터
+필드가 명시된 경우에는 정확한 0/1만 지원합니다. `0=128`처럼
+처음 위치에 한 키만 있는 값은 고정이며, 이후 위치나 여러 키가 있는
+경우에는 이미 알아볼 수 있는 반전 효과가 함께 있더라도 파일 전체를
+거절합니다.
+
+Mac Chrome에서 임계값을 XML로 불러오고 승인한 뒤 다시 열었으며,
+내장 MLT에도 같은 단일 키 값으로 적용했습니다. 중성 클립의 128/132
+두 값에서 테스트한 디코딩 RGB 값의 차이 0, 알파 127/128의 분류는
+정상·반전 모두 같았습니다. 자체 ProRes 4444의 디코딩 알파는 효과를
+끈 동일 코덱 출력과 일치했습니다. 포맷은 소스 직렬화로부터 구성한
+합성 사례이며, Kdenlive UI에서 반전 항목을 편집하거나 파일을 앱 간
+왕복했다는 의미는 아닙니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_binary_threshold_browser.cjs --import-stock
 ```

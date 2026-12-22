@@ -30,3 +30,20 @@ class KdenliveStackTest(TestCase):
         ]:
             with self.subTest(bad=bad[:100]),self.assertRaisesRegex(ValueError,ERROR):
                 parse({'xml':bad})
+
+    def test_threshold_constant_and_explicit_invert(self):
+        threshold='<effect id="threshold"><property name="midpoint">0=128</property><property name="use_alpha">1</property></effect>'
+        mixed=XML.replace('<effect id="avfilter.vflip"/>',threshold)
+        self.assertEqual(parse({'xml':mixed})['effects'][-1],{'type':'binaryThreshold','enabled':True,
+                         'binCut':128,'binAlpha':True,'binInvert':False})
+        explicit=threshold.replace('0=128','132').replace('</effect>','<property name="invert">1</property></effect>')
+        self.assertEqual(parse({'xml':XML.replace('<effect id="avfilter.vflip"/>',explicit)})['effects'][-1],
+                         {'type':'binaryThreshold','enabled':True,'binCut':132,'binAlpha':True,'binInvert':True})
+        for bad in ('0=128;4=132','4=128','128.0','256','-1','00','0|=128'):
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,ERROR):
+                parse({'xml':mixed.replace('0=128',bad)})
+        for bad in [threshold.replace('>1</property>','>true</property>'),
+                    threshold.replace('name="use_alpha"', 'name="file"'),
+                    threshold.replace('name="use_alpha"', 'name="midpoint"')]:
+            with self.assertRaisesRegex(ValueError,ERROR):
+                parse({'xml':XML.replace('<effect id="avfilter.vflip"/>',bad)})

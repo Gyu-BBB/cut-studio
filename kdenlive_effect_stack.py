@@ -4,9 +4,11 @@ import xml.etree.ElementTree as ET
 
 MAX_XML = 48 * 1024
 MAX_BODY = 6*MAX_XML+24  # JSON may escape each input code unit.
-ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전과 RGB 채널 매핑만 가져올 수 있어요.'
+ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전, RGB 채널 매핑, 흑백 임계값만 가져올 수 있어요.'
 MIRROR = {'avfilter.hflip':'mirrorHorizontal', 'avfilter.vflip':'mirrorVertical'}
 RGB = 'avfilter.colorchannelmixer'
+THRESHOLD = 'threshold'
+CUT_CODE = re.compile(r'(?:0=)?(?:0|[1-9][0-9]{0,2})',re.ASCII)
 FIELDS = {'av.'+o+c for o in 'rgb' for c in 'rgb'}
 DECL = re.compile(r"""^<\?xml version=['"]1\.0['"](?: encoding=['"]UTF-8['"])?\s*\?>""", re.I)
 NATURAL = re.compile(r'[0-9]{1,12}',re.ASCII)
@@ -47,16 +49,28 @@ def parse(request):
             require(not len(node))
             effects.append({'type':MIRROR[effect_id], 'enabled':True})
         else:
-            require(effect_id==RGB and len(node)==9)
+            require(effect_id in (RGB,THRESHOLD) and len(node) in ((9,) if effect_id==RGB else (2,3)))
             props={}
             for row in node:
                 require(row.tag=='property' and set(row.attrib)=={'name'} and plain(row))
                 key=row.get('name'); val=(row.text or '').strip()
-                require(key in FIELDS and key not in props and BIT.fullmatch(val))
-                props[key]=val[0]=='1'
+                require(key not in props)
+                props[key]=val
+            if effect_id==THRESHOLD:
+                # The bundled stock Kdenlive UI shows only midpoint and use_alpha.
+                # One position-zero key in MLT's serializer is constant, not animation.
+                require({'midpoint','use_alpha'}<=set(props)<={'midpoint','use_alpha','invert'})
+                raw=props['midpoint']
+                require(CUT_CODE.fullmatch(raw) and int(raw.removeprefix('0='))<=255)
+                alpha,invert=props['use_alpha'],props.get('invert','0')
+                require(alpha in ('0','1') and invert in ('0','1'))
+                effects.append({'type':'binaryThreshold','enabled':True,'binCut':int(raw.removeprefix('0=')),
+                                'binAlpha':alpha=='1','binInvert':invert=='1'})
+                continue
+            require(set(props)==FIELDS and all(BIT.fullmatch(v) for v in props.values()))
             output={'type':'rgbChannelRoute','enabled':True}
             for color,slot in zip('rgb',('fromRed','fromGreen','fromBlue')):
-                indices=[i for i,src in enumerate('rgb') if props['av.'+color+src]]
+                indices=[i for i,src in enumerate('rgb') if props['av.'+color+src][0]=='1']
                 require(len(indices)==1)
                 output[slot]=indices[0]
             effects.append(output)
