@@ -14,6 +14,7 @@ MAX_LAYERS = 16
 MAX_RENDERED_PIXELS = 36_000_000
 MAX_LAYER_PIXELS = 12_000_000
 MAX_CANVAS_PIXELS = 12_000_000
+MAX_EDITABLE_MASK_PIXELS = 4_000_000
 META_KEYS = {
     b'luni', b'lyid', b'lyvr', b'lnsr', b'lspf', b'lclr', b'shmd',
     b'fxrp', b'clbl', b'infx', b'knko', b'tsly', b'lmgm', b'vmgm',
@@ -52,9 +53,17 @@ def clean_name(s, default):
     return s[:65] or default
 
 
+def simple_raster_mask(mask, bounds, width, height, ids):
+    # Adobe PSD layer masking, only its fixed 20-byte form with one ordinary
+    # user-mask channel. Require identity geometry and no effectful flags.
+    if mask.remaining()!=20 or -2 not in ids or -3 in ids:
+        return False
+    mt,ml,mb,mr,default,flags,pad=mask.unpack('iiiiBBH')
+    return ((mt,ml,mb,mr)==bounds==(0,0,height,width) and default in (0,255)
+            and flags==0 and pad==0 and width*height<=MAX_EDITABLE_MASK_PIXELS)
+
+
 def decode_name(extra, default):
-    if extra.n('I'):
-        raise ValueError('Photoshop masks are unsupported in layer import.')
     ranges = extra.take(extra.n('I'))
     if len(ranges) and (len(ranges)>40 or bytes(ranges) != DEFAULT_RANGE * (len(ranges)//8)):
         raise ValueError('Custom Photoshop blending ranges are unsupported in layer import.')
@@ -80,7 +89,7 @@ def decode_name(extra, default):
     return clean_name(name, default)
 
 
-def metadata(data, max_layers):
+def metadata(data, max_layers, allow_mask=False):
     width,height = inspect_psd(data)
     if width*height > MAX_CANVAS_PIXELS:
         raise ValueError('The PSD canvas is too large for pixel-layer import.')
@@ -94,6 +103,7 @@ def metadata(data, max_layers):
     layer_mask=root.section()
     info=layer_mask.section()
     count=abs(info.n('h'))
+    masked_count=0
     if not count:
         raise ValueError('No PSD pixel layers were found. Use composite import for flattened PSDs.')
     if count>max_layers or count*width*height>MAX_RENDERED_PIXELS:
@@ -106,17 +116,25 @@ def metadata(data, max_layers):
         area_total+=w*h
         if not (0<w<=8192 and 0<h<=8192 and w*h<=MAX_LAYER_PIXELS and area_total<=MAX_RENDERED_PIXELS):
             raise ValueError('Invalid or oversized PSD pixel layer.')
-        if not 3 <= nc <= 4:
+        if not 3 <= nc <= (5 if allow_mask else 4):
             raise ValueError('Unsupported PSD raster channel layout.')
         channels=[info.unpack('hI') for _ in range(nc)]
         ids={k for k,_ in channels}
-        if len(ids)!=nc or ids not in ({0,1,2},{-1,0,1,2}):
+        mask_channel=-2 in ids
+        if len(ids)!=nc or ids-({-2} if allow_mask else set()) not in ({0,1,2},{-1,0,1,2}):
             raise ValueError('Only RGB pixel channels with optional transparency are supported.')
         sig, blend, opacity, clipping, flags, pad=info.unpack('4s4sBBBB')
         if (sig,blend,clipping,pad)!=(b'8BIM',b'norm',0,0) or (flags & 24)==24:
             raise ValueError('Only normal, unclipped Photoshop pixel layers are supported.')
-        name=decode_name(info.section(), f'Layer {i+1}')
-        records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels})
+        extra=info.section();mask=extra.section()
+        if mask.remaining() or mask_channel:
+            if not allow_mask or not simple_raster_mask(mask,(top,left,bottom,right),width,height,ids):
+                raise ValueError('Unsupported PSD layer mask.')
+            masked_count+=1
+        name=decode_name(extra, f'Layer {i+1}')
+        records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':mask_channel})
+    if allow_mask and (masked_count!=1 or count+1>max_layers or (count+1)*width*height>MAX_RENDERED_PIXELS):
+        raise ValueError('This editable PSD import needs exactly one simple mask and room for its matte track.')
     return (width,height,records,info)
 
 
@@ -219,26 +237,34 @@ def image(path, width, height, record, channels, profile=None):
         chunk(file,b'IEND',b'')
 
 
-def rasterize(data, directory, max_layers, profile=None):
-    w,h,records,reader=metadata(data,max_layers)
+def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False):
+    w,h,records,reader=metadata(data,max_layers,allow_mask)
     for i,record in enumerate(records):
         _,_,lw,lh=record['bounds']
         channels={k:decode_channel(reader.take(n),lw,lh) for k,n in record['channels']}
         path=directory/f'layer-{i}.png'
         image(path,w,h,record,channels,profile)
         record['path']=path
+        if record['mask']:
+            target=directory/f'mask-{i}.png'
+            zeros=bytes(w*h)
+            image(target,w,h,{'bounds':(0,0,w,h),'opacity':255},{0:zeros,1:zeros,2:zeros,-1:channels[-2]})
+            record['mask_path']=target
     if reader.remaining()>1 or any(reader.take(reader.remaining())):
         raise ValueError('Unexpected data at the end of the Photoshop layer section.')
     return list(reversed(records)) # PSD records are top-down; editor composites bottom-up.
 
 
-def dispatch(handler, store_media):
+def dispatch(handler, store_media, *, allow_mask=False):
     capacity=int(handler.headers.get('X-PSD-Max-Layers',str(MAX_LAYERS)))
     if capacity<1:
         raise ValueError('No room to add PSD layers to the project.')
     body=handler.data(MAX_PSD)
     from psd_report import inspect, blocked
-    report=inspect(body,min(capacity,MAX_LAYERS))
+    report=inspect(body,min(capacity,MAX_LAYERS),allow_mask=allow_mask)
+    if allow_mask and (str(report.get('width'))!=handler.headers.get('X-PSD-Project-Width')
+                       or str(report.get('height'))!=handler.headers.get('X-PSD-Project-Height')):
+        report['issues'].append({'code':'mask_canvas','level':'block'})
     if blocked(report):
         return handler.payload(422,{'error':'This PSD cannot be imported as separate pixel layers.','report':report})
     if report['issues'] and handler.headers.get('X-PSD-Confirm-Loss')!='1':
@@ -246,7 +272,7 @@ def dispatch(handler, store_media):
     with tempfile.TemporaryDirectory(prefix='cut-psd-layers-') as tmp:
         try:
             profile=psd_icc.srgb() if report.get('iccProfile',{}).get('state')=='srgb' else None
-            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS),profile)
+            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS),profile,allow_mask=allow_mask)
         except ValueError:
             report['issues'].append({'code':'raster_data','level':'block'})
             return handler.payload(422,{'error':'The PSD pixel data could not be decoded.','report':report})
@@ -254,5 +280,8 @@ def dispatch(handler, store_media):
         for record in records:
             name=record['name']
             asset=store_media(record['path'],uuid.uuid4().hex,name+'.png')
-            layers.append({'name':name,'visible':record['visible'],'asset':asset})
+            layer={'name':name,'visible':record['visible'],'asset':asset}
+            if record.get('mask_path'):
+                layer['matteAsset']=store_media(record['mask_path'],uuid.uuid4().hex,name+' mask.png')
+            layers.append(layer)
         return handler.payload(201,{'layers':layers,'mode':'pixel-layers'})

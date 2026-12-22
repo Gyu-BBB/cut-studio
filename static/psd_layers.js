@@ -18,13 +18,19 @@
     if(!toolbar||document.getElementById('psd-layers-button'))return;
     const b=document.createElement('button');b.type='button';b.id='psd-layers-button';
     const input=document.createElement('input');input.id='psd-layers-input';input.type='file';input.accept='.psd,image/vnd.adobe.photoshop';input.hidden=true;
-    const label=()=>words[document.documentElement.lang==='en'?'en':'ko'];
+    const maskButton=document.createElement('button');maskButton.type='button';maskButton.id='psd-raster-matte-button';
+    const maskInput=document.createElement('input');maskInput.type='file';maskInput.id='psd-raster-matte-input';maskInput.accept=input.accept;maskInput.hidden=true;
+    const en=()=>document.documentElement.lang==='en';
+    const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=busy;};
-    toolbar.after(b,input);
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=busy;
+      maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
+      maskButton.title=en()?'One simple full-canvas alpha matte, kept separately':'전체 캔버스의 단순 마스크 하나를 별도 매트로 보존';};
+    toolbar.after(b,input,maskButton,maskInput);
     b.addEventListener('click',()=>input.click());
-    input.addEventListener('change',async()=>{
-      const file=input.files?.[0];input.value='';
+    maskButton.addEventListener('click',()=>maskInput.click());
+    async function selected(picker,mode){
+      const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
@@ -32,8 +38,9 @@
       if(file.size>96*1024**2){notify(label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
-        const same=()=>getContext().id===ctx.id;
-        const r=await window.CutStudioPSDReport.request(file,'layers',room,same);
+        const same=()=>{const now=getContext();return now.id===ctx.id&&
+          (mode!=='masked-layers'||now.width===ctx.width&&now.height===ctx.height);};
+        const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
         if(r.mode==='composite'&&r.asset){
@@ -44,10 +51,12 @@
         const {layers}=r;
         if(!Array.isArray(layers)||!layers.length)throw Error(label().fail);
         if(addLayers(layers,ctx.id)===false){notify(label().room,true);return;}
-        notify(label().done);
+        notify(mode==='masked-layers'?(en()?'PSD layer and separate alpha matte imported.':'PSD 레이어와 분리된 알파 매트를 가져왔어요.'):label().done);
       }catch(e){const message=String(e?.message||'');notify(document.documentElement.lang==='en'&&message?message:label().fail,true);}
       finally{busy=false;refresh();}
-    });
+    }
+    input.addEventListener('change',()=>selected(input,'layers'));
+    maskInput.addEventListener('change',()=>selected(maskInput,'masked-layers'));
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }

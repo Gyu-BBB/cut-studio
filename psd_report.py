@@ -3,7 +3,7 @@ import struct
 import psd_icc
 
 from psd_io import HEADER, inspect_psd
-from psd_layers import Reader, META_KEYS, DEFAULT_RANGE, MAX_RENDERED_PIXELS, MAX_CANVAS_PIXELS, MAX_LAYER_PIXELS
+from psd_layers import Reader, META_KEYS, DEFAULT_RANGE, MAX_RENDERED_PIXELS, MAX_CANVAS_PIXELS, MAX_LAYER_PIXELS, simple_raster_mask
 
 MODES={0:'Bitmap',1:'Grayscale',2:'Indexed',3:'RGB',4:'CMYK',7:'Multichannel',8:'Duotone',9:'Lab'}
 TAGS={}
@@ -36,7 +36,7 @@ def structural_marker(key,payload):
     return None
 
 
-def inspect(data, capacity):
+def inspect(data, capacity, *, allow_mask=False):
     report={'layerCount':None,'mode':None,'depth':None,'width':None,'height':None,
             'canFlatten':False,'issues':[],'omitted':0}
     inventory=report['structureInventory']={'scope':'not_scanned','layersChecked':0,'counts':None}
@@ -125,7 +125,7 @@ def inspect(data, capacity):
         if not count:note('no_layers')
         if count>capacity or count*w*h>MAX_RENDERED_PIXELS or w*h>MAX_CANVAS_PIXELS:note('capacity')
         if count>512:raise ValueError()
-        area=0
+        area=0; editable_masks=0
         inventory.update(scope='partial',counts=dict.fromkeys(STRUCTURE_KINDS,0))
         uncertain_structure=False
         channel_lengths=[]
@@ -162,14 +162,18 @@ def inspect(data, capacity):
             if not (0<ww<=8192 and 0<hh<=8192) or ww*hh>MAX_LAYER_PIXELS or area>MAX_RENDERED_PIXELS:
                 note('pixel_geometry',layer)
             ids={k for k,_ in channel_records}
-            if -2 in ids or -3 in ids or mask.remaining():note('layer_mask',layer)
+            supported=allow_mask and simple_raster_mask(Reader(mask.d),(top,left,bottom,right),w,h,ids)
+            if supported:
+                editable_masks+=1
+                note('raster_matte',layer,warning=True)
+            elif -2 in ids or -3 in ids or mask.remaining():note('layer_mask',layer)
             if mask.remaining()>=18 or any(k in (-2,-3) and n>=2 for k,n in channel_records):
                 markers.add('rasterMask')
             elif mask.remaining() or -2 in ids or -3 in ids:
                 uncertain_structure=True
             for marker in markers:inventory['counts'][marker]+=1
             inventory['layersChecked']+=1
-            if len(ids)!=nc or ids not in ({0,1,2},{-1,0,1,2}):note('channels',layer)
+            if len(ids)!=nc or ids-({-2} if supported else set()) not in ({0,1,2},{-1,0,1,2}):note('channels',layer)
             if blend!=b'norm':note('blend_mode',layer,tag=blend)
             if clipping:note('clipping',layer)
             if flags&24==24:note('non_pixel',layer)
@@ -184,6 +188,11 @@ def inspect(data, capacity):
             for key,_ in tags(lm):
                 if key in (b'Lr16',b'Lr32',b'Layr'):uncertain_structure=True
                 note('alternate_layers' if key in (b'Lr16',b'Lr32',b'Layr') else 'document_metadata',warning=key not in (b'Lr16',b'Lr32',b'Layr'))
+        if allow_mask:
+            if editable_masks!=1:note('one_simple_mask')
+            if count+1>capacity or (count+1)*w*h>MAX_RENDERED_PIXELS:note('capacity')
+            if report.get('iccProfile',{}).get('state') not in (None,'untagged','srgb'):
+                note('mask_color')
         if not uncertain_structure:inventory['scope']='primary_checked'
     except (ValueError,struct.error):
         note('structure')

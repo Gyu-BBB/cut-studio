@@ -3073,20 +3073,29 @@
   window.CutStudioExchange?.mount({api,json,notify,getProject:()=>project,loadProject,safeToChange});
   window.CutStudioPSD?.mount({api,notify,getCanvas:()=>preview,getProjectId:()=>project.id,addAssets:assets=>mutate(()=>project.assets.push(...assets))});
   window.CutStudioPSDLayers?.mount({api,notify,
-    getContext:()=>({id:project.id,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
+    getContext:()=>({id:project.id,width:project.width,height:project.height,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
     addComposite:(asset,pid)=>{
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
       mutate(()=>project.assets.push(asset));return true;
     },
     addLayers:(layers,pid)=>{
-      if(project.id!==pid||layers.length>Math.min(16-project.tracks.length,180-project.clips.length,500-project.assets.length)
-         ||!layers.every(l=>l&&l.asset?.type==='image'&&typeof l.name==='string'))return false;
+      const layerSlots=layers.reduce((n,l)=>n+(l?.matteAsset?2:1),0);
+      if(project.id!==pid||layerSlots>Math.min(16-project.tracks.length,180-project.clips.length,500-project.assets.length)
+         ||!layers.every(l=>l&&l.asset?.type==='image'&&typeof l.name==='string'&&(!l.matteAsset||
+           l.matteAsset.type==='image'&&[l.asset,l.matteAsset].every(a=>a.width===project.width&&a.height===project.height))))return false;
       mutate(()=>{
         let first=null;
         for(const l of layers){
           const t={id:uid(),name:l.name.slice(0,80),type:'visual',muted:l.visible===false};project.tracks.push(t);
           if(!project.assets.some(a=>a.id===l.asset.id))project.assets.push(l.asset);
-          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4});
+          let trackMatte;
+          if(l.matteAsset){
+            const m={id:uid(),name:(l.name.slice(0,62)+(locale()==='en-US'?' · Matte':' · 매트')),type:'visual',muted:true};
+            project.tracks.push(m);project.assets.push(l.matteAsset);
+            project.clips.push(normaliseClip({...baseClip(),id:uid(),assetId:l.matteAsset.id,trackId:m.id,kind:'image',start:frame(playhead),duration:4}));
+            trackMatte={track:m.id,mode:'alpha'};
+          }
+          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(trackMatte?{trackMatte}:{})});
           project.clips.push(c);
           if(!first&&!t.muted)first=c;
         }
