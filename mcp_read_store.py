@@ -25,6 +25,8 @@ MAX_REDUCE_BATCH=8
 MAX_MARKERS=100
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
+# ECMAScript String.trim characters, matching the SRT encoder's nonblank check.
+_CAPTION_TRIM=' \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
 DIR_FLAGS=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
 READ_FLAGS=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC
 
@@ -231,6 +233,47 @@ class ProjectStore:
                 'width':summary['width'],'height':summary['height'],'durationFrames':available,
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
+
+    def get_caption_export_diagnostics(self, project_id, start_frame, end_frame_exclusive, expected_revision):
+        """Inspect saved cue geometry for the plain SRT path without returning cue text."""
+        _id(project_id);_int(start_frame,0,MAX_SECONDS*max(FPS))
+        _int(end_frame_exclusive,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,tracks,clips,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        if not start_frame<end_frame_exclusive<=summary['fps']*MAX_SECONDS:
+            _fault('INVALID_RANGE')
+        caption_tracks={t['trackId']:t for t,raw in zip(tracks,project['tracks'])
+                        if t['type']=='visual' and raw.get('role')=='caption'}
+        raw_clips={c['id']:c for c in project['clips']}
+        cue_count=muted=crossing=overlapping=0
+        endings=[]
+        for clip in clips:  # Sorted by sequence start.
+            start,end=clip['startFrame'],clip['endFrameExclusive']
+            if start>=end_frame_exclusive:break
+            tid=clip['trackId']
+            if end<=start_frame or clip['kind']!='text' or tid not in caption_tracks:continue
+            value=raw_clips[clip['clipId']].get('text','')
+            if type(value) is not str:_fault('INVALID_PROJECT')
+            cue_count+=1
+            if not value.strip(_CAPTION_TRIM):continue
+            muted+=caption_tracks[tid]['muted']
+            crossing+=start<start_frame or end>end_frame_exclusive
+            overlapping+=sum(past_end>start for past_end in endings)
+            endings.append(end)
+        count=len(endings)
+        warnings=[code for condition,code in (
+            (not count,'NO_NONBLANK_CUES'),(cue_count>count,'BLANK_CUES_EXCLUDED'),
+            (muted,'MUTED_CUES_INCLUDED_IN_SRT'),(crossing,'WINDOW_CROSSES_CUES'),
+            (overlapping,'OVERLAPPING_CUES')) if condition]
+        return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,'fps':summary['fps'],
+                'range':{'startFrame':start_frame,'endFrameExclusive':end_frame_exclusive},
+                'captionTrackCount':len(caption_tracks),'cueCount':cue_count,'nonblankCueCount':count,
+                'mutedNonblankCueCount':muted,'windowCrossingCueCount':crossing,
+                'overlappingCuePairCount':overlapping,'warningCodes':warnings}
 
     def get_track_gaps(self, project_id, track_id, start_frame, end_frame_exclusive,
                        min_gap_frames, expected_revision):
