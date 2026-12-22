@@ -1,0 +1,22 @@
+# XCH-11 · 읽기 전용 AAF 검사
+
+미디어 패널의 **AAF 구조 검사**에서 단일 컴포지션의 트랙 편집률(원래 분자·분모), 원점과 길이를 볼 수 있습니다. 일반 SourceClip 또는 SourceClip과 Filler만 있는 단순 시퀀스의 A/V 컷은 각 트랙 내부 오프셋·길이와 원본 슬롯 기준 시작값을 표시합니다. 타임코드 트랙의 시작 프레임, 명목 FPS, 드롭 여부를 별도로 표시합니다. 중첩·전환·효과·Pulldown이 있는 트랙은 뒤 컷의 위치를 추정하지 않습니다.
+
+소스 경로 문자열은 읽거나 반환하지 않습니다. 단순 내부 Mob 참조만 최대 4단계 확인해 위치 정보 존재 여부를 보고합니다. 소스 파일이나 URL을 열지 않고, 프로젝트를 바꾸거나 실제 가져오기/미디어 재연결을 하지 않습니다. 따라서 편집기 왕복·AAF 내보내기·외부 Adobe 앱 확인은 지원하지 않습니다.
+
+## 선택적으로 검사기 설정
+
+[AMWA의 AAF를 구현한 MIT 라이선스 pyaaf2](https://github.com/markreidvfx/pyaaf2)의 고정 버전 1.7.1을 별도 가상환경에 설정한 경우에만 사용합니다. 검사 요청으로 설치를 시작하지 않습니다. 파일은 4 MiB 이하, 컴포지션 하나, Mob 512개, 슬롯 32개, 단순 컴포넌트 총 256개 이하로 제한됩니다. CFB 디렉터리와 스트림 선언 크기를 확인한 뒤 임시 디렉터리의 별도 읽기 작업을 실행합니다. CPU 3초, 벽시계 5초, 한 번에 한 작업입니다. 별도 프로세스이지만 OS 네트워크 샌드박스를 설정하는 기능은 아닙니다.
+
+```sh
+test_dir="$(mktemp -d)"
+python3 -m venv "$test_dir/venv"
+"$test_dir/venv/bin/python" -m pip install -r requirements-aaf.txt
+curl -fsSL 'https://raw.githubusercontent.com/markreidvfx/pyaaf2/08dcc3dfe823ea5781db1cb657d9c2606557fcdc/tests/test_files/test_file_01.aaf' -o "$test_dir/upstream.aaf"
+CUT_STUDIO_AAF_PYTHON="$test_dir/venv/bin/python" CUT_STUDIO_AAF_FIXTURE="$test_dir/upstream.aaf" \
+  CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_aaf_inspector_browser.cjs
+```
+
+일반 실행 시에는 신뢰할 수 있는 가상환경 Python 절대 경로를 `CUT_STUDIO_AAF_PYTHON`으로 전달해야 합니다. 설정을 바꾸지 않은 기존 앱은 AAF 검사기 미설정 안내만 표시합니다.
+
+Mac Chrome에서 생성한 표준 AAF의 30000/1001 영상 2컷, 48000/1 오디오 1컷, 참조 ID/슬롯, 빈 구간과 DF 시작 프레임 107892를 확인했습니다. [업스트림의 고정 실제 AAF 샘플](https://github.com/markreidvfx/pyaaf2/blob/08dcc3dfe823ea5781db1cb657d9c2606557fcdc/tests/test_files/test_file_01.aaf)에서는 12트랙과 원본 23976/1000을 보고했고, 중첩 영상·효과 오디오 트랙을 단순 컷으로 표시하지 않았습니다. 원본과 프로젝트/미디어/출력에 변경 없음, URL 접근 감시 0건, 잘못된 파일·초과 크기·잘린 컨테이너 거부를 검증했습니다. 바이너리는 저장소에 넣지 않습니다.

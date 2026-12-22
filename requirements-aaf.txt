@@ -1,0 +1,2 @@
+# Optional AAF metadata worker only. Install in a separate virtual environment.
+pyaaf2==1.7.1

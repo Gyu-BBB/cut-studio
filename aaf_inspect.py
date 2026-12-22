@@ -1,0 +1,179 @@
+"""Read-only AAF structural diagnostics in an opt-in isolated Python worker."""
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+
+MAX_BYTES=4*1024**2
+MAX_MOBS=512
+MAX_TRACKS=32
+MAX_PARTS=256
+CFBF=b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
+PIN='1.7.1'
+LOCK=threading.BoundedSemaphore(1)
+UMID=re.compile(r'urn:smpte:umid:[0-9a-f]{8}(?:\.[0-9a-f]{8}){7}')
+
+
+class InspectorError(ValueError):
+    pass
+
+
+def inspect(data):
+    if not LOCK.acquire(blocking=False):raise InspectorError('limit')
+    try:return inspect_one(data)
+    finally:LOCK.release()
+
+
+def inspect_one(data):
+    if not data.startswith(CFBF) or not 512<=len(data)<=MAX_BYTES:
+        raise InspectorError('format')
+    configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
+    if not configured:raise InspectorError('parser')
+    python=Path(configured)
+    if not python.is_absolute() or not python.is_file():raise InspectorError('parser')
+    with tempfile.TemporaryDirectory(prefix='cut-aaf-inspect-') as d:
+        p=Path(d)/'document.aaf';p.write_bytes(data)
+        try:
+            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p)],cwd=d,
+                env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5)
+        except (OSError,subprocess.TimeoutExpired) as exc:
+            raise InspectorError('limit') from exc
+        if job.returncode or not 0<len(job.stdout)<=196_608:raise InspectorError('structure')
+        try:answer=json.loads(job.stdout)
+        except ValueError as exc:raise InspectorError('structure') from exc
+        if type(answer) is not dict:raise InspectorError('structure')
+        if answer.get('reason') in ('parser','limit','composition','structure'):raise InspectorError(answer['reason'])
+        if answer.get('mode')!='inspect-only':raise InspectorError('structure')
+        return answer
+
+
+def bounded(n,lo=0,hi=2**31-1):
+    if type(n) is not int or not lo<=n<=hi:raise InspectorError('structure')
+    return n
+
+
+def rate(r):
+    return [bounded(r.numerator,1,1_000_000),bounded(r.denominator,1,100_000)]
+
+
+def uid(m):
+    if m is None:raise InspectorError('structure')
+    name=str(m)
+    if not UMID.fullmatch(name):raise InspectorError('structure')
+    return name
+
+
+def container_bounds(p):
+    # Check declared sizes against the physical bounded file before reading property streams.
+    from aaf2.cfb import CompoundFileBinary
+    with open(p,'rb') as f:
+        header=f.read(512)
+        file_size=os.fstat(f.fileno()).st_size
+        if len(header)!=512 or header[:8]!=CFBF:raise InspectorError('format')
+        order,sector,mini=struct.unpack_from('<HHH',header,28)
+        if order!=0xfffe or sector not in (9,12) or mini!=6:raise InspectorError('structure')
+        sector_size=1<<sector
+        sectors=file_size//sector_size-1
+        if sectors<1 or file_size%sector_size:raise InspectorError('structure')
+        if any(struct.unpack_from('<I',header,offset)[0]>sectors for offset in (40,44,64,72)):
+            raise InspectorError('structure')
+        f.seek(0)
+        compound=CompoundFileBinary(f,'rb')
+        for sid in compound.dir_fat_chain:
+            if not 0<=sid<sectors:raise InspectorError('structure')
+            wire=compound.read_sector_data(sid)
+            if len(wire)!=sector_size:raise InspectorError('structure')
+            for off in range(0,sector_size,128):
+                if wire[off+66] in (2,5) and struct.unpack_from('<Q',wire,off+120)[0]>file_size:
+                    raise InspectorError('limit')
+
+
+def document(aaf2,p):
+    import aaf2.components as components
+    import aaf2.mobslots as mobslots
+    import aaf2.mobs as mobs
+    with aaf2.open(p,'r') as f:
+        if len(f.content.mobs)>MAX_MOBS:raise InspectorError('limit')
+        comps=list(f.content.compositionmobs())
+        if len(comps)!=1:raise InspectorError('composition')
+        comp=comps[0]
+        if len(comp.slots)>MAX_TRACKS:raise InspectorError('limit')
+        tracks=[]; total=MAX_PARTS
+        def ref_info(clip):
+            id_=uid(clip.mob_id); slot=bounded(clip.slot_id,hi=2**32-1)
+            result={'mobId':id_,'slotId':slot,'start':bounded(clip.start,-2**31),'editRate':None,'locatorPresent':None}
+            # Get only metadata from mob slots. We never dereference locator
+            # objects or read their string properties, and never open media.
+            node=clip.mob; seen=set()
+            for depth in range(4):
+                if node is None or (key:=(uid(node.mob_id),slot)) in seen:break
+                seen.add(key)
+                if len(node.slots)>MAX_TRACKS:break
+                source_slot=next((n for n in node.slots if n.slot_id==slot),None)
+                if depth==0 and isinstance(source_slot,mobslots.TimelineMobSlot):
+                    result['editRate']=rate(source_slot.edit_rate)
+                if isinstance(node,mobs.SourceMob):
+                    desc=node.descriptor
+                    if desc is not None:
+                        prop=desc.get('Locator')
+                        result['locatorPresent']=bool(len(prop)) if prop is not None else False
+                    break
+                next_clip=source_slot.segment if source_slot is not None else None
+                if not isinstance(next_clip,components.SourceClip):break
+                slot=bounded(next_clip.slot_id,hi=2**32-1);node=next_clip.mob
+            return result
+        for slot in comp.slots:
+            s={'id':bounded(slot.slot_id,hi=2**32-1),'kind':'other','editRate':None,'origin':None,'length':None,'status':'unsupported','cuts':[]}
+            tracks.append(s)
+            if not isinstance(slot,mobslots.TimelineMobSlot):continue
+            segment=slot.segment
+            medium=slot.media_kind
+            if medium in ('Picture','Sound','Timecode'):s['kind']=medium.lower()
+            s.update(editRate=rate(slot.edit_rate),origin=bounded(slot.origin,-2**31),length=bounded(segment.length))
+            if medium=='Timecode' and isinstance(segment,components.Timecode):
+                s.update(status='timecode',timecode={'start':bounded(segment.start,-2**31),
+                    'nominalFps':bounded(segment.fps,1,120),'drop':segment.drop is True})
+                continue
+            if medium not in ('Picture','Sound'):continue
+            if isinstance(segment,components.Sequence):
+                if len(segment.components)>total:raise InspectorError('limit')
+                parts=list(segment.components)
+            else:parts=[segment]
+            total-=len(parts)
+            if total<0:raise InspectorError('limit')
+            # Transitions overlap timeline time. Never report fabricated
+            # cumulative positions after an unknown component on this track.
+            if not all(type(z) in (components.Filler,components.SourceClip) and z.media_kind==medium for z in parts):continue
+            at=0;cuts=[]
+            for part in parts:
+                length=bounded(part.length)
+                if isinstance(part,components.SourceClip) and length:
+                    cuts.append({'offset':at,'length':length,'source':ref_info(part)})
+                at=bounded(at+length)
+            if at==s['length']:
+                s.update(status='cuts',cuts=cuts)
+        return {'mode':'inspect-only','compositionId':uid(comp.mob_id),'tracks':tracks}
+
+
+if __name__=='__main__':
+    import resource
+    try:
+        resource.setrlimit(resource.RLIMIT_CPU,(3,3))
+        import aaf2
+        if aaf2.__version__!=PIN:raise InspectorError('parser')
+        container_bounds(sys.argv[1])
+        result=document(aaf2,sys.argv[1])
+    except MemoryError:
+        result={'reason':'limit'}
+    except ImportError:
+        result={'reason':'parser'}
+    except InspectorError as exc:
+        result={'reason':str(exc)}
+    except Exception:
+        result={'reason':'structure'}
+    print(json.dumps(result,ensure_ascii=True,separators=(',',':')))
