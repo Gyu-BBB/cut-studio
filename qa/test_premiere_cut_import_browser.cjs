@@ -4,7 +4,7 @@ const {readActiveCuts}=require('../native/premiere-cut-handoff/cuts.js');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 (async()=>{
  assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
- const c=await launch(),p=c.page;
+ const c=await launch(),p=c.page,nativeExport=process.argv.includes('--native-export');
  try{
   const post=(url,data,file)=>fetch(c.info+url,{method:'POST',headers:{'X-Cut-Studio':'local',
    'Content-Type':file?'application/octet-stream':'application/json',...(file?{'X-Filename':file}:{})},body:file?data:JSON.stringify(data)});
@@ -29,9 +29,11 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
     getSettings:()=>({getVideoFrameRate:()=>({ticksPerFrame:T})}),getFrameSize:()=>({width:1280,height:720}),
     getVideoTrackCount:()=>1,getVideoTrack:()=>({getTrackItems:type=>type===1?clips:[],isMuted:()=>false})
    })})}};
-  const data=await readActiveCuts(ppro),manifest=JSON.stringify(data),id='premiere-cut-source';
+  const data=await readActiveCuts(ppro);let manifest=JSON.stringify(data);const id='premiere-cut-source';
   const assetIds=assets.map(a=>a.id),mapping={src1:assetIds[0],src2:assetIds[1]};
-  const seed=await post('api/save',{version:1,id,name:id,width:1280,height:720,fps:30,assets,clips:[],
+  const nativeClips=nativeExport?spec.map((v,i)=>({id:'original-'+i,kind:'video',trackId:'v1',assetId:assetIds[i],
+    start:v[3]/30,sourceIn:v[4]/30,duration:v[5]/30})):[];
+  const seed=await post('api/save',{version:1,id,name:id,width:1280,height:720,fps:30,assets,clips:nativeClips,
    tracks:[{id:'v1',name:'Picture',type:'visual'}]});assert.ok(seed.ok,await seed.clone().text());
   const original=path.join(c.store,'projects',id+'.cutstudio.json'),before=fs.readFileSync(original);
   const endpoint='api/exchange/premiere-cuts/preview';
@@ -45,6 +47,26 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   await check({...good,manifest:JSON.stringify({...data,sources:[{...data.sources[0],name:'/tmp/a.mp4'},data.sources[1]]})},400);
   await p.goto(c.info,{waitUntil:'networkidle0'});
   await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);await p.reload({waitUntil:'networkidle0'});
+  if(nativeExport){
+   const trigger='api/exchange/premiere-cuts/export';
+   const doc=JSON.parse(before);
+   const declined=await post(trigger,{...doc,clips:doc.clips.map(x=>({...x,rotation:12}))});
+   assert.equal(declined.status,400);
+   const download=path.join(c.store,'native-manifest');fs.mkdirSync(download);
+   await (await p.createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:download});
+   const exporting=p.waitForResponse(r=>new URL(r.url()).pathname==='/'+trigger);
+   await p.click('#exchange-menu summary');await p.click('#premiere-cut-export');
+   const response=await exporting;assert.ok(response.ok(),await response.text());
+   const expected=(await response.json()).manifest;
+   let destination;
+   for(let i=0;i<80&&!destination;i++){
+    const n=fs.readdirSync(download).find(x=>x.endsWith('-premiere-cuts.json'));
+    if(n)destination=path.join(download,n);else await new Promise(r=>setTimeout(r,50));
+   }
+   assert.ok(destination);manifest=fs.readFileSync(destination,'utf8');
+   assert.equal(manifest,expected);assert.deepEqual(JSON.parse(manifest),data);
+   assert.doesNotMatch(manifest,/not\/accessed|file:|\.cutstudio|assetId|\/tmp/);
+  }
   const file=path.join(c.store,'from-uxp-mock.json');fs.writeFileSync(file,manifest);
   await (await p.$('#premiere-cut-file')).uploadFile(file);
   await p.waitForSelector('#premiere-cut-dialog[open]');
@@ -68,6 +90,6 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const audio=cp.execFileSync(ff,['-v','error','-i',rendered,'-vn','-ac','1','-f','s16le','-']);
   for(let i=0;i<audio.length-1;i+=2)assert.ok(Math.abs(audio.readInt16LE(i))<=1);
   assert.deepEqual(c.errors,[]);
-  console.log('UXP mock to native app: explicit relink, exact offsets/gaps, silent output despite source audio, unchanged original.',colors);
+  console.log(nativeExport?'Native manifest roundtrip: path-free real download, exact relink/offsets and silent output.':'UXP mock to native app: explicit relink, exact offsets/gaps, silent output despite source audio, unchanged original.',colors);
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

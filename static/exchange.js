@@ -134,6 +134,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     finally{busy=false;}
   });
   const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
+  const premiereOut=document.createElement('button');premiereOut.type='button';premiereOut.id='premiere-cut-export';list.append(premiereOut);
   const premierePicker=document.createElement('input');premierePicker.type='file';premierePicker.id='premiere-cut-file';
   premierePicker.accept='.json,application/json';premierePicker.hidden=true;host.append(premierePicker);
   const premierePanel=document.createElement('dialog');premierePanel.id='premiere-cut-dialog';premierePanel.setAttribute('aria-labelledby','premiere-cut-heading');
@@ -144,9 +145,29 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const premiereSubmit=document.createElement('button');premiereSubmit.type='submit';
   premiereForm.append(premiereFields,premiereCancel,premiereSubmit);
   premierePanel.append(premiereHeading,premiereHelp,premiereForm);document.body.append(premierePanel);
+  premiereOut.addEventListener('click',async()=>{
+    if(busy)return;
+    host.open=false;
+    const project=getProject();
+    if(!window.confirm(tr(
+      '파일 이름과 컷 타이밍만 JSON으로 내보냅니다. 오디오, 자막, 마커, 효과, 변형, 색상, 원본 경로는 빠집니다. Premiere에서 직접 가져오기는 지원하지 않아요. 계속할까요?',
+      'Export only file names and picture-cut timing to JSON? Audio, captions, markers, effects, transforms, color and source paths are omitted. Premiere cannot import this directly.'
+    )))return;
+    busy=true;
+    try{
+      const result=await json('/api/exchange/premiere-cuts/export',project);
+      if(getProject().id!==project.id)return;
+      const url=URL.createObjectURL(new Blob([result.manifest],{type:'application/json;charset=utf-8'}));
+      const a=document.createElement('a');a.href=url;a.download=safeFilename(project.name)+'-premiere-cuts.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify(tr('경로가 없는 영상 컷 JSON을 내보냈어요.','Exported path-free picture cuts JSON.'));
+    }catch(e){handleError(e);}
+    finally{busy=false;}
+  });
   const premiereWords=()=>{
     premiere.textContent=tr('Premiere UXP 영상 컷 JSON 가져오기','Import Premiere UXP picture-cuts JSON');
     premiereHeading.textContent=premiere.textContent;
+    premiereOut.textContent=tr("Premiere UXP 영상 컷 JSON 내보내기","Export Premiere UXP picture-cuts JSON");
     premiereCancel.textContent=tr('취소','Cancel');
     premiereSubmit.textContent=tr('확인 후 새 프로젝트로 가져오기','Verify and import as new project');
   };
