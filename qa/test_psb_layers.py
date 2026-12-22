@@ -10,14 +10,22 @@ from psd_export_layers import label_bytes
 from psb_layers import read, budget, MemoryBudget, PackedPlane, MAX_DECODED_BYTES
 
 
-def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False):
+def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False, packed=False):
     struct_size=lambda p,n: struct.pack('>I' if n==4 else '>Q',len(p))+p
     rect=lambda l,t,r,b: (t,l,b,r)
     doc=[]
     def record(bounds, rgba, name, opacity, blend):
         t,l,b,r=bounds
         pixels=(b-t)*(r-l)
-        channels=[b'\0\0'+bytes((v,))*pixels for v in rgba]
+        if packed:
+            width,height=r-l,b-t
+            def plane(v):
+                row=b''.join(bytes((257-min(128,width-x),v)) if min(128,width-x)>1 else bytes((0,v))
+                             for x in range(0,width,128))
+                return b'\0\1'+struct.pack('>I',len(row))*height+row*height
+            channels=[plane(v) for v in rgba]
+        else:
+            channels=[b'\0\0'+bytes((v,))*pixels for v in rgba]
         extra=bytes(8)+label_bytes(name)
         layer=struct.pack('>iiiiH',*bounds,4)+b''.join(
             struct.pack('>hQ',id,len(data)) for id,data in zip((0,1,2,-1),channels))
@@ -87,6 +95,19 @@ class PsbLayers(unittest.TestCase):
         self.assertGreater(len(set(plane)),1)
         with self.assertRaises(ValueError):
             _=plane[84:87]
+
+    def test_1080_sparse_requires_matching_canvas_and_preserves_original_bounds(self):
+        body=fixture(1920,1080,third=True,packed=True)
+        with self.assertRaises(MemoryBudget):
+            read(body,3,(720,720))
+        rows=read(body,3,(1920,1080))[3]
+        self.assertEqual([r['nativeRect'] for r in rows],[(0,0,1920,1080),(80,80,160,160),(120,120,160,160)])
+        self.assertEqual(sum(w*h*4 for _,_,w,h in (r['nativeRect'] for r in rows))+1920*1080*3,14_720_000)
+        with patch('psb_layers.MAX_DECODED_BYTES',14_719_999), patch('psb_layers.decode') as decode:
+            with self.assertRaises(MemoryBudget):
+                read(body,3,(1920,1080))
+            decode.assert_not_called()
+
 
     def test_editable_budget_rejects_before_any_layer_channel_decode(self):
         body=fixture(750,750,third=True)

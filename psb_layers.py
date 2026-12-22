@@ -14,6 +14,7 @@ from psd_io import HEADER
 MAX_BYTES=24*1024**2
 MAX_PIXELS=2_000_000
 MAX_LAYERS=3
+SPARSE_CANVASES={(1920,1080)}
 MAX_DECODED_BYTES=22_000_000
 ACTIVE=threading.BoundedSemaphore(1)
 ERROR='This PSB does not match the verified one- to three-layer raster subset.'
@@ -24,9 +25,9 @@ TIME_PREFIX=bytes.fromhex('000000013842494d6375737400000000000000340000001000000
 
 
 class MemoryBudget(ValueError):
-    def __init__(self,w,h,layers):
+    def __init__(self,w,h,layers,estimate=None):
         super().__init__(ERROR)
-        self.estimate=w*h*(4*layers+3)
+        self.estimate=w*h*(4*layers+3) if estimate is None else estimate
 
 
 class PackedPlane:
@@ -178,7 +179,7 @@ def prove_composite(records,merged):
             raise ValueError(ERROR)
 
 
-def read(body, capacity):
+def read(body, capacity, matching_canvas=None):
     if len(body)>MAX_BYTES:
         raise ValueError(ERROR)
     merged=psb_composite.inspect(body)
@@ -194,7 +195,8 @@ def read(body, capacity):
     n=info.n('h')
     if not 1<=n<=MAX_LAYERS or not n<=capacity or layers.n('I'):
         raise ValueError(ERROR)
-    if not budget(w,h,n):
+    sparse=not budget(w,h,n) and (w,h) in SPARSE_CANVASES and matching_canvas==(w,h)
+    if not budget(w,h,n) and not sparse:
         raise MemoryBudget(w,h,n)
     seen=set()
     # No alternate layer metadata, real patterns or filter data. These
@@ -227,6 +229,14 @@ def read(body, capacity):
             raise ValueError(ERROR)
         records.append({'name':layer_name(extra,f'Pixel layer {i+1}'),'bounds':(l,t,rr-l,b-t),
                         'opacity':opacity,'parts':parts})
+    if sparse:
+        if any(any(v%2 for v in row['bounds']) or max(row['bounds'][2]/w,row['bounds'][3]/h)<.05 for row in records):
+            raise ValueError(ERROR)
+        total=w*h*3+4*sum(sw*sh for _,_,sw,sh in (row['bounds'] for row in records))
+        if total>MAX_DECODED_BYTES:
+            raise MemoryBudget(w,h,n,total)
+        for row in records:
+            row['nativeRect']=row['bounds']
     for rec in records:
         _,_,rw,rh=rec['bounds']
         rec['channels']={key:decode(info.take(n),rw,rh) for key,n in rec['parts']}
@@ -248,22 +258,31 @@ def dispatch(handler,store_media):
 
 def confirmed(handler,store_media,body):
     try:
-        w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')))
+        canvas=tuple(int(handler.headers.get(f'X-PSD-Project-{side}','0')) for side in ('Width','Height'))
+        w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),canvas)
     except MemoryBudget as e:
         return handler.payload(422,{'error':ERROR,'report':{
             'format':'PSB','editableRasterBytes':e.estimate,'editableRasterLimit':MAX_DECODED_BYTES,
             'issues':[{'code':'psb_editable_memory','level':'block'}]}})
     except ValueError:
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'psb_editable_block','level':'block'}]}})
+    sparse=bool(records[0].get('nativeRect'))
+    estimated=w*h*3+4*sum(r['bounds'][2]*r['bounds'][3] if sparse else w*h for r in records)
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
         return handler.payload(409,{'report':{'format':'PSB','mode':'RGB','width':w,'height':h,'depth':8,
-          'layerCount':len(records),'editableRasterBytes':w*h*(4*len(records)+3),'editableRasterLimit':MAX_DECODED_BYTES,
-          'issues':[{'code':'psb_editable_confirm','level':'notice'}]}})
+          'layerCount':len(records),'editableRasterBytes':estimated,'editableRasterLimit':MAX_DECODED_BYTES,
+          'issues':[{'code':'psb_editable_sparse' if sparse else 'psb_editable_confirm','level':'notice'}]}})
     with tempfile.TemporaryDirectory(prefix='cut-psb-layers-') as tmp:
         out=[]
         for i,record in enumerate(records):
             png=Path(tmp)/f'layer-{i}.png'
-            image(png,w,h,{**record,'opacity':255},record['channels'],profile)
+            placement=record.get('nativeRect')
+            if placement:
+                sw,sh=placement[2:]
+                image(png,sw,sh,{'bounds':(0,0,sw,sh),'opacity':255},record['channels'],profile)
+            else:
+                image(png,w,h,{**record,'opacity':255},record['channels'],profile)
             asset=store_media(png,uuid.uuid4().hex,record['name']+'.png')
-            out.append({'asset':asset,'name':record['name'],'opacity':record['opacity']/255,'visible':True})
+            out.append({'asset':asset,'name':record['name'],'opacity':record['opacity']/255,'visible':True,
+                        **({'nativeRect':placement} if placement else {})})
     return handler.payload(201,{'layers':out,'mode':'psb-layers'})

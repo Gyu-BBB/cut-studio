@@ -87,3 +87,26 @@ budget (blocked, no assets), then the 720×720 three-layer RAW edit/reopen/
 download/reimport cycle and a pinned independent 101×55 PackBits source
 against macOS sips. Unit coverage proves compressed row views still point into
 the uploaded bytes; a budget refusal does not call plane decoding.
+
+### Full HD sparse editable raster import
+
+On an empty matching **1920×1080** landscape project, a PSB document that
+exceeds the ordinary full-canvas path can use an exact sparse-layer import.
+The opaque base stays full-canvas and up to two ordinary normal RGB8
+overlays keep separate cropped RGBA assets instead of expanding the transparent
+surround. Original document positions and layer opacity become ordinary editable
+native properties. This path requires even aligned source rectangle geometry
+and project dimensions exactly matching the document. The model counts
+3 × document pixels plus 4 × actual layer pixels; exceeding the same
+22,000,000-byte limit is blocked before channels are decoded. The PSB upload
+limit is unchanged (24 MiB). Absolute app memory use is not inferred.
+
+The Mac Chrome synthetic PackBits fixture has three independently editable
+layers within a 14,720,000-byte modeled budget. The browser exports exactly
+the same 1920×1080 RGBA frame as macOS sips decoding the source PSB. Changing
+upper opacity alone, saving and reopening produces the expected lower
+composite at the affected pixel and keeps unaffected pixels. Crop primitives
+remain usable in Cut Studio, but the existing native PSB writer does not yet
+export these offset crops; ordinary full-canvas PSB export is unchanged.
+Larger general editable hierarchies, portrait, TIFF/Adobe host and other
+Photoshop layer types are not covered by this test.

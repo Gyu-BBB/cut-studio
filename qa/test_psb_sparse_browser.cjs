@@ -1,0 +1,61 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
+const {launch}=require('./test_audio_meter_browser.cjs');
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
+(async()=>{
+ assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
+ const c=await launch(),p=c.page;
+ try{
+  const input=path.join(c.store,'sparse-full-hd.psb');
+  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(1920,1080,third=True,packed=True))',input]);
+  const post=(r,x)=>fetch(c.info+r,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(x)});
+  const doc={id:'sparse-full-hd',name:'sparse-full-hd',version:1,width:W,height:H,fps:24,tracks:[{id:'v',name:'Empty',type:'visual'}],assets:[],clips:[]};
+  assert.ok((await post('api/save',doc)).ok);
+  await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),doc.id);
+  await p.reload({waitUntil:'networkidle0'});
+  await (await p.$('#psb-editable-layers-input')).uploadFile(input);
+  const dialog='.psd-import-report[open]';
+  await p.waitForSelector(dialog);
+  assert.match(await p.$eval(dialog,n=>n.textContent),/실제 픽셀 사각형/);
+  assert.match(await p.$eval(dialog,n=>n.textContent),/14\.04/);
+  await p.click(dialog+' .psd-report-actions button:last-child');
+  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3,{timeout:45000});
+  const write=async()=>{
+   const pending=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/save'&&r.ok());
+   await p.click('#project-save');return (await (await pending).json()).project;
+  };
+  const saved=await write();
+  assert.deepEqual(saved.assets.map(a=>[a.width,a.height]),[[W,H],[160,160],[160,160]]);
+  assert.deepEqual(saved.clips.map(c=>[Math.round(c.x*W),Math.round(c.y*H),c.opacity]),[[960,540,1],[160,160,191/255],[200,200,1]]);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  const browserSession=await p.createCDPSession();
+  async function frame(){
+   const out=fs.mkdtempSync(path.join(c.store,'sparse-frames-'));
+   await browserSession.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:out});
+   await p.click('#export-frame-png');
+   for(let n=0;n<160;n++){
+    const file=fs.readdirSync(out).find(x=>x.endsWith('.png'));
+    if(file)return path.join(out,file);
+    await new Promise(r=>setTimeout(r,50));
+   }
+   throw Error('No frame download');
+  }
+  const actual=await frame(), reference=path.join(c.store,'independent.png');
+  cp.execFileSync('/usr/bin/sips',['-s','format','png',input,'--out',reference]);
+  const decode=file=>cp.execFileSync(ff,['-v','error','-threads','1','-i',file,'-pix_fmt','rgba','-frames:v','1','-f','rawvideo','-'],
+   {maxBuffer:W*H*4+65536});
+  const observed=decode(actual), expected=decode(reference);
+  assert.ok(observed.equals(expected),'Actual decoded PNG must match independent PSB composite byte for byte');
+  const top='.tl-clip[data-clip-id="'+saved.clips[2].id+'"]';
+  await p.$eval(top,n=>n.focus());await p.keyboard.press('Enter');
+  await p.$eval('#inspector [data-clip-field=opacity]',n=>{n.value='0';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));});
+  assert.equal((await write()).clips[2].opacity,0);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  const changed=decode(await frame());
+  const at=(b,x,y)=>[...b.subarray(4*(y*W+x),4*(y*W+x)+4)];
+  assert.deepEqual(at(observed,150,150),[79,48,128,255]);
+  assert.deepEqual(at(changed,150,150),[159,96,0,255]);
+  assert.deepEqual(at(changed,600,200),[255,0,0,255]);
+  assert.deepEqual(c.errors,[]);
+  console.log('Full HD sparse PSB: 3 independent normal layers, 14.72MB modeled raster, independent sips pixels exact, upper-only opacity saved and reopened.');
+ }finally{await c.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
