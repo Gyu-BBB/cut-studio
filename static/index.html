@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/styles.css">
 <script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
 <script defer src="/compound-mask.js"></script>
-<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/fill-layer.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/fill-layer.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -86,7 +86,7 @@
       </div>
       <label class="ripple-mode"><input id="ripple-trim" type="checkbox">리플 트림</label>
       <div class="tool-group"><button id="precision-edit" type="button" aria-haspopup="dialog">롤·슬립·슬라이드</button><button type="button" id="clip-retime" aria-haspopup="dialog">속도 · 정지 프레임</button></div>
-      <div class="tool-group"><button id="sequence-marks" type="button">마커·구간</button></div>
+      <div class="tool-group"><button id="sequence-marks" type="button">마커·구간</button><button id="tc-calc-open" type="button" aria-haspopup="dialog">타임코드 계산기</button></div>
       <div class="zoom"><label for="timeline-zoom">확대</label><input aria-label="타임라인 확대" type="range" id="timeline-zoom" min="25" max="200" value="72" step="1"></div>
     </header>
     <div id="timeline-scroll" aria-label="타임라인 트랙"><div id="timeline"></div></div>
@@ -332,6 +332,29 @@
     <button id="range-out" type="button">현재 위치를 구간 끝으로</button><output id="range-out-value"></output>
   </div>
   <div class="marks-actions"><button id="range-clear" type="button">구간 지우기</button><button id="range-export" type="button" class="primary">구간 MP4 내보내기</button><button id="range-png-sequence" type="button">구간 PNG 시퀀스 ZIP</button></div>
+</div>
+</dialog>
+<dialog id="tc-calc-dialog" aria-labelledby="tc-calc-heading" aria-describedby="tc-calc-note">
+<header class="modal-head"><h2 id="tc-calc-heading">타임코드 계산기</h2><button id="tc-calc-close" type="button" aria-label="닫기">×</button></header>
+<div class="marks-body">
+  <p id="tc-calc-note"></p>
+  <form id="tc-calc-form" class="marks-range">
+    <label id="tc-calc-rate-caption" for="tc-calc-mode">원본 비율 · 표시 방식</label>
+    <select id="tc-calc-mode">
+      <option value="23976-ndf">23.976 (24000/1001) NDF</option>
+      <option value="2997-ndf">29.97 (30000/1001) NDF</option>
+      <option value="2997-df" selected>29.97 (30000/1001) DF</option>
+      <option value="5994-ndf">59.94 (60000/1001) NDF</option>
+      <option value="5994-df">59.94 (60000/1001) DF</option>
+    </select>
+    <label id="tc-calc-frame-caption" for="tc-calc-frame">프레임 번호 (0부터)</label>
+    <input id="tc-calc-frame" type="text" inputmode="numeric" value="0" maxlength="10" autocomplete="off">
+    <label id="tc-calc-label-caption" for="tc-calc-label">타임코드</label>
+    <input id="tc-calc-label" type="text" maxlength="11" autocomplete="off" spellcheck="false">
+    <button id="tc-calc-from-frame" type="submit">변환 →</button>
+    <button id="tc-calc-from-label" type="button">← 변환</button>
+  </form>
+  <p id="tc-calc-status" role="status"></p>
 </div>
 </dialog>
 <dialog id="export-format-dialog" aria-labelledby="export-format-heading">
