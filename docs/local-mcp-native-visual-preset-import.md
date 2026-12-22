@@ -1,0 +1,9 @@
+# Local MCP: exact native visual preset reapply (PST-01)
+
+This optional route reapplies one Cut Studio `.cutpreset.json` file to an exact approved saved plain still. It accepts the native format version 1, up to 4 KiB, with exactly one enabled Posterize effect (2–32 levels), neutral position/color/crop settings, no animation, media references, LUTs, plugins or third-party presets. The target must be a single ordinary still in a neutral project with no existing effects, masks or special edit state. This is partial native preset support, not general replacement, resources, or Premiere-compatible import.
+
+- Stage a private file named `<32 lowercase hex digits>.cutpreset.json` in the selected data directory's private `mcp-media-import` folder.
+- `--approve-native-visual-preset-import-copy STAGED_TOKEN PRESET_SHA256 PROJECT_ID CLIP_ID TRACK_ID REVISION` pins the exact staged preset content and an exact saved target.
+- Call `preview_native_visual_preset_import` or `apply_approved_native_visual_preset_import_copy` with only `approval_id`, `project_id`, `clip_id`, `track_id`, and `expected_revision`. Preview rereads and validates the exact file, without writing. The write is one-use; it saves a new private UUID project while preserving the original.
+- Shares the native preset validator and patch builder with the file picker. Source stills, media sidecars, staged preset and original project are not modified. No media images are opened by MCP, no dependencies/files other than the staged preset and project are resolved, and no path, digest, contents or name is returned.
+- Mac Chromium QA downloads the preset from the native editor, then compares manual native reimport with the official SDK copy after save/reopen, validating exact saved editable records and decoded PNG. It independently distinguishes the unedited reference from the native preset output.

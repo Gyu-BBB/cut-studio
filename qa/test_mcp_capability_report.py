@@ -11,6 +11,7 @@ from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
     '--approve-psd-pixel-layers',
+    '--approve-native-visual-preset-import-copy',
     '--approve-atn-posterize',
     '--approve-abr-layout',
     '--approve-psb-composite-import',
@@ -149,6 +150,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-sdr-exposure-copy':('project','clip','v1','-12',rev),
                 '--approve-title-alignment-copy':('project','clip','v1','right',rev),
                 '--approve-srt-import-copy':('project','new_caption_track','sha256:'+'0'*64,rev),
+                '--approve-native-visual-preset-import-copy':('1'*32,'2'*64,'project','clip','v1',rev),
                 '--approve-native-visual-preset':('project','clip','v1',rev),
                 '--approve-still-psd-export':('project','0',json.dumps(['0'*64]),rev),
                 '--approve-srt-export':('project','all_caption_tracks',rev),
