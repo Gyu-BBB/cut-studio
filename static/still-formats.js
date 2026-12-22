@@ -38,18 +38,20 @@
   const words={
     ko:{
       button:'정지 이미지',title:'정지 이미지 형식',hint:'현재 합성 프레임을 프로젝트 해상도로 저장합니다.',
-      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',srgbAlpha:'sRGB 프루프 PNG · 투명도 유지',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
+      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',srgbAlpha:'sRGB 프루프 PNG · 투명도 유지',srgbLinear16:'sRGB 16비트 프루프 PNG · 선형광 합성',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
       matte:'JPEG 배경색',matteHint:'투명한 부분은 이 색으로 합쳐지고, JPEG에는 투명도가 남지 않아요.',
       quality:'JPEG 품질',tiffHint:'8비트 RGBA로 투명도를 유지합니다. 압축하지 않아 파일이 클 수 있어요.',
-      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbAlphaHint:'720p 프로젝트와 같은 크기의 sRGB·Display P3 RGBA PNG를 두 장까지 지원합니다. 색을 sRGB로 변환한 뒤 정수 위치에서 보통 합성으로 겹칩니다. 효과와 다른 혼합 모드는 지원하지 않습니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
+      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbLinear16Hint:'sRGB·Display P3 RGBA16 PNG 두 장까지 선형광 sRGB에서 합성한 뒤 출력에서만 색을 자릅니다. 가로 720p, 정수 위치, 효과 및 추가 혼합 없는 프레임만 지원하며 작업 화면은 바뀌지 않아요.',srgbAlphaHint:'720p 프로젝트와 같은 크기의 sRGB·Display P3 RGBA PNG를 두 장까지 지원합니다. 색을 sRGB로 변환한 뒤 정수 위치에서 보통 합성으로 겹칩니다. 효과와 다른 혼합 모드는 지원하지 않습니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
+      proofPreview:'선형광 프루프 미리보기',proofBusy:'선형광 프루프를 만드는 중…',proofAlt:'sRGB 16비트 선형광 프루프의 화면 표시',
       success:'현재 프레임을 {0}로 저장했어요.',failure:'현재 프레임을 저장하지 못했어요.',
     },
     en:{
       button:'Still',title:'Still image format',hint:'Save the current composite at the project resolution.',
-      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',srgbAlpha:'sRGB proof PNG · preserve transparency',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
+      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',srgbAlpha:'sRGB proof PNG · preserve transparency',srgbLinear16:'sRGB 16-bit proof PNG · linear-light composite',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
       matte:'JPEG background',matteHint:'Transparent areas are composited over this color. JPEG cannot retain transparency.',
       quality:'JPEG quality',tiffHint:'Keeps transparency as 8-bit RGBA. Uncompressed TIFF files can be large.',
-      pngHint:'Keeps transparency as 8-bit RGBA.',srgbAlphaHint:'Converts up to two sRGB or Display P3 RGBA PNGs at the same 720p size and integer positions, then layers them in normal mode. Effects and other blend modes are not supported.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
+      pngHint:'Keeps transparency as 8-bit RGBA.',srgbLinear16Hint:'Composite up to two 720p sRGB or Display P3 RGBA16 stills in linear-light sRGB, clipping color only at output. Integer positions, no effects or additional blends. The editing preview does not change.',srgbAlphaHint:'Converts up to two sRGB or Display P3 RGBA PNGs at the same 720p size and integer positions, then layers them in normal mode. Effects and other blend modes are not supported.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
+      proofPreview:'Preview linear-light proof',proofBusy:'Building the linear-light proof…',proofAlt:'Screen display of the sRGB16 linear-light proof',
       success:'Saved the current frame as {0}.',failure:'Could not save the current frame.',
     }
   };
@@ -68,7 +70,7 @@
       const l=el('label'), word=el('span',id);l.append(word,node);return [l,word];
     };
     const choose=el('select','still-format-select');
-    const options=Object.fromEntries(['png','jpeg','tiff',...(getSrgbFrame?['srgb','srgbAlpha']:[])].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
+    const options=Object.fromEntries(['png','jpeg','tiff',...(getSrgbFrame?['srgb','srgbAlpha','srgbLinear16']:[])].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
     const [format,formatLabel]=label('still-format-label',choose);
     const flatten=el('div','still-jpeg-options');
     const color=el('input','still-jpeg-matte');color.type='color';color.value='#ffffff';
@@ -83,8 +85,10 @@
     const note=el('p','still-format-hint');note.setAttribute('aria-live','polite');
     const status=el('p','still-format-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const save=el('button','save-still-format');save.type='submit';save.className='primary';
-    form.append(intro,format,flatten,note,status,save);dialog.append(header,form);document.body.append(dialog);
-    let busy=false,errorMessage='';
+    const proofButton=el('button','preview-srgb16-linear');proofButton.type='button';
+    const proofImage=el('img','image-srgb16-linear-proof');proofImage.className='still-linear-proof-image';proofImage.hidden=true;
+    form.append(intro,format,flatten,note,proofButton,proofImage,status,save);dialog.append(header,form);document.body.append(dialog);
+    let busy=false,previewing=false,errorMessage='',lastProof=null,proofUrl=null;
     function refresh(){
       const t=text(),mt=choose.value;
       opener.textContent=t.button;opener.title=t.title;opener.setAttribute('aria-label',t.title);
@@ -92,8 +96,10 @@
       formatLabel.textContent=t.format;matteLabel.textContent=t.matte;qLabel.textContent=t.quality;
       for(const key of Object.keys(options))options[key].textContent=t[key];
       flatten.hidden=mt!=='jpeg';qPercent.textContent=quality.value+'%';
-      note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:mt==='srgb'?t.srgbHint:mt==='srgbAlpha'?t.srgbAlphaHint:t.pngHint;
-      status.textContent=busy?t.saving:errorMessage;
+      note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:mt==='srgb'?t.srgbHint:mt==='srgbAlpha'?t.srgbAlphaHint:mt==='srgbLinear16'?t.srgbLinear16Hint:t.pngHint;
+      proofButton.textContent=t.proofPreview;proofButton.hidden=mt!=='srgbLinear16';
+      proofImage.alt=t.proofAlt;proofButton.disabled=busy;
+      status.textContent=previewing?t.proofBusy:busy?t.saving:errorMessage;
       save.textContent=busy?t.saving:t.save;
       save.disabled=close.disabled=choose.disabled=color.disabled=quality.disabled=busy;
       form.setAttribute('aria-busy',String(busy));
@@ -121,7 +127,25 @@
     });
     close.addEventListener('click',()=>{if(!busy)dialog.close();});
     dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-    choose.addEventListener('change',()=>{errorMessage='';refresh();});
+    function clearProof(){
+      lastProof=null;proofImage.hidden=true;proofImage.removeAttribute('src');
+      if(proofUrl){URL.revokeObjectURL(proofUrl);proofUrl=null;}
+    }
+    dialog.addEventListener('close',clearProof);
+    choose.addEventListener('change',()=>{clearProof();errorMessage='';refresh();});
+    proofButton.addEventListener('click',async()=>{
+      if(busy||choose.value!=='srgbLinear16'||!dialog.open)return;
+      busy=previewing=true;clearProof();errorMessage='';refresh();
+      try{
+        const candidate=await getSrgbFrame(false,true);
+        if(!candidate.isCurrent()||!dialog.open)throw Error(text().failure);
+        proofUrl=URL.createObjectURL(candidate.blob);
+        proofImage.src=proofUrl;await proofImage.decode();
+        if(!candidate.isCurrent()||!dialog.open)throw Error(text().failure);
+        lastProof=candidate;proofImage.hidden=false;
+      }catch(e){clearProof();errorMessage=e?.message||text().failure;notify(errorMessage,true);}
+      finally{busy=previewing=false;refresh();}
+    });
     quality.addEventListener('input',refresh);
     form.addEventListener('submit',async e=>{
       e.preventDefault();if(busy||!dialog.open)return;
@@ -129,15 +153,16 @@
       if(!Object.hasOwn(options,mt))return;
       busy=true;errorMessage='';refresh();
       try{
-        const managed=mt==='srgb'||mt==='srgbAlpha';
-        const result=managed?await getSrgbFrame(mt==='srgbAlpha'):await getFrameLayers({stillCanvas:true});
+        const managed=['srgb','srgbAlpha','srgbLinear16'].includes(mt);
+        const result=managed?(mt==='srgbLinear16'&&lastProof?.isCurrent()?lastProof:
+          await getSrgbFrame(mt==='srgbAlpha',mt==='srgbLinear16')):await getFrameLayers({stillCanvas:true});
         const {frame,isCurrent}=result;
         const blob=managed?result.blob:await encodeCanvasStill(result.canvas,mt);
         if(!isCurrent())throw new Error(document.documentElement.lang==='en'?'The project changed; the frame was not saved.':'프로젝트가 바뀌어 프레임을 저장하지 않았어요.');
         const a=el('a'),url=URL.createObjectURL(blob);
-        a.href=url;a.download='cut-studio-frame-'+String(frame).padStart(6,'0')+(mt==='jpeg'?'.jpg':mt==='srgb'?'-srgb.png':mt==='srgbAlpha'?'-srgb-alpha.png':'.'+mt);
+        a.href=url;a.download='cut-studio-frame-'+String(frame).padStart(6,'0')+(mt==='jpeg'?'.jpg':mt==='srgb'?'-srgb.png':mt==='srgbAlpha'?'-srgb-alpha.png':mt==='srgbLinear16'?'-srgb16-linear.png':'.'+mt);
         a.click();setTimeout(()=>URL.revokeObjectURL(url),2500);
-        notify(text().success.replace('{0}',(managed?'sRGB PNG':mt.toUpperCase())));dialog.close();
+        notify(text().success.replace('{0}',(mt==='srgbLinear16'?'sRGB 16-bit PNG':managed?'sRGB PNG':mt.toUpperCase())));dialog.close();
       }catch(ex){errorMessage=ex?.message||text().failure;notify(errorMessage,true);}
       finally{busy=false;refresh();}
     });

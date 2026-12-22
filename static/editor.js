@@ -3500,20 +3500,22 @@
       const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
       new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       refresh();
-      const getSrgbFrame=async(transparent=false)=>{
+      const getSrgbFrame=async(transparent=false,linear16=false)=>{
         stop();
         const id=project.id, rev=revision, frameIndex=Math.min(frameCount(playhead),frameCount(anim())-1);
         if(frameIndex<0)throw Error(local('내보낼 프레임이 없어요.','No frame to export.'));
-        const response=await fetch('/api/srgb-frame',{method:'POST',
+        const response=await fetch(linear16?'/api/srgb16-linear-frame':'/api/srgb-frame',{method:'POST',
           headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
-          body:JSON.stringify({project,frame:frameIndex,transparent})});
+          body:JSON.stringify({project,frame:frameIndex,...(linear16?{}:{transparent})})});
         if(!response.ok){
           const body=await response.json().catch(()=>({}));
           throw Error(local(body.error||'sRGB 프루프 PNG를 저장하지 못했어요.',
+            linear16?'16-bit linear-light sRGB proof requires up to two tagged 720p RGBA16 PNGs at integer positions, without effects.':
             transparent?'Transparent sRGB proof requires up to two tagged RGBA PNGs at native size and integer positions without effects.':
             'sRGB proof requires opaque tagged stills at their native size and integer positions without effects.'));
         }
-        return {frame:frameIndex,blob:await response.blob(),isCurrent:()=>project.id===id&&revision===rev};
+        return {frame:frameIndex,blob:await response.blob(),isCurrent:()=>project.id===id&&revision===rev&&
+          (!linear16||Math.min(frameCount(playhead),frameCount(anim())-1)===frameIndex)};
       };
       window.CutStudioStillFormats?.mount({getFrameLayers,getSrgbFrame,notify,pngButton:png,onOpen:stop,
         canOpen:()=>!png.disabled&&!$('psd-layered-export')?.disabled});

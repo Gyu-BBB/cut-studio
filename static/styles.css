@@ -481,3 +481,4 @@
 .media-pane-scroll .asset-list{flex:none;overflow:visible;min-height:94px}
 .media-pane-scroll .media-toolbar{position:relative}
 .media-panel>.media-foot{flex:none}
+.still-linear-proof-image:not([hidden]) { display: block; max-width: 100%; max-height: 32vh; object-fit: contain; }

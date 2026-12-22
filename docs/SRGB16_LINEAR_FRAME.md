@@ -1,0 +1,39 @@
+# Project-frame linear-light sRGB16 proof
+
+The Still dialog has a separate **sRGB 16-bit proof PNG · linear-light
+composite** option with a proof preview and download. It runs on the active
+frame of a 1280×720 project with one or two static non-interlaced RGBA16
+PNG layers at native size and integer positions. Each input must carry
+the exact local Apple sRGB or Display P3 ICC. Layer positions and normal
+straight alpha are respected; other blends, layer effects, canvas
+transforms or additional color/metadata signals are refused. Existing
+8-bit still exports and the ordinary editing preview are unchanged.
+
+This constrained proof interprets the two allowlisted spaces using the
+[W3C D65 reference matrices and transfer functions](https://www.w3.org/TR/css-color-4/#color-conversion-code).
+It decodes the original 16-bit channel words, transforms the RGB values
+into **extended linear-light sRGB**, blends linear RGB with straight
+alpha, clips to the destination sRGB gamut only after the final
+composite, and applies the standard sRGB encoding curve when writing
+the PNG. Alpha is computed on the integer 16-bit grid and not gamma
+encoded. A transparent pixel from just one source keeps its straight
+hidden RGB; coincident zero-alpha overlap is canonical clear.
+No 8-bit renderer or per-source gamut clamp enters this path.
+
+The preview displays this exact artifact using the browser's ordinary
+screen depth and color management. Saving the preview writes the same
+bytes, after checking the frame/revision did not change. The file is
+real RGBA16 with the Apple sRGB output ICC, not a 16-bit canvas claim.
+
+Mac Chrome QA combines independently generated Apple sRGB/Display P3
+RGBA16 charts, checks the browser proof and actual saved file, compares
+eight patches against a separate two-matrix D65 implementation, and
+verifies exact alpha and unchanged background words. The clipping-order
+patch also distinguishes this output from transforming each source into
+clipped sRGB before compositing. Unknown ICC, fractional placement,
+opacity, rotation and non-normal blend are refused. No source or project
+writes are made.
+
+This is a bounded project-frame proof, not a project-wide editing space,
+ICC conversion for arbitrary profiles, CMYK print proof, wide-gamut output,
+or a general 16-bit editor.

@@ -2338,6 +2338,13 @@ class Handler(BaseHTTPRequestHandler):
                         for saved in published:saved.unlink(missing_ok=True)
                         return self.payload(422,{'reason':'engine'})
                 return self.payload(201,{'asset':asset})
+            if self.path=='/api/srgb16-linear-frame':
+                from srgb16_linear_frame import compose
+                request=json.loads(self.data(2*1024**2))
+                if not isinstance(request,dict) or set(request)!={'project','frame'}:
+                    raise ValueError('선형광 sRGB 프루프 프레임을 확인하세요.')
+                data=compose(validate(request['project']),request['frame'],read_asset,FFMPEG)
+                return self.file(Path('sRGB16-linear-light.png'),downloadable=True,approved_body=data)
             if self.path=='/api/srgb-frame':
                 from srgb_still import compose
                 request=json.loads(self.data(2*1024**2))

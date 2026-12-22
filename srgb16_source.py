@@ -35,7 +35,7 @@ def render(asset,path,ffmpeg):
         LOCK.release()
 
 
-def _render(asset,path,ffmpeg):
+def source_samples(asset,path,ffmpeg):
     if asset.get('type')!='image' or path.suffix.lower()!='.png':
         raise color_proof.ProofError('format')
     with path.open('rb') as f:
@@ -61,16 +61,22 @@ def _render(asset,path,ffmpeg):
                         '-threads','1','-f','rawvideo','pipe:1'],input=clean,capture_output=True,timeout=12)
     if job.returncode or job.stderr.strip() or len(job.stdout)!=w*h*channels*2:
         raise color_proof.ProofError('malformed')
+    return profile,w,h,channels,clean,job.stdout
+
+
+def _render(asset,path,ffmpeg):
+    profile,w,h,channels,clean,samples=source_samples(asset,path,ffmpeg)
+    dest=psd_icc.srgb()
     if profile==dest:
         return clean, 'sRGB'
-    if not alpha:
-        converted=colorsync_rgb16.to_srgb(bytearray(job.stdout),w,h)
+    if channels==3:
+        converted=colorsync_rgb16.to_srgb(bytearray(samples),w,h)
     else:
         rgb=bytearray(w*h*6)
         for i in range(6):
-            rgb[i::6]=job.stdout[i::8]
+            rgb[i::6]=samples[i::8]
         m=colorsync_rgb16.to_srgb(rgb,w,h)
-        converted=bytearray(job.stdout)
+        converted=bytearray(samples)
         for i in range(6):
             converted[i::8]=m[i::6]
     return encode(converted,w,h,channels,dest),'Display P3'
