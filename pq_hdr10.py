@@ -1,14 +1,15 @@
-"""Narrow static HDR10 mastering compatibility for the fixed 1000-nit PQ recipe."""
+"""Narrow static HDR10 compatibility for two explicit fixed-peak PQ recipes."""
 from fractions import Fraction
 
 MASTERING='Mastering display metadata'
 LIGHT='Content light level metadata'
+PEAKS=(1000,4000)
 LEGACY_SIDE={'H.264 User Data Unregistered SEI message','H.265 User Data Unregistered SEI message',
              'H.26[45] User Data Unregistered SEI message'}
 FIELDS=('red_x','red_y','green_x','green_y','blue_x','blue_y','white_point_x','white_point_y',
         'min_luminance','max_luminance','max_content','max_average')
 SIDEDATA_QUERY=':frame_side_data=side_data_type,'+','.join(FIELDS)
-UNSUPPORTED=('PQ의 HDR10 표시 정보는 D65 기반 P3 또는 BT.2020, 기준 최대 1000니트, 유효한 밝기값이 '
+UNSUPPORTED=('PQ의 HDR10 표시 정보는 D65 기반 P3 또는 BT.2020, 기준 최대 1000 또는 4000니트, 유효한 밝기값이 '
              '모든 프레임에 일치하는 정적 HEVC 태그만 지원해요.')
 RGBW={
     'P3-D65':(34000,16000,13250,34500,7500,3000,15635,16450),
@@ -24,16 +25,16 @@ def _entry(row):
         gamut=next((name for name,values_i in RGBW.items()
                     if values[:8]==tuple(Fraction(i,50000) for i in values_i)),None)
         black,peak=values[8:]
-        if not gamut or peak!=1000 or not 0<=black<=Fraction(5,100):
+        if not gamut or peak not in PEAKS or not 0<=black<=Fraction(5,100):
             raise ValueError(UNSUPPORTED)
-        return {'primaries':gamut,'minimumNits':float(black),'peakNits':1000}
+        return {'primaries':gamut,'minimumNits':float(black),'peakNits':int(peak)}
     except (KeyError,TypeError,ZeroDivisionError,ValueError) as exc:
         raise ValueError(UNSUPPORTED) from exc
 
 
 def _light(row):
     a,b=row.get('max_content'),row.get('max_average')
-    if type(a) is not int or type(b) is not int or not 0<b<=a<=1000:raise ValueError(UNSUPPORTED)
+    if type(a) is not int or type(b) is not int or not 0<b<=a<=max(PEAKS):raise ValueError(UNSUPPORTED)
     return {'maxContentNits':a,'maxAverageNits':b}
 
 
@@ -56,7 +57,8 @@ def verify(stream,frames):
     per_frame=[_metadata(f.get('side_data_list',[]),is_frame=True) for f in frames]
     if not observed and not any(per_frame):return None  # previous plain PQ path
     reference=per_frame[0]
-    if (not reference or any(t!=reference for t in per_frame)
+    if (not reference or reference['maxContentNits']>reference['peakNits']
+            or any(t!=reference for t in per_frame)
             or any(reference.get(k)!=v for k,v in observed.items())
             or stream.get('codec_name')!='hevc' or stream.get('codec_tag_string') not in ('hev1','hvc1')
             or stream.get('profile')!='Main 10' or stream.get('field_order','progressive') not in ('progressive','unknown')

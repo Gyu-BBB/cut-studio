@@ -9,7 +9,7 @@ A narrow offline CPU path using FFmpeg
 [zscale and tonemap](https://ffmpeg.org/ffmpeg-filters.html#tonemap): convert
 limited-range BT.2020 non-constant-luminance 10-bit PQ to display-linear float,
 convert primaries to BT.709, map with Möbius (0.30 knee, fixed 1000 cd/m² reference
-peak and 100 cd/m² SDR reference white), encode limited-range Rec.709 8-bit 4:2:0
+peak unless verified static 4000-nit HDR10 as below, and 100 cd/m² SDR reference white), encode limited-range Rec.709 8-bit 4:2:0
 H.264/AAC. The 1000-nit setting is a fixed conversion recipe, not a measurement
 of the source or HDR metadata. Studio-range luma/chroma are bounded; saturated
 BT.2020 colors can change or clip in the smaller Rec.709 gamut. Supported input:
@@ -180,9 +180,9 @@ interpretation, mixed HDR workspace or HDR output claims.
 ## PQ SDR copy with supported in-band HDR10 mastering
 
 The explicit PQ import also accepts a verified static HDR10 subset: HEVC Main
-10 `hvc1`/`hev1`, P3-D65 or BT.2020-D65 mastering primaries, exactly 1000
-cd/m² mastering maximum, black within 0–0.05 cd/m² and
-0 < MaxFALL ≤ MaxCLL ≤ 1000. Both static fields are required and must be
+10 `hvc1`/`hev1`, P3-D65 or BT.2020-D65 mastering primaries, exactly 1000 or
+4000 cd/m² mastering maximum, black within 0–0.05 cd/m² and
+0 < MaxFALL ≤ MaxCLL ≤ the declared mastering maximum. Both static fields are required and must be
 identical on every decoded frame; any separately visible stream declaration
 must agree. This is an **in-band only** path, so MP4/MOV visual sample-entry
 boxes carrying a second HDR declaration, ambient data, or Dolby Vision are
@@ -192,9 +192,12 @@ does not measure true MaxCLL or infer producer intent from metadata.
 These fields describe the declared mastering display and content limits
 ([FFmpeg mastering display](https://ffmpeg.org/doxygen/trunk/structAVMasteringDisplayMetadata.html),
 [light levels](https://ffmpeg.org/doxygen/trunk/structAVContentLightMetadata.html)).
-P3 mastering does not retag BT.2020-coded samples as P3. The same fixed
-1000→100 cd/m² PQ SDR tone curve is applied; the output still has no HDR10
-metadata. Source monitor shows the verified declaration as input provenance.
+P3 mastering does not retag BT.2020-coded samples as P3. The explicit
+PQ import uses a [fixed Möbius reference peak override](https://ffmpeg.org/ffmpeg-filters.html#tonemap)
+of 1000 or 4000 cd/m² according to the supported declaration, keeping the
+100 cd/m² SDR white level. This is not dynamic tone mapping or measured
+scene brightness. The output still has no HDR10 metadata. Source monitor
+shows the verified declaration and the selected curve as provenance.
 Original media and A/V clock verification stay unchanged; arbitrary PQ
 mastering, HDR10+ and HDR output are not supported.
 
@@ -204,8 +207,11 @@ PYTHONPATH=. python3 -B -m unittest qa.test_pq_hdr10 qa.test_hlg_container
 ```
 
 Mac Chrome verified actual P3-D65 and BT.2020-D65 HDR10 chart imports and
-downloaded SDR copies: six independent ST 2084 patches each matched
-(0/255 luma error), PTS and decoded AAC unchanged, and output frames carried
-only the expected Rec.709 color tags. 4000-nit, MaxCLL 1200 and non-D65
-declarations produced no new asset. Separate guards test conflicting or
+downloaded SDR copies at both peaks: eight independent ST 2084 patches
+per chart matched within 1/255 at 1000 nits and exactly at 4000 nits.
+The 4000-nit test distinguished 1000/1400/2200/4000-nit patches at SDR
+code values 232/233/234/235 (rather than all landing at the 1000-nit
+recipe’s white). PTS and decoded AAC remained unchanged, and output
+frames carried only the expected Rec.709 color tags. A 2000-nit peak,
+MaxCLL above the mastering peak, and non-D65 declarations created no asset. Separate guards test conflicting or
 missing metadata and HDR10+/Dolby Vision markers.

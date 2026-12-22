@@ -13,13 +13,15 @@ SDR = ('bt709', 'bt709', 'bt709', 'tv', 'yuv420p')
 MODE = 'pq-bt2020-to-sdr-bt709-mobius-v1'
 HLG_MODE = 'hlg-bt2020-reference-to-sdr-bt709-mobius-v1'
 MODES = {MODE:PQ, HLG_MODE:HLG}
-# zscale converts into linear light at 100 cd/m² reference white; 10 means
-# the operator's fixed input reference peak is 1000 cd/m², not measured MaxCLL.
-FILTER = ('zscale=matrixin=2020_ncl:primariesin=2020:transferin=smpte2084:rangein=limited:'
+# zscale converts into linear light at 100 cd/m² reference white. These
+# override peaks use the selected reference recipe, not measured MaxCLL.
+_PQ_FILTER = ('zscale=matrixin=2020_ncl:primariesin=2020:transferin=smpte2084:rangein=limited:'
           'transfer=linear:range=full:npl=100,format=gbrpf32le,'
-          'zscale=primaries=709:rangein=full:range=full,tonemap=mobius:param=0.3:desat=0:peak=10,'
+          'zscale=primaries=709:rangein=full:range=full,tonemap=mobius:param=0.3:desat=0:peak={peak},'
           'zscale=transfer=709:rangein=full:primaries=709:matrix=709:range=limited:dither=ordered,'
           'format=yuv420p,limiter=min=16:max=235:planes=1,limiter=min=16:max=240:planes=6,sidedata=mode=delete')
+FILTER = _PQ_FILTER.format(peak=10)
+FILTER_PQ_4000 = _PQ_FILTER.format(peak=40)
 
 
 # BT.2100 HLG nominal 1000-nit display, black zero, gamma 1.2.
@@ -143,6 +145,8 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
             # matching in-band SEI across decoded frames, not MOV boxes.
             try:plain_visual_entry(source)
             except (OSError,UnsupportedHLGContainer) as error:raise ValueError(pq_hdr10.UNSUPPORTED) from error
+        reference=mastering['peakNits'] if mastering else 1000
+        conversion_filter=HLG_FILTER if hlg else FILTER_PQ_4000 if reference==4000 else FILTER
         if Fraction(info['format']['start_time'])!=0:raise ValueError(TIMING)
         scale,times,video_duration=_clock(v,frames)
         original_audio=_audio_clock(a,source,ext,ffprobe,file_input)
@@ -160,7 +164,7 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
         subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-y',
                         '-filter_threads', '2', *file_input(ext), '-enable_drefs','0','-use_absolute_path','0','-i', str(source),
                         '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
-                        '-vf', HLG_FILTER if hlg else FILTER, '-fps_mode', 'passthrough',
+                        '-vf', conversion_filter, '-fps_mode', 'passthrough',
                         '-enc_time_base:v',f'1:{scale}','-video_track_timescale',str(scale),'-c:v', 'libx264',
                         '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', '16', '-threads', '2',
                         '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709',
@@ -181,4 +185,4 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
     except (OSError, subprocess.SubprocessError, KeyError, StopIteration, ZeroDivisionError, TypeError) as e:
         if hlg:raise ValueError('HLG를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
         raise ValueError('PQ를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
-    return {'mode':mode,'input':tags(v),**({'mastering':mastering} if mastering else {})}
+    return {'mode':mode,'input':tags(v),**({'mastering':mastering,'referencePeakNits':reference} if mastering else {})}

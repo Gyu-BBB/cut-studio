@@ -961,9 +961,10 @@
     if(asset?.sourceColor)add('파일 색상 (원색 · 전달 함수 · 행렬 · 범위 · 픽셀)',colorText(asset.sourceColor));
     if(asset?.colorConversion?.input){
       add('변환 전 원본 색상',colorText(asset.colorConversion.input));
-      add('톤매핑',tr(asset.colorConversion.input.color_transfer==='arib-std-b67'
-        ?'Möbius · HLG 기준 화면 1000니트 → Rec.709 SDR 100니트'
-        :'Möbius · PQ 1000니트 기준 → Rec.709 SDR 100니트'));
+      const hlg=asset.colorConversion.input.color_transfer==='arib-std-b67';
+      const reference=asset.colorConversion.referencePeakNits===4000?4000:1000;
+      add('톤매핑',hlg?tr('Möbius · HLG 기준 화면 1000니트 → Rec.709 SDR 100니트')
+        :tr('Möbius · PQ {0}니트 기준 → Rec.709 SDR 100니트',reference));
       if(asset.colorConversion.mastering){
         const {primaries,peakNits,maxContentNits,maxAverageNits}=asset.colorConversion.mastering;
         add('원본 HDR10 표시 정보',tr('{0} · 최대 {1}니트 · MaxCLL {2} · MaxFALL {3}',primaries,peakNits,maxContentNits,maxAverageNits));
