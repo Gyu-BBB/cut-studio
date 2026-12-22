@@ -1,0 +1,7 @@
+# UI-09 — Command search and keyboard access
+
+Use **명령 검색 / Command search** in the project toolbar, or **Ctrl/Command + Shift + P** when a dialog is not already open. The keyboard-focusable toolbar control is an alternative if the operating system or browser intercepts the shortcut. Search in Korean or English, or use a visual-effect alias. Arrow keys move to the result buttons, Enter executes the focused command (or the first result from the search box), and Escape closes the palette and restores focus. Tab also reaches the results and the Close button.
+
+The palette groups a bounded set of existing editing actions, current-project source opening and timeline insertion, and built-in visual effects for a selected, editable video/image clip. It shows at most 40 matches, so refine broad searches. It does not provide all editor actions, translate media filenames, access media outside the project, or claim a complete assistive-technology audit.
+
+On Mac run `node qa/test_command_search_browser.cjs`: from a saved synthetic project with empty timeline, open the palette via keyboard, search and open the source monitor, close it, add the same media to the timeline, find and apply glow by alias, confirm the rendered preview changes, and save. Also verify a visible keyboard focus indicator; no-result Enter does not execute anything; Escape returns focus; label language can change. Existing effect-browser and unmanaged keyboard-guard regressions remain green.

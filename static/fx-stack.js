@@ -71,6 +71,12 @@ window.CutStudioFx=(()=>{
     if(Array.isArray(saved)) for(const type of saved)if(Object.hasOwn(options,type))favoriteTypes.add(type);
   }catch{}
   const words=value=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const catalog=()=>Object.keys(options).map(type=>({type,labels:[...K[type]],aliases:aliases[type]??''}));
+  function create(type){
+    if(!Object.hasOwn(options,type))return null;
+    const params=Object.fromEntries(Object.entries(options[type]).map(([key,[,,value]])=>[key,value]));
+    return {type,enabled:true,...params};
+  }
   const searchIndex=Object.fromEntries(Object.keys(options).map(type=>[type,words([...K[type],aliases[type]??'',type].join(' '))]));
   function matches(type,query){
     const terms=words(query),index=searchIndex[type];
@@ -121,9 +127,9 @@ window.CutStudioFx=(()=>{
       refresh();
     });
     push.addEventListener('click',()=>{
-      if(choices.length>=8||!Object.hasOwn(options,pick.value))return;
-      const params=Object.fromEntries(Object.entries(options[pick.value]).map(([key,[,,value]])=>[key,value]));
-      update(c.id,{effects:[...choices,{type:pick.value,enabled:true,...params}]});
+      const effect=create(pick.value);
+      if(choices.length>=8||!effect)return;
+      update(c.id,{effects:[...choices,effect]});
     });
     line.append(pick,star,push);browser.append(searchLabel,search,filterLabel,line,status);panel.append(browser);
     refresh();
@@ -263,5 +269,5 @@ window.CutStudioFx=(()=>{
       return canvas;
     }catch{failed=true;return media;}
   }
-  return Object.freeze({render,apply,effective});
+  return Object.freeze({render,apply,effective,catalog,create});
 })();

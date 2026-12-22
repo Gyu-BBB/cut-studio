@@ -1869,6 +1869,17 @@
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
   const shortcuts=window.CutStudioShortcuts;
   shortcuts?.mount();
+  const effectTarget=()=>project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId)
+    &&['image','video'].includes(c.kind)&&(c.effects?.length??0)<8);
+  window.CutStudioCommands?.mount({
+    getAssets:()=>project.assets,openAsset:openSource,addAsset,
+    getEffects:()=>effectTarget()?(window.CutStudioFx?.catalog()??[]):[],
+    addEffect:type=>{
+      const clip=effectTarget(),effect=window.CutStudioFx?.create(type);
+      if(clip&&effect)updateClip(clip.id,{effects:[...(clip.effects??[]),effect]});
+    }
+  });
+
   window.addEventListener('keydown',ev=>{
     const target=ev.target instanceof Element?ev.target:null;
     if(ev.defaultPrevented||ev.isComposing||ev.key==='Process'||ev.keyCode===229||
