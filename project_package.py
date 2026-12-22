@@ -127,6 +127,14 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             project['assets']=[{'id':v} for v in replacements.values()]
             for clip in project['clips']:
                 if 'assetId' in clip:clip['assetId']=replacements[clip['assetId']]
+                if 'multicamGroup' in clip:
+                    group=clip['multicamGroup']
+                    angles=group.get('angles') if isinstance(group,dict) else None
+                    if not isinstance(angles,list):raise ValueError(BAD)
+                    for angle in angles:
+                        ident=angle.get('assetId') if isinstance(angle,dict) else None
+                        if not isinstance(ident,str) or ident not in replacements:raise ValueError(BAD)
+                        angle['assetId']=replacements[ident]
                 if 'linkedSource' in clip:
                     source=clip['linkedSource']
                     ident=source.get('originalId') if isinstance(source,dict) else None

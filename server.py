@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity
@@ -301,6 +301,11 @@ def relink_copy(q):
         if a['id'] in mapping:a['id']=mapping[a['id']]
     for c in p['clips']:
         if c.get('assetId') in mapping:c['assetId']=mapping[c['assetId']]
+        group=c.get('multicamGroup')
+        if isinstance(group,dict) and isinstance(group.get('angles'),list):
+            for angle in group['angles']:
+                ref=angle.get('assetId') if isinstance(angle,dict) else None
+                if cleanid(ref) and ref in mapping:angle['assetId']=mapping[ref]
         selection=c.get('regionDocument')
         if isinstance(selection,dict) and cleanid(selection.get('originalId')) and selection['originalId'] in mapping:
             selection['originalId']=mapping[selection['originalId']]
@@ -492,6 +497,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('multicamGroup') for c in project['clips']):
+        raise ValueError('편집 가능한 멀티캠 앵글 묶음은 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if any(c.get('linkedSource') for c in project['clips']):
         raise ValueError('편집 가능한 연결 이미지의 원본 참조는 교환 파일로 보낼 수 없어요.')
     if any(c.get('stampDocument') for c in project['clips']):
@@ -671,6 +678,9 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'multicamGroup' in c:
+            if kind!='video':raise ValueError(multicam_group.INVALID)
+            patch['multicamGroup']=multicam_group.normalize(c['multicamGroup'],c.get('assetId'),assets,fps)
         if 'linkedSource' in c:
             if kind!='image' or any(k in c for k in ('fillDocument','brushDocument','vectorDocument','regionDocument','stampDocument')):
                 raise ValueError(linked_source.INVALID)

@@ -1252,11 +1252,50 @@
     }
     $('inspector').append(panel);
   }
+  function renderMulticamAngle(clip){
+    $('multicam-angle-panel')?.remove();
+    const group=clip?.multicamGroup;if(!group||clip.kind!=='video')return;
+    const panel=el('fieldset');panel.id='multicam-angle-panel';panel.append(el('legend',null,tr('멀티캠 앵글 다시 선택')));
+    const choice=el('select');choice.id='multicam-angle-choice';choice.setAttribute('aria-label',tr('멀티캠 앵글 다시 선택'));
+    const inspect=c=>{
+      const anchor=c.multicamGroup.angles.find(a=>a.assetId===c.assetId);
+      if(!anchor||c.multicamGroup.fps!==project.fps||retimed(c)||c.freezeAt!=null||c.avPeerId||c.audioDetached||c.maskKeys||c.maskFrameEdits||c.maskSimilarity)return null;
+      const offset=Math.round(c.sourceIn*project.fps)-anchor.offsetFrame;
+      return {offset,length:Math.round(c.duration*project.fps)};
+    };
+    const range=inspect(clip);
+    const candidate=(row,r)=>{
+      const media=project.assets.find(a=>a.id===row.assetId&&a.type==='video');
+      if(!r||!media)return null;
+      const start=row.offsetFrame+r.offset;
+      return start>=0&&start+r.length<=Math.floor(media.duration*project.fps+1e-7)?start:null;
+    };
+    for(const [i,row] of group.angles.entries()){
+      const asset=project.assets.find(a=>a.id===row.assetId);
+      const option=new Option((i+1)+'. '+(asset?.name||row.assetId),row.assetId);
+      option.disabled=row.assetId!==clip.assetId&&candidate(row,range)===null;
+      choice.append(option);
+    }
+    choice.value=clip.assetId;choice.disabled=!range;
+    choice.addEventListener('change',()=>{
+      const current=project.clips.find(c=>c.id===clip.id&&c.multicamGroup?.groupId===group.groupId);
+      const row=current?.multicamGroup.angles.find(a=>a.assetId===choice.value);
+      if(!row||current.assetId===row.assetId||clipLocked(current))return;
+      const start=candidate(row,inspect(current));if(start===null)return;
+      stop();mutate(()=>{current.assetId=row.assetId;current.sourceIn=start/project.fps;});
+      // Source-dependent preview and audio nodes belong to the former angle.
+      notify('컷 위치와 길이를 유지한 채 앵글을 바꿨어요.');
+    });
+    panel.append(choice);
+    panel.append(el('p',null,tr(range?'현재 컷 전체를 덮는 앵글만 선택할 수 있어요.':'배속·정지 프레임·분리 오디오·추적 마스크가 있는 컷은 앵글을 바꿀 수 없어요.')));
+    $('inspector').append(panel);
+  }
   function renderInspector(){
     for(const id of ['region-edit','stamp-edit','stamp-toggle'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
     renderLinkedSource(clip);
+    renderMulticamAngle(clip);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
@@ -2547,17 +2586,19 @@
     syncAudio:ids=>json('/api/multicam/audio-sync',{assetIds:ids}),
     syncTimecode:(ids,fps)=>json('/api/multicam/timecode-sync',{assetIds:ids,fps}),
     getProject:()=>project,getPlayhead:()=>playhead,onOpen:stop,
-    apply:({projectId,trackId,start,cuts,audio})=>{
+    apply:({projectId,trackId,start,cuts,audio,angles})=>{
       if(project.id!==projectId||!project.tracks.some(t=>t.id===trackId&&t.type==='visual'&&!t.muted&&!t.locked)||!cuts.length||project.clips.length+cuts.length+(audio?1:0)>180)return false;
       const duration=frame(cuts.reduce((n,c)=>n+c.duration,0)),end=frame(start+duration);
       const source=audio?project.assets.find(a=>a.id===audio.assetId&&a.hasAudio&&['audio','video'].includes(a.type)):null;
       if(audio&&(!source||project.tracks.length>=16||!Number.isFinite(audio.sourceIn)||audio.sourceIn<0||
         frameCount(audio.sourceIn)+frameCount(duration)>Math.floor(source.duration*project.fps+1e-7)))return false;
       if(end>UPPER_TIME||project.clips.some(c=>c.trackId===trackId&&c.start<end-.00001&&c.start+c.duration>start+.00001))return false;
+      if(!Array.isArray(angles)||angles.length<2||angles.length>4||new Set(angles.map(a=>a.assetId)).size!==angles.length)return false;
+      const multicamGroup={version:1,groupId:uid(),fps:project.fps,angles};
       let cursor=start;
       mutate(()=>{
         for(const c of cuts){
-          project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'video',trackId,assetId:c.assetId,start:cursor,sourceIn:c.sourceIn,duration:c.duration,volume:audio?0:1}));
+          project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'video',trackId,assetId:c.assetId,start:cursor,sourceIn:c.sourceIn,duration:c.duration,volume:audio?0:1,multicamGroup}));
           cursor=frame(cursor+c.duration);
         }
         selected=project.clips.at(-cuts.length).id;activeTrack=trackId;

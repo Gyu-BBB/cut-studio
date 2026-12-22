@@ -287,7 +287,8 @@
         if(!cuts.length||!end){error('range');return;}
         const audio=fixedAudio();
         if(audio&&!audio.valid){error('audioShort');return;}
-        if(apply({projectId:project.id,trackId:track.value,start:insertion/fps,cuts,audio})===false){error('blocked');return;}
+        const angles=state.map(s=>({assetId:s.asset.id,offsetFrame:s.inFrame}));
+        if(apply({projectId:project.id,trackId:track.value,start:insertion/fps,cuts,audio,angles})===false){error('blocked');return;}
         dialog.close();notify?.(tr('done'));
       });
       dialog.addEventListener('close',()=>{halt();release();dialog.remove();},{once:true});
