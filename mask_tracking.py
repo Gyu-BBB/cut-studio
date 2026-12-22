@@ -34,13 +34,40 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=Fal
     ref=[v-center for v in template]
     norm=math.sqrt(sum(v*v for v in ref))
     points=[(lx,ly)]
+    qualities=[1.]
+    rescues=0
     def score(f,cx,cy):
         data=[f[(cy+j)*W+cx+i] for i,j in offsets]
         mean=sum(data)/len(data)
         variance=sum((v-mean)**2 for v in data)
         if variance<len(data)*18:return -1
         return sum(q*v for q,v in zip(ref,data))/(norm*math.sqrt(variance))
+    def rescue(f,last_x,last_y):
+        # Keep the original template; only a strong, unique hit on the
+        # independently predicted path can recover one missed local search.
+        if first_frame or len(points)<3 or rescues>=4 or min(qualities[-2:])<.78:return None
+        vx=last_x-points[-2][0];vy=last_y-points[-2][1]
+        px=points[-2][0]-points[-3][0];py=points[-2][1]-points[-3][1]
+        if vx*px+vy*py<=0 or abs(vx)+abs(vy)<8:return None
+        # No long-distance scan, nor a hop away from the recent direction.
+        want_x=last_x+max(-22,min(22,vx+max(-6,min(6,vx-px))))
+        want_y=last_y+max(-20,min(20,vy+max(-6,min(6,vy-py))))
+        candidates=[]
+        for yy in range(max(ry,last_y-24),min(H-ry,last_y+25)):
+            for xx in range(max(rx,last_x-26),min(W-rx,last_x+27)):
+                candidates.append((score(f,xx,yy),xx,yy))
+        if not candidates:return None
+        val,bx,by=max(candidates)
+        if (val<.90 or abs(bx-want_x)>5 or abs(by-want_y)>5
+            or abs(bx-last_x)>22 or abs(by-last_y)>20
+            or (bx-last_x)*vx+(by-last_y)*vy<=0
+            or (abs(bx-last_x)<=14 and abs(by-last_y)<=12)):
+            return None
+        far=max((v for v,xx,yy in candidates if abs(xx-bx)+abs(yy-by)>=7),default=-1)
+        if val-far<.12:return None
+        return val,bx,by
     for f in frames[1:]:
+        last_x,last_y=lx,ly
         coarse=[]
         for cy in range(max(ry,ly-12),min(H-ry,ly+13),2):
             for cx in range(max(rx,lx-14),min(W-rx,lx+15),2):
@@ -53,9 +80,15 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=Fal
                 if a>best:best=a;lx,ly=cx,cy
         if best==coarse[0][0]:lx,ly=bx,by
         far=next((v for v,xx,yy in coarse if abs(xx-lx)+abs(yy-ly)>=7),-1)
-        if best<.69 or (far>.65 and best-far<.055):
+        if far>.65 and best-far<.055:
             raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+        if best<.69:
+            recovered=rescue(f,last_x,last_y)
+            if recovered is None:raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+            best,lx,ly=recovered
+            rescues+=1
         points.append((lx,ly))
+        qualities.append(best)
     picks={round(i*(len(points)-1)/min(14,len(points)-1)) for i in range(min(14,len(points)-1)+1)}
     return [{'t':i/(FPS*duration),'x':px/(W-1),'y':py/(H-1),'ease':'linear'} for i,(px,py) in enumerate(points) if i in picks]
 

@@ -149,3 +149,29 @@ Mac Chrome의 저장·재열기 미리보기와 실제 PNG 알파에 같은 회�
       nice -n 12 node qa/test_mask_similarity_browser.cjs --compact
     CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin \
       nice -n 12 node qa/test_real_object_mask_browser.cjs /path/to/rabbit.webm rabbit --compact-rabbit-regression
+
+## 예측 궤적을 사용하는 짧은 가속 구간
+
+평행이동에서 기존 탐색이 점수 부족으로 놓친 표적만, 직전 두 프레임의
+속도와 방향이 일치하고 점수도 충분하면 조금 더 넓게 확인합니다.
+처음 선택한 원래 템플릿을 유지하고, 더 넓은 후보 안에서 상관 ≥0.90,
+멀리 떨어진 차순위 후보와 차이 ≥0.12, 예상 위치와 축별 5 분석 픽셀
+이내를 모두 요구합니다. 가려진 동안 키를 만들거나, 낮은 점수의
+위치를 연결하지 않습니다. 클립당 최대 네 번이며 다각형용 별도
+시작 지점 또는 회전·크기 추적은 바꾸지 않았습니다.
+
+기존 Mac 평가용 촬영 영상 열 편의 해시를 확인하고 같은 정규화와 시작
+상자로 전후 평행이동을 비교했습니다. 오리·토끼의 기존 키는 같고,
+기존에 거절했던 나머지 여덟 편도 여전히 거절했습니다. 실사 개선이나
+가림 이후 재획득은 이 실험에서 입증하지 못했습니다.
+
+별도의 합성 영상에서는 6Hz 분석 중심이 24·30·42·60·80·94·106px로
+가속할 때 구버전은 거절했으나 새 방식은 일곱 지점을 모두 맞혔습니다.
+Mac Chrome에서 결과를 저장하고 다시 열었으며, ProRes 4444의 해당
+프레임에서 새 중심은 불투명하고 이전 위치는 투명한 것을 확인했습니다.
+중간에 사라지거나 같은 모양의 후보가 둘이면 결과 키를 내지 않고
+프로젝트를 그대로 뒀습니다. 단위 시험은 예상 궤적을 벗어난 경우도
+거절하는지 확인합니다.
+
+    python3 -m unittest discover -s qa -p 'test_mask_velocity_rescue.py' -v
+    CUT_STUDIO_QA_LOOPBACK_ONLY=1 nice -n 12 node qa/test_mask_velocity_browser.cjs
