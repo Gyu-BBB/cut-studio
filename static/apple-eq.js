@@ -20,8 +20,14 @@
       processing:'Processing the selected WAV…',added:'The Apple EQ WAV copy was added.',
       stale:'The project changed, so the copy was not added to this media list.'},
   };
+  const eligibleOriginal=a=>{
+    const pcm=a.appleEqPcmSource??{bits:16,frames:a.aafPcmSource?.samples};
+    return a.type==='audio'&&!a.appleEq&&!a.appleHighpass&&a.sourceMetadata?.audio?.[0]?.channels===2&&
+           [16,24].includes(pcm.bits)&&Number.isInteger(pcm.frames)&&pcm.frames>0&&pcm.frames<=480000;
+  };
   const $=id=>document.getElementById('apple-eq-'+id);
   function mount({api,json,getProject,addAsset,notify}){
+    mountHighpass({api,json,getProject,addAsset,notify});
     const w=()=>strings[document.documentElement.lang==='en'?'en':'ko'];
     let enabled=false,busy=false,ticket=0,pid=null,state=null,previous=new Map();
     function tell(value){state=value;$('status').textContent=w()[value]??value??'';}
@@ -44,11 +50,7 @@
       if($('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;enabled=false;busy=true;
       $('approved').checked=false;$('center').value='1000';$('gain').value='-6';
-      const eligible=project.assets.filter(a=>{
-        const pcm=a.appleEqPcmSource??{bits:16,frames:a.aafPcmSource?.samples};
-        return a.type==='audio'&&!a.appleEq&&a.sourceMetadata?.audio?.[0]?.channels===2&&
-               [16,24].includes(pcm.bits)&&Number.isInteger(pcm.frames)&&pcm.frames>0&&pcm.frames<=480000;
-      });
+      const eligible=project.assets.filter(eligibleOriginal);
       $('source').replaceChildren(new Option('', ''),...eligible.map(a=>new Option(a.name,a.id)));
       const originals=new Set(eligible.map(a=>a.id));
       const reuse=project.assets.filter(a=>{
@@ -99,6 +101,63 @@
         $('dialog').close();notify(w().added);
       }catch(e){if(current===ticket)tell(e?.message||String(e));}
       finally{if(current===ticket){busy=false;$('approved').checked=false;controls();}}
+    });
+    window.addEventListener('cutstudio:language',labels);labels();
+  }
+  function mountHighpass({api,json,getProject,addAsset,notify}){
+    const h=id=>document.getElementById('apple-highpass-'+id);
+    const words=()=>document.documentElement.lang==='en'?{
+      title:'Apple high-pass WAV copy',note:'Optional Apple AUHiPass helper on Apple Silicon. Attenuates low frequencies for the selected cutoff; resonance is fixed at 0 dB. Copies registered 48 kHz stereo PCM16 or PCM24 WAV up to 10 seconds to a new PCM24 asset.',
+      close:'Close',source:'Registered WAV original',cutoff:'Cutoff',ack:'Make a new WAV copy without changing the original or timeline.',
+      create:'Add copy',pick:'Choose source',check:'Checking helper…',missing:'The optional Apple high-pass helper is unavailable.',
+      work:'Filtering the selected WAV…',done:'Apple high-pass WAV copy added.',changed:'The project changed; the copy was not added to this media list.',
+    }:{
+      title:'Apple 하이패스 WAV 사본',note:'Apple Silicon용 선택형 AUHiPass 작업기예요. 선택한 차단 주파수에 맞춰 저음을 줄여요. 공명 설정은 0 dB로 고정돼요. 10초 이하 48 kHz 16·24비트 스테레오 WAV 원본에서 새 PCM24 사본을 만들어요.',
+      close:'닫기',source:'등록된 WAV 원본',cutoff:'차단 주파수',ack:'원본 또는 타임라인을 변경하지 않고 WAV 사본을 만드는 데 동의해요.',
+      create:'사본 추가',pick:'원본 선택',check:'작업기 확인 중…',missing:'선택형 Apple 하이패스 작업기를 사용할 수 없어요.',
+      work:'선택한 WAV 필터 처리 중…',done:'Apple 하이패스 WAV 사본을 추가했어요.',changed:'프로젝트가 달라져 사본을 현재 미디어 목록에 추가하지 않았어요.',
+    };
+    let ticket=0,busy=false,ready=false,pid=null,status='';
+    function labels(){
+      const w=words();
+      h('open').textContent=h('heading').textContent=w.title;
+      h('close').textContent=w.close;h('source-label').textContent=w.source;h('cutoff-label').textContent=w.cutoff;
+      h('note').textContent=w.note;h('ack').textContent=w.ack;h('create').textContent=w.create;
+      if(h('source').options[0])h('source').options[0].textContent=w.pick;
+      h('status').textContent=w[status]??status;
+    }
+    function controls(){
+      h('create').disabled=!ready||busy||!h('source').value||!h('approved').checked;
+      for(const key of ['close','source','cutoff','approved'])h(key).disabled=busy&&status==='work';
+      labels();
+    }
+    h('open').addEventListener('click',async()=>{
+      const project=getProject();
+      if(h('dialog').open||!project||project.assets.length>=500)return;
+      const current=++ticket;pid=project.id;ready=false;busy=true;status='check';
+      h('approved').checked=false;h('cutoff').value='120';
+      h('source').replaceChildren(new Option('',''),...project.assets.filter(eligibleOriginal).map(a=>new Option(a.name,a.id)));
+      controls();h('dialog').showModal();
+      try{
+        const res=await api('/api/assets/apple-highpass');
+        if(current===ticket){ready=res.available===true;status=ready?'':'missing';}
+      }catch{if(current===ticket)status='missing';}
+      finally{if(current===ticket){busy=false;controls();}}
+    });
+    h('close').addEventListener('click',()=>h('dialog').close());
+    h('dialog').addEventListener('cancel',ev=>{if(busy&&status==='work')ev.preventDefault();});
+    h('dialog').addEventListener('close',()=>{ticket++;busy=false;ready=false;});
+    for(const key of ['source','cutoff'])h(key).addEventListener('change',()=>{h('approved').checked=false;controls();});
+    h('approved').addEventListener('change',controls);
+    h('create').addEventListener('click',async()=>{
+      if(h('create').disabled||pid!==getProject().id)return;
+      const current=ticket;busy=true;status='work';controls();
+      try{
+        const {asset}=await json('/api/assets/apple-highpass',{assetId:h('source').value,cutoffHz:Number(h('cutoff').value),approve:true});
+        if(current!==ticket||pid!==getProject().id||!addAsset(asset,pid)){notify(words().changed);return;}
+        h('dialog').close();notify(words().done);
+      }catch(e){if(current===ticket)status=e.message;}
+      finally{if(current===ticket){busy=false;controls();}}
     });
     window.addEventListener('cutstudio:language',labels);labels();
   }

@@ -53,6 +53,7 @@
       <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" accept=".mp4,.mov,.m4v">
       <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
       <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
+      <button id="apple-highpass-open" type="button" aria-haspopup="dialog">Apple 하이패스 WAV 사본</button>
       <button id="apple-eq-open" type="button" aria-haspopup="dialog">Apple EQ WAV 사본</button>
       <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
       <button id="aaf-export-open" type="button" aria-haspopup="dialog">오프라인 AAF 컷 내보내기</button>
@@ -141,6 +142,15 @@
   <p id="cmyk-proof-status" role="status"></p>
   <img id="cmyk-proof-image" alt="sRGB 프루프" hidden>
   <div class="form-actions"><button id="cmyk-proof-import" type="button" hidden>편집용 sRGB PNG 추가</button></div>
+</dialog>
+<dialog id="apple-highpass-dialog" aria-labelledby="apple-highpass-heading" aria-describedby="apple-highpass-note">
+  <header class="modal-head"><h2 id="apple-highpass-heading">Apple 하이패스 WAV 사본</h2><button id="apple-highpass-close" type="button">닫기</button></header>
+  <p id="apple-highpass-note"></p>
+  <label><span id="apple-highpass-source-label"></span> <select id="apple-highpass-source"></select></label>
+  <label><span id="apple-highpass-cutoff-label"></span> <select id="apple-highpass-cutoff"><option value="80">80 Hz</option><option value="120">120 Hz</option><option value="250">250 Hz</option></select></label>
+  <label><input id="apple-highpass-approved" type="checkbox"><span id="apple-highpass-ack"></span></label>
+  <p id="apple-highpass-status" role="status"></p>
+  <button id="apple-highpass-create" type="button" disabled>사본 추가</button>
 </dialog>
 <dialog id="apple-eq-dialog" aria-labelledby="apple-eq-heading" aria-describedby="apple-eq-note">
   <header class="modal-head"><h2 id="apple-eq-heading">Apple EQ WAV 사본</h2><button id="apple-eq-close" type="button">닫기</button></header>

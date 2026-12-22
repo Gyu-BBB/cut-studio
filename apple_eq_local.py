@@ -1,4 +1,4 @@
-"""Only the app-owned Apple NBandEQ helper. Runtime never compiles or enumerates AUs."""
+"""Only two app-owned Apple effect helpers; runtime never compiles or enumerates AUs."""
 import array
 import hashlib
 import json
@@ -18,6 +18,10 @@ ROOT=Path(__file__).resolve().parent
 SOURCE=ROOT/'native/apple_offline_eq_worker.swift'
 INSTALL=ROOT/'.apple-eq-local-v2'
 SCHEMA='cut-studio.fixed-apple-eq-build-v2'
+HIGHPASS_SOURCE=ROOT/'native/apple_offline_highpass_worker.swift'
+HIGHPASS_INSTALL=ROOT/'.apple-highpass-local-v1'
+HIGHPASS_SCHEMA='cut-studio.fixed-apple-highpass-build-v1'
+CUTOFFS=(80,120,250)
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C'}
 RATE=48000
 LIMIT_FRAMES=10*RATE
@@ -52,16 +56,17 @@ def _read_owned(dfd,name,mode,limit):
         return data
 
 
-def _expected(worker):
+def _expected(worker,highpass=False):
     if not worker.startswith(MACH_ARM64):raise ValueError(UNAVAILABLE)
-    return {'schema':SCHEMA,'arch':'arm64','sourceSha256':_digest(SOURCE.read_bytes()),
+    source,schema=(HIGHPASS_SOURCE,HIGHPASS_SCHEMA) if highpass else (SOURCE,SCHEMA)
+    return {'schema':schema,'arch':'arm64','sourceSha256':_digest(source.read_bytes()),
             'workerSha256':_digest(worker),'workerSize':len(worker)}
 
 
-def checked_worker():
+def checked_worker(highpass=False):
     if sys.platform!='darwin' or platform.machine()!='arm64':raise ValueError(UNAVAILABLE)
     try:
-        dfd=os.open(INSTALL,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        dfd=os.open(HIGHPASS_INSTALL if highpass else INSTALL,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:
             ds=os.fstat(dfd)
             if ds.st_uid!=os.getuid() or stat.S_IMODE(ds.st_mode)!=0o700:raise ValueError(UNAVAILABLE)
@@ -71,7 +76,7 @@ def checked_worker():
                 fields=dict(pairs)
                 if len(fields)!=len(pairs):raise ValueError(UNAVAILABLE)
                 return fields
-            if json.loads(text,object_pairs_hook=unique)!=_expected(worker):raise ValueError(UNAVAILABLE)
+            if json.loads(text,object_pairs_hook=unique)!=_expected(worker,highpass):raise ValueError(UNAVAILABLE)
             return worker
         finally:
             os.close(dfd)
@@ -79,32 +84,33 @@ def checked_worker():
         raise ValueError(UNAVAILABLE) from error
 
 
-def available():
-    try:checked_worker();return True
+def available(highpass=False):
+    try:checked_worker(highpass);return True
     except ValueError:return False
 
 
-def build():
+def build(highpass=False):
     """Explicit operator-only setup, never called from the HTTP application."""
-    if sys.platform!='darwin' or platform.machine()!='arm64' or INSTALL.exists() or INSTALL.is_symlink():
+    source,install=(HIGHPASS_SOURCE,HIGHPASS_INSTALL) if highpass else (SOURCE,INSTALL)
+    if sys.platform!='darwin' or platform.machine()!='arm64' or install.exists() or install.is_symlink():
         raise ValueError('Apple Silicon macOS와 작업기가 없는 앱 폴더에서만 빌드할 수 있어요.')
     with tempfile.TemporaryDirectory(prefix='.apple-eq-stage-',dir=ROOT) as d:
         scratch=Path(d); artifact=scratch/'artifact'
         artifact.mkdir(mode=0o700)
         worker=artifact/'worker'
-        source_sha=_digest(SOURCE.read_bytes())
+        source_sha=_digest(source.read_bytes())
         subprocess.run(['/usr/bin/swiftc','-module-cache-path',str(scratch/'cache'),'-O',
-                        str(SOURCE),'-o',str(worker)],check=True,timeout=120,stdin=subprocess.DEVNULL,
+                        str(source),'-o',str(worker)],check=True,timeout=120,stdin=subprocess.DEVNULL,
                        env=ENV,cwd=scratch)
         worker.chmod(0o700)
         with worker.open('rb') as f:body=f.read(MAX_BIN+1)
-        receipt=_expected(body)
+        receipt=_expected(body,highpass)
         if len(body)>MAX_BIN or receipt['sourceSha256']!=source_sha:raise ValueError(UNAVAILABLE)
         fd=os.open(artifact/'receipt.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'w') as f:json.dump(receipt,f,sort_keys=True)
-        if INSTALL.exists() or INSTALL.is_symlink():raise ValueError(UNAVAILABLE)
-        os.rename(artifact,INSTALL)
-    if not available():raise ValueError(UNAVAILABLE)
+        if install.exists() or install.is_symlink():raise ValueError(UNAVAILABLE)
+        os.rename(artifact,install)
+    if not available(highpass):raise ValueError(UNAVAILABLE)
 
 
 def registration_proof(probe,kind,extension):
@@ -125,7 +131,7 @@ def registration_proof(probe,kind,extension):
 def _registered_source(asset):
     # Materialized outputs also have PCM proof. They must never become the next
     # original, irrespective of whether their sample format is supported.
-    if asset.get('type')!='audio' or 'appleEq' in asset:raise ValueError(INPUT)
+    if asset.get('type')!='audio' or 'appleEq' in asset or 'appleHighpass' in asset:raise ValueError(INPUT)
     proof=asset.get('appleEqPcmSource')
     if type(proof) is dict and proof.keys()=={'frames','bits'}:
         n,bits=proof['frames'],proof['bits']
@@ -193,21 +199,19 @@ def replay_settings(prior,prior_path,source):
     return digest
 
 
-def derive(asset,path,gain,target,*,center=1000,prior_pcm_digest=None):
-    if type(gain) is not int or gain not in GAINS or type(center) is not int or center not in CENTERS:
-        raise ValueError('Apple EQ 중심은 250/1000/4000 Hz, 게인은 −6/+6 dB만 지원해요.')
+def _derive(asset,path,options,target,*,highpass=False,prior_pcm_digest=None):
     if not LOCK.acquire(blocking=False):raise ValueError(FAILED)
     try:
         n,pcm=_read_pcm(asset,path)
         digest=_digest(pcm)
         if prior_pcm_digest is not None and digest!=prior_pcm_digest:raise ValueError(SOURCE_CHANGED)
-        worker=checked_worker()
+        worker=checked_worker(highpass)
         with tempfile.TemporaryDirectory(prefix='cut-apple-eq-worker-') as stage:
             program=Path(stage)/'worker'
             fd=os.open(program,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o700)
             with os.fdopen(fd,'wb') as f:f.write(worker)
             try:
-                out=subprocess.run([str(program),'--frames',str(n),'--gain-db',str(gain),'--center-hz',str(center),'--render'],
+                out=subprocess.run([str(program),'--frames',str(n),*options,'--render'],
                                    input=pcm,capture_output=True,timeout=15,env=ENV,cwd=stage)
             except (OSError,subprocess.TimeoutExpired) as error:
                 raise ValueError(FAILED) from error
@@ -224,17 +228,37 @@ def derive(asset,path,gain,target,*,center=1000,prior_pcm_digest=None):
         with wave.open(str(target),'wb') as w:
             w.setparams((2,3,RATE,n,'NONE','not compressed'))
             w.writeframes(result)
-        return {'recipeVersion':RECIPE_VERSION,'gainDb':gain,'centerHz':center,'bandwidthOctaves':.5,
-                'frames':n,'inputPcmSha256':digest}
+        return n,digest
     finally:
         LOCK.release()
 
 
+def derive(asset,path,gain,target,*,center=1000,prior_pcm_digest=None):
+    if type(gain) is not int or gain not in GAINS or type(center) is not int or center not in CENTERS:
+        raise ValueError('Apple EQ 중심은 250/1000/4000 Hz, 게인은 −6/+6 dB만 지원해요.')
+    n,digest=_derive(asset,path,('--gain-db',str(gain),'--center-hz',str(center)),target,prior_pcm_digest=prior_pcm_digest)
+    return {'recipeVersion':RECIPE_VERSION,'gainDb':gain,'centerHz':center,'bandwidthOctaves':.5,
+            'frames':n,'inputPcmSha256':digest}
+
+
+def derive_highpass(asset,path,cutoff,target):
+    if type(cutoff) is not int or cutoff not in CUTOFFS:
+        raise ValueError('Apple 하이패스 차단 주파수는 80/120/250 Hz만 지원해요.')
+    try:n,digest=_derive(asset,path,('--cutoff-hz',str(cutoff)),target,highpass=True)
+    except ValueError as error:
+        if str(error)==UNAVAILABLE:raise ValueError('선택형 Apple 하이패스 작업기가 없거나 검증되지 않았어요.') from error
+        if str(error)==FAILED:raise ValueError('Apple 하이패스 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.') from error
+        raise
+    return {'recipeVersion':1,'cutoffHz':cutoff,'resonanceDb':0,
+            'frames':n,'inputPcmSha256':digest,'unit':'aufx/hpas/appl'}
+
+
 if __name__=='__main__':
-    if sys.argv[1:]!=['--build']:
-        sys.exit('Explicit local build: python3 -I -B apple_eq_local.py --build')
+    if sys.argv[1:] not in (['--build'],['--build-highpass']):
+        sys.exit('Explicit local build: python3 -I -B apple_eq_local.py --build or --build-highpass')
+    highpass=sys.argv[1]=='--build-highpass'
     try:
-        build()
+        build(highpass)
     except (ValueError,OSError,subprocess.SubprocessError) as error:
         sys.exit(str(error))
-    print('Built optional app-local Apple EQ. No third-party plugs or installs.')
+    print('Built optional app-local Apple '+('high-pass' if highpass else 'EQ')+'. No third-party plugs or installs.')
