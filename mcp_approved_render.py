@@ -1,4 +1,4 @@
-"""One-shot local H.264 proof with pinned native input and output directories."""
+"""One-shot local render proof with pinned native input and output directories."""
 from dataclasses import dataclass
 from fractions import Fraction
 import json
@@ -16,7 +16,7 @@ import png_sequence
 
 from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
 from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
-from render_preflight import WAV_PCM24_PRESET, plan_range_render
+from render_preflight import PRIVATE_PRORES_RANGE_FRAMES, PRORES422_PRESET, WAV_PCM24_PRESET, plan_range_render
 
 @dataclass(frozen=True)
 class RenderProofLimits:
@@ -42,7 +42,7 @@ MAX_ASSETS = 3
 PROBE_TIMEOUT = 4
 FFPROBE = '/opt/homebrew/bin/ffprobe'
 FRAME_PNG_PRESET='framePng'
-JOB_FORMATS={'mp4':'.mp4',WAV_PCM24_PRESET:'.wav',FRAME_PNG_PRESET:'.png'}
+JOB_FORMATS={'mp4':'.mp4',PRORES422_PRESET:'.mov',WAV_PCM24_PRESET:'.wav',FRAME_PNG_PRESET:'.png'}
 MAX_FRAME_PNG_BYTES=1280*720*5+65536
 
 
@@ -144,7 +144,8 @@ class ApprovedRangeRenderStore(RangePlanStore):
             or not 0<=start<end<=self.limits.project_frames or end-start>self.limits.range_frames
             or type(preset) is not str or preset not in self.allowed_presets or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
             raise ReadFault('INVALID_RENDER_APPROVAL')
-        if preset==FRAME_PNG_PRESET and end-start!=1:
+        if (preset==FRAME_PNG_PRESET and end-start!=1
+            or preset==PRORES422_PRESET and end-start>PRIVATE_PRORES_RANGE_FRAMES):
             raise ReadFault('INVALID_RENDER_APPROVAL')
         ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
         if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
@@ -326,6 +327,53 @@ def _verify_job_output(path,frame_count):
         raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
 
 
+def _verify_job_prores_output(path,frame_count):
+    """Read back every decoded picture and PCM sample timestamp in local MOV."""
+    try:
+        if not 1<=frame_count<=PRIVATE_PRORES_RANGE_FRAMES or not 0<path.stat().st_size<=MAX_OUTPUT_BYTES:
+            raise ValueError
+        with path.with_suffix('.output-probe.json').open('x+b') as ffout:
+            child=subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','mov','-enable_drefs','0','-use_absolute_path','0',
+                '-show_streams','-show_frames','-show_entries',
+                'stream=index,codec_type,codec_name,profile,codec_tag_string,pix_fmt,width,height,avg_frame_rate,'
+                'time_base,start_pts,duration_ts,nb_frames,sample_rate,channels,channel_layout,bits_per_sample:'
+                'frame=media_type,stream_index,best_effort_timestamp,duration,nb_samples',
+                '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.PIPE,
+                timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(65537)
+        if child.stderr or len(raw)>65536:raise ValueError
+        probe=json.loads(raw)
+        streams=probe['streams']
+        video=[s for s in streams if s['codec_type']=='video']
+        audio=[s for s in streams if s['codec_type']=='audio']
+        if len(streams)!=2 or len(video)!=1 or len(audio)!=1:raise ValueError
+        v,a=video[0],audio[0]
+        tb=Fraction(v['time_base']);period=Fraction(1,30)
+        if ((v['codec_name'],v['profile'],v['codec_tag_string'],v['pix_fmt'],v['width'],v['height'])
+                !=('prores','Standard','apcn','yuv422p10le',1280,720)
+            or tb<=0 or Fraction(v['avg_frame_rate'])!=30 or v['start_pts']!=0
+            or int(v['nb_frames'])!=frame_count or tb*v['duration_ts']!=period*frame_count
+            or (a['codec_name'],a['sample_rate'],a['channels'],a.get('channel_layout'),a['bits_per_sample'],
+                a['time_base'],a['start_pts'],a['duration_ts'])
+                !=('pcm_s24le','48000',2,'stereo',24,'1/48000',0,frame_count*1600)):
+            raise ValueError
+        picture_count=sample_count=0
+        for f in probe['frames']:
+            if f['media_type']=='video' and f['stream_index']==v['index']:
+                if tb*f['best_effort_timestamp']!=picture_count*period or tb*f['duration']!=period:raise ValueError
+                picture_count+=1
+            elif f['media_type']=='audio' and f['stream_index']==a['index']:
+                if (f['best_effort_timestamp']!=sample_count or f['nb_samples']<=0
+                        or f['duration']!=f['nb_samples']):raise ValueError
+                sample_count+=f['nb_samples']
+            else:raise ValueError
+        if (picture_count,sample_count)!=(frame_count,frame_count*1600):raise ValueError
+    except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,ZeroDivisionError):
+        raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
+
+
 def _verify_job_wav_output(path,frame_count):
     """Validate actual opaque PCM24 stereo WAV, down to exact sample duration."""
     try:
@@ -484,7 +532,7 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 stage=Path(tmp)
                 assets=self._stage_inputs(project['assets'],stage,self._checkpoint)
                 plan=plan_range_render(project,{'projectId':pid,'expectedRevision':revision,
-                    'startFrame':start,'endFrameExclusive':end,'preset':'mp4'},verified_asset_ids=set(assets))
+                    'startFrame':start,'endFrameExclusive':end,'preset':PRORES422_PRESET if preset==PRORES422_PRESET else 'mp4'},verified_asset_ids=set(assets))
                 if not plan['ok']:raise ReadFault(plan['error']['code'])
                 # Same trusted layout/inventory planner; WAV adds a distinct
                 # audibility prerequisite and the native audio-only preset.
@@ -501,6 +549,8 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 self._checkpoint('verifying')
                 if preset==FRAME_PNG_PRESET:
                     _verify_job_frame_png(staging,output,start)
+                elif preset==PRORES422_PRESET:
+                    _verify_job_prores_output(output,end-start)
                 else:
                     verifier=_verify_job_wav_output if preset==WAV_PCM24_PRESET else _verify_job_output
                     verifier(output,end-start)

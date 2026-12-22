@@ -15,10 +15,12 @@ PROFILES = frozenset(((1280, 720), (720, 1280), (720, 720), (1920, 1080),
 import clip_retime
 
 WAV_PCM24_PRESET = 'wavPcm24'
+PRORES422_PRESET = 'prores422'
+PRIVATE_PRORES_RANGE_FRAMES = 60
 
 PRESETS = {
     'mp4': ('.mp4', 'video/mp4', 'h264', 'aac'),
-    'prores422': ('.mov', 'video/quicktime', 'prores422', 'pcm_s24le'),
+    PRORES422_PRESET: ('.mov', 'video/quicktime', 'prores422', 'pcm_s24le'),
 }
 REQUEST_FIELDS = frozenset(('projectId', 'expectedRevision', 'startFrame', 'endFrameExclusive', 'preset'))
 REVISION = re.compile(r'sha256:[a-f0-9]{64}\Z', re.ASCII)
