@@ -14,13 +14,14 @@ _DEFAULTS={'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':1,'brightness':0,'satu
 
 WIPE_KINDS=('wipeLeft','wipeRight','wipeUp','wipeDown')
 SPATIAL_TRANSITION_KINDS=tuple(sorted(SPATIAL))
+COLOR_DIP_KINDS=('dipBlack','dipWhite')
+_MODES={'WIPE':WIPE_KINDS,'SPATIAL_TRANSITION':SPATIAL_TRANSITION_KINDS,'COLOR_DIP':COLOR_DIP_KINDS}
 
 
-def _preview(project,request,*,wipe=False,spatial=False):
-    explicit=wipe or spatial
+def _preview(project,request,*,label="DISSOLVE"):
+    explicit=label in _MODES
     kind=request.get('transitionKind') if explicit and type(request) is dict else 'dissolve'
-    label='SPATIAL_TRANSITION' if spatial else 'WIPE' if wipe else 'DISSOLVE'
-    if explicit and kind not in (SPATIAL_TRANSITION_KINDS if spatial else WIPE_KINDS):
+    if explicit and kind not in _MODES[label]:
         return None,None,_error(f'BAD_{label}_KIND')
 
     if (type(request) is not dict or not _id(request.get('fromClipId'))
@@ -77,7 +78,7 @@ def _preview(project,request,*,wipe=False,spatial=False):
                                 **({'overlapDuration':seconds} if target!=overlap else {})})
     if not event or not active_transition(dict(incoming,transition=event),list(clips.values())):
         return None,None,_error(f'{label}_NATIVE_REJECTED')
-    return saved,event,{'ok':True,'kind':('spatial_transition_preview' if spatial else 'wipe_preview' if wipe else 'dissolve_preview'),'projectId':saved['id'],'revision':revision,
+    return saved,event,{'ok':True,'kind':f'{label.lower()}_preview','projectId':saved['id'],'revision':revision,
                        'clipId':incoming['id'],'fromClipId':old['id'],'trackId':track['id'],'fps':fps,
                        'durationFrames':target,'overlapFrames':overlap,'startFrame':start,
                        **({'transitionKind':kind} if explicit else {})}
@@ -94,18 +95,27 @@ def dissolve_copy(project,request,*,new_project_id):
 
 
 def preview_wipe(project,request):
-    return _preview(project,request,wipe=True)[2]
+    return _preview(project,request,label="WIPE")[2]
 
 
 def wipe_copy(project,request,*,new_project_id):
-    saved,event,check=_preview(project,request,wipe=True)
+    saved,event,check=_preview(project,request,label="WIPE")
     return clip_fields_copy(saved,check,new_project_id,{'transition':event,'fadeIn':0},'wipe_copy') if check['ok'] else check
 
 
 def preview_spatial_transition(project,request):
-    return _preview(project,request,spatial=True)[2]
+    return _preview(project,request,label="SPATIAL_TRANSITION")[2]
 
 
 def spatial_transition_copy(project,request,*,new_project_id):
-    saved,event,check=_preview(project,request,spatial=True)
+    saved,event,check=_preview(project,request,label="SPATIAL_TRANSITION")
     return clip_fields_copy(saved,check,new_project_id,{'transition':event,'fadeIn':0},'spatial_transition_copy') if check['ok'] else check
+
+
+def preview_color_dip(project,request):
+    return _preview(project,request,label="COLOR_DIP")[2]
+
+
+def color_dip_copy(project,request,*,new_project_id):
+    saved,event,check=_preview(project,request,label="COLOR_DIP")
+    return clip_fields_copy(saved,check,new_project_id,{'transition':event,'fadeIn':0},'color_dip_copy') if check['ok'] else check

@@ -2117,6 +2117,27 @@ class SpatialTransitionCopy(SpatialTransitionFields):
     sourceRevision: str
 
 
+ColorDipKind=Literal['dipBlack','dipWhite']
+
+
+class ColorDipArguments(DissolveArguments):
+    transition_kind: ColorDipKind
+
+
+class ColorDipFields(DissolveFields):
+    transitionKind: ColorDipKind
+
+
+class ColorDipPreview(ColorDipFields):
+    kind: Literal['color_dip_preview']
+
+
+class ColorDipCopy(ColorDipFields):
+    kind: Literal['color_dip_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 PositionPercent=Annotated[int,Field(ge=POSITION_PERCENT_MIN,le=POSITION_PERCENT_MAX,strict=True)]
 
 
@@ -3268,11 +3289,13 @@ class ScopedToolServer(MCPServer):
         'preview_dissolve': (TypeAdapter(DissolveArguments),DissolveArguments.__required_keys__, 'INVALID_DISSOLVE_PREVIEW_ARGUMENTS'),
         'preview_wipe': (TypeAdapter(WipeArguments),WipeArguments.__required_keys__, 'INVALID_WIPE_PREVIEW_ARGUMENTS'),
         'preview_spatial_transition': (TypeAdapter(SpatialTransitionArguments),SpatialTransitionArguments.__required_keys__, 'INVALID_SPATIAL_TRANSITION_PREVIEW_ARGUMENTS'),
+        'preview_color_dip': (TypeAdapter(ColorDipArguments),ColorDipArguments.__required_keys__, 'INVALID_COLOR_DIP_PREVIEW_ARGUMENTS'),
         'apply_approved_audio_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_AUDIO_FADES_COPY_ARGUMENTS'),
         'apply_approved_video_fades_copy': (TypeAdapter(AudioFadesArguments),AudioFadesArguments.__required_keys__, 'INVALID_VIDEO_FADES_COPY_ARGUMENTS'),
         'apply_approved_dissolve_copy': (TypeAdapter(DissolveArguments),DissolveArguments.__required_keys__, 'INVALID_DISSOLVE_COPY_ARGUMENTS'),
         'apply_approved_wipe_copy': (TypeAdapter(WipeArguments),WipeArguments.__required_keys__, 'INVALID_WIPE_COPY_ARGUMENTS'),
         'apply_approved_spatial_transition_copy': (TypeAdapter(SpatialTransitionArguments),SpatialTransitionArguments.__required_keys__, 'INVALID_SPATIAL_TRANSITION_COPY_ARGUMENTS'),
+        'apply_approved_color_dip_copy': (TypeAdapter(ColorDipArguments),ColorDipArguments.__required_keys__, 'INVALID_COLOR_DIP_COPY_ARGUMENTS'),
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
@@ -3502,11 +3525,13 @@ def create_server(
     allow_dissolve_preview=False,
     allow_wipe_preview=False,
     allow_spatial_transition_preview=False,
+    allow_color_dip_preview=False,
     allow_audio_fades_copy=False,
     allow_video_fades_copy=False,
     allow_dissolve_copy=False,
     allow_wipe_copy=False,
     allow_spatial_transition_copy=False,
+    allow_color_dip_copy=False,
     allow_title_size_preview=False,
     allow_title_size_copy=False,
     allow_title_color_preview=False,
@@ -3652,11 +3677,13 @@ def create_server(
         allow_dissolve_preview,
         allow_wipe_preview,
         allow_spatial_transition_preview,
+        allow_color_dip_preview,
         allow_audio_fades_copy,
         allow_video_fades_copy,
         allow_dissolve_copy,
         allow_wipe_copy,
         allow_spatial_transition_copy,
+        allow_color_dip_copy,
         allow_title_size_preview,
         allow_title_size_copy,
         allow_title_color_preview,
@@ -3809,6 +3836,7 @@ def create_server(
         'Cut Studio Approved Dissolve Copy' if allow_dissolve_copy else
         'Cut Studio Approved Wipe Copy' if allow_wipe_copy else
         'Cut Studio Approved SpatialTransition Copy' if allow_spatial_transition_copy else
+        'Cut Studio Approved Color Dip Copy' if allow_color_dip_copy else
         'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
         'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else
@@ -3857,6 +3885,7 @@ def create_server(
           + (' One reviewed opaque dissolve may change in a new project only.' if allow_dissolve_copy else '')
           + (' One reviewed directional wipe may change in a new project only.' if allow_wipe_copy else '')
           + (' One reviewed push or slide may change in a new project only.' if allow_spatial_transition_copy else '')
+          + (' One reviewed dip to black or white may change in a new project only.' if allow_color_dip_copy else '')
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
@@ -5264,6 +5293,29 @@ def create_server(
             try:return store.apply_approved_spatial_transition_copy(project_id,clip_id,track_id,from_clip_id,duration_frames,transition_kind,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_color_dip_preview or allow_color_dip_copy:
+        @server.tool(annotations=safety)
+        def preview_color_dip(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                from_clip_id:ProjectId,duration_frames:DissolveFrameCount,transition_kind:ColorDipKind,
+                                expected_revision:Revision)->ColorDipPreview:
+            """Preview a whole-frame native dip to black or white across two existing clips, without moving them."""
+            try:return store.preview_color_dip(project_id,clip_id,track_id,from_clip_id,duration_frames,transition_kind,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_color_dip_copy:
+        from mcp_split_copy_store import ApprovedColorDipCopyStore
+        if not isinstance(store,ApprovedColorDipCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_color_dip_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            from_clip_id:ProjectId,duration_frames:DissolveFrameCount,transition_kind:ColorDipKind,
+                                            expected_revision:Revision)->ColorDipCopy:
+            """Apply one approved dip to black or white in a private copy; never move clips or change audio."""
+            try:return store.apply_approved_color_dip_copy(project_id,clip_id,track_id,from_clip_id,duration_frames,transition_kind,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_clip_position_preview or allow_clip_position_copy:
         @server.tool(annotations=safety)
         def preview_clip_position(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -6006,6 +6058,11 @@ def main():
     modes.add_argument('--approve-spatial-transition-copy',nargs=7,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FROM_CLIP_ID','DURATION_FRAMES','SPATIAL_TRANSITION_KIND','REVISION'),
                        help='Allow one reviewed opaque push or slide in a new project only.')
+    modes.add_argument('--enable-color-dip-preview',action='store_true',
+                       help='Enable read-only exact-revision ordinary dip to black or white preview.')
+    modes.add_argument('--approve-color-dip-copy',nargs=7,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FROM_CLIP_ID','DURATION_FRAMES','COLOR_DIP_KIND','REVISION'),
+                       help='Allow one reviewed opaque dip to black or white in a new project only.')
     modes.add_argument('--enable-clip-position-preview',action='store_true',
                        help='Enable read-only exact-revision paired clip position preview.')
     modes.add_argument('--approve-clip-position-copy',nargs=6,action='append',
@@ -6606,6 +6663,14 @@ def main():
             if not duration.isascii() or not duration.isdecimal() or len(duration)>3:
                 raise ReadFault('INVALID_SPATIAL_TRANSITION_COPY_APPROVAL')
             store=ApprovedSpatialTransitionCopyStore(args.data_root,(pid,cid,tid,from_id,int(duration),kind,rev))
+        elif args.approve_color_dip_copy is not None:
+            from mcp_split_copy_store import ApprovedColorDipCopyStore
+            if len(args.approve_color_dip_copy)!=1:
+                raise ReadFault('INVALID_COLOR_DIP_COPY_APPROVAL')
+            pid,cid,tid,from_id,duration,kind,rev=args.approve_color_dip_copy[0]
+            if not duration.isascii() or not duration.isdecimal() or len(duration)>3:
+                raise ReadFault('INVALID_COLOR_DIP_COPY_APPROVAL')
+            store=ApprovedColorDipCopyStore(args.data_root,(pid,cid,tid,from_id,int(duration),kind,rev))
         elif args.approve_clip_position_copy is not None:
             from mcp_split_copy_store import ApprovedClipPositionCopyStore
             if len(args.approve_clip_position_copy)!=1:
@@ -6808,11 +6873,13 @@ def main():
                       allow_dissolve_preview=args.enable_dissolve_preview,
                       allow_wipe_preview=args.enable_wipe_preview,
                       allow_spatial_transition_preview=args.enable_spatial_transition_preview,
+                      allow_color_dip_preview=args.enable_color_dip_preview,
                       allow_audio_fades_copy=args.approve_audio_fades_copy is not None,
                       allow_video_fades_copy=args.approve_video_fades_copy is not None,
                       allow_dissolve_copy=args.approve_dissolve_copy is not None,
                       allow_wipe_copy=args.approve_wipe_copy is not None,
                       allow_spatial_transition_copy=args.approve_spatial_transition_copy is not None,
+                      allow_color_dip_copy=args.approve_color_dip_copy is not None,
                       allow_title_size_preview=args.enable_title_size_preview,
                       allow_title_size_copy=args.approve_title_size_copy is not None,
                       allow_sdr_white_balance_preview=args.enable_sdr_white_balance_preview,

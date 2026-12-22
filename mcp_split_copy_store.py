@@ -10,7 +10,7 @@ from title_color_edit import is_title_color, title_color_copy
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, title_size_copy
 from audio_fade_edit import MAX_FADE_FRAMES, audio_fades_copy
 from video_fade_edit import video_fades_copy
-from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, dissolve_copy, wipe_copy, spatial_transition_copy
+from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, dissolve_copy, wipe_copy, spatial_transition_copy, color_dip_copy
 from clip_property_batch import property_batch, valid_shape
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, clip_position_copy
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, clip_rotation_copy
@@ -1044,6 +1044,42 @@ class ApprovedSpatialTransitionCopyStore(PrivateApprovedCopyPublisher):
             if summary['revision']!=expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
             result,payload=_validated_result(spatial_transition_copy(project,{'projectId':project_id,'clipId':clip_id,
+                'trackId':track_id,'fromClipId':from_clip_id,'durationFrames':duration_frames,'transitionKind':transition_kind,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedColorDipCopyStore(PrivateApprovedCopyPublisher):
+    """Set one exact dip to black or white in a new local project copy only."""
+
+    def __init__(self,data_root,approval):
+        project_id,clip_id,track_id,from_id,duration_frames,transition_kind,revision=approval
+        _id(project_id); _id(clip_id); _id(track_id)
+        _id(from_id); _int(duration_frames,1,MAX_DISSOLVE_FRAMES)
+        if transition_kind not in COLOR_DIP_KINDS or not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_COLOR_DIP_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_color_dip_copy(self,project_id,clip_id,track_id,from_clip_id,duration_frames,transition_kind,expected_revision):
+        if (type(duration_frames) is not int
+            or (project_id,clip_id,track_id,from_clip_id,duration_frames,transition_kind,expected_revision)!=self._approval):
+            raise ReadFault('COLOR_DIP_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(color_dip_copy(project,{'projectId':project_id,'clipId':clip_id,
                 'trackId':track_id,'fromClipId':from_clip_id,'durationFrames':duration_frames,'transitionKind':transition_kind,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex))
             response={key:val for key,val in result.items() if key!='project'}
