@@ -523,7 +523,7 @@ def file_input(ext):
     if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
     return ['-protocol_whitelist','file','-f',PROBE_FMT[ext]]
 
-def exchange_project(raw):
+def exchange_project(raw, *, linked_xml=False):
     project=validate(raw)
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
     if any(c.get('multicamGroup') for c in project['clips']):
@@ -562,12 +562,12 @@ def exchange_project(raw):
         raise ValueError('혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('speedCurve') or c.get('reverseVideo') or c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
         raise ValueError('속도·정지 프레임을 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
-    if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
+    if not linked_xml and any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
         raise ValueError('분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.')
     return project
 
 def run_exchange_export(kind,raw):
-    project=exchange_project(raw)
+    project=exchange_project(raw,linked_xml=kind=='xml-linked')
     if kind in ('fcpxml','fcpxml-with-wav'):
         deadline=time.monotonic()+15
         return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind=='fcpxml-with-wav')
@@ -575,6 +575,15 @@ def run_exchange_export(kind,raw):
         deadline=time.monotonic()+15
         return otio_export.export_otio(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
     if kind=='edl':return edl.export_edl(project,read_asset)
+    if kind=='xml-linked':
+        clips={c['id']:c for c in project['clips']}
+        assets={c['assetId'] for c in project['clips'] if c.get('audioFromVideo')}
+        if not assets or any((c.get('audioFromVideo') and not exchange.verified_pair(clips.get(c.get('avPeerId')),c))
+            or (c.get('audioDetached') and not c.get('avPeerId')) for c in project['clips']):
+            raise ValueError(exchange.LINKED_AUDIO_ERROR)
+        verify=linked_xml_source_verifier()
+        channels={aid:verify(aid,project['fps']) for aid in assets}
+        return exchange.export_xml(project,read_asset,channels)
     if kind=='xml':return exchange.export_xml(project,read_asset)
     raise ValueError(exchange_preflight.BAD_REQUEST)
 
@@ -586,6 +595,31 @@ def inspect_fcpxml_asset(path, deadline):
                            '-show_format','-of','json',str(path)],capture_output=True,timeout=min(remaining,8))
     if result.returncode or len(result.stdout)>1024**2:raise ValueError('FCPXML에 필요한 원본 영상 정보를 확인할 수 없어요.')
     return json.loads(result.stdout)
+
+def linked_xml_source_verifier():
+    from fractions import Fraction
+    deadline=time.monotonic()+15
+    checked={}
+    def verify(aid,fps):
+        if (aid,fps) in checked:return checked[(aid,fps)]
+        _,source=read_asset(aid)
+        if source.suffix.lower() not in ('.mp4','.mov'):
+            raise ValueError(exchange.LINKED_AUDIO_ERROR)
+        try:
+            streams=inspect_fcpxml_asset(source,deadline)['streams']
+            video=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
+            audio=[s for s in streams if s.get('codec_type')=='audio']
+            if (len(video)!=1 or len(audio)!=1 or audio[0].get('channels') not in (1,2)
+                or str(audio[0].get('sample_rate'))!='48000'
+                or any(Fraction(video[0].get(key,'0'))!=fps for key in ('avg_frame_rate','r_frame_rate'))
+                or any(abs(float(stream.get('start_time','0')))>1e-6 for stream in (video[0],audio[0]))):
+                raise ValueError(exchange.LINKED_AUDIO_ERROR)
+        except (ValueError,TypeError,ZeroDivisionError,KeyError,subprocess.TimeoutExpired) as exc:
+            raise ValueError(exchange.LINKED_AUDIO_ERROR) from exc
+        checked[(aid,fps)]=audio[0]['channels']
+        return checked[(aid,fps)]
+    return verify
+
 
 def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
@@ -2126,10 +2160,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,edl.inspect_reels(json.loads(self.data(1400000))))
             if self.path=='/api/exchange/edl/import':
                 return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
+            if self.path=='/api/exchange/export-linked':
+                return self.payload(200,run_exchange_export('xml-linked',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/export':
                 return self.payload(200,run_exchange_export('xml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/import':
-                return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate))
+                return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate,linked_xml_source_verifier()))
             if self.path=='/api/lut-library':
                 return self.payload(200,lut_library.handle(DATA,json.loads(self.data(2*1024**2))))
             if self.path=='/api/lut':

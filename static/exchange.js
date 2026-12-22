@@ -8,10 +8,18 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const list=document.createElement('div');list.style.cssText='position:absolute;z-index:20;right:0;top:calc(100% + 6px);display:grid;gap:5px;padding:7px;min-width:155px;background:#1e1f27;border:1px solid #494855;border-radius:8px;box-shadow:0 12px 28px #0008';
   const buttons=['export','import'].map(()=>{const b=document.createElement('button');b.type='button';list.append(b);return b;});
   const picker=document.createElement('input');picker.type='file';picker.accept='.xml,text/xml,application/xml';picker.hidden=true;
-  host.append(summary,list,picker);toolbar.insertBefore(host,document.querySelector('#ui-language')||null);
+  const linkedButton=document.createElement('button');linkedButton.type='button';linkedButton.id='xml-editable-audio-import';
+  const linkedPicker=document.createElement('input');linkedPicker.type='file';linkedPicker.id='xml-editable-audio-file';
+  linkedPicker.accept=picker.accept;linkedPicker.hidden=true;
+  const linkedExport=document.createElement('button');linkedExport.type='button';linkedExport.id='xml-editable-audio-export';
+  list.append(linkedButton,linkedExport);
+  host.append(summary,list,picker,linkedPicker);toolbar.insertBefore(host,document.querySelector('#ui-language')||null);
   const refresh=()=>{
     summary.textContent='XML';summary.title=tr('프로젝트 교환 (FCP 7 XML)','Project exchange (FCP 7 XML)');
     buttons[0].textContent=tr('컷·제목·마커 XML 내보내기','Export cuts, titles and markers XML');buttons[1].textContent=tr('컷·제목·마커 XML 가져오기','Import cuts, titles and markers XML');
+    linkedButton.textContent=tr('XML 연결 오디오를 별도 트랙으로 가져오기','Import XML with separate linked audio');
+    linkedExport.textContent=tr('연결 오디오 포함 XML 내보내기','Export XML with linked audio');
+    linkedButton.title=tr('정확히 일치하는 영상·음성을 편집 가능한 별도 트랙으로 가져와요.','Import exactly matching linked picture and sound as separate editable tracks.');
   };
   refresh();window.addEventListener('cutstudio:language',refresh);
   const safeFilename=s=>String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'cut-studio';
@@ -46,10 +54,10 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     return Object.entries(report??{}).filter(([k,v])=>labels[k]&&Number.isInteger(v)&&v>0)
       .map(([k,v])=>'• '+tr(...labels[k])+': '+v);
   };
-  buttons[0].addEventListener('click',async()=>{
+  const exportXml=async(linked)=>{
     const p=getProject();host.open=false;
     try{
-      const reply=await json('/api/exchange/export',p);
+      const reply=await json(linked?'/api/exchange/export-linked':'/api/exchange/export',p);
       if(getProject().id!==p.id)return;
       const report=xmlWarnings(reply.omittedItems);
       if(report.length&&!window.confirm(tr('다음 항목이 제외된 XML을 다운로드할까요?','Download the XML without these items?')+'\n'+report.join('\n')))return;
@@ -58,14 +66,17 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       setTimeout(()=>URL.revokeObjectURL(url),5000);
       notify(report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목·마커 XML을 내보냈어요.','Cuts, titles and markers XML exported.'));
     }catch(e){handleError(e);}
-  });
+  };
+  buttons[0].addEventListener('click',()=>exportXml(false));
+  linkedExport.addEventListener('click',()=>exportXml(true));
   buttons[1].addEventListener('click',()=>{host.open=false;picker.click();});
-  picker.addEventListener('change',async()=>{
-    const file=picker.files?.[0];picker.value='';if(!file)return;
+  linkedButton.addEventListener('click',()=>{host.open=false;linkedPicker.click();});
+  const importXml=async(input,preserveLinkedAudio)=>{
+    const file=input.files?.[0];input.value='';if(!file)return;
     if(file.size>1_500_000){notify(tr('XML 파일은 1.5MB 이하만 지원해요.','XML must be no larger than 1.5 MB.'),true);return;}
     const p=getProject();
     try{
-      const result=await json('/api/exchange/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id)});
+      const result=await json('/api/exchange/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id),preserveLinkedAudio});
       if(getProject().id!==p.id)return;
       const warning=xmlWarnings(result.omittedItems);
       const omission=warning.length?'\n'+tr('가져오지 않는 항목:','Items not imported:')+'\n'+warning.join('\n'):'';
@@ -74,7 +85,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       loadProject(saved.project);
       notify(tr('XML 컷과 지원하는 제목·마커를 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles and markers as a new project.'));
     }catch(e){handleError(e);}
-  });
+  };
+  picker.addEventListener('change',()=>importXml(picker,false));
+  linkedPicker.addEventListener('change',()=>importXml(linkedPicker,true));
   let busy=false;
   const otio=document.createElement('button');otio.type='button';otio.dataset.action='export-otio';list.append(otio);
   function otioWords(){otio.textContent=tr('영상 컷 OTIO 내보내기','Export video cuts OTIO');}

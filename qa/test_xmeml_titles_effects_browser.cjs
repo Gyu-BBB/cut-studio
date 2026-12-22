@@ -39,7 +39,7 @@ const sleep=n=>new Promise(r=>setTimeout(r,n));
    assert.notEqual(next,id);
    return JSON.parse(fs.readFileSync(path.join(c.store,'projects',next+'.cutstudio.json')));
   };
-  const confirmImported=()=>p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('지원하는 제목을 새 프로젝트'));
+  const confirmImported=()=>p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('지원하는 제목·마커를 새 프로젝트'));
   await pick(input);await confirmImported();
   const first=await saved(sourceId);
   const check=doc=>{
@@ -50,7 +50,7 @@ const sleep=n=>new Promise(r=>setTimeout(r,n));
   check(first);assert.ok(fs.readFileSync(sourceFile).equals(sourceBefore));
   assert.ok(dialogTexts.some(text=>/제목 글꼴 스타일/.test(text)&&/추가 스타일/.test(text)&&/미지원 제목 생성기/.test(text)),JSON.stringify(dialogTexts));
   await p.click('#exchange-menu summary');
-  await p.click('#exchange-menu div > button:first-child');
+  await p.$$eval('#exchange-menu button',a=>a.find(b=>b.textContent==='컷·제목·마커 XML 내보내기').click());
   for(let i=0;i<100&&!fs.readdirSync(downloads).some(f=>f.endsWith('.xml'));i++)await sleep(40);
   const output=path.join(downloads,fs.readdirSync(downloads).find(f=>f.endsWith('.xml'))||'error.txt');
   const encoded=fs.readFileSync(output,'utf8');
@@ -62,7 +62,7 @@ const sleep=n=>new Promise(r=>setTimeout(r,n));
   await pick(output);await confirmImported();check(await saved(first.id));
   assert.ok(fs.readFileSync(sourceFile).equals(sourceBefore));
   await p.select('#ui-language','en');
-  assert.equal(await p.$eval('#exchange-menu div > button:first-child',e=>e.textContent),'Export cuts and titles XML');
+  assert.equal(await p.$$eval('#exchange-menu button',a=>a.some(b=>b.textContent==='Export cuts, titles and markers XML')),true);
   assert.deepEqual(c.errors,[]);
   console.log('XCH-05 Chrome: static Text and Audio Levels import/export/import, exact safe fields, omission warnings, unchanged source');
  }finally{await c.cleanup();}

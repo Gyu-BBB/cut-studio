@@ -57,6 +57,33 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual([(m['name'],round(m['time']*30)) for m in verified['project']['markers']],
                          [('시작',0),('색 & 컷',19),('마지막',113)])
 
+    def test_linked_source_audio_preserves_explicit_pairs_and_gain_only_in_opt_in(self):
+        project=fixture()
+        picture=project['clips'][0]
+        picture.update(audioDetached=True,avPeerId='mate')
+        project['clips'].append({**picture,'id':'mate','trackId':'audio','kind':'audio','audioFromVideo':True,
+           'avOriginId':picture['id'],'avPeerId':picture['id'],'volume':.5})
+        xml=exchange.export_xml(project,read_asset,{'cam1':1})['xml']
+        root=ET.fromstring(xml)
+        self.assertEqual(root.findtext(".//file[@id='cs-cam1']/media/audio/channelcount"),'1')
+        legacy=reimport(xml)
+        self.assertFalse(any(c.get('audioFromVideo') for c in legacy['clips']))
+        request={'xml':xml,'assetIds':['cam1','photo','sound','plain'],'preserveLinkedAudio':True}
+        linked=exchange.import_xml(request,read_asset,lambda x:x)['project']
+        audio=next(c for c in linked['clips'] if c.get('audioFromVideo'))
+        picture=next(c for c in linked['clips'] if c.get('avPeerId')==audio['id'])
+        self.assertEqual(audio['volume'],.5)
+        self.assertEqual(audio['avOriginId'],picture['id'])
+        self.assertEqual(picture['avPeerId'],audio['id'])
+        self.assertEqual([(c['start'],c['duration'],c['sourceIn']) for c in [audio,picture]],[(.5,1.5,37/30)]*2)
+        for tag,val in [('out','999'),('trackindex','2')]:
+            test=ET.fromstring(xml)
+            if tag=='out':target=test.find(".//clipitem[@id='cut-mate']/out")
+            else:target=test.find(".//clipitem[@id='cut-mate']/sourcetrack/trackindex")
+            target.text=val
+            with self.assertRaisesRegex(ValueError,'한 쌍'):
+                exchange.import_xml({**request,'xml':ET.tostring(test,encoding='unicode')},read_asset,lambda x:x)
+
     def test_foreign_paths_are_hints_not_opened(self):
         xml=exchange.export_xml(fixture(),read_asset)['xml'].replace('file:///tmp/cam1.mp4','https://never-contact.invalid/Front%20angle.mp4')
         self.assertEqual(len(reimport(xml)['clips']),4)

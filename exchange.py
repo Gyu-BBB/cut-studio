@@ -184,7 +184,51 @@ def import_point_markers(root,seq,fps,duration,warnings):
         rows.append({'id':uuid.uuid4().hex,'name':title,'time':start/fps})
     return rows
 
-def export_xml(project, read_asset):
+LINKED_AUDIO_ERROR='연결 오디오는 동일한 속도·시작·길이·소스 구간이며 서로 가리키는 영상·음성 한 쌍만 별도 편집 트랙으로 가져올 수 있어요.'
+
+
+def write_links(descriptors,video_id,audio_id):
+    for owner in (video_id,audio_id):
+        for linked in (video_id,audio_id):
+            _,lane,ti,ci=descriptors[linked]
+            item=child(descriptors[owner][0],'link')
+            for key,val in [('linkclipref',linked),('mediatype',lane),('trackindex',ti),('clipindex',ci)]:
+                child(item,key,val)
+
+
+def verified_pair(video,audio):
+    return (video is not None and audio.get('avPeerId')==video.get('id') and video.get('avPeerId')==audio.get('id')
+            and audio.get('avOriginId')==video.get('id') and video.get('kind')=='video' and video.get('audioDetached')
+            and all(video.get(k)==audio.get(k) for k in ('assetId','start','duration','sourceIn')))
+
+
+def linked_lane_pair(video,audio,meta,fps):
+    vn,vc=video; an,ac=audio
+    identities={vn.get('id'),an.get('id')}
+    if len(identities)!=2 or any(not x or not ID.fullmatch(x) for x in identities):
+        raise ValueError(LINKED_AUDIO_ERROR)
+    for node in (vn,an):
+        if _int(node.findtext('rate/timebase'),fps)!=fps or _flag(node,'rate/ntsc','FALSE'):
+            raise ValueError(LINKED_AUDIO_ERROR)
+        start,end,sin,sout=(_int(node.findtext(k)) for k in ('start','end','in','out'))
+        if None in (start,end,sin,sout) or sout-sin!=end-start:
+            raise ValueError(LINKED_AUDIO_ERROR)
+        links=node.findall('link')
+        if len(links)!=2 or {l.findtext('linkclipref') for l in links}!=identities:
+            raise ValueError(LINKED_AUDIO_ERROR)
+        for l in links:
+            ident=l.findtext('linkclipref')
+            if ((l.findtext('mediatype'),_int(l.findtext('trackindex')),_int(l.findtext('clipindex')))!=meta[ident]
+                or _int(l.findtext('groupindex','1'))!=1):
+                raise ValueError(LINKED_AUDIO_ERROR)
+    if (ac['assetId']!=vc['assetId'] or any(vc[k]!=ac[k] for k in ('start','duration','sourceIn'))
+        or an.findtext('sourcetrack/mediatype')!='audio' or an.findtext('sourcetrack/trackindex')!='1'):
+        raise ValueError(LINKED_AUDIO_ERROR)
+    vc.update(audioDetached=True,avPeerId=ac['id'])
+    ac.update(audioFromVideo=True,avOriginId=vc['id'],avPeerId=vc['id'])
+
+
+def export_xml(project, read_asset, verified_channels=None):
     fps=project['fps']; frame=lambda s:round(s*fps)
     root=ET.Element('xmeml',version='5')
     seq=child(root,'sequence',id='cut-studio-sequence')
@@ -215,11 +259,12 @@ def export_xml(project, read_asset):
             m=child(file,'media')
             if ca['type']!='audio':settings(child(m,'video'),ca['width'],ca['height'],fps)
             if ca.get('hasAudio'):
-                au=child(m,'audio');ch=child(au,'samplecharacteristics');child(ch,'depth',16);child(ch,'samplerate',48000);child(au,'channelcount',2)
+                au=child(m,'audio');ch=child(au,'samplecharacteristics');child(ch,'depth',16);child(ch,'samplerate',48000);child(au,'channelcount',(verified_channels or {}).get(ca['id'],2))
         if ca['type']=='image':child(node,'stillframe','TRUE')
         st=child(node,'sourcetrack');child(st,'mediatype',lane);child(st,'trackindex',1)
         return node
-    tracks={'visual':0,'audio':0}; audio_seen=False; native_audio=[]
+    tracks={'visual':0,'audio':0}; native_audio=[]; linked_audio=[]
+    native_ids={c['id']:c for c in project['clips']}
     descriptors={}
     for t in project['tracks']:
         lane='video' if t['type']=='visual' else 'audio'
@@ -238,7 +283,10 @@ def export_xml(project, read_asset):
                     effects+=1;export_warning(warnings,'title-layout')
                 continue
             if c.get('audioFromVideo'):
-                effects+=1;export_warning(warnings,'linked-audio');continue
+                peer=native_ids.get(c.get('avPeerId'))
+                if not verified_pair(peer,c):
+                    effects+=1;export_warning(warnings,'linked-audio');continue
+                linked_audio.append(('cut-'+peer['id'],'cut-'+c['id']))
             aid=c['assetId']
             if aid not in asset_cache:asset_cache[aid]=read_asset(aid)
             defaults={**FEATURES,**EXTRA_EFFECTS}
@@ -258,11 +306,8 @@ def export_xml(project, read_asset):
         atr,ai=source_audio[t['id']]; aci=len(atr.findall('clipitem'))+1
         a_id='source-audio-'+c['id']
         an=item(atr,c,'audio',ai,a_id);descriptors[a_id]=(an,'audio',ai,aci)
-        for owner in (identity,a_id):
-            for linked in (identity,a_id):
-                _,ml,ti,ci=descriptors[linked]
-                l=child(descriptors[owner][0],'link')
-                for key,val in [('linkclipref',linked),('mediatype',ml),('trackindex',ti),('clipindex',ci)]:child(l,key,val)
+        write_links(descriptors,identity,a_id)
+    for video_id,audio_id in linked_audio:write_links(descriptors,video_id,audio_id)
     if not descriptors and not titles_written:raise ValueError('지원하는 XML 컷이나 제목이 없어요.')
     export_point_markers(seq,project.get('markers',[]),fps,duration,warnings)
     if project.get('exportRange'):warnings['export-range']=1
@@ -293,7 +338,7 @@ def _basename(value):
     value=unquote(value)
     return unicodedata.normalize('NFC',value.replace('\\','/').rsplit('/',1)[-1]).casefold()
 
-def import_xml(payload,read_asset,validate):
+def import_xml(payload,read_asset,validate,verify_linked=None):
     if not isinstance(payload,dict):raise ValueError('유효하지 않은 XML 요청이에요.')
     root=_parse(payload.get('xml'))
     sequences=[*root.findall('./sequence'),*root.findall('./project/children/sequence')]
@@ -332,7 +377,10 @@ def import_xml(payload,read_asset,validate):
             if len(choices)==1:return next(iter(choices))
             if len(choices)>1:raise ValueError('같은 이름의 미디어가 여러 개예요. 필요한 파일만 남긴 프로젝트에서 가져오세요: '+name[:100])
         raise ValueError('현재 프로젝트에 원본 미디어를 먼저 가져오세요: '+(name[:100] or keys[0][:100]))
+    separate=payload.get('preserveLinkedAudio',False)
+    if type(separate) is not bool:raise ValueError(LINKED_AUDIO_ERROR)
     tracks=[]; clips=[]; passthrough_audio=[]; warnings=defaultdict(int)
+    meta={};video_nodes={};pairs=[]
     def numbers(ci):
         if not _flag(ci,'enabled'):return None
         start,end,src=(_int(ci.findtext(k,'0' if k=='in' else None)) for k in ('start','end','in'))
@@ -348,8 +396,15 @@ def import_xml(payload,read_asset,validate):
             muted=not _flag(track,'enabled')
             own=[]
             if track.findall('transitionitem'):raise ValueError('XML 전환 효과는 아직 가져올 수 없어요. 전환을 제거한 컷 버전을 사용하세요.')
+            index=0
             for ci in track:
                 if ci.tag not in ('generatoritem','clipitem'):continue
+                if ci.tag=='clipitem':
+                    index+=1
+                    ident=ci.get('id')
+                    if separate and ident:
+                        if ident in meta or not ID.fullmatch(ident):raise ValueError(LINKED_AUDIO_ERROR)
+                        meta[ident]=(lane,j,index)
                 times=numbers(ci)
                 if times is None:export_warning(warnings,'disabled-clip');continue
                 start,dur,src=times
@@ -361,25 +416,44 @@ def import_xml(payload,read_asset,validate):
                 aid=resolve(ci);asset=refs[aid]
                 kind=asset['type']
                 filters=ci.findall('filter')
-                gain=import_audio_gain(filters) if lane=='audio' and kind=='audio' else None
+                gain=import_audio_gain(filters) if lane=='audio' and (kind=='audio' or separate and kind=='video') else None
                 if filters and gain is None:warnings['audio-filter' if lane=='audio' else 'video-filter']+=len(filters)
                 if lane=='audio' and kind=='video':
-                    if asset.get('hasAudio'):passthrough_audio.append((aid,*times,muted))
+                    if separate:
+                        if not asset.get('hasAudio') or round((src+dur)*fps)>math.floor(asset['duration']*fps+1e-6):
+                            raise ValueError(LINKED_AUDIO_ERROR)
+                        audio=dict(id=uuid.uuid4().hex,trackId=tid,assetId=aid,kind='audio',start=start,duration=dur,
+                                   sourceIn=src,**({'volume':gain} if gain is not None else {}))
+                        pairs.append((ci,audio));own.append(audio)
+                    elif asset.get('hasAudio'):
+                        passthrough_audio.append((aid,*times,muted))
                     continue
                 if (lane=='audio')!=(kind=='audio'):raise ValueError('XML 클립과 가져온 미디어 유형이 맞지 않아요.')
                 if kind!='image' and src+dur>asset['duration']+max(.05,1/fps):
                     raise ValueError('가져온 미디어가 XML 편집 구간보다 짧아요: '+asset['name'][:100])
-                own.append(dict(id=uuid.uuid4().hex,trackId=tid,assetId=aid,kind=kind,start=start,duration=dur,sourceIn=src if kind!='image' else 0,**({'volume':gain} if gain is not None else {})))
+                clip=dict(id=uuid.uuid4().hex,trackId=tid,assetId=aid,kind=kind,start=start,duration=dur,
+                          sourceIn=src if kind!='image' else 0,**({'volume':gain} if gain is not None else {}))
+                if separate and kind=='video' and ci.get('id'):
+                    video_nodes[ci.get('id')]=(ci,clip)
+                own.append(clip)
             # Drop generated embedded-audio lane and empty tracks. Audio behavior is reconstructed below.
             if own:
                 tracks.append(dict(id=tid,type='audio' if lane=='audio' else 'visual',name=track.findtext('name') or f'{lane} {j}',muted=muted))
                 clips.extend(own)
+    paired=set()
+    for node,audio in pairs:
+        candidates=[l.findtext('linkclipref') for l in node.findall('link') if l.findtext('mediatype')=='video']
+        if len(candidates)!=1 or candidates[0] not in video_nodes or candidates[0] in paired:
+            raise ValueError(LINKED_AUDIO_ERROR)
+        linked_lane_pair(video_nodes[candidates[0]],(node,audio),meta,fps)
+        if verify_linked is not None:verify_linked(audio['assetId'],fps)
+        paired.add(candidates[0])
     embedded=set(passthrough_audio); consumed=set()
     for c in clips:
         if c['kind']!='video' or not refs[c['assetId']].get('hasAudio'):continue
         key=(c['assetId'],c['start'],c['duration'],c['sourceIn'])
         on=(*key,False);off=(*key,True)
-        c['volume']=1 if on in embedded else 0
+        if not c.get('avPeerId'):c['volume']=1 if on in embedded else 0
         consumed.update({on,off})
     if embedded-consumed:raise ValueError('영상과 독립적으로 잘린 연결 오디오는 아직 가져올 수 없어요.')
     if not clips or len(clips)>180 or len(tracks)>16:raise ValueError('지원하는 컷이 없거나 편집 개수가 범위를 넘었어요.')
