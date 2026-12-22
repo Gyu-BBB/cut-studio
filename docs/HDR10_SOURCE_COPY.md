@@ -21,8 +21,8 @@ ordinary project is changed.
 
 Supported only for the known static D65 mastering gamut/peaks of the
 existing HDR10 verifier; import is max 48 MiB, 30 seconds, 720p30. The
-private local store is capped at 512 MiB; the retained source is not
-currently included in a native package. No trimming, effects, mixed
+private local store is capped at 512 MiB; ordinary native packages do not include the retained source. Use the
+separate HDR10 ZIP option below for verified portability. No trimming, effects, mixed
 sources, HDR preview/rendering, user clip time/volume edits, HLG or dynamic
 HDR, 4K, or general delivery metadata claim. Workflow paths are intentionally
 separate so a normal export never falls into HDR by accident.
@@ -57,3 +57,30 @@ A candidate is never published if any check fails. Benchmarked in Mac Chrome
 with source frames 4–10 from a 15-frame known PQ chart. Audio, reordered
 B-frames and a non-keyframe start were rejected. This is not general HDR
 editing or audio-preserving HDR trimming.
+
+## Explicit native ZIP with original
+
+Use **Save package with HDR10 original** from the Open Project dialog to
+opt into including one original associated with an SDR clip used on the
+active timeline. The ordinary v1 ZIP includes the SDR derivative only; the
+separate PSD-source ZIP stays v2. HDR10 ZIP v3 declares exactly one fixed
+original member with its digest and the linked derivative's package asset
+ID. Included original bytes count toward the existing project package
+budget (≤512 MiB total, ≤48 MiB for HDR10); unrelated native originals
+stored on this Mac are not looked up or included.
+
+The receiving Mac checks the member, stored bytes and original metadata,
+regenerates the configured SDR derivative from the declared original using
+the verified PQ workflow, and requires the exact derivative bytes before
+installing any project, media or private original. It binds the accepted
+source to the fresh local asset ID, not the sender's ID. An incompatible
+FFmpeg version/encoding implementation may therefore cause a conservative
+refusal even if a native HDR10 file can play. Older installations should
+use ordinary v1 ZIPs; 4K, several HDR originals, and native external project
+format integration are not included here.
+
+Actual Mac Chrome QA moved a synthetic 720p30 HDR10 project between two
+isolated stores, verified exact archive bytes and regenerated derivative,
+and checked exact full and seven-frame keyframe-trim outputs after remap
+and reopen. A different but valid HDR10 source with an updated hash was
+refused because it did not reproduce the SDR copy.

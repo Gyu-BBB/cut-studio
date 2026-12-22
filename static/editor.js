@@ -2349,7 +2349,7 @@
   function packageStatus(message){$('project-package-status').textContent=tr(message);}
   function packageBlocked(value){
     packageBusy=value;
-    for(const id of ['project-package-export','project-package-export-rgb16','project-package-open','project-migration-open','close-project-open'])$(id).disabled=value;
+    for(const id of ['project-package-export','project-package-export-rgb16','project-package-export-hdr10','project-package-open','project-migration-open','close-project-open'])$(id).disabled=value;
     for(const node of $('open-overlay').querySelectorAll('#project-list button, #recovery-list button'))node.disabled=value;
   }
   $('open-overlay').addEventListener('cancel',e=>{if(packageBusy)e.preventDefault();});
@@ -2364,19 +2364,20 @@
       loadProject(p);$('open-overlay').close();notify('원본 미디어와 함께 새 프로젝트 사본을 열었어요.');
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
   });
-  async function exportPackage(withRgb16){
+  async function exportPackage(extras){
     if(packageBusy)return;
     commitFocusedInlineEdit();packageBlocked(true);packageStatus('프로젝트 패키지 만드는 중…');
     try{
-      const r=await fetch(withRgb16?'/api/package/export-rgb16':'/api/package/export',{method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},body:JSON.stringify(clone(project))});
+      const r=await fetch(extras==='rgb16'?'/api/package/export-rgb16':extras==='hdr10'?'/api/package/export-hdr10':'/api/package/export',{method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},body:JSON.stringify(clone(project))});
       if(!r.ok)throw Error((await r.json()).error);
       const url=URL.createObjectURL(await r.blob()), a=document.createElement('a');
-      a.href=url;a.download=withRgb16?'Cut Studio RGB16 원본.zip':'Cut Studio 프로젝트.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
+      a.href=url;a.download=extras==='rgb16'?'Cut Studio RGB16 원본.zip':extras==='hdr10'?'Cut Studio HDR10 원본.zip':'Cut Studio 프로젝트.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
       packageStatus('원본 미디어를 포함한 패키지를 저장했어요.');
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
   }
   button('project-package-export',()=>exportPackage(false));
-  button('project-package-export-rgb16',()=>exportPackage(true));
+  button('project-package-export-rgb16',()=>exportPackage('rgb16'));
+  button('project-package-export-hdr10',()=>exportPackage('hdr10'));
   let migration=null;
   const migrationDialog=$('project-migration-overlay');
   const migrationCopy=$('project-migration-copy');

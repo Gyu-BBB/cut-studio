@@ -31,3 +31,24 @@ class PackageValidation(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             package._check_directory(path)
                             with zipfile.ZipFile(path) as z:package._check(z,{'.png'})
+
+    def test_v3_binds_one_hdr10_member_to_declared_mp4(self):
+        asset='sdrcopy'
+        good={'kind':'cut-studio-project-package','version':3,
+              'project':{'assets':[{'id':asset}]},
+              'media':[{'id':asset,'name':'copy.mp4','file':'media/000.mp4'}],
+              'hdr10Source':{'file':'source/original-hdr10.mp4','assetId':asset,'sha256':'0'*64}}
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'native.zip'
+            for version,id_,member in [(3,asset,True),(3,'not-declared',True),(3,asset,False),(1,asset,True)]:
+                row={'file':good['hdr10Source']['file'],'assetId':id_,'sha256':'0'*64}
+                manifest={**good,'version':version,'hdr10Source':row}
+                with zipfile.ZipFile(path,'w') as z:
+                    z.writestr('manifest.json',json.dumps(manifest))
+                    z.writestr('media/000.mp4',b'synthetic')
+                    if member:z.writestr(row['file'],b'other synthetic payload')
+                with zipfile.ZipFile(path) as z:
+                    if version==3 and id_==asset and member:
+                        self.assertEqual(package._check(z,{'.mp4'}),manifest)
+                    else:
+                        with self.assertRaises((ValueError,KeyError)):package._check(z,{'.mp4'})

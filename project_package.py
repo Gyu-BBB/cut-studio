@@ -7,7 +7,7 @@ import stat
 import struct
 import uuid
 import zipfile
-import psd_rgb16_source
+import hdr10_copy, hdr10_package, psd_rgb16_source
 from pathlib import Path
 
 MAX_MEDIA=512*1024**2
@@ -37,7 +37,7 @@ def dependencies(project, default_font, fonts, effects):
             not isinstance(f,dict) or not isinstance(f.get('type'),str) or f['type'] not in effects for f in c['effects'])):
             raise ValueError(BAD)
 
-def export(path, project, read_asset, extensions, *, rgb16_original=None):
+def export(path, project, read_asset, extensions, *, rgb16_original=None, hdr10_original=None):
     assets=project['assets']
     if len(assets)>MAX_COUNT:raise ValueError(LIMIT)
     rows=[];total=0
@@ -53,17 +53,26 @@ def export(path, project, read_asset, extensions, *, rgb16_original=None):
     manifest={'kind':'cut-studio-project-package','version':1,
               'project':{**project,'assets':[{'id':a['id']} for a in assets]},
               'media':[r for r,_ in rows]}
+    if rgb16_original is not None and hdr10_original is not None:
+        raise ValueError(BAD)
     if rgb16_original is not None:
         if not 0<len(rgb16_original)<=psd_rgb16_source.MAX_SOURCE or total+len(rgb16_original)>MAX_MEDIA:
             raise ValueError(LIMIT)
         manifest['version']=2
         manifest['rgb16Source']={'file':RGB16_PATH,'sha256':psd_rgb16_source.digest(rgb16_original)}
+    if hdr10_original is not None:
+        ident,original,digest=hdr10_original
+        if not 0<len(original)<=hdr10_copy.MAX_SIZE or total+len(original)>MAX_MEDIA:
+            raise ValueError(LIMIT)
+        manifest['version']=3
+        manifest['hdr10Source']={'file':hdr10_package.ENTRY,'assetId':ident,'sha256':digest}
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode()
     if len(raw)>MAX_PROJECT:raise ValueError(LIMIT)
     with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_STORED) as out:
         out.writestr('manifest.json',raw)
         for record,src in rows:out.write(src,record['file'])
         if rgb16_original is not None:out.writestr(RGB16_PATH,rgb16_original)
+        if hdr10_original is not None:out.writestr(hdr10_package.ENTRY,original)
     if path.stat().st_size>MAX_PACKAGE:raise ValueError(LIMIT)
 
 def _check(z, extensions):
@@ -83,11 +92,11 @@ def _check(z, extensions):
     doc=json.loads(z.read('manifest.json'),object_pairs_hook=object_no_duplicates,
                    parse_constant=lambda _value: (_ for _ in ()).throw(ValueError(BAD)))
     if (type(doc) is not dict or doc.get('kind')!='cut-studio-project-package'
-        or type(doc.get('version')) is not int or doc['version'] not in (1,2)
+        or type(doc.get('version')) is not int or doc['version'] not in (1,2,3)
         or type(doc.get('media')) is not list or len(doc['media'])>MAX_COUNT
         or type(doc.get('project')) is not dict):raise ValueError(BAD)
-    fields={'kind','version','project','media'}
-    if set(doc)!=(fields|{'rgb16Source'} if doc['version']==2 else fields):raise ValueError(BAD)
+    fields={'kind','version','project','media'}|{1:set(),2:{'rgb16Source'},3:{'hdr10Source'}}[doc['version']]
+    if set(doc)!=fields:raise ValueError(BAD)
     expected={'manifest.json'};ids=set()
     for i,row in enumerate(doc['media']):
         if type(row) is not dict or set(row)!={'id','name','file'} or any(type(v) is not str for v in row.values()):
@@ -104,6 +113,15 @@ def _check(z, extensions):
                 or z.getinfo(RGB16_PATH).file_size>psd_rgb16_source.MAX_SOURCE):
             raise ValueError(BAD)
         expected.add(RGB16_PATH)
+    if doc['version']==3:
+        row=doc['hdr10Source']
+        if (type(row) is not dict or set(row)!={'file','assetId','sha256'} or row['file']!=hdr10_package.ENTRY
+                or not isinstance(row['assetId'],str) or row['assetId'] not in ids
+                or not isinstance(row['sha256'],str) or not re.fullmatch(r'[0-9a-f]{64}',row['sha256'])
+                or z.getinfo(hdr10_package.ENTRY).file_size>hdr10_copy.MAX_SIZE
+                or not any(r['id']==row['assetId'] and r['file'].endswith('.mp4') for r in doc['media'])):
+            raise ValueError(BAD)
+        expected.add(hdr10_package.ENTRY)
     if {i.filename for i in infos}!=expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
         raise ValueError(BAD)
     return doc
@@ -120,7 +138,7 @@ def _check_directory(file):
             or not 1<=num<=MAX_COUNT+2 or not 46<=size<=16*1024
             or offset+size!=length-22):raise ValueError(BAD)
 
-def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json):
+def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json, *, hdr_tools=None):
     installed=[]; archive_lock=None
     def publish(source,destination):
         # Atomic create-if-absent, rather than replace. Both directories are on the same data filesystem.
@@ -186,6 +204,12 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
                 original=archive.read(RGB16_PATH)
                 if psd_rgb16_source.digest(original)!=doc['rgb16Source']['sha256']:raise ValueError(BAD)
                 sidecar=psd_rgb16_source.archive_from_package(original,normalized,validate,local,staging,media_dir)
+            if doc['version']==3:
+                if hdr_tools is None or not hdr10_copy.LOCK.acquire(blocking=False):raise ValueError(BAD)
+                archive_lock=hdr10_copy.LOCK
+                row=doc['hdr10Source']
+                sidecar=hdr10_package.prepare(archive.read(hdr10_package.ENTRY),row['sha256'],replacements[row['assetId']],
+                         normalized,local,staging,media_dir,write_json,*hdr_tools)
             projectfile=staging/'project.json';write_json(projectfile,normalized)
             for item in staging.iterdir():
                 if item not in (file,projectfile) and (sidecar is None or item!=sidecar[0]):publish(item,media_dir/item.name)
@@ -195,7 +219,7 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
     except (zipfile.BadZipFile,KeyError,TypeError,ValueError,OSError,RecursionError,RuntimeError) as exc:
         for destination in reversed(installed):
             with contextlib.suppress(OSError):destination.unlink()
-        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND,psd_rgb16_source.DENIED) else BAD) from exc
+        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND,psd_rgb16_source.DENIED,hdr10_package.DENIED,hdr10_package.COMPARISON) else BAD) from exc
     finally:
         if archive_lock:archive_lock.release()
 
