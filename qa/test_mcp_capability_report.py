@@ -70,6 +70,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-psb-composite-import':('a'*32,'1'*64),
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
+                '--approve-effect-package-manifest':('demo.effect','2'*64),
                 '--approve-cube-diagnostics':('1'*32,'2'*64),
                 '--approve-grd-preview':('1'*32,'2'*64),
                 '--approve-atn-posterize':('1'*32,'2'*64),

@@ -5058,6 +5058,35 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
+
+
+class EffectPackageManifestArguments(TypedDict):
+    package_id: NativeEffectPackageId
+    expected_revision: NativeNestedRevision
+
+
+class EffectPackageIntegerControl(TypedDict):
+    slot: Annotated[int,Field(strict=True,ge=1,le=6)]
+    min: int
+    max: int
+    default: int
+
+
+class ApprovedEffectPackageManifest(TypedDict):
+    kind: Literal['approved_native_effect_package_manifest']
+    schemaVersion: Literal[1]
+    contract: Literal['visual-clip','audio-clip']
+    release: int | None
+    enabled: bool
+    filters: Annotated[list[Literal['photoGray','gaussianBlur','posterize','sharpen','eq','compressor','limiter']],
+                       Field(min_length=1,max_length=3)]
+    integerControls: Annotated[list[EffectPackageIntegerControl],Field(min_length=1,max_length=6)]
+    builtinOnly: Literal[True]
+    signatureVerified: Literal[False]
+    executed: Literal[False]
+
+
 CubeChannel=Annotated[int,Field(strict=True,ge=0,le=255)]
 CubeTriplet=Annotated[list[CubeChannel],Field(min_length=3,max_length=3)]
 
@@ -5289,6 +5318,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_effect_package_manifest': (TypeAdapter(EffectPackageManifestArguments),
+            EffectPackageManifestArguments.__required_keys__, 'INVALID_EFFECT_PACKAGE_MANIFEST_ARGUMENTS'),
         'get_approved_cube_diagnostics': (TypeAdapter(ApprovedCubeDiagnosticsArguments),
             ApprovedCubeDiagnosticsArguments.__required_keys__, 'INVALID_CUBE_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
@@ -5857,6 +5888,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
     allow_atn_posterize=False,
@@ -6123,6 +6155,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
         allow_atn_posterize,
@@ -6260,6 +6293,7 @@ def create_server(
         'Cut Studio Approved PSB Composite Import' if allow_psb_composite else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
         'Cut Studio Approved ATN Posterize' if allow_atn_posterize else
@@ -6859,6 +6893,17 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_effect_package_manifest:
+        from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
+        if not isinstance(store,ApprovedEffectPackageManifestStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_effect_package_manifest(package_id:NativeEffectPackageId,
+                                                 expected_revision:NativeNestedRevision)->ApprovedEffectPackageManifest:
+            """Inspect one exact installed allowlisted native manifest; no installation or execution."""
+            try:return store.get_approved_effect_package_manifest(package_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_cube_diagnostics:
@@ -9705,6 +9750,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-effect-package-manifest',nargs=2,action='append',metavar=('PACKAGE_ID','NATIVE_REVISION'),
+                       help='Inspect one exact installed native declarative effect package without installing or running anything.')
     modes.add_argument('--approve-cube-diagnostics',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged normalized 3D LUT (up to 4^3 / 4 KiB) and a single RGB8 sample.')
     modes.add_argument('--approve-grd-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -10390,6 +10437,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_effect_package_manifest is not None:
+            from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
+            if len(args.approve_effect_package_manifest)!=1:raise ReadFault('INVALID_EFFECT_PACKAGE_SCOPE')
+            store=ApprovedEffectPackageManifestStore(args.data_root,tuple(args.approve_effect_package_manifest[0]))
         elif args.approve_cube_diagnostics is not None:
             from mcp_cube_diagnostics import ApprovedCubeDiagnosticsStore
             if len(args.approve_cube_diagnostics)!=1:raise ReadFault('INVALID_CUBE_DIAGNOSTICS_APPROVAL')
@@ -11494,6 +11545,7 @@ def main():
                       allow_psb_composite=args.approve_psb_composite_import is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
