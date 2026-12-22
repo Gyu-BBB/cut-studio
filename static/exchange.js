@@ -1,4 +1,4 @@
-/* Local FCP 7 cuts exchange. No network references from XML are fetched. */
+/* Local bounded FCP 7 exchange. No network references from XML are fetched. */
 window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadProject,safeToChange}){
   const tr=(ko,en)=>document.documentElement.lang==='en'?en:ko;
   const toolbar=document.querySelector('.top-actions');
@@ -11,22 +11,42 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   host.append(summary,list,picker);toolbar.insertBefore(host,document.querySelector('#ui-language')||null);
   const refresh=()=>{
     summary.textContent='XML';summary.title=tr('프로젝트 교환 (FCP 7 XML)','Project exchange (FCP 7 XML)');
-    buttons[0].textContent=tr('컷 XML 내보내기','Export cuts XML');buttons[1].textContent=tr('컷 XML 가져오기','Import cuts XML');
+    buttons[0].textContent=tr('컷·제목 XML 내보내기','Export cuts and titles XML');buttons[1].textContent=tr('컷·제목 XML 가져오기','Import cuts and titles XML');
   };
   refresh();window.addEventListener('cutstudio:language',refresh);
   const safeFilename=s=>String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'cut-studio';
   const handleError=e=>notify(e?.message||String(e),true);
+  const xmlWarnings=report=>{
+    const labels={
+      'title-generator':['미지원 제목 생성기 또는 문구','Unsupported title generator or text'],
+      'title-style':['제목 글꼴 스타일','Title font style'],
+      'title-font':['미지원 제목 글꼴 이름','Unsupported title font label'],
+      'title-size':['제목 크기 범위','Title size outside supported range'],
+      'title-alignment':['제목 정렬','Title alignment'],
+      'title-color':['제목 색상','Title color'],
+      'title-alpha':['제목 색상의 알파','Title color alpha'],
+      'title-layout':['제목 위치·캡션 역할 또는 추가 스타일','Title layout, caption role or extra styling'],
+      'title-other':['추가 제목 매개변수 또는 효과','Additional title parameters or effects'],
+      'disabled-clip':['비활성 클립','Disabled clips'],
+      'audio-filter':['미지원 오디오 클립 효과','Unsupported audio clip effects'],
+      'video-filter':['미지원 영상 클립 효과','Unsupported video clip effects'],
+      'linked-audio':['분리한 원본 오디오 클립','Detached source audio clips'],
+      'track-mix':['트랙 믹스·솔로 설정','Track mix or solo settings'],
+    };
+    return Object.entries(report??{}).filter(([k,v])=>labels[k]&&Number.isInteger(v)&&v>0)
+      .map(([k,v])=>'• '+tr(...labels[k])+': '+v);
+  };
   buttons[0].addEventListener('click',async()=>{
     const p=getProject();host.open=false;
-    const hasOmissions=p.clips.some(c=>c.kind==='text'||c.maskShape&&c.maskShape!=='none'||c.cropLeft||c.cropRight||c.cropTop||c.cropBottom||c.keyframes?.length||c.motionKeys?.length||c.maskPath?.length||c.lutId||c.effects?.length||c.endX!=null||c.endY!=null||c.fadeIn||c.fadeOut||c.audioFadeIn||c.audioFadeOut||c.brightness||c.rotation||(c.saturation??1)!==1||(c.contrast??1)!==1||c.x!==.5||c.y!==.5||c.scale!==1||c.opacity!==1||c.volume!==1);
-    if(hasOmissions&&!window.confirm(tr('XML에는 컷만 들어가고 제목·효과는 빠집니다. 계속할까요?','The XML carries cuts only. Titles and effects will be omitted. Continue?')))return;
     try{
       const reply=await json('/api/exchange/export',p);
+      if(getProject().id!==p.id)return;
+      const report=xmlWarnings(reply.omittedItems);
+      if(report.length&&!window.confirm(tr('다음 항목이 제외된 XML을 다운로드할까요?','Download the XML without these items?')+'\n'+report.join('\n')))return;
       const url=URL.createObjectURL(new Blob([reply.xml],{type:'application/xml;charset=utf-8'}));
       const a=document.createElement('a');a.download=safeFilename(p.name)+'-cuts.xml';a.href=url;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
-      const omitted=(reply.titlesOmitted||0)+(reply.effectsOmitted||0);
-      notify(omitted?tr('XML을 내보냈어요. 제목 또는 효과가 빠진 클립: ','XML exported. Clips with omitted titles or effects: ')+omitted:tr('컷 XML을 내보냈어요.','Cuts XML exported.'));
+      notify(report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목 XML을 내보냈어요.','Cuts and titles XML exported.'));
     }catch(e){handleError(e);}
   });
   buttons[1].addEventListener('click',()=>{host.open=false;picker.click();});
@@ -36,11 +56,13 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     const p=getProject();
     try{
       const result=await json('/api/exchange/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id)});
-      const omission=result.ignoredFeatures?tr(' 일부 비활성 클립 또는 효과는 제외됩니다.',' Some disabled clips or effects will be omitted.'):'';
+      if(getProject().id!==p.id)return;
+      const warning=xmlWarnings(result.omittedItems);
+      const omission=warning.length?'\n'+tr('가져오지 않는 항목:','Items not imported:')+'\n'+warning.join('\n'):'';
       if(!window.confirm(tr('이 XML을 별도의 새 프로젝트로 열까요? 원래 프로젝트는 덮어쓰지 않아요.','Open this XML as a new project? The original will not be overwritten.')+omission)||!safeToChange())return;
       const saved=await json('/api/save',result.project);
       loadProject(saved.project);
-      notify(tr('XML 컷을 새 프로젝트로 가져왔어요.','Imported the XML cuts as a new project.'));
+      notify(tr('XML 컷과 지원하는 제목을 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles as a new project.'));
     }catch(e){handleError(e);}
   });
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});

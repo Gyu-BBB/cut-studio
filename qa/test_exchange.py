@@ -56,6 +56,36 @@ class ExchangeTest(unittest.TestCase):
         d=exchange.export_xml(given,read_asset)
         self.assertEqual(d['titlesOmitted'],1)
         self.assertEqual(d['effectsOmitted'],2)  # fade and per-clip volume
+    def test_title_and_audio_static_fields_roundtrip(self):
+        given=fixture()
+        given['clips'].append(dict(id='title',trackId='v1',kind='text',start=2,duration=1,
+            text='제목 & title\nline 2',fontFamily='Georgia',fontSize=52,color='#0066aa',textAlign='right',y=.7))
+        given['clips'][3]['volume']=0.42
+        result=exchange.export_xml(given,read_asset)
+        self.assertEqual(result['omittedItems']['title-layout'],1)
+        self.assertNotIn('audio-filter',result['omittedItems'])
+        root=ET.fromstring(result['xml'])
+        self.assertEqual(root.findtext('.//generatoritem/effect/effectid'),'Text')
+        self.assertEqual(root.findtext('.//filter/effect/effectid'),'audiolevels')
+        back=reimport(result['xml'])
+        title=next(c for c in back['clips'] if c['kind']=='text')
+        compare=['start','duration','text','fontFamily','fontSize','color','textAlign']
+        self.assertEqual([title[k] for k in compare],[given['clips'][-1][k] for k in compare])
+        audio=next(c for c in back['clips'] if c.get('assetId')=='sound')
+        self.assertEqual(audio['volume'],0.42)
+
+    def test_unhandled_gain_warned_without_application(self):
+        given=fixture();given['clips'][3]['volume']=.5
+        wire=exchange.export_xml(given,read_asset)['xml']
+        for value in ('NaN','3','-0.1'):
+            doc=exchange.import_xml({'xml':wire.replace('<value>0.5</value>',f'<value>{value}</value>'),
+                'assetIds':['cam1','photo','sound','plain']},read_asset,lambda v:v)
+            self.assertEqual(doc['omittedItems']['audio-filter'],1)
+            self.assertNotIn('volume',next(c for c in doc['project']['clips'] if c.get('assetId')=='sound'))
+        wire=wire.replace('<value>0.5</value>','<keyframe><when>0</when><value>0.5</value></keyframe>')
+        doc=exchange.import_xml({'xml':wire,'assetIds':['cam1','photo','sound','plain']},read_asset,lambda v:v)
+        self.assertEqual(doc['omittedItems']['audio-filter'],1)
+
     def test_bad_in_and_unsupported_rate(self):
         xml=exchange.export_xml(fixture(),read_asset)['xml']
         with self.assertRaises(ValueError):reimport(re.sub(r'<in>[^<]*</in>','<in>bogus</in>',xml,count=1))

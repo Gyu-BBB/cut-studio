@@ -1,8 +1,8 @@
-"""Cut-only Final Cut Pro 7 XML (xmeml) interchange. Never opens a referenced path."""
+"""Bounded Final Cut Pro 7 XML (xmeml) interchange. Never opens a referenced path."""
 from pathlib import PurePath
 from urllib.parse import unquote, urlsplit
 from collections import defaultdict
-import re, unicodedata, uuid, xml.etree.ElementTree as ET
+import math, re, unicodedata, uuid, xml.etree.ElementTree as ET
 
 PROFILES={(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}
 FPS=(24,25,30,50,60)
@@ -24,6 +24,118 @@ def settings(parent,w,h,fps):
     child(n,'width',w);child(n,'height',h)
     child(n,'anamorphic','FALSE');child(n,'pixelaspectratio','square');child(n,'fielddominance','none')
 
+ALIGNMENT = {'left': 1, 'center': 2, 'right': 3}
+TITLE_STYLE = {'fontFamily': 'Apple SD Gothic Neo', 'fontSize': 64, 'textAlign': 'center', 'color': '#ffffff'}
+EXTRA_EFFECTS = {'audioFX': None, 'transformKeys': None, 'maskKeys': None, 'maskFeather': 0, 'maskInvert': False,
+                 'lutId': None, 'exposure': 0, 'temperature': 0, 'tint': 0, 'blendMode': 'normal',
+                 'transition': None, 'audioCrossfade': None, 'ratePercent': 100, 'freezeFrame': None}
+
+def nondefault(c, defaults):
+    return any(c.get(k, default)!=default and (default is not None or bool(c.get(k))) for k,default in defaults.items())
+
+def title_safe(text):
+    return isinstance(text,str) and len(text)<=240 and 1<=len(text.split('\n'))<=16 and bool(text.strip()) and all(
+        ch in ('\n','\t') or (ord(ch)>=32 and unicodedata.category(ch)[0]!='C') for ch in text)
+
+def effect_fields(effect, name, ident, category, kind, lane):
+    for k,v in [('name',name),('effectid',ident),('effectcategory',category),('effecttype',kind),('mediatype',lane)]:
+        child(effect,k,v)
+
+def parameter(effect, ident, label, value):
+    p=child(effect,'parameter');child(p,'parameterid',ident);child(p,'name',label)
+    element=child(p,'value')
+    if isinstance(value,dict):
+        for k,v in value.items():child(element,k,v)
+    else:element.text=str(value)
+
+def export_title(track,c,fps,start,end):
+    title=child(track,'generatoritem',id='cut-title-'+c['id'])
+    child(title,'name','Text');child(title,'duration',end-start);rate(title,fps)
+    for k,v in [('in',0),('out',end-start),('start',start),('end',end),('enabled','TRUE'),('alphatype','black')]:
+        child(title,k,v)
+    e=child(title,'effect')
+    effect_fields(e,'Text','Text','Text','generator','video')
+    values={**TITLE_STYLE,**c}
+    rgb={k:int(values['color'][i:i+2],16) for k,i in [('red',1),('green',3),('blue',5)]}
+    for k,n,v in [('str','Text',c['text']),('fontname','Font',values['fontFamily']),('fontsize','Size',values['fontSize']),
+                  ('fontstyle','Style',1),('fontalign','Alignment',ALIGNMENT[values['textAlign']]),
+                  ('fontcolor','Font Color',{'alpha':255,**rgb}),('origin','Origin',{'horiz':0,'vert':0})]:
+        parameter(e,k,n,v)
+    child(child(title,'sourcetrack'),'mediatype','video')
+
+def export_audio_gain(node, value):
+    e=child(child(node,'filter'),'effect')
+    effect_fields(e,'Audio Levels','audiolevels','audiolevels','audiolevels','audio')
+    parameter(e,'level','Level',value)
+
+def safe_parameter_map(e):
+    params={}
+    if e is None or e.find('.//keyframe') is not None or e.find('appspecificdata') is not None:
+        return None
+    for p in e.findall('parameter'):
+        key=p.findtext('parameterid','').strip()
+        if not key or key in params or len(p.findall('value'))!=1 or p.find('appspecificdata') is not None:
+            return None
+        params[key]=p.find('value')
+    return params
+
+def export_warning(warnings, kind):
+    warnings[kind]+=1
+
+def import_title(ci, warnings):
+    e=ci.find('effect')
+    if e is None or e.findtext('effectid')!='Text' or e.findtext('effecttype')!='generator' or e.findtext('mediatype')!='video':
+        export_warning(warnings,'title-generator')
+        return None
+    fields=safe_parameter_map(e)
+    if fields is None:
+        export_warning(warnings,'title-generator')
+        return None
+    data=fields.get('str')
+    text=data.text.replace('\r\n','\n').replace('\r','\n') if data is not None and not len(data) and data.text else ''
+    if not title_safe(text):
+        export_warning(warnings,'title-generator')
+        return None
+    r=dict(text=text,**TITLE_STYLE)
+    def scalar(key):
+        e=fields.get(key)
+        return e.text if e is not None and not len(e) else None
+    family=scalar('fontname')
+    if family and len(family)<=80 and re.fullmatch(r"[^\W_][\w .,'()+\-]{0,79}",family.strip()):
+        r['fontFamily']=family.strip()
+    elif 'fontname' in fields:export_warning(warnings,'title-font')
+    size=_int(scalar('fontsize'))
+    if size is not None and 16<=size<=240:r['fontSize']=size
+    elif 'fontsize' in fields:export_warning(warnings,'title-size')
+    align=_int(scalar('fontalign'))
+    if align in ALIGNMENT.values():r['textAlign']=next(k for k,v in ALIGNMENT.items() if v==align)
+    elif 'fontalign' in fields:export_warning(warnings,'title-alignment')
+    if 'fontcolor' in fields:
+        color=fields['fontcolor']; rgb=[_int(color.findtext(k)) for k in ('red','green','blue')]
+        if all(n is not None and 0<=n<=255 for n in rgb):
+            r['color']='#'+''.join(f'{n:02x}' for n in rgb)
+        else:export_warning(warnings,'title-color')
+        if _int(color.findtext('alpha','255'))!=255:export_warning(warnings,'title-alpha')
+    if ('fontstyle' in fields and _int(scalar('fontstyle'))!=1):export_warning(warnings,'title-style')
+    if 'origin' in fields and any(fields['origin'].findtext(k) not in ('0','0.0','0.00','0.0000') for k in ('horiz','vert')):
+        export_warning(warnings,'title-layout')
+    for k in fields.keys()-{'str','fontname','fontsize','fontalign','fontcolor','origin','fontstyle'}:
+        export_warning(warnings,'title-other')
+    for _ in ci.findall('filter'):export_warning(warnings,'title-other')
+    return r
+
+def import_audio_gain(filters):
+    if len(filters)!=1:return None
+    f=filters[0];e=f.find('effect');p=safe_parameter_map(e)
+    if (not _flag(f,'enabled') or f.findtext('start','-1')!='-1' or f.findtext('end','-1')!='-1'
+        or p is None or set(p)!={'level'} or len(p['level']) or e.findtext('effectid')!='audiolevels'
+        or e.findtext('effecttype')!='audiolevels' or e.findtext('mediatype')!='audio'
+        or _flag(e,'pproBypass','FALSE')):
+        return None
+    try:value=float(p['level'].text)
+    except (TypeError,ValueError):return None
+    return value if math.isfinite(value) and 0<=value<=2 else None
+
 def export_xml(project, read_asset):
     fps=project['fps']; frame=lambda s:round(s*fps)
     root=ET.Element('xmeml',version='5')
@@ -35,7 +147,7 @@ def export_xml(project, read_asset):
     media=child(seq,'media');v=child(media,'video');a=child(media,'audio')
     settings(child(v,'format'),project['width'],project['height'],fps)
     am=child(child(a,'format'),'samplecharacteristics');child(am,'depth',16);child(am,'samplerate',48000);child(a,'numOutputChannels',2)
-    asset_cache={}; full_files=set(); effects=0; titles=0
+    asset_cache={}; full_files=set(); effects=0; titles=0; titles_written=0; warnings=defaultdict(int)
     source_audio={}
     def item(track,c,lane,index,identity):
         ca,path=asset_cache[c['assetId']]
@@ -65,14 +177,29 @@ def export_xml(project, read_asset):
         tr=child(v if lane=='video' else a,'track')
         tracks[t['type']]+=1;ti=tracks[t['type']]
         child(tr,'name',t['name']);child(tr,'enabled','FALSE' if t.get('muted') else 'TRUE');child(tr,'locked','FALSE')
+        if t.get('audioGainDb') or t.get('audioSolo'):export_warning(warnings,'track-mix')
         for c in sorted((c for c in project['clips'] if c['trackId']==t['id']),key=lambda c:c['start']):
-            if c['kind']=='text':titles+=1;continue
+            if c['kind']=='text':
+                if not title_safe(c.get('text')):
+                    titles+=1;export_warning(warnings,'title-generator')
+                    continue
+                start,end=frame(c['start']),frame(c['start']+c['duration'])
+                export_title(tr,c,fps,start,end);titles_written+=1
+                if nondefault(c,{**FEATURES,**EXTRA_EFFECTS,'lineSpacing':8}) or t.get('role')=='caption':
+                    effects+=1;export_warning(warnings,'title-layout')
+                continue
+            if c.get('audioFromVideo'):
+                effects+=1;export_warning(warnings,'linked-audio');continue
             aid=c['assetId']
             if aid not in asset_cache:asset_cache[aid]=read_asset(aid)
-            if any(c.get(k,default)!=default and (k not in ('keyframes','motionKeys','maskPath') or c.get(k)) for k,default in FEATURES.items()):effects+=1
+            defaults={**FEATURES,**EXTRA_EFFECTS}
+            if c['kind']=='audio':defaults.pop('volume',None)
+            if nondefault(c,defaults):
+                effects+=1;export_warning(warnings,'audio-filter' if lane=='audio' else 'video-filter')
             identity='cut-'+c['id']; ci=len(tr.findall('clipitem'))+1
             ni=item(tr,c,lane,ti,identity);descriptors[identity]=(ni,lane,ti,ci)
-            if lane=='video' and asset_cache[aid][0].get('hasAudio') and c.get('volume',1)>0:
+            if c['kind']=='audio' and c.get('volume',1)!=1:export_audio_gain(ni,c['volume'])
+            if lane=='video' and asset_cache[aid][0].get('hasAudio') and c.get('volume',1)>0 and not c.get('audioDetached'):
                 native_audio.append((t,c,identity))
     for t,c,identity in native_audio:
         if t['id'] not in source_audio:
@@ -87,10 +214,10 @@ def export_xml(project, read_asset):
                 _,ml,ti,ci=descriptors[linked]
                 l=child(descriptors[owner][0],'link')
                 for key,val in [('linkclipref',linked),('mediatype',ml),('trackindex',ti),('clipindex',ci)]:child(l,key,val)
-    if not descriptors:raise ValueError('내보낼 영상·이미지·오디오 컷이 없어요.')
+    if not descriptors and not titles_written:raise ValueError('지원하는 XML 컷이나 제목이 없어요.')
     ET.indent(root)
     body='<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'+ET.tostring(root,encoding='unicode')
-    return {'xml':body,'titlesOmitted':titles,'effectsOmitted':effects}
+    return {'xml':body,'titlesOmitted':titles,'effectsOmitted':effects,'omittedItems':dict(warnings)}
 
 def _parse(value):
     if not isinstance(value,str) or not value or len(value)>1_500_000:raise ValueError('XML 파일은 1.5MB 이하만 지원해요.')
@@ -154,7 +281,7 @@ def import_xml(payload,read_asset,validate):
             if len(choices)==1:return next(iter(choices))
             if len(choices)>1:raise ValueError('같은 이름의 미디어가 여러 개예요. 필요한 파일만 남긴 프로젝트에서 가져오세요: '+name[:100])
         raise ValueError('현재 프로젝트에 원본 미디어를 먼저 가져오세요: '+(name[:100] or keys[0][:100]))
-    tracks=[]; clips=[]; passthrough_audio=[]; discarded=0
+    tracks=[]; clips=[]; passthrough_audio=[]; warnings=defaultdict(int)
     def numbers(ci):
         if not _flag(ci,'enabled'):return None
         start,end,src=(_int(ci.findtext(k,'0' if k=='in' else None)) for k in ('start','end','in'))
@@ -170,20 +297,28 @@ def import_xml(payload,read_asset,validate):
             muted=not _flag(track,'enabled')
             own=[]
             if track.findall('transitionitem'):raise ValueError('XML 전환 효과는 아직 가져올 수 없어요. 전환을 제거한 컷 버전을 사용하세요.')
-            for ci in track.findall('clipitem'):
+            for ci in track:
+                if ci.tag not in ('generatoritem','clipitem'):continue
                 times=numbers(ci)
-                if times is None:discarded+=1;continue
+                if times is None:export_warning(warnings,'disabled-clip');continue
+                start,dur,src=times
+                if ci.tag=='generatoritem':
+                    if lane!='video':export_warning(warnings,'title-generator');continue
+                    title=import_title(ci,warnings)
+                    if title is not None:own.append(dict(id=uuid.uuid4().hex,trackId=tid,kind='text',start=start,duration=dur,sourceIn=0,**title))
+                    continue
                 aid=resolve(ci);asset=refs[aid]
                 kind=asset['type']
-                discarded+=int(ci.find('filter') is not None)
+                filters=ci.findall('filter')
+                gain=import_audio_gain(filters) if lane=='audio' and kind=='audio' else None
+                if filters and gain is None:warnings['audio-filter' if lane=='audio' else 'video-filter']+=len(filters)
                 if lane=='audio' and kind=='video':
                     if asset.get('hasAudio'):passthrough_audio.append((aid,*times,muted))
                     continue
                 if (lane=='audio')!=(kind=='audio'):raise ValueError('XML 클립과 가져온 미디어 유형이 맞지 않아요.')
-                start,dur,src=times
                 if kind!='image' and src+dur>asset['duration']+max(.05,1/fps):
                     raise ValueError('가져온 미디어가 XML 편집 구간보다 짧아요: '+asset['name'][:100])
-                own.append(dict(id=uuid.uuid4().hex,trackId=tid,assetId=aid,kind=kind,start=start,duration=dur,sourceIn=src if kind!='image' else 0))
+                own.append(dict(id=uuid.uuid4().hex,trackId=tid,assetId=aid,kind=kind,start=start,duration=dur,sourceIn=src if kind!='image' else 0,**({'volume':gain} if gain is not None else {})))
             # Drop generated embedded-audio lane and empty tracks. Audio behavior is reconstructed below.
             if own:
                 tracks.append(dict(id=tid,type='audio' if lane=='audio' else 'visual',name=track.findtext('name') or f'{lane} {j}',muted=muted))
@@ -197,6 +332,6 @@ def import_xml(payload,read_asset,validate):
         consumed.update({on,off})
     if embedded-consumed:raise ValueError('영상과 독립적으로 잘린 연결 오디오는 아직 가져올 수 없어요.')
     if not clips or len(clips)>180 or len(tracks)>16:raise ValueError('지원하는 컷이 없거나 편집 개수가 범위를 넘었어요.')
-    used={c['assetId'] for c in clips}
+    used={c['assetId'] for c in clips if 'assetId' in c}
     return {'project':validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
-        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips)),'ignoredFeatures':discarded}
+        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips)),'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}
