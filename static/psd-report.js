@@ -10,7 +10,10 @@
       flat:'합성 이미지로 가져오면 각 레이어·편집 효과·스마트 오브젝트가 별도로 남지 않습니다.',
       possible:'PSD에 저장된 합성 이미지가 있으면 한 장의 PNG로 가져올 수 있어요.',
       cancel:'취소',ok:'손실을 확인하고 레이어 가져오기',composite:'합성 이미지로 가져오기',close:'닫기',omitted:'그 외 {0}개',
-      psb:'PSB에 포함된 한 장의 합성 이미지로 가져올 수 있어요.',psb_layers:'PSB의 원본 레이어·편집 효과는 가져오지 않아요.',psb_size:'PSB는 96 MiB, 변 길이 8192픽셀, 총 1200만 픽셀까지 지원해요.',psb_rgb:'PSB는 추가 채널 없는 RGB 8비트 합성만 지원해요.',psb_row:'PSB의 압축 행 길이 또는 픽셀 데이터가 올바르지 않아요.',psb_compression:'PSB의 비압축 또는 PackBits RLE 합성만 지원해요.',invalid_header:'PSD 헤더가 손상됐거나 지원 범위를 넘어요.',
+      header_only:'파일 헤더만 읽었습니다. 본문·원본 레이어·합성 이미지는 읽거나 업로드하지 않았어요.',
+      psb_upload_size:'파일 크기가 PSB 업로드 한도인 96 MiB를 넘어요.',
+      psb_memory:'픽셀만 RGBA로 펼치면 약 {0} MiB입니다. 실제 메모리 사용은 더 많을 수 있어요.',
+      psb:'PSB에 포함된 한 장의 합성 이미지로 가져올 수 있어요.',psb_layers:'PSB의 원본 레이어·편집 효과는 가져오지 않아요.',psb_size:'PSB는 96 MiB, 변 길이 8192픽셀, 총 1800만 픽셀까지 지원해요.',psb_rgb:'PSB는 추가 채널 없는 RGB 8비트 합성만 지원해요.',psb_row:'PSB의 압축 행 길이 또는 픽셀 데이터가 올바르지 않아요.',psb_compression:'PSB의 비압축 또는 PackBits RLE 합성만 지원해요.',invalid_header:'PSD 헤더가 손상됐거나 지원 범위를 넘어요.',
       precision_loss:'현재 합성 가져오기와 PSD 출력은 채널당 8비트입니다. 이 PSD의 16/32비트 색 값과 밝기 범위를 유지할 수 없어 가져오지 않았어요.',
       precision_intro:'자동으로 8비트로 변환하지 않아요. 원본과 프로젝트는 바뀌지 않았습니다.',
       channel_count:'채널 {0}개',icc_depth:'원본 ICC 정보만 읽었습니다. 프로필을 적용하거나 변환하지 않았어요.',
@@ -36,7 +39,10 @@
       flat:'A composite is a single image. Individual layers, editable effects, and smart objects are not retained.',
       possible:'Try importing the saved composite as one PNG, if present.',
       cancel:'Cancel',ok:'Accept loss and import layers',composite:'Import as composite',close:'Close',omitted:'{0} more',
-      psb:'This PSB can be imported as its embedded composite image.',psb_layers:'The PSB source layers and editable effects are not imported.',psb_size:'PSB imports are limited to 96 MiB, 8192 pixels per side and 12 megapixels.',psb_rgb:'Only an 8-bit RGB PSB composite without extra channels is supported.',psb_row:'The PSB packed row sizes or pixels are not valid.',psb_compression:'Only uncompressed or PackBits RLE PSB composites are supported.',invalid_header:'Invalid PSD header or dimensions outside the import limit.',
+      header_only:'Only the file header was read. The body, source layers and composite were not read or uploaded.',
+      psb_upload_size:'The file exceeds the 96 MiB PSB upload limit.',
+      psb_memory:'Its pixels alone would use about {0} MiB in RGBA. Actual memory use may be higher.',
+      psb:'This PSB can be imported as its embedded composite image.',psb_layers:'The PSB source layers and editable effects are not imported.',psb_size:'PSB imports are limited to 96 MiB, 8192 pixels per side and 18 megapixels.',psb_rgb:'Only an 8-bit RGB PSB composite without extra channels is supported.',psb_row:'The PSB packed row sizes or pixels are not valid.',psb_compression:'Only uncompressed or PackBits RLE PSB composites are supported.',invalid_header:'Invalid PSD header or dimensions outside the import limit.',
       precision_loss:'The current composite import and PSD export use 8 bits per channel. Import was blocked because the original 16/32-bit color values and range cannot be preserved.',
       precision_intro:'No automatic 8-bit conversion was performed. The source and project are unchanged.',
       channel_count:'{0} channels',icc_depth:'Source ICC metadata read only. No profile was applied or converted.',
@@ -88,7 +94,7 @@
       const count=Number.isInteger(report.layerRecords)?t.recordCount.replace('{0}',report.layerRecords):
         Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown;
       const stats=el('p',(doc?t.document+': '+doc+' · ':'')+count);
-      const intro=el('p',report.compositeDepthBlocked?t.precision_intro:mode==='composite'?t.flat:issue?t.blocked:t.loss);
+      const intro=el('p',report.headerOnly?t.header_only:report.compositeDepthBlocked?t.precision_intro:mode==='composite'?t.flat:issue?t.blocked:t.loss);
       const profile=report.iccProfile;
       const color=profile?el('p',['ICC: '+(profile.state==='srgb'?'sRGB':(t['icc_'+profile.state]||t.icc_unverified)),
         profile.version?'v'+profile.version:null,profile.space].filter(Boolean).join(' · ')):null;
@@ -105,7 +111,8 @@
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
       }
-      d.append(title,stats);if(color)d.append(color);d.append(intro);if(report.structureInventory)d.append(structurePanel(report.structureInventory,t));d.append(list);
+      d.append(title,stats);if(color)d.append(color);d.append(intro);
+      if(Number.isSafeInteger(report.estimatedRgbaBytes))d.append(el('p',t.psb_memory.replace('{0}',Math.ceil(report.estimatedRgbaBytes/(1024**2)).toLocaleString())));if(report.structureInventory)d.append(structurePanel(report.structureInventory,t));d.append(list);
       if(mode==='layers'&&issue&&report.canFlatten)d.append(el('p',t.possible+' '+t.flat));
       d.append(controls);document.body.append(d);
       d.addEventListener('close',()=>{const action=d.returnValue||'cancel';d.remove();resolve(action);},{once:true});
@@ -129,5 +136,22 @@
       throw Error(body.error||tr().raster_data);
     }
   }
-  window.CutStudioPSDReport={request};
+  async function psbHeaderBlocked(file){
+    const header=await file.slice(0,26).arrayBuffer();
+    const view=new DataView(header);
+    const recognized=header.byteLength>=6&&view.getUint32(0)===0x38425053&&view.getUint16(4)===2;
+    if(!recognized&&!/\.psb$/i.test(file.name))return false;
+    if(!header.byteLength){
+      await dialog({headerOnly:true,issues:[{code:'invalid_header',level:'block'}]},'composite');
+      return true;
+    }
+    const response=await fetch('/api/psb/header-preflight',{method:'POST',headers:{'Content-Type':'application/octet-stream',
+        'X-Cut-Studio':'local','X-PSB-Size':String(file.size)},body:header});
+    const body=await response.json();
+    if(!response.ok||!body.report)throw Error(body.error||tr().invalid_header);
+    if(!body.report.issues.length)return false;
+    await dialog(body.report,'composite');
+    return true;
+  }
+  window.CutStudioPSDReport={request,psbHeaderBlocked};
 })();

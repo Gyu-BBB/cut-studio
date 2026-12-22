@@ -1808,6 +1808,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,multicam_sync.suggest(json.loads(self.data(16*1024)),read_asset,FFMPEG,file_input))
             if self.path=='/api/psd/layers':
                 return psd_layers.dispatch(self,store_media)
+            if self.path=='/api/psb/header-preflight':
+                from psb_composite import header_report
+                raw_size=self.headers.get('X-PSB-Size','')
+                size=int(raw_size) if re.fullmatch(r'[0-9]{1,16}',raw_size) else None
+                return self.payload(200,{'report':header_report(self.data(26),size)})
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
             if self.path=='/api/effect-packages/batch':

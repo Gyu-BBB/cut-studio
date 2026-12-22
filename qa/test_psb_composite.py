@@ -58,7 +58,7 @@ class PSBTests(unittest.TestCase):
     def test_bounded_length_and_mode_rejections(self):
         raw=fixture()
         for data,reason in (
-            (fixture(w=8193,code=0),'psb_size'),(fixture(w=4096,h=4096,code=0),'psb_size'),
+            (fixture(w=8193,code=0),'psb_size'),(fixture(w=5000,h=4000,code=0),'psb_size'),
             (fixture(channels=4),'psb_rgb'),(fixture(depth=16),'psb_rgb'),(fixture(mode=4),'psb_rgb'),
             (fixture(code=2),'psb_compression'),(raw[:-1],'no_composite'),
             (raw[:34]+struct.pack('>Q',2**63)+raw[42:],'structure'),
@@ -68,6 +68,17 @@ class PSBTests(unittest.TestCase):
                 report=psd_report.inspect(data,12)
                 self.assertFalse(report['canFlatten'])
                 self.assertEqual(report['issues'][0]['code'],reason)
+
+    def test_large_header_preflight_guard(self):
+        def header(w,h):return struct.pack('>4sH6sHIIHH',b'8BPS',2,bytes(6),3,h,w,8,3)
+        h=header(5000,3000)
+        passed=psb.header_report(h,850000)
+        self.assertEqual(passed['issues'],[])
+        self.assertTrue(passed['headerOnly'])
+        self.assertFalse(passed['canFlatten'])
+        self.assertEqual(passed['estimatedRgbaBytes'],60_000_000)
+        self.assertEqual(psb.header_report(h,psb.MAX_PSD+1)['issues'][0]['code'],'psb_upload_size')
+        self.assertEqual(psb.header_report(header(6200,4000),850000)['issues'][0]['code'],'psb_size')
 
     def test_advisory_primary_layer_record_bounds(self):
         base=fixture()

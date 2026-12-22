@@ -38,11 +38,13 @@
     input.addEventListener('change',async()=>{
       const file=input.files?.[0];input.value='';
       if(!file||busy)return;
-      if(file.size>maxSize){notify(text().large,true);return;}
       busy=true;refresh();notify(text().wait);
       try{
         const project=getProjectId?.();
         const same=()=>getProjectId?.()===project;
+        if(await window.CutStudioPSDReport.psbHeaderBlocked(file)){notify(text().cancelled);return;}
+        if(!same()){notify(text().changed,true);return;}
+        if(file.size>maxSize){notify(text().large,true);return;}
         const r=await window.CutStudioPSDReport.request(file,'composite',16,same);
         if(!r){notify(text().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(text().changed,true);return;}

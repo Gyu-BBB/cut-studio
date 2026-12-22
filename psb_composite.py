@@ -6,7 +6,9 @@ import zlib
 from psd_io import HEADER, MAX_PSD
 
 MAX_EDGE = 8192
-MAX_PIXELS = 12_000_000
+MAX_PIXELS = 18_000_000
+LARGE_NOTICE_PIXELS = 12_000_000
+FORMAT_EDGE = 300_000
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,31 @@ class PSBError(ValueError):
     def __init__(self, code):
         self.code = code
         super().__init__('The PSB embedded composite is unsupported or incomplete.')
+
+
+def header_report(data,file_size):
+    # Read the fixed 26-byte header only. Eligibility is not consent,
+    # and does not prove an embedded composite actually exists.
+    problems=[]
+    report={'format':'PSB','headerOnly':True,'layerCount':None,'canFlatten':False,
+            'issues':problems,'omitted':0,'limits':{'maxBytes':MAX_PSD,'maxEdge':MAX_EDGE,'maxPixels':MAX_PIXELS}}
+    def block(code):problems.append({'code':code,'level':'block'})
+    if not isinstance(data,(bytes,memoryview)) or len(data)!=HEADER.size:
+        block('invalid_header');return report
+    sig,version,reserved,channels,h,w,depth,mode=HEADER.unpack_from(data)
+    if sig!=b'8BPS' or version!=2 or reserved!=bytes(6) or not (1<=w<=FORMAT_EDGE and 1<=h<=FORMAT_EDGE):
+        block('invalid_header');return report
+    report.update(width=w,height=h,depth=depth,mode={3:'RGB',4:'CMYK',1:'Grayscale'}.get(mode,'#'+str(mode)),
+                  estimatedRgbaBytes=w*h*4)
+    if type(file_size) is not int or file_size<HEADER.size+18:
+        block('invalid_header')
+    elif file_size>MAX_PSD:
+        block('psb_upload_size')
+    if w>MAX_EDGE or h>MAX_EDGE or w*h>MAX_PIXELS:
+        block('psb_size')
+    if channels!=3 or depth!=8 or mode!=3:
+        block('psb_rgb')
+    return report
 
 
 def primary_layer_records(section):
@@ -69,16 +96,11 @@ def inspect(data, *, report_layers=False):
     """Inspect composite bounds/row offsets; optionally count primary layer records."""
     from psd_layers import Reader
     r = Reader(data)
-    if len(data) > MAX_PSD or len(data) < HEADER.size + 18:
-        raise PSBError('psb_size')
+    report=header_report(memoryview(data)[:HEADER.size],len(data))
+    if report['issues']:raise PSBError(report['issues'][0]['code'])
+    w,h=report['width'],report['height']
     try:
-        sig, version, reserved, channels, h, w, depth, mode = HEADER.unpack_from(r.take(HEADER.size))
-        if sig != b'8BPS' or version != 2 or reserved != bytes(6):
-            raise PSBError('invalid_header')
-        if not (1 <= w <= MAX_EDGE and 1 <= h <= MAX_EDGE and w*h <= MAX_PIXELS):
-            raise PSBError('psb_size')
-        if channels != 3 or depth != 8 or mode != 3:
-            raise PSBError('psb_rgb')
+        r.take(HEADER.size)
         color_mode = r.n('I')
         r.take(color_mode)
         resources = r.n('I')

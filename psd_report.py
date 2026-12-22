@@ -53,7 +53,7 @@ def inspect(data, capacity):
         sig,version,_,channels,h,w,depth,mode=HEADER.unpack_from(data)
         report.update(mode=MODES.get(mode,'#'+str(mode)),depth=depth,width=w,height=h)
         if sig==b'8BPS' and version==2:
-            from psb_composite import inspect as inspect_psb, PSBError
+            from psb_composite import inspect as inspect_psb, PSBError, LARGE_NOTICE_PIXELS
             report["format"]="PSB"
             try:
                 plan=inspect_psb(data,report_layers=True)
@@ -63,6 +63,7 @@ def inspect(data, capacity):
             report["layerRecords"]=plan.layer_records
             note("psb",warning=True)
             note("psb_layers")
+            if w*h>LARGE_NOTICE_PIXELS:report["estimatedRgbaBytes"]=w*h*4
             if plan.metadata:note("document_metadata",warning=True)
             return report
         inspect_psd(data)
