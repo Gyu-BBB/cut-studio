@@ -24,3 +24,20 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_edl_df_browser.cjs
 ```
 
 실제 Mac Chrome에서 두 경계의 결과 표시, 여러 형식 오류 후 보고서 행 0건과 기존 프로젝트 바이트 동일, 25 fps 논드롭 파일 다운로드 및 재가져오기 후 컷 범위 일치를 확인했습니다.
+
+## 24/25/30fps NDF 디졸브 왕복 (XCH-13 부분)
+
+[OpenTimelineIO CMX3600 어댑터의 예제](https://github.com/OpenTimelineIO/otio-cmx3600-adapter/blob/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/transition_duration.edl)에서 보이는 같은 번호의 나가는 **0길이 C** 기준 행과 들어오는 **D** 행을 지원합니다. 앞 컷의 레코드 끝과 소스 끝이 기준 행과 정확히 맞아야 하고, 디졸브 프레임 수만큼 앞 원본에 여유가 있어야 합니다. 앞 컷의 소스 연장과 새 컷의 교차 디졸브로 편집합니다. 이 겹침은 끊어서 내보낼 때 다시 같은 C/D 구조로 표현합니다. 한 원본과 릴 이름은 일대일이어야 합니다. 레코드와 소스 시작값은 각각 유지합니다. 원본 이름은 로컬에 등록한 미디어와 비교하며 파일 경로를 열지 않습니다.
+
+한 개 영상 트랙, 정수 24·25·30fps 논드롭, 각각 두 클립만 겹치는 최대 8초 디졸브입니다. 이어진 여러 겹침, 변속, 별도 오디오 이벤트, 와이프 EDL, DF 쓰기, 투명/PNG 시퀀스 디졸브 출력은 지원하지 않습니다. Adobe/Avid 직접 왕복은 검증하지 않았습니다.
+
+```sh
+python3 -B -m unittest qa.test_edl qa.test_edl_df qa.test_edl_dissolve
+for rate in 24 25 30; do
+  CUT_STUDIO_EDL_RATE="$rate" CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_edl_dissolve_browser.cjs || break
+done
+```
+
+Mac Chrome에서 색이 다른 두 원본의 디졸브를 가져와 저장·재열기 후 브라우저 절반 지점과 실제 MP4 색 혼합을 확인했습니다. 다운로드한 EDL을 다시 가져오면 릴과 0이 아닌 두 시작값, 클립 프레임 수와 디졸브 길이가 일치했습니다. 재내보낸 영상의 디코딩 프레임 및 시각 해시도 검사합니다.
+
+위 어댑터의 고정 예제 파일도 이름을 맞춘 로컬 원본 메타데이터에 연결해 별도로 확인했습니다. 25fps에서 4컷과 26프레임(1.04초) 디졸브 하나로 읽혔고 다시 쓰기에서도 하나로 유지됐습니다. 외부 편집기를 실행한 검증은 아닙니다.

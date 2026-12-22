@@ -847,6 +847,7 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if meta:=edl.exchange_meta(d.get('edlExchange'),fps,assets):result['edlExchange']=meta
     if 'trackAdjustment' in d:
         result['trackAdjustment']=adjustment_layers.normalize(d['trackAdjustment'],tracks)
     if 'trackColorAdjustment' in d:

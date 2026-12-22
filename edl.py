@@ -9,16 +9,21 @@ RATES=(24,25,30)
 MAX_EDL_BYTES=220_000
 MAX_EVENTS=180
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
-TC=re.compile(r'\d{2}:\d{2}:\d{2}:\d{2}\Z')
+CODE=r'[0-9]{2}:[0-9]{2}:[0-9]{2}:[0-9]{2}'
+TC=re.compile(CODE+r'\Z')
 EVENT_PREFIX=r'(\d{1,3})\s+([A-Z0-9_][A-Z0-9_.-]{0,7})\s+V\s+C\s+'
 def _event_pattern(code):
     return re.compile(EVENT_PREFIX+r'\s+'.join([f'({code})']*4)+r'\Z',re.ASCII|re.I)
 
-EVENT=_event_pattern(r'\d{2}:\d{2}:\d{2}:\d{2}')
+EVENT=_event_pattern(CODE)
 DF_CODE=r'[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}'
 DF_TC=re.compile(DF_CODE+r'\Z')
 DF_EVENT=_event_pattern(DF_CODE)
 DF_RATE='30000/1001'
+REEL=re.compile(r'[A-Z0-9_][A-Z0-9_.-]{0,7}\Z')
+D_EVENT=re.compile(r'(\d{1,3})\s+([A-Z0-9_][A-Z0-9_.-]{0,7})\s+V\s+D\s+(\d{3})\s+'+
+                   r'\s+'.join([f'({CODE})']*4)+r'\Z',re.ASCII|re.I)
+TO_NAME=re.compile(r'\*\s*TO (CLIP NAME|FILE):\s*(.*)\Z',re.I)
 NAME=re.compile(r'\*\s*FROM (CLIP NAME|FILE):\s*(.*)\Z',re.I)
 METADATA=re.compile(r'\*\s*CUT STUDIO (FPS|RECORD ORIGIN|SOURCE ORIGIN):\s*(.*)\Z',re.I)
 TEXT_RE=re.compile(r'[\x00-\x1F\x7F-\x9F\u2028\u2029]')
@@ -42,13 +47,31 @@ def tc(frames,fps):
 
 def modifiers(c):
     defaults={'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':1,'brightness':0,'contrast':1,
-              'saturation':1,'maskShape':'none','endX':None,'endY':None,'fadeIn':0,'fadeOut':0}
+              'saturation':1,'maskShape':'none','endX':None,'endY':None,'fadeIn':0,'fadeOut':0,
+              'ratePercent':100,'blendMode':'normal'}
     return any(c.get(k,v)!=v for k,v in defaults.items()) or any(c.get(k) for k in (
         'lutId','effects','moveKeys','motionKeys','maskKeys','transformKeys','transition',
-        'cropLeft','cropRight','cropTop','cropBottom'))
+        'cropLeft','cropRight','cropTop','cropBottom','maskCompound','maskSimilarity','maskFrameEdits',
+        'trackMatte','reverseVideo','speedCurve','frameInterpolation','stabilization')) or c.get('freezeAt') is not None
+
+def exchange_meta(value,fps,assets):
+    if not isinstance(value,dict) or value.get('fps')!=fps:return None
+    if not isinstance(value.get('reels'),dict) or len(value['reels'])>MAX_EVENTS:return None
+    rec,src=value.get('recordOrigin'),value.get('sourceOrigin')
+    try:tc_parse(rec,fps);tc_parse(src,fps)
+    except ValueError:return None
+    reels={}
+    for aid,reel in value['reels'].items():
+        if aid not in assets:continue
+        if not isinstance(reel,str) or not REEL.fullmatch(reel) or reel in ('BL','BLACK') or reel in reels.values():
+            return None
+        reels[aid]=reel
+    return {'fps':fps,'recordOrigin':rec,'sourceOrigin':src,'reels':reels}
+
 
 def export_edl(project,read_asset):
-    """Export a single enabled video lane. All display-only filters and audio are reported."""
+    """One NDF lane, plain cuts and isolated two-clip dissolve pairs."""
+    from transitions import active_transition
     fps=project['fps']
     if fps not in RATES:raise ValueError('EDL은 논드롭 정수 24/25/30fps만 지원해요.')
     enabled={t['id'] for t in project['tracks'] if t['type']=='visual' and not t.get('muted')}
@@ -57,35 +80,58 @@ def export_edl(project,read_asset):
     if len({c['trackId'] for c in videos})!=1:
         raise ValueError('EDL은 활성 영상 트랙 하나만 지원해요. 필요한 트랙만 활성화하세요.')
     if len(videos)>MAX_EVENTS:raise ValueError('EDL은 최대 180개 컷을 지원해요.')
+    meta=exchange_meta(project.get('edlExchange'),fps,{c['assetId'] for c in videos}) or {}
+    rec=meta.get('recordOrigin','00:00:00:00');src=meta.get('sourceOrigin','00:00:00:00')
+    rec_f,src_f=tc_parse(rec,fps),tc_parse(src,fps)
+    reels=dict(meta.get('reels',{}))
     lines=['TITLE: '+(clean_text(project.get('name')) or 'Cut Studio'),'FCM: NON-DROP FRAME','',
-           f'* CUT STUDIO FPS: {fps}','* CUT STUDIO RECORD ORIGIN: 00:00:00:00',
-           '* CUT STUDIO SOURCE ORIGIN: 00:00:00:00','']
-    sorted_v=sorted(videos,key=lambda c:c['start'])
-    reel_by_asset={};asset_info={};last=0;native_audio=0;labels={}
-    for idx,clip in enumerate(sorted_v,1):
-        aid=clip['assetId']
-        if aid not in reel_by_asset:
-            reel_by_asset[aid]=f'R{len(reel_by_asset)+1:07}'
-            asset_info[aid]=read_asset(aid)[0]
-            label=clean_text(asset_info[aid].get('name'))
-            key=_label(label)
-            if key in labels and labels[key]!=aid:
-                raise ValueError('서로 다른 소스의 이름이 같아 EDL에 연결할 수 없어요: '+label)
-            if not key:raise ValueError('EDL에 적을 소스 파일 이름이 없어요.')
-            labels[key]=aid
-        a=asset_info[aid]
-        start,length,source=(math.floor(clip[k]*fps+.5+1e-8) for k in ('start','duration','sourceIn'))
-        if length<=0 or source+length>math.floor(a['duration']*fps+1e-6):
-            raise ValueError('소스 파일의 끝을 넘는 컷은 EDL로 내보낼 수 없어요.')
-        if start<last:raise ValueError('서로 겹친 영상 컷은 EDL로 내보낼 수 없어요.')
+           f'* CUT STUDIO FPS: {fps}',f'* CUT STUDIO RECORD ORIGIN: {rec}',f'* CUT STUDIO SOURCE ORIGIN: {src}','']
+    sv=sorted(videos,key=lambda c:c['start'])
+    spans=[[round(c[k]*fps) for k in ('start','duration','sourceIn')] for c in sv]
+    outs={};ins={};last=0
+    for i,(c,(start,length,source)) in enumerate(zip(sv,spans)):
+        t=active_transition(c,videos)
+        if start<last or c.get('transition'):
+            n=last-start
+            if (i<1 or not t or t['kind']!='dissolve' or t['fromId']!=sv[i-1]['id'] or not 1<=n<=length
+                or abs(t['duration']*fps-n)>.00001 or i-1 in ins):
+                raise ValueError('EDL은 두 클립의 겹친 구간에 적용된 일반 디졸브만 지원해요.')
+            outs[i-1]=ins[i]=n
         last=start+length
-        lines.append(f'{idx:03}  {reel_by_asset[aid]} V     C        {tc(source,fps)} {tc(source+length,fps)} {tc(start,fps)} {tc(last,fps)}')
-        lines.append('* FROM CLIP NAME: '+clean_text(a['name']))
-        lines.append('')
-        native_audio+=bool(a.get('hasAudio') and clip.get('volume',1)>0)
-    return {'edl':'\r\n'.join(lines),'cuts':len(videos),
+    labels={};infos={}
+    def line(index,reel,op,si,so,ri,ro):
+        return f'{index:03}  {reel} V     {op:<8} {tc(si+src_f,fps)} {tc(so+src_f,fps)} {tc(ri+rec_f,fps)} {tc(ro+rec_f,fps)}'
+    def label(clip):return clean_text(infos[clip['assetId']]['name'])
+    issued=0
+    native_audio=0
+    for i,(c,(start,length,source)) in enumerate(zip(sv,spans)):
+        aid=c['assetId']
+        if aid not in infos:
+            infos[aid]=read_asset(aid)[0]
+            key=_label(label(c))
+            if not key or key in labels:raise ValueError('EDL의 원본 이름이 같거나 비어 있어요.')
+            labels[key]=aid
+            if aid not in reels:
+                while True:
+                    issued+=1;proposed=f'R{issued:07}'
+                    if proposed not in reels.values():break
+                reels[aid]=proposed
+        n=length-outs.get(i,0)
+        if n<=0 or source+length>math.floor(infos[aid]['duration']*fps+1e-6):
+            raise ValueError('검증된 컷과 디졸브에 필요한 원본 여유가 부족해요.')
+        if i in ins:
+            previous=sv[i-1]
+            pstart,plen,psrc=spans[i-1]
+            anchor=psrc+plen-ins[i]
+            lines.append(line(i+1,reels[previous['assetId']],'C',anchor,anchor,start,start))
+            lines.append(line(i+1,reels[aid],f'D {ins[i]:03}',source,source+n,start,start+n))
+            lines.extend(['* BLEND, DISSOLVE','* FROM CLIP NAME: '+label(previous),'* TO CLIP NAME: '+label(c),''])
+        else:
+            lines.extend([line(i+1,reels[aid],'C',source,source+n,start,start+n),'* FROM CLIP NAME: '+label(c),''])
+        native_audio+=bool(infos[aid].get('hasAudio') and c.get('volume',1)>0)
+    return {'edl':'\r\n'.join(lines),'cuts':len(videos),'dissolves':len(ins),
             'omittedClips':len(project['clips'])-len(videos),
-            'omittedEffects':sum(bool(modifiers(c)) for c in videos),
+            'omittedEffects':sum(bool(modifiers({k:v for k,v in c.items() if k!='transition'})) for c in videos),
             'omittedSourceAudio':native_audio,'omittedMarkers':len(project.get('markers',[])),
             'ignoredRange':bool(project.get('exportRange'))}
 
@@ -98,7 +144,7 @@ def _parse(text, *, drop_report=False):
         raise ValueError('EDL 파일은 220KB 이하만 지원해요.')
     if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\ud800-\udfff]',text):
         raise ValueError('EDL에 지원하지 않는 제어 문자가 있어요.')
-    title='EDL import'; mode=None; metadata={}; events=[]; cur=None; ids=set(); seen_title=False
+    title='EDL import'; mode=None; metadata={}; events=[]; cur=None; ids=set(); seen_title=False; last_id=None
     for n,s in enumerate(text.lstrip('\ufeff').splitlines(),1):
         line=s.strip()
         if not line:continue
@@ -119,6 +165,9 @@ def _parse(text, *, drop_report=False):
             if key in metadata:raise ValueError('EDL 설정 주석이 중복돼요: '+key)
             metadata[key]=value
             continue
+        to=TO_NAME.fullmatch(line)
+        if to and cur is not None and '__dissolve' in cur[2]:
+            key,value=to.groups();cur[2].setdefault('TO '+key.upper(),set()).add(_label(value));continue
         name=NAME.fullmatch(line)
         if name and cur is not None:
             key,value=name.groups()
@@ -130,10 +179,18 @@ def _parse(text, *, drop_report=False):
             continue
         m=(DF_EVENT if drop_report else EVENT).fullmatch(line)
         if not m:
-            raise ValueError(f'EDL {n}행을 지원하지 않아요. 단일 영상 V 트랙의 컷 C만 사용할 수 있어요.')
+            d=None if drop_report else D_EVENT.fullmatch(line)
+            if d:
+                eid,reel,duration,*times=d.groups()
+                if int(eid)!=last_id or cur is not events[-1] or '__dissolve' in cur[2]:
+                    raise ValueError(f'EDL {n}행: 같은 번호의 나가는 C 기준 행과 들어오는 D 행이 필요해요.')
+                anchor=events.pop()
+                cur=(n,(reel.upper(),*times),{'__dissolve':(int(duration),anchor)})
+                events.append(cur);continue
+            raise ValueError(f'EDL {n}행을 지원하지 않아요. 단일 영상 V 트랙의 컷 C 또는 제한된 디졸브가 필요해요.')
         eid,reel,*times=m.groups();i=int(eid)
         if i==0 or i in ids:raise ValueError(f'EDL {n}행의 편집 번호가 잘못됐어요.')
-        ids.add(i)
+        ids.add(i);last_id=i
         cur=(n,(reel.upper(),*times),{})
         events.append(cur)
         if len(events)>MAX_EVENTS:raise ValueError('EDL은 최대 180개 컷을 지원해요.')
@@ -211,14 +268,36 @@ def import_edl(payload,read_asset,validate):
             key=_label(name)
             named[key].add(aid);shortened[key.rsplit('.',1)[0]].add(aid)
     ids_by_reel={}; clips=[]; last=0; black=0
+    dissolves=0
+    last_reel=None
     for line,(reel,si,so,ri,ro),hints in events:
+        hints=dict(hints)
+        paired=hints.pop('__dissolve',None)
         si,so,ri,ro=(tc_parse(x,fps) for x in (si,so,ri,ro))
         start,end=ri-rec_start,ro-rec_start
         length=end-start
         if length<=0 or start<last or not 0<=start<end<=fps*1800 or so-si!=length:
             raise ValueError(f'EDL {line}행에서 겹침, 길이 불일치 또는 타임라인 시작값을 확인하세요.')
+        if paired:
+            n,(_, (anchor_reel,*anchor_tc), anchor_hints)=paired
+            old=clips[-1] if clips else None
+            previous_src=(round((old['sourceIn']+old['duration'])*fps)+src_start) if old else -1
+            anchor=[tc_parse(x,fps) for x in anchor_tc]
+            if (not old or '__dissolve' in anchor_hints or reel in ('BL','BLACK') or not last_reel
+                or old.get('transition') or anchor_reel!=last_reel or start!=last or not 1<=n<=min(8*fps,length)
+                or anchor!=[previous_src,previous_src,ri,ri]):
+                raise ValueError(f'EDL {line}행의 디졸브 기준점과 앞 컷이 일치하지 않아요.')
+            if previous_src-src_start+n>math.floor(infos[old['assetId']]['duration']*fps+1e-6):
+                raise ValueError(f'EDL {line}행의 디졸브에 필요한 앞 원본 여유가 부족해요.')
+            for tag in ('FILE','CLIP NAME'):
+                for hint in hints.get(tag,set())|anchor_hints.get(tag,set()):
+                    if named.get(hint,set())!={old['assetId']}:
+                        raise ValueError(f'EDL {line}행의 나가는 원본 이름이 앞 컷과 달라요.')
+            hints={k[3:]:v for k,v in hints.items() if k.startswith('TO ')}
         last=end
+        last_reel=reel
         if reel in ('BL','BLACK'):
+            last_reel=None
             black+=1
             continue
         matches=set()
@@ -244,12 +323,21 @@ def import_edl(payload,read_asset,validate):
         src=si-src_start;end_src=so-src_start
         if src<0 or end_src>math.floor(infos[aid]['duration']*fps+1e-6):
             raise ValueError(f'EDL {line}행의 소스 구간이 원본 길이를 벗어났어요. 소스 타임코드 시작값을 확인하세요.')
-        clips.append({'id':uuid.uuid4().hex,'trackId':'edl-video','assetId':aid,'kind':'video','start':start/fps,
-                      'duration':length/fps,'sourceIn':src/fps,'volume':0})
+        clip={'id':uuid.uuid4().hex,'trackId':'edl-video','assetId':aid,'kind':'video','start':start/fps,
+              'duration':length/fps,'sourceIn':src/fps,'volume':0}
+        if paired:
+            old['duration']=(round(old['duration']*fps)+n)/fps
+            clip['transition']={'kind':'dissolve','fromId':old['id'],'duration':n/fps}
+            dissolves+=1
+        clips.append(clip)
     if not clips:raise ValueError('EDL에 가져올 영상 컷이 없어요.')
     if black and last>round((clips[-1]['start']+clips[-1]['duration'])*fps):
         raise ValueError('마지막 검은 구간은 자동으로 보존할 수 없어요. EDL에서 제거한 뒤 다시 시도하세요.')
+    by_asset={aid:reel for reel,aid in ids_by_reel.items()}
+    if len(by_asset)!=len(ids_by_reel):
+        raise ValueError('같은 원본에 서로 다른 릴 이름을 지정한 EDL은 지원하지 않아요.')
     return {'project':validate({'version':1,'id':uuid.uuid4().hex,'name':title,'width':payload.get('width',1920),
                'height':payload.get('height',1080),'fps':fps,'tracks':[{'id':'edl-video','type':'visual','name':'EDL V1'}],
-               'assets':[{'id':aid} for aid in sorted({c['assetId'] for c in clips})],'clips':clips}),
-            'cuts':len(clips),'blackGaps':black}
+               'assets':[{'id':aid} for aid in sorted({c['assetId'] for c in clips})],'clips':clips,
+               'edlExchange':{'fps':fps,'recordOrigin':rec_value,'sourceOrigin':src_value,'reels':by_asset}}),
+            'cuts':len(clips),'blackGaps':black,'dissolves':dissolves}

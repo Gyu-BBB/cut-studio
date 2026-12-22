@@ -3,7 +3,7 @@
 'use strict';
 const kinds={wipeLeft:['왼쪽에서 와이프','Wipe from left'],wipeRight:['오른쪽에서 와이프','Wipe from right'],
              wipeUp:['아래에서 위로 와이프','Wipe upward'],wipeDown:['위에서 아래로 와이프','Wipe downward'],
-             dipBlack:['검정으로 전환','Dip to black'],dipWhite:['흰색으로 전환','Dip to white'],matchMove:['모션 연결','Motion match']};
+             dipBlack:['검정으로 전환','Dip to black'],dipWhite:['흰색으로 전환','Dip to white'],matchMove:['모션 연결','Motion match'],dissolve:['교차 디졸브','Cross dissolve']};
 const directions={Left:[-1,0,'왼쪽에서','from left'],Right:[1,0,'오른쪽에서','from right'],
                   Up:[0,1,'아래에서 위로','upward'],Down:[0,-1,'위에서 아래로','downward']};
 for(const [d,[,,ko,en]] of Object.entries(directions)){
@@ -65,6 +65,7 @@ function begin(draw,clip,enabled,t,w,h,tracks){
  const transition=active(clip,enabled);
  if(!transition || t<clip.start-eps||t>=clip.start+transition.duration)return null;
  const k=transition.kind,p=Math.max(0,Math.min(1,(t-clip.start)/transition.duration));
+ if(k==='dissolve')return {opacityFactor:p};
  if(k==='matchMove')return {match:true,p,dx:transition.dx,dy:transition.dy};
  if(spatial(k)){
   if(lowerVisual(clip,transition,enabled,tracks))return null;
@@ -124,7 +125,7 @@ function render(root,clip,clips,update,allTracks=[],fps=30,project){
  const row=el('div');row.className='trs-row';
  const select=el('select');select.id='cut-transition-kind';select.disabled=!choice;
  select.setAttribute('aria-label',word('전환 종류','Transition type'));
- const families={wipe:['와이프','Wipe'],push:['밀기','Push'],slide:['슬라이드','Slide'],dip:['색으로 전환','Dip to color'],match:['모션','Motion']};
+ const families={wipe:['와이프','Wipe'],push:['밀기','Push'],slide:['슬라이드','Slide'],dip:['색으로 전환','Dip to color'],match:['모션','Motion'],dissolve:['디졸브','Dissolve']};
  for(const [family,labels] of Object.entries(families)){
   const group=el('optgroup');group.label=word(...labels);
   for(const [kind,labels] of Object.entries(kinds)){

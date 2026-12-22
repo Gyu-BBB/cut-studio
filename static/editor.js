@@ -1661,7 +1661,7 @@
         if(!mosaicWarned.has(c.id+'-match')){mosaicWarned.add(c.id+'-match');notify(api.warning(),true);}
       }
       if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
-      draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut');
+      draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut')*(transitionState?.opacityFactor??1);
       if(c.kind==='image'&&['multiply','screen','overlay'].includes(c.blendMode))draw.globalCompositeOperation=c.blendMode;
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));

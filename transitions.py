@@ -5,7 +5,7 @@ import re
 
 DIRECTIONS={'Left':(-1,0),'Right':(1,0),'Up':(0,1),'Down':(0,-1)}
 SPATIAL={kind+direction for kind in ('push','slide') for direction in DIRECTIONS}
-KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite','matchMove'} | SPATIAL
+KINDS={'wipeLeft','wipeRight','wipeUp','wipeDown','dipBlack','dipWhite','matchMove','dissolve'} | SPATIAL
 _VISUAL={'video','image'}
 _ID=re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 _EPS=0.0001
@@ -70,6 +70,8 @@ def wrap_transition(visual, overlay_line, index, transition, start, transparent=
         pos={'wipeLeft':'(X+.5)/W','wipeRight':'(W-X-.5)/W',
              'wipeUp':'(H-Y-.5)/H','wipeDown':'(Y+.5)/H'}[kind]
         expr=f'if(lt({pos},{progress}),A,B)'
+    elif kind=='dissolve':
+        expr=f'A*{progress}+B*(1-{progress})'
     else:
         solid=0 if kind=='dipBlack' else 255
         expr=f'if(lt(T,{start+dur/2:.12f}),B*(1-2*{progress})+{solid}*2*{progress},A*(2*{progress}-1)+{solid}*(2-2*{progress}))'
