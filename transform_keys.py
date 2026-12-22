@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 from motion import MAX_KEYS, EASES, _n, _ease, _ease_expr
 
-RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1), 'brightness': (-.5,.5)}
-FALLBACK = {'scale':1, 'rotation':0, 'opacity':1, 'brightness':0}
+RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1), 'brightness': (-.5,.5), 'saturation': (0,2)}
+FALLBACK = {'scale':1, 'rotation':0, 'opacity':1, 'brightness':0, 'saturation':1}
 MAX_ANIMATED_PIXELS = 20_000_000
 
 
@@ -70,7 +70,17 @@ MAX_BRIGHTNESS_PIXEL_FRAMES=750_000_000
 def animated_brightness_filter(keys,start,duration):
     """Apply the RGB-only multiplier at timeline PTS, without processing alpha."""
     gain=f'(1+{_expr(keys,start,duration,time="T")})'
-    channels=':'.join(f"{p}='{p}(X,Y)*{gain}'" for p in 'rgb')
+    channels=':'.join(f"{p}='clip({p}(X,Y)*{gain},0,255)'" for p in 'rgb')
+    return f"format=gbrap,geq={channels}:a='alpha(X,Y)':interpolation=nearest,format=rgba"
+
+
+def animated_saturation_filter(keys,start,duration):
+    """Interpolate RGB saturation about the standard SDR luminance mix."""
+    sat=_expr(keys,start,duration,time="T")
+    luma='(0.213*r(X,Y)+0.715*g(X,Y)+0.072*b(X,Y))'
+    # Explicit clamp: geq RGB planes are 8-bit, so negative output must not wrap.
+    channels=':'.join(f"{p}='clip({luma}+({p}(X,Y)-{luma})*({sat}),0,255)'"
+                      for p in 'rgb')
     return f"format=gbrap,geq={channels}:a='alpha(X,Y)':interpolation=nearest,format=rgba"
 
 
@@ -83,6 +93,7 @@ def build_transform_filters(clip,start,duration,base_width,base_height):
     """
     keys=normalize_transform_keys(clip.get('transformKeys'))
     keys.pop('brightness',None)
+    keys.pop('saturation',None)
     filters=[]
     cw,ch=base_width,base_height
     if 'scale' in keys:

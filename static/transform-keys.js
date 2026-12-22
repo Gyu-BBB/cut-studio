@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const limits={scale:[.05,4,1,100,'크기','Scale','%'],rotation:[-180,180,0,1,'회전','Rotation','°'],
-              opacity:[0,1,1,100,'불투명도','Opacity','%'],brightness:[-.5,.5,0,100,'밝기','Brightness','%']};
+              opacity:[0,1,1,100,'불투명도','Opacity','%'],brightness:[-.5,.5,0,100,'밝기','Brightness','%'],saturation:[0,2,1,100,'채도','Saturation','%']};
 const modes={linear:['직선','Linear'],easeIn:['천천히 시작','Ease in'],easeOut:['천천히 끝','Ease out'],
              smooth:['부드럽게','Ease in/out'],hold:['유지','Hold']};
 const MAX_KEYS=16;
@@ -82,18 +82,18 @@ function render(root,clip,getTime,update){
   if(anchor)anchor.after(section);else root.append(section);
  }
  const all=normalize(clip.transformKeys);
- const allowBrightness=['image','video'].includes(clip.kind);
- if(active==='brightness'&&!allowBrightness)active='scale';
+ const allowColor=['image','video'].includes(clip.kind);
+ if(['brightness','saturation'].includes(active)&&!allowColor)active='scale';
  const locale=window.CutStudioLocale?.locale?.();
- const signature=JSON.stringify([clip.id,locale,active,all,clip.scale,clip.rotation,clip.opacity,clip.brightness,clip.duration]);
+ const signature=JSON.stringify([clip.id,locale,active,all,clip.scale,clip.rotation,clip.opacity,clip.brightness,clip.saturation,clip.duration]);
  if(section.dataset.signature===signature)return;
  section.dataset.signature=signature;
- const title=elem('h3',text('변형·밝기 키프레임','Transform & brightness keyframes'));
+ const title=elem('h3',text('변형·색상 키프레임','Transform & color keyframes'));
  const hint=elem('p',text('키가 있는 속성은 기본값 대신 키의 값을 사용합니다.','Properties with keys use the keys rather than the base value.'));hint.className='ceiHint';
  const controls=elem('div');controls.className='tfk-controls';
  const prop=elem('select');prop.setAttribute('aria-label',text('편집 속성','Property to animate'));
  for(const [id,[,,,,ko,en]] of Object.entries(limits)){
-  if(id==='brightness'&&!allowBrightness)continue;
+  if(['brightness','saturation'].includes(id)&&!allowColor)continue;
   const o=elem('option',text(ko,en)+(all[id]?.length?' ('+all[id].length+')':''));o.value=id;prop.append(o);
  }
  prop.id='transform-key-property';prop.value=active;
