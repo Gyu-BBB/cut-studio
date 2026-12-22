@@ -2327,7 +2327,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'preset':visual_presets.export_preset(request,DATA,normalize_effects)})
                 if self.path=='/api/preset/check':
                     p=visual_presets.validate_preset(request,normalize_effects);cfg=p['settings']
-                    return self.payload(200,{'summary':{'name':p['name'],'effects':len(cfg['effects']),'motion':len(cfg['motionKeys']),
+                    return self.payload(200,{'summary':{'name':p['name'],'release':p['release'],'effects':len(cfg['effects']),'motion':len(cfg['motionKeys']),
                                                         'transform':sum(len(items) for items in cfg['transformKeys'].values()),'lut':bool(p['lut'])}})
                 return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':

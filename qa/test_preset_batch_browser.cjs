@@ -78,6 +78,39 @@ const {execFileSync}=require('node:child_process');
   assert.deepEqual(fs.readFileSync(project),original);
   assert.deepEqual(fs.existsSync(luts)?fs.readdirSync(luts):[],[]);
   assert.ok(calls.every(x=>x==='/api/preset/check'));
+  const v1=fixture('named-r1.json',{...preset,name:'같은 이름',release:1});
+  const v2=fixture('named-r2.json',{...preset,name:'같은 이름',release:2,
+   settings:{...preset.settings,effects:[{type:'photoGray',enabled:true}]}});
+  const brokenRelease=fixture('bad-release.json',{...preset,name:'다른 이름',release:'2'});
+  await selectRows([v1,brokenRelease,v2],2);
+  assert.deepEqual(await p.$$eval('#preset-inspect-report li',rows=>rows.map(x=>x.dataset.result)),['valid','invalid','valid']);
+  assert.match(await p.$eval('#preset-inspect-report li:last-child',e=>e.textContent),/named-r2.+개정 2/);
+  await p.click('#preset-save-batch');
+  await p.waitForFunction(()=>document.querySelector('#preset-inspect-report [role=status]')?.textContent.includes('라이브러리에 2개'));
+  const releases=JSON.parse(await stored()).filter(x=>x.name==='같은 이름').map(x=>x.release||null);
+  assert.deepEqual(releases,[null,1,2]);assert.deepEqual(fs.readFileSync(project),original);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  await p.$eval('.tl-clip',n=>n.focus());await p.keyboard.press('Enter');
+  const option=await p.$$eval('#preset-library option',options=>options.find(x=>x.textContent.includes('개정 2'))?.value);
+  assert.ok(option);
+  await p.select('#preset-library',option);await p.click('#preset-load-named');
+  await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('프리셋을 적용'));
+  const written=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/save'&&r.ok());
+  await p.click('#project-save');
+  const savedProject=(await (await written).json()).project;
+  assert.deepEqual(savedProject.clips[0].effects,[{type:'photoGray',enabled:true}]);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  const download=fs.mkdtempSync(path.join(c.store,'rendered-'));
+  await (await p.createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:download});
+  await p.click('#export-frame-png');
+  let image;
+  for(let i=0;i<150&&!image;i++){
+   const name=fs.readdirSync(download).find(f=>f.endsWith('.png'));
+   if(name)image=path.join(download,name);else await new Promise(r=>setTimeout(r,50));
+  }
+  assert.ok(image);
+  const rgb=execFileSync(process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',['-v','error','-i',image,'-vf','crop=1:1:640:360,format=rgb24','-f','rawvideo','-']);
+  assert.ok(rgb.length===3&&rgb[0]>8&&Math.max(...rgb)-Math.min(...rgb)<=2,JSON.stringify([...rgb]));
   assert.deepEqual(c.errors,[]);
   console.log('PST-12 partial: same-name file diagnosis, malformed/version/LUT rejection without stopping later rows, cancel, duplicate conflicts, explicit batch save and reload, no project or LUT mutations');
  }finally{await c.cleanup();}

@@ -52,6 +52,11 @@ def canonical_cube(text):
     size,rows=parse_cube(text)
     return 'LUT_3D_SIZE '+str(size)+'\n'+'\n'.join(' '.join(f'{v:.8f}' for v in row) for row in rows)+'\n'
 
+def release_label(value):
+    if type(value) is not int or not 1<=value<=9999:
+        raise ValueError('프리셋 개정 번호는 1~9999 사이 정수여야 해요.')
+    return value
+
 def export_preset(payload, data, normalize_effects):
     if not isinstance(payload,dict) or not isinstance(payload.get('clip'),dict):
         raise ValueError('지원하지 않는 프리셋 형식이에요.')
@@ -60,20 +65,22 @@ def export_preset(payload, data, normalize_effects):
         raise ValueError('사진이나 영상 클립을 선택하세요.')
     preset={'schema':SCHEMA,'version':1,'name':label(payload.get('name'),'Cut Studio preset'),
             'settings':clean_settings(c,normalize_effects)}
+    if 'release' in payload:preset['release']=release_label(payload['release'])
     if c.get('lutId'):
         preset['lut']={'name':label(c.get('lutName'),'LUT'),'cube':canonical_cube(read_lut(c['lutId'],data))}
     return preset
 
 def validate_preset(preset, normalize_effects):
     if (not isinstance(preset,dict) or preset.get('schema')!=SCHEMA or type(preset.get('version')) is not int
-        or preset['version']!=1 or set(preset)-{'schema','version','name','settings','lut'}):
+        or preset['version']!=1 or set(preset)-{'schema','version','name','settings','lut','release'}):
         raise ValueError('지원하지 않는 프리셋 형식이에요.')
     settings=clean_settings(preset.get('settings'),normalize_effects,strict=True)
     lut=preset.get('lut')
     if lut is not None:
         if not isinstance(lut,dict) or set(lut)!={'name','cube'}:raise ValueError('지원하지 않는 프리셋 형식이에요.')
         lut={'name':label(lut['name'],'LUT'),'cube':canonical_cube(lut['cube'])}
-    return {'name':label(preset.get('name'),'Cut Studio preset'),'settings':settings,'lut':lut}
+    return {'name':label(preset.get('name'),'Cut Studio preset'),'settings':settings,'lut':lut,
+            'release':release_label(preset['release']) if 'release' in preset else None}
 
 def apply_preset(preset,data,normalize_effects):
     valid=validate_preset(preset,normalize_effects)
