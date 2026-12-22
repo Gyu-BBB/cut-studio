@@ -1378,6 +1378,37 @@ class CaptionStyleCopy(CaptionStyleFields):
     sourceRevision: str
 
 
+ReplacementTitleText=Annotated[str,Field(min_length=1,max_length=240,strict=True)]
+
+
+class TitleTextArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    replacement_text: ReplacementTitleText
+    expected_revision: Revision
+
+
+class TitleTextFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    targetUtf16Units: int
+    targetLineCount: int
+
+
+class TitleTextPreview(TitleTextFields):
+    kind: Literal['title_text_preview']
+
+
+class TitleTextCopy(TitleTextFields):
+    kind: Literal['title_text_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 TitleSpacing=Annotated[int,Field(ge=0,le=120,strict=True)]
 
 
@@ -2603,6 +2634,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_alignment_copy': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_COPY_ARGUMENTS'),
         'preview_caption_style': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_PREVIEW_ARGUMENTS'),
         'apply_approved_caption_style_copy': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_COPY_ARGUMENTS'),
+        'preview_title_text': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_PREVIEW_ARGUMENTS'),
+        'apply_approved_title_text_copy': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_COPY_ARGUMENTS'),
         'preview_title_spacing': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_PREVIEW_ARGUMENTS'),
         'apply_approved_title_spacing_copy': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_COPY_ARGUMENTS'),
         'preview_image_outline_width': (TypeAdapter(ImageOutlineWidthArguments),ImageOutlineWidthArguments.__required_keys__, 'INVALID_IMAGE_OUTLINE_WIDTH_PREVIEW_ARGUMENTS'),
@@ -2867,6 +2900,8 @@ def create_server(
     allow_title_alignment_copy=False,
     allow_caption_style_preview=False,
     allow_caption_style_copy=False,
+    allow_title_text_preview=False,
+    allow_title_text_copy=False,
     allow_title_spacing_preview=False,
     allow_title_spacing_copy=False,
     allow_sdr_exposure_preview=False,
@@ -2980,6 +3015,8 @@ def create_server(
         allow_title_alignment_copy,
         allow_caption_style_preview,
         allow_caption_style_copy,
+        allow_title_text_preview,
+        allow_title_text_copy,
         allow_title_spacing_preview,
         allow_title_spacing_copy,
         allow_sdr_exposure_preview,
@@ -3024,6 +3061,7 @@ def create_server(
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
         'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
+        'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
         'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else
         'Cut Studio Approved Title Alignment Copy' if allow_title_alignment_copy else
         'Cut Studio Approved Clip Audio EQ Copy' if allow_clip_audio_eq_copy else
@@ -3952,6 +3990,29 @@ def create_server(
             try:return store.apply(project_id,track_id,style,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_title_text_preview or allow_title_text_copy:
+        from mcp_title_text import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_title_text(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                              replacement_text:ReplacementTitleText,expected_revision:Revision)->TitleTextPreview:
+            """Preview eligibility for literal replacement of an ordinary title without revealing either text."""
+            try:return preview_saved(store,project_id,clip_id,track_id,replacement_text,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_title_text_copy:
+        from mcp_title_text import ApprovedTitleTextCopyStore
+        if not isinstance(store,ApprovedTitleTextCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_title_text_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                         replacement_text:ReplacementTitleText,expected_revision:Revision)->TitleTextCopy:
+            """Apply only the exact UTF-8 replacement approved by the operator's digest, to a private new copy."""
+            try:return store.apply(project_id,clip_id,track_id,replacement_text,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_title_spacing_preview or allow_title_spacing_copy:
         from mcp_title_spacing import preview_saved
 
@@ -4692,6 +4753,11 @@ def main():
     modes.add_argument('--approve-caption-style-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','TRACK_ID','REVISION','STYLE_JSON'),
                        help='Allow one exact six-field caption style in a new private project only.')
+    modes.add_argument('--enable-title-text-preview',action='store_true',
+                       help='Preview exact revision native title text replacement eligibility without echoing content.')
+    modes.add_argument('--approve-title-text-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','TEXT_SHA256','REVISION'),
+                       help='Allow one literal replacement in a new private project, by the exact UTF-8 sha256: digest.')
     modes.add_argument('--enable-title-spacing-preview',action='store_true',
                        help='Enable native title line spacing preview for the exact revision, without title content.')
     modes.add_argument('--approve-title-spacing-copy',nargs=5,action='append',
@@ -5125,6 +5191,11 @@ def main():
             pid,tid,rev,raw=args.approve_caption_style_copy[0]
             style=_approved_edit_list(raw,CaptionTrackStyle,'INVALID_CAPTION_STYLE_COPY_APPROVAL')
             store=ApprovedCaptionStyleCopyStore(args.data_root,(pid,tid,style,rev))
+        elif args.approve_title_text_copy is not None:
+            from mcp_title_text import ApprovedTitleTextCopyStore
+            if len(args.approve_title_text_copy)!=1:
+                raise ReadFault('INVALID_TITLE_TEXT_COPY_APPROVAL')
+            store=ApprovedTitleTextCopyStore(args.data_root,tuple(args.approve_title_text_copy[0]))
         elif args.approve_title_spacing_copy is not None:
             from mcp_title_spacing import ApprovedTitleSpacingCopyStore
             if len(args.approve_title_spacing_copy)!=1:
@@ -5373,6 +5444,8 @@ def main():
                       allow_title_alignment_copy=args.approve_title_alignment_copy is not None,
                       allow_caption_style_preview=args.enable_caption_style_preview,
                       allow_caption_style_copy=args.approve_caption_style_copy is not None,
+                      allow_title_text_preview=args.enable_title_text_preview,
+                      allow_title_text_copy=args.approve_title_text_copy is not None,
                       allow_title_spacing_preview=args.enable_title_spacing_preview,
                       allow_title_spacing_copy=args.approve_title_spacing_copy is not None,
                       allow_image_outline_width_preview=args.enable_image_outline_width_preview,

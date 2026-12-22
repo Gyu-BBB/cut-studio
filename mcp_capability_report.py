@@ -66,6 +66,8 @@ MODES=(
     ('--approve-title-alignment-copy',('preview_title_alignment','apply_approved_title_alignment_copy'),'approved_copy_only',True,False,'One exact title alignment in a new private copy; no text input or exposure.'),
     ('--enable-caption-style-preview',('preview_caption_style',),'read_only',False,False,'Preview native caption track styling and cue counts without revealing the cue text.'),
     ('--approve-caption-style-copy',('preview_caption_style','apply_approved_caption_style_copy'),'approved_copy_only',True,False,'Apply one exact native caption style command in a private copy without changing cue text or timing.'),
+    ('--enable-title-text-preview',('preview_title_text',),'read_only',False,False,'Preview literal title replacement eligibility and proposed length, without exposing title text.'),
+    ('--approve-title-text-copy',('preview_title_text','apply_approved_title_text_copy'),'approved_copy_only',True,False,'Set one exact digest-approved literal title replacement in a private copy, without echoing text.'),
     ('--enable-title-spacing-preview',('preview_title_spacing',),'read_only',False,False,'Exact native title line spacing preview (integer 0–120 px), without disclosing text.'),
     ('--approve-title-spacing-copy',('preview_title_spacing','apply_approved_title_spacing_copy'),'approved_copy_only',True,False,'One exact title line spacing in a new private copy; no text input or exposure.'),
     ('--enable-image-outline-width-preview',('preview_image_outline_width',),'read_only',False,False,'Exact native image outline width preview (integer 1–16 px), without opening assets.'),
