@@ -1622,6 +1622,32 @@ class CaptionTrackStyle(TypedDict):
     alignment: TitleAlignment
 
 
+class SrtImportArguments(TypedDict):
+    project_id: ProjectId
+    scope: Literal['new_caption_track']
+    srt_text: Annotated[str,Field(min_length=1,max_length=196608,strict=True)]
+    expected_revision: Revision
+
+
+class SrtImportFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    scope: Literal['new_caption_track']
+    cueCount: int
+
+
+class SrtImportPreview(SrtImportFields):
+    kind: Literal['srt_import_preview']
+
+
+class SrtImportCopy(SrtImportFields):
+    kind: Literal['srt_import_copy']
+    trackId: str
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class SrtExportArguments(TypedDict):
     project_id: ProjectId
     scope: Literal['all_caption_tracks']
@@ -3055,6 +3081,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_sdr_exposure_copy': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_COPY_ARGUMENTS'),
         'preview_title_alignment': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_PREVIEW_ARGUMENTS'),
         'apply_approved_title_alignment_copy': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_COPY_ARGUMENTS'),
+        'preview_srt_import': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_PREVIEW_ARGUMENTS'),
+        'apply_approved_srt_import_copy': (TypeAdapter(SrtImportArguments),SrtImportArguments.__required_keys__, 'INVALID_SRT_IMPORT_ARGUMENTS'),
         'preview_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_PREVIEW_ARGUMENTS'),
         'apply_approved_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_ARGUMENTS'),
         'preview_caption_style': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_PREVIEW_ARGUMENTS'),
@@ -3347,6 +3375,8 @@ def create_server(
     allow_clip_dialogue_cleanup_copy=False,
     allow_title_alignment_preview=False,
     allow_title_alignment_copy=False,
+    allow_srt_import_preview=False,
+    allow_srt_import_copy=False,
     allow_srt_export_preview=False,
     allow_srt_export=False,
     allow_caption_style_preview=False,
@@ -3485,6 +3515,8 @@ def create_server(
         allow_clip_dialogue_cleanup_copy,
         allow_title_alignment_preview,
         allow_title_alignment_copy,
+        allow_srt_import_preview,
+        allow_srt_import_copy,
         allow_srt_export_preview,
         allow_srt_export,
         allow_caption_style_preview,
@@ -3554,6 +3586,7 @@ def create_server(
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
         'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else
+        'Cut Studio Approved SRT Import Copy' if allow_srt_import_copy else
         'Cut Studio Approved SRT Export' if allow_srt_export else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
         'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
@@ -4621,6 +4654,31 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,text_align,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_srt_import_preview or allow_srt_import_copy:
+        from mcp_srt_import import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_srt_import(project_id:ProjectId,scope:Literal['new_caption_track'],
+                               srt_text:Annotated[str,Field(min_length=1,max_length=196608,strict=True)],
+                               expected_revision:Revision)->SrtImportPreview:
+            """Validate caller-supplied plain SRT for one new caption track, without returning cue text."""
+            try:return preview_saved(store,project_id,scope,srt_text,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_srt_import_copy:
+        from mcp_srt_import import ApprovedSrtImportCopyStore
+        if not isinstance(store,ApprovedSrtImportCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_srt_import_copy(project_id:ProjectId,scope:Literal['new_caption_track'],
+                                         srt_text:Annotated[str,Field(min_length=1,max_length=196608,strict=True)],
+                                         expected_revision:Revision)->SrtImportCopy:
+            """Append a track from one exact approved UTF-8 SRT digest only to a new private project."""
+            try:return store.apply(project_id,scope,srt_text,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_srt_export_preview or allow_srt_export:
         from mcp_srt_export import preview_saved
 
@@ -5549,6 +5607,11 @@ def main():
     modes.add_argument('--approve-title-alignment-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ALIGNMENT','REVISION'),
                        help='Allow one exact left, center or right alignment in a new project only.')
+    modes.add_argument('--enable-srt-import-preview',action='store_true',
+                       help='Validate specific literal SRT and new caption track capacity at the exact saved revision.')
+    modes.add_argument('--approve-srt-import-copy',nargs=4,action='append',
+                       metavar=('SOURCE_ID','NEW_CAPTION_TRACK','SRT_SHA256','REVISION'),
+                       help='Append one exact UTF-8 digest-approved SRT as a caption track only in a private new project.')
     modes.add_argument('--enable-srt-export-preview',action='store_true',
                        help='Count exportable cues on all caption tracks at the exact revision without disclosure.')
     modes.add_argument('--approve-srt-export',nargs=3,action='append',
@@ -6070,6 +6133,11 @@ def main():
             if len(args.approve_title_alignment_copy)!=1:
                 raise ReadFault('INVALID_TITLE_ALIGNMENT_COPY_APPROVAL')
             store=ApprovedTitleAlignmentCopyStore(args.data_root,tuple(args.approve_title_alignment_copy[0]))
+        elif args.approve_srt_import_copy is not None:
+            from mcp_srt_import import ApprovedSrtImportCopyStore
+            if len(args.approve_srt_import_copy)!=1:
+                raise ReadFault('INVALID_SRT_IMPORT_APPROVAL')
+            store=ApprovedSrtImportCopyStore(args.data_root,tuple(args.approve_srt_import_copy[0]))
         elif args.approve_srt_export is not None:
             from mcp_srt_export import ApprovedSrtExportStore
             if len(args.approve_srt_export)!=1:
@@ -6377,6 +6445,8 @@ def main():
                       allow_sdr_exposure_copy=args.approve_sdr_exposure_copy is not None,
                       allow_title_alignment_preview=args.enable_title_alignment_preview,
                       allow_title_alignment_copy=args.approve_title_alignment_copy is not None,
+                      allow_srt_import_preview=args.enable_srt_import_preview,
+                      allow_srt_import_copy=args.approve_srt_import_copy is not None,
                       allow_srt_export_preview=args.enable_srt_export_preview,
                       allow_srt_export=args.approve_srt_export is not None,
                       allow_caption_style_preview=args.enable_caption_style_preview,

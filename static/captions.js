@@ -20,28 +20,6 @@ window.CutStudioCaptions=(()=>{
   });
   const tr=k=>codes[k][document.documentElement.lang==='en'?1:0];
   const make=(tag,name)=>{const e=document.createElement(tag);if(name)e.textContent=name;return e;};
-  function parseTime(s){
-    const m=/^(\d{2}):([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(s);
-    if(!m)return NaN;
-    return +m[1]*3600 + +m[2]*60 + +m[3] + +m[4]/1000;
-  }
-  function parse(s,fps){
-    const data=s.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
-    const groups=data.split(/\n[ \t]*\n+/), rows=[];
-    if(!data||groups.length>180)throw Error(tr('invalid'));
-    for(const b of groups){
-      const ls=b.split('\n');
-      if(/^\d+$/.test(ls[0]?.trim()))ls.shift();
-      const timing=/^(\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})[ \t]+-->[ \t]+(\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})(?:[ \t]+.*)?$/.exec(ls.shift()?.trim()||'');
-      if(!timing)throw Error(tr('invalid'));
-      const a=parseTime(timing[1]),z=parseTime(timing[2]);
-      const begin=Math.round(a*fps),end=Math.round(z*fps);
-      const text=ls.join('\n').replace(/<\/?(?:i|b|u)>/gi,'').trim();
-      if(!Number.isFinite(a)||!Number.isFinite(z)||a<0||z>1800||end<=begin||!text||text.length>240)throw Error(tr('invalid'));
-      rows.push({start:begin/fps,duration:(end-begin)/fps,text});
-    }
-    return rows.sort((a,b)=>a.start-b.start);
-  }
   function styleDialog(project,applyStyle,notify){
     const ui=make('dialog'), heading=make('h2'), note=make('p'), form=make('form'), fields={};
     ui.id='caption-style-dialog';heading.id='caption-style-title';ui.setAttribute('aria-labelledby',heading.id);
@@ -116,7 +94,7 @@ window.CutStudioCaptions=(()=>{
       try{
         if(f.size>1048576||!f.name.toLowerCase().endsWith('.srt'))throw Error(tr('file'));
         let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());}catch{throw Error(tr('file'));}
-        const rows=parse(raw,old.fps);
+        let rows;try{rows=window.CutStudioSrt.parse(raw,old.fps);}catch{throw Error(tr('invalid'));}
         if(project().id!==old.id)return;
         if(!insert(old.id,rows,tr('title')))throw Error(tr('noRoom'));
         notify(tr('imported'));
