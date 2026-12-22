@@ -257,6 +257,14 @@
 /* Layout is untouched until a resize preference is set; narrow CSS remains authoritative. */
 .workspace-resizable-pane{position:relative}
 .editing-deck[data-workspace-sized]{grid-template-columns:var(--adjusted-media) minmax(var(--adjusted-center),1fr) var(--adjusted-properties)}
+.editing-deck[data-workspace-flipped]{grid-template-columns:var(--adjusted-properties) minmax(var(--adjusted-center),1fr) var(--adjusted-media)}
+.editing-deck[data-workspace-flipped]>.properties-panel{grid-column:1;grid-row:1}
+.editing-deck[data-workspace-flipped]>.viewer-panel{grid-column:2;grid-row:1}
+.editing-deck[data-workspace-flipped]>.media-panel{grid-column:3;grid-row:1}
+.editing-deck[data-workspace-flipped] .workspace-splitter-media{left:-6px;right:auto}
+.editing-deck[data-workspace-flipped] .workspace-splitter-properties{right:-6px;left:auto}
+#workspace-preset{height:27px;max-width:116px;font-size:11px;color:inherit;background:#242731;border:1px solid #363a44;border-radius:4px}
+
 .workspace[data-workspace-sized]{grid-template-rows:minmax(var(--adjusted-upper-min),1fr) var(--adjusted-timeline)}
 .workspace-splitter{position:absolute;z-index:9;touch-action:none;user-select:none;box-sizing:border-box}
 .workspace-splitter[hidden],.workspace-sizing-control[hidden]{display:none!important}

@@ -4,13 +4,30 @@
     media=document.querySelector('.media-panel'),properties=document.querySelector('.properties-panel'),
     timeline=document.querySelector('.timeline-panel'),tools=timeline?.querySelector('.timeline-toolbar');
   if(!workspace||!deck||!media||!properties||!timeline||!tools)return;
-  const storage='cutStudioWorkspaceSizingV1', keys=['media','properties','timeline'];
+  const storage='cutStudioWorkspaceSizingV1', presetsStorage='cutStudioWorkspacePresetsV1', keys=['media','properties','timeline'];
   const text={
-    ko:{media:'미디어 패널 너비',properties:'속성 패널 너비',timeline:'타임라인 높이',reset:'작업 공간 기본 배치',instructions:'경계를 끌거나 방향키로 조절하세요. Shift와 방향키는 더 크게, 0은 초기화입니다.'},
-    en:{media:'Media panel width',properties:'Properties panel width',timeline:'Timeline height',reset:'Reset workspace layout',instructions:'Drag or use arrow keys to resize. Press Shift for a larger step, or 0 to reset.'}
+    ko:{media:'미디어 패널 너비',properties:'속성 패널 너비',timeline:'타임라인 높이',reset:'작업 공간 기본 배치',presets:'작업 공간 프리셋',save:'내 배치 저장',names:{edit:'편집',color:'색보정',audio:'오디오',graphics:'그래픽',custom:'내 배치'},instructions:'경계를 끌거나 방향키로 조절하세요. Shift와 방향키는 더 크게, 0은 초기화입니다.'},
+    en:{media:'Media panel width',properties:'Properties panel width',timeline:'Timeline height',reset:'Reset workspace layout',presets:'Workspace presets',save:'Save my layout',names:{edit:'Editing',color:'Color',audio:'Audio',graphics:'Graphics',custom:'My layout'},instructions:'Drag or use arrow keys to resize. Press Shift for a larger step, or 0 to reset.'}
   };
   const wording=()=>text[document.documentElement.lang==='en'?'en':'ko'];
   const prefs={media:null,properties:null,timeline:null};
+  const defaults={
+    edit:{flipped:false,media:null,properties:null,timeline:null},
+    color:{flipped:true,media:165,properties:420,timeline:230},
+    audio:{flipped:false,media:180,properties:250,timeline:405},
+    graphics:{flipped:true,media:245,properties:475,timeline:245}
+  };
+  const validSize=x=>x===null||(Number.isInteger(x)&&x>=0&&x<=3072);
+  const validCustom=x=>x&&typeof x.flipped==='boolean'&&keys.every(k=>validSize(x[k]));
+  let active='edit',custom=null;
+  try{
+    const p=JSON.parse(localStorage.getItem(presetsStorage)||'null');
+    if(validCustom(p?.custom))custom={flipped:p.custom.flipped,...Object.fromEntries(keys.map(k=>[k,p.custom[k]]))};
+    if(typeof p?.active==='string'&&(Object.hasOwn(defaults,p.active)||p.active==='custom'&&custom))active=p.active;
+  }catch{}
+  const flipped=()=>Boolean((active==='custom'?custom:defaults[active])?.flipped);
+  function persistPresets(){try{localStorage.setItem(presetsStorage,JSON.stringify({active,custom}));}catch{}}
+
   try{
     const stored=JSON.parse(localStorage.getItem(storage)||'null');
     if(stored)for(const k of keys)if(Number.isFinite(stored[k])&&stored[k]>=0&&stored[k]<=3072)prefs[k]=stored[k];
@@ -38,7 +55,18 @@
   workspace.append(instructions);
   const reset=document.createElement('button');
   reset.type='button';reset.id='reset-workspace-layout';
-  const group=document.createElement('div');group.className='tool-group workspace-sizing-control';group.append(reset);tools.append(group);
+  const presetPicker=document.createElement('select');presetPicker.id='workspace-preset';
+  for(const key of [...Object.keys(defaults),'custom']){
+    const option=document.createElement('option');option.value=key;presetPicker.append(option);
+  }
+  const savePreset=document.createElement('button');savePreset.type='button';savePreset.id='workspace-preset-save';
+  const group=document.createElement('div');group.className='tool-group workspace-sizing-control';
+  group.append(presetPicker,savePreset,reset);tools.append(group);
+  presetPicker.addEventListener('change',()=>applyPreset(presetPicker.value));
+  savePreset.addEventListener('click',()=>{
+    if(drag||group.hidden)return;
+    custom={flipped:flipped(),...prefs};active='custom';persistPresets();label();
+  });
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n)), round=Math.round;
   let layout=null, drag=null, frame=0, pointerWork=null;
   function preset(width,height){
@@ -72,7 +100,9 @@
     widths.properties=columns?round(clamp(prefs.properties??d.properties,d.minProperties,Math.min(capProperties,space-widths.media))):0;
     const maxTimeline=Math.min(Math.max(720,round(d.timeline)),d.height-d.minUpper-1);
     const time=rows?round(clamp(prefs.timeline??d.timeline,d.minTimeline,maxTimeline)):0;
-    const useColumns=columns&&(prefs.media!=null||prefs.properties!=null);
+    const swap=columns&&flipped();
+    deck.toggleAttribute('data-workspace-flipped',swap);
+    const useColumns=columns&&(swap||prefs.media!=null||prefs.properties!=null);
     const useRows=rows&&prefs.timeline!=null;
     deck.toggleAttribute('data-workspace-sized',useColumns);
     workspace.toggleAttribute('data-workspace-sized',useRows);
@@ -103,7 +133,20 @@
     const w=wording();
     instructions.textContent=w.instructions;
     reset.textContent=w.reset;reset.title=w.reset;
+    presetPicker.setAttribute('aria-label',w.presets);presetPicker.title=w.presets;
+    savePreset.textContent=w.save;savePreset.title=w.save;
+    for(const option of presetPicker.options){
+      option.textContent=w.names[option.value];option.disabled=option.value==='custom'&&!custom;
+    }
+    presetPicker.value=active;
     for(const k of keys){handles[k].setAttribute('aria-label',w[k]);handles[k].title=w[k]+' · '+w.instructions;}
+  }
+  function applyPreset(name){
+    const spec=name==='custom'?custom:Object.hasOwn(defaults,name)?defaults[name]:null;
+    if(!spec){presetPicker.value=active;return;}
+    if(drag)finish(drag.id,true);
+    active=name;for(const k of keys)prefs[k]=spec[k];
+    draw();persist();persistPresets();label();
   }
   function change(key,value){
     if(handles[key].hidden||!layout)return;
@@ -133,7 +176,8 @@
     draw();
   }
   for(const key of keys){
-    const h=handles[key], direction=key==='media'?1:-1;
+    const h=handles[key];
+    const direction=()=>key==='timeline'?-1:(key==='media'?1:-1)*(deck.hasAttribute('data-workspace-flipped')?-1:1);
     const resetPanel=()=>{prefs[key]=null;draw();persist();};
     h.addEventListener('pointerdown',e=>{
       if(h.hidden||drag||e.button!==0||!layout)return;
@@ -144,7 +188,7 @@
     });
     h.addEventListener('pointermove',e=>{
       if(drag?.id!==e.pointerId)return;
-      const moved=direction*(point(e,key)-drag.point);
+      const moved=direction()*(point(e,key)-drag.point);
       if(!moved&&prefs[key]==null&&!pointerWork)return;
       pointerWork=[key,drag.size+moved];schedule();
     });
@@ -154,14 +198,14 @@
     h.addEventListener('keydown',e=>{
       if(h.hidden||!layout||e.metaKey||e.ctrlKey||e.altKey)return;
       const [a,b,current]=layout[key], step=e.shiftKey?32:8;
-      const arrows=key==='timeline'?{ArrowUp:step,ArrowDown:-step}:{ArrowLeft:-direction*step,ArrowRight:direction*step};
+      const arrows=key==='timeline'?{ArrowUp:step,ArrowDown:-step}:{ArrowLeft:-direction()*step,ArrowRight:direction()*step};
       if(!Object.hasOwn(arrows,e.key)&&!['Home','End','0'].includes(e.key))return;
       e.preventDefault();e.stopPropagation();
       if(e.key==='0'){resetPanel();return;}
       change(key,e.key==='Home'?a:e.key==='End'?b:current+arrows[e.key]);persist();
     });
   }
-  reset.addEventListener('click',()=>{for(const k of keys)prefs[k]=null;draw();persist();});
+  reset.addEventListener('click',()=>applyPreset('edit'));
   new MutationObserver(label).observe(document.documentElement,{attributeFilter:['lang']});
   addEventListener('resize',schedule);
   label();draw();
