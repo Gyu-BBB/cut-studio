@@ -1937,6 +1937,7 @@
   }});
   window.CutStudioMulticam?.mount({
     syncAudio:ids=>json('/api/multicam/audio-sync',{assetIds:ids}),
+    syncTimecode:(ids,fps)=>json('/api/multicam/timecode-sync',{assetIds:ids,fps}),
     getProject:()=>project,getPlayhead:()=>playhead,onOpen:stop,
     apply:({projectId,trackId,start,cuts})=>{
       if(project.id!==projectId||!project.tracks.some(t=>t.id===trackId&&t.type==='visual'&&!t.muted&&!t.locked)||!cuts.length||project.clips.length+cuts.length>180)return false;

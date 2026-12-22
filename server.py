@@ -14,7 +14,7 @@ import png_sequence
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow
 import hardware_diagnostics, encode_policy
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata
+import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -1227,6 +1227,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
             if self.path=='/api/psd/export-layers':
                 return psd_export_layers.dispatch(self)
+            if self.path=='/api/multicam/timecode-sync':
+                return self.payload(200,multicam_timecode.suggest(json.loads(self.data(4096)),read_asset,FFPROBE,file_input))
             if self.path=='/api/multicam/audio-sync':
                 return self.payload(200,multicam_sync.suggest(json.loads(self.data(16*1024)),read_asset,FFMPEG,file_input))
             if self.path=='/api/psd/layers':

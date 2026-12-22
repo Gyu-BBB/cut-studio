@@ -7,7 +7,7 @@
     track:['대상 영상 트랙','Destination video track'], start:['삽입 위치 (초)','Insert at (s)'], length:['편집 길이 (초)','Edit duration (s)'],
     clock:['동기 탐색 위치','Synced scrubber'], space:['공통 구간','Shared range'], cameras:['앵글 수','Angles'], off:['소스 시작 (초)','Source in (s)'],
     angle:['앵글','Angle'], cut:['이 위치에서 선택','Cut to angle here'], undo:['마지막 전환 제거','Remove last switch'],
-    apply:['타임라인에 추가','Add to timeline'], muted:['음소거된 미리보기 · 공통 음성 또는 수동으로 맞출 수 있어요.','Muted preview · sync using shared audio or align manually.'],
+    apply:['타임라인에 추가','Add to timeline'], muted:['음소거된 미리보기 · 공통 음성·타임코드 또는 수동으로 맞출 수 있어요.','Muted preview · sync using shared audio or timecode, or align manually.'],
     duplicate:['앵글마다 다른 영상을 선택하세요.','Choose a different video for each angle.'],
     range:['앵글이 겹치는 길이가 한 프레임보다 짧아요. 소스 시작점을 수정하세요.','The angles overlap for less than a frame. Adjust the source in points.'],
     toEnd:['편집 끝점에서는 전환할 수 없어요.','Switch before the edit ends.'],
@@ -21,6 +21,12 @@
     uncertain:['일치 위치를 확실히 찾지 못했어요. 기존 시작점은 그대로예요.','No reliable match. The source in points were not changed.'],
     silence:['맞출 소리가 너무 짧거나 작아요. 기존 시작점은 그대로예요.','The audio is too short or too quiet. The source in points were not changed.'],
     noAudio:['오디오가 없는 앵글이 있어요. 기존 시작점은 그대로예요.','An angle has no audio. The source in points were not changed.'],
+    tcButton:['타임코드로 동기화','Sync by timecode'],
+    tcScanning:['원본 타임코드와 프레임을 확인 중…','Checking original timecode and frames…'],
+    tcSynced:['원본 시작 타임코드를 기준으로 맞췄어요. 공통 시작:','Aligned original start timecodes. Common start:'],
+    tcMissing:['원본 시작 타임코드가 없는 앵글이 있어요. 필요한 경우 원본을 다시 가져오세요. 기존 시작점은 그대로예요.','An angle has no stored start timecode. Re-import the original if needed. Source in points were not changed.'],
+    tcUnsupported:['같은 정수 FPS의 논드롭 MOV·MXF(앵글당 3분 이하)만 지원해요. 실제 영상 프레임이 이어져야 합니다. 기존 시작점은 그대로예요.','Use continuous non-drop MOV/MXF at the same integer FPS, up to 3 minutes per angle. Source in points were not changed.'],
+    tcNoOverlap:['타임코드에서 공통 구간을 찾을 수 없어요. 기존 시작점은 그대로예요.','The timecode ranges do not overlap. Source in points were not changed.'],
     busy:['다른 동기화가 진행 중이에요. 기존 시작점은 그대로예요.','Another sync is running. The source in points were not changed.']
   };
   const tr=k=>words[k][document.documentElement.lang==='en'?1:0];
@@ -36,7 +42,7 @@
   };
   const css='.mc-dialog{width:min(1000px,calc(100vw - 24px));max-height:calc(100dvh - 28px);color:var(--text);background:#1e1f27;border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 24px 80px #000a}.mc-dialog::backdrop{background:#08090cc9}.mc-body{display:grid;gap:12px;padding:15px}.mc-inputs,.mc-transport,.mc-footer{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.mc-body label{display:grid;gap:4px;min-width:0}.mc-body input,.mc-body select{font:inherit;background:#151720;color:var(--text);border:1px solid #393c4b;border-radius:6px;padding:4px;min-width:0;min-height:29px}.mc-body input[type=number]{width:95px}.mc-body p{font-size:12px;color:#b8bdcf;margin:0}.mc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}.mc-angle{display:grid;gap:7px;border:1px solid #464758;padding:8px;border-radius:9px;min-width:0}.mc-angle.is-current{border-color:#b7a5ff}.mc-angle video{width:100%;height:clamp(100px,22vh,220px);background:#07080b;object-fit:contain}.mc-transport input{flex:1;min-width:100px}.mc-list{display:flex;gap:6px;flex-wrap:wrap;max-height:110px;overflow:auto}.mc-list button{font-size:11px}.mc-footer{justify-content:flex-end}.mc-body [role=status]{color:#f8c5a9;min-height:18px}';
 
-  function mount({getProject,getPlayhead,apply,onOpen,notify,syncAudio}){
+  function mount({getProject,getPlayhead,apply,onOpen,notify,syncAudio,syncTimecode}){
     const toolbar=document.querySelector('.timeline-toolbar');
     if(!toolbar||document.querySelector('#multicam-launch'))return;
     const style=el('style');style.textContent=css;document.head.append(style);
@@ -55,7 +61,8 @@
         return;
       }
       onOpen?.();
-      let syncGeneration=0;
+      let syncGeneration=0, syncPending=false;
+      const cancelSync=()=>{syncGeneration++;syncPending=false;};
       let state=[], at=0, end=0, max=0, switches=[{frame:0,angle:0}], custom=false, playing=false, epoch=0, epochFrame=0, raf=0;
       const dialog=el('dialog','mc-dialog');dialog.id='multicam-dialog';dialog.setAttribute('aria-labelledby','multicam-title');
       const header=el('header','modal-head'), title=el('h2',null,tr('title')), close=el('button',null,tr('close'));
@@ -84,8 +91,10 @@
       const play=button('play','multicam-play');
       const install=button('apply','multicam-apply','primary'), deleteCut=button('undo','multicam-remove');
       const sync=button('auto','multicam-sync');
+      const syncByTc=button('tcButton','multicam-sync-timecode');
       if(!syncAudio)sync.hidden=true;
-      inputs.append(label('cameras',count),label('track',track),label('start',place),label('length',duration),sync);
+      if(!syncTimecode)syncByTc.hidden=true;
+      inputs.append(label('cameras',count),label('track',track),label('start',place),label('length',duration),sync,syncByTc);
       transport.append(play,scrub,display);
       footer.append(deleteCut,install);
       body.append(el('p',null,tr('hint')),inputs,grid,transport,list,el('p',null,tr('muted')),el('p',null,tr('offNote')),status,footer);
@@ -141,16 +150,19 @@
         }
         deleteCut.disabled=switches.length<2;
       }
+      const sourceEnd=s=>s.endFrame??floor(s.asset.duration);
+      const tcDisplay=f=>[Math.floor(f/(fps*3600)),Math.floor(f/(fps*60))%60,
+         Math.floor(f/fps)%60,f%fps].map(x=>String(x).padStart(2,'0')).join(':');
       function refresh(){
-        max=Math.max(0,Math.min(...state.map(s=>floor(s.asset.duration)-s.inFrame),frame(1800)));
+        max=Math.max(0,Math.min(...state.map(s=>sourceEnd(s)-s.inFrame),frame(1800)));
         end=custom?Math.min(max,end):max;
         duration.max=timeNum(max);duration.min=timeNum(Math.min(1,max));duration.value=timeNum(end);
         scrub.max=end;at=Math.min(at,end);
         switches=switches.filter(c=>c.frame===0||c.frame<end);
         const distinct=new Set(state.map(s=>s.asset.id)).size===state.length;
         error(!distinct?'duplicate':!end?'range':null);
-        install.disabled=!distinct||end<1;
-        sync.disabled=!distinct;
+        install.disabled=syncPending||!distinct||end<1;
+        sync.disabled=syncByTc.disabled=syncPending||!distinct;
         play.disabled=end<1;
         for(const s of state)s.cut.disabled=end<1;
         drawList();showPosition(true);
@@ -165,25 +177,26 @@
         drawList();showPosition();
       }
       function cameras(){
-        syncGeneration++;halt();release();state=[];switches=[{frame:0,angle:0}];at=0;custom=false;grid.replaceChildren();
+        cancelSync();halt();release();state=[];switches=[{frame:0,angle:0}];at=0;custom=false;grid.replaceChildren();
         for(let i=0;i<Number(count.value);i++){
           const asset=videos[i], card=el('div','mc-angle'), video=el('video'), videoChoice=select(videos.map(a=>[a.id,a.name]),'multicam-source-'+i);
           const offset=input('number','multicam-offset-'+i,0,asset.duration,'.000001'), cut=button('cut','multicam-cut-'+i);
-          const s={asset,card,video,inFrame:0,cut,offset};state.push(s);
+          const s={asset,card,video,inFrame:0,endFrame:null,cut,offset};state.push(s);
           video.muted=true;video.playsInline=true;video.preload='auto';
           video.setAttribute('aria-label',tr('angle')+' '+(i+1));
           video.addEventListener('loadedmetadata',()=>showPosition(true));
           video.addEventListener('error',()=>{if(video.hasAttribute('src'))error('failed');});
           videoChoice.value=asset.id;offset.value=0;
           const reset=()=>{
-            syncGeneration++;halt();s.asset=videos.find(a=>a.id===videoChoice.value)||s.asset;offset.max=timeNum(Math.max(0,floor(s.asset.duration)-1));
-            s.inFrame=Math.min(frame(Number(offset.value)||0),Math.max(0,floor(s.asset.duration)-1));
+            cancelSync();halt();s.asset=videos.find(a=>a.id===videoChoice.value)||s.asset;s.endFrame=null;
+            offset.max=timeNum(Math.max(0,sourceEnd(s)-1));
+            s.inFrame=Math.min(frame(Number(offset.value)||0),Math.max(0,sourceEnd(s)-1));
             offset.value=timeNum(s.inFrame);
             video.src=validSource(s.asset);refresh();
           };
           videoChoice.addEventListener('change',reset);
           offset.addEventListener('change',()=>{
-            syncGeneration++;halt();s.inFrame=Math.min(Math.max(0,frame(Number(offset.value)||0)),Math.max(0,floor(s.asset.duration)-1));
+            cancelSync();halt();s.inFrame=Math.min(Math.max(0,frame(Number(offset.value)||0)),Math.max(0,sourceEnd(s)-1));
             offset.value=timeNum(s.inFrame);refresh();
           });
           cut.addEventListener('click',()=>selectAngle(i));
@@ -192,30 +205,45 @@
         }
         refresh();
       }
-      sync.addEventListener('click',async()=>{
+      async function synchronize(byTimecode){
         halt();
         const generation=++syncGeneration;
         const ids=state.map(s=>s.asset.id);
-        install.disabled=true;sync.disabled=true;error('scanning');
+        syncPending=true;
+        install.disabled=sync.disabled=syncByTc.disabled=true;
+        const invalid=byTimecode?'tcUnsupported':'uncertain';
+        error(byTimecode?'tcScanning':'scanning');
         let result;
-        try{result=await syncAudio(ids);}catch{result={ok:false,reason:'uncertain'};}
+        try{result=await (byTimecode?syncTimecode(ids,fps):syncAudio(ids));}catch{result={ok:false,reason:invalid};}
         if(!dialog.open||generation!==syncGeneration)return;
+        syncPending=false;
         if(!result?.ok){
           refresh();
-          error(['uncertain','silence','noAudio','busy'].includes(result?.reason)?result.reason:'uncertain');
+          error(['uncertain','silence','noAudio','busy','tcUnsupported','tcMissing','tcNoOverlap'].includes(result?.reason)?result.reason:invalid);
           return;
         }
-        const values=result.offsets;
-        if(!Array.isArray(values)||values.length!==state.length||
-           values.some((value,i)=>typeof value!=='number'||!Number.isFinite(value)||value<0||frame(value)>=floor(state[i].asset.duration))){
-          refresh();error('uncertain');return;
+        const values=byTimecode?result.offsetFrames:result.offsets;
+        const ends=byTimecode?result.sourceEndFrames:state.map(sourceEnd);
+        const common=result.commonStartFrame;
+        if(!Array.isArray(values)||values.length!==state.length||!Array.isArray(ends)||ends.length!==state.length||
+           (byTimecode&&(!Number.isSafeInteger(common)||common<0||common>=24*3600*fps))||
+           ends.some((v,i)=>!Number.isSafeInteger(v)||v<1||v>floor(state[i].asset.duration+1e-6))||
+           values.some((v,i)=>typeof v!=='number'||!Number.isFinite(v)||v<0||
+              (byTimecode?!Number.isSafeInteger(v)||v>=ends[i]:frame(v)>=ends[i]))){
+          refresh();error(invalid);return;
         }
         for(const [i,s] of state.entries()){
-          s.inFrame=frame(values[i]);
+          if(byTimecode)s.endFrame=ends[i];
+          s.inFrame=byTimecode?values[i]:frame(values[i]);
+          s.offset.max=timeNum(Math.max(0,sourceEnd(s)-1));
           s.offset.value=timeNum(s.inFrame);
         }
-        refresh();error('synced');
-      });
+        refresh();
+        if(byTimecode){status.textContent=tr('tcSynced')+' '+tcDisplay(common);}
+        else error('synced');
+      }
+      sync.addEventListener('click',()=>synchronize(false));
+      syncByTc.addEventListener('click',()=>synchronize(true));
       count.addEventListener('change',cameras);
       scrub.addEventListener('input',()=>{halt();seek(Number(scrub.value));});
       duration.addEventListener('change',()=>{
