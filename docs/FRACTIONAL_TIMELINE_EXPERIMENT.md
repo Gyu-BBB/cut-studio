@@ -3,8 +3,7 @@
 This is a separate experimental editor, not an FPS toggle on an integer
 project. Choose a rational timebase at creation: `24000/1001` NDF, `30000/1001` or `60000/1001` DF. Existing documents retain their saved rate.
 Boundaries are exact integer frame indices at `frame × 1001 ÷ numerator` seconds,
-never rounded milliseconds or nominal 24/30 fps. Positioned cuts on one
-track form the timeline. The timecode label does not alter frame sampling.
+never rounded milliseconds or nominal 24/30 fps. Positioned cuts on the base track form the timeline. The timecode label does not alter frame sampling.
 Capture, saved revision and export all keep the same clock.
 
 ## Isolated launch
@@ -146,8 +145,7 @@ IDs at 1001/24000 second spacing, all 6,006 stereo PCM24 samples at the
 exact offset, and the independent NDF timecode in the MOV. A two-frame
 silent cut also exports an exact linked timecode track in MP4. The app
 rejects rounded rates, native source/project mismatches and attempts to
-change an existing project's profile. This remains a single-track
-experiment; no rate switching or mixed-rate editing is supported.
+change an existing project's profile. This remains a bounded workbench experiment; no rate switching or mixed-rate editing is supported.
 
 ```sh
 CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_23976_browser.cjs
@@ -204,7 +202,7 @@ frame because that is exactly 2,002 samples. Silent timelines can use
 single-frame gaps at any profile and remain video-only. The EDL tool
 refuses to export a timeline with gaps rather than moving cuts.
 A gap may contain independent audio if placed on the separate WAV track.
-There is no second visual track, transition or compositing.
+There is no transition or general compositing. See the bounded upper video track below.
 
     CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_gaps_browser.cjs
 
@@ -250,3 +248,23 @@ the mix is never lost silently. There is no per-clip gain, pan, keyframe
 automation or generalized audio mixing graph in this workbench.
 
     CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_audio_mixer_browser.cjs
+
+
+### Opaque upper video cuts
+
+Add up to four same-profile silent originals to the upper video track.
+Set their source frame, position and length inside the base timeline.
+Upper cuts cannot overlap each other. They replace the full-frame image
+while present, including over a black gap, and the base image resumes
+at its original frame. Embedded base audio and the independent WAV lane
+keep their exact clocks and settings even when the upper track covers
+the picture. A source with audio is refused on the upper track rather
+than silently stripping it. EDL will not discard an upper track.
+
+The planner chooses the winning picture source at integer frame
+boundaries before transcoding, without a floating overlay clock.
+This proves opaque cuts on two picture lanes, not transforms, partial
+coverage, blending, transitions, alpha, more tracks or the ordinary
+editor's timeline.
+
+    CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_upper_browser.cjs

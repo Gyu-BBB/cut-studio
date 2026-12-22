@@ -47,6 +47,7 @@ def samples(frames, rate):
 
 STALE='다른 편집에서 이미 저장했어요. 다시 열고 수정하세요.'
 BUSY='다른 실험 프로젝트를 확인하거나 출력 중이에요.'
+UPPER='위 영상 트랙은 현재 시퀀스 안에서 겹치지 않는 무음 원본 컷만 지원해요.'
 ID=re.compile(r'[a-f0-9]{32}')
 ASSET=re.compile(r'[A-Za-z0-9_-]{1,64}')
 REEL=re.compile(r'[A-Z0-9_][A-Z0-9_.-]{0,7}')
@@ -68,7 +69,7 @@ def gap_bound(value):
 
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
-    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames','audioClips','audioMixer'}!=keys
+    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames','audioClips','audioMixer','upperCuts'}!=keys
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or type(raw['width']) is not int or type(raw['height']) is not int
@@ -89,6 +90,18 @@ def validate(raw):
             raise ValueError(ERROR)
         length+=c.get('gapBeforeFrames',0)+c['lengthFrames']
     if length>MAX_FRAMES:raise ValueError(ERROR)
+    upper=raw.get('upperCuts',[])
+    if type(upper) is not list or len(upper)>4 or upper and not raw['cuts']:raise ValueError(UPPER)
+    upper_ranges=[]
+    for c in upper:
+        if (type(c) is not dict or set(c)!={'assetId','sourceInFrame','timelineFrame','lengthFrames'}
+            or not _id(c['assetId'],ASSET) or type(c['sourceInFrame']) is not int or not 0<=c['sourceInFrame']<MAX_SOURCE
+            or not gap_bound(c['timelineFrame']) or not gap_bound(c['lengthFrames']) or not c['lengthFrames']
+            or c['sourceInFrame']+c['lengthFrames']>MAX_SOURCE or c['timelineFrame']+c['lengthFrames']>length):
+            raise ValueError(UPPER)
+        upper_ranges.append((c['timelineFrame'], c['timelineFrame']+c['lengthFrames']))
+    upper_ranges.sort()
+    if any(a[1]>b[0] for a,b in zip(upper_ranges,upper_ranges[1:])):raise ValueError(UPPER)
     if 'audioMixer' in raw:fractional_audio.checked_mixer(raw['audioMixer'])
     overlay=raw.get('audioClips',[])
     if type(overlay) is not list or len(overlay)>4 or overlay and not raw['cuts']:
@@ -323,12 +336,56 @@ def sources(project, read_asset, ffprobe, file_input):
     return result
 
 
+def upper_sources(project, read_asset, ffprobe, file_input):
+    result={}
+    for clip in project.get('upperCuts',[]):
+        aid=clip['assetId']
+        if aid not in result:
+            try:asset,path=read_asset(aid)
+            except (OSError,ValueError):raise ValueError(UPPER) from None
+            if asset.get('type')!='video' or asset.get('hasAudio'):raise ValueError(UPPER)
+            count,audio,_=probe(path,ffprobe,file_input,(project['width'],project['height']),project['frameRate'])
+            if audio:raise ValueError(UPPER)
+            result[aid]=(path,count,0)
+        if clip['sourceInFrame']+clip['lengthFrames']>result[aid][1]:raise ValueError(UPPER)
+    return result
+
+
+def picture_spans(project):
+    # All rectangles are opaque and full frame. Select the visible source
+    # at integer timeline boundaries, never round a filter's seconds clock.
+    base=[]
+    pos=0
+    for c in project['cuts']:
+        gap=c.get('gapBeforeFrames',0)
+        if gap:base.append((pos,pos+gap,None,0));pos+=gap
+        n=c['lengthFrames']
+        base.append((pos,pos+n,c['assetId'],c['sourceInFrame']));pos+=n
+    tail=project.get('tailGapFrames',0)
+    if tail:base.append((pos,pos+tail,None,0));pos+=tail
+    top=[(c['timelineFrame'],c['timelineFrame']+c['lengthFrames'],c['assetId'],c['sourceInFrame'])
+         for c in project.get('upperCuts',[])]
+    marks=sorted({x for span in base+top for x in span[:2]})
+    pieces=[]
+    for start,end in zip(marks,marks[1:]):
+        lo,_,aid,source=next(span for span in top+base if span[0]<=start<span[1])
+        first=source+start-lo if aid is not None else 0
+        if pieces and pieces[-1][0]==aid:
+            a,b,n=pieces[-1]
+            if aid is None or b+n==first:
+                pieces[-1]=(a,b,n+end-start)
+                continue
+        pieces.append((aid,first,end-start))
+    return pieces
+
+
 def save(data, candidate, write, read_asset, ffprobe, file_input):
     p=validate(candidate)
     if not WORK.acquire(blocking=False):raise ValueError(BUSY)
     try:
         sources(p,read_asset,ffprobe,file_input)
         audio_sources(p,read_asset,ffprobe,file_input)
+        upper_sources(p,read_asset,ffprobe,file_input)
         with LOCK:
             prev=open_project(data,p['id'])
             if prev['revision']!=p['revision']:raise ValueError(STALE)
@@ -368,25 +425,21 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
         if not project['cuts']:raise ValueError(ERROR)
         media=sources(project,read_asset,ffprobe,file_input)
         overlay=audio_sources(project,read_asset,ffprobe,file_input)
+        pictures={**media,**upper_sources(project,read_asset,ffprobe,file_input)}
         dims=project['width'],project['height']
         args=[ffmpeg,'-v','error','-nostdin','-filter_complex_threads','1']
-        clips=project['cuts'];parts=[];names=[];frames=0
-        def add_gap(index, length):
-            if not length:return 0
-            name=f'g{index}'
-            parts.append(f'color=c=black:s={dims[0]}x{dims[1]}:r={rate},format=yuv420p,setsar=1,'
-                         f'trim=end_frame={length},setpts=PTS-STARTPTS[{name}]')
-            names.append(f'[{name}]')
-            return length
-        for i,c in enumerate(clips):
-            frames+=add_gap(i,c.get('gapBeforeFrames',0))
-            fp=media[c['assetId']][0]
-            args.extend([*file_input('.mp4'),'-enable_drefs','0','-use_absolute_path','0','-threads','1','-i',str(fp)])
-            start,last=c['sourceInFrame'],c['sourceInFrame']+c['lengthFrames']
-            parts.append(f'[{i}:v]trim=start_frame={start}:end_frame={last},setpts=PTS-STARTPTS[c{i}]')
-            names.append(f'[c{i}]')
-            frames+=c['lengthFrames']
-        frames+=add_gap(len(clips),project.get('tailGapFrames',0))
+        clips=project['cuts'];parts=[];names=[];frames=0;inputs=0
+        for i,(aid,first,length) in enumerate(picture_spans(project)):
+            name=f'c{i}'
+            if aid is None:
+                chain=f'color=c=black:s={dims[0]}x{dims[1]}:r={rate},format=yuv420p,setsar=1,trim=end_frame={length}'
+            else:
+                fp=pictures[aid][0]
+                args.extend([*file_input('.mp4'),'-enable_drefs','0','-use_absolute_path','0','-threads','1','-i',str(fp)])
+                chain=f'[{inputs}:v]trim=start_frame={first}:end_frame={first+length}'
+                inputs+=1
+            parts.append(f'{chain},setpts=PTS-STARTPTS[{name}]')
+            names.append(f'[{name}]');frames+=length
         labels=''.join(names)
         if len(names)>1:
             parts.append(f'{labels}concat=n={len(names)}:v=1:a=0[v]')
@@ -439,7 +492,7 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 pcm_input=Path(directory)/'cuts.s24'
                 pcm_input.write_bytes(expected)
                 args.extend(['-f','s24le','-ar','48000','-ac','2','-channel_layout','stereo','-i',str(pcm_input)])
-                audio_args=['-map',f'{len(clips)}:a:0','-c:a','pcm_s24le']
+                audio_args=['-map',f'{inputs}:a:0','-c:a','pcm_s24le']
             try:
                 subprocess.run([*args,'-filter_complex',';'.join(parts),'-map','[out]',*audio_args,'-sn','-dn',
                     '-map_metadata','-1','-map_chapters','-1','-write_tmcd','1','-timecode',clock,'-c:v','libx264','-threads','1',

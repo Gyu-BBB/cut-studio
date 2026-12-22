@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',gapBefore:'Gap before (frames)',tailGap:'End gap (frames)',audioTitle:'Separate audio track (PCM WAV)',audioHint:'48 kHz stereo PCM16/24 WAV. Gain is applied before mixing with embedded sound; output refuses clipping.',audioFile:'Audio original',audioAdd:'Add audio clip',embeddedGain:'Embedded audio gain (dB)',embeddedMute:'Mute embedded audio',overlayGain:'WAV track gain (dB)',overlayMute:'Mute WAV track',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
+ const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',gapBefore:'Gap before (frames)',tailGap:'End gap (frames)',upperTitle:'Upper video track',upperHint:'A silent original covers the picture in its interval; lower video audio remains.',upperAdd:'Add selected original to upper track',audioTitle:'Separate audio track (PCM WAV)',audioHint:'48 kHz stereo PCM16/24 WAV. Gain is applied before mixing with embedded sound; output refuses clipping.',audioFile:'Audio original',audioAdd:'Add audio clip',embeddedGain:'Embedded audio gain (dB)',embeddedMute:'Mute embedded audio',overlayGain:'WAV track gain (dB)',overlayMute:'Mute WAV track',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
   edlTitle:'29.97 DF cut exchange (up to four silent sources)',edlHint:'Import the originals to link first. In an empty project, check the EDL, explicitly select an original per reel, then add cuts and save separately. No names, paths, audio, effects or transitions are exchanged.',
   edlFile:'Check DF EDL',edlCheckReels:'Verify sources and cuts for every reel',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
  let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,edlScan=null,projects=[],audioSource=null;
@@ -45,6 +45,7 @@
  const trackNames=['embedded','overlay'];
  const mixerState=()=>project?.audioMixer??Object.fromEntries(trackNames.map(lane=>[lane,{gainDb:0,muted:false}]));
  function hasAudioMixer(){return Boolean(project?.audioMixer&&Object.values(project.audioMixer).some(s=>s.gainDb!==0||s.muted));}
+ function hasUpper(){return Boolean(project?.upperCuts?.length);}
  function hasAudioClips(){return Boolean(project?.audioClips?.length);}
  function hasGaps(){return Boolean(project?.tailGapFrames||project?.cuts.some(clip=>clip.gapBeforeFrames));}
  function cutSources(){return [...new Set(project?.cuts.map(c=>c.assetId)??[])];}
@@ -79,10 +80,10 @@
   $('edl-check-bindings').disabled=busy||!canImport||!canMapReels();
   for(const e of $('edl-picks').querySelectorAll('select'))e.disabled=busy;
   $('edl-apply').disabled=busy||!canImport||!edlPlan;
-  const audioOrGap=hasGaps()||hasAudioClips()||hasAudioMixer();
-  $('edl-export').disabled=busy||!enabled||dirty||!ids.length||audioOrGap||(ids.length>1&&!project.edlReels);
-  $('edl-export').title=audioOrGap?w('빈 구간이나 오디오 편집이 있으면 EDL로 내보낼 수 없어요.',
-   'EDL does not drop gaps or audio edits.'):'';
+  const loss=hasGaps()||hasAudioClips()||hasAudioMixer()||hasUpper();
+  $('edl-export').disabled=busy||!enabled||dirty||!ids.length||loss||(ids.length>1&&!project.edlReels);
+  $('edl-export').title=loss?w('빈 구간, 위 영상 트랙 또는 오디오 편집이 있으면 EDL로 내보낼 수 없어요.',
+   'EDL does not drop gaps, an upper track or audio edits.'):'';
 
   $('edl-single-label').hidden=ids.length>1;
   $('edl-reel').disabled=!enabled||busy||ids.length>1;
@@ -97,13 +98,14 @@
   $('tail-gap').disabled=busy||!project?.cuts.length;
   $('audio-upload').disabled=busy||!project?.cuts.length;
   $('audio-add').disabled=busy||!newAudioClip();
+  $('upper-add').disabled=busy||!newUpperClip();
   for(const lane of trackNames){
    $(lane+'-gain').disabled=busy||!project;
    $(lane+'-mute').disabled=busy||!project;
   }
   $('save').disabled=busy||!project||!dirty;
   $('render').disabled=busy||!project||dirty||project.cuts.length===0;
-  document.querySelectorAll('#frac-cuts input,#frac-cuts button,#frac-audio-clips input,#frac-audio-clips button').forEach(e=>{e.disabled=busy;});
+  document.querySelectorAll('#frac-cuts input,#frac-cuts button,#frac-audio-clips input,#frac-audio-clips button,#frac-upper-cuts input,#frac-upper-cuts button').forEach(e=>{e.disabled=busy;});
   drawEdl();
  }
  function labels(n){return timecode(project?.startTimecode??profile().zero,n,profile());}
@@ -198,6 +200,36 @@
   }
   return null;
  }
+ function newUpperClip(){
+  if(!project||source?.proof.hasAudio!==false||!project.cuts.length||(project.upperCuts?.length??0)>=4)return null;
+  const range=selectedSourceRange();
+  if(!range)return null;
+  const [sourceInFrame,lengthFrames]=range,max=sequenceLength(),cuts=project.upperCuts??[];
+  for(let i=0;i+lengthFrames<=max;i++){
+   if(cuts.every(c=>c.timelineFrame+c.lengthFrames<=i||c.timelineFrame>=i+lengthFrames))
+    return {assetId:source.proof.assetId,timelineFrame:i,sourceInFrame,lengthFrames};
+  }
+  return null;
+ }
+ function drawUpper(){
+  const list=$('upper-cuts');list.replaceChildren();
+  for(const [i,clip] of (project?.upperCuts??[]).entries()){
+   const row=list.insertRow();row.insertCell().textContent=clip.assetId;
+   for(const [key,min,max] of [['timelineFrame',0,119],['sourceInFrame',0,239],['lengthFrames',1,120]]){
+    const input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.step=1;
+    input.value=clip[key]??'';input.dataset.field=key;input.setAttribute('aria-label',key+' upper '+(i+1));
+    input.oninput=()=>{const v=input.valueAsNumber;clip[key]=Number.isInteger(v)&&v>=min&&v<=max?v:null;changed();};
+    row.insertCell().append(input);
+   }
+   const b=document.createElement('button');b.type='button';b.textContent=w('삭제','Remove');
+   b.onclick=()=>{project.upperCuts.splice(i,1);if(!project.upperCuts.length)delete project.upperCuts;changed();drawUpper();};
+   row.insertCell().append(b);
+  }
+ }
+ $('upper-add').onclick=()=>{
+  const clip=newUpperClip();if(busy||!clip)return;
+  (project.upperCuts??=[]).push(clip);changed();drawUpper();
+ };
  function drawMixer(){
   const state=mixerState();
   for(const lane of trackNames){
@@ -277,13 +309,13 @@
    if(index+1<project.cuts.length)button('↓',()=>{[project.cuts[index+1],project.cuts[index]]=[clip,project.cuts[index+1]];changed();draw();});
    button(w('원본 열기','Open source'),run(()=>showSource(clip.assetId)));
    button(w('삭제','Remove'),()=>{
-    if(project.cuts.length===1&&hasAudioClips()){
-     status('마지막 영상 컷을 지우기 전에 오디오 클립을 먼저 지우세요.',
-      'Remove audio clips before deleting the last video cut.');return;
+    if(project.cuts.length===1&&(hasAudioClips()||hasUpper())){
+     status('마지막 기본 영상 컷을 지우기 전에 위 영상과 오디오 클립을 먼저 지우세요.',
+      'Remove upper video and audio clips before deleting the last base cut.');return;
     }
     project.cuts.splice(index,1);if(!project.cuts.length)delete project.tailGapFrames;changed();draw();});
   });
-  drawAudio();clock();controls();
+  drawUpper();drawAudio();clock();controls();
  }
  $('tail-gap').oninput=()=>{
   if(!project||busy||!project.cuts.length)return;
@@ -370,7 +402,7 @@
   changed();draw();status('컷을 추가했어요. 아직 저장하지 않았어요.','Cuts added to draft, not saved.');
  };
  $('edl-export').onclick=run(async()=>{
-  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length||hasGaps()||hasAudioClips()||hasAudioMixer())return;
+  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length||hasGaps()||hasAudioClips()||hasAudioMixer()||hasUpper())return;
   const reel=$('edl-reel').value.trim().toUpperCase();
   const reply=await request('edl-export',{id:project.id,revision:project.revision,...(cutSources().length===1?{reel}:{})});
   const url=URL.createObjectURL(new Blob([reply.edl],{type:'text/plain'}));

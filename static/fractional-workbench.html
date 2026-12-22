@@ -57,6 +57,12 @@
 <button id="frac-add" type="button" data-i18n="add">컷 추가</button>
 <table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="gapBefore">앞 빈 구간 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
 <tbody id="frac-cuts"></tbody></table>
+<section id="frac-upper" aria-labelledby="frac-upper-heading">
+<h3 id="frac-upper-heading" data-i18n="upperTitle">위 영상 트랙</h3>
+<p data-i18n="upperHint">선택한 무음 원본으로 위에 놓으면 해당 구간의 화면을 덮고, 아래 영상의 소리는 유지합니다.</p>
+<button id="frac-upper-add" type="button" data-i18n="upperAdd">선택 원본을 위 트랙에 추가</button>
+<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead><tbody id="frac-upper-cuts"></tbody></table>
+</section>
 <section id="frac-audio" aria-labelledby="frac-audio-heading">
 <h3 id="frac-audio-heading" data-i18n="audioTitle">별도 오디오 트랙 (PCM WAV)</h3>
 <p data-i18n="audioHint">48 kHz 스테레오 PCM16/24 WAV만 지원합니다. 트랙 게인 적용 후 영상 소리와 합산하며, 클리핑이 생기면 출력하지 않습니다.</p>

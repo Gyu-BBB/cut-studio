@@ -135,6 +135,7 @@ def outgoing(data,raw,read_asset,ffprobe,file_input):
         p=frac.open_project(data,raw['id'])
         if p['revision']!=raw['revision']:raise ValueError(frac.STALE)
         ids=list(dict.fromkeys(c['assetId'] for c in p['cuts']))
+        if p.get('upperCuts'):raise ValueError('위 영상 트랙이 있는 시간축은 EDL로 내보내지 않아요.')
         if frac.has_gaps(p) or p.get('audioClips') or fractional_audio.has_mixer(p.get('audioMixer')):
             raise ValueError('빈 구간이나 오디오 편집이 있는 시간축은 EDL로 내보내지 않아요.')
         if p['frameRate']!=frac.PROFILE or not ids:raise ValueError(ERROR)
