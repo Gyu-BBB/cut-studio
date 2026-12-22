@@ -42,6 +42,16 @@ def _review(project, request, prefix='NATIVE_MASK_TRACK'):
 class ApprovedTranslationMaskStore(ApprovedShortNativeVideoStore):
     """Reuse the exact private short-video scope and digest-pinned staging."""
 
+    def _check_project(self, saved, clip, asset, length):
+        """Optional scope checks before opening any media."""
+
+    def _analyze_mask(self, ffmpeg, media, options, clip, asset):
+        geometry, seed, first_frame, extra = self._geometry()
+        keys = normalize_motion(mask_tracking.track(
+            ffmpeg, media, options, clip['sourceIn'], clip['duration'], *seed, first_frame=first_frame,
+        ))
+        return geometry, keys, extra
+
     def _apply_translation_mask(self, project_id, clip_id, track_id, expected_revision, source_sha256):
         if (project_id, clip_id, track_id, expected_revision, source_sha256) != self._approval:
             raise ReadFault(self.approval_prefix+'_NOT_APPROVED')
@@ -57,6 +67,7 @@ class ApprovedTranslationMaskStore(ApprovedShortNativeVideoStore):
                 'expectedRevision': expected_revision,
             }, self.approval_prefix)
             fps = saved['fps']
+            self._check_project(saved, clip, asset, length)
             try:
                 with tempfile.TemporaryDirectory(prefix='cut-mcp-mask-track-', dir='/tmp') as temporary:
                     media = Path(temporary) / 'source.mp4'
@@ -69,11 +80,10 @@ class ApprovedTranslationMaskStore(ApprovedShortNativeVideoStore):
                     packets = multicam_timecode.inspect(media, FFPROBE, private_mp4_input, fps)
                     if packets != asset['reverseSource']['frames']:
                         raise ReadFault(self.approval_prefix+'_CLOCK_MISMATCH')
-                    geometry, seed, first_frame, extra = self._geometry()
-                    keys = normalize_motion(mask_tracking.track(
+                    geometry, keys, extra = self._analyze_mask(
                         FFMPEG, media, [*options, '-max_alloc', '67108864', '-threads', '1', '-c:v', 'h264'],
-                        clip['sourceIn'], clip['duration'], *seed, first_frame=first_frame,
-                    ))
+                        clip, asset,
+                    )
                     if not 3 <= len(keys) <= 12 or keys[0]['t'] != 0:
                         raise ReadFault(self.approval_prefix+'_ANALYSIS_REFUSED')
                     if (_signature(os.stat(name, dir_fd=self._media_fd, follow_symlinks=False)) != _signature(before)
