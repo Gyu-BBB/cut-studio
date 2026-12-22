@@ -27,11 +27,12 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
       content:pane.scrollHeight,height:pane.clientHeight,foot:foot.bottom,timeline:timeline.top};
   });
   async function keyboard(){
-   const seen=new Set();
+   const seen=new Set(),visited=[];
    await p.focus('#media-input');
-   for(let n=0;n<20&&seen.size<actions.length;n++){
+   for(let n=0;n<40&&seen.size<actions.length;n++){
     await p.keyboard.press('Tab');
     const id=await p.evaluate(()=>document.activeElement.id);
+    visited.push(id);
     const action=actions.find(t=>id===t+'-open');
     if(!action)continue;
     assert.ok(await hit(id),id+' focused but covered by other panels');
@@ -42,7 +43,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert.equal(await p.evaluate(()=>document.activeElement.id),id);
     seen.add(action);
    }
-   assert.deepEqual([...seen],actions,'All AAF controls appear in normal tab order');
+   assert.deepEqual([...seen],actions,'All AAF controls appear in normal tab order: '+visited.join(','));
   }
   async function wheelTo(id){
    let moves=0;
