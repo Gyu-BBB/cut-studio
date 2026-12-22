@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
