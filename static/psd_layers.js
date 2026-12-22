@@ -29,7 +29,7 @@
       blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
-      maskButton.title=en()?'One simple full-canvas alpha matte, kept separately':'전체 캔버스의 단순 마스크 하나를 별도 매트로 보존';};
+      maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
     toolbar.after(b,input,maskButton,maskInput,blendButton,blendInput);
     blendButton.addEventListener('click',()=>blendInput.click());
     b.addEventListener('click',()=>input.click());

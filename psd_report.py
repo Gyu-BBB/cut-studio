@@ -165,7 +165,7 @@ def inspect(data, capacity, *, allow_mask=False):
             supported=allow_mask and simple_raster_mask(Reader(mask.d),(top,left,bottom,right),w,h,ids)
             if supported:
                 editable_masks+=1
-                note('raster_matte',layer,warning=True)
+                note('raster_matte' if supported[:4]==(0,0,w,h) else 'positioned_raster_matte',layer,warning=True)
             elif -2 in ids or -3 in ids or mask.remaining():note('layer_mask',layer)
             if mask.remaining()>=18 or any(k in (-2,-3) and n>=2 for k,n in channel_records):
                 markers.add('rasterMask')

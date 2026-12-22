@@ -6,15 +6,18 @@
 대상 클립의 **트랙 매트**에서 연결을 끊거나 다른 PNG 매트로 바꿀 수
 있으며 연결을 끊으면 원래 RGB와 알파가 남습니다. 생성한 매트 트랙은
 음소거 상태라 연결을 끊어도 화면을 덮지 않습니다. 이는 Photoshop
-마스크의 개별 픽셀을 직접 페인팅하거나 PSD로 다시 내보내는 기능은
-아닙니다.
+마스크를 개별 픽셀 단위로 페인팅하는 기능은 아닙니다. PSD 재출력
+범위는 아래에 별도로 명시합니다.
 
 [Adobe PSD 명세](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
 가 설명하는 레이어 마스크 20바이트 헤더와 사용자 마스크 채널 −2의
 아래 범위만 사용합니다. 프로젝트와 문서 크기가 같아야 하고 400만
-픽셀 이하여야 합니다. PSD v1/RGB 8비트/일반 픽셀 레이어, 레이어와
-마스크의 사각형이 전체 캔버스와 정확히 일치, 마스크 플래그 0,
-단순 사용자 마스크가 문서에 정확히 하나인 경우입니다. 레이어 자체의
+픽셀 이하여야 합니다. PSD v1/RGB 8비트/일반 픽셀 레이어, 전체
+캔버스 크기인 대상 레이어, 캔버스 안의 정수 좌표 마스크 사각형,
+마스크 플래그 0, 단순 사용자 마스크가 문서에 정확히 하나인 경우입니다.
+마스크 사각형 밖은 파일의 기본값 0 또는 255로 채웁니다. 그 결과는
+별도 전체 크기 매트로 저장하므로 가져온 뒤 원래 PSD 마스크 사각형이
+별도 메타데이터로 남지는 않습니다. 레이어 자체의
 알파를 보존하며 매트가 범위 0–255를 별도로 곱합니다. 지원되지 않는
 프로파일·마스크 공간·비활성/반전/밀도/페더/렌더링 마스크·벡터/실제
 사용자 채널 −3·문서 전체 마스크·텍스트·스마트 오브젝트는 가져오지
@@ -50,3 +53,7 @@ The explicit **PSD raster mask export** action writes one ordinary Adobe PSD v1 
 Limited to one visible untransformed, neutral RGBA8 full-canvas raster and one separate muted full-canvas Alpha matte on the selected frame (≤4 million pixels). Source PNGs are untagged or have the exact local sRGB ICC; Adobe document output is tagged sRGB. Other effects, clip transitions, project adjustments, complex color-marked PNGs and luma mattes are refused. Only explicitly registered PNG data are decoded from bounded stdin; no external paths or document payloads.
 
 The same Mac Chrome check now downloads the PSD, independently decodes the embedded composite with FFmpeg, imports the generated file through the strict native mask dialog, proves exact full-source RGBA and exact full-mask bytes after reimport, then saves/reopens and verifies alpha 0/96/192 while masked and 192/192/192 after detaching. Photoshop-host and hidden/profile variants are not certified.
+
+
+### Positioned mask verification
+The Mac suite also imports self-authored PSDs with a rectangle at (310,180) to (970,480) and different 0/128/255 stencil bands. One uses raw data and outside coverage 0, the other uses ZIP and outside coverage 255. It compares the complete imported matte alpha plane against the independently expected placement and default, verifies the complete source RGBA is unchanged, and checks actual PNG export and detachment after save/reopen. A subsequent export stores an equivalent full-canvas mask, not the original rectangular metadata. Relative positions, rectangles crossing the canvas boundary, density, feathering and complex mask structures are still refused.

@@ -54,13 +54,26 @@ def clean_name(s, default, limit=65):
 
 
 def simple_raster_mask(mask, bounds, width, height, ids):
-    # Adobe PSD layer masking, only its fixed 20-byte form with one ordinary
-    # user-mask channel. Require identity geometry and no effectful flags.
+    # Adobe PSD fixed 20-byte form, absolute integer document coordinates,
+    # each -2 row is the mask's own width (not the owning layer's width).
     if mask.remaining()!=20 or -2 not in ids or -3 in ids:
-        return False
+        return None
     mt,ml,mb,mr,default,flags,pad=mask.unpack('iiiiBBH')
-    return ((mt,ml,mb,mr)==bounds==(0,0,height,width) and default in (0,255)
-            and flags==0 and pad==0 and width*height<=MAX_EDITABLE_MASK_PIXELS)
+    if (bounds!=(0,0,height,width) or not (0<=ml<mr<=width and 0<=mt<mb<=height)
+        or default not in (0,255) or flags or pad or width*height>MAX_EDITABLE_MASK_PIXELS):
+        return None
+    return (ml,mt,mr-ml,mb-mt,default)
+
+
+def canvas_mask(mask, pixels, width, height):
+    left,top,w,h,default=mask
+    if (left,top,w,h)==(0,0,width,height):
+        return pixels
+    alpha=bytearray(bytes((default,))*(width*height))
+    for y in range(h):
+        dst=(y+top)*width+left
+        alpha[dst:dst+w]=pixels[y*w:(y+1)*w]
+    return alpha
 
 
 def decode_name(extra, default, only_name=False):
@@ -140,12 +153,13 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
         if (sig,clipping,pad)!=(b'8BIM',0,0) or blend not in supported or (flags & 24)==24:
             raise ValueError('This Photoshop blend mode or clipping configuration is unsupported.')
         extra=info.section();mask=extra.section()
+        placement=None
         if mask.remaining() or mask_channel:
-            if not allow_mask or not simple_raster_mask(mask,(top,left,bottom,right),width,height,ids):
+            if not allow_mask or not (placement:=simple_raster_mask(mask,(top,left,bottom,right),width,height,ids)):
                 raise ValueError('Unsupported PSD layer mask.')
             masked_count+=1
         name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair)
-        records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':mask_channel})
+        records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':placement})
         if blend_pair:
             records[-1]['blendMode'] = {b'mul ':'multiply',b'scrn':'screen',b'norm':'normal'}[blend]
     if allow_mask and (masked_count!=1 or count+1>max_layers or (count+1)*width*height>MAX_RENDERED_PIXELS):
@@ -256,14 +270,15 @@ def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False, pr
     w,h,records,reader=metadata(data,max_layers,allow_mask)
     for i,record in enumerate(records):
         _,_,lw,lh=record['bounds']
-        channels={k:decode_channel(reader.take(n),lw,lh) for k,n in record['channels']}
+        placement=record['mask']
+        channels={k:decode_channel(reader.take(n),*(placement[2:4] if k==-2 else (lw,lh))) for k,n in record['channels']}
         path=directory/f'layer-{i}.png'
         image(path,w,h,dict(record,opacity=255) if preserve_opacity else record,channels,profile)
         record['path']=path
         if record['mask']:
             target=directory/f'mask-{i}.png'
             zeros=bytes(w*h)
-            image(target,w,h,{'bounds':(0,0,w,h),'opacity':255},{0:zeros,1:zeros,2:zeros,-1:channels[-2]})
+            image(target,w,h,{'bounds':(0,0,w,h),'opacity':255},{0:zeros,1:zeros,2:zeros,-1:canvas_mask(placement,channels[-2],w,h)})
             record['mask_path']=target
     if reader.remaining()>1 or any(reader.take(reader.remaining())):
         raise ValueError('Unexpected data at the end of the Photoshop layer section.')

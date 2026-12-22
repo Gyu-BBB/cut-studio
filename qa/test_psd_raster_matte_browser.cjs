@@ -120,7 +120,37 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const refusal=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/psd/export-raster-mask');
   await p.click('#psd-matte-export');assert.equal((await refusal).status(),400);
   const unmasked=await exportFrame();assert.deepEqual(unmasked.map(p=>p[3]),[192,192,192]);
+
+  for(const fill of [0,255]){
+   id='psd-positioned-'+fill;assert.ok((await newDoc()).ok);await reopen();
+   const offsetPsd=path.join(c.store,id+'.psd');
+   cp.execFileSync('python3',['-B','-c',
+    'from qa.test_psd_raster_matte import sample; import sys; f=int(sys.argv[2]); open(sys.argv[1],"wb").write(sample(rect=(180,310,480,970),default=f,zip_mask=f==255))',offsetPsd,String(fill)],
+    {cwd:path.resolve(__dirname,'..')});
+   const initialCount=fileSet().length;
+   await ask(offsetPsd);
+   assert.match(await p.$eval(dialog,n=>n.textContent),/마스크 위치와 바깥 영역/);
+   assert.equal(await p.$$eval(dialog+' .psd-report-actions button',buttons=>buttons.length),2);
+   assert.equal(fileSet().length,initialCount);
+   await p.$eval(dialog+' .psd-report-actions button:last-child',b=>b.focus());await p.keyboard.press('Enter');
+   await p.waitForFunction(()=>document.querySelectorAll('.tl-clip[data-kind=image]').length===2);
+   pr=await save();
+   const edited=pr.clips.find(l=>l.trackMatte), alpha=pr.clips.find(l=>l.trackId===edited.trackMatte.track);
+   assert.deepEqual(decode(source(edited.assetId)),previousColor);
+   const raster=decode(source(alpha.assetId));
+   for(let y=0;y<720;y++)for(let x=0;x<1280;x++){
+    const expected=y>=180&&y<480&&x>=310&&x<970?(x<530?0:x<750?128:255):fill;
+    assert.equal(raster[(y*1280+x)*4+3],expected);
+   }
+   await reopen();
+   assert.deepEqual((await exportFrame()).map(p=>p[3]),[fill?192:0,96,fill?192:0]);
+   await p.$eval('.tl-clip[data-clip-id="'+edited.id+'"]',n=>n.focus());await p.keyboard.press('Enter');
+   await p.select('#track-matte-source','');
+   assert.ok(!(await save()).clips.find(l=>l.id===edited.id).trackMatte);
+   await reopen();
+   assert.deepEqual((await exportFrame()).map(p=>p[3]),[192,192,192]);
+  }
   assert.deepEqual(c.errors,[]);
-  console.log({maskedAlpha:masked.map(p=>p[3]),detachedAlpha:unmasked.map(p=>p[3]),sourceAlpha:192,filesPreserved:true});
+  console.log({maskedAlpha:masked.map(p=>p[3]),detachedAlpha:unmasked.map(p=>p[3]),sourceAlpha:192,positionedMasks:[0,255],filesPreserved:true});
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
