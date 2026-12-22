@@ -1,20 +1,28 @@
-// QA only: concrete Apple N-band EQ, no enumeration or supplied plug-in code.
+// App-owned optional helper: concrete Apple N-band EQ, no enumeration or supplied plug-in code.
 import AVFoundation
 import AudioToolbox
 import Darwin
 import Foundation
 
-private let frameLimit = 24_000
+private let frameLimit = 480_000
 private let frameBytes = 8 // two interleaved little-endian Float32 channels
 private let block: AVAudioFrameCount = 512
 
 private enum Failure: Error { case contract, engine }
 
+private func permitted(_ mode: String) -> Bool {
+    #if QA_FAILURE
+    return mode == "--render" || mode == "--qa-reject-result"
+    #else
+    return mode == "--render"
+    #endif
+}
+
 private func process(_ args: [String]) throws -> (Data, Bool) {
     guard args.count == 5, args[0] == "--frames", args[2] == "--gain-db",
           let count = Int(args[1]), (1...frameLimit).contains(count),
           let gain = Int(args[3]), [-6, 0, 6].contains(gain),
-          args[4] == "--render" || args[4] == "--qa-reject-result"
+          permitted(args[4])
     else { throw Failure.contract }
 
     let byteCount = count * frameBytes
@@ -37,7 +45,7 @@ private func process(_ args: [String]) throws -> (Data, Bool) {
             for ch in 0..<2 {
                 let word = buf.loadUnaligned(fromByteOffset: frameBytes * i + ch * 4, as: UInt32.self)
                 let x = Float(bitPattern: UInt32(littleEndian: word))
-                guard x.isFinite, abs(x) <= 0.5 else { throw Failure.contract }
+                guard x.isFinite, abs(x) <= 1 else { throw Failure.contract }
                 signal[ch][i] = x
             }
         }

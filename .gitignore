@@ -15,3 +15,6 @@ node_modules/
 *.swp
 
 /.venv-mcp/
+
+/.apple-eq-local-v1/
+/.apple-eq-stage-*/

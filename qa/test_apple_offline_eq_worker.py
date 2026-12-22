@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-SOURCE = Path(__file__).resolve().parent / 'fixtures/apple_offline_eq_worker.swift'
+SOURCE = Path(__file__).resolve().parents[1] / 'native/apple_offline_eq_worker.swift'
 RECIPE = {'schema': 'cut-studio.qa.apple-eq.v1', 'gainDb': 6}
 FRAMES = 24000
 SAMPLE_RATE = 48000
@@ -25,7 +25,7 @@ class BuiltinEQ:
         self.scratch = scratch
         self.binary = scratch / 'apple_offline_eq_worker'
         subprocess.run(['/usr/bin/swiftc', '-module-cache-path', str(scratch / 'swift-cache'),
-                        '-O', str(SOURCE), '-o', str(self.binary)], cwd=scratch,
+                        '-D', 'QA_FAILURE', '-O', str(SOURCE), '-o', str(self.binary)], cwd=scratch,
                        check=True, capture_output=True, timeout=90, env=ENV)
 
     def run(self, frames, gain, pcm, reject=False):

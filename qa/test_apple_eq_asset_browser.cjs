@@ -1,0 +1,90 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {launch}=require('./test_audio_meter_browser.cjs');
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
+const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{timeout:15000});
+(async()=>{
+ const c=await launch(),p=c.page,receipt=path.resolve(__dirname,'../.apple-eq-local-v1/receipt.json');
+ const goodReceipt=fs.readFileSync(receipt);
+ try{
+  const tiny=path.join(c.store,'wooden-synthetic.wav'),loud=path.join(c.store,'headroom-control.wav');
+  function fixture(file,amp){
+   const x=`${amp}*sin(2*PI*1000*t)`;
+   run(['-f','lavfi','-i',`aevalsrc=${x}+0.025*sin(2*PI*250*t)|${x}+0.020*sin(2*PI*4000*t):s=48000:d=0.5`,
+        '-c:a','pcm_s16le','-threads','1',file]);
+  }
+  fixture(tiny,.1);fixture(loud,.74);
+  const send=(route,body,name)=>fetch(c.info+route,{method:'POST',headers:{'X-Cut-Studio':'local',
+   'Content-Type':name?'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{})},
+   body:name?body:JSON.stringify(body)});
+  const sources=[];
+  for(const f of [tiny,loud]){
+   const r=await send('api/assets',fs.readFileSync(f),path.basename(f));
+   assert.equal(r.status,201,await r.clone().text());sources.push((await r.json()).asset);
+  }
+  const [quiet,peak]=sources,id='qa-apple-fixed-eq',media=path.join(c.store,'media');
+  const original=fs.readFileSync(path.join(media,quiet.id+'.wav'));
+  const project={id,name:id,version:1,width:1280,height:720,fps:30,assets:sources,
+   tracks:[{id:'a',name:'Audio',type:'audio'}],
+   clips:[{id:'a1',kind:'audio',trackId:'a',assetId:quiet.id,start:0,sourceIn:0,duration:.5}]};
+  assert.equal((await send('api/save',project)).status,200);
+  const saved=path.join(c.store,'projects',id+'.cutstudio.json'),before=fs.readFileSync(saved);
+  const inventory=()=>fs.readdirSync(media).sort();
+  const originalInventory=inventory();
+  assert.equal((await send('api/assets/apple-eq',{assetId:quiet.id,gainDb:6,approve:false})).status,400);
+  assert.equal((await send('api/assets/apple-eq',{assetId:quiet.id,gainDb:9,approve:true})).status,400);
+  // An ordinary mismatched build receipt, not a replacement/exploit executable.
+  fs.writeFileSync(receipt,JSON.stringify({...JSON.parse(goodReceipt),workerSize:1}));
+  assert.equal((await (await fetch(c.info+'api/assets/apple-eq')).json()).available,false);
+  assert.equal((await send('api/assets/apple-eq',{assetId:quiet.id,gainDb:6,approve:true})).status,400);
+  assert.deepEqual(inventory(),originalInventory);
+  fs.writeFileSync(receipt,goodReceipt);
+
+  await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===2);
+  await p.click('#apple-eq-open');await p.waitForFunction(()=>document.querySelectorAll('#apple-eq-source option').length===3);
+  assert.equal(await p.$eval('#apple-eq-create',n=>n.disabled),true);
+  await p.select('#apple-eq-source',peak.id);await p.select('#apple-eq-gain','6');await p.click('#apple-eq-approved');
+  await p.click('#apple-eq-create');
+  await p.waitForFunction(()=>document.querySelector('#apple-eq-status').textContent.includes('클리핑'));
+  assert.deepEqual(inventory(),originalInventory);
+  await p.select('#apple-eq-source',quiet.id);
+  assert.equal(await p.$eval('#apple-eq-create',n=>n.disabled),true);
+  await p.click('#apple-eq-approved');
+  const done=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/assets/apple-eq')&&r.ok());
+  await p.click('#apple-eq-create');
+  const response=await done;assert.equal(response.status(),201);
+  const {asset}=await response.json();assert.notEqual(asset.id,quiet.id);
+  assert.deepEqual(asset.appleEq,{sourceId:quiet.id,gainDb:6,centerHz:1000,bandwidthOctaves:.5,frames:24000});
+  await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
+  assert.deepEqual(fs.readFileSync(saved),before); // doesn't auto-save or retarget the clip
+  const eqPath=path.join(media,asset.id+'.wav');
+  const s=JSON.parse(execFileSync(probe,['-v','error','-show_streams','-of','json',eqPath],{encoding:'utf8'})).streams[0];
+  assert.deepEqual([s.codec_name,s.channels,s.sample_rate,s.duration_ts],['pcm_s24le',2,'48000',24000]);
+  const decode=file=>run(['-i',file,'-vn','-c:a','pcm_f32le','-f','f32le','-']);
+  const source=decode(path.join(media,quiet.id+'.wav')),processed=decode(eqPath);
+  assert.equal(source.length,processed.length);
+  function amp(buf,hz,ch){
+   let re=0,im=0;
+   for(let i=4800;i<24000;i++){
+    const v=buf.readFloatLE(i*8+ch*4),t=i*2*Math.PI*hz/48000;
+    re+=v*Math.cos(t);im+=v*Math.sin(t);
+   }
+   return Math.hypot(re,im);
+  }
+  for(const [hz,ch,goal] of [[1000,0,6],[1000,1,6],[250,0,0],[4000,1,0]]){
+   const db=20*Math.log10(amp(processed,hz,ch)/amp(source,hz,ch));
+   assert.ok(Math.abs(db-goal)<.25,JSON.stringify({hz,ch,db}));
+  }
+  await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
+  const roundtrip=JSON.parse(fs.readFileSync(saved));assert.equal(roundtrip.clips[0].assetId,quiet.id);
+  assert.deepEqual(roundtrip.assets.find(a=>a.id===asset.id).appleEq,asset.appleEq);
+  assert.deepEqual(fs.readFileSync(path.join(media,quiet.id+'.wav')),original);
+  const served=await fetch(c.info+'media/'+asset.id);assert.equal(served.status,200);
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()),fs.readFileSync(eqPath));
+  assert.deepEqual(c.errors,[]);
+  console.log('Mac Apple AU EQ: validated optional helper, cloned registered WAV, actual PCM and unchanged original/timeline, bad receipt and peak both refused.');
+ }finally{fs.writeFileSync(receipt,goodReceipt);await c.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

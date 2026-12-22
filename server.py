@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import marker_placement
+import marker_placement, apple_eq_local
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
@@ -45,7 +45,7 @@ import aaf_inspect
 import aaf_export
 import aaf_relink
 
-UI_ASSETS = {'marker-placement.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'apple-eq.js','marker-placement.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 WAV_EXPORT='wavPcm24'
 EXPORT_PROFILES = {
@@ -1672,6 +1672,7 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-90'})
+            if route=='/api/assets/apple-eq':return self.payload(200,{'available':apple_eq_local.available()})
             if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
             if route=='/api/hardware-diagnostics':
                 with LOCK:
@@ -2041,6 +2042,30 @@ class Handler(BaseHTTPRequestHandler):
                 if (a.get('previewFilename') and not a.get('originalClockPreview')) or a.get('type')!='video':
                     raise ValueError(source_df.UNAVAILABLE)
                 return self.payload(200,{'clock':source_df.verify(path,FFPROBE,file_input)})
+            if self.path=='/api/assets/apple-eq':
+                req=json.loads(self.data(2048))
+                if (type(req) is not dict or set(req)!={'assetId','gainDb','approve'}
+                        or req['approve'] is not True or not cleanid(req['assetId'])):
+                    raise ValueError('Apple EQ 사본의 원본과 설정을 확인한 뒤 동의하세요.')
+                source,source_path=read_asset(req['assetId'])
+                aid=uuid.uuid4().hex
+                with tempfile.TemporaryDirectory(prefix='.apple-eq-media-',dir=MEDIA) as d:
+                    temp=Path(d)
+                    wave=temp/'derived.wav'
+                    proof=apple_eq_local.derive(source,source_path,req['gainDb'],wave)
+                    name='Apple EQ '+('+6' if proof['gainDb']>0 else '-6')+' dB · '+Path(source['name']).stem[:40]+'.wav'
+                    result=store_media(wave,aid,name,media_dir=temp,source_ext='.wav')
+                    item=temp/(aid+'.json')
+                    metadata=load(item)
+                    metadata['appleEq']={'sourceId':source['id'],**proof}
+                    write_json(item,metadata)
+                    output=MEDIA/(aid+'.wav')
+                    os.link(temp/(aid+'.wav'),output)
+                    try:os.link(item,MEDIA/item.name)
+                    except OSError:
+                        output.unlink(missing_ok=True)
+                        raise ValueError(apple_eq_local.FAILED) from None
+                return self.payload(201,{'asset':{**result,'appleEq':metadata['appleEq']}})
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=MAX_FILE:raise ValueError('한 파일은 최대 4GiB까지 가져올 수 있어요.')

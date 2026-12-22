@@ -1,0 +1,170 @@
+"""Only the app-owned Apple NBandEQ helper. Runtime never compiles or enumerates AUs."""
+import array
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import wave
+
+ROOT=Path(__file__).resolve().parent
+SOURCE=ROOT/'native/apple_offline_eq_worker.swift'
+INSTALL=ROOT/'.apple-eq-local-v1'
+SCHEMA='cut-studio.fixed-apple-eq-build-v1'
+ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C'}
+RATE=48000
+LIMIT_FRAMES=10*RATE
+MAX_WAV=LIMIT_FRAMES*4+65536
+MAX_BIN=2*1024*1024
+MACH_ARM64=b'\xcf\xfa\xed\xfe\x0c\x00\x00\x01'
+GAINS=(-6,6)  # legacy test worker also permits neutral bypass
+LOCK=threading.Lock()
+UNAVAILABLE='선택형 Apple EQ 작업기가 없거나 검증되지 않았어요. 앱은 자동으로 빌드하거나 설치하지 않아요.'
+INPUT='등록된 10초 이하 48 kHz 16비트 스테레오 PCM WAV만 지원해요.'
+FAILED='Apple EQ 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.'
+PEAK='처리 후 신호가 WAV 범위를 넘어요. 클리핑을 피하려고 사본을 만들지 않았어요.'
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_owned(dfd,name,mode,limit):
+    fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=dfd)
+    with os.fdopen(fd,'rb') as f:
+        st=os.fstat(f.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or stat.S_IMODE(st.st_mode)!=mode
+                or st.st_nlink!=1 or not 0<st.st_size<=limit):
+            raise ValueError(UNAVAILABLE)
+        data=f.read(limit+1)
+        if len(data)!=st.st_size:raise ValueError(UNAVAILABLE)
+        return data
+
+
+def _expected(worker):
+    if not worker.startswith(MACH_ARM64):raise ValueError(UNAVAILABLE)
+    return {'schema':SCHEMA,'arch':'arm64','sourceSha256':_digest(SOURCE.read_bytes()),
+            'workerSha256':_digest(worker),'workerSize':len(worker)}
+
+
+def checked_worker():
+    if sys.platform!='darwin' or platform.machine()!='arm64':raise ValueError(UNAVAILABLE)
+    try:
+        dfd=os.open(INSTALL,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            ds=os.fstat(dfd)
+            if ds.st_uid!=os.getuid() or stat.S_IMODE(ds.st_mode)!=0o700:raise ValueError(UNAVAILABLE)
+            text=_read_owned(dfd,'receipt.json',0o600,1024)
+            worker=_read_owned(dfd,'worker',0o700,MAX_BIN)
+            def unique(pairs):
+                fields=dict(pairs)
+                if len(fields)!=len(pairs):raise ValueError(UNAVAILABLE)
+                return fields
+            if json.loads(text,object_pairs_hook=unique)!=_expected(worker):raise ValueError(UNAVAILABLE)
+            return worker
+        finally:
+            os.close(dfd)
+    except (OSError,ValueError,RecursionError) as error:
+        raise ValueError(UNAVAILABLE) from error
+
+
+def available():
+    try:checked_worker();return True
+    except ValueError:return False
+
+
+def build():
+    """Explicit operator-only setup, never called from the HTTP application."""
+    if sys.platform!='darwin' or platform.machine()!='arm64' or INSTALL.exists() or INSTALL.is_symlink():
+        raise ValueError('Apple Silicon macOS와 작업기가 없는 앱 폴더에서만 빌드할 수 있어요.')
+    with tempfile.TemporaryDirectory(prefix='.apple-eq-stage-',dir=ROOT) as d:
+        scratch=Path(d); artifact=scratch/'artifact'
+        artifact.mkdir(mode=0o700)
+        worker=artifact/'worker'
+        source_sha=_digest(SOURCE.read_bytes())
+        subprocess.run(['/usr/bin/swiftc','-module-cache-path',str(scratch/'cache'),'-O',
+                        str(SOURCE),'-o',str(worker)],check=True,timeout=120,stdin=subprocess.DEVNULL,
+                       env=ENV,cwd=scratch)
+        worker.chmod(0o700)
+        with worker.open('rb') as f:body=f.read(MAX_BIN+1)
+        receipt=_expected(body)
+        if len(body)>MAX_BIN or receipt['sourceSha256']!=source_sha:raise ValueError(UNAVAILABLE)
+        fd=os.open(artifact/'receipt.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w') as f:json.dump(receipt,f,sort_keys=True)
+        if INSTALL.exists() or INSTALL.is_symlink():raise ValueError(UNAVAILABLE)
+        os.rename(artifact,INSTALL)
+    if not available():raise ValueError(UNAVAILABLE)
+
+
+def _read_pcm(asset,path):
+    if asset.get('type')!='audio' or path.suffix.lower()!='.wav':
+        raise ValueError(INPUT)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not 44<=st.st_size<=MAX_WAV:raise ValueError(INPUT)
+        with os.fdopen(os.dup(fd),'rb') as f, wave.open(f,'rb') as w:
+            n=w.getnframes()
+            if (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getcomptype())!=(2,2,RATE,'NONE'):
+                raise ValueError(INPUT)
+            if not 1<=n<=LIMIT_FRAMES or asset.get('aafPcmSource')!={'samples':n}:raise ValueError(INPUT)
+            raw=w.readframes(n)
+            if len(raw)!=n*4:raise ValueError(INPUT)
+    except (wave.Error,EOFError) as error:
+        raise ValueError(INPUT) from error
+    finally:
+        os.close(fd)
+    vals=array.array('h');vals.frombytes(raw)
+    if sys.byteorder!='little':vals.byteswap()
+    pcm=array.array('f',(x/32768 for x in vals))
+    if sys.byteorder!='little':pcm.byteswap()
+    return n,pcm.tobytes()
+
+
+def derive(asset,path,gain,target):
+    if type(gain) is not int or gain not in GAINS:raise ValueError(INPUT)
+    if not LOCK.acquire(blocking=False):raise ValueError(FAILED)
+    try:
+        n,pcm=_read_pcm(asset,path)
+        worker=checked_worker()
+        with tempfile.TemporaryDirectory(prefix='cut-apple-eq-worker-') as stage:
+            program=Path(stage)/'worker'
+            fd=os.open(program,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o700)
+            with os.fdopen(fd,'wb') as f:f.write(worker)
+            try:
+                out=subprocess.run([str(program),'--frames',str(n),'--gain-db',str(gain),'--render'],
+                                   input=pcm,capture_output=True,timeout=15,env=ENV,cwd=stage)
+            except (OSError,subprocess.TimeoutExpired) as error:
+                raise ValueError(FAILED) from error
+        if out.returncode or out.stderr or len(out.stdout)!=n*8:raise ValueError(FAILED)
+        values=array.array('f');values.frombytes(out.stdout)
+        if sys.byteorder!='little':values.byteswap()
+        scale=1<<23
+        result=bytearray()
+        for sample in values:
+            if not math.isfinite(sample):raise ValueError(FAILED)
+            i=round(sample*scale)
+            if not -scale<=i<scale:raise ValueError(PEAK)
+            result.extend(i.to_bytes(3,'little',signed=True))
+        with wave.open(str(target),'wb') as w:
+            w.setparams((2,3,RATE,n,'NONE','not compressed'))
+            w.writeframes(result)
+        return {'gainDb':gain,'centerHz':1000,'bandwidthOctaves':.5,'frames':n}
+    finally:
+        LOCK.release()
+
+
+if __name__=='__main__':
+    if sys.argv[1:]!=['--build']:
+        sys.exit('Explicit local build: python3 -I -B apple_eq_local.py --build')
+    try:
+        build()
+    except (ValueError,OSError,subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    print('Built optional app-local Apple EQ. No third-party plugs or installs.')
