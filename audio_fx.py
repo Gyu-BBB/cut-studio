@@ -27,7 +27,7 @@ def normalize(value):
                       'q':_bounded(e.get('q'),1,.2,10),
                       'gain':_bounded(e.get('gain'),0,-18,18)})
     comp=_obj(params.get('compressor'));lim=_obj(params.get('limiter'))
-    hum=_obj(params.get('dehum'));ess=_obj(params.get('deesser'))
+    hum=_obj(params.get('dehum'));ess=_obj(params.get('deesser'));noise=_obj(params.get('noiseReduction'))
     return {'eq':{'enabled':eq.get('enabled') is True,'bands':bands},
             'compressor':{'enabled':comp.get('enabled') is True,
                           'threshold':_bounded(comp.get('threshold'),-18,-48,0),
@@ -36,6 +36,9 @@ def normalize(value):
                           'release':_bounded(comp.get('release'),130,20,1000)},
             'limiter':{'enabled':lim.get('enabled') is True,
                        'ceiling':_bounded(lim.get('ceiling'),-1,-18,0)},
+            'noiseReduction':{'enabled':noise.get('enabled') is True,
+                              'threshold':_bounded(noise.get('threshold'),-36,-55,-20),
+                              'depth':_bounded(noise.get('depth'),12,3,24)},
             'dehum':{'enabled':hum.get('enabled') is True,
                      'frequency':60 if hum.get('frequency')==60 and type(hum.get('frequency')) in (int,float) else 50},
             'deesser':{'enabled':ess.get('enabled') is True,
@@ -59,6 +62,12 @@ def filter_suffix(raw):
         stages.append(f"adynamicequalizer=mode=cutabove:dfrequency={center:.5f}:dqfactor=1.5:"
                       f"tfrequency={center:.5f}:tqfactor=1.5:threshold={level:.8f}:"
                       f"attack=4:release=70:ratio=4:range={limit:.8f}:auto=off")
+    noise=p['noiseReduction']
+    if noise['enabled']:
+        threshold=10**(noise['threshold']/20)
+        minimum=10**(-noise['depth']/20)
+        stages.append(f"agate=mode=downward:threshold={threshold:.8f}:range={minimum:.8f}:"
+                      "ratio=2:attack=8:release=100:knee=2:detection=rms:link=maximum")
     if eq['enabled']:
         for band in eq['bands']:
             if band['gain']:

@@ -30,7 +30,7 @@ assert.equal(plan({...base,mode:'roll-out',delta:31}).error,'sequence');
 assert.equal(plan({...base,mode:'roll-out',assets:[{id:'a',duration:3}],delta:1}).error,'source');
 assert.equal(plan({...base,clips:replace(1,{transformKeys:{opacity:[{t:.1,v:1}]}})}).error,'effects');
 assert.equal(plan({...base,mode:'roll-out',clips:replace(2,{fadeOut:frames(2)})}).error,'effects');
-for(const fx of ['dehum','deesser']){
+for(const fx of ['dehum','deesser','noiseReduction']){
  assert.equal(plan({...base,clips:replace(1,{audioFX:{[fx]:{enabled:true}}})}).error,'effects');
 }
 const fixed=make({clips:[clip('left',0,30,0,'image'),clip('middle',30,30,0,'text'),clip('right',60,30,0,'text')],assets:[]});

@@ -19,7 +19,7 @@
   function timeDependent(clip){
     return clip.endX!=null||clip.endY!=null||hasKeys(clip.motionKeys)||hasKeys(clip.transformKeys)||hasKeys(clip.maskKeys)
       ||['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>clip[k]>0)
-      ||(timed(clip)&&(clip.audioFX?.compressor?.enabled===true||clip.audioFX?.dehum?.enabled===true||clip.audioFX?.deesser?.enabled===true||
+      ||(timed(clip)&&(clip.audioFX?.compressor?.enabled===true||clip.audioFX?.dehum?.enabled===true||clip.audioFX?.deesser?.enabled===true||clip.audioFX?.noiseReduction?.enabled===true||
         (clip.audioFX?.eq?.enabled===true&&clip.audioFX.eq.bands?.some(b=>b.gain))));
   }
   function plan({clips,targetId,mode,start,length,fps,maxFrame,newId}){

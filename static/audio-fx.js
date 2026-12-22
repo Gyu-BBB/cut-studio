@@ -9,6 +9,7 @@
         note:'Clip effects before volume. Compressor response can differ between preview and export.',
         hard:'Peak limit clips samples above the ceiling; it can add distortion.',
         hum:'50/60 Hz hum removal', ess:'De-esser', depth:'Maximum cut (dB)', mains:'Mains frequency (Hz)',
+        noise:'Low-level noise reduction', noiseNote:'Softly lowers quiet background noise before EQ; does not remove noise beneath loud speech. Preview requires AudioWorklet.',
         cleanup:'De-esser preview requires AudioWorklet. Detection and attenuation may vary slightly in export.'},
     ko:{heading:'오디오 효과',eq:'3밴드 파라메트릭 EQ',comp:'클립 컴프레서',lim:'하드 피크 제한',
         frequency:'주파수 (Hz)',q:'Q',gain:'게인 (dB)',threshold:'문턱값 (dBFS)',ratio:'비율',
@@ -16,12 +17,13 @@
         note:'클립 볼륨 전에 적용합니다. 컴프레서 반응은 미리보기와 출력에서 다를 수 있어요.',
         hard:'상한보다 큰 샘플을 잘라내므로 왜곡이 생길 수 있어요.',
         hum:'50/60Hz 험 제거',ess:'디에서 · 치찰음 감소',depth:'최대 감소량 (dB)',mains:'전원 주파수 (Hz)',
+        noise:'저레벨 잡음 감소',noiseNote:'EQ 전에 조용한 구간의 배경 잡음을 부드럽게 줄입니다. 큰 음성에 겹친 잡음은 제거하지 못해요. 미리보기는 AudioWorklet이 필요합니다.',
         cleanup:'디에서 미리보기에는 AudioWorklet이 필요합니다. 출력의 검출·감쇠 반응은 다를 수 있어요.'}
   };
   const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
   const safe=(v,d,a,b)=>{if(typeof v==='boolean'||v==null||v==='')return d;const n=Number(v);return Number.isFinite(n)?Math.min(b,Math.max(a,n)):d;};
   function normalize(value){
-    const args=obj(value), e=obj(args.eq), c=obj(args.compressor), l=obj(args.limiter), h=obj(args.dehum), s=obj(args.deesser);
+    const args=obj(value), e=obj(args.eq), c=obj(args.compressor), l=obj(args.limiter), h=obj(args.dehum), s=obj(args.deesser), n=obj(args.noiseReduction);
     return {eq:{enabled:e.enabled===true,bands:FREQ.map((f,i)=>{
           const b=obj(Array.isArray(e.bands)?e.bands[i]:null);
           return {frequency:safe(b.frequency,f,30,16000),q:safe(b.q,1,.2,10),gain:safe(b.gain,0,-18,18)};
@@ -29,6 +31,7 @@
         compressor:{enabled:c.enabled===true,threshold:safe(c.threshold,-18,-48,0),ratio:safe(c.ratio,3,1,20),
                     attack:safe(c.attack,12,1,100),release:safe(c.release,130,20,1000)},
         limiter:{enabled:l.enabled===true,ceiling:safe(l.ceiling,-1,-18,0)},
+        noiseReduction:{enabled:n.enabled===true,threshold:safe(n.threshold,-36,-55,-20),depth:safe(n.depth,12,3,24)},
         dehum:{enabled:h.enabled===true,frequency:h.frequency===60?60:50},
         deesser:{enabled:s.enabled===true,frequency:safe(s.frequency,6500,4500,9500),
                  threshold:safe(s.threshold,-20,-36,-8),depth:safe(s.depth,8,1,15)}};
@@ -60,16 +63,21 @@
     const before=states.get(m);
     if(!force&&(before?.raw===raw || (!before&&raw==null)))return;
     const data=normalize(raw), nodes=[];
-    const mod=data.deesser.enabled?prepare(ctx):null;
+    const mod=data.deesser.enabled||data.noiseReduction.enabled?prepare(ctx):null;
     const signature=JSON.stringify([data,!!mod?.ready]);
     if(before?.signature===signature){before.raw=raw;return;}
     try{
       if(data.dehum.enabled){
         const n=ctx.createBiquadFilter();n.type='notch';n.frequency.value=data.dehum.frequency;n.Q.value=12;nodes.push(n);
       }
-      if(mod?.ready){
+      if(data.deesser.enabled&&mod?.ready){
         nodes.push(new AudioWorkletNode(ctx,'cut-studio-deesser',{
           numberOfInputs:1,numberOfOutputs:1,processorOptions:data.deesser,
+        }));
+      }
+      if(data.noiseReduction.enabled&&mod?.ready){
+        nodes.push(new AudioWorkletNode(ctx,'cut-studio-noise-expander',{
+          numberOfInputs:1,numberOfOutputs:1,processorOptions:data.noiseReduction,
         }));
       }
       if(data.eq.enabled){
@@ -169,6 +177,10 @@
     const ess=group(t.ess,'deesser'), eg=make('div',ess.details,null,'cs-afx-grid');
     [['frequency',[4500,9500,50]],['threshold',[-36,-8,.5]],['depth',[1,15,.5]]].forEach(([k,range])=>entry(eg,['deesser',k],t[k],{range}));
     make('p',ess.details,t.cleanup);
+    const noise=group(t.noise,'noiseReduction'), ng=make('div',noise.details,null,'cs-afx-grid');
+    entry(ng,['noiseReduction','threshold'],t.threshold,{range:[-55,-20,.5]});
+    entry(ng,['noiseReduction','depth'],t.depth,{range:[3,24,.5]});
+    make('p',noise.details,t.noiseNote);
     const eq=group(t.eq,'eq');
     for(let i=0;i<FREQ.length;i++){
       const band=make('div',eq.details,null,'cs-afx-grid cs-afx-band');
@@ -188,7 +200,7 @@
         if(check){input.checked=find(state);continue;}
         if(replaced||document.activeElement!==input)input.value=String(find(state));
       }
-      for(const g of [hum,ess,eq,comp,limiter]){
+      for(const g of [hum,ess,noise,eq,comp,limiter]){
         const on=state[g.key].enabled;
         g.flag.textContent=on?'●':'';
         if(replaced)g.details.open=on;

@@ -20,6 +20,17 @@ def freq(a,f):
     sp=sum(x*math.sin(2*math.pi*f*i/48000) for i,x in enumerate(a))
     return math.hypot(cp,sp)*2/len(a)
 class AudioEffectsTests(unittest.TestCase):
+    def test_noise_reduction_bounds_and_bypass(self):
+        self.assertEqual(filter_suffix({'noiseReduction':{'enabled':'true','depth':12}}),'')
+        got=normalize({'noiseReduction':{'enabled':True,'threshold':'-5; anull','depth':100}})['noiseReduction']
+        self.assertEqual(got,{'enabled':True,'threshold':-36,'depth':24})
+        self.assertIn('detection=rms:link=maximum',filter_suffix({'noiseReduction':got}))
+        for amplitude,change in ((.003,-12),(.1,0)):
+            signal=f'{amplitude}*sin(2*PI*500*t)'
+            baseline=render(signal,None)
+            processed=render(signal,{'noiseReduction':{'enabled':True}})
+            self.assertAlmostEqual(20*math.log10(rms(processed)/rms(baseline)),change,delta=.25)
+
     def test_effective_engine_and_validation(self):
         self.assertEqual(filter_suffix(None),'')
         self.assertEqual(filter_suffix({'eq':{'enabled':False,'bands':[{'gain':12}]}}),'')

@@ -37,3 +37,37 @@ class CutStudioDeesser extends AudioWorkletProcessor {
   }
 }
 registerProcessor('cut-studio-deesser',CutStudioDeesser);
+
+
+/* Stereo-linked downward expansion with smoothed RMS and bounded attenuation. */
+class CutStudioNoiseExpander extends AudioWorkletProcessor {
+  constructor({processorOptions:p}){
+    super();
+    this.attack=Math.exp(-1/(.008*sampleRate));
+    this.release=Math.exp(-1/(.100*sampleRate));
+    this.gainSmooth=Math.exp(-1/(.003*sampleRate));
+    this.threshold=10**(p.threshold/20);
+    this.floor=10**(-p.depth/20);
+    this.power=0;this.gain=1;this.stopped=false;
+    this.port.onmessage=e=>{if(e.data==='stop')this.stopped=true;};
+  }
+  process([input],[output]){
+    if(this.stopped)return false;
+    if(!output?.length)return true;
+    let power=this.power,gain=this.gain;
+    for(let i=0;i<output[0].length;i++){
+      let peak=0;
+      for(const src of input??[])peak=Math.max(peak,src[i]*src[i]);
+      const k=peak>power?this.attack:this.release;
+      power=peak+(power-peak)*k;
+      const rms=Math.sqrt(Math.max(0,power));
+      const ratio=rms/this.threshold;
+      const target=Math.max(this.floor,Math.min(1,ratio));
+      gain=target+(gain-target)*this.gainSmooth;
+      for(let ch=0;ch<output.length;ch++)output[ch][i]=(input?.[ch]?.[i]??0)*gain;
+    }
+    this.power=power;this.gain=gain;
+    return true;
+  }
+}
+registerProcessor('cut-studio-noise-expander',CutStudioNoiseExpander);

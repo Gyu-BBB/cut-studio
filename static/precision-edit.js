@@ -8,7 +8,7 @@
  const hasKeys=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'&&Object.values(value).some(a=>Array.isArray(a)&&a.length);
  const dynamic=c=>c.endX!=null||c.endY!=null||hasKeys(c.motionKeys)||hasKeys(c.transformKeys)||hasKeys(c.maskKeys)
    ||['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>c[k]>0)
-   ||c.audioFX?.dehum?.enabled===true||c.audioFX?.deesser?.enabled===true
+   ||c.audioFX?.dehum?.enabled===true||c.audioFX?.deesser?.enabled===true||c.audioFX?.noiseReduction?.enabled===true
    ||c.audioFX?.compressor?.enabled===true
    ||c.audioFX?.eq?.enabled===true&&c.audioFX.eq.bands?.some(b=>b.gain);
  function plan({clips,tracks,assets,clipId,mode,delta,fps,maxFrame}){
