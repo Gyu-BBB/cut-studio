@@ -1373,8 +1373,9 @@
           mask.path(draw,c,aw*size,ah*size,mx,my,mask.pose(c.maskSimilarity,fraction));
           draw.clip('evenodd');
         }
-        if(c.brightness||(c.contrast??1)!==1||(c.saturation??1)!==1)
-          draw.filter='brightness('+(1+c.brightness)+') saturate('+(c.saturation??1)+') contrast('+(c.contrast??1)+')';
+        const brightness=viz.brightness??c.brightness;
+        if(brightness||(c.contrast??1)!==1||(c.saturation??1)!==1)
+          draw.filter='brightness('+(1+brightness)+') saturate('+(c.saturation??1)+') contrast('+(c.contrast??1)+')';
         let adjusted;
         try{adjusted=window.CutStudioAdjustment?.apply(project,c,media,aw,ah)??media;}
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}

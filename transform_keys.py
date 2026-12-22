@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 from motion import MAX_KEYS, EASES, _n, _ease, _ease_expr
 
-RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1)}
-FALLBACK = {'scale':1, 'rotation':0, 'opacity':1}
+RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1), 'brightness': (-.5,.5)}
+FALLBACK = {'scale':1, 'rotation':0, 'opacity':1, 'brightness':0}
 MAX_ANIMATED_PIXELS = 20_000_000
 
 
@@ -64,6 +64,16 @@ def _expr(keys, start, duration, time='t'):
     return result
 
 
+MAX_BRIGHTNESS_PIXEL_FRAMES=750_000_000
+
+
+def animated_brightness_filter(keys,start,duration):
+    """Apply the RGB-only multiplier at timeline PTS, without processing alpha."""
+    gain=f'(1+{_expr(keys,start,duration,time="T")})'
+    channels=':'.join(f"{p}='{p}(X,Y)*{gain}'" for p in 'rgb')
+    return f"format=gbrap,geq={channels}:a='alpha(X,Y)':interpolation=nearest,format=rgba"
+
+
 def build_transform_filters(clip,start,duration,base_width,base_height):
     """Return FFmpeg filters for a visual layer immediately before overlay.
 
@@ -72,6 +82,7 @@ def build_transform_filters(clip,start,duration,base_width,base_height):
     Returned filters always include final opacity, and never include an output label.
     """
     keys=normalize_transform_keys(clip.get('transformKeys'))
+    keys.pop('brightness',None)
     filters=[]
     cw,ch=base_width,base_height
     if 'scale' in keys:

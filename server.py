@@ -18,7 +18,7 @@ import mask_similarity
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
-from transform_keys import normalize_transform_keys, build_transform_filters
+from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, MAX_BRIGHTNESS_PIXEL_FRAMES
 
 ROOT = Path(__file__).resolve().parent
 APP_VERSION = (ROOT/'VERSION').read_text(encoding='ascii').strip()
@@ -831,7 +831,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -933,7 +933,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 chain += [f"gblur=sigma={fx['x']:.6f}:sigmaV={fx['y']:.6f}:steps=3"]
                             if fx['type']=='posterize':
                                 levels=fx['levels']-1
-                                chain += ['lutrgb=' + ':'.join(f"{k}='floor(val/255*{levels}+0.5)*255/{levels}'" for k in 'rgb')]
+                                color_chain += ['lutrgb=' + ':'.join(f"{k}='floor(val/255*{levels}+0.5)*255/{levels}'" for k in 'rgb')]
                             if fx['type']=='sharpen' and fx['amount']:
                                 chain += [sharpen_filter(fx)]
                             if fx['type']=='chromaKey':
@@ -953,7 +953,17 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
-                        if c['brightness']:
+                        brightness_keys=c.get('transformKeys',{}).get('brightness')
+                        dynamic_color=[]
+                        if brightness_keys:
+                            brightness_pixel_frames+=cw*ch*max(1,round(d*fps))
+                            if brightness_pixel_frames>MAX_BRIGHTNESS_PIXEL_FRAMES:
+                                raise ValueError('밝기 키프레임의 출력 계산량이 너무 커요. 해상도, 길이 또는 대상 클립 수를 줄이세요.')
+                            dynamic_color.append(animated_brightness_filter(brightness_keys,start,d))
+                            if not static_refined_mask:
+                                chain.extend(dynamic_color)
+                                dynamic_color=[]
+                        elif c['brightness']:
                             factor=1+c['brightness']
                             chain+=[f'colorchannelmixer=rr={factor}:gg={factor}:bb={factor}']
                         if any(c[k] for k in ('cropLeft','cropRight','cropTop','cropBottom')):
@@ -961,6 +971,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             t,b=(round(c[k]*ch) for k in ('cropTop','cropBottom'))
                             l=min(l,cw-1);r=min(r,cw-l-1);t=min(t,ch-1);b=min(b,ch-t-1)
                             chain += [f'crop={cw-l-r}:{ch-t-b}:{l}:{t}:exact=1',f'pad={cw}:{ch}:{l}:{t}:color=black@0']
+                        color_chain=dynamic_color if dynamic_color else chain
                         con,sat=c['contrast'],c['saturation']
                         if sat!=1:
                             terms=[]
@@ -968,7 +979,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 for src_ch,val in zip('rgb',(.213,.715,.072)):
                                     co=val*(1-sat)+(sat if dst==src_ch else 0)
                                     terms.append(f"{dst}{src_ch}={co:.8f}")
-                            chain += ['colorchannelmixer=' + ':'.join(terms)]
+                            color_chain += ['colorchannelmixer=' + ':'.join(terms)]
                         if con!=1:
                             chain += ['lutrgb=' + ':'.join(f"{k}='(val-128)*{con:.6f}+128'" for k in 'rgb')]
                         if c.get('maskCompound'):
@@ -1013,6 +1024,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if static_refined_mask:
                             # Cache the fully masked still once; fades and transform keyframes remain timed.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
+                        chain.extend(dynamic_color)
                     if c['fadeIn']:
                         chain += [f'fade=t=in:st={start:.6f}:d={c["fadeIn"]:.6f}:alpha=1']
                     if c['fadeOut']:
