@@ -28,7 +28,7 @@ function expected(p){
     'from srgb_still import _chunk',
     'f,icc,arr,alpha=sys.argv[1:]',
     'lines=json.loads(arr); channels=4 if alpha=="1" else 3',
-    'scan=b"\\0"+b"".join(bytes(lines[min(len(lines)-1,i//160)]+([255] if channels==4 else [])) for i in range(1280))',
+    'scan=b"\\0" + b"".join(bytes((a if len(a)==4 else [*a,255]) if channels==4 else a[:3]) for i in range(1280) for a in [lines[min(len(lines)-1,i//160)]])',
     'header=struct.pack(">IIBBBBB",1280,720,8,6 if channels==4 else 2,0,0,0)',
     'tag=_chunk(b"iCCP",b"Fixture\\0\\0"+zlib.compress(Path(icc).read_bytes())) if icc else b""',
     'Path(f).write_bytes(b"\\x89PNG\\r\\n\\x1a\\n"+_chunk(b"IHDR",header)+tag+_chunk(b"IDAT",zlib.compress(scan*720))+_chunk(b"IEND",b""))'
@@ -112,6 +112,75 @@ function expected(p){
   assert.deepEqual(Buffer.from(ordinaryAgain,'base64'),old);
   assert.deepEqual(fs.readFileSync(file),saved);assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),[]);
   for(const a of [lower,upper,bad,alpha,unknown])assert.deepEqual(fs.readFileSync(path.join(c.store,'media',a.id+'.png')),a.fixture);
+  const alphas=[0,64,128,192,255];
+  const p3alpha=await newPNG('p3-alpha.png','Display P3.icc',colors.map((c,i)=>[...c,alphas[i]]),true);
+  const srgbAlpha=await newPNG('srgb-alpha.png','sRGB Profile.icc',colors.map((c,i)=>[...c,alphas[i]]),true);
+  const untaggedAlpha=await newPNG('untagged-alpha.png','',colors.map((c,i)=>[...c,alphas[i]]),true);
+  const shotAlpha={...shot,id:'alpha-color-proof',name:'Alpha color fixture',
+    assets:[p3alpha,srgbAlpha,untaggedAlpha,lower].map(a=>({id:a.id})),
+    clips:[{id:'alphaPNG',trackId:'top',kind:'image',assetId:p3alpha.id,start:0,duration:1,x:.625,y:.6}]};
+  const saveAlpha=await post('api/save',shotAlpha);assert.ok(saveAlpha.ok,await saveAlpha.clone().text());
+  const alphaFile=path.join(c.store,'projects',shotAlpha.id+'.cutstudio.json'),alphaSaved=fs.readFileSync(alphaFile);
+  await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),shotAlpha.id);await p.reload({waitUntil:'networkidle0'});
+  await p.waitForFunction(()=>document.querySelector('#project-name').value==='Alpha color fixture');
+  await p.click('#open-still-formats');await p.select('#still-format-select','srgbAlpha');
+  const alphaDone=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/srgb-frame'&&r.status()===200);
+  await p.click('#save-still-format');await alphaDone;
+  let alphaName; for(let i=0;i<120&&!alphaName;i++){
+    alphaName=fs.readdirSync(dir).find(n=>n.endsWith('-srgb-alpha.png'));if(!alphaName)await wait();
+  }
+  assert.ok(alphaName);const alphaOutput=path.join(dir,alphaName);
+  execFileSync('/usr/bin/sips',['-x',profile,alphaOutput]);assert.deepEqual(fs.readFileSync(profile),fs.readFileSync(path.join(mac,'sRGB Profile.icc')));
+  const rgbaOf=f=>execFileSync(ff,['-v','error','-i',f,'-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],{maxBuffer:w*h*5});
+  const rgba=rgbaOf(alphaOutput);
+  assert.equal(rgba.length,w*h*4);
+  const alphaPixel=(x,y)=>[...rgba.subarray((y*w+x)*4,(y*w+x)*4+4)];
+  assert.deepEqual(alphaPixel(159,400),[0,0,0,0]);assert.deepEqual(alphaPixel(600,71),[0,0,0,0]);
+  let alphaWorst=0;
+  for(let i=0;i<colors.length;i++){
+    const actual=alphaPixel(160+i*160+80,400),expectedColor=expected(colors[i]);
+    assert.equal(actual[3],alphas[i]);
+    for(let j=0;j<3;j++)alphaWorst=Math.max(alphaWorst,Math.abs(expectedColor[j]-actual[j]));
+  }
+  assert.ok(alphaWorst<=2,JSON.stringify({alphaWorst,alpha:alphaPixel(240,400)}));
+  const originalAlpha=rgbaOf(path.join(c.store,'media',p3alpha.id+'.png'));
+  let alphaMismatch=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const known=x>=160&&y>=72?originalAlpha[((y-72)*w+x-160)*4+3]:0;
+    if(rgba[(y*w+x)*4+3]!==known)alphaMismatch++;
+  }
+  assert.equal(alphaMismatch,0);
+  // Chromium's canvas premultiplies pixels: alpha stays exact, while fully
+  // transparent hidden RGB is only asserted against the raw file above.
+  const chrome=await p.evaluate(async encoded=>{
+    const image=new Image();image.src='data:image/png;base64,'+encoded;await image.decode();
+    const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+    const ctx=canvas.getContext('2d',{colorSpace:'srgb'});ctx.drawImage(image,0,0);
+    return [240,400,560,720,880].map(x=>[...ctx.getImageData(x,400,1,1).data]);
+  },fs.readFileSync(alphaOutput).toString('base64'));
+  for(const [i,pixel] of chrome.entries()){
+    assert.equal(pixel[3],alphas[i]);
+    if(i)for(let j=0;j<3;j++)assert.ok(Math.abs(pixel[j]-alphaPixel(240+i*160,400)[j])<=3);
+  }
+  const known=structuredClone(shotAlpha);
+  Object.assign(known.clips[0],{assetId:srgbAlpha.id,x:.5,y:.5});
+  const knownResult=await post('api/srgb-frame',{project:known,frame:0,transparent:true});
+  assert.equal(knownResult.status,200,await knownResult.clone().text());
+  const knownPNG=path.join(c.store,'known-alpha.png');
+  fs.writeFileSync(knownPNG,Buffer.from(await knownResult.arrayBuffer()));
+  assert.deepEqual(rgbaOf(knownPNG),rgbaOf(path.join(c.store,'media',srgbAlpha.id+'.png')));
+  const invalids=[
+    {...shotAlpha,clips:[...shotAlpha.clips,{...shotAlpha.clips[0],id:'nextAlpha',trackId:'low'}]},
+    ...[{x:.626},{opacity:.5},{assetId:untaggedAlpha.id},{assetId:lower.id}].map(change=>({...shotAlpha,clips:[{...shotAlpha.clips[0],...change}]})),
+  ];
+  for(const project of invalids){
+    const r=await post('api/srgb-frame',{project,frame:0,transparent:true});
+    assert.equal(r.status,400);assert.match((await r.json()).error,/투명 sRGB 프루프/);
+  }
+  assert.deepEqual(fs.readFileSync(alphaFile),alphaSaved);
+  for(const a of [p3alpha,srgbAlpha,untaggedAlpha])assert.deepEqual(fs.readFileSync(path.join(c.store,'media',a.id+'.png')),a.fixture);
+  assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),[]);
+  console.log('Transparent P3→sRGB Mac Chrome proof: exact 921600 alpha pixels, preserved hidden RGB, independent patch Δ',alphaWorst);
   assert.deepEqual(c.errors,[]);
   console.log('sRGB still Mac Chrome: exact Apple ICC, unchanged base and standard frame PNG, independent P3 matrix max error',worst);
  }finally{await c.cleanup();}

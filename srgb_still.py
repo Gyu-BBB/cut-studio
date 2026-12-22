@@ -1,4 +1,4 @@
-"""Actual sRGB timeline proof composition for bounded opaque stills."""
+"""sRGB timeline proof for bounded opaque stills and one straight-alpha still."""
 import struct
 import subprocess
 import threading
@@ -10,6 +10,8 @@ import psd_icc
 
 MESSAGE = ('sRGB 프루프 PNG는 색 프로필이 확인된 sRGB·Display P3 불투명 PNG만 '
            '지원해요. 가로 720p 프로젝트의 원본 크기, 정수 위치, 효과 없는 프레임을 선택하세요.')
+ALPHA_MESSAGE=('투명 sRGB 프루프는 색 프로필이 확인된 sRGB·Display P3 RGBA PNG 한 장만 지원해요. '
+               '가로 720p 프로젝트의 원본 크기, 정수 위치, 효과 없는 프레임을 선택하세요.')
 LOCK=threading.BoundedSemaphore(1)
 MAX_CLIPS=4
 
@@ -23,31 +25,32 @@ UNSUPPORTED=('effects','transition','motionKeys','transformKeys','maskCompound',
              'lutId','blendMode','ratePercent','reverseVideo','speedCurve','frameInterpolation')
 
 
-def plan(project,frame):
+def plan(project,frame,*,transparent=False):
+    message=ALPHA_MESSAGE if transparent else MESSAGE
     w,h,fps=(project[k] for k in ('width','height','fps'))
     if (type(frame) is not int or not 0<=frame<60*fps or (w,h)!=(1280,720)
             or project.get('trackAdjustment') or project.get('trackColorAdjustment')
             or any(c.get('trackMatte') or c.get('transition') for c in project['clips'])):
-        raise ValueError(MESSAGE)
+        raise ValueError(message)
     order={t['id']:i for i,t in enumerate(project['tracks']) if not t['muted']}
     clips=sorted((c for c in project['clips'] if c['trackId'] in order and c['kind']!='audio' and
                   round(c['start']*fps)<=frame<round((c['start']+c['duration'])*fps)),
                  key=lambda c:order[c['trackId']])
     if not 1<=len(clips)<=MAX_CLIPS or len({c['trackId'] for c in clips})!=len(clips):
-        raise ValueError(MESSAGE)
+        raise ValueError(message)
     output=[]
     for c in clips:
         if (c['kind']!='image' or any(c.get(k,v)!=v for k,v in NEUTRAL.items())
                 or any(c.get(k) for k in UNSUPPORTED) or c.get('freezeAt') is not None):
-            raise ValueError(MESSAGE)
+            raise ValueError(message)
         dx,dy=(c['x']-.5)*w,(c['y']-.5)*h
         if abs(dx-round(dx))>1e-8 or abs(dy-round(dy))>1e-8:
-            raise ValueError(MESSAGE)
+            raise ValueError(message)
         output.append((c['assetId'],round(dx),round(dy)))
     # The base proof must actually cover every output pixel, not fill
     # uncovered/unknown values with a newly tagged matte.
-    if output[0][1:]!=(0,0):
-        raise ValueError(MESSAGE)
+    if (transparent and len(output)!=1) or (not transparent and output[0][1:]!=(0,0)):
+        raise ValueError(message)
     return w,h,output
 
 
@@ -75,41 +78,84 @@ def _managed_raster(asset,path,ffmpeg,w,h):
     else:raise ValueError(MESSAGE)
     proof,dw,dh,_=color_proof.inspect(png)
     if proof!=dest or (dw,dh)!=(w,h):raise ValueError(MESSAGE)
+    return _decode(png,ffmpeg,w,h,3,MESSAGE)
+
+
+def _decode(png,ffmpeg,w,h,channels,message):
     job=subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-xerror','-nostdin','-protocol_whitelist','pipe',
-                        '-f','png_pipe','-i','pipe:0','-frames:v','1','-pix_fmt','rgb24',
+                        '-f','png_pipe','-i','pipe:0','-frames:v','1','-pix_fmt','rgba' if channels==4 else 'rgb24',
                         '-threads','1','-f','rawvideo','pipe:1'],input=png,capture_output=True,timeout=12)
-    if job.returncode or len(job.stdout)!=w*h*3:raise ValueError(MESSAGE)
+    if job.returncode or len(job.stdout)!=w*h*channels:raise ValueError(message)
     return job.stdout
+
+
+def _managed_alpha(asset,path,ffmpeg,w,h,dest):
+    if asset.get('type')!='image' or asset.get('hasAudio') is not False or path.suffix.lower()!='.png':
+        raise ValueError(ALPHA_MESSAGE)
+    with path.open('rb') as f:data=f.read(color_proof.MAX_BYTES+1)
+    profile,sw,sh,pieces=color_proof.inspect(data,straight_alpha=True)
+    if not profile or profile not in (dest,color_proof.profile_bytes(color_proof.PROFILES['Display P3'])) or (sw,sh)!=(w,h):
+        raise ValueError(ALPHA_MESSAGE)
+    at=8
+    while at<len(data):
+        length,tag=struct.unpack_from('>I4s',data,at)
+        if tag==b'eXIf':raise ValueError(ALPHA_MESSAGE)
+        at+=12+length
+    rgba=_decode(b''.join(pieces),ffmpeg,w,h,4,ALPHA_MESSAGE)
+    if profile==dest:
+        return rgba
+    # Convert straight RGB independently from alpha to preserve both alpha
+    # and hidden colors, without premultiplication or matte assumptions.
+    rgb=bytearray(w*h*3)
+    for dst,src in enumerate((0,1,2)):rgb[dst::3]=rgba[src::4]
+    unassociated=_encode(rgb,w,h,3,profile)
+    checked,out_w,out_h,chunks=color_proof.inspect(unassociated)
+    if checked!=profile or (out_w,out_h)!=(w,h):raise ValueError(ALPHA_MESSAGE)
+    converted=color_proof.convert(w,h,chunks,'.png')
+    checked,out_w,out_h,_=color_proof.inspect(converted)
+    if checked!=dest or (out_w,out_h)!=(w,h):raise ValueError(ALPHA_MESSAGE)
+    rgb=_decode(converted,ffmpeg,w,h,3,ALPHA_MESSAGE)
+    result=bytearray(rgba)
+    for dst,src in enumerate((0,1,2)):result[dst::4]=rgb[src::3]
+    return result
 
 
 def _chunk(tag,data):
     return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(data,zlib.crc32(tag)))
 
 
-def compose(project,frame,read_asset,ffmpeg):
-    w,h,layers=plan(project,frame)
+def _encode(raster,w,h,channels,profile):
+    line=w*channels
+    raw=b''.join(b'\0'+raster[y*line:(y+1)*line] for y in range(h))
+    return (color_proof.PNG+_chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6 if channels==4 else 2,0,0,0))
+            +_chunk(b'iCCP',psd_icc.png_profile_payload(profile))
+            +_chunk(b'IDAT',zlib.compress(raw,3))+_chunk(b'IEND',b''))
+
+
+def compose(project,frame,read_asset,ffmpeg,*,transparent=False):
+    w,h,layers=plan(project,frame,transparent=transparent)
+    message=ALPHA_MESSAGE if transparent else MESSAGE
     if not LOCK.acquire(blocking=False):
         raise ValueError('다른 sRGB 프루프가 처리 중이에요.')
     try:
         dest=color_proof.profile_bytes(color_proof.PROFILES['sRGB'])
-        if not dest:raise ValueError(MESSAGE)
+        if not dest:raise ValueError(message)
         rasters={}
-        line=w*3
+        channels=4 if transparent else 3
+        line=w*channels
         result=bytearray(line*h)
         for aid,dx,dy in layers:
             if aid not in rasters:
                 asset,path=read_asset(aid)
-                rasters[aid]=_managed_raster(asset,path,ffmpeg,w,h)
+                rasters[aid]=(_managed_alpha(asset,path,ffmpeg,w,h,dest) if transparent
+                              else _managed_raster(asset,path,ffmpeg,w,h))
             image=rasters[aid]
             x0,x1=max(0,dx),min(w,w+dx)
             y0,y1=max(0,dy),min(h,h+dy)
             for y in range(y0,y1):
-                dst=y*line+x0*3;src=(y-dy)*line+(x0-dx)*3;n=(x1-x0)*3
+                dst=y*line+x0*channels;src=(y-dy)*line+(x0-dx)*channels;n=(x1-x0)*channels
                 result[dst:dst+n]=image[src:src+n]
-        raw=b''.join(b'\0'+result[y*line:(y+1)*line] for y in range(h))
-        return (color_proof.PNG+_chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))
-                +_chunk(b'iCCP',psd_icc.png_profile_payload(dest))
-                +_chunk(b'IDAT',zlib.compress(raw,3))+_chunk(b'IEND',b''))
+        return _encode(result,w,h,channels,dest)
     except (OSError,subprocess.SubprocessError,color_proof.ProofError) as error:
-        raise ValueError(MESSAGE) from error
+        raise ValueError(message) from error
     finally:LOCK.release()

@@ -1832,9 +1832,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/srgb-frame':
                 from srgb_still import compose
                 request=json.loads(self.data(2*1024**2))
-                if not isinstance(request,dict) or set(request)!={'project','frame'}:
+                if (not isinstance(request,dict) or set(request) not in ({'project','frame'},{'project','frame','transparent'})
+                        or type(request.get('transparent',False)) is not bool):
                     raise ValueError('sRGB 프루프 프레임을 확인하세요.')
-                payload=compose(validate(request['project']),request['frame'],read_asset,FFMPEG)
+                payload=compose(validate(request['project']),request['frame'],read_asset,FFMPEG,
+                                transparent=request.get('transparent',False))
                 self.send_response(200);self.safety()
                 self.send_header('Content-Type','image/png')
                 self.send_header('Content-Length',str(len(payload)));self.end_headers()

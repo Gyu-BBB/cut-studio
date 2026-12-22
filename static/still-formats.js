@@ -38,18 +38,18 @@
   const words={
     ko:{
       button:'정지 이미지',title:'정지 이미지 형식',hint:'현재 합성 프레임을 프로젝트 해상도로 저장합니다.',
-      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
+      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',srgbAlpha:'sRGB 프루프 PNG · 한 장 투명도 유지',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
       matte:'JPEG 배경색',matteHint:'투명한 부분은 이 색으로 합쳐지고, JPEG에는 투명도가 남지 않아요.',
       quality:'JPEG 품질',tiffHint:'8비트 RGBA로 투명도를 유지합니다. 압축하지 않아 파일이 클 수 있어요.',
-      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
+      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbAlphaHint:'720p 프로젝트와 같은 크기의 sRGB·Display P3 RGBA PNG 한 장을 사용합니다. 정수 위치에서 색을 sRGB로 변환하되 원래 투명도는 그대로 유지합니다. 효과와 여러 장 합성은 지원하지 않습니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
       success:'현재 프레임을 {0}로 저장했어요.',failure:'현재 프레임을 저장하지 못했어요.',
     },
     en:{
       button:'Still',title:'Still image format',hint:'Save the current composite at the project resolution.',
-      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
+      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',srgbAlpha:'sRGB proof PNG · one transparent still',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
       matte:'JPEG background',matteHint:'Transparent areas are composited over this color. JPEG cannot retain transparency.',
       quality:'JPEG quality',tiffHint:'Keeps transparency as 8-bit RGBA. Uncompressed TIFF files can be large.',
-      pngHint:'Keeps transparency as 8-bit RGBA.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
+      pngHint:'Keeps transparency as 8-bit RGBA.',srgbAlphaHint:'Converts one sRGB or Display P3 RGBA PNG at the same 720p size and integer position, with original alpha unchanged. Effects and multiple layers are not supported.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
       success:'Saved the current frame as {0}.',failure:'Could not save the current frame.',
     }
   };
@@ -68,7 +68,7 @@
       const l=el('label'), word=el('span',id);l.append(word,node);return [l,word];
     };
     const choose=el('select','still-format-select');
-    const options=Object.fromEntries(['png','jpeg','tiff',...(getSrgbFrame?['srgb']:[])].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
+    const options=Object.fromEntries(['png','jpeg','tiff',...(getSrgbFrame?['srgb','srgbAlpha']:[])].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
     const [format,formatLabel]=label('still-format-label',choose);
     const flatten=el('div','still-jpeg-options');
     const color=el('input','still-jpeg-matte');color.type='color';color.value='#ffffff';
@@ -92,7 +92,7 @@
       formatLabel.textContent=t.format;matteLabel.textContent=t.matte;qLabel.textContent=t.quality;
       for(const key of Object.keys(options))options[key].textContent=t[key];
       flatten.hidden=mt!=='jpeg';qPercent.textContent=quality.value+'%';
-      note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:mt==='srgb'?t.srgbHint:t.pngHint;
+      note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:mt==='srgb'?t.srgbHint:mt==='srgbAlpha'?t.srgbAlphaHint:t.pngHint;
       status.textContent=busy?t.saving:errorMessage;
       save.textContent=busy?t.saving:t.save;
       save.disabled=close.disabled=choose.disabled=color.disabled=quality.disabled=busy;
@@ -129,14 +129,15 @@
       if(!Object.hasOwn(options,mt))return;
       busy=true;errorMessage='';refresh();
       try{
-        const result=mt==='srgb'?await getSrgbFrame():await getFrameLayers({stillCanvas:true});
+        const managed=mt==='srgb'||mt==='srgbAlpha';
+        const result=managed?await getSrgbFrame(mt==='srgbAlpha'):await getFrameLayers({stillCanvas:true});
         const {frame,isCurrent}=result;
-        const blob=mt==='srgb'?result.blob:await encodeCanvasStill(result.canvas,mt);
+        const blob=managed?result.blob:await encodeCanvasStill(result.canvas,mt);
         if(!isCurrent())throw new Error(document.documentElement.lang==='en'?'The project changed; the frame was not saved.':'프로젝트가 바뀌어 프레임을 저장하지 않았어요.');
         const a=el('a'),url=URL.createObjectURL(blob);
-        a.href=url;a.download='cut-studio-frame-'+String(frame).padStart(6,'0')+(mt==='jpeg'?'.jpg':mt==='srgb'?'-srgb.png':'.'+mt);
+        a.href=url;a.download='cut-studio-frame-'+String(frame).padStart(6,'0')+(mt==='jpeg'?'.jpg':mt==='srgb'?'-srgb.png':mt==='srgbAlpha'?'-srgb-alpha.png':'.'+mt);
         a.click();setTimeout(()=>URL.revokeObjectURL(url),2500);
-        notify(text().success.replace('{0}',(mt==='srgb'?'sRGB PNG':mt.toUpperCase())));dialog.close();
+        notify(text().success.replace('{0}',(managed?'sRGB PNG':mt.toUpperCase())));dialog.close();
       }catch(ex){errorMessage=ex?.message||text().failure;notify(errorMessage,true);}
       finally{busy=false;refresh();}
     });

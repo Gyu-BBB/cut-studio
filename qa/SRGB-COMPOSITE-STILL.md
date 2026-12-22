@@ -51,3 +51,11 @@ bytes were checked. Unknown AdobeRGB, absent profile, RGBA, subpixel
 translation, partial opacity and a built-in effect each returned an
 explicit refusal. No test copied a general color-space tag onto
 unmanaged output samples.
+
+## 투명 sRGB 프루프 PNG (COL-11 부분 지원)
+
+프로그램 모니터 **정지 이미지 → sRGB 프루프 PNG · 한 장 투명도 유지**는 정수 위치에 놓인 RGBA8 이미지 한 장을 Apple sRGB ICC가 포함된 PNG로 저장합니다. 가로 1280×720 프로젝트와 원본 1280×720, 이 Mac의 정확한 sRGB 또는 Display P3 ICC, 회전·확대·효과 없는 배치만 지원합니다. 캔버스에 비는 영역은 RGBA 0이며, 여러 장의 합성이나 알파에 영향을 주는 속성을 해석해 다시 만들지는 않습니다. 미확인 프로필, 고심도, EXIF 방향, 팔레트 알파·APNG, HDR, 다른 크기, 효과는 거절합니다. 기존 불투명 색상 프루프와 일반 프레임 PNG는 변경되지 않습니다.
+
+P3는 알파를 곱하지 않은 RGB를 ColorSync 상대 색도계로 변환한 뒤 원래 알파 바이트를 그대로 붙입니다. 알파 0인 픽셀 안의 원본 RGB도 변환 대상으로 남고, 기존 sRGB 입력은 RGB까지 그대로 유지합니다. 인쇄 교정, HDR, 타임라인 전체 색관리 기능은 아닙니다.
+
+Mac Chrome 실제 저장 시험 `node qa/test_srgb_still_browser.cjs`: 불투명 기존 출력과 일반 PNG 회귀 통과, P3→sRGB 투명 이미지의 921,600개 알파 표본 일치, 5개 [W3C D65 변환 기준 표본](https://www.w3.org/TR/css-color-4/#color-conversion-code)의 채널 최대 오차 1/255. Chrome에서 다시 디코딩한 표본과 동일한 알파도 확인했습니다. 반투명 및 알파 0, 화면 바깥 패딩, sRGB 입력의 전체 RGBA 바이트 보존, 내장 Apple sRGB ICC, 원본/프로젝트 불변을 검증했습니다.

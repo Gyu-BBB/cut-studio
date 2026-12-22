@@ -3251,16 +3251,17 @@
       const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
       new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       refresh();
-      const getSrgbFrame=async()=>{
+      const getSrgbFrame=async(transparent=false)=>{
         stop();
         const id=project.id, rev=revision, frameIndex=Math.min(frameCount(playhead),frameCount(anim())-1);
         if(frameIndex<0)throw Error(local('내보낼 프레임이 없어요.','No frame to export.'));
         const response=await fetch('/api/srgb-frame',{method:'POST',
           headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
-          body:JSON.stringify({project,frame:frameIndex})});
+          body:JSON.stringify({project,frame:frameIndex,transparent})});
         if(!response.ok){
           const body=await response.json().catch(()=>({}));
           throw Error(local(body.error||'sRGB 프루프 PNG를 저장하지 못했어요.',
+            transparent?'Transparent sRGB proof requires one tagged RGBA PNG at its native size and integer position without effects.':
             'sRGB proof requires opaque tagged stills at their native size and integer positions without effects.'));
         }
         return {frame:frameIndex,blob:await response.blob(),isCurrent:()=>project.id===id&&revision===rev};
