@@ -280,3 +280,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 This separate opt-in enables read-only slip preview and `apply_approved_slip_copy(project_id, clip_id, track_id, delta_frames, expected_revision)`. The signed offset, clip, track, project and saved revision must match the operator's exact tuple. The copy only changes the selected clip's `sourceIn` and the project identity; all assets and peer clips stay unchanged. The owner-only pinned store publishes at most one never-overwriting UUID copy. The original file and media are not opened for writing, and the operation never reads media, decodes frames, runs programs or communicates externally. MCP returns redacted before/after frame rows only.
+
+### Roll a shared boundary between two adjacent clips in a new copy
+
+`--enable-roll-preview` exposes `preview_roll_cut(project_id, left_clip_id, right_clip_id, track_id, delta_frames, expected_revision)`. Both clips must be ordinary unlinked audio or video on the same unlocked track, ordered left then right, and exactly adjacent on the saved frame grid. The signed nonzero delta moves their common cut but not their combined span. It keeps the left source In and right source Out fixed, and rejects a gap, an overlapping third clip, missing source handles, retime, links, transitions, or time-dependent effects. This is a strict subset of the browser's CUT-15 Roll In / Roll Out geometry.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-roll-copy SOURCE_ID LEFT_CLIP_ID RIGHT_CLIP_ID TRACK_ID SIGNED_DELTA sha256:REVIEWED_REVISION
+```
+
+The exclusive approved host also exposes `apply_approved_roll_copy` with the same fields. Both boundaries are applied in one native snapshot and published together to an owner-only pinned new project UUID. The left duration and right start/duration/source In change together. All peers, assets, tracks, markers and originals are preserved; there are no in-place changes, partial writes, file paths, downloads, or media execution. Responses contain the two redacted geometry rows and saved revisions only. This is not a general multi-edit transaction or slide operation.

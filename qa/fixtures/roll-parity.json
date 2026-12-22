@@ -1,0 +1,16 @@
+[
+  {"fps":24,"kind":"video","delta":4,"cut":16},
+  {"fps":30,"kind":"video","delta":-4,"cut":8},
+  {"fps":60,"kind":"audio","delta":8,"cut":20},
+  {"fps":25,"kind":"audio","delta":-8,"cut":4},
+  {"fps":30,"kind":"video","delta":0,"native":"ROLL_NO_CHANGE","browser":"zero"},
+  {"fps":30,"kind":"video","delta":4,"gap":1,"native":"ROLL_NOT_ADJACENT","browser":"adjacent"},
+  {"fps":30,"kind":"video","delta":4,"overlap":true,"native":"ROLL_OVERLAP","browser":"overlap"},
+  {"fps":30,"kind":"audio","delta":4,"locked":true,"native":"TRACK_LOCKED","browser":"locked"},
+  {"fps":30,"kind":"video","delta":4,"retime":true,"native":"RETIME_UNSUPPORTED","browser":"effects"},
+  {"fps":30,"kind":"video","delta":4,"linked":true,"native":"LINKED_MEDIA","browser":"link"},
+  {"fps":30,"kind":"video","delta":4,"transition":true,"native":"TRANSITION_UNSUPPORTED","browser":"transition"},
+  {"fps":30,"kind":"video","delta":9,"native":"ROLL_SOURCE_RANGE_INVALID","browser":"source"},
+  {"fps":30,"kind":"video","delta":-9,"native":"ROLL_SOURCE_RANGE_INVALID","browser":"source"},
+  {"fps":30,"kind":"video","delta":-12,"native":"ROLL_SEQUENCE_RANGE_INVALID","browser":"sequence"}
+]

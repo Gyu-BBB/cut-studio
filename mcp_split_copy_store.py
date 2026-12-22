@@ -5,6 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from edit_roll import roll_copy, public_roll
 from marker_placement import MARKER_KIND, marker_copy, marker_move_copy, marker_omit_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
 
@@ -461,5 +462,41 @@ class ApprovedSlipCopyStore(PrivateApprovedCopyPublisher):
                         'revision','clipId','fps','ripple','deltaFrames')}
             response['before']={key:result['before'][key] for key in public}
             response['changes']=[{key:row[key] for key in public} for row in result['changes']]
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedRollCopyStore(PrivateApprovedCopyPublisher):
+    """Independently approve and atomically publish one ordered two-clip roll copy."""
+
+    def __init__(self,data_root,approval):
+        project_id,left_id,right_id,track_id,delta,revision=approval
+        _id(project_id); _id(left_id); _id(right_id); _id(track_id)
+        _int(delta,-MAX_SECONDS*max(FPS),MAX_SECONDS*max(FPS))
+        if left_id==right_id or delta==0 or not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_ROLL_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_roll_copy(self,project_id,left_clip_id,right_clip_id,track_id,delta_frames,expected_revision):
+        if (type(delta_frames) is not int or
+            (project_id,left_clip_id,right_clip_id,track_id,delta_frames,expected_revision)!=self._approval):
+            raise ReadFault('ROLL_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(roll_copy(project,{'projectId':project_id,'leftClipId':left_clip_id,
+                'rightClipId':right_clip_id,'trackId':track_id,'deltaFrames':delta_frames,
+                'expectedRevision':expected_revision},new_project_id=uuid4().hex))
+            response=public_roll(result)
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response

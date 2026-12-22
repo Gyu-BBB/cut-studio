@@ -15,6 +15,7 @@ _MOVE_FIELDS = frozenset(('projectId','clipId','targetStartFrame','expectedRevis
 _DELETE_FIELDS = frozenset(('projectId','clipId','expectedRevision'))
 _TRIM_FIELDS = frozenset(('projectId','clipId','startFrame','endFrameExclusive','expectedRevision'))
 _MESSAGES = {
+    'BAD_ROLL_REQUEST': 'Supply the exact saved revision and two ordered adjacent clips.',
     'BAD_SLIP_REQUEST': 'Supply exact IDs, a signed integer source offset and expected revision.',
     'SLIP_NO_CHANGE': 'The source offset must not be zero.',
     'SLIP_SOURCE_RANGE_INVALID': 'The new source interval must fit within the saved source.',
@@ -158,6 +159,7 @@ def preview_slip_clip(project, request):
 
 def _preview_media_edit(project, request, *, mode):
     fields,bounds,bad = {
+        'roll_leg':(_DELETE_FIELDS,(),'BAD_ROLL_REQUEST'),
         'slip':(_SLIP_FIELDS,('deltaFrames',),'BAD_SLIP_REQUEST'),
         'split':(_FIELDS,('atFrame',),'BAD_REQUEST'),
         'trim':(_TRIM_FIELDS,('startFrame','endFrameExclusive'),'BAD_TRIM_REQUEST'),
@@ -197,7 +199,7 @@ def _preview_media_edit(project, request, *, mode):
     track = tracks.get(tid) if _id(tid) else None
     if not track or track.get('type') not in ('audio','visual'):
         return _error('BAD_SNAPSHOT')
-    if mode=='slip' and track.get('role')=='caption':
+    if mode in ('slip','roll_leg') and track.get('role')=='caption':
         return _error('UNSUPPORTED_KIND')
     if track.get('locked') is True:
         return _error('TRACK_LOCKED')
@@ -264,7 +266,7 @@ def _preview_media_edit(project, request, *, mode):
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
     if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys','maskFrameEdits','stabilization'))
-        or (mode=='slip' and clip.get('maskSimilarity'))
+        or (mode in ('slip','roll_leg') and clip.get('maskSimilarity'))
         or clip.get('endX') is not None or clip.get('endY') is not None):
         return _error('KEYFRAMES_UNSUPPORTED')
     if any(not _number(clip.get(k,0)) or clip.get(k,0)!=0 for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut')):
@@ -297,6 +299,9 @@ def _preview_media_edit(project, request, *, mode):
                 'clipId':clip['id'],'fps':fps,'ripple':False,
                 'before':row('original',clip['id'],start,end,source),
                 'changes':[row('moved',clip['id'],move_in,move_out,source)]}
+
+    if mode=='roll_leg':
+        return {'ok':True,'before':row('original',clip['id'],start,end,source)}
 
     if mode=='delete':
         return {'ok':True,'kind':'delete_clip_preview','projectId':canonical['id'],'revision':revision,
