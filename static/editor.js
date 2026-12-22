@@ -1846,6 +1846,12 @@
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
   const loudnessPeaks=new Set(['-1','-2','-3']);
+  const outputFpsChoices=new Set(['','24','25','30','50','60']);
+  let outputFps='';
+  try{
+    const saved=localStorage.getItem('cutStudioOutputFpsV1');
+    if(outputFpsChoices.has(saved))outputFps=saved;
+  }catch{}
   let loudnessTarget='',loudnessPeak='-1',videoBitrate='',audioBitrate='';
   const allowedAudioRates=new Set(['','96','128','192','256','320']);
   const validVideoRate=v=>typeof v==='string'&&/^\d{3,5}$/.test(v)&&Number(v)>=500&&Number(v)<=80000;
@@ -1870,6 +1876,7 @@
     formatForm.elements.format.value=exportFormat;
     formatForm.elements.loudness.value=loudnessTarget;
     formatForm.elements.truePeak.value=loudnessPeak;showPeak();
+    formatForm.elements.outputFps.value=outputFps;
     formatForm.elements.videoBitrateKbps.value=videoBitrate;
     formatForm.elements.audioBitrateKbps.value=audioBitrate;showRates();
     formatDialog.showModal();
@@ -1885,9 +1892,11 @@
     const videoRate=formatForm.elements.videoBitrateKbps,audioRate=formatForm.elements.audioBitrateKbps;
     videoBitrate=videoRate.disabled||!videoRate.value||!videoRate.validity.valid?'':String(videoRate.valueAsNumber);
     audioBitrate=audioRate.disabled||!allowedAudioRates.has(audioRate.value)?'':audioRate.value;
+    outputFps=outputFpsChoices.has(formatForm.elements.outputFps.value)?formatForm.elements.outputFps.value:'';
     exportFormat=choice;
     try{
       localStorage.setItem('cut-studio-export-format',choice);
+      localStorage.setItem('cutStudioOutputFpsV1',outputFps);
       localStorage.setItem('cutStudioExportBitrateV1',JSON.stringify({video:videoBitrate,audio:audioBitrate}));
     }catch{}
     showExportFormat();formatDialog.close();
@@ -1917,6 +1926,7 @@
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
+        outputFps:selectedFormat!=='pngSequence'&&outputFps?Number(outputFps):null,
         videoBitrateKbps:selectedFormat==='mp4'&&videoBitrate?Number(videoBitrate):null,
         audioBitrateKbps:['mp4','hevc'].includes(selectedFormat)&&audioBitrate?Number(audioBitrate):null,
         loudnessTarget:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessTarget):null,

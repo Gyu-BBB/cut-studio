@@ -240,6 +240,9 @@
     <label class="export-format-choice"><input type="radio" name="format" value="hevc"><span><strong>MP4 · HEVC / AAC</strong><small>8비트 4:2:0 · 알파 없음. 인코더는 아래 설정을 따릅니다.</small></span></label>
     <label class="export-format-choice"><input type="radio" name="format" value="prores422"><span><strong>MOV · ProRes 422 / PCM</strong><small>후속 편집용 · 10비트 4:2:2 · 알파 없음 · 파일이 더 큼</small></span></label>
     <label class="export-format-choice"><input type="radio" name="format" value="prores4444Alpha"><span><strong>MOV · ProRes 4444 Alpha / PCM</strong><small>빈 배경과 레이어 알파 보존 · 디프·푸시·슬라이드 제외</small></span></label>
+    <label class="export-format-choice" for="export-output-fps"><span><strong>출력 프레임 속도</strong><small>편집과 오디오 시간은 그대로 두고 영상만 다시 샘플링해요.</small></span>
+      <select id="export-output-fps" name="outputFps"><option value="">프로젝트와 같게</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option></select>
+    </label>
     <label class="export-format-choice" for="export-video-bitrate"><span><strong>H.264 목표 영상 비트레이트</strong><small>500~80000 kbps. 비워 두면 기본 품질을 사용합니다. 실제 파일 비트레이트와 크기는 달라질 수 있어요.</small></span>
       <input id="export-video-bitrate" name="videoBitrateKbps" type="number" min="500" max="80000" step="1" inputmode="numeric" placeholder="기본값">
     </label>
