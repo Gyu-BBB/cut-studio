@@ -38,7 +38,7 @@ class CapabilityReportQA(unittest.TestCase):
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for sub in ('projects','media','recovery','mcp-render-output','mcp-package-output','mcp-media-import'):
+            for sub in ('projects','media','recovery','fractional-projects-v1','mcp-render-output','mcp-package-output','mcp-media-import'):
                 (root/sub).mkdir(mode=0o700)
             rev='sha256:'+'0'*64
             # Non-persisted placeholders: constructors validate shape only; no
@@ -70,6 +70,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
+                '--scope-native-fractional-clock':('f'*32,'0'*64),
                 '--scope-native-nested-structure':('nest-native-fixture','0'*64),
                 '--approve-native-recovery-copy':('project','a'*32+'-project',rev,rev),
                 '--scope-project-effect-review':('project',rev),

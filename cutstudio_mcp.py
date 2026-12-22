@@ -3597,6 +3597,31 @@ class ShotPlanRow(TypedDict):
 NativeNestedRevision=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
 
 
+FractionalProjectId=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+FractionalFrame=Annotated[int,Field(strict=True,ge=0,le=120)]
+
+
+class FractionalClockArguments(TypedDict):
+    project_id: FractionalProjectId
+    snapshot: NativeNestedRevision
+    frame: FractionalFrame
+
+
+class FractionalClock(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: FractionalProjectId
+    revision: int
+    snapshot: NativeNestedRevision
+    frameRate: Literal['24000/1001','30000/1001','60000/1001']
+    clockMode: Literal['23976-ndf','2997-df','5994-df']
+    frame: FractionalFrame
+    timecode: str
+    startTimecode: str
+    endFrameExclusive: FractionalFrame
+    endTimecodeExclusive: str
+    isExclusiveOut: bool
+
+
 class NestedStructureArguments(TypedDict):
     project_id: ProjectId
     expected_revision: NativeNestedRevision
@@ -4318,6 +4343,8 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'inspect_native_fractional_clock': (TypeAdapter(FractionalClockArguments),
+            FractionalClockArguments.__required_keys__, 'INVALID_FRACTIONAL_CLOCK_ARGUMENTS'),
         'inspect_native_nested_structure': (TypeAdapter(NestedStructureArguments),
             NestedStructureArguments.__required_keys__, 'INVALID_NESTED_STRUCTURE_ARGUMENTS'),
         'preview_native_recovery': (TypeAdapter(NativeRecoveryArguments),
@@ -4509,6 +4536,7 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_fractional_clock=False,
     allow_nested_structure=False,
     allow_native_recovery_copy=False,
     allow_project_effect_review=False,
@@ -4709,6 +4737,7 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_fractional_clock,
         allow_nested_structure,
         allow_native_recovery_copy,
         allow_project_effect_review,
@@ -4900,6 +4929,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Scoped Native Fractional Clock' if allow_fractional_clock else
         'Cut Studio Scoped Protected Nested Structure' if allow_nested_structure else
         'Cut Studio Approved Native Recovery Copy' if allow_native_recovery_copy else
         'Cut Studio Scoped Project Effect Review' if allow_project_effect_review else
@@ -5744,6 +5774,17 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_fractional_clock:
+        from mcp_fractional_clock import FractionalClockStore
+        if not isinstance(store,FractionalClockStore):raise TypeError('Explicit native fractional clock scope required')
+
+        @server.tool(annotations=safety)
+        def inspect_native_fractional_clock(project_id:FractionalProjectId,snapshot:NativeNestedRevision,
+                                            frame:FractionalFrame)->FractionalClock:
+            """Read the native program timecode at one saved frame or at its exclusive Out."""
+            try:return store.inspect_native_fractional_clock(project_id,snapshot,frame)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_nested_structure:
@@ -7572,6 +7613,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--scope-native-fractional-clock',nargs=2,action='append',
+                       metavar=('FRACTIONAL_PROJECT','SNAPSHOT_SHA256'),
+                       help='Scope read-only native fractional clock to exact owner-private saved bytes.')
     modes.add_argument('--scope-native-nested-structure',nargs=2,action='append',
                        metavar=('NESTED_PROJECT','NATIVE_REVISION'),
                        help='Scope read-only native nested graph structure to one exact saved revision.')
@@ -8259,6 +8303,11 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.scope_native_fractional_clock is not None:
+            from mcp_fractional_clock import FractionalClockStore
+            if len(args.scope_native_fractional_clock)!=1:
+                raise ReadFault('INVALID_FRACTIONAL_CLOCK_SCOPE')
+            store=FractionalClockStore(args.data_root,tuple(args.scope_native_fractional_clock[0]))
         elif args.scope_native_nested_structure is not None:
             from mcp_nested_structure import ProtectedNestedStructureStore
             if len(args.scope_native_nested_structure)!=1:
@@ -8950,6 +8999,7 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_fractional_clock=args.scope_native_fractional_clock is not None,
                       allow_nested_structure=args.scope_native_nested_structure is not None,
                       allow_native_recovery_copy=args.approve_native_recovery_copy is not None,
                       allow_project_effect_review=args.scope_project_effect_review is not None,
