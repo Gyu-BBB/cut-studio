@@ -274,7 +274,7 @@ def offline_document(aaf2,p):
         if paired_stereo:
             check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit')))
             check(len({s.slot_id for s in slots_list})==4)
-            metas['audio']=aaf_stereo.inspect(slots_list[1:3],fps,seen,check,rate,bounded,uid)
+            metas['audio']=aaf_stereo.inspect(slots_list[1:3],fps,seen,check,rate,bounded,uid,aaf_gain.unwrap)
         check(len(seen)==len(f.content.mobs))
         ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']
                    for v in metas.values() for cuts in [v.get('cuts',[v])])

@@ -8,7 +8,7 @@ LOCATOR='Locator'
 CHANNEL_FIELDS=('ChannelIDs','MonoSourceSlotIDs','FadeInLength','FadeInType','FadeOutLength','FadeOutType')
 
 
-def write(f,comp,spec):
+def write(f,comp,spec,wrap_gain):
     masters=[]
     for index,full in enumerate(spec['sourceTotals'],1):
         source=f.create.SourceMob(f'Stereo PCM original {index} offline')
@@ -34,19 +34,22 @@ def write(f,comp,spec):
             ms.segment=source.create_source_clip(lane,start=0,length=full)
         masters.append(master)
     for lane in TRACKS:
-        record=comp.create_empty_sequence_slot(CLOCK,media_kind='sound')
+        record=comp.create_timeline_slot(CLOCK)
         record['PhysicalTrackNumber'].value=lane
-        sequence=record.segment
+        sequence=f.create.Sequence(media_kind='sound')
+        sequence['Components'].value=[]
         cursor=0
         for at,start,length,source_index in spec['cuts']:
             if at>cursor:sequence.components.append(f.create.Filler('sound',at-cursor))
             sequence.components.append(masters[source_index].create_source_clip(lane,start=start,length=length))
             cursor=at+length
         sequence.length=cursor
+        gain=spec.get('trackGainPpm')
+        record.segment=sequence if gain is None else wrap_gain(f,sequence,gain)
     return cursor
 
 
-def inspect(lanes,fps,seen,check,rate,bounded,uid):
+def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain):
     """Require matched left/right structure and no unsupported channel remapping."""
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     unit=CLOCK//fps
@@ -63,6 +66,10 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid):
     for lane,slot in zip(TRACKS,lanes,strict=True):
         timeline(slot,lane)
         seq=slot.segment
+        gain=None
+        if type(seq) is c.OperationGroup:
+            check(seq.media_kind=='Sound')
+            seq,gain=unwrap_gain(seq,check,track=True)
         check(type(seq) is c.Sequence and seq.media_kind=='Sound' and 1<=len(seq.components)<=2*MAX_CUTS)
         cuts=[];gap=False;cursor=0;sources={};seen_sources=set()
         for item in seq.components:
@@ -113,15 +120,16 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid):
             cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':spec['key']})
             cursor+=span;gap=False
         check(cuts and not gap and cursor==seq.length)
-        facts=(list(sources.items()),cuts)
+        facts=(list(sources.items()),cuts,gain)
         if common is None:common=facts
         else:check(common==facts)
-    pairs,cuts=common
+    pairs,cuts,gain=common
     for master,spec in pairs:
         source=spec['sourceId']
         check(master!=source and master not in seen and source not in seen)
         seen.update((master,source))
     base={'editRate':[CLOCK,1],'unit':unit,'pairedStereo':True}
+    if gain is not None:base['trackGainPpm']=gain
     if len(pairs)==1:
         master,one=pairs[0]
         plain=[{k:v for k,v in cut.items() if k!='sourceKey'} for cut in cuts]

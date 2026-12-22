@@ -74,7 +74,7 @@
       for(const kind of kinds){
         const group=sources(kind);$(kind+'-2-row').hidden=group.length<2;
         group.forEach((src,i)=>{
-          const track=report.tracks[kind],needMono=kind==='audio'&&(((track.cuts?.length??0)>2&&!track.pairedStereo)||track.trackGainPpm!==undefined||track.linearDissolveSamples!==undefined||(track.cuts??[track]).some(c=>
+          const track=report.tracks[kind],needMono=kind==='audio'&&((!track.pairedStereo&&((track.cuts?.length??0)>2||track.trackGainPpm!==undefined))||track.linearDissolveSamples!==undefined||(track.cuts??[track]).some(c=>
             c.linearGainPpm!==undefined&&(c.sourceKey??'audio-1')===src.key));
           const matches=getProject().assets.filter(a=>kind==='video'?
             a.type==='video'&&!a.hasAudio&&a.rgbVideoSource?.fps===report.fps&&a.rgbVideoSource.frames===src.sourceTotal:

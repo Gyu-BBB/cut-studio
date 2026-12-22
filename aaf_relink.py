@@ -51,7 +51,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
                 if info.get('pairedStereo') is True:valid=valid and asset.get('aafStereoSource') is True
-                if (len(info.get('cuts',[info]))>2 and not info.get('pairedStereo')) or 'trackGainPpm' in info or 'linearDissolveSamples' in info or any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
+                if (not info.get('pairedStereo') and (len(info.get('cuts',[info]))>2 or 'trackGainPpm' in info)) or 'linearDissolveSamples' in info or any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
                     valid=valid and asset.get('aafMonoSource') is True
             if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps

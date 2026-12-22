@@ -147,7 +147,8 @@ def ready(raw,validate,paired_stereo=False):
         if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
             raise ExportError('unsupported')
         if c['kind']=='audio' and track_gain is not None:
-            if a.get('aafMonoSource') is not True or not aaf_gain.exact_stack(track_gain,gain):
+            if ((not paired_stereo and a.get('aafMonoSource') is not True)
+                or not aaf_gain.exact_stack(track_gain,gain)):
                 raise ExportError('unsupported')
         group=answer['tracks'].setdefault(c['kind'],[])
         group.append((at*unit,start*unit,length*unit,c['assetId'],full,gain))
@@ -163,7 +164,7 @@ def ready(raw,validate,paired_stereo=False):
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     if paired_stereo:
         audio=answer['tracks']['audio']
-        if (transition is not None or track_gain is not None or any(len(row)!=4 for row in audio['cuts'])
+        if (transition is not None or any(len(row)!=4 for row in audio['cuts'])
             or any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio')):
             raise ExportError('pairedStereo')
         audio['pairedStereo']=True
@@ -205,7 +206,7 @@ def write(aaf2,plan,target):
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
             spec=plan['tracks'][kind]
             if kind=='audio' and spec.get('pairedStereo') is True:
-                last=max(last,aaf_stereo.write(f,comp,spec)*fps//clock)
+                last=max(last,aaf_stereo.write(f,comp,spec,aaf_gain.wrap)*fps//clock)
                 continue
             totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
             masters=[]
