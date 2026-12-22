@@ -1082,12 +1082,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             predecessor_adjustments+=1
                             if not progress(heldFramePredecessorAdjustments=predecessor_adjustments):return
                     if interp:
-                        # Leave the original 0.5× audio input/seek untouched.
+                        # Leave the original constant-speed audio input/seek untouched.
                         # Read video from an independent whole-second decoder
                         # and trim the exact source-frame interval.
                         interp_video=nxt;nxt+=1
-                        seek,span,offset=clip_retime.interpolation_input(c,fps)
-                        interpolation_pixels+=srcw*srch*(round(d*fps)//2+offset)
+                        seek,span,_=clip_retime.interpolation_input(c,fps)
+                        interpolation_pixels+=clip_retime.interpolation_cost(c,fps,srcw,srch)
                         if interpolation_pixels>2*clip_retime.INTERPOLATION_BUDGET:
                             raise ValueError(clip_retime.INTERPOLATION_LIMIT)
                         args+=file_input(path.suffix.lower())

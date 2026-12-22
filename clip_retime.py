@@ -122,8 +122,8 @@ def curve_input(clip, fps):
 
 
 MOTION_INTERPOLATION='motion'
-INTERPOLATION_LIMIT='모션 보간은 같은 프레임률의 짧은 0.5× 호환 MP4/M4V 영상에서만 사용할 수 있어요.'
-INTERPOLATION_ENGINE='이 FFmpeg에는 모션 보간 필터가 없어요. 일반 0.5×로 바꾸거나 FFmpeg를 업데이트하세요.'
+INTERPOLATION_LIMIT='모션 보간은 같은 프레임률의 짧은 0.5× 또는 0.75× 호환 MP4/M4V 영상에서만 사용할 수 있어요.'
+INTERPOLATION_ENGINE='이 FFmpeg에는 모션 보간 필터가 없어요. 일반 배속으로 바꾸거나 FFmpeg를 업데이트하세요.'
 INTERPOLATION_FORMATS=frozenset(('mp4','prores422'))
 INTERPOLATION_OUTPUT='모션 보간은 시퀀스 프레임률의 H.264 MP4 또는 ProRes 422 MOV 내보내기만 지원해요.'
 INTERPOLATION_BUDGET=30_000_000
@@ -141,15 +141,29 @@ def validate_interpolation_output(export_format, output_fps, sequence_fps, *, is
         raise ValueError(INTERPOLATION_OUTPUT)
 
 
+def interpolation_profile(rate):
+    # source movement per timeline frame as numerator / denominator;
+    # never sample through a fractional boundary at the end of this clip.
+    return {50:(1,2,1),75:(3,4,2)}[rate]
+
+
+def interpolation_cost(clip, fps, width, height):
+    numerator,denominator,weight=interpolation_profile(clip.get('ratePercent',50))
+    count=round(clip['duration']*fps)*numerator//denominator
+    return width*height*(count+round(clip['sourceIn']*fps)%fps)*weight
+
+
 def validate_interpolation(raw, asset, fps, source, length):
-    if (raw.get('frameInterpolation')!=MOTION_INTERPOLATION or raw.get('kind')!='video' or raw.get('ratePercent')!=50
+    if (raw.get('frameInterpolation')!=MOTION_INTERPOLATION or raw.get('kind')!='video' or raw.get('ratePercent') not in (50,75)
         or raw.get('speedCurve') or raw.get('reverseVideo') or raw.get('freezeAt') is not None or interpolation_conflict(raw)):
         raise ValueError(INTERPOLATION_LIMIT)
     info=(asset or {}).get('reverseSource') or {}
     w,h=(asset or {}).get('width',0),(asset or {}).get('height',0)
-    if (info.get('fps')!=fps or not 8<=length<=2*fps or length%2 or source+length//2>info.get('frames',0)
+    numerator,denominator,weight=interpolation_profile(raw['ratePercent'])
+    count=length*numerator//denominator
+    if (info.get('fps')!=fps or not 8<=length<=2*fps or length%denominator or source+count>info.get('frames',0)
         or min(w,h)<64 or min(w,h)>720 or max(w,h)>1280 or w%2 or h%2
-        or w*h*(length//2+source%fps)>INTERPOLATION_BUDGET):
+        or w*h*(count+source%fps)*weight>INTERPOLATION_BUDGET):
         raise ValueError(INTERPOLATION_LIMIT)
 
 def interpolation_conflict(c):
@@ -158,20 +172,25 @@ def interpolation_conflict(c):
 def interpolation_input(clip,fps):
     length=round(clip['duration']*fps)
     whole,offset=divmod(round(clip['sourceIn']*fps),fps)
-    return whole,(length//2+offset)/fps+.12,offset
+    numerator,denominator,_=interpolation_profile(clip.get('ratePercent',50))
+    return whole,(length*numerator//denominator+offset)/fps+.12,offset
 
 def interpolation_filters(src,clip,fps):
     length=round(clip['duration']*fps)
     _,_,offset=interpolation_input(clip,fps)
-    # Restore the link's CFR after setpts, then pad references at both ends.
-    # Padding contains only the selected first/last frames, not adjacent media.
-    # In doubled PTS the first real source frame is tick 4. Trim before
-    # stretching and assign exact project frame times, including odd samples.
-    return [f'{src}trim=start_frame={offset}:end_frame={offset+length//2}',
-            f'format=yuv420p',f'settb=1/{fps}','setpts=N',f'fps={fps}:start_time=0',
+    numerator,denominator,_=interpolation_profile(clip.get('ratePercent',50))
+    count=length*numerator//denominator
+    first=denominator*2
+    # Restore exact source clock and pad with in-range edge clones.
+    # After discarding padding, every numerator-th interpolated tick corresponds
+    # to the requested rational source time. Reindex on the timeline clock.
+    return [f'{src}trim=start_frame={offset}:end_frame={offset+count}',
+            'format=yuv420p',f'settb=1/{fps}','setpts=N',f'fps={fps}:start_time=0',
             'tpad=start_mode=clone:start=2:stop_mode=clone:stop=4',
-            f'minterpolate=fps={fps*2}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:mb_size=8:search_param=12:vsbmc=1:scd=fdiff:scd_threshold=10',
-            f'settb=1/{2*fps}',f'trim=start_pts=4:end_pts={4+length}',f'settb=1/{fps}',f'setpts=N+{round(clip["start"]*fps)}']
+            f'minterpolate=fps={fps*denominator}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:mb_size=8:search_param=12:vsbmc=1:scd=fdiff:scd_threshold=10',
+            f'settb=1/{denominator*fps}',f'trim=start_pts={first}:end_pts={first+length*numerator}',
+            *([f"select='not(mod(n,{numerator}))'"] if numerator>1 else []),
+            f'settb=1/{fps}',f'setpts=N+{round(clip["start"]*fps)}']
 
 def reverse_source_info(stream, ext, audio_ok):
     rate=stream.get('r_frame_rate')

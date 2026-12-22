@@ -217,6 +217,42 @@ delivery does not recover bit depth lost in the input or editing pipeline.
 
     PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_motion_interpolation_browser.cjs --prores
 
+### Optional 0.75× motion interpolation
+
+Choose **0.75× Motion interpolation (export only)** on a supported clip
+at normal or ordinary 0.75× speed. As in the 0.5× mode, timeline duration
+and source In are fixed. The clip consumes exactly three source frames
+per four output frames and uses the same pitch-preserving audio as
+ordinary 0.75×. At local output frame j, the interpolator samples source
+In + 3j/4. The FFmpeg chain reconstructs a 4× source-phase clock, keeps
+every third tick, then reindexes directly on the project clock. The
+clip can hold its final selected source frame but cannot sample the
+following source frame or mix unrelated scenes when scene detection
+flags a cut. Native H.264/ProRes 422 export supports full and In/Out;
+preview always uses ordinary 0.75× without generated frames.
+
+Inherited matching-rate/format/resolution/clip restrictions apply. Each
+eligible clip is at least 8 frames, at most two seconds and a multiple
+of four frames. The same bounded pixel-frame budget charges 2× for this
+denser profile; unsupported or more expensive clips require ordinary
+speed sampling. As with 0.5×, import metadata is not universal proof of
+CFR, and this method does not guarantee correct flow for complex motion
+or every cut. Changing export FPS, alpha/HEVC and isolated MCP remain
+unsupported. Undo/redo, save/reopen and ordinary-speed reset remain
+native edits rather than replacing the clip with a baked file.
+
+Mac Chrome 30 fps: full H.264 and ProRes decoded all 40 interpolated
+clip frames and three black lead-in frames; H.264 marker positions
+25.5, 30.5, 34.5, 39 and 43.5 px followed the five expected source phases.
+An eight-frame range began on a generated frame; a 25-frame range began
+only one frame before the known cut without mixing the two scenes.
+PCM matched ordinary 0.75× by format (including the range PCM crop
+of the ProRes full output). Separate FFmpeg fixture tests validate
+count/start/end and ordinary-source anchors at 24/25/30/50/60 fps.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_motion_interpolation_browser.cjs --three-quarter
+    PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_motion_interpolation_browser.cjs --three-quarter --prores
+
 ### One genuine held section inside the silent continuous curve
 
 Choose **Continuous speed curve + held section (silent)** in Speed /

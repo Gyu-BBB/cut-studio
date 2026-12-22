@@ -32,6 +32,37 @@ class OpticalInterpolation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cr.validate_interpolation_output(format_,None,30)
 
+    def test_three_quarter_guard_and_render_clock(self):
+        asset={'width':160,'height':90,'reverseSource':{'fps':30,'frames':100}}
+        clip={'kind':'video','ratePercent':75,'frameInterpolation':'motion'}
+        cr.validate_interpolation(clip,asset,30,37,40)
+        for updates,fps,start,length in ((asset,30,37,38),(asset,30,71,40),(asset,25,37,40),
+                                       ({**asset,'width':1280,'height':720},30,37,40)):
+            with self.assertRaises(ValueError):cr.validate_interpolation(clip,updates,fps,start,length)
+        ff=shutil.which('ffmpeg')
+        if not ff or not cr.have_motion_interpolation(ff):
+            self.skipTest('FFmpeg/minterpolate unavailable')
+        size=160*90*3
+        for fps in (24,25,30,50,60):
+            for offset,length in ((0,8),(3,40),(7,12)):
+                with self.subTest(fps=fps,offset=offset,length=length):
+                    # Stable marker contrast makes relative luminance reliable
+                    # when comparing exact source anchors, even with color conversion.
+                    count=3*length//4
+                    samples=[250]*offset+[40+6*i for i in range(count)]+[220]*4
+                    raw=b''.join(bytes([v])*size for v in samples)
+                    chain=','.join(cr.interpolation_filters('[0:v]',{
+                        **clip,'start':0,'duration':length/fps,'sourceIn':offset/fps,
+                    },fps))+'[out]'
+                    r=subprocess.run([ff,'-v','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24','-s','160x90','-r',str(fps),
+                                      '-i','-','-filter_complex',chain,'-map','[out]','-threads','1','-fps_mode','passthrough',
+                                      '-f','rawvideo','-pix_fmt','rgb24','-'],input=raw,capture_output=True,check=True,timeout=10)
+                    self.assertEqual(len(r.stdout),length*size)
+                    got=r.stdout[::size]
+                    for j in range(0,length,4):
+                        self.assertLessEqual(abs(got[j]-samples[offset+3*j//4]),3)
+                    self.assertLessEqual(abs(got[-1]-samples[offset+count-1]),3)
+
     def test_exact_half_speed_length_and_even_anchors_with_padding(self):
         ff=shutil.which('ffmpeg')
         if not ff or not cr.have_motion_interpolation(ff):
