@@ -420,6 +420,28 @@ class ApprovedRenderStatus(TypedDict):
     receipt: RenderPublicationReceipt|None
 
 
+RenderJobId=Annotated[str,Field(min_length=32,max_length=32,pattern=r'^[a-f0-9]{32}$',strict=True)]
+
+
+class ApprovedRenderJobArguments(ApprovedRenderArguments):
+    job_id: RenderJobId
+
+
+class ApprovedRenderJob(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_range_render_job']
+    projectId: str
+    revision: str
+    startFrame: int
+    endFrameExclusive: int
+    preset: Literal['mp4']
+    jobId: str
+    state: Literal['queued','staging','encoding','verifying','published','cancelling','cancelled','failed']
+    percent: int|None
+    failureCode: str|None
+    receipt: RenderPublicationReceipt|None
+
+
 class TrimArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -1421,6 +1443,12 @@ class ScopedToolServer(MCPServer):
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
         'get_approved_range_render_status': (TypeAdapter(ApprovedRenderArguments),
             ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_STATUS_ARGUMENTS'),
+        'start_approved_range_render_job': (TypeAdapter(ApprovedRenderArguments),
+            ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
+        'get_approved_range_render_job': (TypeAdapter(ApprovedRenderJobArguments),
+            ApprovedRenderJobArguments.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
+        'cancel_approved_range_render_job': (TypeAdapter(ApprovedRenderJobArguments),
+            ApprovedRenderJobArguments.__required_keys__, 'INVALID_RENDER_JOB_ARGUMENTS'),
         'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
             ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_ARGUMENTS'),
         'inspect_range_export_compatibility': (TypeAdapter(RangeCompatibilityArguments),
@@ -1443,10 +1471,10 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
@@ -1474,6 +1502,7 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
           + (' One operator-approved same-track move can create a new project without changing the source.' if allow_move_copy else '')
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
+          + (' One approved short local MP4 job may be started, observed or cancelled before publication.' if allow_render_job else '')
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
@@ -2140,6 +2169,34 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.preview_range_render(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_render_job:
+        from mcp_approved_render import ApprovedRangeRenderJobStore
+        if not isinstance(store,ApprovedRangeRenderJobStore):
+            raise TypeError('Explicit local render job approval is required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+        cancels=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def start_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                           preset:Literal['mp4'],expected_revision:Revision)->ApprovedRenderJob:
+            """Start one exact approved short local MP4 job; return immediately with an opaque job ID."""
+            try:return store.start_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=safety)
+        def get_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                         preset:Literal['mp4'],expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
+            """Inspect this host's own redacted job phase, progress or final receipt, without file reads."""
+            try:return store.get_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=cancels)
+        def cancel_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                            preset:Literal['mp4'],expected_revision:Revision,job_id:RenderJobId)->ApprovedRenderJob:
+            """Cancel exactly this host's job before publication; never remove a published file."""
+            try:return store.cancel_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_render:
         from mcp_approved_render import ApprovedRangeRenderStore
         if not isinstance(store, ApprovedRangeRenderStore):
@@ -2261,6 +2318,9 @@ def main():
                        help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-capability-report',action='store_true',
                        help='Enable a read-only inventory of implemented local MCP modes.')
+    modes.add_argument('--approve-range-render-job',nargs=5,action='append',
+                       metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
+                       help='One exact local short MP4 background job; only its status and cancellation are exposed.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
@@ -2291,14 +2351,16 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_range_render is not None:
-            from mcp_approved_render import ApprovedRangeRenderStore
-            if len(args.approve_range_render)!=1:
+        if args.approve_range_render is not None or args.approve_range_render_job is not None:
+            from mcp_approved_render import ApprovedRangeRenderStore, ApprovedRangeRenderJobStore
+            approvals_for_render=args.approve_range_render or args.approve_range_render_job
+            if len(approvals_for_render)!=1:
                 raise ReadFault('INVALID_RENDER_APPROVAL')
-            project_id,start,end,preset,revision=args.approve_range_render[0]
+            project_id,start,end,preset,revision=approvals_for_render[0]
             if any(not v.isascii() or not v.isdecimal() or len(v)>3 for v in (start,end)):
                 raise ReadFault('INVALID_RENDER_APPROVAL')
-            store=ApprovedRangeRenderStore(args.data_root,(project_id,int(start),int(end),preset,revision))
+            render_store=ApprovedRangeRenderJobStore if args.approve_range_render_job is not None else ApprovedRangeRenderStore
+            store=render_store(args.data_root,(project_id,int(start),int(end),preset,revision))
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
@@ -2530,6 +2592,7 @@ def main():
         return 2
     try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
                       allow_render=args.approve_range_render is not None,
+                      allow_render_job=args.approve_range_render_job is not None,
                       allow_source_status=args.enable_source_status,
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
                       allow_range_compatibility=args.enable_range_compatibility,

@@ -43,6 +43,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-marker-move-copy':('project','marker','2',rev),
                 '--approve-marker-copy':('project','2','plain',rev),
                 '--approve-delete-copy':('project','clip','v1',rev),
+                '--approve-range-render-job':('project','2','7','mp4',rev),
                 '--approve-range-render':('project','2','7','mp4',rev),
                 '--approve-source-thumbnail':('project','v1','2','asset','2',rev,'1'*64),
             }
@@ -87,16 +88,17 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertEqual(set(observed),set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
-                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-source-thumbnail'},flag)
+                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-source-thumbnail'},flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
-                        {n for n in extra if n.startswith('apply_') or n=='render_approved_range'},flag)
+                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job'}},flag)
                     if flag!=FLAG:
                         self.assertNotIn(TOOL,observed)
                 gaps={r['area']:r['coverage'] for r in report['coreCoverage']}
-                for key in ('live_edit_and_history','render_job_control',
+                for key in ('live_edit_and_history',
                             'full_editor_feature_parity','remote_agent_and_provider_integration'):
                     self.assertEqual(gaps[key],'unavailable')
                 self.assertEqual(gaps['marker_edit'],'bounded')
+                self.assertEqual(gaps['render_job_control'],'bounded')
                 self.assertEqual(gaps['source_frame_pixels'],'proof_only')
                 self.assertEqual(gaps['range_render_and_receipt'],'proof_only')
             asyncio.run(run())

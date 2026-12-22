@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import threading
 from uuid import uuid4
 
 from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
@@ -176,10 +177,11 @@ class ApprovedRangeRenderStore(RangePlanStore):
             return {'ok':True,'kind':'approved_range_render','projectId':project_id,'revision':expected_revision,
                     'range':plan['range'],'outputId':output_id,'output':plan['output'],'sizeBytes':size}
 
-    def _stage_inputs(self, assets, stage):
+    def _stage_inputs(self, assets, stage, checkpoint=lambda:None):
         resolved={}
         fd=self._media_fd
         for asset in assets:
+            checkpoint()
             from mcp_read_store import _id
             if not isinstance(asset,dict):
                 raise ReadFault('BAD_SNAPSHOT')
@@ -210,6 +212,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before):
                     raise ReadFault('RENDER_FILE_CHANGED')
                 _verify_staged_mp4(path,row)
+                checkpoint()
                 resolved[ident]=({k:row[k] for k in ('id','type','width','height','duration','hasAudio')},path)
             except FileNotFoundError:
                 raise ReadFault('MISSING_SOURCE') from None
@@ -219,22 +222,28 @@ class ApprovedRangeRenderStore(RangePlanStore):
         import server
         token=uuid4().hex
         try:
+            with server.LOCK:
+                server.TASKS[token]={'state':'queued','percent':0}
+            self._encode_with_token(project,assets,region,output,token)
+        finally:
+            with server.LOCK:
+                server.TASKS.pop(token,None)
+
+    def _encode_with_token(self,project,assets,region,output,token):
+        import server
+        try:
             validated=server.validate(project,isolated_assets=assets)
             # Seal prototype destinations and ensure native normalization preserved timeline geometry.
             if [(c['id'],c['start'],c['duration'],c['sourceIn']) for c in validated['clips']] != [
                 (c['id'],c['start'],c['duration'],c['sourceIn']) for c in project['clips']]:
                 raise ReadFault('RENDER_NATIVE_MISMATCH')
-            with server.LOCK:
-                server.TASKS[token]={'state':'queued','percent':0}
             server.render(validated,token,region,'mp4',isolated_assets=assets,private_result=output)
-            if server.TASKS[token]['state']!='complete':
-                raise ReadFault('LOCAL_RENDER_FAILED')
+            with server.LOCK:
+                if server.TASKS[token]['state']!='complete':
+                    raise ReadFault('LOCAL_RENDER_FAILED')
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             if isinstance(exc,ReadFault):raise
             raise ReadFault('LOCAL_RENDER_FAILED') from None
-        finally:
-            with server.LOCK:
-                server.TASKS.pop(token,None)
 
     def _publish(self, output, project_id, expected_revision):
         fd=self._render_output_fd
@@ -255,3 +264,158 @@ class ApprovedRangeRenderStore(RangePlanStore):
         finally:
             os.unlink(tmp,dir_fd=fd)
         return final_id,size
+
+
+def _verify_job_output(path,frame_count):
+    """Verify the exact private render's stream contract before any publication."""
+    try:
+        if not 0<path.stat().st_size<=MAX_OUTPUT_BYTES:
+            raise ValueError
+        with path.with_suffix('.output-probe.json').open('x+b') as ffout:
+            subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','mov','-enable_drefs','0','-use_absolute_path','0',
+                '-count_packets','-show_entries',
+                'stream=codec_type,codec_name,width,height,avg_frame_rate,duration,nb_read_packets',
+                '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.DEVNULL,
+                timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(8193)
+        if len(raw)>8192:raise ValueError
+        streams=json.loads(raw)['streams']
+        video=[s for s in streams if s['codec_type']=='video']
+        audio=[s for s in streams if s['codec_type']=='audio']
+        if len(streams)!=2 or len(video)!=1 or len(audio)!=1 or audio[0]['codec_name']!='aac':
+            raise ValueError
+        v=video[0]
+        if ((v['codec_name'],v['width'],v['height'])!=('h264',1280,720)
+            or Fraction(v['avg_frame_rate'])!=30 or int(v['nb_read_packets'])!=frame_count
+            or abs(Fraction(v['duration'])-Fraction(frame_count,30))>=Fraction(1,60)):
+            raise ValueError
+    except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,ZeroDivisionError):
+        raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
+
+
+class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
+    """One bounded approved worker; cancellation and publication are mutually exclusive."""
+
+    def __init__(self,data_root,approval):
+        self._worker=None
+        self._job_id=None
+        self._state=None
+        self._cancel_requested=False
+        self._stop_requested=False
+        super().__init__(data_root,approval)
+
+    def close(self):
+        with self._lock:
+            self._stop_requested=True
+            if self._state in ('queued','staging','encoding','verifying','cancelling'):
+                self._request_cancel()
+            worker=self._worker
+        # Source and final probes have wall limits. The native encoder has its
+        # own deadline and the existing child stop path (terminate then kill).
+        if worker is not None:worker.join()
+        super().close()
+
+    def _response(self):
+        pid,start,end,preset,revision=self.approval
+        percent=None
+        if self._state=='encoding':
+            import server
+            with server.LOCK:
+                native=server.TASKS.get(self._job_id,{})
+                percent=max(0,min(98,native.get('percent',0)))
+        elif self._state=='verifying':percent=99
+        elif self._state=='published':percent=100
+        elif self._state in ('queued','staging'):percent=0
+        return {'ok':True,'kind':'approved_range_render_job','projectId':pid,'revision':revision,
+                'jobId':self._job_id,'startFrame':start,'endFrameExclusive':end,'preset':preset,
+                'state':self._state,'percent':percent,
+                'failureCode':self._failure,'receipt':dict(self._receipt) if self._receipt else None}
+
+    def start_approved_range_render_job(self,project_id,start_frame,end_frame_exclusive,preset,expected_revision):
+        self._require_approved_request(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+        import server
+        with self._lock:
+            if self.used or self._stop_requested:raise ReadFault('APPROVAL_ALREADY_USED')
+            project=self._current_approved_project(project_id,expected_revision)
+            self._job_id=uuid4().hex
+            with server.LOCK:
+                server.TASKS[self._job_id]={'state':'queued','percent':0}
+            self.used=True
+            self._state='queued'
+            self._failure=None
+            self._worker=threading.Thread(target=self._run_job,args=(project,),name='cut-mcp-approved-render')
+            try:
+                self._worker.start()
+            except RuntimeError:
+                with server.LOCK:
+                    server.TASKS.pop(self._job_id,None)
+                self._state='failed'
+                self._worker=None
+                self._failure='LOCAL_RENDER_JOB_UNAVAILABLE'
+            return self._response()
+
+    def _require_job(self,job_id):
+        if self._job_id is None or job_id!=self._job_id:raise ReadFault('RENDER_JOB_NOT_FOUND')
+
+    def get_approved_range_render_job(self,project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id):
+        self._require_approved_request(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+        with self._lock:
+            self._require_job(job_id)
+            return self._response()
+
+    def _request_cancel(self):
+        import server
+        if self._state in ('queued','staging','encoding','verifying'):
+            self._cancel_requested=True
+            self._state='cancelling'
+            server.cancel_render({'id':self._job_id})
+
+    def cancel_approved_range_render_job(self,project_id,start_frame,end_frame_exclusive,preset,expected_revision,job_id):
+        self._require_approved_request(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+        with self._lock:
+            self._require_job(job_id)
+            self._request_cancel()
+            return self._response()
+
+    def _checkpoint(self,state=None):
+        with self._lock:
+            if self._cancel_requested:raise ReadFault('RENDER_JOB_CANCELLED')
+            if state:self._state=state
+
+    def _run_job(self,project):
+        import server
+        pid,start,end,preset,revision=self.approval
+        failure='LOCAL_RENDER_FAILED'
+        try:
+            self._checkpoint('staging')
+            with tempfile.TemporaryDirectory(prefix='cut-mcp-render-job-',dir='/tmp') as tmp:
+                stage=Path(tmp)
+                assets=self._stage_inputs(project['assets'],stage,self._checkpoint)
+                plan=plan_range_render(project,{'projectId':pid,'expectedRevision':revision,
+                    'startFrame':start,'endFrameExclusive':end,'preset':preset},verified_asset_ids=set(assets))
+                if not plan['ok']:raise ReadFault(plan['error']['code'])
+                with self._lock:
+                    self._current_approved_project(pid,revision)
+                self._checkpoint('encoding')
+                output=stage/'rendered.mp4'
+                self._encode_with_token(project,assets,(start,end),output,self._job_id)
+                self._checkpoint('verifying')
+                _verify_job_output(output,end-start)
+                with self._lock:
+                    if self._cancel_requested:raise ReadFault('RENDER_JOB_CANCELLED')
+                    output_id,size=self._publish(output,pid,revision)
+                    self._receipt={'outputId':output_id,'sizeBytes':size}
+                    self._state='published'
+        except ReadFault as exc:
+            failure=str(exc)
+        except OSError:
+            failure='LOCAL_RENDER_IO_FAILED'
+        finally:
+            with self._lock:
+                with server.LOCK:
+                    server.TASKS.pop(self._job_id,None)
+                if self._state!='published':
+                    self._state='cancelled' if self._cancel_requested else 'failed'
+                    self._failure=None if self._cancel_requested else failure
