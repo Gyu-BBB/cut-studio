@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import stat
 import struct
+import tempfile
 
 MAX_RECEIPT = 4096
 MAX_SOURCE = 24 * 1024**2
@@ -35,7 +36,7 @@ def read_bounded(path, limit, *, related_root=None):
         return data
 
 
-def stage(body,stage_path,root,pid,fps,w,h,layers):
+def stage(body,stage_path,root,pid,fps,w,h,layers,*,media_stage=None):
     if not PROJECT_ID.fullmatch(pid) or fps not in (24,25,30,50,60):
         raise ValueError(DENIED)
     root.mkdir(mode=0o700,exist_ok=True)
@@ -44,10 +45,11 @@ def stage(body,stage_path,root,pid,fps,w,h,layers):
     total=sum(x.lstat().st_size for x in root.glob('*.source'))
     if total+len(body)+MAX_RECEIPT+4>MAX_ARCHIVE_BYTES:
         raise ValueError('The local 16-bit PSD source archive has reached its storage limit.')
+    media_stage=media_stage if media_stage is not None else stage_path.parent/'stage'
     records=[]
     for layer in layers:
         ident=layer['asset']['id']
-        rgba=read_bounded(stage_path.parent/'stage'/(ident+'.png'),MAX_PNG)
+        rgba=read_bounded(media_stage/(ident+'.png'),MAX_PNG)
         records.append({'assetId':ident,'name':layer['name'],'visible':layer['visible'],
                         'opacity':layer['opacity'],'pngDigest':digest(rgba)})
     receipt=json.dumps({'version':1,'originalDigest':digest(body),'originalSize':len(body),
@@ -85,26 +87,65 @@ def untouched(actual,receipt,normalize,read_asset,media):
     return tracks==expected['tracks'] and ordered==expected['clips']
 
 
+def original_for(actual,normalize,read_asset,media):
+    visual={c['trackId']:c for c in actual['clips']}
+    first=next(visual[t['id']] for t in actual['tracks'] if t['id'] in visual)
+    ident=first.get('assetId') or ''
+    if not ASSET_ID.fullmatch(ident):
+        raise ValueError(DENIED)
+    local=media.parent/DIR
+    packed=read_bounded(local/(ident+'.source'),4+MAX_RECEIPT+MAX_SOURCE,related_root=local)
+    n,=struct.unpack_from('>I',packed)
+    if not 0<n<=MAX_RECEIPT or len(packed)<=n+4:
+        raise ValueError(DENIED)
+    receipt=json.loads(packed[4:4+n])
+    original=packed[4+n:]
+    if (receipt['version']!=1 or len(original)!=receipt['originalSize'] or digest(original)!=receipt['originalDigest']
+            or not untouched(actual,receipt,normalize,read_asset,media)):
+        raise ValueError(DENIED)
+    return original
+
+
+def archive_from_package(original,actual,normalize,local,working,media):
+    # A sender's declarations and receipt are not sufficient on another Mac:
+    # independently reconstruct the exact derived pixels/ICC/container.
+    from psd_rgb16_copy import read
+    from psd_layers import image
+    w,h,profile,records=read(original,3,(actual['width'],actual['height']))
+    by_track={c['trackId']:c for c in actual['clips']}
+    ordered=[by_track[t['id']] for t in actual['tracks'] if t['id'] in by_track]
+    if len(ordered)!=len(records) or len(actual['clips'])!=len(records):
+        raise ValueError(DENIED)
+    receipt={'pid':actual['id'],'fps':actual['fps'],'width':w,'height':h,'layers':[]}
+    with tempfile.TemporaryDirectory(dir=working) as tmp:
+        for i,(clip,record) in enumerate(zip(ordered,records)):
+            ident=clip.get('assetId') or ''
+            if not ASSET_ID.fullmatch(ident) or ident not in local:
+                raise ValueError(DENIED)
+            expected=Path(tmp)/f'{i}.png'
+            image(expected,w,h,{**record,'opacity':255},record['channels'],profile)
+            png=read_bounded(expected,MAX_PNG)
+            if png!=read_bounded(working/(ident+'.png'),MAX_PNG):
+                raise ValueError(DENIED)
+            receipt['layers'].append({'assetId':ident,'name':record['name'],'visible':record['visible'],
+                      'opacity':record['opacity']/255,'pngDigest':digest(png)})
+    def asset_lookup(ident):
+        a,_=local[ident]
+        return a,working/(ident+'.png')
+    if not untouched(actual,receipt,lambda project:normalize(project,isolated_assets=local),asset_lookup,working):
+        raise ValueError(DENIED)
+    staged=working/'rgb16-package-archive.source'
+    layers=[{**item,'asset':{'id':item['assetId']}} for item in receipt['layers']]
+    destination=stage(original,staged,media.parent/DIR,actual['id'],actual['fps'],w,h,layers,media_stage=working)
+    return staged,destination
+
+
 def dispatch(handler,normalize,read_asset,media):
     try:
         if handler.headers.get('Range'):
             raise ValueError(DENIED)
         actual=normalize(json.loads(handler.data(3*1024**2)))
-        visual={c['trackId']:c for c in actual['clips']}
-        first=next(visual[t['id']] for t in actual['tracks'] if t['id'] in visual)
-        ident=first.get('assetId') or ''
-        if not ASSET_ID.fullmatch(ident):
-            raise ValueError(DENIED)
-        local=media.parent/DIR
-        packed=read_bounded(local/(ident+'.source'),4+MAX_RECEIPT+MAX_SOURCE,related_root=local)
-        n,=struct.unpack_from('>I',packed)
-        if not 0<n<=MAX_RECEIPT or len(packed)<=n+4:
-            raise ValueError(DENIED)
-        receipt=json.loads(packed[4:4+n])
-        original=memoryview(packed)[4+n:]
-        if (receipt['version']!=1 or len(original)!=receipt['originalSize'] or digest(original)!=receipt['originalDigest']
-                or not untouched(actual,receipt,normalize,read_asset,media)):
-            raise ValueError(DENIED)
+        original=original_for(actual,normalize,read_asset,media)
     except (KeyError,TypeError,ValueError,OSError,struct.error,StopIteration):
         return handler.payload(422,{'error':DENIED})
     return handler.file(Path('cut-studio-original-rgb16.psd'),downloadable=True,approved_body=original)

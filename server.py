@@ -2,7 +2,7 @@
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
 import hdr_color, rec709_export, rec709_hard_cuts, source_df
-import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
+import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
@@ -2151,18 +2151,25 @@ class Handler(BaseHTTPRequestHandler):
                 if not ready:return self.payload(409,{'error':project_migration.BLOCKED})
                 copy=project_migration.make_copy(ready,PROJECTS,write_json)
                 return self.payload(201,{'project':copy})
-            if self.path in ('/api/package/export','/api/package/import'):
+            if self.path in ('/api/package/export','/api/package/export-rgb16','/api/package/import'):
                 if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
                 try:
                     check=lambda p:project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
                     with tempfile.TemporaryDirectory(prefix='.package-',dir=DATA) as temp:
                         stage=Path(temp)
                         target=stage/'Cut Studio 프로젝트.zip'
-                        if self.path.endswith('/export'):
+                        if self.path!='/api/package/import':
                             raw=json.loads(self.data(2*1024**2))
                             if not isinstance(raw,dict):raise ValueError(project_package.BAD)
                             check(raw)
-                            project_package.export(target,validate(raw),read_asset,SAFE_EXT)
+                            normalized=validate(raw)
+                            original=None
+                            if self.path.endswith('/export-rgb16'):
+                                import psd_rgb16_source
+                                try:original=psd_rgb16_source.original_for(normalized,validate,read_asset,MEDIA)
+                                except (OSError,KeyError,StopIteration,TypeError,ValueError,struct.error):
+                                    raise ValueError(psd_rgb16_source.DENIED) from None
+                            project_package.export(target,normalized,read_asset,SAFE_EXT,rgb16_original=original)
                             return self.file(target,downloadable=True)
                         project_package.receive(self,target)
                         p=project_package.read_package(target,stage,SAFE_EXT,

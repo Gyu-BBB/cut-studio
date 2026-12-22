@@ -45,6 +45,32 @@ stack at the original timeline origin, with intact source and derivative
 digests. It refuses changed order, visibility, opacity, positioning and
 other clip or track edits, as well as additional timeline clips or track
 adjustments. The download is not a rendering of edits. Saves/reopen leave
-the local receipt intact, but the archive is not part of portable project
-packages, and previously imported copies have no receipt (reimport needed).
+the local receipt intact. Previously imported copies without a receipt need
+reimport. Ordinary project packages still omit the PSD original.
 The regular edited PNG and PSD exports still use their existing 8-bit paths.
+
+## Explicit portable project archive
+
+In Open Project, choose **Save package with unchanged 16-bit PSD original**
+to include this project's one validated original. The standard package
+button stays format v1 and does not copy this source. Explicit packages
+are format v2 and use one fixed member, `source/original-rgb16.psd`, which
+counts toward the existing 512 MiB total limit and remains individually
+bounded to 24 MiB. Plain v1 imports remain supported.
+
+On import the recipient verifies the package structure and source digest,
+reads the original PSD anew, regenerates each separate canonical RGBA8 PNG
+and verifies its exact bytes (including the ICC and alpha) against the
+declared media, and checks the untouched timeline. Only after these checks
+does the app register the project, source receipt and media, all with the
+recipient's local project and asset IDs. A receipt is never trusted across
+machines. A different local sRGB profile or PNG encoding implementation may
+cause a conservative refusal; no color retagging or flattening is performed.
+Existing installations predating v2 will not open the new archive.
+
+`qa/test_rgb16_project_package_browser.cjs` validates an actual export from
+one Mac Chrome app and import into another initially separate datastore.
+A ZIP holding another valid synthetic PSD and updated digest is rejected
+because it does not reproduce the declared layer PNGs, and imports only
+apply to the new local project. After reload, its source downloads byte for
+byte; the archived source still cannot stand in for later edits.

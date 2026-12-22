@@ -729,6 +729,7 @@ window.CutStudioLocale = (() => {
   "원본을 보존하고 새 프로젝트 사본을 열었어요.": "Opened a new project copy without changing the original.",
   "검수한 원본과 달라요. 다시 검수하세요.": "The file differs from the reviewed version. Review it again.",
   "지원하는 컷 스튜디오 프로젝트 JSON을 선택하세요.": "Choose a supported Cut Studio project JSON.",
+  "편집 전 16비트 PSD 원본 포함 패키지 저장": "Save package with unchanged 16-bit PSD original",
   "현재 프로젝트 패키지 저장": "Save current project package",
   "프로젝트 패키지 열기": "Open project package",
   "프로젝트 패키지 확인 중…": "Checking project package…",

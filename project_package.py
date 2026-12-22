@@ -7,6 +7,7 @@ import stat
 import struct
 import uuid
 import zipfile
+import psd_rgb16_source
 from pathlib import Path
 
 MAX_MEDIA=512*1024**2
@@ -16,6 +17,7 @@ MAX_PACKAGE=MAX_MEDIA+MAX_PROJECT+64*1024
 BAD='지원하지 않거나 손상된 프로젝트 패키지예요.'
 LIMIT='패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.'
 DEPEND='LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.'
+RGB16_PATH='source/original-rgb16.psd'
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 def object_no_duplicates(rows):
@@ -35,7 +37,7 @@ def dependencies(project, default_font, fonts, effects):
             not isinstance(f,dict) or not isinstance(f.get('type'),str) or f['type'] not in effects for f in c['effects'])):
             raise ValueError(BAD)
 
-def export(path, project, read_asset, extensions):
+def export(path, project, read_asset, extensions, *, rgb16_original=None):
     assets=project['assets']
     if len(assets)>MAX_COUNT:raise ValueError(LIMIT)
     rows=[];total=0
@@ -51,16 +53,22 @@ def export(path, project, read_asset, extensions):
     manifest={'kind':'cut-studio-project-package','version':1,
               'project':{**project,'assets':[{'id':a['id']} for a in assets]},
               'media':[r for r,_ in rows]}
+    if rgb16_original is not None:
+        if not 0<len(rgb16_original)<=psd_rgb16_source.MAX_SOURCE or total+len(rgb16_original)>MAX_MEDIA:
+            raise ValueError(LIMIT)
+        manifest['version']=2
+        manifest['rgb16Source']={'file':RGB16_PATH,'sha256':psd_rgb16_source.digest(rgb16_original)}
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode()
     if len(raw)>MAX_PROJECT:raise ValueError(LIMIT)
     with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_STORED) as out:
         out.writestr('manifest.json',raw)
         for record,src in rows:out.write(src,record['file'])
+        if rgb16_original is not None:out.writestr(RGB16_PATH,rgb16_original)
     if path.stat().st_size>MAX_PACKAGE:raise ValueError(LIMIT)
 
 def _check(z, extensions):
     infos=z.infolist()
-    if not 1<=len(infos)<=MAX_COUNT+1 or len(infos)!=len({i.filename for i in infos}):raise ValueError(BAD)
+    if not 1<=len(infos)<=MAX_COUNT+2 or len(infos)!=len({i.filename for i in infos}):raise ValueError(BAD)
     total=0
     for info in infos:
         mode=stat.S_IFMT(info.external_attr>>16)
@@ -74,9 +82,12 @@ def _check(z, extensions):
             if total>MAX_MEDIA:raise ValueError(LIMIT)
     doc=json.loads(z.read('manifest.json'),object_pairs_hook=object_no_duplicates,
                    parse_constant=lambda _value: (_ for _ in ()).throw(ValueError(BAD)))
-    if (type(doc) is not dict or set(doc)!={'kind','version','project','media'}
-        or doc['kind']!='cut-studio-project-package' or type(doc['version']) is not int or doc['version']!=1
-        or type(doc['media']) is not list or type(doc['project']) is not dict):raise ValueError(BAD)
+    if (type(doc) is not dict or doc.get('kind')!='cut-studio-project-package'
+        or type(doc.get('version')) is not int or doc['version'] not in (1,2)
+        or type(doc.get('media')) is not list or len(doc['media'])>MAX_COUNT
+        or type(doc.get('project')) is not dict):raise ValueError(BAD)
+    fields={'kind','version','project','media'}
+    if set(doc)!=(fields|{'rgb16Source'} if doc['version']==2 else fields):raise ValueError(BAD)
     expected={'manifest.json'};ids=set()
     for i,row in enumerate(doc['media']):
         if type(row) is not dict or set(row)!={'id','name','file'} or any(type(v) is not str for v in row.values()):
@@ -86,6 +97,13 @@ def _check(z, extensions):
                 or row['id'] in ids or not 1<=len(row['name'])<=100 or any(ord(c)<32 or c in '/\\' for c in row['name'])):
             raise ValueError(BAD)
         expected.add(row['file']);ids.add(row['id'])
+    if doc['version']==2:
+        row=doc['rgb16Source']
+        if (type(row) is not dict or set(row)!={'file','sha256'} or row['file']!=RGB16_PATH
+                or not isinstance(row['sha256'],str) or not re.fullmatch(r'[0-9a-f]{64}',row['sha256'])
+                or z.getinfo(RGB16_PATH).file_size>psd_rgb16_source.MAX_SOURCE):
+            raise ValueError(BAD)
+        expected.add(RGB16_PATH)
     if {i.filename for i in infos}!=expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
         raise ValueError(BAD)
     return doc
@@ -99,11 +117,11 @@ def _check_directory(file):
         f.seek(-22,2)
         sig,disk,cd_disk,here,num,size,offset,comment=struct.unpack('<4s4H2IH',f.read(22))
     if (sig!=b'PK\x05\x06' or disk or cd_disk or here!=num or comment
-            or not 1<=num<=MAX_COUNT+1 or not 46<=size<=16*1024
+            or not 1<=num<=MAX_COUNT+2 or not 46<=size<=16*1024
             or offset+size!=length-22):raise ValueError(BAD)
 
 def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json):
-    installed=[]
+    installed=[]; archive_lock=None
     def publish(source,destination):
         # Atomic create-if-absent, rather than replace. Both directories are on the same data filesystem.
         destination.hardlink_to(source)
@@ -160,15 +178,26 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             # Only assets are substituted by the local canonical records; unknown/dropped edits are rejected.
             if {k:v for k,v in normalized.items() if k!='assets'}!={k:v for k,v in project.items() if k!='assets'}:
                 raise ValueError(BAD)
+            sidecar=None
+            if doc['version']==2:
+                from psd_rgb16_copy import ACTIVE
+                if not ACTIVE.acquire(blocking=False):raise ValueError(BAD)
+                archive_lock=ACTIVE
+                original=archive.read(RGB16_PATH)
+                if psd_rgb16_source.digest(original)!=doc['rgb16Source']['sha256']:raise ValueError(BAD)
+                sidecar=psd_rgb16_source.archive_from_package(original,normalized,validate,local,staging,media_dir)
             projectfile=staging/'project.json';write_json(projectfile,normalized)
             for item in staging.iterdir():
-                if item not in (file,projectfile):publish(item,media_dir/item.name)
+                if item not in (file,projectfile) and (sidecar is None or item!=sidecar[0]):publish(item,media_dir/item.name)
+            if sidecar is not None:publish(*sidecar)
             publish(projectfile,proj_dir/(project['id']+'.cutstudio.json'))
             return normalized
     except (zipfile.BadZipFile,KeyError,TypeError,ValueError,OSError,RecursionError,RuntimeError) as exc:
         for destination in reversed(installed):
             with contextlib.suppress(OSError):destination.unlink()
-        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND) else BAD) from exc
+        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND,psd_rgb16_source.DENIED) else BAD) from exc
+    finally:
+        if archive_lock:archive_lock.release()
 
 def receive(handler,file):
     size=int(handler.headers.get('Content-Length','0'))
