@@ -1897,8 +1897,13 @@
       const jobStatus=(key,...args)=>encodeLabel?setExportStatus(tr(key,...args)+' · '+encodeLabel):setExportStatus(key,...args);
       jobStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
       renderId=id;if(cancel){cancel.disabled=false;cancel.hidden=false;}
+      // Poll quickly when a short job is likely to finish; long jobs keep the
+      // existing steady-state interval. Each request is awaited before its next timer.
+      const earlyPollMs=[200,200,250,250,400];
+      let pollIndex=0;
       while(true){
-        await new Promise(resolve=>setTimeout(resolve,650));
+        await new Promise(resolve=>setTimeout(resolve,earlyPollMs[pollIndex]??650));
+        if(pollIndex<earlyPollMs.length)pollIndex++;
         const r=await api('/api/render/'+id);
         if(r.state==='failed')throw new Error(r.error);
         if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
