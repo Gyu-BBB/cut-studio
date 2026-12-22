@@ -1,4 +1,4 @@
-"""Bounded per-clip EQ, compressor, and hard peak limiting for Cut Studio."""
+"""Bounded per-clip EQ, compressor, hard peak limiting and voice cleanup for Cut Studio."""
 from __future__ import annotations
 import math
 
@@ -27,6 +27,7 @@ def normalize(value):
                       'q':_bounded(e.get('q'),1,.2,10),
                       'gain':_bounded(e.get('gain'),0,-18,18)})
     comp=_obj(params.get('compressor'));lim=_obj(params.get('limiter'))
+    hum=_obj(params.get('dehum'));ess=_obj(params.get('deesser'))
     return {'eq':{'enabled':eq.get('enabled') is True,'bands':bands},
             'compressor':{'enabled':comp.get('enabled') is True,
                           'threshold':_bounded(comp.get('threshold'),-18,-48,0),
@@ -34,12 +35,30 @@ def normalize(value):
                           'attack':_bounded(comp.get('attack'),12,1,100),
                           'release':_bounded(comp.get('release'),130,20,1000)},
             'limiter':{'enabled':lim.get('enabled') is True,
-                       'ceiling':_bounded(lim.get('ceiling'),-1,-18,0)}}
+                       'ceiling':_bounded(lim.get('ceiling'),-1,-18,0)},
+            'dehum':{'enabled':hum.get('enabled') is True,
+                     'frequency':60 if hum.get('frequency')==60 and type(hum.get('frequency')) in (int,float) else 50},
+            'deesser':{'enabled':ess.get('enabled') is True,
+                       'frequency':_bounded(ess.get('frequency'),6500,4500,9500),
+                       'threshold':_bounded(ess.get('threshold'),-20,-36,-8),
+                       'depth':_bounded(ess.get('depth'),8,1,15)}}
 
 def filter_suffix(raw):
     """Build graph nodes from numeric allowlists only. Empty input is a bit-for-bit bypass."""
     p=normalize(raw); eq=p['eq']; comp=p['compressor']; lim=p['limiter']
     stages=[]
+    hum=p['dehum'];ess=p['deesser']
+    if hum['enabled']:
+        stages.append(f"bandreject=f={hum['frequency']}:t=q:w=12:precision=f64")
+    if ess['enabled']:
+        # Audio pipeline is fixed at 48 kHz before this stage. Convert the UI dB
+        # values to the detector amplitude and maximum gain ratio used by FFmpeg.
+        level=10**(ess['threshold']/20)
+        limit=10**(ess['depth']/20)
+        center=ess['frequency']
+        stages.append(f"adynamicequalizer=mode=cutabove:dfrequency={center:.5f}:dqfactor=1.5:"
+                      f"tfrequency={center:.5f}:tqfactor=1.5:threshold={level:.8f}:"
+                      f"attack=4:release=70:ratio=4:range={limit:.8f}:auto=off")
     if eq['enabled']:
         for band in eq['bands']:
             if band['gain']:

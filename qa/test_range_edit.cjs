@@ -18,7 +18,7 @@ assert.deepEqual(frames(edit('overwrite',{start:10,length:20}).clips),[['host',3
 assert.deepEqual(frames(edit('overwrite',{clips:[clip('still',14,40,0,{kind:'image'})]}).clips),[['still',14,16,0],['1',40,14,0]]);
 assert.equal(edit('insert',{maxFrame:73}).error,'outside');
 assert.equal(edit('insert',{start:1.1}).error,'outside');
-for(const extra of [{motionKeys:[{t:0,x:.5}]},{transformKeys:{scale:[{t:0,v:1}]}},{maskKeys:[{t:0,x:.5}]},{fadeOut:.1},{audioFadeIn:.1},{endX:.7},{audioFX:{compressor:{enabled:true}}}]){
+for(const extra of [{motionKeys:[{t:0,x:.5}]},{transformKeys:{scale:[{t:0,v:1}]}},{maskKeys:[{t:0,x:.5}]},{fadeOut:.1},{audioFadeIn:.1},{endX:.7},{audioFX:{compressor:{enabled:true}}},{audioFX:{dehum:{enabled:true}}},{audioFX:{deesser:{enabled:true}}}]){
   assert.equal(edit('insert',{clips:[{...x,...extra}]}).error,'effects');
 }
 const pair=(key,kind='video')=>[clip('a',10,30,1,{kind}),clip('b',35,20,2,{kind,[key]:{fromId:'a',duration:5/24}})];
