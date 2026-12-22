@@ -26,6 +26,7 @@ function source(dir,ext){
   await p.$eval('#new-project-form [name=name]',e=>e.value='Metadata Test');
   await p.select('#new-project-form [name=profile]','1280x720');
   await p.click('#new-project-form button[type=submit]');
+  await p.waitForSelector('#new-overlay[open]',{hidden:true});
   await (await p.$('#media-input')).uploadFile(mov,mxf);
   await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===2,{timeout:30000});
   async function verify(i,lang){
@@ -41,7 +42,7 @@ function source(dir,ext){
     assert.equal(info.format.tags.timecode,e.timecode);
     assert.equal(info.streams.find(s=>s.codec_type==='audio').channels,record.sourceMetadata.audio[0].channels);
     assert.equal(record.sourceMetadata.comment,undefined);
-    await p.click(card+' .asset-info');
+    await p.$eval(card+' .asset-info',n=>n.focus());await p.keyboard.press('Enter');
     await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2);
     await p.click('#source-metadata summary');
     const values=await p.$eval('#source-metadata-values',n=>n.innerText);
@@ -49,16 +50,17 @@ function source(dir,ext){
     assert.ok(values.includes(lang==='en'?'Source start timecode':'원본 시작 타임코드'),values);
     assert.ok(values.includes(lang==='en'?`${e.channels} channels`:`${e.channels}채널`),values);
     if(!i)assert.ok(values.includes('Test Maker')&&values.includes('Test Camera'),values);
-    await p.click('#source-close');
+    await p.$eval('#source-close',n=>n.focus());await p.keyboard.press('Enter');
+    await p.waitForSelector('#source-overlay[open]',{hidden:true});
     return id;
   }
   const ids=[await verify(0,'ko'),await verify(1,'ko')];
-  await p.click(`.asset-card[data-asset-id="${ids[0]}"] .asset-add`);
+  await p.$eval(`.asset-card[data-asset-id="${ids[0]}"] .asset-add`,n=>n.focus());await p.keyboard.press("Enter");
   const [x,y]=await p.$eval('.tl-ruler .tl-line',node=>{
     const r=node.getBoundingClientRect();return [r.left+Number(document.querySelector('#timeline-zoom').value)*.76,r.top+r.height/2];
   });
   await p.mouse.click(x,y);
-  await p.click(`.asset-card[data-asset-id="${ids[1]}"] .asset-add`);
+  await p.$eval(`.asset-card[data-asset-id="${ids[1]}"] .asset-add`,n=>n.focus());await p.keyboard.press("Enter");
   await p.waitForFunction(()=>document.querySelectorAll('.tl-clip[data-kind=video]').length===2);
   await p.click('#project-save');
   await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));

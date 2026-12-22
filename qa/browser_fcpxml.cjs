@@ -1,4 +1,4 @@
-const {launch}=require(process.env.CUT_FCP_HELPER||'/tmp/cut-edl-browser-helper.cjs');
+const {launch}=require('./test_audio_meter_browser.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const cp=require('node:child_process'),assert=require('node:assert/strict');
 (async()=>{
@@ -9,20 +9,31 @@ const cp=require('node:child_process'),assert=require('node:assert/strict');
  cp.execFileSync(process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c=red:s=1280x720:r=25:d=3',
    '-f','lavfi','-i','sine=frequency=320:sample_rate=48000:duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',video]);
  const c=await launch(),p=c.page;
+ const requests=[];p.on('request',r=>requests.push(r.url()));
+ const menu=async action=>{
+   if(!await p.$eval('#exchange-menu',n=>n.open)){
+     await p.$eval('#exchange-menu summary',n=>n.focus());await p.keyboard.press('Enter');
+   }
+   const b='[data-action="'+action+'"]';
+   await p.waitForSelector(b,{visible:true});
+   await p.$eval(b,n=>n.focus());await p.keyboard.press('Enter');
+ };
  const dialogs=[];p.on('dialog',d=>dialogs.push(d.message()));
  try{
    await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('#exchange-menu');
    await p.click('#project-new');await p.waitForSelector('#new-overlay[open]');
    await p.type('#new-project-form [name=name]','Source Portfolio for FCPXML QA');
    await p.click('#new-project-form button[type=submit]');
+   await p.waitForSelector('#new-overlay[open]',{hidden:true});
    await (await p.$('#media-input')).uploadFile(video);
    await p.waitForSelector('.asset-card');
-   await p.click('#project-save');
+   const posted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+   await p.click('#project-save');assert.equal((await posted).status(),200);
    await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
    const current=()=>p.evaluate(()=>localStorage.getItem('cutStudioLast'));
    const before=await current();assert.ok(before);
    const select=async file=>{
-     await p.click('#exchange-menu summary');await p.click('[data-action=import-fcpxml]');
+     await menu('import-fcpxml');
      await (await p.$('#exchange-menu input[accept^=".fcpxml"]')).uploadFile(file);
    };
    await select(badFile);
@@ -44,7 +55,7 @@ const cp=require('node:child_process'),assert=require('node:assert/strict');
    assert.equal(await current(),after);
    await p.select('#ui-language','en');
    assert.equal(await p.$eval('[data-action=import-fcpxml]',e=>e.textContent),'Import Final Cut video cuts');
-   assert.ok(!c.requests.some(r=>r.url.includes('never-contact.invalid')));
+   assert.ok(!requests.some(url=>url.includes('never-contact.invalid')));
    assert.deepEqual(c.errors,[]);
    console.log('PASS: Chrome picker rejects transition; actual FCPXML 1.14 import shows omissions; frame-accurate save/reopen, old project unchanged, no XML URL requests; EN UI');
  }finally{await c.cleanup();fs.rmSync(scratch,{recursive:true,force:true});}
