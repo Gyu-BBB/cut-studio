@@ -10,6 +10,8 @@ from clip_scale_edit import clip_scale_copy
 from clip_volume_edit import clip_volume_copy
 from edit_preflight import _canonical, _id
 from edit_split_copy import _MAX_COPY_JSON, _reserved_ids
+from title_alignment_edit import title_alignment_copy, valid as is_title_alignment
+from title_color_edit import is_title_color, title_color_copy
 
 MAX_PROPERTY_STEPS=8
 # Native field ownership is explicit. Single-action copy builders provide the
@@ -22,7 +24,10 @@ ACTIONS={
     'volume':(clip_volume_copy,{'volume_percent':'volumePercent'},('volume',)),
     'audio_fades':(audio_fades_copy,{'fade_in_frames':'fadeInFrames','fade_out_frames':'fadeOutFrames'},
                    ('audioFadeIn','audioFadeOut')),
+    'title_alignment':(title_alignment_copy,{'text_align':'textAlign'},('textAlign',)),
+    'title_color':(title_color_copy,{'color_hex':'colorHex'},('color',)),
 }
+_VALUE_CHECKS={'title_alignment':is_title_alignment,'title_color':is_title_color}
 
 
 def _failure(code,index=None):
@@ -36,9 +41,10 @@ def valid_shape(edits):
         if type(edit) is not dict or type(edit.get('op')) is not str or edit['op'] not in ACTIONS:
             return False
         keys=ACTIONS[edit['op']][1]
+        check=_VALUE_CHECKS.get(edit['op'],lambda value:type(value) is int)
         if (set(edit)!={'op','clip_id','track_id',*keys}
             or not _id(edit['clip_id']) or not _id(edit['track_id'])
-            or any(type(edit[key]) is not int for key in keys)):
+            or any(not check(edit[key]) for key in keys)):
             return False
     return True
 

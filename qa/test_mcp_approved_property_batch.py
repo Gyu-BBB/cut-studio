@@ -108,6 +108,22 @@ class PropertyBatchQA(unittest.TestCase):
         asyncio.run(run())
         self.assertEqual(self.file.read_bytes(),self.orig)
 
+    def test_title_batch_coalesces_exact_native_fields(self):
+        self.doc['clips'][1]|={'textAlign':'center','color':'#ffffff'}
+        write(self.folder,'fixture',self.doc)
+        original=self.file.read_bytes()
+        rev=snapshot_revision(self.doc)
+        title={'clip_id':'clip-title','track_id':'v1'}
+        steps=[title|{'op':'title_alignment','text_align':'left'},title|{'op':'title_color','color_hex':'#aabbcc'}]
+        result=asyncio.run(preview_apply(self.root,'fixture',steps,rev))
+        self.assertEqual(result['affectedClipCount'],1)
+        self.assertEqual([c['target'] for c in result['changes']],[{'textAlign':'left'},{'color':'#aabbcc'}])
+        expected=json.loads(original)
+        expected['id']=result['projectId']
+        expected['clips'][1].update(textAlign='left',color='#aabbcc')
+        self.assertEqual(json.loads((self.folder/(result['projectId']+SUFFIX)).read_bytes()),expected)
+        self.assertEqual(self.file.read_bytes(),original)
+
     def test_fail_second_step_or_collision_never_creates_partial_result(self):
         edits=self.edits[:2]
         edits[1]=edits[1]|{'fade_out_frames':16}

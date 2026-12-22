@@ -1688,7 +1688,17 @@ class BatchAudioFades(PropertyStep):
     fade_out_frames: FadeFrameCount
 
 
-PropertyBatchStep=Annotated[BatchPosition|BatchScale|BatchRotation|BatchOpacity|BatchVolume|BatchAudioFades,
+class BatchTitleAlignment(PropertyStep):
+    op: Literal['title_alignment']
+    text_align: TitleAlignment
+
+
+class BatchTitleColor(PropertyStep):
+    op: Literal['title_color']
+    color_hex: TitleColorHex
+
+
+PropertyBatchStep=Annotated[BatchPosition|BatchScale|BatchRotation|BatchOpacity|BatchVolume|BatchAudioFades|BatchTitleAlignment|BatchTitleColor,
                             Field(discriminator='op')]
 PropertySteps=Annotated[list[PropertyBatchStep],Field(min_length=1,max_length=MAX_PROPERTY_STEPS)]
 
@@ -1700,11 +1710,11 @@ class PropertyBatchArguments(TypedDict):
 
 
 class PropertyChange(TypedDict):
-    op: Literal['position','scale','rotation','opacity','volume','audio_fades']
+    op: Literal['position','scale','rotation','opacity','volume','audio_fades','title_alignment','title_color']
     clipId: str
     trackId: str
-    previous: dict[str,int|float|None]
-    target: dict[str,int|float]
+    previous: dict[str,int|float|str|None]
+    target: dict[str,int|float|str]
 
 
 class PropertyBatchFields(TypedDict):

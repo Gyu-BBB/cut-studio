@@ -34,14 +34,16 @@ class MixedTransactionQA(unittest.TestCase):
         self.doc=project('fixture')
         self.doc['tracks'][0]['locked']=False
         one=self.doc['clips'][0]|{'start':0,'duration':1,'sourceIn':0}
-        title=self.doc['clips'][1]|{'start':4}
+        title=self.doc['clips'][1]|{'start':4,'textAlign':'left','color':'#ffffff'}
         self.doc['clips']=[one,one|{'id':'shorten','start':1},one|{'id':'omit','start':2},title]
         self.file=write(self.folder,'fixture',self.doc);self.orig=self.file.read_bytes()
         self.rev=snapshot_revision(self.doc)
         self.plan={'cuts':[{'op':'trim','clip_id':'shorten','start_frame':42,'end_frame_exclusive':60},
                            {'op':'delete','clip_id':'omit'}],
                    'properties':[{'op':'scale','clip_id':'clip-video','track_id':'v1','scale_percent':50},
-                                 {'op':'opacity','clip_id':'clip-video','track_id':'v1','opacity_percent':55}]}
+                                 {'op':'opacity','clip_id':'clip-video','track_id':'v1','opacity_percent':55},
+                                 {'op':'title_alignment','clip_id':'clip-title','track_id':'v1','text_align':'right'},
+                                 {'op':'title_color','clip_id':'clip-title','track_id':'v1','color_hex':'#00ff00'}]}
         self.request={'project_id':'fixture','plan':self.plan,'expected_revision':self.rev}
 
     def test_mixed_preview_then_exact_approved_copy_preserve_unrelated_data(self):
@@ -57,8 +59,14 @@ class MixedTransactionQA(unittest.TestCase):
                         self.assertNotIn(value,good.model_dump_json())
                     overlap=self.plan|{'properties':[self.plan['properties'][0]|{'clip_id':'shorten'}]}
                     total=self.plan|{'properties':self.plan['properties']*4}
+                    duplicate=self.plan|{'properties':[self.plan['properties'][-1]]*2}
+                    private=self.plan|{'properties':[self.plan['properties'][-1]|{'text':SECRET}]}
+                    bad_color=self.plan|{'properties':[self.plan['properties'][-1]|{'color_hex':'red'}]}
                     for plan,code in ((overlap,'MIXED_TRANSACTION_CROSS_FAMILY_TARGET'),
-                                      (total,'INVALID_MIXED_TRANSACTION_ARGUMENTS')):
+                                      (total,'INVALID_MIXED_TRANSACTION_ARGUMENTS'),
+                                      (duplicate,'PROPERTY_BATCH_ITEM_REJECTED:2:DUPLICATE_FIELD'),
+                                      (private,'INVALID_MIXED_TRANSACTION_ARGUMENTS'),
+                                      (bad_color,'INVALID_MIXED_TRANSACTION_ARGUMENTS')):
                         bad=await c.call_tool(PREVIEW,self.request|{'plan':plan})
                         self.assertTrue(bad.is_error,bad);self.assertIn(code,bad.model_dump_json())
             self.assertEqual(list(self.folder.iterdir()),[self.file])
@@ -72,6 +80,8 @@ class MixedTransactionQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,bad.model_dump_json())
                     await reject({'plan':self.plan|{'cuts':list(reversed(self.plan['cuts']))}},'MIXED_TRANSACTION_NOT_APPROVED')
                     await reject({'plan':self.plan|{'path':PRIVATE_PATH}},'INVALID_MIXED_TRANSACTION_ARGUMENTS')
+                    altered=self.plan|{'properties':self.plan['properties'][:-1]+[self.plan['properties'][-1]|{'color_hex':'#0000ff'}]}
+                    await reject({'plan':altered},'MIXED_TRANSACTION_NOT_APPROVED')
                     self.file.write_text(json.dumps(self.doc|{'name':'changed synthetic title'}))
                     await reject({},'REVISION_MISMATCH')
                     self.file.write_bytes(self.orig)
@@ -86,6 +96,7 @@ class MixedTransactionQA(unittest.TestCase):
                     raw['clips'][0].update(scale=.5,opacity=.55)
                     raw['clips'][1].update(start=42/30,duration=18/30,sourceIn=12/30)
                     del raw['clips'][2]
+                    raw['clips'][2].update(textAlign='right',color='#00ff00')
                     dest=self.folder/(copied['projectId']+SUFFIX)
                     self.assertEqual(json.loads(dest.read_bytes()),raw)
                     self.assertEqual(copied['revision'],snapshot_revision(raw))
@@ -95,14 +106,14 @@ class MixedTransactionQA(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),self.orig)
 
     def test_valid_cut_cannot_publish_when_later_property_plan_fails(self):
-        plan=self.plan|{'properties':[self.plan['properties'][0]|{'track_id':'a1'}]}
+        plan=self.plan|{'properties':self.plan['properties'][:-1]+[self.plan['properties'][-1]|{'color_hex':'#FFFFFF'}]}
         async def go():
             async with stdio_client(cli(self.root,'fixture',plan,self.rev)) as (recv,send):
                 async with ClientSession(recv,send,read_timeout_seconds=10) as c:
                     await c.initialize()
                     x=await c.call_tool(APPLY,self.request|{'plan':plan})
                     self.assertTrue(x.is_error,x)
-                    self.assertIn('PROPERTY_BATCH_ITEM_REJECTED:1:TRACK_MISMATCH',x.model_dump_json())
+                    self.assertIn('PROPERTY_BATCH_ITEM_REJECTED:4:TITLE_COLOR_NO_CHANGE',x.model_dump_json())
         asyncio.run(go())
         self.assertEqual(list(self.folder.iterdir()),[self.file])
         self.assertEqual(self.file.read_bytes(),self.orig)
