@@ -472,3 +472,12 @@
 .paint-saved-tip-fields label{display:flex;flex-direction:column;font-size:11px;gap:3px}
 .paint-saved-tip-fields input{width:7ch}
 #paint-saved-tip-note{font-size:11px;margin-top:6px}
+
+/* The media actions and asset list scroll together instead of overflowing into
+   the timeline. Keep the heading/footer and workspace splitter outside it. */
+.media-pane-scroll{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior-y:contain;scroll-padding-block:5px;display:flex;flex-direction:column}
+.media-pane-scroll>*{flex:none;min-width:0}
+.media-pane-scroll button,.media-pane-scroll .import-button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.media-pane-scroll .asset-list{flex:none;overflow:visible;min-height:94px}
+.media-pane-scroll .media-toolbar{position:relative}
+.media-panel>.media-foot{flex:none}

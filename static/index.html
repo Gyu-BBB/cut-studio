@@ -50,23 +50,25 @@
   <section class="editing-deck" aria-label="편집 작업 공간">
     <aside class="media-panel panel" aria-labelledby="media-heading">
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
-      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" accept=".mp4,.mov,.m4v">
-      <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
-      <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
-      <button id="apple-highpass-open" type="button" aria-haspopup="dialog">Apple 하이패스 WAV 사본</button>
-      <button id="apple-eq-open" type="button" aria-haspopup="dialog">Apple EQ WAV 사본</button>
-      <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
-      <button id="aaf-export-open" type="button" aria-haspopup="dialog">오프라인 AAF 컷 내보내기</button>
-      <button id="aaf-relink-open" type="button" aria-haspopup="dialog">오프라인 AAF 원본 연결</button>
-      <button id="aaf-inspect-open" type="button" aria-haspopup="dialog">AAF 구조 검사</button>
-      <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
-      <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
-      <div class="proxy-batch">
-        <div class="proxy-batch-actions"><button id="proxy-batch-start" type="button">선택 영상 일괄 프록시</button><button id="proxy-batch-cancel" type="button" hidden>대기 모두 취소</button></div>
-        <output id="proxy-batch-status" role="status" aria-live="polite"></output>
-        <ul id="proxy-batch-queued"></ul>
+      <div class="media-pane-scroll">
+        <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" tabindex="-1" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" tabindex="-1" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" tabindex="-1" accept=".mp4,.mov,.m4v">
+        <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
+        <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
+        <button id="apple-highpass-open" type="button" aria-haspopup="dialog">Apple 하이패스 WAV 사본</button>
+        <button id="apple-eq-open" type="button" aria-haspopup="dialog">Apple EQ WAV 사본</button>
+        <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
+        <button id="aaf-export-open" type="button" aria-haspopup="dialog">오프라인 AAF 컷 내보내기</button>
+        <button id="aaf-relink-open" type="button" aria-haspopup="dialog">오프라인 AAF 원본 연결</button>
+        <button id="aaf-inspect-open" type="button" aria-haspopup="dialog">AAF 구조 검사</button>
+        <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
+        <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
+        <div class="proxy-batch">
+          <div class="proxy-batch-actions"><button id="proxy-batch-start" type="button">선택 영상 일괄 프록시</button><button id="proxy-batch-cancel" type="button" hidden>대기 모두 취소</button></div>
+          <output id="proxy-batch-status" role="status" aria-live="polite"></output>
+          <ul id="proxy-batch-queued"></ul>
+        </div>
+        <div id="asset-list" class="asset-list" aria-label="가져온 미디어"></div>
       </div>
-      <div id="asset-list" class="asset-list" aria-label="가져온 미디어"></div>
       <div class="media-foot">원본 파일은 변경하지 않아요.</div>
     </aside>
     <section class="viewer-panel panel" aria-labelledby="viewer-heading">
