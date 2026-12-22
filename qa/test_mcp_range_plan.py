@@ -78,7 +78,7 @@ class RangePlanTest(unittest.TestCase):
                     async with ClientSession(recv,send,read_timeout_seconds=8) as c:
                         await c.initialize()
                         tools={t.name:t for t in (await c.list_tools()).tools}
-                        baseline={'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim'}
+                        baseline={'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_delete_clip'}
                         self.assertEqual(set(tools),baseline|({TOOL} if flags else set()))
                         if not flags:
                             try:self.assertTrue((await c.call_tool(TOOL,self.request)).is_error)

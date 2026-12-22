@@ -344,6 +344,27 @@ class ProjectStore:
                             'expectedRevision':expected_revision})
         return _public_edit(result) if result['ok'] else result
 
+    def preview_delete_clip(self, project_id, clip_id, expected_revision):
+        """Predict removing one clip instance, without moving peers or removing media."""
+        from edit_preflight import preview_delete_clip
+        _id(project_id);_id(clip_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,clips,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_delete_clip(project,{'projectId':project_id,'clipId':clip_id,'expectedRevision':expected_revision})
+        if not result['ok']:return result
+        original=result['before']
+        retained=[clip for clip in clips if clip['clipId']!=clip_id]
+        overlap=sum(clip['trackId']==original['trackId'] and clip['startFrame']<original['sequenceOutFrame']
+                    and clip['endFrameExclusive']>original['sequenceInFrame'] for clip in retained)
+        return {**_public_edit(result),'clipCountBefore':len(clips),'plannedClipCount':len(retained),
+                'durationFramesBefore':summary['durationFrames'],
+                'plannedDurationFrames':max((clip['endFrameExclusive'] for clip in retained),default=0),
+                'remainingSameTrackOverlapCount':overlap}
+
     def preview_split_batch(self, project_id, splits, expected_revision):
         """Preview one split each for up to eight distinct clips on one saved snapshot."""
         from edit_preflight import preview_split

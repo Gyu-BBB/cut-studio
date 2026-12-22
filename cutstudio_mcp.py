@@ -276,6 +276,29 @@ class TrimPreview(TypedDict):
     changes: list[TrimRow]
 
 
+class DeleteClipArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    expected_revision: Revision
+
+
+class DeleteClipPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['delete_clip_preview']
+    projectId: str
+    revision: str
+    clipId: str
+    fps: int
+    ripple: Literal[False]
+    before: TrimRow
+    changes: list[TrimRow]
+    clipCountBefore: int
+    plannedClipCount: int
+    durationFramesBefore: int
+    plannedDurationFrames: int
+    remainingSameTrackOverlapCount: int
+
+
 class SplitBatchStep(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
 
@@ -308,6 +331,8 @@ class ScopedToolServer(MCPServer):
     _contracts = {
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
+        'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
+            DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_track_states': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_TRACK_STATES_ARGUMENTS'),
@@ -393,6 +418,14 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                      end_frame_exclusive:Frame,expected_revision:Revision)->TrimPreview:
         """Preview a shortening single-clip non-ripple trim in integer timeline frames; no writes."""
         try:result=store.preview_trim(project_id,clip_id,start_frame,end_frame_exclusive,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+        if not result['ok']:raise ToolError(result['error']['code'])
+        return result
+
+    @server.tool(annotations=safety)
+    def preview_delete_clip(project_id:ProjectId,clip_id:ProjectId,expected_revision:Revision)->DeleteClipPreview:
+        """Preview removing one saved clip instance without shifting peers. Never removes clips, files or media."""
+        try:result=store.preview_delete_clip(project_id,clip_id,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
         if not result['ok']:raise ToolError(result['error']['code'])
         return result
