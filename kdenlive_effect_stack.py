@@ -4,8 +4,8 @@ import xml.etree.ElementTree as ET
 
 MAX_XML = 48 * 1024
 MAX_BODY = 6*MAX_XML+24  # JSON may escape each input code unit.
-ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전, RGB 채널 매핑, 흑백 임계값이나 단일 볼륨만 가져올 수 있어요.'
-MIRROR = {'avfilter.hflip':'mirrorHorizontal', 'avfilter.vflip':'mirrorVertical'}
+ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전, RGB 채널 매핑, 회색조, 흑백 임계값이나 단일 볼륨만 가져올 수 있어요.'
+STATIC_VISUAL = {'avfilter.hflip':'mirrorHorizontal', 'avfilter.vflip':'mirrorVertical', 'greyscale':'photoGray'}
 RGB = 'avfilter.colorchannelmixer'
 THRESHOLD = 'threshold'
 DECIBELS = re.compile(r'(?:0=)?-?(?:0|[1-9][0-9]?)(?:\.[0-9]{1,8})?',re.ASCII)
@@ -59,9 +59,9 @@ def parse(request):
             gain=float(text.removeprefix('0='))
             require(-36<=gain<=6)
             continue
-        if effect_id in MIRROR:
+        if effect_id in STATIC_VISUAL:
             require(not len(node))
-            effects.append({'type':MIRROR[effect_id], 'enabled':True})
+            effects.append({'type':STATIC_VISUAL[effect_id], 'enabled':True})
         else:
             require(effect_id in (RGB,THRESHOLD) and len(node) in ((9,) if effect_id==RGB else (2,3)))
             props={}
@@ -129,7 +129,7 @@ def write(request):
     else:
         effects=request['effects']
         require(isinstance(effects,list) and 1<=len(effects)<=8)
-        inverse={v:k for k,v in MIRROR.items()}
+        inverse={v:k for k,v in STATIC_VISUAL.items()}
         for fx in effects:
             require(isinstance(fx,dict) and isinstance(fx.get('type'),str) and fx.get('enabled',True) is True)
             kind=fx['type']

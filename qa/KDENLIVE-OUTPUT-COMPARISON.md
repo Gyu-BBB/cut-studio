@@ -23,3 +23,27 @@ python3 -B qa/benchmark_kdenlive_output.py \
 ```
 
 이미 설치된 FFmpeg/ffprobe가 필요합니다. Kdenlive를 오프스크린에서 `--verify-file`과 `--render`로 실행하며 HOME, XDG 및 설정 파일은 임시 폴더로 지정합니다. macOS 샌드박스가 지정 임시 경로 외 쓰기와 모든 네트워크 접근을 거부합니다. 컷 스튜디오도 임시 데이터 폴더와 별도 로컬 포트를 사용합니다. 합성 소스와 렌더는 작업이 끝나면 제거됩니다.
+
+### 정적 회색조 효과 프리셋 왕복
+
+설치된 Kdenlive의 stock `greyscale.xml`은 `greyscale` 효과에 조절
+항목을 제공하지 않습니다. [MLT 프레임워크](https://www.mltframework.org/docs/framework/)에서도
+이 고정 서비스를 사용합니다. 컷 스튜디오는 Save Effect Stack XML에서
+추가 속성이 없는 `greyscale` 행만 기존 회색조 효과로 변환하며, 같은 행으로
+내보냅니다. 알 수 없는 매개변수·꺼진 효과를 임의로 생략하지 않습니다.
+다른 서비스 `grayscale`이나 밝기 제어 `brightness`·`avfilter.eq`의
+대체 매핑은 아닙니다.
+
+격리된 Mac Chrome에서 stock 행 가져오기·취소·승인, 저장·재열기,
+브라우저 실제 다운로드·재가져오기를 확인했습니다. 생성한 SDR Rec.709
+색·중성 12패치의 중심에서 실제 MP4와 설치된 stock MLT의 무손실 출력을
+비교했습니다. 모두 R=G=B이고 관측 최대 차이는 1/255였습니다(허용 2/255).
+색 보정을 적용하지 않은 stock 대조군은 8개 유채색 패치에서 채도 차이가
+남았습니다. 이 검증은 정적 SDR 영상 1프레임이며, 다른 색공간·투명도,
+효과 조합 전체 및 Kdenlive GUI 프로젝트 읽기/쓰기는 증명하지 않습니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/absolute/kdenlive.app \
+  node qa/test_kdenlive_greyscale_browser.cjs
+python3 -B -m unittest qa.test_kdenlive_effect_stack
+```

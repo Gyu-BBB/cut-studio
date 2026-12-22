@@ -48,6 +48,20 @@ class KdenliveStackTest(TestCase):
             with self.assertRaisesRegex(ValueError,ERROR):
                 parse({'xml':XML.replace('<effect id="avfilter.vflip"/>',bad)})
 
+    def test_parameterless_stock_greyscale_roundtrip(self):
+        from kdenlive_effect_stack import write
+        expected={'name':'Neutral grey','effects':[{'type':'photoGray','enabled':True}]}
+        xml=write({'purpose':'visual',**expected})
+        self.assertIn('<effect id="greyscale" />',xml)
+        self.assertEqual(parse({'xml':xml}),expected)
+        for bad in ('<effect id="grayscale" />',
+                    '<effect id="greyscale"><property name="level">0=1</property></effect>',
+                    '<effect id="greyscale" disable="1" />'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                parse({'xml':xml.replace('<effect id="greyscale" />',bad)})
+        with self.assertRaises(ValueError):
+            write({'purpose':'visual',**expected,'effects':[{'type':'photoGray','enabled':False}]})
+
     def test_static_stock_volume_has_no_visual_or_timing_patch(self):
         def stack(level, extra=''):
             return '<effectgroup id="Volume preset" type="customAudio" parentIn="27"><effect id="volume"><property name="level">'+level+'</property>'+extra+'</effect></effectgroup>'
