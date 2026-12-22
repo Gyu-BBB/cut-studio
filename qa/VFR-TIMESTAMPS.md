@@ -62,3 +62,39 @@ and a [Chrome screen capture repro](https://github.com/trms/mediabunny-screen-ca
 that reports long source gaps, but neither supplied a provenance-verified
 five-minute phone file and an independent A/V reference used here.
 Phone-native acceptance remains open.
+
+### Bounded displayed-predecessor correction
+
+A normal-speed H.264 MOV/MP4/M4V cut now checks a bounded FFprobe decoded
+display-timestamp interval when Source In could precede the available
+250 ms context. The repair requires monotonically increasing decoded
+PTS, a zero-based container and video stream, and both a predecessor
+and a successor bracketing Source In. The workaround applies only if
+the known predecessor is outside the original window and is no more
+than two seconds old. It seeks an independent video decoder two
+milliseconds **before that observed PTS** and reuses the original cut
+clock. The original audio decoder seek, audio trim and mixing chain
+are unchanged. An exact boundary and an ordinary short-gap predecessor
+do not widen the seek. This is not a global extension of the preroll.
+
+Each export allows at most 16 distinct probes, 512 demuxed packets per
+probe, at most 1.5 seconds per probe and five seconds aggregate probing.
+The probe decodes at most one video stream using the local format
+whitelist. Unsupported media, invalid timestamps, a terminal gap with
+no decoded successor, or timeout/budget exhaustion retain the legacy
+path. This does not assert support for all camera timing, HEVC origins,
+nonzero container offsets, unusually long GOPs, or arbitrary display
+holds. No retimed or isolated MCP path is changed.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_vfr_predecessor qa.test_video_frame_boundary qa.test_range_prefix
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 REQUIRE_MED10_LONG_HOLD=1 node qa/test_vfr_long_hold_browser.cjs
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 REQUIRE_MED10_LONG_HOLD=1 MED10_HOLD_VARIANT=exact node qa/test_vfr_long_hold_browser.cjs
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 REQUIRE_MED10_LONG_HOLD=1 MED10_HOLD_VARIANT=short node qa/test_vfr_long_hold_browser.cjs
+
+With the correction, the late hold case exactly matches all 33 expected
+decoded output frames: magenta is restored on frames 15–22, lime starts
+at 23, cyan at 29, and AAC onset remains 0.966375 s (0.00875 frames from
+the cyan cue). Exact source boundary 299.600 s and short-gap Source In
+299.700 s also pass against the independently decoded source timestamp
+oracle without using the additional decoder. These are generated tests;
+actual recorder/phone acceptance is still unverified.

@@ -14,7 +14,7 @@ import png_sequence, image_sequence_import
 import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
-import mask_similarity, range_prefix
+import mask_similarity, range_prefix, vfr_predecessor
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -945,6 +945,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
         visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
+        predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
+        predecessor_adjustments=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -996,7 +998,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 visible=c['opacity']>0 or 'opacity' in keys
                 if kind=='text' and not visible:
                     continue
-                preroll=0
+                preroll=0;video_preroll=0;held_video=None
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
@@ -1019,6 +1021,20 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         elif read_source>preroll:args+=['-ss',f'{read_source-preroll:.6f}']
                         read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
+                    video_preroll=preroll
+                    if preroll and visible:
+                        # Missing held-frame context may require an older
+                        # decoded video packet. Do not touch the original
+                        # audio decoder or its sample-zero trim.
+                        observed=predecessor_probes.seek(path,source,preroll,file_input(path.suffix.lower()))
+                        if observed is not None:
+                            held_video=nxt;nxt+=1
+                            video_preroll=source-observed
+                            args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0']
+                            if observed:args+=['-ss',f'{observed:.6f}']
+                            args+=['-t',f'{(video_preroll+d+.12):.6f}','-i',str(path)]
+                            predecessor_adjustments+=1
+                            if not progress(heldFramePredecessorAdjustments=predecessor_adjustments):return
                     if interp:
                         # Leave the original 0.5× audio input/seek untouched.
                         # Read video from an independent whole-second decoder
@@ -1038,7 +1054,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     graph.append(base_title+(','+layout if layout else '')+f'[orig{i}]')
                     src=f'[orig{i}]'
                 elif kind in ('video','image'):
-                    src=f'[{interp_video if interp else j}:v]'
+                    src=f'[{interp_video if interp else held_video if held_video is not None else j}:v]'
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
@@ -1046,14 +1062,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         # Like the ordinary video cut path, keep the native
                         # CFR program clock in integer ticks at cut edges.
                         chain=[f'{src}trim=end_frame={count}',f'settb=1/{fps}',f'setpts=N+{first}']
-                    if preroll:
+                    if video_preroll:
                         # Rebase to requested source-in, not the first decoded frame.
                         # Round future input timestamps up, holding the earlier frame.
                         # fps establishes 1/fps as the time base, so use integer
                         # frame counts rather than rounded seconds in this path.
                         cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
                         offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
-                        chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
+                        chain=[f'{src}setpts=PTS-{video_preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
                     if interp:
                         chain=clip_retime.interpolation_filters(src,c,fps)
                     elif kind=='video' and (rate!=100 or hold is not None or reversed_video or speed_curve):

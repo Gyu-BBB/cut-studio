@@ -4,8 +4,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
 const run=(prog,args)=>execFileSync(prog,args,{maxBuffer:12*1024*1024,timeout:120000});
-const fps=30,duration=300,tailStart=299+10/30,cut=15,tailLength=18;
-const priorTime=298.9,greenTime=299.6,eventTime=299.8;
+const fps=30,duration=300,cut=15;
+const variant=process.env.MED10_HOLD_VARIANT||'held';
+const options={held:[299+10/30,18,298.9,299.6,'magenta','magenta','lime',1],
+               exact:[299.6,12,298.9,299.6,'magenta','lime','lime',0],
+               short:[299.7,9,299.6,299.8,'lime','lime','cyan',0]};
+assert.ok(Object.hasOwn(options,variant),'MED10_HOLD_VARIANT must be held, exact or short');
+const [tailStart,tailLength,priorTime,nextTime,priorColor,cutColor,nextColor,wantAdjustments]=options[variant];
+const greenTime=299.6,eventTime=299.8;
 const cadence=file=>{
  const json=JSON.parse(run(probe,['-v','error','-select_streams','v:0','-show_entries','frame=best_effort_timestamp,pts_time','-show_frames','-of','json',file]));
  return json.frames.map(f=>+f.pts_time);
@@ -50,13 +56,12 @@ function audioEdge(file,start,duration){
   const gaps=deltaCounts(originalTimes);
   assert.ok(gaps.length>=4&&gaps.includes(700),JSON.stringify(gaps));
   const prev=originalTimes.findLast(t=>t<tailStart),next=originalTimes.find(t=>t>=tailStart);
-  assert.equal(prev,priorTime);assert.equal(next,greenTime);
-  assert.ok(tailStart-prev>.25);
+  assert.equal(prev,priorTime);assert.equal(next,nextTime);
   const sourceColors=videoEdge(input).frames;
   assert.equal(sourceColors.length,originalTimes.length);
   const sourceAt=t=>sourceColors[originalTimes.findLastIndex(pts=>pts<=t+1e-6)];
   const observedSource={prior:sourceAt(prev),held:sourceAt(tailStart),next:sourceAt(next),finalCue:sourceAt(eventTime)};
-  assert.deepEqual(observedSource,{prior:'magenta',held:'magenta',next:'lime',finalCue:'cyan'});
+  assert.deepEqual(observedSource,{prior:priorColor,held:cutColor,next:nextColor,finalCue:'cyan'});
   const inputAudio=audioEdge(input,299.55,.44);
   assert.ok(inputAudio!==null&&Math.abs(inputAudio-eventTime)<.01,{inputAudio});
   await p.goto(c.info,{waitUntil:'networkidle0'});
@@ -117,6 +122,9 @@ function audioEdge(file,start,duration){
   const [receipt]=await Promise.all([p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render'),p.click('#project-export')]);
   assert.equal(receipt.status(),202,await receipt.text());
   await p.waitForSelector('#export-link:not([hidden])',{timeout:35000});
+  const {id:renderId}=await receipt.json();
+  const job=await p.evaluate(async id=>(await fetch('/api/render/'+id)).json(),renderId);
+  const adjustments=job.heldFramePredecessorAdjustments||0;
   const out=path.join(c.store,'exports',await p.$eval('#export-link',n=>n.download)), {edge,frames}=videoEdge(out,cut);
   const cutEdge=frames.findIndex(x=>x!==frames[0]);
   assert.equal(frames.length,cut+tailLength);
@@ -125,20 +133,20 @@ function audioEdge(file,start,duration){
   const edgeFrameError=edge<0?null:Math.abs(edge-expectedProgramEvent*fps);
   const outputMisalignmentFrames=edge<0||outputAudio===null?null:Math.abs(edge-outputAudio*fps);
   const cutErrorFrames=cutEdge<0?null:Math.abs(cutEdge-cut);
-  const greenEdge=frames.indexOf('lime',cut),expectedGreen=(cut/fps+greenTime-tailStart)*fps;
+  const greenEdge=frames.indexOf('lime',cut),expectedGreen=Math.max(cut,(cut/fps+greenTime-tailStart)*fps);
   const greenError=greenEdge<0?null:Math.abs(greenEdge-expectedGreen);
   const wanted=Array.from({length:cut+tailLength},(_,i)=>i<cut?sourceAt(.3+i/fps):sourceAt(tailStart+(i-cut)/fps));
   const contentMismatches=frames.flatMap((actual,i)=>actual===wanted[i]?[]:[{frame:i,expected:wanted[i],actual}]);
   const originalProxyBrowser=browser.every(x=>x.original===x.proxy&&x.original===sourceAt(x.t));
   const checks={proxyFrameCount:proxyCountError===0,proxyFramePTS:proxyMaxError!==null&&proxyMaxError<=1/fps&&proxyEndError<=1/fps,
    proxyAudio:proxyAudio!==null&&Math.abs(inputAudio-proxyAudio)<=1/fps,browserSeek:originalProxyBrowser,
-   cut:cutErrorFrames!==null&&cutErrorFrames<=1,heldFrameAtTailIn:frames[cut]==='magenta',lateGreen:greenError!==null&&greenError<=1+1e-6,videoTimestamp:edgeFrameError!==null&&edgeFrameError<=1+1e-6,
+   cut:cutErrorFrames!==null&&cutErrorFrames<=1,heldFrameAtTailIn:frames[cut]===cutColor,predecessorRoute:adjustments===wantAdjustments,oracle:contentMismatches.length===0,lateGreen:greenError!==null&&greenError<=1+1e-6,videoTimestamp:edgeFrameError!==null&&edgeFrameError<=1+1e-6,
    audioTimestamp:outputAudio!==null&&Math.abs(outputAudio-expectedProgramEvent)<=1/fps,outputAV:outputMisalignmentFrames!==null&&outputMisalignmentFrames<=1};
   assert.deepEqual(c.errors,[]);
-  const details={fixture:'neutral synthetic; not camera footage',sourceVideoBFrames:video.has_b_frames,sourceAudioRate:audio.sample_rate,prev,next,SourceIn:tailStart,sourcePredecessorAgeSeconds:tailStart-prev,observedSource,originalCount:originalTimes.length,proxyCount:proxyTimes.length,sourceCadenceMs:deltaCounts(originalTimes),proxyCadenceMs:deltaCounts(proxyTimes),
+  const details={fixture:'neutral synthetic; not camera footage',variant,adjustments,sourceVideoBFrames:video.has_b_frames,sourceAudioRate:audio.sample_rate,prev,next,SourceIn:tailStart,sourcePredecessorAgeSeconds:tailStart-prev,observedSource,originalCount:originalTimes.length,proxyCount:proxyTimes.length,sourceCadenceMs:deltaCounts(originalTimes),proxyCadenceMs:deltaCounts(proxyTimes),
    proxyMaxError,proxyEndError,inputAudio,proxyAudio,browser,cutEdge,edge,expectedEdgeFrame:Math.round(expectedProgramEvent*fps),edgeFrameError,cutErrorFrames,heldFrameAtTailIn:frames[cut],greenEdge,expectedGreen,greenError,contentMismatches,outputAudio,outputMisalignmentFrames,checks};
   console.log(JSON.stringify(details,null,2));
   if(process.env.REQUIRE_MED10_LONG_HOLD==='1')assert.ok(Object.values(checks).every(Boolean),'MED-10 1-frame acceptance failed');
-  else console.log(Object.values(checks).every(Boolean)?'PASS synthetic 700 ms hold fixture only':'MED-10 failure(s) measured; acceptance is not passed.');
+  else console.log(Object.values(checks).every(Boolean)?'PASS synthetic mixed-duration fixture only':'MED-10 failure(s) measured; acceptance is not passed.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
