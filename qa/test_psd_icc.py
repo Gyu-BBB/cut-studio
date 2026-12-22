@@ -1,5 +1,6 @@
 import struct
 import unittest
+from unittest.mock import patch
 
 import psd_icc
 import psd_io
@@ -35,6 +36,21 @@ class Tests(unittest.TestCase):
         report=psd_report.inspect(data,16)
         self.assertEqual(report['iccProfile']['state'],'unverified')
         self.assertTrue(any(i['code']=='depth' for i in report['issues']))
+
+    def test_high_depth_never_reaches_decoder(self):
+        body=bytearray(psd_io.encode_rgb_psd(1,1,b'\x18\x42\x33\xff'))
+        for depth in (16,32):
+            with self.subTest(depth=depth):
+                struct.pack_into('>H',body,22,depth)
+                report=psd_report.inspect(body,16)
+                self.assertEqual(report['depthChannels'],3)
+                self.assertTrue(report['compositeDepthBlocked'])
+                self.assertFalse(report['canFlatten'])
+                self.assertIsNone(report['layerCount'])
+                self.assertTrue(any(i['code']=='precision_loss' for i in report['issues']))
+                with patch('subprocess.run') as decoder, self.assertRaisesRegex(ValueError,'cannot preserve'):
+                    psd_io.decode_composite(body,None,None,None)
+                decoder.assert_not_called()
 
     def test_untagged_psd_keeps_backward_compatibility(self):
         data=psd_io.encode_rgb_psd(1,1,b'\x18\x42\x33\xff')

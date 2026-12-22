@@ -47,6 +47,9 @@ def inspect(data, capacity):
         inspect_psd(data)
     except (ValueError,struct.error):
         note('invalid_header');return report
+    if depth in (16,32):
+        report.update(compositeDepthBlocked=True, depthChannels=channels)
+        note('precision_loss')
     if mode!=3:note('color_mode')
     if depth!=8:note('depth')
     if channels>4:note('extra_channels',warning=True)
@@ -67,7 +70,8 @@ def inspect(data, capacity):
             if size and key in (1024,1026,1065,1072):note('document_metadata',warning=True)
         if (profile:=psd_icc.policy(profiles,untagged,mode==3 and depth==8)) is not None:
             report["iccProfile"]=profile
-            note("icc_srgb" if profile["state"]=="srgb" else "icc",warning=True)
+            note("icc_depth" if report.get("compositeDepthBlocked") else
+                 "icc_srgb" if profile["state"]=="srgb" else "icc",warning=True)
     def tags(extra):
         n=0
         while extra.remaining():
@@ -86,8 +90,13 @@ def inspect(data, capacity):
         r.section()
         resources=r.section()
         lm=r.section()
-        report['canFlatten']=r.remaining()>2
+        report['canFlatten']=not report.get('compositeDepthBlocked') and r.remaining()>2
         resource_scan(resources)
+        if report.get('compositeDepthBlocked'):
+            # This is a metadata-only report. Higher precision may store
+            # alternate Lr16/Lr32 layer info; zero primary records is not
+            # evidence of zero source layers.
+            return report
         info=lm.section() if lm.remaining() else Reader(b'')
         count=abs(info.n('h')) if info.remaining() else 0
         report['layerCount']=count

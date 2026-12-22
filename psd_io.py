@@ -16,6 +16,7 @@ MAX_EDGE = 8192
 MAX_PIXELS = 24_000_000
 HEADER = struct.Struct('>4sH6sHIIHH')
 PSD_MIME = 'image/vnd.adobe.photoshop'
+DEPTH_LOSS = 'This PSD was not imported: the current path cannot preserve 16- or 32-bit channel values.'
 
 
 def dimensions(w, h):
@@ -51,6 +52,8 @@ def decode_composite(data, target, dir_, ffmpeg):
     if not 0 < len(data) <= MAX_PSD:
         raise ValueError('PSD files are limited to 96 MiB.')
     expected = inspect_psd(data)
+    if HEADER.unpack_from(data)[6] in (16,32):
+        raise ValueError(DEPTH_LOSS)
     source = dir_ / 'source.psd'
     psd_icc.strip_psd_resources(data,source,HEADER.size)
     job = subprocess.run([
@@ -75,6 +78,8 @@ def dispatch(handler, store_media, ffmpeg):
         data = handler.data(MAX_PSD)
         from psd_report import inspect, needs_composite_consent
         report=inspect(data,16)
+        if report.get('compositeDepthBlocked'):
+            return handler.payload(422,{'error':DEPTH_LOSS,'report':report})
         if not report['canFlatten']:
             if report['layerCount'] is not None:
                 report['issues'].append({'code':'no_composite','level':'block'})
