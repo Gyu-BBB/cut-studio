@@ -48,3 +48,23 @@ the early 1.5 s boundary previously arrived one frame late. PCM24 WAV
 matched independently decoded AAC within one LSB in all windows; MP4's
 decoded AAC had zero best-fit offset in the three tests. This is not
 whole-file export or acquired camera-event validation.
+
+## Matching long-source proxies
+
+A newly generated proxy for a qualified zero-origin SDR, 5–12 minute
+AVC/HEVC MOV-family source (up to 640×360 pixels by area and 160 MiB)
+uses the original video timestamp scale. It is published only after
+checking every video presentation timestamp, exact final display span,
+and, where present, the copied AAC-LC packet contents, native clock and
+priming declaration. It uses one normal H.264 proxy generation with
+no B-frames, not a project export. Unsupported audio layouts and
+unverifiable local video clocks fail verification; existing high-resolution
+or unrelated proxy behavior is unchanged. Existing proxies made by
+an older version were not automatically re-verified.
+
+On the 96×54 synthetic 301-second source with irregular sub-grid PTS,
+the actual Mac Chrome test found 1,053 matching picture timestamps and
+14,111 identical AAC packets. The Source Monitor showed the exact same
+known frame IDs and media times on original and proxy at three distant
+positions (1.2517, 150 and 300 seconds). No full project render was
+run and there is no real phone sync or 4K qualification.

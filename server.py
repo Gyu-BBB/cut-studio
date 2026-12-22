@@ -29,7 +29,7 @@ import curve_audio, png_sequence, image_sequence_import, webm_clock, native_aac_
 import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
-import mask_similarity, range_prefix, vfr_predecessor
+import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -464,17 +464,24 @@ def render_proxy(id_,row):
         p=proxy_path(id_)
         tmp=p.with_name('.'+id_+'.'+uuid.uuid4().hex+'.mp4')
         native_webm=source.suffix.lower()=='.webm' and a.get('nativeWebmClock') is True
-        args=[FFMPEG,'-v','error','-nostdin','-y',*(['-copyts'] if native_webm else []),*file_input(source.suffix.lower()),'-i',str(source),
+        exact_long=long_proxy_clock.candidate(a,source)
+        old=long_proxy_clock.inspect(source,FFPROBE,file_input) if exact_long else None
+        args=[FFMPEG,'-v','error','-nostdin','-y',*(['-copyts'] if native_webm or exact_long else []),
+              *file_input(source.suffix.lower()),*(['-enable_drefs','0','-use_absolute_path','0'] if exact_long else []),'-i',str(source),
               '-map','0:v:0','-map','0:a:0?','-vf',"scale=w='min(iw,960)':h='min(ih,540)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bilinear",
-              '-c:v','libx264','-threads','2','-preset','ultrafast','-crf','24','-pix_fmt','yuv420p',*(webm_clock.timing_args() if native_webm else ['-fps_mode','passthrough']),
-              '-c:a','aac','-b:a','128k','-movflags','+faststart',str(tmp)]
+              '-c:v','libx264','-threads','2','-preset','ultrafast','-crf','24','-pix_fmt','yuv420p',*(long_proxy_clock.mux_args(old) if exact_long else
+              [*(webm_clock.timing_args() if native_webm else ['-fps_mode','passthrough']),'-c:a','aac','-b:a','128k']),
+              '-movflags','+faststart',str(tmp)]
         result=subprocess.run(args,capture_output=True,timeout=900)
         if (result.returncode or not tmp.is_file() or tmp.stat().st_size<1000 or
                 native_webm and not webm_clock.verify_video_preview(source,tmp,FFPROBE,file_input)):
             raise ValueError('프록시 생성에 실패했어요.')
+        if exact_long and long_proxy_clock.inspect(tmp,FFPROBE,file_input)!=old:
+            raise ValueError(long_proxy_clock.ERROR)
         os.replace(tmp,p)
         outcome={'state':'complete','proxyUrl':'/proxy/'+id_}
-    except Exception:
+    except Exception as exc:
+        if str(exc)==long_proxy_clock.ERROR:outcome['error']=long_proxy_clock.ERROR
         # Keep the single drain worker alive even if a local media entry was damaged.
         pass
     finally:
