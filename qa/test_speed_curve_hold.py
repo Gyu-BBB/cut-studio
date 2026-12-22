@@ -30,19 +30,20 @@ class CurveHoldTests(unittest.TestCase):
         for fps in (24,25,30,50,60):
             for N,p,h,offset in ((8,1,2,0),(17,4,4,3),(37,13,7,4),(61,19,5,7),(180,120,12,7)):
                 if N>3*fps:continue
-                with self.subTest(fps=fps,N=N,p=p,h=h,offset=offset):
-                    clip={'speedCurve':cr.LINEAR_CURVE,'start':0,'duration':N/fps,'sourceIn':offset/fps,
-                          'curveHold':{'frame':p,'frames':h}}
-                    raw=b''.join(bytes([i])*16 for i in range(offset+N+2))
-                    graph=','.join(cr.video_filters('[0:v]',clip,fps))+'[v]'
-                    r=subprocess.run([ff,'-v','error','-nostdin','-f','rawvideo','-pix_fmt','gray','-video_size','4x4','-framerate',str(fps),
-                        '-i','-','-filter_complex',graph,'-map','[v]','-fps_mode','passthrough','-f','rawvideo',
-                        '-pix_fmt','gray','-threads','1','-'],input=raw,capture_output=True,check=True,timeout=10)
-                    def expected(j):
-                        u=F(j) if j<=p else p+F(max(0,j-p-h)*(N-p),N-p-h)
-                        return offset+int(F(3,2)*u-u*u/(2*N))
-                    self.assertEqual(len(r.stdout),N*16)
-                    actual=list(r.stdout[::16])
-                    self.assertEqual(actual,[expected(j) for j in range(N)])
-                    self.assertEqual(actual[p:p+h+1],[expected(p)]*(h+1))
-                    self.assertEqual([actual[0],actual[-1]],[offset,offset+N-1])
+                for mode in cr.CURVES:
+                    with self.subTest(fps=fps,N=N,p=p,h=h,offset=offset,mode=mode):
+                        clip={'speedCurve':mode,'start':0,'duration':N/fps,'sourceIn':offset/fps,
+                              'curveHold':{'frame':p,'frames':h}}
+                        raw=b''.join(bytes([i])*16 for i in range(offset+N+2))
+                        graph=','.join(cr.video_filters('[0:v]',clip,fps))+'[v]'
+                        r=subprocess.run([ff,'-v','error','-nostdin','-f','rawvideo','-pix_fmt','gray','-video_size','4x4','-framerate',str(fps),
+                            '-i','-','-filter_complex',graph,'-map','[v]','-fps_mode','passthrough','-f','rawvideo',
+                            '-pix_fmt','gray','-threads','1','-'],input=raw,capture_output=True,check=True,timeout=10)
+                        def expected(j):
+                            u=F(j) if j<=p else p+F(max(0,j-p-h)*(N-p),N-p-h)
+                            return offset+int(F(1,2)*u+u*u/(2*N) if mode==cr.ASCENDING_CURVE else F(3,2)*u-u*u/(2*N))
+                        self.assertEqual(len(r.stdout),N*16)
+                        actual=list(r.stdout[::16])
+                        self.assertEqual(actual,[expected(j) for j in range(N)])
+                        self.assertEqual(actual[p:p+h+1],[expected(p)]*(h+1))
+                        self.assertEqual([actual[0],actual[-1]],[offset,expected(N-1)])

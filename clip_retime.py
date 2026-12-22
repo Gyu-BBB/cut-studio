@@ -12,6 +12,8 @@ INVALID = '이 클립의 속도 또는 정지 프레임 설정을 사용할 수 
 REVERSE_LIMIT = '역재생은 시퀀스와 같은 정수 프레임률로 가져온 호환 MP4/M4V 영상의 짧은 구간만 지원해요.'
 MAX_REVERSE_PIXELS=90_000_000
 LINEAR_CURVE = 'linear-150-50'
+ASCENDING_CURVE = 'linear-50-150'
+CURVES=(LINEAR_CURVE,ASCENDING_CURVE)
 CURVE_LIMIT = '속도 곡선은 시퀀스와 같은 프레임률의 3초 이하 호환 MP4/M4V 영상만 지원해요.'
 CURVE_CONFLICT = '이 속도 곡선은 기존 사각형·타원형 위치 추적만 지원해요. 다른 추적·마스크·효과나 미디어 연결은 먼저 해제하세요.'
 CURVE_MASK_PIXELS = 90_000_000
@@ -55,7 +57,9 @@ def curve_source_clock(clip, fps):
     start=round(clip['start']*fps)
     length=round(clip['duration']*fps)
     j=f'clip(floor(T*{fps}-{start}+0.5),0,{length-1})'
-    return f'(({start}+floor((3*{length}*({j})-({j})*({j}))/{2*length}))/{fps})'
+    ascending=clip.get('speedCurve')==ASCENDING_CURVE
+    num=f'{length}*({j})+({j})*({j})' if ascending else f'3*{length}*({j})-({j})*({j})'
+    return f'(({start}+floor(({num})/{2*length}))/{fps})'
 
 
 def curve_conflict(clip):
@@ -66,7 +70,7 @@ def curve_conflict(clip):
         (((clip.get('maskShape') or 'none')!='none' or clip.get('maskKeys')) and not curve_mask(clip)) or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
 
 def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, length):
-    if raw.get('speedCurve')!=LINEAR_CURVE or raw.get('frameInterpolation') or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
+    if raw.get('speedCurve') not in CURVES or raw.get('frameInterpolation') or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
         raise ValueError(INVALID)
     if curve_conflict(raw):
         raise ValueError(CURVE_CONFLICT)
@@ -76,7 +80,8 @@ def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, lengt
         or asset['width']*asset['height']*(length+source%fps)>MAX_REVERSE_PIXELS):
         raise ValueError(CURVE_LIMIT)
     hold=validate_curve_hold(raw,length)
-    return length,({'speedCurve':LINEAR_CURVE,'curveHold':hold} if hold is not None else {'speedCurve':LINEAR_CURVE})
+    mode=raw['speedCurve']
+    return length,({'speedCurve':mode,'curveHold':hold} if hold is not None else {'speedCurve':mode})
 
 TRACKED_STEP_LIMIT = '추적이 있는 두 단계 배속은 같은 프레임률의 3초 이하 영상에서 사각형·타원의 기존 직선 위치 추적만 지원해요.'
 TRACKED_STEP_LOCKED = '이 배속이나 마스크를 바꾸려면 현재 추적을 끄거나 두 단계 배속을 실행 취소하세요.'
@@ -341,13 +346,16 @@ def reverse_input(clip, fps):
 
 def video_filters(src, clip, fps):
     duration, start = clip['duration'], clip['start']
-    if clip.get('speedCurve')==LINEAR_CURVE:
+    if clip.get('speedCurve') in CURVES:
         length=round(duration*fps)
         _,_,offset=curve_input(clip,fps)
-        # S(j)=(3*L*j-j*j)/(2*L). Map each kth source frame to the
-        # earliest j with S(j)>=k. fps selects the newest frame at a repeated
-        # timestamp and holds it across gaps, guaranteeing floor(S(j)).
-        root=f'(3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2'
+        # Map each input frame k to the earliest output j with S(j)>=k.
+        # fps takes the newest frame at equal timestamps and holds across
+        # gaps. The exact decoded output sequence is floor(S(j)).
+        if clip.get('speedCurve')==ASCENDING_CURVE:
+            root=f'(sqrt({length}*{length}+8*{length}*N)-{length})/2'
+        else:
+            root=f'(3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2'
         if clip.get('curveHold'):
             h=clip['curveHold']
             p,extra=h['frame'],h['frames']

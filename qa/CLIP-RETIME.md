@@ -76,16 +76,17 @@ This feature does not change the ordinary renderer or that boundary case.
 
 ### Fixed continuous speed curve (silent)
 
-In Speed / Freeze Frame, choose **1.5× → 0.5× continuous speed curve
-(silent)**. The instantaneous speed decreases linearly over the range,
+In Speed / Freeze Frame, choose **1.5× → 0.5×** or **0.5× → 1.5×**
+continuous speed curve (silent). Speed decreases or increases linearly,
 while clip duration, timeline position, and source In/Out remain unchanged.
 This is one native editable clip (restore **1×** or undo), not a hidden
-series of constant-rate cuts. It uses existing source frames: the first
-half can skip frames and the final half can repeat them. It does not
+series of constant-rate cuts. It uses existing source frames: faster portions
+can skip frames and slower portions can repeat them. It does not
 synthesize intervening frames or add an interactive curve editor.
 
 For a clip with N timeline frames, cumulative source distance at local
-frame j is S(j) = (3Nj − j²)/(2N). Both preview and export choose source
+frame j is S(j) = (3Nj − j²)/(2N) for deceleration or (Nj + j²)/(2N)
+for acceleration. Both preview and export choose source
 In + floor(S(j)). Since S(0) = 0 and S(N) = N, total source use is unchanged.
 FFmpeg assigns source-frame timestamps using the inverse of the curve
 after an integer-second input seek and exact decode-frame trim. This
@@ -107,16 +108,19 @@ decoded pixel budget; the flag does not prove all camera footage is CFR.
     PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_linear_speed_curve qa.test_clip_retime
     PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_linear_speed_curve_browser.cjs
 
-The raw FFmpeg filter test checks every source identity in 20 fixtures
+The raw FFmpeg filter test checks every source identity in 40 fixtures
 covering 24/25/30/50/60 fps, short/odd spans, three-second cases and
 source-frame offsets. The actual 30 fps Mac Chrome test checks baseline
 normal playback, applying the curve, undo/redo, save/reopen, and actual
 MP4. It compares all 61 decoded source identities and 11 browser preview
 positions from source In 37 to Out 98 (exclusive), with unchanged timeline
-start and duration. Sampled IDs were 37, 57, 74, 87, 97. A real AAC tone
+start and duration. Sampled IDs were 37, 57, 74, 87, 97 when slowing, and
+37, 46, 59, 76, 96 when accelerating. A real AAC tone
 peaked at 8,360 before retiming and decoded to exactly zero for the curved
 clip, and original bytes remained unchanged. An invalid saved curve
-identifier is rejected without changing the existing project.
+identifier is rejected without changing the existing project. Pass `linear-50-150` to the browser
+check to verify acceleration. A held section keeps the currently selected
+curve direction when the extra hold is applied.
 
 ### Existing mask tracking under the continuous curve
 

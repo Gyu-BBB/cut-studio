@@ -7,7 +7,8 @@
     ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
-  const CURVE='linear-150-50', INTERPOLATE='half-motion', THREE_QUARTER='three-quarter-motion', HOLD='curve-hold';
+  const CURVE='linear-150-50', ASCENDING='linear-50-150', INTERPOLATE='half-motion', THREE_QUARTER='three-quarter-motion', HOLD='curve-hold';
+  const curveMode=mode=>mode===CURVE||mode===ASCENDING;
   const interpolationMode=mode=>mode===INTERPOLATE||mode===THREE_QUARTER;
   const interpolationConflict=c=>curveConflict(c)||!!c.maskKeys?.length||(c.maskShape??'none')!=='none';
 
@@ -33,21 +34,22 @@
     'audioDetached','audioFromVideo','fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>{
       const v=c[k];return v&&v!=='normal'&&(typeof v!=='object'||Object.keys(v).length>0);
     })||(((c.maskShape??'none')!=='none'||c.maskKeys?.length)&&!curveMask(c))||c.endX!=null||c.endY!=null;
-  const curveFrame=(step,length,hold)=>{
+  const curveFrame=(step,length,hold,mode=CURVE)=>{
     const j=Math.max(0,Math.min(step,length-1));
-    if(!hold||j<=hold.frame)return Math.floor((3*length*j-j*j)/(2*length));
+    const ascending=mode===ASCENDING;
+    if(!hold||j<=hold.frame)return Math.floor((ascending?length*j+j*j:3*length*j-j*j)/(2*length));
     const p=hold.frame,h=hold.frames,R=length-p,Q=R-h;
     // Keep the selected source at the plateau; use a rational virtual
     // clock after it so equality at integer source boundaries stays exact.
     const u=p*Q+Math.max(0,j-p-h)*R;
-    return Math.floor((3*length*u*Q-u*u)/(2*length*Q*Q));
+    return Math.floor((ascending?length*u*Q+u*u:3*length*u*Q-u*u)/(2*length*Q*Q));
   };
   const active=c=>!!c&&(!!c.speedCurve||c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
   const frame=(n,fps)=>Math.floor(n*fps+.5+1e-8);
   const time=(c,t,fps,centerCfr=false)=>{
     const elapsed=Math.max(0,t-c.start);
-    if(c.speedCurve===CURVE)return (frame(c.sourceIn,fps)+curveFrame(frame(elapsed,fps),frame(c.duration,fps),c.curveHold)+.5)/fps;
+    if(curveMode(c.speedCurve))return (frame(c.sourceIn,fps)+curveFrame(frame(elapsed,fps),frame(c.duration,fps),c.curveHold,c.speedCurve)+.5)/fps;
     if(c.reverseVideo)return (frame(c.sourceIn,fps)+Math.max(0,frame(c.duration,fps)-1-frame(elapsed,fps))+.5)/fps;
     if(c.freezeAt!=null)return c.freezeAt;
     if(centerCfr&&rate(c)!==1)return (frame(c.sourceIn,fps)+Math.floor(frame(elapsed,fps)*(c.ratePercent??100)/100)+.5)/fps;
@@ -55,7 +57,7 @@
   };
   const curveMaskFraction=(clip,t,fps)=>{
     const len=frame(clip.duration,fps);
-    return curveFrame(frame(t-clip.start,fps),len,clip.curveHold)/len;
+    return curveFrame(frame(t-clip.start,fps),len,clip.curveHold,clip.speedCurve)/len;
   };
   const stepMaskFraction=(clip,t,fps)=>{
     const span=clip.maskSourceSpan,len=frame(clip.duration,fps),j=Math.max(0,Math.min(len-1,frame(t-clip.start,fps)));
@@ -83,6 +85,7 @@
     halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5×·0.75× 또는 1×로 바꿔 모션 보간을 해제하세요.',
     halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
     halfMotionChecking:'모션 보간 필터 지원 확인 중…',
+    curveAscending:'연속 속도 곡선 0.5× → 1.5× (무음)',
     curveHold:'연속 속도 곡선 + 정지 구간 (무음)',
     curveHoldNote:'선택한 프레임을 지정한 만큼 더 유지합니다. 뒤의 곡선을 압축해 원본 인·아웃과 타임라인 길이를 유지해요.',
     curveHoldLimit:'첫 프레임 이후에 정지할 수 있어요. 추가 2–12프레임이며 정지 시작 뒤에 추가 길이의 3배 이상이 남아야 해요.',
@@ -90,7 +93,7 @@
     holdStart:'정지 위치 (클립 안, 첫 프레임=0)',holdLength:'추가로 유지할 프레임',holdSource:'유지할 원본 프레임',
     curve:'1.5× → 0.5× 연속 속도 곡선 (무음)',
     curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
-    curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 낮춥니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
+    curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 바꿉니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
     curveLimit:'시퀀스와 같은 프레임률의 호환 MP4/M4V만 사용할 수 있어요. 최소 8프레임, 최대 3초이며 프레임 크기도 제한됩니다.',
     curveConflict:'기존 사각형·타원형 위치 추적만 속도 곡선과 함께 쓸 수 있어요. 다른 마스크, 연결 미디어, 효과 또는 전환은 먼저 해제하세요.',
     reverse:'1× 역재생 (무음)',reverseLimit:'시퀀스와 프레임률이 같은 호환 MP4/M4V의 짧은 구간만 역재생할 수 있어요.',
@@ -121,6 +124,7 @@
     halfMotionConflict:'Choose ordinary 0.5×, 0.75×, or 1× to remove interpolation before using another speed.',
     halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',
     halfMotionChecking:'Checking motion interpolation filter support…',
+    curveAscending:'Continuous speed curve 0.5× → 1.5× (silent)',
     curveHold:'Continuous speed curve + held section (silent)',
     curveHoldNote:'Hold the selected frame for extra frames, then compress the remaining curve to keep source In, Out and timeline duration.',
     curveHoldLimit:'Choose a frame after the first. Hold for 2–12 extra frames, with at least three times that many frames after the hold start.',
@@ -128,7 +132,7 @@
     holdStart:'Hold position (clip frame, first = 0)',holdLength:'Extra held frames',holdSource:'Held source frame',
     curve:'1.5× → 0.5× continuous speed curve (silent)',
     curveDone:'Applied a silent speed curve without changing clip duration.',
-    curveNote:'Gradually slows playback without changing In, Out, or clip duration. This clip is muted in preview and output.',
+    curveNote:'Changes speed continuously without changing In, Out, or clip duration. This clip is muted in preview and output.',
     curveLimit:'Use compatible MP4/M4V matching the sequence frame rate, at least 8 frames, up to 3 seconds and within the frame-size limit.',
     curveConflict:'Only existing rectangle or ellipse position tracking works with this curve. Remove other masks, linked media, effects, or transitions first.',
     reverse:'1× Reverse (silent)',reverseLimit:'Reverse needs a short span of compatible MP4/M4V matching the sequence frame rate.',
@@ -145,7 +149,7 @@
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&c.effects?.some(f=>f.type==='noiseGrain'&&f.grainAnimate===true))return error('animatedGrain');
     if(c.maskSourceSpan)return error('trackedStepLocked');
-    if(mode!=='100'&&mode!==CURVE&&mode!==HOLD&&
+    if(mode!=='100'&&!curveMode(mode)&&mode!==HOLD&&
        (c.maskKeys?.length&&mode!=='two-step'||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(c.frameInterpolation&&!['50','75','100',INTERPOLATE,THREE_QUARTER].includes(mode))return error('halfMotionConflict');
@@ -161,10 +165,11 @@
          w*h*(count+src%fps)*(quarter?2:1)>30_000_000)return error(blocked);
       return {percent,frameInterpolation:'motion',source:[src,src+count]};
     }
-    if(mode===CURVE||mode===HOLD){
-      if(mode===CURVE&&c.speedCurve===CURVE&&!c.curveHold)return error('unchanged');
+    if(curveMode(mode)||mode===HOLD){
+      const direction=mode===HOLD?(curveMode(c.speedCurve)?c.speedCurve:CURVE):mode;
+      if(mode!==HOLD&&c.speedCurve===direction&&!c.curveHold)return error('unchanged');
       if(mode===HOLD&&c.maskKeys?.length)return error('curveHoldMask');
-      if(active(c)&&c.speedCurve!==CURVE||curveConflict(c))return error('curveConflict');
+      if(active(c)&&!curveMode(c.speedCurve)||curveConflict(c))return error('curveConflict');
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>3*fps||
          src+len>Math.min(limit,a.reverseSource.frames)||a.width*a.height*(len+src%fps)>90_000_000||
          profile&&!curveMaskFits(c,a,profile.width,profile.height,len))return error('curveLimit');
@@ -173,9 +178,9 @@
         const p=hold.frame,h=hold.frames;
         if(!Number.isInteger(p)||!Number.isInteger(h)||p<1||p>=len||h<2||h>12||len-p<3*h)return error('curveHoldLimit');
         if(c.curveHold?.frame===p&&c.curveHold.frames===h)return error('unchanged');
-        return {speedCurve:CURVE,curveHold:{frame:p,frames:h},heldSource:src+curveFrame(p,len),source:[src,src+len]};
+        return {speedCurve:direction,curveHold:{frame:p,frames:h},heldSource:src+curveFrame(p,len,null,direction),source:[src,src+len]};
       }
-      return {speedCurve:CURVE,source:[src,src+len]};
+      return {speedCurve:direction,source:[src,src+len]};
     }
     if(c.speedCurve&&mode!=='100')return error('curveConflict');
     const two=twoSteps.get(mode);
@@ -237,6 +242,7 @@
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
     const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
     const curve=node('option',select);curve.value=CURVE;
+    const ascending=node('option',select);ascending.value=ASCENDING;
     const curveHold=node('option',select);curveHold.value=HOLD;
     const holdRow=node('div',form,'clip-curve-hold-fields');holdRow.className='precision-edit-row';holdRow.hidden=true;
     const holdPos=node('label',holdRow),holdPosLabel=node('span',holdPos),holdPosition=node('input',holdPos,'clip-curve-hold-position');
@@ -261,7 +267,7 @@
       const english=t===en;
       holdRow.hidden=select.value!==HOLD;holdRow.style.display=holdRow.hidden?'none':'';
       for(const input of [holdPosition,holdFrames])input.disabled=holdRow.hidden;
-      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:select.value===HOLD?t.curveHoldNote:interpolationMode(select.value)?t.halfMotionNote:select.value==='reverse-audio'?t.reverseAudioNote:t.fixed;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:curveMode(select.value)?t.curveNote:select.value===HOLD?t.curveHoldNote:interpolationMode(select.value)?t.halfMotionNote:select.value==='reverse-audio'?t.reverseAudioNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
         (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
@@ -275,12 +281,12 @@
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
-      motion.textContent=t.halfMotion;motionQuarter.textContent=t.threeQuarterMotion;curve.textContent=t.curve;curveHold.textContent=t.curveHold;holdPosLabel.textContent=t.holdStart;holdSizeLabel.textContent=t.holdLength;reverse.textContent=t.reverse;reverseAudio.textContent=t.reverseAudio;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      motion.textContent=t.halfMotion;motionQuarter.textContent=t.threeQuarterMotion;curve.textContent=t.curve;ascending.textContent=t.curveAscending;curveHold.textContent=t.curveHold;holdPosLabel.textContent=t.holdStart;holdSizeLabel.textContent=t.holdLength;reverse.textContent=t.reverse;reverseAudio.textContent=t.reverseAudio;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=reverseAudio.disabled=curve.disabled=curveHold.disabled=motion.disabled=motionQuarter.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=reverseAudio.disabled=curve.disabled=ascending.disabled=curveHold.disabled=motion.disabled=motionQuarter.disabled=x.clip?.kind!=='video';
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
       holdPosition.value=x.clip?.curveHold?.frame??Math.max(0,frame(x.playhead,x.fps)-frame(x.clip?.start??0,x.fps));
       holdFrames.value=x.clip?.curveHold?.frames??4;

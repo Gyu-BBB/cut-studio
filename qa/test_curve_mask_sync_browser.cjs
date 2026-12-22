@@ -7,7 +7,9 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 const N=49, sourceIn=9, offset=3, fps=30, sw=160,sh=90,screenLeft=480,screenWidth=320,screenTop=344,screenHeight=32;
 const sourceFrames=67;
 const objectX=i=>.2+.6*(i-sourceIn)/N;
-const curve=i=>Math.floor((3*N*i-i*i)/(2*N));
+const mode=process.argv[2]??'linear-150-50';
+assert.ok(['linear-50-150','linear-150-50'].includes(mode));
+const curve=i=>Math.floor((mode==='linear-50-150'?N*i+i*i:3*N*i-i*i)/(2*N));
 const keys=[{t:0,x:.2,y:.5,ease:'linear'},{t:.5,x:.5,y:.5,ease:'linear'},{t:1,x:.8,y:.5,ease:'linear'}];
 const near=(a,b,max=3)=>assert.ok(Math.abs(a-b)<=max,JSON.stringify({a,b,max}));
 function inspect(view,C){
@@ -90,14 +92,14 @@ function inspect(view,C){
    for(const [j,row] of original.slice(offset).entries()){
     assert.equal(row.id,j+sourceIn);near(row.mask,objectX(j+sourceIn)*screenWidth);near(row.object,row.mask);
    }
-   await p.click('#clip-retime');await p.select('#clip-retime-mode','linear-150-50');
-   assert.equal(await p.$eval('#clip-retime-apply',n=>n.disabled),false);
+   await p.click('#clip-retime');await p.select('#clip-retime-mode',mode);
+   assert.equal(await p.$eval('#clip-retime-apply',n=>n.disabled),false,await p.$eval('#clip-retime-status',e=>e.textContent));
    await p.click('#clip-retime-apply');
    await p.waitForFunction(()=>document.querySelector('.tl-clip[data-clip-id="clip"]').textContent.includes('속도 곡선'));
    const saved=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
    await p.click('#project-save');await saved;
    const json=JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json')));
-   assert.deepEqual(json.clips[0].maskKeys,keys);assert.equal(json.clips[0].speedCurve,'linear-150-50');
+   assert.deepEqual(json.clips[0].maskKeys,keys);assert.equal(json.clips[0].speedCurve,mode);
    await reload(id);
    const points=[0,1,5,11,17,24,31,40,47,48], screens=[];
    const edge=await p.$eval('.tl-ruler .tl-line',e=>{const r=e.getBoundingClientRect();return [r.left,r.top+r.height/2,Number(document.querySelector('#timeline-zoom').value)];});
@@ -123,7 +125,7 @@ function inspect(view,C){
     near(row.mask,x);near(row.object,row.mask);assert.equal(row.id,i);
    }
    const middle=retimed[offset+24].mask, stale=original[offset+24].mask;
-   assert.ok(middle-stale>20,JSON.stringify({middle,stale}));
+   assert.ok((mode==='linear-50-150'?stale-middle:middle-stale)>20,JSON.stringify({middle,stale}));
    reports.push({maskShape,decoded:N,previews:points.length,mid:retimed[offset+24],stale});
   }
   assert.deepEqual(c.errors,[]);

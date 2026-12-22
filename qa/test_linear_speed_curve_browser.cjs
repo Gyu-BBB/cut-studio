@@ -3,6 +3,8 @@ const {launch}=require('./test_audio_meter_browser.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
+const mode=process.argv[2]??'linear-150-50';
+assert.ok(['linear-50-150','linear-150-50'].includes(mode));
 (async()=>{
  const c=await launch(),p=c.page;
  try{
@@ -54,7 +56,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
     plan({...clip,transition:{kind:'dissolve'}},asset).error];
   },{clip,asset});
   assert.deepEqual(blocked,['curveLimit','curveLimit','curveConflict','curveConflict','curveConflict']);
-  await p.click('#clip-retime');await p.select('#clip-retime-mode','linear-150-50');
+  await p.click('#clip-retime');await p.select('#clip-retime-mode',mode);
   assert.match(await p.$eval('#clip-retime-status',n=>n.textContent),/37 → 98/);
   assert.equal(await p.$eval('#clip-retime-apply',n=>n.disabled),false);
   await p.click('#clip-retime-apply');
@@ -65,12 +67,12 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const saved=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
   await p.click('#project-save');await saved;
   const disk=JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json')));
-  assert.deepEqual(disk.clips.map(c=>[c.id,c.start,c.sourceIn,c.duration,c.speedCurve]),[['clip',3/30,37/30,61/30,'linear-150-50']]);
+  assert.deepEqual(disk.clips.map(c=>[c.id,c.start,c.sourceIn,c.duration,c.speedCurve]),[['clip',3/30,37/30,61/30,mode]]);
   await p.reload({waitUntil:'networkidle0'});
   const edge=await p.$eval('.tl-ruler .tl-line',e=>{const r=e.getBoundingClientRect();return [r.left,r.top+r.height/2,Number(document.querySelector('#timeline-zoom').value)];});
-  // Independent rational reference: integral of the linear 1.5x to 0.5x
+  // Independent rational reference: integral of the selected linear
   // speed envelope. No use of the shipping planner to calculate expectations.
-  const N=61, expected=Array.from({length:N},(_,j)=>37+Math.floor((3*N*j-j*j)/(2*N)));
+  const N=61, expected=Array.from({length:N},(_,j)=>37+Math.floor((mode==='linear-50-150'?N*j+j*j:3*N*j-j*j)/(2*N)));
   for(const i of [0,1,2,6,9,14,30,40,49,59,60]){
    const frame=i+3,want=expected[i];
    await p.mouse.click(edge[0]+frame*edge[2]/30,edge[1]);
@@ -99,6 +101,6 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json'))),disk);
   assert.deepEqual(Buffer.from(await (await fetch(c.info.replace(/\/$/,'')+asset.url)).arrayBuffer()),bytes);
   assert.deepEqual(c.errors,[]);
-  console.log('MOT-09 continuous linear 1.5× → 0.5×:',JSON.stringify({frames:result.frames.length,sourceFirst:37,sourceOut:98,peaks,sample:[expected[0],expected[15],expected[30],expected[45],expected[60]]}));
+  console.log('MOT-09 continuous linear '+mode+':',JSON.stringify({frames:result.frames.length,sourceFirst:37,sourceOut:98,peaks,sample:[expected[0],expected[15],expected[30],expected[45],expected[60]]}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
