@@ -70,6 +70,12 @@ def export_preset(payload, data, normalize_effects):
         preset['lut']={'name':label(c.get('lutName'),'LUT'),'cube':canonical_cube(read_lut(c['lutId'],data))}
     return preset
 
+class EmbeddedLutIssue(ValueError):
+    def __init__(self,message,reason):
+        super().__init__(message)
+        self.reason=reason
+
+
 def validate_preset(preset, normalize_effects):
     if (not isinstance(preset,dict) or preset.get('schema')!=SCHEMA or type(preset.get('version')) is not int
         or preset['version']!=1 or set(preset)-{'schema','version','name','settings','lut','release'}):
@@ -77,13 +83,28 @@ def validate_preset(preset, normalize_effects):
     settings=clean_settings(preset.get('settings'),normalize_effects,strict=True)
     lut=preset.get('lut')
     if lut is not None:
-        if not isinstance(lut,dict) or set(lut)!={'name','cube'}:raise ValueError('지원하지 않는 프리셋 형식이에요.')
-        lut={'name':label(lut['name'],'LUT'),'cube':canonical_cube(lut['cube'])}
+        if not isinstance(lut,dict) or set(lut)!={'name','cube'}:
+            reason='missing_embedded_lut' if isinstance(lut,dict) and 'cube' not in lut else 'invalid_embedded_lut'
+            raise EmbeddedLutIssue('지원하지 않는 프리셋 형식이에요.',reason)
+        try:cube=canonical_cube(lut['cube'])
+        except ValueError as exc:
+            value=lut['cube']
+            reason='missing_embedded_lut' if value is None or type(value) is str and not value.strip() else 'invalid_embedded_lut'
+            raise EmbeddedLutIssue(str(exc),reason) from None
+        lut={'name':label(lut['name'],'LUT'),'cube':cube}
     return {'name':label(preset.get('name'),'Cut Studio preset'),'settings':settings,'lut':lut,
             'release':release_label(preset['release']) if 'release' in preset else None}
 
 def lut_digest(valid):
     return hashlib.sha256(valid['lut']['cube'].encode('ascii')).hexdigest() if valid['lut'] else None
+
+
+def check_summary(preset,normalize_effects):
+    """The native file chooser and MCP both use this read-only preview."""
+    valid=validate_preset(preset,normalize_effects);cfg=valid['settings']
+    return {'name':valid['name'],'release':valid['release'],'effects':len(cfg['effects']),
+            'motion':len(cfg['motionKeys']),'transform':sum(len(items) for items in cfg['transformKeys'].values()),
+            'lut':bool(valid['lut']),'lutDigest':lut_digest(valid)}
 
 
 def _install_lut(path,payload,key):

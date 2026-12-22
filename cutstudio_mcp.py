@@ -5167,6 +5167,34 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+class ValidVisualPresetBatchRow(TypedDict):
+    slot: Annotated[int,Field(strict=True,ge=1,le=6)]
+    status: Literal['valid']
+    selectableByNativePicker: bool
+    effectCount: int
+    motionCount: int
+    transformCount: int
+    hasEmbeddedLut: bool
+    release: int | None
+
+
+class RejectedVisualPresetBatchRow(TypedDict):
+    slot: Annotated[int,Field(strict=True,ge=1,le=6)]
+    status: Literal['invalid']
+    reason: Literal['invalid_json','unsupported_format','missing_embedded_lut','invalid_embedded_lut','native_validation_rejected']
+
+
+class ApprovedVisualPresetBatch(TypedDict):
+    kind: Literal['approved_native_visual_preset_batch_check']
+    version: Literal[1]
+    rows: Annotated[list[Annotated[ValidVisualPresetBatchRow|RejectedVisualPresetBatchRow,Field(discriminator='status')]],
+                    Field(min_length=1,max_length=6)]
+    validCount: int
+    rejectedCount: int
+    installed: Literal[False]
+    libraryChecked: Literal[False]
+
+
 NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
 
 
@@ -5431,6 +5459,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
         'get_approved_effect_package_manifest': (TypeAdapter(EffectPackageManifestArguments),
             EffectPackageManifestArguments.__required_keys__, 'INVALID_EFFECT_PACKAGE_MANIFEST_ARGUMENTS'),
         'get_approved_cube_diagnostics': (TypeAdapter(ApprovedCubeDiagnosticsArguments),
@@ -6007,6 +6037,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_visual_preset_batch=False,
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
@@ -6278,6 +6309,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_visual_preset_batch,
         allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
@@ -6420,6 +6452,7 @@ def create_server(
         'Cut Studio Approved PSB Composite Import' if allow_psb_composite else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
@@ -7022,6 +7055,16 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_visual_preset_batch:
+        from mcp_visual_preset_batch import ApprovedVisualPresetBatchStore
+        if not isinstance(store,ApprovedVisualPresetBatchStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_visual_preset_batch(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedVisualPresetBatch:
+            """Validate one exact staged native visual preset batch in file order, without library reads or project writes."""
+            try:return store.get_approved_visual_preset_batch(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_effect_package_manifest:
@@ -9930,6 +9973,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
     modes.add_argument('--approve-effect-package-manifest',nargs=2,action='append',metavar=('PACKAGE_ID','NATIVE_REVISION'),
                        help='Inspect one exact installed native declarative effect package without installing or running anything.')
     modes.add_argument('--approve-cube-diagnostics',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -10635,6 +10680,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_visual_preset_batch is not None:
+            from mcp_visual_preset_batch import ApprovedVisualPresetBatchStore
+            if len(args.approve_visual_preset_batch)!=1:raise ReadFault('INVALID_VISUAL_PRESET_BATCH_APPROVAL')
+            store=ApprovedVisualPresetBatchStore(args.data_root,tuple(args.approve_visual_preset_batch[0]))
         elif args.approve_effect_package_manifest is not None:
             from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
             if len(args.approve_effect_package_manifest)!=1:raise ReadFault('INVALID_EFFECT_PACKAGE_SCOPE')
@@ -11762,6 +11811,7 @@ def main():
                       allow_psb_composite=args.approve_psb_composite_import is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
