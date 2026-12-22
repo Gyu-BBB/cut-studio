@@ -13,7 +13,7 @@ from transitions import normalize_transition, active_transition, wrap_transition
 import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain
-import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence
+import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -752,9 +752,9 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None):
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None)):
+        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
@@ -776,6 +776,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         w,h=project['width'],project['height']
+        sizing=output_size.video_filters(output_dimensions,(w,h),transparent)
         base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
         # Force an alpha-capable format at the color source, before any compositing.
         if transparent:base+=',format=rgba'
@@ -1008,7 +1009,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
-            graph.append(f'[{visual}]{vtrim}{cadence}format={pixel_format}[outv]')
+            graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
             if not sequence:
                 graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
@@ -1438,6 +1439,7 @@ class Handler(BaseHTTPRequestHandler):
                 project_fps=d['fps']
                 length=region[1]-region[0] if region else round(max((c['start']+c['duration'] for c in d['clips']),default=0)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
+                output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
                 target=loudness_export.target(request.get('loudnessTarget'),export_format==png_sequence.PRESET)
                 peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
@@ -1454,7 +1456,7 @@ class Handler(BaseHTTPRequestHandler):
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
-                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps)
+                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})
