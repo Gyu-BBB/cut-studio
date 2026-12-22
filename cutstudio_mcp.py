@@ -2028,6 +2028,57 @@ class RotationKeysCopy(RotationKeysFields):
     sourceRevision: str
 
 
+
+BezierHandlePercent=Annotated[int,Field(ge=0,le=100,strict=True)]
+
+
+class PositionBezierArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    time1_percent: BezierHandlePercent
+    time2_percent: BezierHandlePercent
+    progress1_percent: BezierHandlePercent
+    progress2_percent: BezierHandlePercent
+    expected_revision: Revision
+
+
+class PositionBezierTarget(TypedDict):
+    time1: BezierHandlePercent
+    time2: BezierHandlePercent
+    progress1: BezierHandlePercent
+    progress2: BezierHandlePercent
+
+
+class PositionBezierPrevious(TypedDict):
+    ease: Literal['linear','bezier']
+    time1: NotRequired[float]
+    time2: NotRequired[float]
+    progress1: NotRequired[float]
+    progress2: NotRequired[float]
+
+
+class PositionBezierFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    durationFrames: Annotated[int,Field(ge=2,le=60,strict=True)]
+    before: PositionBezierPrevious
+    targetPercent: PositionBezierTarget
+
+
+class PositionBezierPreview(PositionBezierFields):
+    kind: Literal['position_bezier_preview']
+
+
+class PositionBezierCopy(PositionBezierFields):
+    kind: Literal['position_bezier_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 HighlightGlowThreshold=Annotated[int,Field(ge=0,le=100,strict=True)]
 HighlightGlowRadius=Annotated[int,Field(ge=1,le=24,strict=True)]
 HighlightGlowStrength=Annotated[int,Field(ge=0,le=200,strict=True)]
@@ -4539,6 +4590,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
         'preview_rotation_keys': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_rotation_keys_copy': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_COPY_ARGUMENTS'),
+        'preview_position_bezier': (TypeAdapter(PositionBezierArguments),PositionBezierArguments.__required_keys__, 'INVALID_POSITION_BEZIER_PREVIEW_ARGUMENTS'),
+        'apply_approved_position_bezier_copy': (TypeAdapter(PositionBezierArguments),PositionBezierArguments.__required_keys__, 'INVALID_POSITION_BEZIER_COPY_ARGUMENTS'),
         'preview_highlight_glow': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_PREVIEW_ARGUMENTS'),
         'apply_approved_highlight_glow_copy': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
@@ -5035,6 +5088,8 @@ def create_server(
     allow_scale_keys_copy=False,
     allow_rotation_keys_preview=False,
     allow_rotation_keys_copy=False,
+    allow_position_bezier_preview=False,
+    allow_position_bezier_copy=False,
     allow_highlight_glow_preview=False,
     allow_highlight_glow_copy=False,
     allow_color_controls_preview=False,
@@ -5257,6 +5312,8 @@ def create_server(
         allow_scale_keys_copy,
         allow_rotation_keys_preview,
         allow_rotation_keys_copy,
+        allow_position_bezier_preview,
+        allow_position_bezier_copy,
         allow_highlight_glow_preview,
         allow_highlight_glow_copy,
         allow_color_controls_preview,
@@ -5274,6 +5331,7 @@ def create_server(
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
         'Cut Studio Approved Rotation Keys Copy' if allow_rotation_keys_copy else
+        'Cut Studio Approved Position Bézier Copy' if allow_position_bezier_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
@@ -6870,6 +6928,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,start_rotation_degrees,end_rotation_degrees,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_position_bezier_preview or allow_position_bezier_copy:
+        from mcp_position_bezier import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_position_bezier(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 time1_percent:BezierHandlePercent,time2_percent:BezierHandlePercent,progress1_percent:BezierHandlePercent,progress2_percent:BezierHandlePercent,expected_revision:Revision)->PositionBezierPreview:
+            """Preview the exact settings for one existing native an exact native position Bézier envelope."""
+            try:return preview_saved(store,project_id,clip_id,track_id,time1_percent,time2_percent,progress1_percent,progress2_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_position_bezier_copy:
+        from mcp_position_bezier import ApprovedPositionBezierCopyStore
+        if not isinstance(store,ApprovedPositionBezierCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_position_bezier_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            time1_percent:BezierHandlePercent,time2_percent:BezierHandlePercent,progress1_percent:BezierHandlePercent,progress2_percent:BezierHandlePercent,expected_revision:Revision)->PositionBezierCopy:
+            """Set one approved native native position Bézier envelope in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,time1_percent,time2_percent,progress1_percent,progress2_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_highlight_glow_preview or allow_highlight_glow_copy:
         from mcp_highlight_glow import preview_saved
 
@@ -8409,6 +8490,11 @@ def main():
     modes.add_argument('--approve-rotation-keys-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_DEGREES','END_DEGREES','REVISION'),
                        help='Allow one exact native linear native rotation key pair in a new project only.')
+    modes.add_argument('--enable-position-bezier-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native native position Bézier envelope preview.')
+    modes.add_argument('--approve-position-bezier-copy',nargs=8,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','TIME1','TIME2','PROGRESS1','PROGRESS2','REVISION'),
+                       help='Allow one exact native native position Bézier envelope in a new project only.')
     modes.add_argument('--enable-highlight-glow-preview',action='store_true',
                        help='Enable read-only exact-revision existing native highlight glow setting preview.')
     modes.add_argument('--approve-highlight-glow-copy',nargs=7,action='append',
@@ -9288,6 +9374,14 @@ def main():
             if first not in {str(x) for x in range(-90,91)} or last not in {str(x) for x in range(-90,91)}:
                 raise ReadFault('INVALID_ROTATION_KEYS_COPY_APPROVAL')
             store=ApprovedRotationKeysCopyStore(args.data_root,(pid,cid,tid,int(first),int(last),rev))
+        elif args.approve_position_bezier_copy is not None:
+            from mcp_position_bezier import ApprovedPositionBezierCopyStore
+            if len(args.approve_position_bezier_copy)!=1:
+                raise ReadFault('INVALID_POSITION_BEZIER_COPY_APPROVAL')
+            pid,cid,tid,*values,rev=args.approve_position_bezier_copy[0]
+            if any(v not in {str(x) for x in range(101)} for v in values):
+                raise ReadFault('INVALID_POSITION_BEZIER_COPY_APPROVAL')
+            store=ApprovedPositionBezierCopyStore(args.data_root,(pid,cid,tid,*map(int,values),rev))
         elif args.approve_highlight_glow_copy is not None:
             from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
             if len(args.approve_highlight_glow_copy)!=1:
@@ -9775,6 +9869,8 @@ def main():
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
                       allow_rotation_keys_preview=args.enable_rotation_keys_preview,
                       allow_rotation_keys_copy=args.approve_rotation_keys_copy is not None,
+                      allow_position_bezier_preview=args.enable_position_bezier_preview,
+                      allow_position_bezier_copy=args.approve_position_bezier_copy is not None,
                       allow_highlight_glow_preview=args.enable_highlight_glow_preview,
                       allow_highlight_glow_copy=args.approve_highlight_glow_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,

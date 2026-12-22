@@ -97,6 +97,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
                 '--approve-color-controls-copy':('project','clip','v1','120','0',rev),
                 '--approve-highlight-glow-copy':('project','clip','v1','58','12','130',rev),
+                '--approve-position-bezier-copy':('project','clip','v1','0','0','20','80',rev),
                 '--approve-rotation-keys-copy':('project','clip','v1','-36','42',rev),
                 '--approve-scale-keys-copy':('project','clip','v1','20','45',rev),
                 '--approve-polygon-mask-add-copy':('project','clip','v1','[[20,20],[80,20],[45,75]]',rev),
@@ -279,7 +280,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-image-outline-width-preview',
                     '--enable-layer-blend-mode-preview',
                     '--enable-directional-blur-preview','--enable-static-grain-preview','--enable-gaussian-blur-preview',
-                    '--enable-chroma-key-preview','--enable-mask-geometry-preview','--enable-edge-crop-preview','--enable-privacy-mosaic-add-preview','--enable-polygon-mask-add-preview','--enable-scale-keys-preview','--enable-rotation-keys-preview','--enable-highlight-glow-preview',
+                    '--enable-chroma-key-preview','--enable-mask-geometry-preview','--enable-edge-crop-preview','--enable-privacy-mosaic-add-preview','--enable-polygon-mask-add-preview','--enable-scale-keys-preview','--enable-rotation-keys-preview','--enable-position-bezier-preview','--enable-highlight-glow-preview',
                     '--enable-color-controls-preview',
                     '--enable-sdr-white-balance-preview',
                     '--enable-effect-order-preview',
@@ -358,6 +359,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_polygon_mask_add'],'bounded')
                 self.assertEqual(gaps['ordinary_scale_keys'],'bounded')
                 self.assertEqual(gaps['ordinary_rotation_keys'],'bounded')
+                self.assertEqual(gaps['ordinary_position_bezier'],'bounded')
                 self.assertEqual(gaps['ordinary_highlight_glow'],'bounded')
                 self.assertEqual(gaps['ordinary_color_controls'],'bounded')
                 self.assertEqual(gaps['ordinary_video_retime'],'bounded')
