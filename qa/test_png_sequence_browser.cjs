@@ -85,7 +85,8 @@ function unpack(file,names,folder){
     assert.equal(corner[3],0);assert.ok(center.every((v,i)=>Math.abs(v-expected[i])<=1),JSON.stringify({center,expected}));
   }
   verify(boundary[0],[232,20,40,128]);for(const f of [...boundary.slice(1),...one])verify(f,[14,228,30,196]);
-  await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+  const saved=p.waitForResponse(r=>r.ok()&&r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/save");
+  await p.click("#project-save");await saved;
   const pid=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));
   const project=JSON.parse(fs.readFileSync(path.join(c.store,'projects',pid+'.cutstudio.json')));
   const post=(route,data)=>p.evaluate(async ({route,data})=>{
