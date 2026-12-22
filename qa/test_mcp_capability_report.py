@@ -348,7 +348,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
-                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item'}},flag)
+                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','import_approved_psb_composite'}},flag)
                     if flag!=FLAG:
                         self.assertNotIn(TOOL,observed)
                 gaps={r['area']:r['coverage'] for r in report['coreCoverage']}
