@@ -1,14 +1,14 @@
-"""Build a non-destructive split-copy payload; no writer or transport hooks."""
+"""Build non-destructive copy payloads; no writer or transport hooks."""
 from copy import deepcopy
 from hashlib import sha256
 import json
 
-from edit_preflight import _canonical, _id, preview_split
+from edit_preflight import _canonical, _id, preview_split, preview_trim
 
 _MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
 _COPY_ERRORS = {
     'BAD_SNAPSHOT': 'The supplied Cut Studio project snapshot is malformed or beyond the preview limits.',
-    'BAD_COPY_IDS': 'Supply valid new project and right clip IDs.',
+    'BAD_COPY_IDS': 'Supply valid copy IDs.',
     'ID_COLLISION': 'The new IDs must be distinct and not used or referenced in the source project.',
     'COPY_TOO_LARGE': 'The resulting project exceeds the compact project payload limit.',
 }
@@ -89,3 +89,33 @@ def split_copy(project, request, *, new_project_id=None, right_clip_id=None):
         'clipId': check['clipId'], 'atFrame': check['atFrame'], 'fps': fps,
         'before': check['before'], 'changes': [left, right], 'project': result_project,
     }
+
+def trim_copy(project, request, *, new_project_id=None):
+    """Build one exact shortening-only trim on an independent project snapshot."""
+    try:
+        copied = json.loads(_canonical(project))
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check = preview_trim(copied, request)
+    if not check['ok']:
+        return check
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if new_project_id in _reserved_ids(copied):
+        return _error('ID_COLLISION')
+    row, = check['changes']
+    fps = check['fps']
+    clip = next(c for c in copied['clips'] if c['id'] == check['clipId'])
+    clip.update(start=row['sequenceInFrame']/fps, sourceIn=row['sourceInFrame']/fps,
+                duration=(row['sequenceOutFrame']-row['sequenceInFrame'])/fps)
+    copied['id'] = new_project_id
+    try:
+        data = _canonical(copied)
+    except (ValueError, RecursionError, OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(data) > _MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return {'ok': True, 'kind': 'trim_copy', 'sourceProjectId': check['projectId'],
+            'sourceRevision': check['revision'], 'projectId': new_project_id,
+            'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
+            'fps': fps, 'ripple': False, 'before': check['before'], 'changes': [row], 'project': copied}

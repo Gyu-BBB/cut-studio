@@ -182,3 +182,16 @@ ID, 트랙 ID, 타임라인 프레임, 저장 리비전만 전달합니다. SHA-
 차단했고 성공·실패 모두 저장본과 미디어 바이트 불변을 확인했습니다.
 일반 프로젝트, 실제 전화 촬영물, 해당 소스 외 접근, 썸네일 브라우징,
 프록시와 외부 모델 연동은 지원하지 않습니다.
+
+### Operator-approved trim to a separate native project
+
+`preview_trim` remains read-only. Use it first to inspect the exact retained timeline and source bounds. From a separate host process, a local operator can approve that exact tuple:
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-trim-copy SOURCE_ID CLIP_ID START END_EXCLUSIVE sha256:REVIEWED_REVISION
+```
+
+The selected directory contains an owner-only `projects/` directory, normally mode `0700`. This startup mode is mutually exclusive with all other opt-ins and adds only `apply_approved_trim_copy`, which accepts the same fields as `preview_trim`. It permits one published native project copy, with a host-generated UUID, in the pinned directory. It cannot accept a destination, overwrite an existing entry, alter the original project, open a media asset, execute a command or reach any network service. Relaunch without the approval flag to remove the tool. An approval is bound to the running process, not a token usable by a client; do not add it permanently to an agent's configuration.
+
+The in-memory edit uses the same non-ripple single-clip trim planner: a strictly shorter, nonempty frame interval on a supported audio/video clip. The planner still rejects unsupported linked, retimed, locked, transitioned and animated cases. The source revision is checked before planning and again when publishing the staged result; an occupied destination leaves both the source and the occupying entry unchanged. Response fields are project IDs, revisions and the same technical timeline rows available from preview. Asset references are retained as native project data; no media is copied or disclosed to the MCP client. This is not a general agent write interface, multi-edit transaction or undo workflow.

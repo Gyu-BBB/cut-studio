@@ -422,6 +422,20 @@ class TrimPreview(TypedDict):
     changes: list[TrimRow]
 
 
+class TrimCopy(TypedDict):
+    ok: Literal[True]
+    kind: Literal['trim_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    projectId: str
+    revision: str
+    clipId: str
+    fps: int
+    ripple: Literal[False]
+    before: TrimRow
+    changes: list[TrimRow]
+
+
 class MoveClipArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -652,6 +666,7 @@ class ScopedToolServer(MCPServer):
             ReduceBatchArguments.__required_keys__, 'INVALID_REDUCE_BATCH_ARGUMENTS'),
         'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
             TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
+        'apply_approved_trim_copy': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_COPY_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
@@ -691,13 +706,14 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
+          + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
@@ -882,6 +898,19 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.apply_approved_split_copy(project_id,clip_id,at_frame,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_trim_copy:
+        from mcp_split_copy_store import ApprovedTrimCopyStore
+        if not isinstance(store, ApprovedTrimCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_trim_copy(project_id:ProjectId,clip_id:ProjectId,start_frame:Frame,
+                                     end_frame_exclusive:Frame,expected_revision:Revision)->TrimCopy:
+            """Create a new project with one locally approved shortening trim. Never overwrite."""
+            try:return store.apply_approved_trim_copy(project_id,clip_id,start_frame,end_frame_exclusive,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_range_compatibility:
         from mcp_range_compatibility import RangeCompatibilityStore
         if not isinstance(store,RangeCompatibilityStore):
@@ -936,6 +965,9 @@ def main():
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
+    modes.add_argument('--approve-trim-copy',nargs=5,action='append',
+                        metavar=('SOURCE_ID','CLIP_ID','START','END_EXCLUSIVE','REVISION'),
+                        help='Allow one exact shortening trim to a new project in a private local store.')
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
                         help='Local operator approval for exactly one saved-revision split copy (off by default).')
@@ -974,6 +1006,14 @@ def main():
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
+        elif args.approve_trim_copy is not None:
+            from mcp_split_copy_store import ApprovedTrimCopyStore
+            if len(args.approve_trim_copy)!=1:
+                raise ReadFault('INVALID_TRIM_COPY_APPROVAL')
+            pid,cid,start,end,rev=args.approve_trim_copy[0]
+            if any(not v.isascii() or not v.isdecimal() or len(v)>6 for v in (start,end)):
+                raise ReadFault('INVALID_TRIM_COPY_APPROVAL')
+            store=ApprovedTrimCopyStore(args.data_root,(pid,cid,int(start),int(end),rev))
         elif approvals is None:
             store=ProjectStore(args.data_root)
         else:
@@ -993,7 +1033,8 @@ def main():
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
                       allow_range_compatibility=args.enable_range_compatibility,
                       allow_frame_addresses=args.enable_frame_addresses,
-                      allow_thumbnail=args.approve_source_thumbnail is not None).run(transport='stdio')
+                      allow_thumbnail=args.approve_source_thumbnail is not None,
+                      allow_trim_copy=args.approve_trim_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 

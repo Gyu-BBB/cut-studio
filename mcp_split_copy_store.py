@@ -1,10 +1,10 @@
-"""One local, explicitly approved MCP split copy; no HTTP or rendering."""
+"""Local, explicitly approved MCP project copies; no HTTP or rendering."""
 import json
 import os
 import stat
 from uuid import uuid4
 
-from edit_split_copy import _reserved_ids, split_copy
+from edit_split_copy import _reserved_ids, split_copy, trim_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
 
 
@@ -19,7 +19,10 @@ def _ensure_private_directory(fd):
 
 
 def _validated_copy(project, request, new_id, right_id):
-    result=split_copy(project,request,new_project_id=new_id,right_clip_id=right_id)
+    return _validated_result(split_copy(project,request,new_project_id=new_id,right_clip_id=right_id))
+
+
+def _validated_result(result):
     if not result['ok']:
         raise ReadFault(result['error']['code'])
     payload=json.dumps(result['project'],ensure_ascii=False,sort_keys=True,
@@ -76,7 +79,53 @@ class SplitCopyApprovalPreviewStore(ProjectStore):
                 'sourceMutationAllowed':False,'createdProject':False}
 
 
-class ApprovedSplitCopyStore(ProjectStore):
+class ApprovedCopyPublisher(ProjectStore):
+    def _ensure_publisher_private(self):
+        _ensure_private_directory(self._fd)
+
+    def _publish(self, payload, new_id, source_id, revision):
+        """Stage fully, reread the approved source, then publish without replacement."""
+        self._ensure_publisher_private()
+        temp = '.cutstudio-copy-' + uuid4().hex + '.pending'
+        fd = self._fd
+        staging = False
+        try:
+            temp_fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                              0o600, dir_fd=fd)
+            staging = True
+            with os.fdopen(temp_fd, 'wb') as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+
+            source_name = source_id + SUFFIX
+            observed = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
+            current, _, _ = self._read(source_id)
+            latest = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
+            signature = lambda info: (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+                                      info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            if current['revision'] != revision or signature(observed) != signature(latest):
+                raise ReadFault('REVISION_MISMATCH')
+
+            # link() does not replace existing files, symlinks or other entries.
+            # Both paths are simple host-generated basenames under a pinned fd.
+            self._ensure_publisher_private()
+            os.link(temp, new_id + SUFFIX, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            self._used = True
+        except FileExistsError:
+            raise ReadFault('COPY_NAME_CONFLICT') from None
+        except OSError:
+            raise ReadFault('COPY_WRITE_FAILED') from None
+        finally:
+            if staging:
+                try:
+                    os.unlink(temp, dir_fd=fd)
+                except OSError:
+                    # Never retry a published action, or delete its completed result.
+                    pass
+
+
+class ApprovedSplitCopyStore(ApprovedCopyPublisher):
     """Allow one exact request, independently of the existing read-only tools."""
 
     def __init__(self, data_root, approval):
@@ -118,41 +167,51 @@ class ApprovedSplitCopyStore(ProjectStore):
             self._publish(payload, result['projectId'], project_id, expected_revision)
             return response
 
-    def _publish(self, payload, new_id, source_id, revision):
-        """Stage fully, reread the approved source, then publish without replacement."""
-        temp = '.cutstudio-split-' + uuid4().hex + '.pending'
-        fd = self._fd
-        staging = False
+
+class ApprovedTrimCopyStore(ApprovedCopyPublisher):
+    """A single exact startup approval to shorten a clip in a new project only."""
+
+    def __init__(self, data_root, approval):
+        project_id, clip_id, start_frame, end_frame, revision = approval
+        _id(project_id); _id(clip_id)
+        _int(start_frame, 0, MAX_SECONDS * max(FPS))
+        _int(end_frame, 0, MAX_SECONDS * max(FPS))
+        if start_frame >= end_frame or not isinstance(revision, str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_TRIM_COPY_APPROVAL')
+        super().__init__(data_root)
         try:
-            temp_fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                              0o600, dir_fd=fd)
-            staging = True
-            with os.fdopen(temp_fd, 'wb') as stream:
-                stream.write(payload)
-                stream.flush()
-                os.fsync(stream.fileno())
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval = approval
+        self._used = False
 
-            source_name = source_id + SUFFIX
-            observed = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
-            current, _, _ = self._read(source_id)
-            latest = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
-            signature = lambda info: (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
-                                      info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-            if current['revision'] != revision or signature(observed) != signature(latest):
+    def _ensure_publisher_private(self):
+        super()._ensure_publisher_private()
+        if os.fstat(self._fd).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise ReadFault('COPY_ROOT_NOT_PRIVATE')
+
+    def apply_approved_trim_copy(self, project_id, clip_id, start_frame, end_frame_exclusive, expected_revision):
+        if (type(start_frame) is not int or type(end_frame_exclusive) is not int or
+            (project_id, clip_id, start_frame, end_frame_exclusive, expected_revision) != self._approval):
+            raise ReadFault('TRIM_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary, _, _, project = self._read(project_id, include_project=True)
+            if summary['revision'] != expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
-
-            # link() does not replace existing files, symlinks or other entries.
-            # Both paths are simple host-generated basenames under a pinned fd.
-            os.link(temp, new_id + SUFFIX, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-            self._used = True
-        except FileExistsError:
-            raise ReadFault('COPY_NAME_CONFLICT') from None
-        except OSError:
-            raise ReadFault('COPY_WRITE_FAILED') from None
-        finally:
-            if staging:
-                try:
-                    os.unlink(temp, dir_fd=fd)
-                except OSError:
-                    # Never retry a published action, or delete its completed result.
-                    pass
+            result,payload = _validated_result(trim_copy(project, {
+                'projectId': project_id, 'clipId': clip_id, 'startFrame': start_frame,
+                'endFrameExclusive': end_frame_exclusive, 'expectedRevision': expected_revision,
+            }, new_project_id=uuid4().hex))
+            response = {key: result[key] for key in ('ok', 'kind', 'sourceProjectId', 'sourceRevision',
+                        'projectId', 'revision', 'clipId', 'fps', 'ripple')}
+            public = ('role', 'clipId', 'kind', 'trackId', 'sequenceInFrame', 'sequenceOutFrame',
+                      'sourceInFrame', 'sourceOutFrame')
+            response['before'] = {key: result['before'][key] for key in public}
+            response['changes'] = [{key: row[key] for key in public} for row in result['changes']]
+            self._publish(payload, result['projectId'], project_id, expected_revision)
+            return response
