@@ -1531,7 +1531,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-70'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-71'})
             if route=='/api/retime-capabilities':return self.payload(200,{'motionInterpolation':clip_retime.have_motion_interpolation(FFMPEG)})
             if route=='/api/hardware-diagnostics':
                 with LOCK:
