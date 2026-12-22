@@ -402,6 +402,16 @@
   </div>
   <div id="paint-sheet"><canvas id="paint-backdrop" aria-hidden="true"></canvas><canvas id="paint-ink" aria-label="브러시 그리기 영역"></canvas></div>
   <details id="paint-stroke-sheet"><summary>저장되는 브러시 획</summary><ol id="paint-strokes" aria-label="브러시 획 목록"></ol></details>
+  <fieldset id="paint-saved-tip" hidden>
+    <legend id="paint-saved-tip-heading">저장된 획 설정</legend>
+    <div class="paint-saved-tip-fields">
+      <label>필압 곡선<select id="paint-saved-curve"><option value="linear">선형</option><option value="soft">부드러움</option><option value="firm">단단함</option></select></label>
+      <label>브러시 경도 (%)<input type="number" id="paint-saved-hardness" min="0" max="100" step="1"></label>
+      <label>알파 텍스처<select id="paint-saved-texture"><option value="smooth">매끈함</option><option value="grain">입자</option></select></label>
+      <label>브러시 간격 (%)<input type="number" id="paint-saved-spacing" min="5" max="100" step="1"></label>
+    </div>
+    <p id="paint-saved-tip-note" hidden>비트맵 팁의 원본 모양과 알파는 유지돼요.</p>
+  </fieldset>
   <div class="paint-actions"><span id="paint-status" role="status"></span><button class="primary" id="paint-add">그래픽 레이어 추가</button></div>
 </dialog>
 <dialog id="poly-dialog" aria-labelledby="poly-heading">

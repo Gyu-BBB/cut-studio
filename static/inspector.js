@@ -544,6 +544,12 @@ window.CutStudioLocale = (() => {
   "도형 적용": "Apply shape",
   "벡터 도형 정보가 지원 범위를 벗어났어요.": "Vector shape data exceeds the supported limits.",
   "필압 곡선": "Pressure curve",
+  "저장된 획 설정": "Saved stroke settings",
+  "저장된 획 {0} 설정": "Saved stroke {0} settings",
+  "획 설정": "Stroke settings",
+  "획 {0} 설정": "Stroke {0} settings",
+  "비트맵 팁의 원본 모양과 알파는 유지돼요.": "The bitmap tip's original shape and alpha are preserved.",
+
   "선형": "Linear",
   "부드러움": "Soft",
   "단단함": "Firm",

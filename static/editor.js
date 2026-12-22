@@ -2796,6 +2796,36 @@
     const abrError=()=>message('지원되는 ABR 6.2 비트맵 브러시가 없어요. 회전·텍스처·다이내믹스 설정은 가져오지 않아요.',
       'No supported ABR 6.2 bitmap brushes were found. Rotation, texture and dynamics are not imported.');
     let strokes=[], current=null, tipState=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
+    let editedTip=null;
+    const savedPanel=$('paint-saved-tip'), savedFields={
+      curve:$('paint-saved-curve'),hardness:$('paint-saved-hardness'),
+      texture:$('paint-saved-texture'),spacing:$('paint-saved-spacing')
+    };
+    function showSavedTip(){
+      const index=strokes.indexOf(editedTip);
+      if(index<0||!editedTip?.tip){editedTip=null;savedPanel.hidden=true;return;}
+      const tip=editedTip.tip;
+      savedPanel.hidden=false;
+      $('paint-saved-tip-heading').textContent=tr('저장된 획 {0} 설정',index+1);
+      $('paint-saved-tip-note').hidden=!tip.bitmap;
+      for(const [key,input] of Object.entries(savedFields)){
+        input.value=String(key==='hardness'||key==='spacing'?Math.round(tip[key]*10000)/100:tip[key]);
+      }
+    }
+    for(const [key,input] of Object.entries(savedFields))input.addEventListener('change',()=>{
+      if(!editedTip||!strokes.includes(editedTip)||pending||current||input.disabled)return;
+      const tip=editedTip.tip;
+      if(key==='curve'||key==='texture'){
+        const options=key==='curve'?['soft','linear','firm']:['smooth','grain'];
+        if(!options.includes(input.value)){showSavedTip();return;}
+        tip[key]=input.value;
+      }else{
+        if(!Number.isFinite(input.valueAsNumber)){showSavedTip();return;}
+        tip[key]=Math.round(limit(input.valueAsNumber,key==='spacing'?5:0,100))/100;
+        input.value=String(Math.round(tip[key]*100));
+      }
+      redraw();
+    });
     const update=()=>{
       undoStroke.disabled=pending||!!current||!strokes.length;
       add.disabled=pending||!!current||(!editId&&!strokes.some(s=>!s.erase));
@@ -2804,6 +2834,12 @@
       abrChoice.disabled=pending||!!current||!abrChoices.length;
       abrApply.disabled=abrChoice.disabled;abrClear.disabled=pending||!!current||!bitmapTip;
       for(const button of list.querySelectorAll('button'))button.disabled=pending||!!current;
+      for(const [key,input] of Object.entries(savedFields)){
+        input.disabled=pending||!!current||!editedTip||!!editedTip.tip.bitmap&&(key==='hardness'||key==='texture');
+      }
+      for(const row of list.querySelectorAll('.paint-edit-stroke-tip')){
+        row.setAttribute('aria-pressed',String(strokes[Number(row.dataset.index)]===editedTip));
+      }
     };
     const brushStroke=(s,a,b)=>{
       brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
@@ -2824,9 +2860,22 @@
           strokes.splice(index,1);redraw();strokeList();
           list.querySelectorAll('button')[Math.min(index,strokes.length-1)]?.focus();
         });
-        row.append(label,remove);list.append(row);
+        row.append(label,remove);
+        if(s.tip){
+          const edit=el('button','paint-edit-stroke-tip',tr('획 설정'));
+          edit.type='button';edit.dataset.index=String(index);
+          edit.setAttribute('aria-controls',savedPanel.id);
+          edit.setAttribute('aria-label',tr('획 {0} 설정',index+1));
+          edit.addEventListener('click',()=>{
+            if(pending||current)return;
+            editedTip=editedTip===s?null:s;showSavedTip();update();
+            if(editedTip)savedFields.curve.focus();
+          });
+          row.append(edit);
+        }
+        list.append(row);
       }
-      update();
+      showSavedTip();update();
     }
     function redraw(){
       brush.clearRect(0,0,ink.width,ink.height);
@@ -2894,7 +2943,7 @@
       $('paint-sheet').style.setProperty('--paint-aspect',ink.width+'/'+ink.height);
       $('paint-sheet').style.setProperty('--paint-ratio',ink.width/ink.height);
       $('paint-stroke-sheet').open=!!doc;
-      strokes=doc?clone(doc.strokes):[];pointer=null;current=null;pending=false;status.textContent='';
+      strokes=doc?clone(doc.strokes):[];editedTip=null;pointer=null;current=null;pending=false;status.textContent='';
       abrGeneration++;abrFile.value='';abrChoices=[];abrChoice.replaceChildren();
       const prior=strokes.findLast(s=>s.tip?.bitmap);
       bitmapTip=prior?{name:message('저장된 비트맵 팁','Saved bitmap tip'),bitmap:prior.tip.bitmap}:null;

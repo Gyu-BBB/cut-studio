@@ -79,7 +79,13 @@ function fixture(dynamic){
  assert.deepEqual(rows.map(r=>({size:r.width,spacing:r.tip.spacing,w:r.tip.bitmap.width,h:r.tip.bitmap.height,
   digest:crypto.createHash('sha256').update(Buffer.from(r.tip.bitmap.alpha,'base64')).digest('hex')})),expectedStrokes);
  await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
- await p.click('.tl-clip');await p.click('#paint-edit');assert.deepEqual(await inspect(),original);await p.click('#paint-close');
+ await p.click('.tl-clip');await p.click('#paint-edit');assert.deepEqual(await inspect(),original);
+ await p.click('.paint-edit-stroke-tip[data-index="0"]');
+ assert.equal(await p.$eval('#paint-saved-hardness',e=>e.disabled),true);
+ assert.equal(await p.$eval('#paint-saved-texture',e=>e.disabled),true);
+ assert.equal(await p.$eval('#paint-saved-spacing',e=>e.valueAsNumber),Math.round(rows[0].tip.spacing*100));
+ assert.equal(await p.$eval('#paint-saved-tip-note',e=>e.hidden),false);
+ assert.deepEqual(await inspect(),original);await p.click('#paint-close');
  const downloads=path.join(c.store,'downloads');fs.mkdirSync(downloads);
  await (await p.createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
  await p.click('#export-frame-png');
