@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import project_package
+import project_package, project_migration
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
@@ -1255,6 +1255,16 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path in ('/api/project-migration/check','/api/project-migration/copy'):
+                raw=self.data(project_migration.MAX_BYTES)
+                report,ready=project_migration.review(raw,inspect_project,validate)
+                if self.path.endswith('/check'):return self.payload(200,report)
+                expected=self.headers.get('X-Cut-Revision','')
+                if not project_migration.REVISION.fullmatch(expected) or expected!=report['revision']:
+                    return self.payload(409,{'error':project_migration.STALE})
+                if not ready:return self.payload(409,{'error':project_migration.BLOCKED})
+                copy=project_migration.make_copy(ready,PROJECTS,write_json)
+                return self.payload(201,{'project':copy})
             if self.path in ('/api/package/export','/api/package/import'):
                 if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
                 try:

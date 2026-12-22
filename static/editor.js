@@ -1595,7 +1595,7 @@
   function packageStatus(message){$('project-package-status').textContent=tr(message);}
   function packageBlocked(value){
     packageBusy=value;
-    for(const id of ['project-package-export','project-package-open','close-project-open'])$(id).disabled=value;
+    for(const id of ['project-package-export','project-package-open','project-migration-open','close-project-open'])$(id).disabled=value;
     for(const node of $('open-overlay').querySelectorAll('#project-list button, #recovery-list button'))node.disabled=value;
   }
   $('open-overlay').addEventListener('cancel',e=>{if(packageBusy)e.preventDefault();});
@@ -1620,6 +1620,53 @@
       a.href=url;a.download='Cut Studio 프로젝트.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
       packageStatus('원본 미디어를 포함한 패키지를 저장했어요.');
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
+  });
+  let migration=null;
+  const migrationDialog=$('project-migration-overlay');
+  const migrationCopy=$('project-migration-copy');
+  const migrationClose=$('project-migration-close');
+  function showMigrationError(err){$('project-migration-status').textContent=tr(err.message);}
+  migrationDialog.addEventListener('close',()=>{if(!migrationDialog.open)migration=null;});
+  migrationDialog.addEventListener('cancel',e=>{if(migration?.busy)e.preventDefault();});
+  button('project-migration-close',()=>{if(!migration?.busy)migrationDialog.close();});
+  button('project-migration-open',()=>{if(!packageBusy)$('project-migration-input').click();});
+  $('project-migration-input').addEventListener('change',async e=>{
+    const file=e.target.files?.[0];e.target.value='';
+    if(!file||packageBusy)return;
+    if(file.size>2097152){packageStatus('지원하는 컷 스튜디오 프로젝트 JSON을 선택하세요.');return;}
+    const state={file,busy:true};migration=state;
+    const summary=$('project-migration-summary'), list=$('project-migration-report');
+    summary.textContent='';list.replaceChildren();$('project-migration-status').textContent=tr('프로젝트 파일 확인 중…');
+    migrationCopy.disabled=true;migrationClose.disabled=true;migrationDialog.showModal();
+    try{
+      const report=await api('/api/project-migration/check',file,{'Content-Type':'application/json'});
+      if(migration!==state)return;
+      state.report=report;
+      summary.textContent=tr('원본 포맷 {0} → 현재 포맷 {1}',report.sourceVersion??'?',report.targetVersion);
+      for(const item of report.missing)list.append(el('li',null,tr('누락 미디어: {0}',item.name||item.id)));
+      const labels={asset:'다른 미디어가 연결되어 있어요: {0}',field:'보존할 수 없는 편집 값: {0}',format:'지원하지 않는 프로젝트 포맷이에요.',invalid:'올바른 프로젝트 구조가 아니에요.'};
+      for(const item of report.issues){
+        list.append(el('li','blocking',tr(labels[item.kind]||issueNames[item.kind]||labels.invalid,item.name||'')));
+      }
+      for(const key of report.addedDefaults||[]){
+        const label={markers:'마커',exportRange:'내보내기 구간'}[key];
+        if(label)list.append(el('li',null,tr('비어 있는 기본 항목 추가: {0}',tr(label))));
+      }
+      $('project-migration-status').textContent=tr(report.canCopy?'원본을 보존하고 별도의 프로젝트 사본을 만들 수 있어요.':'누락 또는 비호환 항목 때문에 사본을 만들지 않았어요.');
+      migrationCopy.disabled=!report.canCopy;
+    }catch(err){showMigrationError(err);}
+    finally{state.busy=false;migrationClose.disabled=false;}
+  });
+  button('project-migration-copy',async()=>{
+    const state=migration;
+    if(!state?.report?.canCopy||state.busy||!safeToChange())return;
+    state.busy=true;migrationCopy.disabled=true;migrationClose.disabled=true;
+    try{
+      const {project:p}=await api('/api/project-migration/copy',state.file,{'Content-Type':'application/json','X-Cut-Revision':state.report.revision});
+      migrationDialog.close();$('open-overlay').close();loadProject(p);
+      notify('원본을 보존하고 새 프로젝트 사본을 열었어요.');
+    }catch(err){showMigrationError(err);}
+    finally{state.busy=false;migrationClose.disabled=false;migrationCopy.disabled=false;}
   });
   async function openProjects() {
     try{

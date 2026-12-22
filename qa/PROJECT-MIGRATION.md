@@ -1,0 +1,7 @@
+# PRJ-06 · Native project migration review
+
+Open **Project Open → Review older project JSON** and select a Cut Studio project file. Review reports the saved schema, missing media, unavailable fonts/LUTs/effects, and unsupported or changed authored fields. It adds empty defaults for missing markers and export range. A compatible file can be opened and saved as a new independent project copy; the upload and existing project are not overwritten. Review is read-only, and the copy endpoint checks the precise reviewed bytes before writing.
+
+The earliest checked-in Cut Studio 0.2 server (`f772917`) already saves schema 1; current native schema is also 1. This is compatibility and copy migration for known older schema-1 authoring, not support for a fictional schema 0 or future versions. Media still must exist in the local asset library. Where available we match recorded asset name/kind/dimensions/duration/audio against the existing catalog; older JSON does not contain media hashes. Use the bounded project ZIP if media must travel too. Nothing is silently omitted by this migration flow. Reopening native projects outside this explicit migration UI is unchanged.
+
+QA: use `node qa/test_project_migration_browser.cjs` on Mac Chrome. A 0.2 canonical project shape preserves its authored values and original bytes, rejects missing/unknown inputs and stale requests, and saves/reopens the fresh copy.

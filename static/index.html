@@ -93,6 +93,7 @@
 <dialog id="open-overlay" aria-labelledby="open-heading" aria-modal="true">
   <header class="modal-head"><div><p>내 작업</p><h2 id="open-heading">프로젝트 열기</h2></div><button id="close-project-open" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div class="form-actions"><button id="project-package-export" type="button">현재 프로젝트 패키지 저장</button><button id="project-package-open" type="button">프로젝트 패키지 열기</button><input id="project-package-input" type="file" accept=".zip,application/zip" hidden></div>
+  <div class="form-actions"><button id="project-migration-open" type="button">이전 프로젝트 JSON 검수</button><input id="project-migration-input" type="file" accept=".json,application/json" hidden></div>
   <p id="project-package-status" role="status"></p>
   <div id="project-list" aria-label="저장된 프로젝트"></div>
   <section id="recovery-panel" hidden aria-labelledby="recovery-title">
@@ -100,6 +101,13 @@
     <p>복구하면 새 프로젝트로 열립니다. 저장해 둔 원본은 바뀌지 않아요.</p>
     <div id="recovery-list"></div>
   </section>
+</dialog>
+<dialog id="project-migration-overlay" aria-labelledby="project-migration-heading">
+  <header class="modal-head"><h2 id="project-migration-heading">프로젝트 이전 검수</h2><button id="project-migration-close" type="button" aria-label="닫기" title="닫기">×</button></header>
+  <p id="project-migration-summary"></p>
+  <ul id="project-migration-report"></ul>
+  <p id="project-migration-status" role="status"></p>
+  <div class="form-actions"><button class="primary" id="project-migration-copy" type="button" disabled>새 사본 만들기</button></div>
 </dialog>
 <dialog id="new-overlay" aria-labelledby="new-heading" aria-modal="true">
   <header class="modal-head"><div><p>새 작업</p><h2 id="new-heading">새 프로젝트</h2></div><button type="button" id="close-project-new" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
