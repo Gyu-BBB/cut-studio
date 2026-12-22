@@ -3,6 +3,8 @@ window.CutStudioLocale = (() => {
   'use strict';
   const english = {
   "글로우 렌더링 한도를 넘었어요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Glow rendering exceeds the limit. Shorten affected clips or reduce their count or resolution.",
+  "렌즈 효과는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve lens distortion. Export a flattened render instead.",
+  "렌즈 효과 렌더링 한도를 넘었어요. 효과가 걸린 길이, 개수 또는 해상도를 줄이세요.": "Lens rendering budget exceeded. Reduce the affected duration, number of clips, or resolution.",
   "글로우는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.": "This interchange format cannot preserve glow. Export MP4 or another flattened render instead.",
   "모자이크가 효과 스택 한도(8개)를 벗어나 적용할 수 없어요.": "Mosaic is outside the eight-effect stack limit and cannot be applied.",
   "모자이크 렌더링 한도를 넘었어요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Mosaic rendering exceeds the limit. Shorten affected clips or reduce their count or resolution.",

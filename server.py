@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow
+import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
@@ -143,7 +143,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -162,6 +162,8 @@ def normalize_effects(items):
                      highlights=round(number(item.get('highlights'),0,-100,100)))
         if t==mosaic_effect.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in mosaic_effect.PARAMS.items()})
+        if t==lens_warp.TYPE:
+            e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in lens_warp.PARAMS.items()})
         if t==highlight_glow.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in highlight_glow.PARAMS.items()})
         if t=='gaussianBlur':
@@ -473,6 +475,8 @@ def exchange_project(raw):
         raise ValueError('모자이크는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.')
     if any(highlight_glow.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
         raise ValueError(highlight_glow.INTERCHANGE)
+    if any(lens_warp.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
+        raise ValueError(lens_warp.INTERCHANGE)
     if any(c.get('blendMode') for c in project['clips']):
         raise ValueError('혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
@@ -767,7 +771,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -809,7 +813,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
-                        static_effect=kind=='image' and any(sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -837,6 +841,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 sections,label=highlight_glow.filters(f'{prefix}_before',prefix,fx,cw,ch)
                                 graph.extend(sections)
                                 chain=[f'[{label}]format=rgba']
+                            if lens_warp.active(fx):
+                                lens_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
+                                if lens_pixels>lens_warp.MAX_PIXELS:raise ValueError(lens_warp.BUDGET)
+                                chain+=lens_warp.filter_chain(fx)
                             if fx['type']=='gaussianBlur' and (fx['x'] or fx['y']):
                                 chain += [f"gblur=sigma={fx['x']:.6f}:sigmaV={fx['y']:.6f}:steps=3"]
                             if fx['type']=='posterize':
