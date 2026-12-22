@@ -444,6 +444,12 @@ def _drain_proxies():
         render_proxy(row['assetId'],row)
 
 
+def standard_proxy_codec_args(threads=2):
+    return ['-map','0:v:0','-map','0:a:0?','-vf',
+            "scale=w='min(iw,960)':h='min(ih,540)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bilinear",
+            '-c:v','libx264','-threads',str(threads),'-preset','ultrafast','-crf','24','-pix_fmt','yuv420p']
+
+
 def render_proxy(id_,row):
     with LOCK:
         if PROXY_TASKS.get(id_) is not row or row['state']!='queued':return
@@ -459,8 +465,7 @@ def render_proxy(id_,row):
         old=long_proxy_clock.inspect(source,FFPROBE,file_input) if exact_long else None
         args=[FFMPEG,'-v','error','-nostdin','-y',*(['-copyts'] if native_webm or exact_long else []),
               *file_input(source.suffix.lower()),*(['-enable_drefs','0','-use_absolute_path','0'] if exact_long else []),'-i',str(source),
-              '-map','0:v:0','-map','0:a:0?','-vf',"scale=w='min(iw,960)':h='min(ih,540)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bilinear",
-              '-c:v','libx264','-threads','2','-preset','ultrafast','-crf','24','-pix_fmt','yuv420p',*(long_proxy_clock.mux_args(old) if exact_long else
+              *standard_proxy_codec_args(),*(long_proxy_clock.mux_args(old) if exact_long else
               [*(webm_clock.timing_args() if native_webm else ['-fps_mode','passthrough']),'-c:a','aac','-b:a','128k']),
               '-movflags','+faststart',str(tmp)]
         result=subprocess.run(args,capture_output=True,timeout=900)
@@ -469,7 +474,11 @@ def render_proxy(id_,row):
             raise ValueError('프록시 생성에 실패했어요.')
         if exact_long and long_proxy_clock.inspect(tmp,FFPROBE,file_input)!=old:
             raise ValueError(long_proxy_clock.ERROR)
-        os.replace(tmp,p)
+        # Both native and MCP writers keep the first completed regular proxy.
+        # A competing job never replaces an already published output.
+        try:os.link(tmp,p,follow_symlinks=False)
+        except FileExistsError:
+            if not _proxy_available(id_):raise
         outcome={'state':'complete','proxyUrl':'/proxy/'+id_}
     except Exception as exc:
         if str(exc)==long_proxy_clock.ERROR:outcome['error']=long_proxy_clock.ERROR

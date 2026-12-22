@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-short-proxy',('apply_approved_short_proxy',),'approved_short_proxy_only',True,True,'One exact private 320x180 H.264 MP4 proxy up to one second; no overwrite or asset data returned.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
@@ -224,6 +225,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('short_native_proxy_generation','bounded','One exact approved and validated short native proxy; no general proxy queue, cancellation, thumbnail or other file reads.'),
     ('native_media_bin_assignment','bounded','One native existing-folder assignment per exact approval; no folder creation or deletion, batch edits, or search.'),
     ('native_png_import','bounded','One private approved transparent RGBA8 PNG; preserves alpha and exact registered bytes, no animation or color conversion.'),
     ('native_video_import','bounded','One approved browser-native SDR H.264 MP4, no path discovery, remote download, or general format import.'),

@@ -9,6 +9,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
+    '--approve-short-proxy',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import',
@@ -44,6 +45,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
+                '--approve-short-proxy':('project','asset',rev,'1'*64),
                 '--approve-video-import':('1'*32,'2'*64),
                 '--approve-project-package':('project',rev,'asset','1'*64),
                 '--approve-new-project':('720p30',),
@@ -261,6 +263,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['native_project_creation'],'bounded')
                 self.assertEqual(gaps['portable_project_export'],'bounded')
                 self.assertEqual(gaps['native_video_import'],'bounded')
+                self.assertEqual(gaps['short_native_proxy_generation'],'bounded')
                 self.assertEqual(gaps['native_png_import'],'bounded')
                 self.assertEqual(gaps['native_media_bin_assignment'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
