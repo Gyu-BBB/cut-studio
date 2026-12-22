@@ -53,12 +53,30 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
   ].join('\n'),c.store,id],{env:{...process.env,PYTHONPATH:'.',PYTHONDONTWRITEBYTECODE:'1'}}).toString().trim();
   assert.equal(mcp,'INVALID_PROJECT');
   async function render(revision,expected){
-    const {id:item}=await json(store+'render',{id,expectedRevision:revision},202);
-    for(let i=0;i<180;i++){
-      const r=await json('api/render/'+item);
-      assert.notEqual(r.state,'failed',r.error);
-      if(r.state!=='complete'){await new Promise(r=>setTimeout(r,150));continue;}
-      const source=path.join(c.store,'exports',r.filename);
+    await p.click('#refresh');
+    await p.waitForFunction(rev=>document.querySelector('#revision').dataset.revision===rev&&document.querySelector('#preview').readyState>=2,{timeout:30000},revision);
+    const urls=await p.evaluate(()=>[document.querySelector('video').currentSrc,document.querySelector('#download').href]);
+    assert.equal(new URL(urls[0]).pathname,new URL(urls[1]).pathname);
+    const source=path.join(c.store,'exports',decodeURIComponent(new URL(urls[0]).pathname.split('/').pop()));
+    const browser=[];
+    for(const [f,rgb] of expected){
+      const color=await p.evaluate(async f=>{
+        const video=document.querySelector('#preview');
+        const at=(f+.2)/30;
+        if(Math.abs(video.currentTime-at)>1e-6){
+          const done=new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>reject(Error('Seek timeout')),4000);
+            video.addEventListener('seeked',()=>{clearTimeout(timer);resolve();},{once:true});
+          });
+          video.currentTime=at;await done;
+        }
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+        const ctx=canvas.getContext('2d');ctx.drawImage(video,640,360,1,1,0,0,1,1);
+        return [...ctx.getImageData(0,0,1,1).data].slice(0,3);
+      },f);
+      assert.ok(rgb.every((v,i)=>Math.abs(v-color[i])<=(rgb.some(Boolean)?20:2)),JSON.stringify({browser:true,f,rgb,color}));
+      browser.push([f,color]);
+    }
       const raw=execFileSync(ff,['-v','error','-i',source,'-vf','crop=2:2:640:360,format=rgb24','-f','rawvideo','-']);
       assert.equal(raw.length,12*12);
       for(const [f,rgb] of expected)
@@ -66,10 +84,10 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
       const audio=execFileSync(ff,['-v','error','-i',source,'-map','0:a:0','-c:a','pcm_s16le','-f','s16le','-']);
       assert.ok(audio.length>19000);
       assert.ok(audio.subarray(8000,16000).some(v=>v!==0));
+      console.log('Preview browser RGB',browser);
       return audio;
-    }
-    throw Error('render timeout');
   }
+  await p.goto(c.info+'nested-native-view.html?id='+id,{waitUntil:'networkidle0'});
   const originalAudio=await render(before.revision,[[0,colors[0]],[2,colors[1]],[4,[0,0,0]],[7,colors[1]],[11,colors[3]]]);
   const next=structuredClone(project);
   next.nestedTimeline.children[0].items[0].assetId=assets[2].id;
@@ -78,16 +96,37 @@ const ff='/opt/homebrew/bin/ffmpeg',py='/opt/homebrew/bin/python3';
   assert.deepEqual(fs.readFileSync(projectFile),originalBytes);
   const after=await json(store+'save',{project:next,expectedRevision:before.revision});
   await json(store+'render',{id,expectedRevision:before.revision},400);
-  await p.reload({waitUntil:'networkidle0'});
+  const oldSrc=await p.$eval('#preview',v=>v.currentSrc);
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(()=>document.querySelector('#preview').hidden&&document.querySelector('#status').textContent.includes('새 버전'));
   const reopened=await json(store+id);
   assert.deepEqual(reopened.project,next);assert.equal(reopened.revision,after.revision);
   assert.notEqual(reopened.graphRevision,before.graphRevision);
   const bytes=fs.readFileSync(projectFile);
   const newAudio=await render(after.revision,[[0,colors[0]],[2,[0,0,0]],[3,colors[2]],[4,colors[2]],[5,[0,0,0]],[7,colors[2]],[11,colors[3]]]);
   assert.deepEqual(newAudio,originalAudio);
+  assert.notEqual(await p.$eval('#preview',v=>v.currentSrc),oldSrc);
   const unsafe=structuredClone(next);
   unsafe.nestedTimeline.children[0].items[0].assetId=assets[4].id;
   await json(store+'save',{project:unsafe,expectedRevision:after.revision},400);
+  assert.deepEqual(fs.readFileSync(projectFile),bytes);
+  await p.goto(c.info+'nested-workbench.html',{waitUntil:'networkidle0'});
+  const recipe={width:1280,height:720,assetIds:assets.slice(0,4).map(a=>a.id),
+    graph:{version:1,fps:30,rootId:'root',nodes:[
+      {id:'root',durationFrames:12,items:[{id:'opening',kind:'media',assetId:assets[0].id,startFrame:0,sourceFrame:0,lengthFrames:2},
+        ...next.nestedTimeline.instances,{id:'closing',kind:'media',assetId:assets[3].id,startFrame:10,sourceFrame:0,lengthFrames:2}]},
+      ...next.nestedTimeline.children]}};
+  const input=path.join(c.store,'workbench.json');fs.writeFileSync(input,JSON.stringify(recipe));
+  await (await p.$('#open')).uploadFile(input);
+  await p.waitForFunction(()=>!document.querySelector('#publish-native').disabled);
+  await p.click('#publish-native');
+  await p.waitForFunction(()=>new URL(document.querySelector('#native-view-link').href).searchParams.has('id'));
+  const issued=await p.$eval('#native-view-link',a=>new URL(a.href).searchParams.get('id'));
+  assert.notEqual(issued,id);
+  const copy=(await json(store+issued)).project;
+  assert.deepEqual(copy.nestedTimeline.instances,next.nestedTimeline.instances);
+  assert.deepEqual(copy.clips.map(row=>row.id),['opening','closing']);
+  await json('api/project/'+issued,undefined,400);
   assert.deepEqual(fs.readFileSync(projectFile),bytes);
   assert.deepEqual(c.errors,[]);
   console.log('Native nested save/reopen and actual H.264: independent placements, shared child, exact sampled gaps/end and identical decoded program audio, unsupported paths refused.');

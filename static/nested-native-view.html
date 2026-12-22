@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>컷 스튜디오 · 보호 프로젝트 보기</title>
+<link rel="stylesheet" href="/nested-workbench.css">
+<script defer src="/nested-native-view.js"></script>
+</head>
+<body><main>
+<header><h1 data-text="title">보호 프로젝트 보기 (읽기 전용)</h1><label>언어 / Language <select id="language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-text="about">일반 컷 스튜디오의 H.264/AAC 렌더러로 저장된 버전을 재생합니다. 원본 프로젝트를 열어 편집하거나 덮어쓰지 않습니다.</p>
+<p data-text="scope">정지 PNG 중첩, 720p30, 최대 1분. 미리보기를 만들면 같은 파일을 MP4로 받을 수 있습니다.</p>
+<form id="form" class="bar">
+<label><span data-text="project">보호 프로젝트 ID</span> <input id="identifier" required maxlength="54" autocomplete="off"></label>
+<button id="refresh" data-text="refresh">최신 버전 미리보기</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<dl><dt data-text="revision">렌더 버전</dt><dd id="revision">—</dd></dl>
+<video id="preview" controls playsinline preload="auto" style="max-width:100%" hidden></video>
+<p><a id="download" data-text="download" hidden download>MP4 받기</a></p>
+<p><a href="/nested-workbench.html" data-text="workbench">중첩 편집 작업실 열기</a></p>
+</main></body></html>

@@ -95,3 +95,36 @@ per channel; decoded PCM is byte-identical between revisions and contains
 the original fixture tone. Stale/invalid revisions, unsupported clients
 and a body stripped of its descriptor leave the prior file byte-identical.
 The ordinary UI preview itself is not verified or exposed by this patch.
+
+## Separate protected preview and workbench save-as
+
+The experimental workbench can explicitly **save as a new protected
+project** at 720p30. The workbench recipe remains independent: root
+still items become ordinary still clips, root references become native
+placements, and children remain editable data in the descriptor. A fresh
+reserved ID and creation-only revision are passed on each action; no
+existing project can be overwritten. The workbench shows a link to the
+separate read-only preview page. This is not a native editor, and no
+legacy save/open safeguards are removed. The separate workbench has its
+own JSON editing; saving as protected does not create live sync to it.
+
+The viewer requests the latest stored revision and submits the ordinary
+whole H.264/AAC renderer. The playable media and download link point to
+the same MP4. Before exposing the result it checks that the source
+revision still matches. Focus/play also recheck and invalidate an older
+shown revision; there is no continuously running monitor. Rendering
+creates an ordinary MP4 in the export store without editing the original
+project. It is rendered playback, not instant interactive timeline
+editing. The source remains opt-in and excluded from the legacy app.
+
+The Mac Chrome native store test uses the actual viewer, seeks inside
+the first clip, both linked instances, an internal gap and the final
+clip after editing the child and moving one placement. Old preview is
+invalidated on focus and a distinct MP4 appears after refresh. FFmpeg
+RGB matches source colors within five levels per channel. Mac Chrome's
+decoder produced a separately measured maximum difference of 18 levels
+per channel from the synthetic RGB source in this test; the browser
+still sampled the correct frame/color, with black gaps exact. The
+downloaded MP4's non-silent decoded PCM is byte-identical across both
+revisions. The same test confirms the workbench issues an independent
+protected ID and legacy open still refuses it.

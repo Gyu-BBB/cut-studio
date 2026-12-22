@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const $=id=>document.getElementById(id);
-  const localized={title:'Nested Editor (Experimental)',description:'Separate single-track editor for still PNGs only. No video or audio. Ordinary projects are untouched; work files refer to original media on this Mac.',new:'New from PNG',open:'Open nested file',save:'Save work file',sequence:'Sequence',add:'Register PNG',apply:'Apply to selected sequence',item:'Item',start:'Start frame',source:'Source frame',length:'Length (frames)',media:'Media',duration:'Sequence length',frame:'Parent preview frame',export:'Export validated state to MP4',download:'Download MP4',play:'Play parent'};
+  const localized={title:'Nested Editor (Experimental)',description:'Separate single-track editor for still PNGs only. No video or audio. Ordinary projects are untouched; work files refer to original media on this Mac.',new:'New from PNG',open:'Open nested file',save:'Save work file',sequence:'Sequence',add:'Register PNG',apply:'Apply to selected sequence',item:'Item',start:'Start frame',source:'Source frame',length:'Length (frames)',media:'Media',duration:'Sequence length',frame:'Parent preview frame',export:'Export validated state to MP4',download:'Download MP4',play:'Play parent',publish:'Save as new protected project',native:'Open protected viewer'};
   let chosen='',recipe=null,snapshot=null,revision='',busy=false,pending=false,dirty=false,stamp=0,assetIds=[],liveUrl=null,playing=0;
   const images=new Map();
   const en=()=>$('language').value==='en';
@@ -20,7 +20,7 @@
     for(const id of ['new','open'])$(id).disabled=busy;
     for(const id of ['add','node','apply','duration'])$(id).disabled=busy||!recipe;
     $('items').querySelectorAll('input,select').forEach(el=>el.disabled=busy);
-    for(const id of ['save','export'])$(id).disabled=busy||!recipe||pending;
+    for(const id of ['save','export','publish-native'])$(id).disabled=busy||!recipe||pending;
   }
   async function request(path,body,upload){
     const options={headers:{'X-Cut-Studio':'local'}};
@@ -200,6 +200,24 @@
     liveUrl=URL.createObjectURL(new Blob([JSON.stringify(recipe,null,2)],{type:'application/json'}));
     link.href=liveUrl;link.download='nested-'+revision.slice(0,12)+'.json';link.click();dirty=false;
   };
+  $('publish-native').onclick=()=>action(async()=>{
+    if(recipe.width!==1280||recipe.height!==720||recipe.graph.fps!==30)
+      throw Error(t('보호 프로젝트는 720p30만 지원해요.','Protected projects require 720p30.'));
+    const root=recipe.graph.nodes.find(n=>n.id===recipe.graph.rootId);
+    const instances=root.items.filter(i=>i.kind==='sequence');
+    if(!instances.length)throw Error(t('연결된 자식 시퀀스가 하나 이상 필요해요.','At least one linked child is required.'));
+    const id='nest-native-'+crypto.randomUUID().replaceAll('-','');
+    const trackId='nested-native-visual';
+    const project={id,version:1,name:t('보호 중첩 프로젝트','Protected nested project'),width:1280,height:720,fps:30,
+      tracks:[{id:trackId,name:'Nested',type:'visual'}],assets:recipe.assetIds.map(id=>({id})),
+      clips:root.items.filter(i=>i.kind==='media').map(i=>({id:i.id,trackId,
+        kind:'image',assetId:i.assetId,start:i.startFrame/30,duration:i.lengthFrames/30})),
+      nestedTimeline:{version:1,projectId:id,trackId,fps:30,instances,
+        children:recipe.graph.nodes.filter(n=>n.id!==root.id)}};
+    await request('/api/nested-native/save',{project,expectedRevision:null});
+    $('native-view-link').href='/nested-native-view.html?id='+encodeURIComponent(id);
+    text('status',t('새 보호 프로젝트를 저장했어요. ‘보호 프로젝트 보기’를 누르세요.','Protected project saved. Open it in the protected viewer.'));
+  });
   $('export').onclick=()=>action(async()=>{
     $('output').hidden=true;
     const {id}=await request('/api/render',{...snapshot,exportFormat:'mp4'});
