@@ -102,7 +102,7 @@ def decode_name(extra, default, only_name=False):
     return clean_name(name, default, 80 if only_name else 65)
 
 
-def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
+def metadata(data, max_layers, allow_mask=False, *, blend_pair=False, private_raw=False):
     width,height = inspect_psd(data)
     if width*height > MAX_CANVAS_PIXELS:
         raise ValueError('The PSD canvas is too large for pixel-layer import.')
@@ -119,9 +119,16 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
             or color.remaining() or HEADER.unpack_from(data)[3]!=3):
             raise ValueError('Only the native RGB8 sRGB PSD blend profile is supported.')
 
+    if private_raw and (allow_mask or blend_pair or color.remaining() or resources.remaining()
+        or HEADER.unpack_from(data)[3]!=3 or width>320 or height>180 or width*9!=height*16):
+        raise ValueError('Unsupported private PSD raster profile.')
     layer_mask=root.section()
     info=layer_mask.section()
-    count=abs(info.n('h'))
+    count_raw=info.n('h')
+    count=abs(count_raw)
+    if private_raw and (not 1<=count_raw<=2 or layer_mask.n('I')!=0 or layer_mask.remaining()
+        or root.n('H')!=0 or root.remaining()!=width*height*3):
+        raise ValueError('Private PSD must have plain layers and a raw embedded RGB composite.')
     if blend_pair and (count!=2 or layer_mask.n('I')!=0 or layer_mask.remaining()):
         raise ValueError('Only two ordinary raster layers with no global mask are supported.')
     masked_count=0
@@ -145,6 +152,9 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
         if len(ids)!=nc or ids-({-2} if allow_mask else set()) not in ({0,1,2},{-1,0,1,2}):
             raise ValueError('Only RGB pixel channels with optional transparency are supported.')
         sig, blend, opacity, clipping, flags, pad=info.unpack('4s4sBBBB')
+        if private_raw and (flags not in (0,2) or not (0<=top<bottom<=height and 0<=left<right<=width)
+                            or any(n!=w*h+2 for _,n in channels)):
+            raise ValueError('Unsupported private PSD raster record.')
         supported = (b'mul ',b'scrn') if blend_pair and i==0 else (b'norm',)
         if blend_pair:
             combo=allow_mask and i==0
@@ -162,10 +172,17 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
             if blend_pair and (i!=0 or placement!=(0,0,width,height,0)):
                 raise ValueError('A combined blend requires a full-canvas absolute user mask.')
             masked_count+=1
-        name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair)
+        name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair or private_raw)
         records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':placement})
         if blend_pair:
             records[-1]['blendMode'] = {b'mul ':'multiply',b'scrn':'screen',b'norm':'normal'}[blend]
+    if private_raw:
+        check=Reader(info.d[info.i:])
+        for rec in records:
+            for _,n in rec['channels']:
+                if bytes(check.take(n)[:2])!=bytes(2):raise ValueError('Only raw private layer channels are supported.')
+        if check.remaining()>1 or any(check.take(check.remaining())):
+            raise ValueError('Unexpected private PSD raster data.')
     if allow_mask and (masked_count!=1 or count+1>max_layers or (count+1)*width*height>MAX_RENDERED_PIXELS):
         raise ValueError('This editable PSD import needs exactly one simple mask and room for its matte track.')
     return (width,height,records,info,root) if blend_pair else (width,height,records,info)
@@ -270,8 +287,8 @@ def image(path, width, height, record, channels, profile=None):
         chunk(file,b'IEND',b'')
 
 
-def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False, preserve_opacity=False):
-    w,h,records,reader=metadata(data,max_layers,allow_mask)
+def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False, preserve_opacity=False, private_raw=False):
+    w,h,records,reader=metadata(data,max_layers,allow_mask,private_raw=private_raw)
     for i,record in enumerate(records):
         _,_,lw,lh=record['bounds']
         placement=record['mask']

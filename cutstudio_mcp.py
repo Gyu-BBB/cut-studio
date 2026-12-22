@@ -4447,6 +4447,16 @@ class ApprovedPngSequenceReceipt(TypedDict):
     height: int
 
 
+class ApprovedPsdRasterLayersReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_psd_pixel_layers']
+    projectId: ProjectId
+    revision: Revision
+    layerCount: int
+    sourceWidth: int
+    sourceHeight: int
+
+
 class ApprovedPngImportReceipt(TypedDict):
     id: ProjectId
     width: int
@@ -4678,6 +4688,8 @@ class ScopedToolServer(MCPServer):
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_PREVIEW_RECOVERY_ARGUMENTS'),
         'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
             MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
+        'import_approved_psd_pixel_layers': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_RASTER_LAYERS_ARGUMENTS'),
         'import_approved_psd_composite': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5209,6 +5221,7 @@ def create_server(
     allow_preview_recovery=False,
     allow_source_technical=False,
     allow_speed_curve_map=False,
+    allow_psd_raster_layers=False,
     allow_psd_composite=False,
     allow_png_import=False,
     allow_png_sequence=False,
@@ -5443,6 +5456,7 @@ def create_server(
         allow_preview_recovery,
         allow_source_technical,
         allow_speed_curve_map,
+        allow_psd_raster_layers,
         allow_psd_composite,
         allow_png_import,
         allow_png_sequence,
@@ -5539,6 +5553,7 @@ def create_server(
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Sequence' if allow_png_sequence else
+        'Cut Studio Approved PSD Raster Layer Import' if allow_psd_raster_layers else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
@@ -6084,6 +6099,17 @@ def create_server(
         def apply_approved_png_sequence(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngSequenceReceipt:
             """Register one exact operator-staged native numbered PNG sequence without returning media."""
             try:return store.apply_approved_png_sequence(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_psd_raster_layers:
+        from mcp_approved_psd_raster_layers import ApprovedPsdRasterLayersStore
+        if not isinstance(store,ApprovedPsdRasterLayersStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def import_approved_psd_pixel_layers(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPsdRasterLayersReceipt:
+            """Open one exact staged plain RGB8 PSD as a private editable native layer project."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_psd_composite:
@@ -8556,6 +8582,9 @@ def main():
     modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
                        help='Move one exact saved asset to one existing folder in a private new project.')
+    modes.add_argument('--approve-psd-pixel-layers',nargs=2,action='append',
+                       metavar=('APPROVAL_ID','PSD_SHA256'),
+                       help='Approve a tiny plain raw layered PSD as a new private editable native project.')
     modes.add_argument('--approve-psd-composite-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','PSD_SHA256'),
                        help='Approve one exact staged bounded opaque RGB8 PSD composite conversion to registered PNG.')
@@ -9151,6 +9180,10 @@ def main():
             if len(args.approve_media_bin_assign_copy)!=1:
                 raise ReadFault('INVALID_MEDIA_BIN_ASSIGN_APPROVAL')
             store=ApprovedMediaBinAssignStore(args.data_root,tuple(args.approve_media_bin_assign_copy[0]))
+        elif args.approve_psd_pixel_layers is not None:
+            from mcp_approved_psd_raster_layers import ApprovedPsdRasterLayersStore
+            if len(args.approve_psd_pixel_layers)!=1:raise ReadFault('INVALID_PSD_RASTER_LAYERS_APPROVAL')
+            store=ApprovedPsdRasterLayersStore(args.data_root,tuple(args.approve_psd_pixel_layers[0]))
         elif args.approve_psd_composite_import is not None:
             from mcp_approved_psd_composite import ApprovedPsdCompositeStore
             if len(args.approve_psd_composite_import)!=1:raise ReadFault('INVALID_PSD_COMPOSITE_APPROVAL')
@@ -10128,6 +10161,7 @@ def main():
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
+                      allow_psd_raster_layers=args.approve_psd_pixel_layers is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,

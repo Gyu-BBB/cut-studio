@@ -53,6 +53,7 @@ MODES=(
     ('--approve-preview-recovery',('apply_approved_preview_recovery',),'approved_preview_recovery_only',True,True,'Restore exactly one missing short native ProRes browser preview without modifying project, metadata, or original.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--approve-psd-pixel-layers',('import_approved_psd_pixel_layers',),'approved_new_project_only',True,True,'One or two exact approved simple PSD pixel layers as editable native tracks in a new private 720p30 project.'),
     ('--approve-psd-composite-import',('import_approved_psd_composite',),'approved_psd_composite_import_only',True,True,'One exact raw layerless RGB8 PSD converted to a pixel-verified private registered PNG; no user paths or image returned.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-ase-palette',('get_approved_ase_palette',),'read_only',True,True,'PST-10: exact owner-staged tiny flat fixed RGB ASE, return approved hex colors in source order only; no editor write, labels, paths or bytes.'),
@@ -279,6 +280,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_psd_pixel_layer_import','bounded','Private raw RGB8 PSD on a small 16:9 canvas becomes one or two editable ordered raster layers preserving layout, visibility and opacity; no other structures or Photoshop host verification.'),
     ('native_psd_composite_import','bounded','One private exact-hash layerless uncompressed opaque RGB8 PSD converted to its pixel-verified registered PNG; no external resources, layers, ICC or Photoshop host verification.'),
     ('fcp7_linked_relink_import','bounded','One canonical placeholder XML and pinned small registered MP4, exact cut geometry and editable linked video/audio in a new native project.'),
     ('fcp7_cut_relink_export','bounded','One exact 720p30 registered source with plain cuts and linked AAC in private native xmeml; only synthetic relink labels and path, no Adobe host claim.'),
