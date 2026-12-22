@@ -35,43 +35,52 @@ def _planes(raw):
 
 class ApprovedPsdCompositeStore(_ApprovedStagedImportStore):
     prefix='PSD_COMPOSITE'
+    source_suffix='.psd'
+    label='승인된 PSD 합성 이미지.png'
+    max_input=MAX_PSD
+
+    def input_planes(self,raw):
+        return _planes(raw)
+
+    def decode(self,raw,target,folder,ffmpeg):
+        psd_io.decode_composite(raw,target,folder,ffmpeg)
 
     def apply(self,approval_id):
         token,digest=self._approval
-        if approval_id!=token:raise ReadFault('PSD_COMPOSITE_NOT_APPROVED')
+        if approval_id!=token:raise ReadFault(self.prefix+'_NOT_APPROVED')
         with self._lock:
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._privacy()
             try:
-                fd=self._media_import_fd; name=token+'.psd'
+                fd=self._media_import_fd; name=token+self.source_suffix
                 before=os.stat(name,dir_fd=fd,follow_symlinks=False)
                 if (not _ordinary(before) or before.st_uid!=os.geteuid()
-                    or stat.S_IMODE(before.st_mode)&0o077 or before.st_size>MAX_PSD):
-                    raise ReadFault('PSD_COMPOSITE_SOURCE_UNAVAILABLE')
+                    or stat.S_IMODE(before.st_mode)&0o077 or before.st_size>self.max_input):
+                    raise ReadFault(self.prefix+'_SOURCE_UNAVAILABLE')
                 witnessed=_signature(before)
                 with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as f:
-                    if _signature(os.fstat(f.fileno()))!=witnessed:raise ReadFault('PSD_COMPOSITE_SOURCE_CHANGED')
+                    if _signature(os.fstat(f.fileno()))!=witnessed:raise ReadFault(self.prefix+'_SOURCE_CHANGED')
                     raw=f.read(before.st_size+1)
                     if len(raw)!=before.st_size or _signature(os.fstat(f.fileno()))!=witnessed:
-                        raise ReadFault('PSD_COMPOSITE_SOURCE_CHANGED')
+                        raise ReadFault(self.prefix+'_SOURCE_CHANGED')
                 def unchanged():
                     if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=witnessed:
-                        raise ReadFault('PSD_COMPOSITE_SOURCE_CHANGED')
+                        raise ReadFault(self.prefix+'_SOURCE_CHANGED')
                 unchanged()
                 from hashlib import sha256
-                if sha256(raw).hexdigest()!=digest:raise ReadFault('PSD_COMPOSITE_DIGEST_MISMATCH')
-                w,h,expected=_planes(raw)
+                if sha256(raw).hexdigest()!=digest:raise ReadFault(self.prefix+'_DIGEST_MISMATCH')
+                w,h,expected=self.input_planes(raw)
                 from server import FFMPEG,file_input,store_media,write_json
                 ident=uuid4().hex
-                with tempfile.TemporaryDirectory(prefix='cut-mcp-psd-composite-') as d:
+                with tempfile.TemporaryDirectory(prefix='cut-mcp-raster-composite-') as d:
                     folder=Path(d); target=folder/'composite.png'
-                    psd_io.decode_composite(raw,target,folder,FFMPEG)
-                    if not 0<target.stat().st_size<=MAX_PNG:raise ReadFault('PSD_COMPOSITE_PNG_UNVERIFIED')
+                    self.decode(raw,target,folder,FFMPEG)
+                    if not 0<target.stat().st_size<=MAX_PNG:raise ReadFault(self.prefix+'_PNG_UNVERIFIED')
                     decoded=subprocess.run([FFMPEG,'-v','error','-xerror','-nostdin','-threads','1',
                         *file_input('.png'),'-c:v','png','-i',str(target),'-map','0:v:0','-frames:v','1',
                         '-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1'],capture_output=True,timeout=8)
-                    if decoded.returncode or decoded.stdout!=expected:raise ReadFault('PSD_COMPOSITE_PNG_UNVERIFIED')
-                    asset=store_media(target,ident,'승인된 PSD 합성 이미지.png',media_dir=folder,
+                    if decoded.returncode or decoded.stdout!=expected:raise ReadFault(self.prefix+'_PNG_UNVERIFIED')
+                    asset=store_media(target,ident,self.label,media_dir=folder,
                                       source_ext='.png',preview_timeout=8,private_png_import=True)
                     png=folder/(ident+'.png'); meta=folder/(ident+'.json')
                     doc=json.loads(meta.read_text(encoding='utf-8'))
@@ -79,11 +88,11 @@ class ApprovedPsdCompositeStore(_ApprovedStagedImportStore):
                         or (doc.get('width'),doc.get('height'))!=(w,h) or doc.get('hasAudio') is not False
                         or doc.get('url')!='/media/'+ident or {'previewFilename','previewUrl'}&doc.keys()
                         or _fingerprint(png)!=_fingerprint(target)):
-                        raise ReadFault('PSD_COMPOSITE_PNG_UNVERIFIED')
+                        raise ReadFault(self.prefix+'_PNG_UNVERIFIED')
                     doc['mcpApprovedImageImport']=True
                     write_json(meta,doc)
                     self._publish(ident,((png,'.png',MAX_PNG),(meta,'.json',MAX_METADATA)),check_inputs=unchanged)
             except ReadFault:raise
             except (OSError,ValueError,TypeError,KeyError,ArithmeticError,subprocess.SubprocessError):
-                raise ReadFault('PSD_COMPOSITE_UNSUPPORTED_OR_UNAVAILABLE') from None
+                raise ReadFault(self.prefix+'_UNSUPPORTED_OR_UNAVAILABLE') from None
             return {'id':asset['id'],'width':w,'height':h}
