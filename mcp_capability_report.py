@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-slide-preview',('preview_slide_clip',),'read_only',False,False,'Exact saved-revision three-clip slide preflight on one ordered adjacent track.'),
+    ('--approve-slide-copy',('preview_slide_clip','apply_approved_slide_copy'),'approved_copy_only',True,False,'One approved atomic adjacent three-clip slide in a new project.'),
     ('--enable-roll-preview',('preview_roll_cut',),'read_only',False,False,'Exact saved-revision shared cut between two ordered adjacent plain A/V clips.'),
     ('--approve-roll-copy',('preview_roll_cut','apply_approved_roll_copy'),'approved_copy_only',True,False,'One exact atomic adjacent two-clip roll in a new project.'),
     ('--enable-slip-preview',('preview_slip_clip',),'read_only',False,False,'Exact-revision signed source-only slip preflight for one eligible A/V clip.'),
@@ -70,8 +72,8 @@ MODES=(
 
 COVERAGE=(
     ('saved_timeline_metadata','bounded','Paged saved project/timeline/clip metadata, guides, track state and gaps; not full editor state.'),
-    ('nonmutating_edit_plans','bounded','Frame-accurate eligible single-clip previews, a two-clip cut roll, and limited independent batches; not arbitrary edits.'),
-    ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate, source-only slip, clip omission or one adjacent two-clip roll in a new native copy only.'),
+    ('nonmutating_edit_plans','bounded','Frame-accurate eligible single-clip previews, two-clip roll, three-clip slide and limited independent batches; not arbitrary edits.'),
+    ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate, source-only slip, clip omission or one adjacent two-clip roll or three-clip slide in a new native copy only.'),
     ('source_frame_pixels','proof_only','One explicitly approved pinned synthetic source frame; no composite, proxy browse or arbitrary source access.'),
     ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
     ('marker_edit','bounded','Plain marker placement, move and omission preview with exact approved new-copy application; no arbitrary text, rename, or in-place edits.'),

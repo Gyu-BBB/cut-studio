@@ -23,6 +23,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-trim-copy':('project','clip','2','7',rev),
                 '--approve-move-copy':('project','clip','v1','7',rev),
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
+                '--approve-slide-copy':('project','left','center','right','v1','-2',rev),
                 '--approve-roll-copy':('project','left','right','v1','-2',rev),
                 '--approve-slip-copy':('project','clip','v1','-2',rev),
                 '--approve-marker-omit-copy':('project','marker','2',rev),
@@ -65,7 +66,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{FLAG,'--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
-                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview'})
+                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))

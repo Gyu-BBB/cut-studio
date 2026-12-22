@@ -473,6 +473,24 @@ class ProjectStore:
                             'expectedRevision':expected_revision})
         return _public_edit(result) if result['ok'] else result
 
+    def preview_slide_clip(self,project_id,left_clip_id,center_clip_id,right_clip_id,track_id,delta_frames,expected_revision):
+        from edit_slide import preview_slide_clip, public_slide
+        for ident in (project_id,left_clip_id,center_clip_id,right_clip_id,track_id):
+            _id(ident)
+        _int(delta_frames,-MAX_SECONDS*max(FPS),MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_slide_clip(project,{'projectId':project_id,'leftClipId':left_clip_id,
+             'centerClipId':center_clip_id,'rightClipId':right_clip_id,'trackId':track_id,
+             'deltaFrames':delta_frames,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return public_slide(result)
+
     def preview_roll_cut(self,project_id,left_clip_id,right_clip_id,track_id,delta_frames,expected_revision):
         from edit_roll import preview_roll_cut, public_roll
         _id(project_id); _id(left_clip_id); _id(right_clip_id); _id(track_id)

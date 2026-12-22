@@ -291,3 +291,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 The exclusive approved host also exposes `apply_approved_roll_copy` with the same fields. Both boundaries are applied in one native snapshot and published together to an owner-only pinned new project UUID. The left duration and right start/duration/source In change together. All peers, assets, tracks, markers and originals are preserved; there are no in-place changes, partial writes, file paths, downloads, or media execution. Responses contain the two redacted geometry rows and saved revisions only. This is not a general multi-edit transaction or slide operation.
+
+### Slide the middle of three adjacent clips in a new project copy
+
+`--enable-slide-preview` exposes `preview_slide_clip(project_id, left_clip_id, center_clip_id, right_clip_id, track_id, delta_frames, expected_revision)`. The three distinct ordered clips must all be ordinary time-based media of the same kind on one unlocked track, directly adjacent with no other clip overlapping their combined span. The signed frame delta moves the center clip while retaining its duration and source In/Out, stretches the left end, and adjusts the right start and source In. The left start, right end and corresponding outer source limits stay fixed. Insufficient source handles, a zero or oversized move, gaps, linked media, retiming, transitions and time-dependent effects are refused.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-slide-copy SOURCE_ID LEFT_CLIP_ID CENTER_CLIP_ID RIGHT_CLIP_ID TRACK_ID SIGNED_DELTA sha256:REVIEWED_REVISION
+```
+
+This exclusive approved mode adds `apply_approved_slide_copy` with identical arguments. Its one approved ordered tuple is checked again against the saved revision. All three geometry changes publish together in a newly generated UUID project in pinned owner-only storage; the old project, all media and every other clip are untouched. The response contains only redacted geometry and revision metadata. This is the narrow saved-snapshot subset of browser CUT-15 Slide, not a generic transaction, linked editing, or arbitrary media/command access mode.

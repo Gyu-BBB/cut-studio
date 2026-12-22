@@ -12,6 +12,33 @@ def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
+def ordered_boundary_group(saved,revision,ordered_clip_ids,track_id,family):
+    """Validate every timed leg, adjacency and external overlap on one saved track."""
+    before=[]
+    for cid in ordered_clip_ids:
+        leg=_preview_media_edit(saved,{'projectId':saved['id'],'clipId':cid,
+                               'expectedRevision':revision},mode='roll_leg')
+        if not leg['ok']:
+            return None,leg
+        before.append(leg['before'])
+    if any(row['trackId']!=track_id or row['kind']!=before[0]['kind'] for row in before):
+        return None,_error(f'{family}_TRACK_MISMATCH')
+    fps=saved['fps']
+    if any(a['sequenceOutFrame']!=b['sequenceInFrame'] for a,b in zip(before,before[1:])):
+        return None,_error(f'{family}_NOT_ADJACENT')
+    low,high=before[0]['sequenceInFrame'],before[-1]['sequenceOutFrame']
+    ids=set(ordered_clip_ids)
+    for clip in saved['clips']:
+        if clip['id'] in ids or clip.get('trackId')!=track_id:
+            continue
+        start,length=(_frame(clip.get(key),fps) for key in ('start','duration'))
+        if start is None or length is None or length<1 or start+length>_MAX_SECONDS*fps:
+            return None,_error('BAD_SNAPSHOT')
+        if start<high and low<start+length:
+            return None,_error(f'{family}_OVERLAP')
+    return before,None
+
+
 def _preview(project,request):
     if (type(request) is not dict or set(request)!=_FIELDS
         or not all(_id(request[k]) for k in ('projectId','leftClipId','rightClipId','trackId'))
@@ -29,30 +56,13 @@ def _preview(project,request):
         return None,_error('PROJECT_MISMATCH')
     if revision!=request['expectedRevision']:
         return None,_error('STALE_REVISION')
-    before=[]
-    for cid in (request['leftClipId'],request['rightClipId']):
-        leg=_preview_media_edit(saved,{'projectId':request['projectId'],'clipId':cid,
-                               'expectedRevision':revision},mode='roll_leg')
-        if not leg['ok']:
-            return None,leg
-        before.append(leg['before'])
-    lhs,rhs=before
     tid=request['trackId']
-    if not tid==lhs['trackId']==rhs['trackId'] or lhs['kind']!=rhs['kind']:
-        return None,_error('ROLL_TRACK_MISMATCH')
-    fps=saved['fps']
-    if lhs['sequenceOutFrame']!=rhs['sequenceInFrame']:
-        return None,_error('ROLL_NOT_ADJACENT')
+    before,error=ordered_boundary_group(saved,revision,(request['leftClipId'],request['rightClipId']),tid,'ROLL')
+    if error:
+        return None,error
+    lhs,rhs=before
     low,cut,high=lhs['sequenceInFrame'],lhs['sequenceOutFrame'],rhs['sequenceOutFrame']
-    ids={lhs['clipId'],rhs['clipId']}
-    for clip in saved['clips']:
-        if clip['id'] in ids or clip.get('trackId')!=tid:
-            continue
-        start,length=(_frame(clip.get(key),fps) for key in ('start','duration'))
-        if start is None or length is None or length<1 or start+length>_MAX_SECONDS*fps:
-            return None,_error('BAD_SNAPSHOT')
-        if start<high and low<start+length:
-            return None,_error('ROLL_OVERLAP')
+    fps=saved['fps']
     delta=request['deltaFrames']
     if not delta:
         return None,_error('ROLL_NO_CHANGE')

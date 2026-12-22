@@ -5,6 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from edit_slide import slide_copy, public_slide
 from edit_roll import roll_copy, public_roll
 from marker_placement import MARKER_KIND, marker_copy, marker_move_copy, marker_omit_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
@@ -498,5 +499,43 @@ class ApprovedRollCopyStore(PrivateApprovedCopyPublisher):
                 'rightClipId':right_clip_id,'trackId':track_id,'deltaFrames':delta_frames,
                 'expectedRevision':expected_revision},new_project_id=uuid4().hex))
             response=public_roll(result)
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedSlideCopyStore(PrivateApprovedCopyPublisher):
+    """Atomically publish one independently approved exact three-clip slide copy."""
+
+    def __init__(self,data_root,approval):
+        project_id,left,center,right,track_id,delta,revision=approval
+        for ident in (project_id,left,center,right,track_id):
+            _id(ident)
+        _int(delta,-MAX_SECONDS*max(FPS),MAX_SECONDS*max(FPS))
+        if len({left,center,right})!=3 or delta==0 or not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_SLIDE_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_slide_copy(self,project_id,left_clip_id,center_clip_id,right_clip_id,track_id,
+                                  delta_frames,expected_revision):
+        if (type(delta_frames) is not int or
+            (project_id,left_clip_id,center_clip_id,right_clip_id,track_id,delta_frames,expected_revision)!=self._approval):
+            raise ReadFault('SLIDE_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(slide_copy(project,{'projectId':project_id,'leftClipId':left_clip_id,
+                'centerClipId':center_clip_id,'rightClipId':right_clip_id,'trackId':track_id,
+                'deltaFrames':delta_frames,'expectedRevision':expected_revision},new_project_id=uuid4().hex))
+            response=public_slide(result)
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response

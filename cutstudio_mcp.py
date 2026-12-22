@@ -455,6 +455,48 @@ class TrimCopy(TypedDict):
     changes: list[TrimRow]
 
 
+class SlideArguments(TypedDict):
+    project_id: ProjectId
+    left_clip_id: ProjectId
+    center_clip_id: ProjectId
+    right_clip_id: ProjectId
+    track_id: ProjectId
+    delta_frames: SignedFrame
+    expected_revision: Revision
+
+
+class SlideRow(TypedDict):
+    role: Literal['original','slide_left','slide_center','slide_right']
+    clipId: str
+    kind: Literal['video','audio']
+    trackId: str
+    sequenceInFrame: int
+    sequenceOutFrame: int
+    sourceInFrame: int
+    sourceOutFrame: int
+
+
+class SlideFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    fps: int
+    deltaFrames: int
+    before: Annotated[list[SlideRow],Field(min_length=3,max_length=3)]
+    changes: Annotated[list[SlideRow],Field(min_length=3,max_length=3)]
+
+
+class SlidePreview(SlideFields):
+    kind: Literal['slide_clip_preview']
+
+
+class SlideCopy(SlideFields):
+    kind: Literal['slide_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class RollArguments(TypedDict):
     project_id: ProjectId
     left_clip_id: ProjectId
@@ -905,6 +947,8 @@ class ScopedToolServer(MCPServer):
             DuplicateClipBatchArguments.__required_keys__, 'INVALID_DUPLICATE_BATCH_ARGUMENTS'),
         'preview_duplicate_clip': (TypeAdapter(MoveClipArguments),
             MoveClipArguments.__required_keys__, 'INVALID_DUPLICATE_PREVIEW_ARGUMENTS'),
+        'preview_slide_clip': (TypeAdapter(SlideArguments),SlideArguments.__required_keys__, 'INVALID_SLIDE_PREVIEW_ARGUMENTS'),
+        'apply_approved_slide_copy': (TypeAdapter(SlideArguments),SlideArguments.__required_keys__, 'INVALID_SLIDE_COPY_ARGUMENTS'),
         'preview_roll_cut': (TypeAdapter(RollArguments),RollArguments.__required_keys__, 'INVALID_ROLL_PREVIEW_ARGUMENTS'),
         'apply_approved_roll_copy': (TypeAdapter(RollArguments),RollArguments.__required_keys__, 'INVALID_ROLL_COPY_ARGUMENTS'),
         'preview_slip_clip': (TypeAdapter(SlipArguments),SlipArguments.__required_keys__, 'INVALID_SLIP_PREVIEW_ARGUMENTS'),
@@ -970,14 +1014,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One exact adjacent three-clip slide may be applied to a new project only.' if allow_slide_copy else '')
           + (' One exact adjacent two-clip roll may be applied to a new project only.' if allow_roll_copy else '')
           + (' One approved source-only slip may be applied to a new project only.' if allow_slip_copy else '')
           + (' One reviewed marker may be omitted in a new project only.' if allow_marker_omit_copy else '')
@@ -1113,6 +1158,31 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+    if allow_slide_preview or allow_slide_copy:
+        @server.tool(annotations=safety)
+        def preview_slide_clip(project_id:ProjectId,left_clip_id:ProjectId,center_clip_id:ProjectId,
+                               right_clip_id:ProjectId,track_id:ProjectId,delta_frames:SignedFrame,
+                               expected_revision:Revision)->SlidePreview:
+            """Preview the selected middle clip sliding between exactly two adjacent clips."""
+            try:return store.preview_slide_clip(project_id,left_clip_id,center_clip_id,right_clip_id,
+                                                 track_id,delta_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_slide_copy:
+        from mcp_split_copy_store import ApprovedSlideCopyStore
+        if not isinstance(store,ApprovedSlideCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_slide_copy(project_id:ProjectId,left_clip_id:ProjectId,center_clip_id:ProjectId,
+                                       right_clip_id:ProjectId,track_id:ProjectId,delta_frames:SignedFrame,
+                                       expected_revision:Revision)->SlideCopy:
+            """Slide one exact ordered clip triple in a new native project copy only."""
+            try:return store.apply_approved_slide_copy(project_id,left_clip_id,center_clip_id,right_clip_id,
+                                                       track_id,delta_frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_roll_preview or allow_roll_copy:
         @server.tool(annotations=safety)
@@ -1385,6 +1455,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--enable-slide-preview',action='store_true',
+                       help='Enable read-only exact saved three-clip slide preview.')
+    modes.add_argument('--approve-slide-copy',nargs=7,action='append',
+                       metavar=('SOURCE_ID','LEFT_CLIP_ID','CENTER_CLIP_ID','RIGHT_CLIP_ID','TRACK_ID','SIGNED_DELTA','REVISION'),
+                       help='Allow one reviewed adjacent three-clip slide in a new project.')
     modes.add_argument('--enable-roll-preview',action='store_true',
                         help='Enable read-only exact saved two-clip roll preview.')
     modes.add_argument('--approve-roll-copy',nargs=6,action='append',
@@ -1473,6 +1548,15 @@ def main():
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
+        elif args.approve_slide_copy is not None:
+            from mcp_split_copy_store import ApprovedSlideCopyStore
+            if len(args.approve_slide_copy)!=1:
+                raise ReadFault('INVALID_SLIDE_COPY_APPROVAL')
+            pid,left,center,right,tid,delta,rev=args.approve_slide_copy[0]
+            digits=delta[1:] if delta.startswith(('-', '+')) else delta
+            if not digits.isascii() or not digits.isdecimal() or len(digits)>6:
+                raise ReadFault('INVALID_SLIDE_COPY_APPROVAL')
+            store=ApprovedSlideCopyStore(args.data_root,(pid,left,center,right,tid,int(delta),rev))
         elif args.approve_roll_copy is not None:
             from mcp_split_copy_store import ApprovedRollCopyStore
             if len(args.approve_roll_copy)!=1:
@@ -1578,7 +1662,9 @@ def main():
                       allow_slip_preview=args.enable_slip_preview,
                       allow_slip_copy=args.approve_slip_copy is not None,
                       allow_roll_preview=args.enable_roll_preview,
-                      allow_roll_copy=args.approve_roll_copy is not None).run(transport='stdio')
+                      allow_roll_copy=args.approve_roll_copy is not None,
+                      allow_slide_preview=args.enable_slide_preview,
+                      allow_slide_copy=args.approve_slide_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
