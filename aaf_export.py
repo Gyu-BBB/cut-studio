@@ -61,7 +61,6 @@ def ready(raw,validate,paired_stereo=False):
         group=[c for c in items if c.get('kind')==kind]
         if not 1<=len(group)<=MAX_CUTS[kind] or any(type(c.get('assetId')) is not str for c in group):
             raise ExportError('scope')
-        if kind=='audio' and paired_stereo and len(group)>2:raise ExportError('pairedStereo')
         if len({c['trackId'] for c in group})!=1:raise ExportError('scope')
     if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
         raise ExportError('scope')
@@ -137,7 +136,7 @@ def ready(raw,validate,paired_stereo=False):
         else:
             meta=a.get('aafPcmSource',{})
             if type(meta.get('samples')) is not int:raise ExportError('audio')
-            if long_audio and a.get('aafMonoSource') is not True:raise ExportError('audio')
+            if long_audio and not paired_stereo and a.get('aafMonoSource') is not True:raise ExportError('audio')
             # The app's ordinary audio mix schedules delay in milliseconds.
             # Decline video-frame starts it rounds to a different sample.
             if at*1000%fps:raise ExportError('timing')
@@ -164,8 +163,7 @@ def ready(raw,validate,paired_stereo=False):
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     if paired_stereo:
         audio=answer['tracks']['audio']
-        if (transition is not None or track_gain is not None or len(audio['sourceTotals'])!=1
-            or len(audio['cuts'])>2 or any(len(row)!=4 for row in audio['cuts'])
+        if (transition is not None or track_gain is not None or any(len(row)!=4 for row in audio['cuts'])
             or any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio')):
             raise ExportError('pairedStereo')
         audio['pairedStereo']=True

@@ -2,6 +2,7 @@
 const {launch}=require('./test_audio_meter_browser.cjs'),assert=require('node:assert/strict'),
  fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.CUT_STUDIO_AAF_PYTHON;
+const multi=process.env.CUT_STUDIO_QA_AAF_MULTI_STEREO==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{timeout:15000});
 (async()=>{
@@ -9,41 +10,51 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args]
  const c=await launch(),p=c.page;
  await p.setViewport({width:1480,height:1200});
  try{
-  const files=['picture.mp4','stereo.wav','mono.wav'].map(n=>path.join(c.store,n));
+  const files=['picture.mp4','stereo.wav','mono.wav',...(multi?['stereo-alt.wav','stereo-extra.wav']:[])].map(n=>path.join(c.store,n));
   run(['-f','lavfi','-i','testsrc2=size=160x90:rate=25','-an','-t','1','-pix_fmt','yuv420p',
     '-field_order','progressive','-color_range','tv','-colorspace','bt709','-color_primaries','bt709',
     '-color_trc','bt709','-c:v','libx264','-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0',files[0]]);
   run(['-f','lavfi','-i','aevalsrc=0.12*sin(2*PI*491*t)|0.27*sin(2*PI*823*t):s=48000:d=1','-c:a','pcm_s16le',files[1]]);
   run(['-f','lavfi','-i','sine=frequency=613:sample_rate=48000:duration=1','-c:a','pcm_s16le',files[2]]);
+  if(multi){
+   for(const [index,file] of files.slice(3).entries())run(['-f','lavfi','-i',
+    `aevalsrc=0.21*sin(2*PI*${811+index*100}*t)|0.05*sin(2*PI*${512+index*100}*t):s=48000:d=1`,
+    '-c:a','pcm_s16le',file]);
+  }
   const originals=files.map(f=>fs.readFileSync(f)),post=(route,body,name,extra={})=>fetch(c.info+'api/'+route,
    {method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':Buffer.isBuffer(body)?
     'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{}),...extra},
     body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
-  const [video,stereo,mono]=await Promise.all(originals.map(async (b,i)=>{
+  const [video,stereo,mono,alternate,extra]=await Promise.all(originals.map(async (b,i)=>{
    const r=await post('assets',b,path.basename(files[i]));assert.equal(r.status,201,await r.clone().text());return (await r.json()).asset;
   }));
   assert.ok(stereo.aafStereoSource&&!stereo.aafMonoSource&&mono.aafMonoSource&&!mono.aafStereoSource);
-  const id='paired-stereo-test',project={id,name:id,version:1,width:1280,height:720,fps:25,assets:[video,stereo,mono],
+  const id='paired-stereo-test',project={id,name:id,version:1,width:1280,height:720,fps:25,assets:[video,stereo,mono,...(multi?[alternate,extra]:[])],
    tracks:[{id:'v',type:'visual'},{id:'a',type:'audio'}],clips:[
     {id:'p',kind:'video',trackId:'v',assetId:video.id,start:0,sourceIn:0,duration:10/25},
     {id:'s1',kind:'audio',trackId:'a',assetId:stereo.id,start:2/25,sourceIn:1/25,duration:2/25},
     {id:'s2',kind:'audio',trackId:'a',assetId:stereo.id,start:6/25,sourceIn:7/25,duration:4/25}
    ]};
+  if(multi){
+   project.clips[2].assetId=alternate.id;
+   project.clips.push({id:'s3',kind:'audio',trackId:'a',assetId:stereo.id,start:12/25,sourceIn:13/25,duration:3/25},
+                      {id:'s4',kind:'audio',trackId:'a',assetId:alternate.id,start:20/25,sourceIn:9/25,duration:4/25});
+  }
   for(const draft of [structuredClone(project),structuredClone(project),structuredClone(project)].map((p,i)=>{
    if(i===0)p.clips[1].assetId=mono.id;
    if(i===1)p.clips[1].volume=.5;
-   if(i===2)p.clips.push({...p.clips[1],id:'s3',start:11/25});
+   if(i===2){if(multi)p.clips[3].assetId=extra.id;else p.clips[2].start=3/25;}
    return p;
   })){
    const r=await post('exchange/aaf/export-offline',{project:draft,acknowledgeOffline:true,pairedStereo:true});
-   assert.equal(r.status,422);assert.ok(['pairedStereo','unsupported'].includes((await r.json()).reason));
+   assert.equal(r.status,422);assert.ok(['pairedStereo','unsupported','audio','timing','scope'].includes((await r.json()).reason));
   }
   assert.equal((await post('save',project)).status,200);
   const saved=path.join(c.store,'projects',id+'.cutstudio.json'),before=fs.readFileSync(saved);
   const dl=path.join(c.store,'downloads');fs.mkdirSync(dl);
   const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
-  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction((MULTI)=>document.querySelectorAll('.tl-clip').length===(MULTI?5:3),{},multi);
   const download=async name=>{
    const f=path.join(dl,name);
    for(let i=0;i<100&&!fs.existsSync(f);i++)await wait(60);
@@ -58,7 +69,8 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args]
   const independent=JSON.parse(execFileSync(py,['-I','-B','-c',`
 import aaf2,json,sys
 with aaf2.open(sys.argv[1],'r') as f:
- assert len(f.content.mobs)==5 and not list(f.content.essencedata)
+ multi=sys.argv[2]=='multi'
+ assert len(f.content.mobs)==(7 if multi else 5) and not list(f.content.essencedata)
  m=next(f.content.compositionmobs()); assert len(m.slots)==4
  report=[]
  for channel in (1,2):
@@ -80,27 +92,43 @@ with aaf2.open(sys.argv[1],'r') as f:
     assert (pcm['LinkedSlotID'].value,pcm['Channels'].value,pcm['QuantizationBits'].value,pcm.length)==(channel,1,16,48000)
     row.append(['cut',pos,step.length,step.start,str(src.mob_id)])
    pos+=step.length
-  assert pos==t.segment.length==19200
+  assert pos==t.segment.length==(46080 if multi else 19200)
   report.append(row)
  print(json.dumps(report))
-`,file],{encoding:'utf8'}));
+`,file,multi?'multi':'single'],{encoding:'utf8'}));
   assert.deepEqual(independent[0],independent[1]);
-  assert.deepEqual(independent[0].map(x=>x.slice(0,4)),[['gap',0,3840],['cut',3840,3840,1920],['gap',7680,3840],['cut',11520,7680,13440]]);
+  assert.deepEqual(independent[0].map(x=>x.slice(0,4)),[['gap',0,3840],['cut',3840,3840,1920],['gap',7680,3840],['cut',11520,7680,13440],
+   ...(multi?[['gap',19200,3840],['cut',23040,5760,24960],['gap',28800,9600],['cut',38400,7680,17280]]:[])]);
+  if(multi){
+   const ids=independent[0].filter(x=>x[0]==='cut').map(x=>x.at(-1));
+   assert.notEqual(ids[0],ids[1]);assert.equal(ids[0],ids[2]);assert.equal(ids[1],ids[3]);
+  }
   await p.click('#aaf-export-timing');
   const csv=fs.readFileSync(await download('cut-studio-offline-aaf-timing.csv'),'utf8');
-  assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['L/R','L/R']);
+  assert.deepEqual(csv.trim().split('\r\n').slice(multi?-4:-2).map(row=>row.split(',').at(-1)),Array(multi?4:2).fill('L/R'));
+  if(multi)assert.deepEqual(csv.trim().split('\r\n').slice(-4).map(row=>row.split(',').at(-2)),
+                           ['audio-1','audio-2','audio-1','audio-2']);
   const raw=fs.readFileSync(file),checked=await post('exchange/aaf/relink-check',raw);
   assert.equal(checked.status,200);const report=await checked.json();assert.equal(report.tracks.audio.pairedStereo,true);
-  const denied=await post('exchange/aaf/relink-plan',raw,null,
-    {'X-AAF-Approve':'1','X-AAF-Revision':report.revision,'X-AAF-Size':'1280x720','X-AAF-Video':video.id,'X-AAF-Audio':mono.id});
+  const header={'X-AAF-Approve':'1','X-AAF-Revision':report.revision,'X-AAF-Size':'1280x720'};
+  const mapping=multi?{'X-AAF-Sources':JSON.stringify({'video-1':video.id,'audio-1':stereo.id,'audio-2':mono.id})}:
+                      {'X-AAF-Video':video.id,'X-AAF-Audio':mono.id};
+  const denied=await post('exchange/aaf/relink-plan',raw,null,{...header,...mapping});
   assert.equal(denied.status,422);assert.equal((await denied.json()).reason,'audio');
+  if(multi){
+   const alias=await post('exchange/aaf/relink-plan',raw,null,{...header,'X-AAF-Sources':JSON.stringify(
+    {'video-1':video.id,'audio-1':stereo.id,'audio-2':stereo.id})});
+   assert.equal(alias.status,422);assert.equal((await alias.json()).reason,'selection');
+  }
   const asymmetric=path.join(dl,'offline-channel-shift.aaf');fs.copyFileSync(file,asymmetric);
   execFileSync(py,['-I','-B','-c',`
 import aaf2,sys
 with aaf2.open(sys.argv[1],'rw') as f:
  t=next(f.content.compositionmobs()).slots[2].segment
- t.components[1].start+=1920
-`,asymmetric]);
+ if sys.argv[2]=='multi':
+  t.components[1].mob_id=t.components[3].mob_id
+ else:t.components[1].start+=1920
+`,asymmetric,multi?'multi':'single']);
   const shift=await post('exchange/aaf/relink-check',fs.readFileSync(asymmetric));
   assert.equal(shift.status,422);assert.equal((await shift.json()).reason,'offline');
   await p.click('#aaf-export-close');await p.click('#aaf-relink-open');
@@ -108,15 +136,17 @@ with aaf2.open(sys.argv[1],'rw') as f:
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-audio-info').textContent.includes('좌·우 채널'));
   assert.equal(await p.$$eval('#aaf-relink-audio option',(xs,id)=>xs.some(o=>o.value===id),mono.id),false);
   await p.select('#aaf-relink-video',video.id);await p.select('#aaf-relink-audio',stereo.id);
+  if(multi)await p.select('#aaf-relink-audio-2',alternate.id);
   await p.click('#aaf-relink-confirm');await p.click('#aaf-relink-apply');
   await p.waitForFunction(()=>document.querySelector('#project-name').value==='AAF cuts');
   const newId=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));assert.notEqual(newId,id);
   const reopened=JSON.parse(fs.readFileSync(path.join(c.store,'projects',newId+'.cutstudio.json')));
   assert.equal(reopened.tracks.length,2);
   assert.deepEqual(reopened.clips.filter(x=>x.kind==='audio').map(x=>[x.assetId,x.start,x.sourceIn,x.duration]),[
-   [stereo.id,2/25,1/25,2/25],[stereo.id,6/25,7/25,4/25]]);
+   [stereo.id,2/25,1/25,2/25],[multi?alternate.id:stereo.id,6/25,7/25,4/25],
+   ...(multi?[[stereo.id,12/25,13/25,3/25],[alternate.id,20/25,9/25,4/25]]:[])]);
   await p.reload({waitUntil:'networkidle0'});
-  await p.waitForFunction(()=>document.querySelector('#project-name').value==='AAF cuts'&&document.querySelectorAll('.tl-clip').length===3);
+  await p.waitForFunction((MULTI)=>document.querySelector('#project-name').value==='AAF cuts'&&document.querySelectorAll('.tl-clip').length===(MULTI?5:3),{},multi);
   async function pcm(draft){
    const res=await post('render',{...draft,exportFormat:'wavPcm24'});assert.equal(res.status,202,await res.clone().text());
    const {id}=await res.json();
@@ -126,11 +156,14 @@ with aaf2.open(sys.argv[1],'rw') as f:
     assert.notEqual(row.state,'failed',JSON.stringify(row));await wait(70);
    }throw Error('WAV render did not complete.');
   }
-  const result=await pcm(reopened);assert.deepEqual(result,await pcm(project));assert.equal(result.length,19200*6);
+  const result=await pcm(reopened);assert.deepEqual(result,await pcm(project));assert.equal(result.length,(multi?46080:19200)*6);
   const src=run(['-i',files[1],'-f','s16le','-']);
-  for(const [at,first,len] of [[3840,1920,3840],[11520,13440,7680]]){
+  const other=multi?run(['-i',files[3],'-f','s16le','-']):src;
+  for(const [at,first,len,bin] of [[3840,1920,3840,src],[11520,13440,7680,other],
+       ...(multi?[[23040,24960,5760,src],[38400,17280,7680,other]]:[])]){
+
    for(let k=0;k<len;k++)for(let ch=0;ch<2;ch++){
-    const original=src.readInt16LE((first+k)*4+ch*2)*256/.97;
+    const original=bin.readInt16LE((first+k)*4+ch*2)*256/.97;
     assert.ok(Math.abs(result.readIntLE((at+k)*6+ch*3,3)-original)<2);
    }
   }
