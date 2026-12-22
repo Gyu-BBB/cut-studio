@@ -59,6 +59,38 @@ class TrackState(Track):
     audioMixEnabled: bool
 
 
+PositiveFrame=Annotated[int,Field(ge=1,le=108000,strict=True)]
+
+
+class TrackGapsArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    min_gap_frames: PositiveFrame
+    expected_revision: Revision
+
+
+class TrackGap(TypedDict):
+    startFrame: int
+    endFrameExclusive: int
+    durationFrames: int
+
+
+class TrackGaps(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    fps: int
+    trackId: str
+    trackLocked: bool
+    range: TimelineRange
+    timelineDurationFrames: int
+    gaps: list[TrackGap]
+    totalMatchingGapCount: int
+    truncated: bool
+
+
 class TrackStates(TypedDict):
     schemaVersion: Literal[1]
     projectId: str
@@ -464,6 +496,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
             TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
+        'get_track_gaps': (TypeAdapter(TrackGapsArguments),
+            TrackGapsArguments.__required_keys__, 'INVALID_TRACK_GAPS_ARGUMENTS'),
         'get_track_states': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_TRACK_STATES_ARGUMENTS'),
         'get_timeline_guides': (TypeAdapter(TimelineGuidesArguments),
@@ -512,6 +546,13 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                      limit:ClipLimit=50,offset:ClipOffset=0,expected_revision:Revision|None=None)->Timeline:
         """Read saved tracks and time windows. Frames are zero-based and ranges are [start, end)."""
         try:return store.get_timeline(project_id,start_frame,end_frame_exclusive,limit,offset,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def get_track_gaps(project_id:ProjectId,track_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                       min_gap_frames:PositiveFrame,expected_revision:Revision)->TrackGaps:
+        """Find empty saved ranges on one track; no edit authorization, media reads, or writes."""
+        try:return store.get_track_gaps(project_id,track_id,start_frame,end_frame_exclusive,min_gap_frames,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
     @server.tool(annotations=safety)

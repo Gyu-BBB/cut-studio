@@ -18,6 +18,7 @@ MAX_CATALOG=2048
 MAX_LIST_READS=64
 MAX_LIST_PAGE=25
 MAX_CLIP_PAGE=100
+MAX_GAP_RESULTS=20
 MAX_SPLIT_BATCH=8
 MAX_TRIM_BATCH=8
 MAX_MARKERS=100
@@ -229,6 +230,44 @@ class ProjectStore:
                 'width':summary['width'],'height':summary['height'],'durationFrames':available,
                 'range':{'startFrame':start_frame,'endFrameExclusive':end},'tracks':tracks,'clips':hits[offset:stop],
                 'totalClipsInRange':len(hits),'nextOffset':stop if stop<len(hits) else None}
+
+    def get_track_gaps(self, project_id, track_id, start_frame, end_frame_exclusive,
+                       min_gap_frames, expected_revision):
+        """Find maximal unoccupied portions of a saved track in an exact frame window."""
+        _id(project_id);_id(track_id)
+        bound=MAX_SECONDS*max(FPS)
+        _int(start_frame,0,bound);_int(end_frame_exclusive,0,bound);_int(min_gap_frames,1,bound)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,tracks,clips=self._read(project_id)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        if not start_frame<end_frame_exclusive<=summary['fps']*MAX_SECONDS:
+            _fault('INVALID_RANGE')
+        track=next((track for track in tracks if track['trackId']==track_id),None)
+        if track is None:_fault('TRACK_UNAVAILABLE')
+        cursor=start_frame
+        gaps=[]
+        total=0
+        def record(start,end):
+            nonlocal total
+            if end-start < min_gap_frames:return
+            total+=1
+            if len(gaps)<MAX_GAP_RESULTS:
+                gaps.append({'startFrame':start,'endFrameExclusive':end,'durationFrames':end-start})
+        for clip in clips:  # Already sorted by start frame.
+            if clip['startFrame']>=end_frame_exclusive:break
+            if clip['trackId']!=track_id or clip['endFrameExclusive']<=cursor:continue
+            if clip['startFrame']>cursor:
+                record(cursor,clip['startFrame'])
+            cursor=max(cursor,min(end_frame_exclusive,clip['endFrameExclusive']))
+        record(cursor,end_frame_exclusive)
+        return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,'fps':summary['fps'],
+                'trackId':track_id,'trackLocked':track['locked'],
+                'range':{'startFrame':start_frame,'endFrameExclusive':end_frame_exclusive},
+                'timelineDurationFrames':summary['durationFrames'],'gaps':gaps,
+                'totalMatchingGapCount':total,'truncated':total>len(gaps)}
 
     def get_track_states(self, project_id, expected_revision):
         """Project saved track controls and effective gates, not media or loudness."""
