@@ -206,3 +206,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 The exclusive opt-in adds `apply_approved_move_copy(project_id, clip_id, track_id, target_start_frame, expected_revision)`. It allows one successful publication of a new native project under a host-generated UUID in the pinned owner-only projects directory. Like the preview, it accepts only a supported media clip on the same track, an actual change in timeline position, and an empty target interval. The approved existing track ID must match the planner. It never reassigns a track, shifts another clip, changes the original range or source file, opens media, or accepts an output destination. Invalid requests do not consume the approval. The same saved-revision checks and atomic non-overwriting publisher as trim-copy apply. The result contains only redacted timeline rows and IDs/revisions. This is not a generic write API, ripple move, or cross-track move.
+
+### Operator-approved clip omission from a separate native project
+
+Review `preview_delete_clip` first. If the intended clip and timeline range match, the local operator can authorize omitting that one clip **from a new copy only**:
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-delete-copy SOURCE_ID CLIP_ID TRACK_ID sha256:REVIEWED_REVISION
+```
+
+The separate opt-in adds `apply_approved_delete_copy(project_id, clip_id, track_id, expected_revision)`. It reuses the deletion preview's support checks and the exact track must match. This is non-ripple: the other clips, assets, tracks and markers keep their values. It cannot remove a source asset, modify the original project, execute a process, operate on multiple clips, or accept a file path. One publication succeeds per approval in the owner-only pinned project directory. UUID destinations cannot overwrite existing entries. The response contains redacted preview rows and project IDs/revisions, not a copy of the project contents. The default mode stays read-only.

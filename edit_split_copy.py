@@ -3,7 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
-from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip
+from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip, preview_delete_clip
 
 _MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
 _COPY_ERRORS = {
@@ -151,3 +151,33 @@ def move_copy(project, request, *, approved_track_id=None, new_project_id=None):
             'sourceRevision': check['revision'], 'projectId': new_project_id,
             'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
             'fps': fps, 'ripple': False, 'before': check['before'], 'changes': [row], 'project': copied}
+
+def delete_copy(project, request, *, approved_track_id=None, new_project_id=None):
+    """Build a detached copy without one approved clip; retain the source inventory."""
+    try:
+        copied = json.loads(_canonical(project))
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check = preview_delete_clip(copied, request)
+    if not check['ok']:
+        return check
+    if not _id(approved_track_id) or approved_track_id != check['before']['trackId']:
+        return _error('TRACK_MISMATCH')
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    if new_project_id in _reserved_ids(copied):
+        return _error('ID_COLLISION')
+    clips = copied['clips']
+    index = next(i for i, clip in enumerate(clips) if clip['id'] == check['clipId'])
+    del clips[index]  # Never alter any existing asset, remaining clip, track or marker.
+    copied['id'] = new_project_id
+    try:
+        data = _canonical(copied)
+    except (ValueError, RecursionError, OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(data) > _MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return {'ok': True, 'kind': 'delete_copy', 'sourceProjectId': check['projectId'],
+            'sourceRevision': check['revision'], 'projectId': new_project_id,
+            'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
+            'fps': check['fps'], 'ripple': False, 'before': check['before'], 'changes': [], 'project': copied}

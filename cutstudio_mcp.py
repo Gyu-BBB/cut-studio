@@ -569,6 +569,24 @@ class DeleteClipArguments(TypedDict):
     expected_revision: Revision
 
 
+class DeleteCopyArguments(DeleteClipArguments):
+    track_id: ProjectId
+
+
+class DeleteCopy(TypedDict):
+    ok: Literal[True]
+    kind: Literal['delete_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    projectId: str
+    revision: str
+    clipId: str
+    fps: int
+    ripple: Literal[False]
+    before: TrimRow
+    changes: Annotated[list[TrimRow],Field(max_length=0)]
+
+
 class DeleteClipStepPreview(TypedDict):
     ok: Literal[True]
     kind: Literal['delete_clip_preview']
@@ -701,6 +719,7 @@ class ScopedToolServer(MCPServer):
             ReduceBatchArguments.__required_keys__, 'INVALID_REDUCE_BATCH_ARGUMENTS'),
         'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
             TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
+        'apply_approved_delete_copy': (TypeAdapter(DeleteCopyArguments),DeleteCopyArguments.__required_keys__, 'INVALID_DELETE_COPY_ARGUMENTS'),
         'apply_approved_move_copy': (TypeAdapter(MoveCopyArguments),MoveCopyArguments.__required_keys__, 'INVALID_MOVE_COPY_ARGUMENTS'),
         'apply_approved_trim_copy': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_COPY_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
@@ -744,13 +763,14 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
+          + (' One operator-approved clip removal can create a new project without changing the source.' if allow_delete_copy else '')
           + (' One operator-approved same-track move can create a new project without changing the source.' if allow_move_copy else '')
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
@@ -937,6 +957,19 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.apply_approved_split_copy(project_id,clip_id,at_frame,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_delete_copy:
+        from mcp_split_copy_store import ApprovedDeleteCopyStore
+        if not isinstance(store, ApprovedDeleteCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_delete_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                       expected_revision:Revision)->DeleteCopy:
+            """Omit one exact approved clip in a new native project. Never delete any file or overwrite."""
+            try:return store.apply_approved_delete_copy(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_move_copy:
         from mcp_split_copy_store import ApprovedMoveCopyStore
         if not isinstance(store, ApprovedMoveCopyStore):
@@ -1024,6 +1057,9 @@ def main():
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
+    modes.add_argument('--approve-delete-copy',nargs=4,action='append',
+                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION'),
+                        help='Allow one locally approved clip removal in a new project only.')
     modes.add_argument('--approve-move-copy',nargs=5,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','TARGET_START','REVISION'),
                         help='Allow one locally approved same-track move to a new project.')
@@ -1068,6 +1104,11 @@ def main():
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
+        elif args.approve_delete_copy is not None:
+            from mcp_split_copy_store import ApprovedDeleteCopyStore
+            if len(args.approve_delete_copy)!=1:
+                raise ReadFault('INVALID_DELETE_COPY_APPROVAL')
+            store=ApprovedDeleteCopyStore(args.data_root,tuple(args.approve_delete_copy[0]))
         elif args.approve_move_copy is not None:
             from mcp_split_copy_store import ApprovedMoveCopyStore
             if len(args.approve_move_copy)!=1:
@@ -1105,7 +1146,8 @@ def main():
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_thumbnail=args.approve_source_thumbnail is not None,
                       allow_trim_copy=args.approve_trim_copy is not None,
-                      allow_move_copy=args.approve_move_copy is not None).run(transport='stdio')
+                      allow_move_copy=args.approve_move_copy is not None,
+                      allow_delete_copy=args.approve_delete_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
