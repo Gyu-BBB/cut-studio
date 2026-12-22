@@ -21,7 +21,7 @@ def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
-def _mixer_snapshot(project,request,fields,*,allow_caption=False):
+def _mixer_snapshot(project,request,fields,*,allow_caption=False,allow_locked=False):
     if (type(request) is not dict or set(request)!=fields
         or not _id(request['projectId']) or not _id(request['trackId'])
         or type(request['expectedRevision']) is not str or not _REV.fullmatch(request['expectedRevision'])):
@@ -47,7 +47,7 @@ def _mixer_snapshot(project,request,fields,*,allow_caption=False):
         return None,_error('BAD_SNAPSHOT')
     if track.get('role')=='caption' and not allow_caption:
         return None,_error('CAPTION_TRACK_UNSUPPORTED')
-    if track.get('locked'):
+    if track.get('locked') and not allow_locked:
         return None,_error('TRACK_LOCKED')
     return (saved,revision,track),None
 
