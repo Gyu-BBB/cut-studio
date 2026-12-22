@@ -89,14 +89,19 @@ if(require.main===module)(async()=>{
     await p.waitForSelector('#audio-level-meter');
     await p.waitForSelector('.tl-clip');
     await p.click('#project-new'); await p.click('#new-project-form button[type=submit]');
+    await p.waitForFunction(()=>!document.querySelector('#new-project-form').closest('dialog')?.open&&document.querySelectorAll('.tl-clip').length===0);
     await (await p.$('#media-input')).uploadFile(a,b);
     await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===2);
     async function add(name){
       const id=await p.$$eval('.asset-card',(all,name)=>all.find(e=>e.querySelector('.asset-name')?.textContent===name+'.wav')?.dataset.assetId,name);
-      assert.ok(id);await p.click('.asset-card[data-asset-id="'+id+'"] .asset-add');
+      assert.ok(id);
+      const btn='.asset-card[data-asset-id="'+id+'"] .asset-add';
+      await p.$eval(btn,n=>n.focus());await p.keyboard.press('Enter');
+      await p.waitForFunction(name=>[...document.querySelectorAll('.tl-clip[data-kind=audio] .tl-clip-label')].some(n=>n.textContent===name+'.wav'),{},name);
     }
     await add('first-track');
-    await p.click('#add-audio-track');await add('second-track');
+    await p.$eval('#add-audio-track',n=>n.focus());await p.keyboard.press('Enter');
+    await add('second-track');
     const info=await p.$$eval('.tl-clip[data-kind=audio]',all=>all.map(e=>({id:e.dataset.clipId, track:e.closest('.tl-track').dataset.trackId, label:e.querySelector('.tl-clip-label').textContent})));
     const first=info.find(e=>e.label==='first-track.wav'),second=info.find(e=>e.label==='second-track.wav');
     assert.ok(first&&second&&first.track!==second.track,JSON.stringify(info));
