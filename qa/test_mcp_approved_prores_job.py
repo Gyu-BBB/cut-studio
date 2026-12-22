@@ -35,7 +35,7 @@ def ordinary(root, project, request):
                         headers={'X-Cut-Studio':'local','Content-Type':'application/json'})
             with client.open(req,timeout=6) as answer:return json.load(answer)
         region={'in':request['start_frame']/30,'out':request['end_frame_exclusive']/30}
-        started=call('api/render-range',project|{'exportFormat':'prores422','exportRange':region})
+        started=call('api/render-range',project|{'exportFormat':request['preset'],'exportRange':region})
         until=time.monotonic()+20
         while time.monotonic()<until:
             current=call('api/render/'+started['id'])
@@ -50,9 +50,9 @@ def ordinary(root, project, request):
         baseline.stdout.close()
 
 
-def decode(file):
+def decode(file, pixel_format="yuv422p10le"):
     vid=subprocess.check_output([FFMPEG,'-v','error','-threads','1','-i',str(file),'-an','-c:v','rawvideo',
-        '-pix_fmt','yuv422p10le','-threads','1','-f','framehash','pipe:1'],timeout=8)
+        '-pix_fmt',pixel_format,'-threads','1','-f','framehash','pipe:1'],timeout=8)
     pcm=subprocess.check_output([FFMPEG,'-v','error','-threads','1','-i',str(file),'-vn','-f','s24le','pipe:1'],timeout=8)
     return vid,pcm
 
