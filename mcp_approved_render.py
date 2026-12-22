@@ -10,6 +10,9 @@ import subprocess
 import tempfile
 import threading
 from uuid import uuid4
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
+
+import png_sequence
 
 from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
 from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
@@ -38,7 +41,9 @@ MAX_OUTPUT_BYTES = 16*1024**2
 MAX_ASSETS = 3
 PROBE_TIMEOUT = 4
 FFPROBE = '/opt/homebrew/bin/ffprobe'
-JOB_FORMATS={'mp4':'.mp4',WAV_PCM24_PRESET:'.wav'}
+FRAME_PNG_PRESET='framePng'
+JOB_FORMATS={'mp4':'.mp4',WAV_PCM24_PRESET:'.wav',FRAME_PNG_PRESET:'.png'}
+MAX_FRAME_PNG_BYTES=1280*720*5+65536
 
 
 def _private(fd):
@@ -138,6 +143,8 @@ class ApprovedRangeRenderStore(RangePlanStore):
         if (type(start) is not int or type(end) is not int
             or not 0<=start<end<=self.limits.project_frames or end-start>self.limits.range_frames
             or type(preset) is not str or preset not in self.allowed_presets or not isinstance(rev,str) or not REVISION.fullmatch(rev)):
+            raise ReadFault('INVALID_RENDER_APPROVAL')
+        if preset==FRAME_PNG_PRESET and end-start!=1:
             raise ReadFault('INVALID_RENDER_APPROVAL')
         ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
         if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
@@ -259,7 +266,9 @@ class ApprovedRangeRenderStore(RangePlanStore):
             if [(c['id'],c['start'],c['duration'],c['sourceIn']) for c in validated['clips']] != [
                 (c['id'],c['start'],c['duration'],c['sourceIn']) for c in project['clips']]:
                 raise ReadFault('RENDER_NATIVE_MISMATCH')
-            server.render(validated,token,region,self.approval[3],isolated_assets=assets,private_result=output)
+            preset=self.approval[3]
+            export_format=png_sequence.PRESET if preset==FRAME_PNG_PRESET else preset
+            server.render(validated,token,region,export_format,isolated_assets=assets,private_result=output)
             with server.LOCK:
                 if server.TASKS[token]['state']!='complete':
                     raise ReadFault('LOCAL_RENDER_FAILED')
@@ -337,6 +346,39 @@ def _verify_job_wav_output(path,frame_count):
         if len(streams)!=1 or any(streams[0].get(key)!=value for key,value in expected.items()):
             raise ValueError
     except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError):
+        raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
+
+
+def _verify_job_frame_png(archive_path,image_path,start_frame):
+    """Copy exactly one verified private app-generated archive entry, not a user ZIP."""
+    try:
+        if not 0<archive_path.stat().st_size<=MAX_FRAME_PNG_BYTES+4096:
+            raise ValueError
+        with ZipFile(archive_path,'r',allowZip64=False) as archive:
+            entries=archive.infolist()
+            if len(entries)!=1:raise ValueError
+            info=entries[0]
+            if (info.filename!=png_sequence.filename(start_frame) or info.compress_type!=ZIP_STORED
+                or info.compress_size!=info.file_size or not 33<=info.file_size<=MAX_FRAME_PNG_BYTES
+                or info.flag_bits&1):
+                raise ValueError
+            # Reading to EOF also checks CRC. Never extract by filename.
+            with archive.open(info,'r') as src,image_path.open('xb') as target:
+                _copy_bytes(src,target,info.file_size,MAX_FRAME_PNG_BYTES)
+        with image_path.with_suffix('.output-probe.json').open('x+b') as ffout:
+            subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','png_pipe','-count_frames','-show_entries',
+                'stream=codec_name,codec_type,width,height,pix_fmt,nb_read_frames','-of','json',str(image_path)],
+                stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.DEVNULL,timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(8193)
+        if len(raw)>8192:raise ValueError
+        streams=json.loads(raw)['streams']
+        expected={'codec_name':'png','codec_type':'video','width':1280,'height':720,
+                  'pix_fmt':'rgba','nb_read_frames':'1'}
+        if len(streams)!=1 or any(streams[0].get(key)!=value for key,value in expected.items()):
+            raise ValueError
+    except (BadZipFile,OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError):
         raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
 
 
@@ -448,14 +490,20 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 # audibility prerequisite and the native audio-only preset.
                 if preset==WAV_PCM24_PRESET and not plan['potentialAudioClipCount']:
                     raise ReadFault('RENDER_AUDIO_RANGE_EMPTY')
+                if preset==FRAME_PNG_PRESET and not plan['potentialVisualClipCount']:
+                    raise ReadFault('RENDER_PICTURE_RANGE_EMPTY')
                 with self._lock:
                     self._current_approved_project(pid,revision)
                 self._checkpoint('encoding')
                 output=stage/('rendered'+JOB_FORMATS[preset])
-                self._encode_with_token(project,assets,(start,end),output,self._job_id)
+                staging=stage/'rendered-frame.zip' if preset==FRAME_PNG_PRESET else output
+                self._encode_with_token(project,assets,(start,end),staging,self._job_id)
                 self._checkpoint('verifying')
-                verifier=_verify_job_wav_output if preset==WAV_PCM24_PRESET else _verify_job_output
-                verifier(output,end-start)
+                if preset==FRAME_PNG_PRESET:
+                    _verify_job_frame_png(staging,output,start)
+                else:
+                    verifier=_verify_job_wav_output if preset==WAV_PCM24_PRESET else _verify_job_output
+                    verifier(output,end-start)
                 with self._lock:
                     if self._cancel_requested:raise ReadFault('RENDER_JOB_CANCELLED')
                     output_id,size=self._publish(output,pid,revision)

@@ -423,7 +423,7 @@ class ApprovedRenderStatus(TypedDict):
 RenderJobId=Annotated[str,Field(min_length=32,max_length=32,pattern=r'^[a-f0-9]{32}$',strict=True)]
 
 
-RenderJobPreset=Literal['mp4','wavPcm24']
+RenderJobPreset=Literal['mp4','wavPcm24','framePng']
 
 
 class ApprovedRenderJobStart(TypedDict):
@@ -1513,7 +1513,7 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
           + (' One operator-approved same-track move can create a new project without changing the source.' if allow_move_copy else '')
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
-          + (' One approved short local MP4/WAV job may be started, observed or cancelled before publication.' if allow_render_job else '')
+          + (' One approved short local MP4/WAV or single PNG job may be started, observed or cancelled before publication.' if allow_render_job else '')
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
@@ -2190,7 +2190,7 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         @server.tool(annotations=writes)
         def start_approved_range_render_job(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
                                            preset:RenderJobPreset,expected_revision:Revision)->ApprovedRenderJob:
-            """Start one exact approved short local MP4/WAV job; return immediately with an opaque job ID."""
+            """Start one exact approved short local MP4/WAV or single PNG job; return immediately with an opaque job ID."""
             try:return store.start_approved_range_render_job(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
@@ -2331,7 +2331,7 @@ def main():
                        help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-range-render-job',nargs=5,action='append',
                        metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
-                       help='One exact local MP4 or PCM24 WAV background job up to 10 seconds; job-scoped status and cancellation.')
+                       help='One exact local MP4/WAV (up to 10 seconds) or single PNG background job; job-scoped status and cancellation.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',

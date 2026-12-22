@@ -1054,8 +1054,12 @@ def localpath(value):
 ISOLATED_RENDER_WALL_SECONDS = 20
 
 def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False, measure_track=None):
+    exact_private_png=(export_format==png_sequence.PRESET and type(region) is tuple and len(region)==2
+                       and all(type(frame) is int for frame in region) and region[1]-region[0]==1)
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format not in ('mp4',WAV_EXPORT) or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
+        or isolated_assets is not None and (export_format not in ('mp4',WAV_EXPORT) and not exact_private_png
+            or not region or encoding_plan is not None or loudness_target is not None or rates is not None
+            or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
