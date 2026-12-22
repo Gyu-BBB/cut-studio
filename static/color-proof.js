@@ -125,15 +125,15 @@
   const nt=id=>document.getElementById('native-tone-'+id);
   const nWords={
     ko:{title:'네이티브 이미지 사본',detail:'최대 512×512의 단일 RGB/RGBA 8비트 PNG만 지원해요. macOS의 앱 전용 네이티브 작업기로 원본을 바꾸지 않고 새 미디어를 만들어요.',
-      label:'효과',mono:'흑백',neutral:'색 변화 없는 사본',create:'미디어에 사본 추가',working:'사본을 만드는 중…',added:'새 미디어를 추가했어요. 원본은 그대로예요.',
-      unavailable:'앱 작업기를 빌드할 macOS 명령줄 도구가 없거나 동작하지 않아요.',engine:'작업을 안전하게 완료하지 못해 사본을 추가하지 않았어요.',
+      label:'효과',mono:'흑백',contrast:'대비 강화',neutral:'색 변화 없는 사본',create:'미디어에 사본 추가',working:'사본을 만드는 중…',added:'새 미디어를 추가했어요. 원본은 그대로예요.',
+      unavailable:'등록된 앱 작업기가 없거나 검증되지 않았어요. 터미널에서 선택형 작업기를 빌드하세요.',engine:'작업을 안전하게 완료하지 못해 사본을 추가하지 않았어요.',
       size:'한 변이 최대 512픽셀인 PNG를 사용하세요.',format:'지원하지 않는 PNG 구조 또는 색상 프로필이에요.',busy:'다른 네이티브 작업이 진행 중이에요.',capacity:'현재 프로젝트에 미디어를 추가할 수 없어요.'},
     en:{title:'Native image copy',detail:'Use a single RGB/RGBA 8-bit PNG up to 512×512. An app-owned native worker on macOS creates a new media item without modifying the source.',
-      label:'Effect',mono:'Monochrome',neutral:'Copy without color changes',create:'Add a copy to Media',working:'Creating a copy…',added:'Added a new media item. The source is unchanged.',
-      unavailable:'macOS command-line tools are unavailable or unable to build the worker.',engine:'The operation did not complete safely. No copy was added.',
+      label:'Effect',mono:'Monochrome',contrast:'Increase contrast',neutral:'Copy without color changes',create:'Add a copy to Media',working:'Creating a copy…',added:'Added a new media item. The source is unchanged.',
+      unavailable:'The optional app worker is missing or unverified. Build it explicitly in Terminal.',engine:'The operation did not complete safely. No copy was added.',
       size:'Use a PNG up to 512 pixels per side.',format:'Unsupported PNG structure or color profile.',busy:'Another native operation is running.',capacity:'Media cannot be added to the current project.'}
   };
-  let activeNative=null, nativeBusy=false, nativeStatus='';
+  let activeNative=null, nativeBusy=false, nativeStatus='', nativeAvailable=false, nativeEpoch=0;
   function nativeText(){
     const t=nWords[document.documentElement.lang==='en'?'en':'ko'];
     for(const k of ['title','detail','label','create'])nt(k).textContent=t[k];
@@ -141,13 +141,20 @@
     nt('status').textContent=nativeStatus?(t[nativeStatus]??t.engine):'';
   }
   function nativeSet(a){
-    activeNative=a;
+    activeNative=a;nativeAvailable=false;const current=++nativeEpoch;
     nt('section').hidden=a?.type!=='image'||!String(a.filename??a.name??'').toLowerCase().endsWith('.png');
-    nt('section').open=false;nt('mode').value='mono';nativeStatus='';nativeText();
+    nt('section').open=false;nt('mode').value='mono';nativeStatus='';
+    nt('create').disabled=nt('mode').disabled=true;nativeText();
+    if(!nt('section').hidden)void fetch('/api/native-tone-capabilities',{cache:'no-store'})
+      .then(async r=>r.ok&&(await r.json()).available===true).catch(()=>false).then(ok=>{
+        if(current!==nativeEpoch)return;
+        nativeAvailable=ok;nativeStatus=ok?'':'unavailable';
+        nt('create').disabled=nt('mode').disabled=!ok;nativeText();
+      });
   }
   nt('create').addEventListener('click',async()=>{
     const source=activeNative,context=canAdd?.();
-    if(!source||nativeBusy)return;
+    if(!source||nativeBusy||!nativeAvailable)return;
     if(!context){nativeStatus='capacity';nativeText();return;}
     nativeBusy=true;nt('create').disabled=nt('mode').disabled=true;
     document.getElementById('source-close').disabled=true;
@@ -160,7 +167,8 @@
       nativeStatus=!response.ok?data.reason??'engine':accept?.(data.asset,context)?'added':'capacity';
     }catch{nativeStatus='engine';}
     finally{
-      nativeBusy=false;nt('create').disabled=nt('mode').disabled=false;
+      if(nativeStatus==='unavailable')nativeAvailable=false;
+      nativeBusy=false;nt('create').disabled=nt('mode').disabled=!nativeAvailable;
       document.getElementById('source-close').disabled=false;nativeText();
     }
   });

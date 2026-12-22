@@ -1685,6 +1685,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
+            if route=='/api/native-tone-capabilities':
+                return self.payload(200,{'available':native_tone.available()})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-93'})
@@ -1859,7 +1861,7 @@ class Handler(BaseHTTPRequestHandler):
                 except native_tone.ToneError as error:return self.payload(422,{'reason':str(error)})
                 except OSError:return self.payload(422,{'reason':'engine'})
                 asset_id=uuid.uuid4().hex
-                label='Mono' if mode=='mono' else 'Neutral'
+                label={'neutral':'Neutral','mono':'Mono','contrast':'Contrast'}[mode]
                 with tempfile.TemporaryDirectory(prefix='.tone-copy-',dir=DATA) as t:
                     stage=Path(t);path=stage/'copy.png';path.write_bytes(encoded)
                     published=[]

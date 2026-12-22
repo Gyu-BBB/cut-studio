@@ -5,7 +5,12 @@ const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.PYTHON||'python3';
 const raw=Buffer.from([255,0,0,255,0,255,0,128,0,0,255,0,201,51,99,240]);
 const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
+const contrast=Buffer.from([255,0,0,255,0,255,0,128,0,0,255,0,219,32,92,240]);
+const repo=path.resolve(__dirname,'..'),installed=path.join(repo,'.native-tone-local-v1');
+function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='ENOENT')throw e;return false;}}
 (async()=>{
+ assert.ok(!exists(installed),'Run only in a disposable checkout without any existing native tone build');
+ let built=false;
  const c=await launch(),p=c.page;
  await p.setViewport({width:1420,height:940});
  try{
@@ -35,6 +40,29 @@ const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
    body:JSON.stringify({assetId:a.id,mode:'mono'})});assert.equal(response.status,403);
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),project.id);
   await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.asset-card');
+  // Same app process checks missing installed bytes, then an explicit terminal
+  // build enables the feature; there is no build/installer route.
+  const query=async()=>await (await fetch(c.info+'api/native-tone-capabilities')).json();
+  assert.deepEqual(await query(),{available:false});
+  const noWorker=await send('api/native-tone-copy',{assetId:a.id,mode:'mono'});
+  assert.equal(noWorker.status,422);assert.equal(noWorker.data.reason,'unavailable');
+  assert.deepEqual(media(),originalMedia);
+  assert.ok(!exists(installed),'HTTP must never install the worker');
+  await p.$eval('[data-asset-id="'+a.id+'"] .asset-info',e=>e.click());
+  await p.waitForFunction(()=>document.querySelector('#native-tone-status').textContent.includes('없거나 검증'));
+  assert.ok(await p.$eval('#native-tone-create',e=>e.disabled));
+  await p.$eval('#source-close',e=>e.click());
+  await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&document.querySelector('#native-tone-section').hidden);
+  execFileSync(py,['-B','native_tone.py','--build'],{cwd:repo});built=true;
+  assert.deepEqual(await query(),{available:true});
+  const receipt=path.join(installed,'receipt.json'),good=fs.readFileSync(receipt);
+  try{
+   fs.writeFileSync(receipt,JSON.stringify({...JSON.parse(good),workerSha256:'0'.repeat(64)}));
+   assert.deepEqual(await query(),{available:false});
+   const mismatch=await send('api/native-tone-copy',{assetId:a.id,mode:'mono'});
+   assert.equal(mismatch.status,422);assert.equal(mismatch.data.reason,'unavailable');
+   assert.deepEqual(media(),originalMedia);
+  }finally{fs.writeFileSync(receipt,good);}
   const create=async mode=>{
    await p.$eval('[data-asset-id="'+a.id+'"] .asset-info',e=>e.click());
    await p.waitForSelector('#source-overlay[open]',{timeout:2000}).catch(e=>{throw Error(JSON.stringify(c.errors),{cause:e});});
@@ -42,7 +70,9 @@ const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
     errors:c.errors,source:await p.$eval('#source-name',e=>e.textContent),asset:a,
     effectClient:await p.evaluate(()=>typeof window.CutStudioColorProof)
    }));
-   await p.$eval('#native-tone-section summary',e=>e.click());await p.select('#native-tone-mode',mode);
+   await p.$eval('#native-tone-section summary',e=>e.click());
+   await p.waitForFunction(()=>!document.querySelector('#native-tone-create').disabled);
+   await p.select('#native-tone-mode',mode);
    const [request]=await Promise.all([p.waitForResponse(r=>new URL(r.url()).pathname==='/api/native-tone-copy'),p.click('#native-tone-create')]);
    const answer=await request.json();
    assert.equal(request.status(),201,JSON.stringify(answer));
@@ -52,15 +82,16 @@ const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
    await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&document.querySelector('#native-tone-section').hidden,{timeout:3000});
    return answer.asset;
   };
-  const n=await create('neutral'), m=await create('mono');
+  const n=await create('neutral'), m=await create('mono'), k=await create('contrast');
   assert.notEqual(n.id,a.id);assert.notEqual(m.id,a.id);assert.notEqual(n.id,m.id);
   assert.equal(m.width,2);assert.equal(m.height,2);
   const mediaBytes=async x=>Buffer.from(await (await fetch(c.info.slice(0,-1)+x.url)).arrayBuffer());
   const decode=bytes=>execFileSync(ff,['-v','error','-i','-','-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],{input:bytes});
   assert.deepEqual(decode(await mediaBytes(n)),raw);assert.deepEqual(decode(await mediaBytes(m)),mono);
+  assert.deepEqual(decode(await mediaBytes(k)),contrast);
   assert.deepEqual(await mediaBytes(a),source);
   assert.ok((await mediaBytes(m)).includes(Buffer.from('sRGB')));
-  assert.equal(media().length,originalMedia.length+4);
+  assert.equal(media().length,originalMedia.length+6);
   assert.deepEqual(fs.readFileSync(projectFile),originalProject);
   const saved=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
   await p.click('#project-save');await saved;await p.reload({waitUntil:'networkidle0'});
@@ -68,6 +99,9 @@ const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
   await p.$eval('[data-asset-id="'+m.id+'"] .asset-add',e=>e.click());
   await p.waitForSelector('.tl-clip',{timeout:3000}).catch(e=>{throw Error(JSON.stringify({errors:c.errors,status:null}),{cause:e});});
   assert.deepEqual(c.errors,[]);
-  console.log('PLG-04 native tone: actual Mac Chrome new editable neutral/mono media, all decoded RGBA exact, source unchanged, explicit project save/reopen and timeline insertion; unsupported structure/commands denied.');
- }finally{await c.cleanup();}
+  console.log('PLG-04 native tone: missing/bad receipt refused, explicit build, Mac Chrome editable neutral/mono/contrast media, all decoded RGBA exact, source unchanged, explicit project save/reopen and timeline insertion; unsupported structure/commands denied.');
+ }finally{
+  try{await c.cleanup();}
+  finally{if(built)fs.rmSync(installed,{recursive:true});}
+ }
 })().catch(e=>{console.error(e);process.exitCode=1;});
