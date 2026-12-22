@@ -1,0 +1,83 @@
+"""Compare the stated catalog with actual pinned SDK stdio servers."""
+import asyncio
+from pathlib import Path
+import tempfile
+import unittest
+
+from test_mcp_approved_copy import parameters
+from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
+from mcp_capability_report import FLAG, TOOL
+
+
+class CapabilityReportQA(unittest.TestCase):
+    def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            for sub in ('projects','media','mcp-render-output'):
+                (root/sub).mkdir(mode=0o700)
+            rev='sha256:'+'0'*64
+            # Non-persisted placeholders: constructors validate shape only; no
+            # approved tools are called. Every host starts with no media/project.
+            args={
+                '--approve-split-copy':('project','clip','2',rev),
+                '--approve-trim-copy':('project','clip','2','7',rev),
+                '--approve-move-copy':('project','clip','v1','7',rev),
+                '--approve-duplicate-copy':('project','clip','v1','7',rev),
+                '--approve-delete-copy':('project','clip','v1',rev),
+                '--approve-range-render':('project','2','7','mp4',rev),
+                '--approve-source-thumbnail':('project','v1','2','asset','2',rev,'1'*64),
+            }
+
+            async def inventory(*flags):
+                async with stdio_client(parameters(root,*flags)) as (recv,send):
+                    async with ClientSession(recv,send,read_timeout_seconds=8) as client:
+                        await client.initialize()
+                        return {t.name:t for t in (await client.list_tools()).tools}
+
+            async def run():
+                default=await inventory()
+                self.assertNotIn(TOOL,default)
+                self.assertTrue(all(t.annotations.read_only_hint for t in default.values()))
+                async with stdio_client(parameters(root,FLAG)) as (recv,send):
+                    async with ClientSession(recv,send,read_timeout_seconds=8) as client:
+                        await client.initialize()
+                        reply=await client.call_tool(TOOL,{})
+                        self.assertFalse(reply.is_error,reply)
+                        report=reply.structured_content
+                        self.assertNotIn(str(root),reply.model_dump_json())
+                        self.assertEqual(report['schemaVersion'],1)
+                        self.assertEqual(report['transport'],'local_stdio')
+                        self.assertTrue(report['catalogOnly'])
+                        self.assertFalse(report['grantsApproval'])
+                        self.assertTrue(report['modesAreExclusive'])
+                        self.assertEqual(set(report['defaultTools']),set(default))
+                        bad=await client.call_tool(TOOL,{'file':PRIVATE_PATH})
+                        self.assertTrue(bad.is_error,bad)
+                        msg=bad.model_dump_json()
+                        self.assertIn('INVALID_CAPABILITY_REPORT_ARGUMENTS',msg)
+                        self.assertNotIn(PRIVATE_PATH,msg)
+
+                rows={m['startupFlag']:m for m in report['availableModes']}
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-frame-addresses','--enable-source-status',
+                    '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview'})
+                self.assertEqual(len(rows),len(report['availableModes']))
+                for flag,row in rows.items():
+                    observed=await inventory(flag,*args.get(flag,()))
+                    extra=set(row['additionalTools'])
+                    self.assertEqual(set(observed),set(default)|extra,flag)
+                    self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
+                    self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
+                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-source-thumbnail'},flag)
+                    self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
+                        {n for n in extra if n.startswith('apply_') or n=='render_approved_range'},flag)
+                    if flag!=FLAG:
+                        self.assertNotIn(TOOL,observed)
+                gaps={r['area']:r['coverage'] for r in report['coreCoverage']}
+                for key in ('marker_edit','live_edit_and_history','render_job_control',
+                            'full_editor_feature_parity','remote_agent_and_provider_integration'):
+                    self.assertEqual(gaps[key],'unavailable')
+                self.assertEqual(gaps['source_frame_pixels'],'proof_only')
+                self.assertEqual(gaps['range_render_and_receipt'],'proof_only')
+            asyncio.run(run())
+            for folder in root.iterdir():
+                self.assertEqual(list(folder.iterdir()),[])

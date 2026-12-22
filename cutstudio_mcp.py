@@ -14,6 +14,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from mcp_frame_source_address import MAX_FRAMES
+from mcp_capability_report import CapabilityReport, capability_report
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
@@ -767,6 +768,8 @@ class ScopedToolServer(MCPServer):
     }
 
     async def call_tool(self, name, arguments, context=None):
+        if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
+            raise ToolError('INVALID_CAPABILITY_REPORT_ARGUMENTS')
         if name in self._contracts:
             adapter, keys, error = self._contracts[name]
             if not isinstance(arguments, dict) or arguments.keys() != keys:
@@ -778,8 +781,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -910,6 +913,12 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         """Preview 1–8 independent shorten/remove edits on one revision. Never applies or chains operations."""
         try:return store.preview_reduce_edit_batch(project_id,edits,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_capability_report:
+        @server.tool(annotations=safety)
+        def get_local_mcp_capabilities()->CapabilityReport:
+            """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
+            return capability_report()
 
     if allow_thumbnail:
         from mcp_approved_thumbnail import ApprovedThumbnailStore
@@ -1075,6 +1084,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--enable-capability-report',action='store_true',
+                       help='Enable a read-only inventory of implemented local MCP modes.')
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
@@ -1188,7 +1199,8 @@ def main():
                       allow_trim_copy=args.approve_trim_copy is not None,
                       allow_move_copy=args.approve_move_copy is not None,
                       allow_delete_copy=args.approve_delete_copy is not None,
-                      allow_duplicate_copy=args.approve_duplicate_copy is not None).run(transport='stdio')
+                      allow_duplicate_copy=args.approve_duplicate_copy is not None,
+                      allow_capability_report=args.enable_capability_report).run(transport='stdio')
     finally:store.close()
     return 0
 

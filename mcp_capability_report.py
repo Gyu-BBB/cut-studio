@@ -1,0 +1,83 @@
+"""Static, non-authorizing inventory of Cut Studio's local MCP surface."""
+from typing import Literal
+from typing_extensions import TypedDict
+
+TOOL='get_local_mcp_capabilities'
+FLAG='--enable-capability-report'
+
+DEFAULT_TOOLS=(
+    'list_projects','get_timeline','get_timeline_guides','get_track_states','get_track_gaps',
+    'get_caption_export_diagnostics','get_clip_details','preview_split','preview_split_batch',
+    'preview_trim','preview_trim_batch','preview_reduce_edit_batch','preview_delete_clip',
+    'preview_move_clip','preview_duplicate_clip','preview_duplicate_clip_batch',
+)
+
+
+class CapabilityMode(TypedDict):
+    startupFlag: str
+    additionalTools: list[str]
+    access: Literal['read_only','approved_copy_only','approved_render_proof','approved_thumbnail_proof']
+    requiresExactOperatorApproval: bool
+    opensMedia: bool
+    scope: str
+
+
+class CoreCoverage(TypedDict):
+    area: str
+    coverage: Literal['bounded','proof_only','unavailable']
+    scope: str
+
+
+class CapabilityReport(TypedDict):
+    kind: Literal['local_mcp_capabilities']
+    schemaVersion: Literal[1]
+    transport: Literal['local_stdio']
+    catalogOnly: Literal[True]
+    grantsApproval: Literal[False]
+    currentMode: Literal['capability_report']
+    defaultReadOnly: Literal[True]
+    modesAreExclusive: Literal[True]
+    defaultTools: list[str]
+    availableModes: list[CapabilityMode]
+    coreCoverage: list[CoreCoverage]
+
+
+MODES=(
+    (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-frame-addresses',('get_frame_source_addresses',),'read_only',False,False,'Exact-revision bounded source-frame addresses only; no frame pixels.'),
+    ('--enable-source-status',('get_timeline_source_status',),'read_only',False,False,'Source availability counts only.'),
+    ('--enable-range-compatibility',('inspect_range_export_compatibility',),'read_only',False,False,'Saved-range structural diagnostics, not media inspection or rendering.'),
+    ('--enable-range-plan',('preview_range_render',),'read_only',False,False,'Local saved metadata and bounded inventory checks; no media decoding.'),
+    ('--enable-split-copy-approval-preview',('preview_split_copy_approval',),'read_only',False,False,'Split-copy eligibility, no approval or publication.'),
+    ('--approve-split-copy',('apply_approved_split_copy',),'approved_copy_only',True,False,'One exact single split can publish a new native project.'),
+    ('--approve-trim-copy',('apply_approved_trim_copy',),'approved_copy_only',True,False,'One exact single shortening trim can publish a new native project.'),
+    ('--approve-move-copy',('apply_approved_move_copy',),'approved_copy_only',True,False,'One exact same-track move to a free interval can publish a new native project.'),
+    ('--approve-duplicate-copy',('apply_approved_duplicate_copy',),'approved_copy_only',True,False,'One exact same-track duplicate to a free interval can publish a new native project.'),
+    ('--approve-delete-copy',('apply_approved_delete_copy',),'approved_copy_only',True,False,'Omit one exact clip in a new native project; does not delete any original.'),
+    ('--approve-range-render',('render_approved_range','get_approved_range_render_status'),'approved_render_proof',True,True,'One short synthetic SDR H.264 MP4 range and in-process publication receipt; no live job progress or cancellation.'),
+    ('--approve-source-thumbnail',('get_approved_source_thumbnail',),'approved_thumbnail_proof',True,True,'One exact approved synthetic source frame decoded as small PNG; no composed timeline image.'),
+)
+
+COVERAGE=(
+    ('saved_timeline_metadata','bounded','Paged saved project/timeline/clip metadata, guides, track state and gaps; not full editor state.'),
+    ('nonmutating_edit_plans','bounded','Frame-accurate eligible single-clip previews and limited independent batches; not arbitrary edits.'),
+    ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate or clip omission in a new native copy only.'),
+    ('source_frame_pixels','proof_only','One explicitly approved pinned synthetic source frame; no composite, proxy browse or arbitrary source access.'),
+    ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
+    ('marker_edit','unavailable','Guides are read-only; no shared persisted marker-write planner exposed.'),
+    ('live_edit_and_history','unavailable','No apply-in-place, undo/redo, general atomic edit transaction or live save-state access.'),
+    ('render_job_control','unavailable','No background submission, progress feed, cancel or file download.'),
+    ('full_editor_feature_parity','unavailable','No general effects, UI automation, project interchange or complete app command surface.'),
+    ('remote_agent_and_provider_integration','unavailable','No remote transport, OpenAI/Claude/VLM integration, chatbot or media upload.'),
+)
+
+
+def capability_report()->CapabilityReport:
+    return {'kind':'local_mcp_capabilities','schemaVersion':1,'transport':'local_stdio',
+            'catalogOnly':True,'grantsApproval':False,'currentMode':'capability_report',
+            'defaultReadOnly':True,'modesAreExclusive':True,'defaultTools':list(DEFAULT_TOOLS),
+            'availableModes':[{'startupFlag':flag,'additionalTools':list(tools),'access':access,
+                               'requiresExactOperatorApproval':approval,'opensMedia':media,'scope':scope}
+                              for flag,tools,access,approval,media,scope in MODES],
+            'coreCoverage':[{'area':area,'coverage':coverage,'scope':scope}
+                            for area,coverage,scope in COVERAGE]}
