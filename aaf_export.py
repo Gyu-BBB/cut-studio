@@ -7,6 +7,12 @@ import subprocess
 import sys
 import tempfile
 
+# The worker uses -I. Load only its named, app-owned sibling rather than extending sys.path.
+from importlib.util import module_from_spec, spec_from_file_location
+_gain_spec=spec_from_file_location('cut_studio_aaf_gain',Path(__file__).with_name('aaf_gain.py'))
+aaf_gain=module_from_spec(_gain_spec)
+_gain_spec.loader.exec_module(aaf_gain)
+
 FPS=(24,25,30)
 RATE=48_000
 MAX_BYTES=4*1024**2
@@ -65,6 +71,10 @@ def ready(raw,validate):
             raise ExportError('unsupported')
     for c in items:
         for key,value in c.items():
+            if key=='volume' and c['kind']=='audio':
+                try:aaf_gain.ppm(value)
+                except ValueError as exc:raise ExportError('unsupported') from exc
+                continue
             if key not in KEYS and (key not in DEFAULTS or value!=DEFAULTS[key]):
                 raise ExportError('unsupported')
     try:project=validate(raw)
@@ -96,16 +106,19 @@ def ready(raw,validate):
             unit,full=RATE//fps,meta['samples']
         if start*unit+length*unit>full or min(at,start)<0 or length<1:
             raise ExportError('timing')
+        gain=aaf_gain.ppm(c['volume'])
+        if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
+            raise ExportError('unsupported')
         group=answer['tracks'].setdefault(c['kind'],[])
-        group.append((at*unit,start*unit,length*unit,c['assetId'],full))
+        group.append((at*unit,start*unit,length*unit,c['assetId'],full,gain))
     for kind,group in answer['tracks'].items():
         sources={};cuts=[];cursor=0
-        for at,start,length,aid,full in sorted(group):
+        for at,start,length,aid,full,gain in sorted(group):
             if at<cursor:raise ExportError('timing')
             cursor=at+length
             index,old_full=sources.setdefault(aid,(len(sources),full))
             if full!=old_full:raise ExportError('scope')
-            cuts.append([at,start,length,index])
+            cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     return answer
 
@@ -161,7 +174,8 @@ def write(aaf2,plan,target):
             for at,start,length,*ref in spec['cuts']:
                 if at>cursor:track.segment.components.append(f.create.Filler(medium,at-cursor))
                 master=masters[ref[0] if ref else 0]
-                track.segment.components.append(master.create_source_clip(1,start=start,length=length))
+                clip=master.create_source_clip(1,start=start,length=length)
+                track.segment.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)
                 cursor=at+length
             track.segment.length=cursor
             last=max(last,cursor*fps//clock)

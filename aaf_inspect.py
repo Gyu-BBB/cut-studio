@@ -9,6 +9,12 @@ import sys
 import tempfile
 import threading
 
+# The worker uses -I. Load only its named, app-owned sibling rather than extending sys.path.
+from importlib.util import module_from_spec, spec_from_file_location
+_gain_spec=spec_from_file_location('cut_studio_aaf_gain',Path(__file__).with_name('aaf_gain.py'))
+aaf_gain=module_from_spec(_gain_spec)
+_gain_spec.loader.exec_module(aaf_gain)
+
 MAX_BYTES=4*1024**2
 MAX_MOBS=512
 MAX_TRACKS=32
@@ -212,7 +218,11 @@ def offline_document(aaf2,p):
                 if type(item) is c.Filler:
                     check(not gap and span%unit==0)
                     gap=True;cursor+=span;continue
-                check(type(item) is c.SourceClip and len(cuts)<2)
+                gain=None
+                if type(item) is c.OperationGroup:
+                    check(key=='audio')
+                    item,gain=aaf_gain.unwrap(item,check)
+                check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<2)
                 ref=uid(item.mob_id)
                 if ref not in sources:sources[ref]=source_record(item,ref)
                 source=sources[ref]
@@ -221,6 +231,7 @@ def offline_document(aaf2,p):
                 check(start+span<=source['sourceTotal'] and start%unit==0 and span%unit==0)
                 if key=='audio':check((cursor//unit)*1000%fps==0)
                 cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':source['key']})
+                if gain is not None:cuts[-1]['linearGainPpm']=gain
                 cursor+=span;gap=False
             check(cuts and not gap and cursor==seq.length)
             base={'editRate':[clock,1],'unit':unit}

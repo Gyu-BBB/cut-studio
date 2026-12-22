@@ -6,6 +6,7 @@ import re
 import uuid
 
 import aaf_inspect
+import aaf_gain
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
 SIZES={'1280x720','1920x1080','1080x1920','1080x1080','720x1280','720x720','3840x2160','2160x3840'}
@@ -49,12 +50,15 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
                        asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
+                if any('linearGainPpm' in c and c.get('sourceKey','audio-1')==spec['key'] for c in info.get('cuts',[info])):
+                    valid=valid and asset.get('aafMonoSource') is True
             if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps
         for cut in info.get('cuts',[info]):
             aid=mapping[cut.get('sourceKey',kind+'-1')]
+            gain=cut.get('linearGainPpm',aaf_gain.SCALE)/aaf_gain.SCALE
             clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
-                          'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit})
+                          'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit,'volume':gain})
     width,height=map(int,size.split('x'))
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
@@ -63,6 +67,6 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None)
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
     for original,checked in zip(clips,out['clips'],strict=True):
-        if any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind')):
+        if any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind','volume')):
             raise aaf_inspect.InspectorError('timing')
     return out

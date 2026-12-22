@@ -79,7 +79,7 @@ with aaf2.open(sys.argv[1],'r') as f:
    assert.deepEqual(fs.readFileSync(saved),projectBefore);
    assert.deepEqual(inv(),mediaBefore);
    for(const [mutate,reason] of [
-     [d=>d.clips[1].volume=.8,'unsupported'],[d=>d.tracks[1].audioSolo=true,'unsupported'],
+     [d=>d.clips[1].volume=.8123456,'unsupported'],[d=>d.tracks[1].audioSolo=true,'unsupported'],
      [d=>d.clips[0].effects=[{type:'gaussianBlur',radius:2}],'unsupported'],
      [d=>d.exportRange={in:0,out:.1},'unsupported'],
      [d=>d.clips.push({...d.clips[0],id:'extra-1'},{...d.clips[0],id:'extra-2'}),'scope'],
