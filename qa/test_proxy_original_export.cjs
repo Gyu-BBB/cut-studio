@@ -60,14 +60,34 @@ function measure(file,t,frames){
   });
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
   await p.click('#project-new');await p.select('#new-project-form [name=profile]','1280x720');await p.click('#new-project-form button[type=submit]');
-  await (await p.$('#media-input')).uploadFile(input);await p.waitForSelector('.asset-add');await p.click('.asset-add');
+  await p.waitForFunction(()=>!document.querySelector('#new-overlay').open);
+  const uploading=p.waitForResponse(r=>r.url().endsWith('/api/assets')&&r.request().method()==='POST');
+  await (await p.$('#media-input')).uploadFile(input);
+  const uploaded=await uploading;
+  assert.equal(uploaded.status(),201);
+  const uploadedCard=await p.waitForFunction(name=>[...document.querySelectorAll('.asset-card')]
+    .find(e=>e.querySelector('.asset-name')?.textContent===name)?.dataset.assetId,{},path.basename(input));
+  const id=await uploadedCard.jsonValue();
+  const card='.asset-card[data-asset-id="'+id+'"]';
+  await p.waitForSelector(card+' .asset-add',{visible:true});
+  async function clickCardButton(selector){
+   const hit=await p.$eval(selector,e=>{
+    e.scrollIntoView({block:'nearest',inline:'nearest'});
+    const r=e.getBoundingClientRect();
+    const target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    return target===e||e.contains(target);
+   });
+   assert.ok(hit,'Clickable media card button is covered: '+selector);
+   await p.click(selector);
+  }
+  await clickCardButton(card+' .asset-add');
   await p.waitForSelector('.tl-clip[data-kind=video]');
-  const id=await p.$eval('.asset-card',e=>e.dataset.assetId);
+
   const edit=async(k,v)=>p.$eval('[data-clip-field="'+k+'"]',(e,v)=>{e.value=String(v);e.dispatchEvent(new Event('change',{bubbles:true}));},v);
   await edit('duration',2);await edit('sourceIn',.5);
   assert.equal(await p.$eval('[data-clip-field=sourceIn]',e=>+e.value),.5);
-  await p.click('.proxy-asset');
-  await p.waitForFunction(()=>document.querySelector('.proxy-asset').textContent==='✓',{timeout:25000});
+  await clickCardButton(card+' .proxy-asset');
+  await p.waitForFunction(card=>document.querySelector(card+' .proxy-asset')?.textContent==='✓',{timeout:25000},card);
   const generated=path.join(c.store,'media',id+'.proxy.mp4');
   const actual=ffprobe(generated);
   assert.equal(actual.v.width,960);assert.equal(actual.v.height,540);assert.equal(actual.a.codec_name,'aac');
