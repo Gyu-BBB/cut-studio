@@ -8,8 +8,10 @@ const {launch}=require('./test_audio_meter_browser.cjs');
  try{
   await c.page.goto(c.info,{waitUntil:'networkidle0'});
   assert.match(await c.page.title(),/컷 스튜디오|Cut Studio/);
+  assert.equal(await c.page.$eval('#fractional-workbench-open',e=>e.hidden),true);
+  assert.deepEqual(await (await fetch(c.info+'api/fractional-capability')).json(),{enabled:false});
   for(const route of ['fractional-workbench.html','fractional-workbench.js',
-   'api/fractional/projects/0123456789abcdef0123456789abcdef'])
+   'api/fractional/projects','api/fractional/projects/0123456789abcdef0123456789abcdef'])
    assert.equal((await fetch(c.info+route)).status,404);
   const r=await fetch(c.info+'api/fractional/new',{method:'POST',headers:{
    'Content-Type':'application/json','X-Cut-Studio':'local'},

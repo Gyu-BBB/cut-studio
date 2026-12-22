@@ -61,7 +61,7 @@ import aaf_inspect
 import aaf_export
 import aaf_relink
 
-UI_ASSETS = {'apple-eq.js','marker-placement.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'fractional-entry.js','apple-eq.js','marker-placement.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
@@ -2268,7 +2268,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route=='/api/native-tone-capabilities':
                 return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
+            if route=='/api/fractional-capability':
+                return self.payload(200,{'enabled':os.environ.get(fractional_project.MODE)=='1'})
             if os.environ.get(fractional_project.MODE)=='1':
+                if route=='/api/fractional/projects':
+                    return self.payload(200,{'projects':fractional_project.list_projects(DATA)})
                 if route in ('/fractional-workbench.html','/fractional-workbench.js'):
                     return self.file(STATIC/route[1:])
                 if match:=re.fullmatch(r'/api/fractional/projects/([a-f0-9]{32})',route):

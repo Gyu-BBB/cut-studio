@@ -1,10 +1,10 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
+ const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
   edlTitle:'29.97 DF cut exchange (one silent source)',edlHint:'Import the original to link first. In an empty project, check the EDL before adding cuts, then save separately. No names, paths, audio, effects or transitions are exchanged.',
   edlFile:'Check DF EDL',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
- let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null;
+ let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,projects=[];
  const tc=window.CutStudioTimecode;
  const rates={
   '60000/1001':{mode:'5994-df',type:'DF',zero:'00:00:00;00',last:'23:59:59;59',ticks:60000,short:'5994',name:'59.94'},
@@ -20,7 +20,7 @@
  function language(){
   document.documentElement.lang=$('language').value;
   for(const n of document.querySelectorAll('[data-i18n]'))n.textContent=en()?dict[n.dataset.i18n]:korean.get(n.dataset.i18n);
-  draw();drawSource();drawEdl();
+  draw();drawSource();drawEdl();drawList();
  }
  $('language').value=localStorage.getItem('cutStudioLanguage')==='en'?'en':'ko';
  $('language').onchange=()=>{localStorage.setItem('cutStudioLanguage',$('language').value);language();};
@@ -43,7 +43,7 @@
    edlPlan.cuts.map(c=>c.sourceInFrame+'+'+c.lengthFrames).join(', '):'';
  }
  function controls(){
-  for(const key of ['new','open','id','name','size','rate'])$(key).disabled=busy;
+  for(const key of ['new','open','id','name','size','rate','list','refresh'])$(key).disabled=busy;
   $('upload').disabled=busy||!project;$('add').disabled=busy||!project||!media||project.cuts.length>=4||!selectedSourceRange();
   $('start-tc').disabled=$('start-apply').disabled=busy||!project;
   $('save').disabled=busy||!project||!dirty;
@@ -169,6 +169,24 @@
   if(!response.ok){const result=await response.json();throw Error(result.error||response.statusText);}
   return blob?response.blob():response.json();
  }
+ function drawList(){
+  const prior=$('id').value.trim();
+  const select=$('list');
+  const prompt=document.createElement('option');prompt.value='';
+  prompt.textContent=projects.length?w('프로젝트 선택','Select a project'):w('저장된 프로젝트 없음','No saved projects');
+  select.replaceChildren(prompt);
+  for(const item of projects){
+   const option=document.createElement('option');option.value=item.id;
+   option.textContent=item.name+' · '+rates[item.frameRate].name+' fps · '+item.width+'×'+item.height+' · r'+item.revision;
+   select.append(option);
+  }
+  if(projects.some(item=>item.id===prior))select.value=prior;
+ }
+ async function refresh(){
+  projects=(await request('projects')).projects;
+  drawList();
+ }
+ $('list').onchange=()=>{if($('list').value)$('id').value=$('list').value;};
  function replace(p){
   videoClear();closeSource();project=p;dirty=false;$('edl-reel').value='FRAC001';$('id').value=p.id;$('rate').value=p.frameRate;
   history.replaceState(null,'','?id='+encodeURIComponent(p.id));draw();
@@ -185,13 +203,14 @@
   if(!discard())return;
   const [width,height]=$('size').value.split('x').map(Number);
   const result=await request('new',{name:$('name').value.trim(),width,height,frameRate:$('rate').value});
-  replace(result.project);status('빈 '+profile().name+' fps 프로젝트를 만들었어요.','Created a blank '+profile().name+' fps project.');
+  replace(result.project);await refresh();status('빈 '+profile().name+' fps 프로젝트를 만들었어요.','Created a blank '+profile().name+' fps project.');
  });
  $('open').onclick=run(async()=>{
   if(!discard())return;
   const result=await request('projects/'+encodeURIComponent($('id').value.trim()));
-  replace(result.project);status('저장된 편집을 열었어요.','Opened the saved edit.');
+  replace(result.project);drawList();status('저장된 편집을 열었어요.','Opened the saved edit.');
  });
+ $('refresh').onclick=run(refresh);
  $('edl-input').onchange=run(async()=>{
   const file=$('edl-input').files[0];$('edl-input').value='';
   edlPlan=null;drawEdl();
@@ -240,7 +259,7 @@
   source.in=source.out=null;changed();draw();drawSource();
  };
  $('save').onclick=run(async()=>{
-  const result=await request('save',project);project=result.project;dirty=false;draw();
+  const result=await request('save',project);project=result.project;dirty=false;draw();await refresh();
   status('정확한 프레임 범위를 확인하고 저장했어요.','Verified exact source frame boundaries and saved.');
  });
  $('render').onclick=run(async()=>{
@@ -260,5 +279,5 @@
   if(audio)status('검증된 '+profile().name+' fps PCM MOV를 만들었어요.','Verified the '+profile().name+' fps PCM MOV.');
   else status('검증된 '+profile().name+' fps MP4를 만들었어요.','Verified the '+profile().name+' fps MP4.');
  });
- $('id').value=new URLSearchParams(location.search).get('id')||'';language();
+ $('id').value=new URLSearchParams(location.search).get('id')||'';language();run(refresh)();
 })();
