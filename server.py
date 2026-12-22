@@ -1712,6 +1712,9 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media)
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
+            if self.path=='/api/effect-packages/batch':
+                request=json.loads(self.data(effect_packages.BATCH_BODY))
+                return self.payload(200,effect_packages.batch(request,DATA,write_json))
             if self.path=='/api/effect-packages':
                 request=json.loads(self.data(6*effect_packages.LIMIT))
                 return self.payload(200,effect_packages.handle(request,DATA,write_json,normalize_effects))

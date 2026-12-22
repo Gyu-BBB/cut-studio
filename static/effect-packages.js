@@ -17,6 +17,14 @@ window.CutStudioEffectPackages=(()=>{
     const title=make('summary',tr('효과 패키지 (선언형)','Effect packages (declarative)'));
     const pick=make('input',null,'fxpkg-file');pick.type='file';pick.hidden=true;pick.accept='.json,application/json';
     const install=make('button',tr('명세 검사 및 설치','Inspect and install manifest'));
+    const batchPicker=make('input',null,'fxpkg-batch-files');
+    batchPicker.type='file';batchPicker.accept=pick.accept;batchPicker.hidden=true;batchPicker.multiple=true;
+    const batchOpen=make('button',tr('패키지 여러 개 검사','Inspect multiple packages'),'fxpkg-batch-open');
+    const batchReport=make('div',null,'fxpkg-batch-report');batchReport.hidden=true;
+    const batchStatus=make('p');batchStatus.setAttribute('role','status');
+    const batchRows=make('ul'), batchCommit=make('button',tr('선택 항목 설치·업데이트','Install or update selected'),'fxpkg-batch-commit');
+    batchReport.append(batchStatus,batchRows,batchCommit);
+    const candidates=[];
     const select=make('select',null,'fxpkg-select');
     select.setAttribute('aria-label',tr('설치한 효과 패키지','Installed effect packages'));
     const toggle=make('button',null,'fxpkg-enable'),remove=make('button',tr('제거','Remove'),'fxpkg-remove');
@@ -35,7 +43,8 @@ window.CutStudioEffectPackages=(()=>{
     };
     function status(){
       const item=current();
-      install.disabled=select.disabled=busy;remove.disabled=toggle.disabled=busy||!item;
+      install.disabled=select.disabled=batchOpen.disabled=busy;
+      batchCommit.disabled=busy||!candidates.some(x=>x.check.checked);remove.disabled=toggle.disabled=busy||!item;
       apply.disabled=busy||!item?.enabled||!selected();
       toggle.textContent=item?.enabled?tr('비활성화','Disable'):tr('활성화','Enable');
       for(const [,n] of params)n.disabled=busy||!item?.enabled;
@@ -80,6 +89,62 @@ window.CutStudioEffectPackages=(()=>{
         await reload(item.id);notify(tr('효과 패키지를 설치했어요.','Effect package installed.'));
       });
     });
+    const batchAsk=(action,entries)=>api('/api/effect-packages/batch',{action,entries});
+    const rowLabel={
+      install:tr('신규 설치','New install'),update:tr('업데이트 (설치 후 비활성)','Update (disabled afterwards)'),
+      invalid:tr('형식 오류 또는 크기 초과','Invalid or oversized manifest'),
+      unchanged:tr('같은 내용이 이미 설치됨','Identical package installed'),
+      collision:tr('선택 파일의 패키지 ID 중복','Package ID repeats in this selection')
+    };
+    batchOpen.addEventListener('click',()=>batchPicker.click());
+    batchPicker.addEventListener('change',()=>{
+      const files=[...batchPicker.files];batchPicker.value='';if(!files.length)return;
+      void perform(async()=>{
+        batchReport.hidden=false;batchRows.replaceChildren();candidates.length=0;batchStatus.textContent='';
+        if(files.length>8){
+          batchStatus.textContent=tr('한 번에 최대 8개를 검사할 수 있어요.','Inspect up to eight files at a time.');return;
+        }
+        const manifests=[];
+        for(const file of files){
+          let text='';
+          if(file.size>0&&file.size<=limit){
+            try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{}
+          }
+          manifests.push(text);
+        }
+        const {rows,availableSlots}=await batchAsk('inspect',manifests);
+        if(!box.isConnected)return;
+        for(const [i,row] of rows.entries()){
+          const li=make('li');li.dataset.action=row.action;
+          const name=row.item?' · '+row.item.name+' ('+row.item.id+') · '+row.item.contract+' · v'+row.item.version:'';
+          const revision=row.item?' · '+(row.action==='update'?row.expectedRevision.slice(0,8)+' → ':'')+
+            row.item.revision.slice(0,8):'';
+          const line=make('span',files[i].name+name+revision+' · '+rowLabel[row.action]);
+          if(['install','update'].includes(row.action)){
+            const check=make('input');check.type='checkbox';
+            const label=make('label');label.append(check,line);li.append(label);
+            check.addEventListener('change',status);
+            candidates.push({row,check,manifest:manifests[i]});
+          }else li.append(line);
+          batchRows.append(li);
+        }
+        batchStatus.textContent=tr('검사만 완료했어요. 신규 설치 가능 수: ','Inspection only. Available slots for new packages: ')+availableSlots;
+      });
+    });
+    batchCommit.addEventListener('click',()=>perform(async()=>{
+      const chosen=candidates.filter(x=>x.check.checked);
+      if(!box.isConnected||!chosen.length)return;
+      const titles=chosen.map(x=>x.row.item.name+' · '+rowLabel[x.row.action]);
+      const intro=tr('선택 항목을 한 번에 저장할까요? 신규·업데이트 모두 비활성 상태로 저장되며 클립은 변경하지 않아요.',
+        'Save selected changes atomically? New or updated packages are disabled; clips do not change.');
+      if(!confirm(intro+'\n'+titles.join('\n')))return;
+      const result=await batchAsk('commit',chosen.map(({manifest,row})=>({
+        manifest,expectedRevision:row.expectedRevision,expectedEnabled:row.expectedEnabled,candidateRevision:row.item.revision
+      })));
+      candidates.length=0;batchRows.replaceChildren();
+      batchStatus.textContent=tr('설치 / 업데이트: ','Installed / updated: ')+result.installed+' / '+result.updated;
+      await reload();notify(batchStatus.textContent);
+    }));
     const identity=item=>({id:item.id,revision:item.revision});
     toggle.addEventListener('click',()=>perform(async()=>{
       const item=current();
@@ -112,7 +177,7 @@ window.CutStudioEffectPackages=(()=>{
         notify(tr('내장 효과를 추가했어요.','Built-in effects appended.'));
       }
     }));
-    box.append(title,local,install,pick,select,toggle,remove,controls,apply);root.append(box);
+    box.append(title,local,install,pick,batchOpen,batchPicker,batchReport,select,toggle,remove,controls,apply);root.append(box);
     status();if(hasOpened)void perform(reload);
   }
   return Object.freeze({mount,render});

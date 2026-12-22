@@ -208,3 +208,74 @@ def handle(request, data, write_json, normalize_effects):
         if normalize_effects(filters)!=filters:
             raise ValueError(BAD)
         return {'effects':filters}
+
+BATCH_CAP = 8
+BATCH_BODY = BATCH_CAP * LIMIT * 6 + 8192
+STALE = '설치 목록이 달라졌거나 ID가 겹쳐요. 변경 없이 중단했어요. 다시 검사하세요.'
+
+
+def _batch_rows(manifests, items):
+    rows = []
+    for text in manifests:
+        try:
+            doc = _manifest(text)
+        except ValueError:
+            rows.append({'action':'invalid'})
+            continue
+        installed = items.get(doc['id'])
+        revision = _revision(installed['manifest']) if installed else None
+        summary = _summary({'manifest':doc,'enabled':False})
+        action = 'install' if not installed else 'unchanged' if revision==summary['revision'] else 'update'
+        rows.append({'action':action,'item':summary,'expectedRevision':revision,
+                     'expectedEnabled':installed['enabled'] if installed else None})
+    counts = {}
+    for row in rows:
+        if 'item' in row:
+            key = row['item']['id']
+            counts[key] = counts.get(key,0)+1
+    for row in rows:
+        if 'item' in row and counts[row['item']['id']]>1:
+            row['action']='collision'
+    return rows
+
+
+def batch(request, data, write_json):
+    _keys(request,{'action','entries'})
+    action, entries = request['action'],request['entries']
+    if action not in ('inspect','commit') or not isinstance(entries,list) or not 1<=len(entries)<=BATCH_CAP:
+        raise ValueError(BAD)
+    if action=='inspect':
+        texts = entries
+    else:
+        texts = []
+        for entry in entries:
+            _keys(entry,{'manifest','expectedRevision','expectedEnabled','candidateRevision'})
+            if (not _valid_revision(entry['candidateRevision'])
+                    or entry['expectedRevision'] is not None and not _valid_revision(entry['expectedRevision'])
+                    or entry['expectedEnabled'] is not None and type(entry['expectedEnabled']) is not bool):
+                raise ValueError(BAD)
+            texts.append(entry['manifest'])
+    if any(not isinstance(text,str) or len(text)>LIMIT*2 for text in texts):
+        raise ValueError(BAD)
+    path = data/'effect-packages-v1.json'
+    with LOCK:
+        items = _registry(path)
+        rows = _batch_rows(texts,items)
+        incoming = sum(row['action']=='install' for row in rows)
+        if action=='inspect':
+            return {'rows':rows,'availableSlots':REGISTRY_CAP-len(items)}
+        if len(items)+incoming>REGISTRY_CAP:
+            raise ValueError('효과 패키지 설치 한도(20개)를 넘어서 아무것도 변경하지 않았어요.')
+        for entry,row in zip(entries,rows,strict=True):
+            if (row['action'] not in ('install','update') or entry['expectedRevision']!=row['expectedRevision']
+                    or entry['candidateRevision']!=row['item']['revision']
+                    or entry['expectedEnabled'] is not row['expectedEnabled']):
+                raise ValueError(STALE)
+        for row,text in zip(rows,texts,strict=True):
+            items[row['item']['id']]={'manifest':_manifest(text),'enabled':False}
+        write_json(path,items)
+        return {'installed':incoming,'updated':len(rows)-incoming}
+
+
+def _valid_revision(value):
+    return isinstance(value,str) and re.fullmatch(r'[a-f0-9]{64}',value) is not None

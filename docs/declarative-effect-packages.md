@@ -82,3 +82,29 @@ official FFmpeg export path produces PCM in MOV. Canceling replacement
 preserves the original settings; uninstall and reopen produce bit-identical
 decoded PCM. Native compressor/limiter configuration and invalid control,
 wrong contract, duplicate node, path and raw-filter rejection are also checked.
+
+## Batch inspection and atomic update
+
+In **Effect packages (declarative)**, use **Inspect multiple packages** for up to
+eight local files, with a 24 KiB UTF-8 limit per manifest. The preview is
+read-only: it lists the selected local filename, contract, format version,
+package ID and shortened content revision, and distinguishes new installs,
+updates, identical installed entries, invalid rows and duplicate IDs in the
+selection. An invalid or colliding row cannot be selected; other valid rows
+are still reviewable. No source location is persisted and no link is fetched.
+
+Selection and explicit confirmation commit the eligible changes in one catalog
+replacement. For updates, the old revision and enable state must still match;
+stale/colliding selections or a write failure leave the previous catalog
+untouched. A committed new or updated package starts disabled. Existing edits
+and project files are not changed. No remote package manager, external source
+tracking, generic template dependency checks, or executable plugin host.
+
+Test the batch with `python3 -B -m unittest qa.test_effect_package_batch` and
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_effect_package_batch_browser.cjs`.
+Coverage includes a synthetic filesystem rename failure on an existing
+catalog, cleanup of its uncommitted temporary file, subsequent successful
+retry, simultaneous stale commit rejection, real mixed-format browser review,
+cancellation, stale-state retry and unchanged saved project bytes. There is
+no per-package worker to watch: package data compiles synchronously to at most
+three bounded built-in nodes and no imported program is ever run.
