@@ -31,7 +31,17 @@ def inspect(data, capacity):
         sig,version,_,channels,h,w,depth,mode=HEADER.unpack_from(data)
         report.update(mode=MODES.get(mode,'#'+str(mode)),depth=depth,width=w,height=h)
         if sig==b'8BPS' and version==2:
-            note('psb');return report
+            from psb_composite import inspect as inspect_psb, PSBError
+            report["format"]="PSB"
+            try:
+                plan=inspect_psb(data)
+            except PSBError as exc:
+                note(exc.code);return report
+            report["canFlatten"]=True
+            note("psb",warning=True)
+            note("psb_layers")
+            if plan.metadata:note("document_metadata",warning=True)
+            return report
         inspect_psd(data)
     except (ValueError,struct.error):
         note('invalid_header');return report

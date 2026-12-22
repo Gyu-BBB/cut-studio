@@ -1,0 +1,79 @@
+import struct
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+import psb_composite as psb
+import psd_report
+
+
+def fixture(w=6,h=4,raw=True,opaque_layers=False,channels=3,depth=8,mode=3,code=None):
+    header=struct.pack('>4sH6sHIIHH',b'8BPS',2,bytes(6),channels,h,w,depth,mode)
+    if opaque_layers:
+        # PSB length fields: outer and inner layer info are 64-bit, masks 32-bit.
+        # Layer info contains no records; opaque global mask bytes are not interpreted.
+        layer_data=bytes(8)+struct.pack('>I',13)+bytes(13)
+    else:layer_data=b''
+    top=header+bytes(8)+struct.pack('>Q',len(layer_data))+layer_data
+    if code is not None:return top+struct.pack('>H',code)
+    rows=[bytes((11+30*c+y,))*w for c in range(3) for y in range(h)]
+    if raw:return top+bytes(2)+b''.join(rows)
+    packed=[]
+    for row in rows:
+        packed.append(b''.join(bytes((257-k,row[0])) if k>1 else bytes((0,row[0]))
+            for k in [*([128]*(w//128)),*([w%128] if w%128 else [])]))
+    return top+b'\x00\x01'+b''.join(struct.pack('>I',len(q)) for q in packed)+b''.join(packed)
+
+
+def png_rows(p):
+    wire=p.read_bytes(); i=8; data=[]
+    while i<len(wire):
+        size,tag=struct.unpack_from('>I4s',wire,i);i+=8
+        payload=wire[i:i+size];i+=size+4
+        if tag==b'IDAT':data.append(payload)
+    return zlib.decompress(b''.join(data))
+
+
+class PSBTests(unittest.TestCase):
+    def test_raw_and_rle_and_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            for raw in (True,False):
+                blob=fixture(raw=raw,opaque_layers=True)
+                p=Path(d)/(str(raw)+'.png')
+                psb.decode(blob,p)
+                self.assertEqual(png_rows(p),b''.join(bytes((0,))+bytes((11+y,41+y,71+y))*6 for y in range(4)))
+                report=psd_report.inspect(blob,12)
+                self.assertEqual((report['format'],report['width'],report['height']),('PSB',6,4))
+                self.assertTrue(report['canFlatten'] and psd_report.blocked(report) and psd_report.needs_composite_consent(report))
+
+    def test_source_wider_than_4k_stays_exact(self):
+        blob=fixture(w=4097,h=3,raw=False)
+        p=psb.inspect(blob)
+        self.assertEqual((p.width,p.height,p.compression),(4097,3,1))
+        with tempfile.TemporaryDirectory() as d:
+            f=Path(d)/'wide.png';psb.decode(blob,f)
+            self.assertEqual(png_rows(f),b''.join(bytes((0,))+bytes((11+y,41+y,71+y))*4097 for y in range(3)))
+
+    def test_bounded_length_and_mode_rejections(self):
+        raw=fixture()
+        for data,reason in (
+            (fixture(w=8193,code=0),'psb_size'),(fixture(w=4096,h=4096,code=0),'psb_size'),
+            (fixture(channels=4),'psb_rgb'),(fixture(depth=16),'psb_rgb'),(fixture(mode=4),'psb_rgb'),
+            (fixture(code=2),'psb_compression'),(raw[:-1],'no_composite'),
+            (raw[:34]+struct.pack('>Q',2**63)+raw[42:],'structure'),
+            (fixture(raw=False)[:-1],'psb_row'),
+        ):
+            with self.subTest(reason=reason):
+                report=psd_report.inspect(data,12)
+                self.assertFalse(report['canFlatten'])
+                self.assertEqual(report['issues'][0]['code'],reason)
+
+    def test_bad_packed_pixels_refused(self):
+        blob=bytearray(fixture(raw=False));blob[-2:-1]=bytes((249,))
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(psb.PSBError) as e:
+            psb.decode(blob,Path(d)/'bad.png')
+        self.assertEqual(e.exception.code,'psb_row')
+
+
+if __name__=='__main__':unittest.main()

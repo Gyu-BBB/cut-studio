@@ -86,8 +86,17 @@ def dispatch(handler, store_media, ffmpeg):
         with tempfile.TemporaryDirectory(prefix='cut-psd-') as tmp:
             directory = Path(tmp)
             target = directory / 'composite.png'
-            decode_composite(data, target, directory, ffmpeg)
-            asset = store_media(target, uuid.uuid4().hex, stem + ' (PSD).png')
+            label="PSB" if report.get("format")=="PSB" else "PSD"
+            if label=="PSB":
+                from psb_composite import decode, PSBError
+                try:
+                    decode(data,target)
+                except PSBError as exc:
+                    report["issues"].append({"code":exc.code,"level":"block"})
+                    return handler.payload(422,{"error":str(exc),"report":report})
+            else:
+                decode_composite(data, target, directory, ffmpeg)
+            asset = store_media(target, uuid.uuid4().hex, stem + f" ({label}).png")
         return handler.payload(201, {'asset': asset, 'mode': 'composite'})
     if handler.path == '/api/psd/export':
         width = int(handler.headers.get('X-PSD-Width', '0'))
