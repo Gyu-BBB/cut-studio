@@ -424,6 +424,47 @@ class TrackOrderCopy(TrackOrderFields):
     sourceRevision: str
 
 
+AudioCrossfadeFrameCount=Annotated[int,Field(ge=1,le=7200,strict=True)]
+
+
+class AudioCrossfadeArguments(TypedDict):
+    project_id: ProjectId
+    left_clip_id: ProjectId
+    right_clip_id: ProjectId
+    track_id: ProjectId
+    overlap_frames: AudioCrossfadeFrameCount
+    curve: Literal['gain','power']
+    expected_revision: Revision
+
+
+class AudioCrossfadeFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    fps: int
+    clipId: str
+    leftClipId: str
+    trackId: str
+    curve: Literal['gain','power']
+    overlapFrames: int
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    sampleRate: Literal[48000]
+    timelineInSample: int
+    timelineOutSampleExclusive: int
+    filesVerified: Literal[False]
+
+
+class AudioCrossfadePreview(AudioCrossfadeFields):
+    kind: Literal['audio_crossfade_preview']
+
+
+class AudioCrossfadeCopy(AudioCrossfadeFields):
+    kind: Literal['audio_crossfade_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class ClipLimiterSetting(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
     enabled: Annotated[bool,Field(strict=True)]
@@ -2359,6 +2400,10 @@ class ScopedToolServer(MCPServer):
             TrackInsertArguments.__required_keys__, 'INVALID_TRACK_INSERT_ARGUMENTS'),
         'apply_approved_track_insert_copy': (TypeAdapter(TrackInsertArguments),
             TrackInsertArguments.__required_keys__, 'INVALID_TRACK_INSERT_ARGUMENTS'),
+        'preview_audio_crossfade': (TypeAdapter(AudioCrossfadeArguments),
+            AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
+        'apply_approved_audio_crossfade_copy': (TypeAdapter(AudioCrossfadeArguments),
+            AudioCrossfadeArguments.__required_keys__, 'INVALID_AUDIO_CROSSFADE_ARGUMENTS'),
         'preview_clip_limiter': (TypeAdapter(ClipLimiterArguments),
             ClipLimiterArguments.__required_keys__, 'INVALID_CLIP_LIMITER_ARGUMENTS'),
         'apply_approved_clip_limiter_copy': (TypeAdapter(ClipLimiterArguments),
@@ -2475,10 +2520,10 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False, allow_pcm_preview=False, allow_pcm_copy=False, allow_av_preview=False, allow_av_copy=False, allow_export_marks_preview=False, allow_export_marks_copy=False, allow_video_retime_preview=False, allow_video_retime_copy=False, allow_track_insert_preview=False, allow_track_insert_copy=False, allow_track_order_preview=False, allow_track_order_copy=False, allow_cross_track_preview=False, allow_cross_track_copy=False, allow_clip_audio_eq_preview=False, allow_clip_audio_eq_copy=False, allow_clip_compressor_preview=False, allow_clip_compressor_copy=False, allow_clip_limiter_preview=False, allow_clip_limiter_copy=False, allow_title_alignment_preview=False, allow_title_alignment_copy=False, allow_title_spacing_preview=False, allow_title_spacing_copy=False, allow_sdr_exposure_preview=False, allow_sdr_exposure_copy=False, allow_title_font_preview=False, allow_title_font_copy=False, allow_sdr_white_balance_preview=False, allow_sdr_white_balance_copy=False, allow_new_project=False, allow_ripple_delete_preview=False, allow_ripple_delete_copy=False, allow_sharpen_amount_preview=False, allow_sharpen_amount_copy=False, allow_track_lock_preview=False, allow_track_lock_copy=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy,allow_pcm_preview,allow_pcm_copy,allow_av_preview,allow_av_copy,allow_export_marks_preview,allow_export_marks_copy,allow_video_retime_preview,allow_video_retime_copy,allow_track_insert_preview,allow_track_insert_copy,allow_track_order_preview,allow_track_order_copy,allow_cross_track_preview,allow_cross_track_copy,allow_clip_audio_eq_preview,allow_clip_audio_eq_copy,allow_clip_compressor_preview,allow_clip_compressor_copy,allow_clip_limiter_preview,allow_clip_limiter_copy,allow_title_alignment_preview,allow_title_alignment_copy,allow_title_spacing_preview,allow_title_spacing_copy,allow_sdr_exposure_preview,allow_sdr_exposure_copy,allow_title_font_preview,allow_title_font_copy,allow_sdr_white_balance_preview,allow_sdr_white_balance_copy,allow_new_project,allow_ripple_delete_preview,allow_ripple_delete_copy,allow_sharpen_amount_preview,allow_sharpen_amount_copy,allow_track_lock_preview,allow_track_lock_copy))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False, allow_mixed_transaction_preview=False, allow_mixed_transaction_copy=False, allow_analysis_window=False, allow_shot_preview=False, allow_shot_copy=False, allow_pcm_preview=False, allow_pcm_copy=False, allow_av_preview=False, allow_av_copy=False, allow_export_marks_preview=False, allow_export_marks_copy=False, allow_video_retime_preview=False, allow_video_retime_copy=False, allow_track_insert_preview=False, allow_track_insert_copy=False, allow_track_order_preview=False, allow_track_order_copy=False, allow_cross_track_preview=False, allow_cross_track_copy=False, allow_clip_audio_eq_preview=False, allow_clip_audio_eq_copy=False, allow_clip_compressor_preview=False, allow_clip_compressor_copy=False, allow_clip_limiter_preview=False, allow_clip_limiter_copy=False, allow_title_alignment_preview=False, allow_title_alignment_copy=False, allow_title_spacing_preview=False, allow_title_spacing_copy=False, allow_sdr_exposure_preview=False, allow_sdr_exposure_copy=False, allow_title_font_preview=False, allow_title_font_copy=False, allow_sdr_white_balance_preview=False, allow_sdr_white_balance_copy=False, allow_new_project=False, allow_ripple_delete_preview=False, allow_ripple_delete_copy=False, allow_sharpen_amount_preview=False, allow_sharpen_amount_copy=False, allow_track_lock_preview=False, allow_track_lock_copy=False, allow_audio_crossfade_preview=False, allow_audio_crossfade_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy,allow_mixed_transaction_preview,allow_mixed_transaction_copy,allow_analysis_window,allow_shot_preview,allow_shot_copy,allow_pcm_preview,allow_pcm_copy,allow_av_preview,allow_av_copy,allow_export_marks_preview,allow_export_marks_copy,allow_video_retime_preview,allow_video_retime_copy,allow_track_insert_preview,allow_track_insert_copy,allow_track_order_preview,allow_track_order_copy,allow_cross_track_preview,allow_cross_track_copy,allow_clip_audio_eq_preview,allow_clip_audio_eq_copy,allow_clip_compressor_preview,allow_clip_compressor_copy,allow_clip_limiter_preview,allow_clip_limiter_copy,allow_title_alignment_preview,allow_title_alignment_copy,allow_title_spacing_preview,allow_title_spacing_copy,allow_sdr_exposure_preview,allow_sdr_exposure_copy,allow_title_font_preview,allow_title_font_copy,allow_sdr_white_balance_preview,allow_sdr_white_balance_copy,allow_new_project,allow_ripple_delete_preview,allow_ripple_delete_copy,allow_sharpen_amount_preview,allow_sharpen_amount_copy,allow_track_lock_preview,allow_track_lock_copy,allow_audio_crossfade_preview,allow_audio_crossfade_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else 'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else 'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else 'Cut Studio Approved New Project' if allow_new_project else 'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else 'Cut Studio Approved Title Font Copy' if allow_title_font_copy else 'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else 'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else 'Cut Studio Approved Title Alignment Copy' if allow_title_alignment_copy else 'Cut Studio Approved Clip Audio EQ Copy' if allow_clip_audio_eq_copy else 'Cut Studio Approved Clip Compressor Copy' if allow_clip_compressor_copy else 'Cut Studio Approved Clip Limiter Copy' if allow_clip_limiter_copy else 'Cut Studio Approved Cross Track Move Copy' if allow_cross_track_copy else 'Cut Studio Approved Track Order Copy' if allow_track_order_copy else 'Cut Studio Approved Track Insert Copy' if allow_track_insert_copy else 'Cut Studio Approved Video Retime Copy' if allow_video_retime_copy else 'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else 'Cut Studio Approved AV Assembly Copy' if allow_av_copy else 'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else 'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else 'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else 'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else 'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else 'Cut Studio Approved New Project' if allow_new_project else 'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else 'Cut Studio Approved Title Font Copy' if allow_title_font_copy else 'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else 'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else 'Cut Studio Approved Title Alignment Copy' if allow_title_alignment_copy else 'Cut Studio Approved Clip Audio EQ Copy' if allow_clip_audio_eq_copy else 'Cut Studio Approved Clip Compressor Copy' if allow_clip_compressor_copy else 'Cut Studio Approved Clip Limiter Copy' if allow_clip_limiter_copy else 'Cut Studio Approved Cross Track Move Copy' if allow_cross_track_copy else 'Cut Studio Approved Track Order Copy' if allow_track_order_copy else 'Cut Studio Approved Track Insert Copy' if allow_track_insert_copy else 'Cut Studio Approved Video Retime Copy' if allow_video_retime_copy else 'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else 'Cut Studio Approved AV Assembly Copy' if allow_av_copy else 'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else 'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else 'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else 'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One explicitly approved empty 720p30 project may be created locally.' if allow_new_project else '')
@@ -2872,6 +2917,31 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         def apply_approved_track_insert_copy(project_id:ProjectId,track_type:TrackInsertType,expected_revision:Revision)->TrackInsertCopy:
             """Insert one operator-approved empty native track into a separate private project."""
             try:return store.apply_approved_track_insert_copy(project_id,track_type,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_audio_crossfade_preview or allow_audio_crossfade_copy:
+        from mcp_audio_crossfade import AudioCrossfadeStore
+        if not isinstance(store,AudioCrossfadeStore):raise TypeError('Explicit saved audio crossfade opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_audio_crossfade(project_id:ProjectId,left_clip_id:ProjectId,right_clip_id:ProjectId,track_id:ProjectId,
+                                    overlap_frames:AudioCrossfadeFrameCount,curve:Literal['gain','power'],
+                                    expected_revision:Revision)->AudioCrossfadePreview:
+            """Read exact gain/power fade bounds on a saved overlapping audio pair without media access."""
+            try:return store.preview_audio_crossfade(project_id,left_clip_id,right_clip_id,track_id,overlap_frames,curve,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_audio_crossfade_copy:
+        from mcp_audio_crossfade import ApprovedAudioCrossfadeStore
+        if not isinstance(store,ApprovedAudioCrossfadeStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_audio_crossfade_copy(project_id:ProjectId,left_clip_id:ProjectId,right_clip_id:ProjectId,track_id:ProjectId,
+                                                overlap_frames:AudioCrossfadeFrameCount,curve:Literal['gain','power'],
+                                                expected_revision:Revision)->AudioCrossfadeCopy:
+            """Set one exact approved native crossfade in a private new project; never move either clip."""
+            try:return store.apply_approved_audio_crossfade_copy(project_id,left_clip_id,right_clip_id,track_id,overlap_frames,curve,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_clip_limiter_preview or allow_clip_limiter_copy:
@@ -3815,6 +3885,11 @@ def main():
     modes.add_argument('--enable-track-insert-preview',action='store_true',help='Preview one empty track insertion.')
     modes.add_argument('--approve-track-insert-copy',nargs=3,action='append',
                        metavar=('PROJECT','TYPE','REVISION'),help='Approve one exact empty track in a separate private project.')
+    modes.add_argument('--enable-audio-crossfade-preview',action='store_true',
+                       help='Preview one native crossfade on an existing saved audio overlap.')
+    modes.add_argument('--approve-audio-crossfade-copy',nargs=7,action='append',
+                       metavar=('SOURCE_ID','LEFT_CLIP_ID','RIGHT_CLIP_ID','TRACK_ID','OVERLAP_FRAMES','CURVE','REVISION'),
+                       help='Apply one exact gain/power crossfade to a private new project.')
     modes.add_argument('--enable-clip-limiter-preview',action='store_true',
                        help='Preview exact saved clip limiter without reading media.')
     modes.add_argument('--approve-clip-limiter-copy',nargs=5,action='append',
@@ -4123,6 +4198,17 @@ def main():
             if len(args.approve_track_insert_copy)!=1:
                 raise ReadFault('INVALID_TRACK_INSERT_APPROVAL')
             store=ApprovedTrackInsertStore(args.data_root,tuple(args.approve_track_insert_copy[0]))
+        elif args.enable_audio_crossfade_preview:
+            from mcp_audio_crossfade import AudioCrossfadeStore
+            store=AudioCrossfadeStore(args.data_root)
+        elif args.approve_audio_crossfade_copy is not None:
+            from mcp_audio_crossfade import ApprovedAudioCrossfadeStore
+            if len(args.approve_audio_crossfade_copy)!=1:
+                raise ReadFault('INVALID_AUDIO_CROSSFADE_APPROVAL')
+            pid,left,right,tid,overlap,curve,rev=args.approve_audio_crossfade_copy[0]
+            if not overlap.isascii() or not overlap.isdecimal() or len(overlap)>4:
+                raise ReadFault('INVALID_AUDIO_CROSSFADE_APPROVAL')
+            store=ApprovedAudioCrossfadeStore(args.data_root,pid,left,right,tid,int(overlap),curve,rev)
         elif args.enable_clip_limiter_preview:
             from mcp_clip_limiter import ClipLimiterStore
             store=ClipLimiterStore(args.data_root)
@@ -4509,6 +4595,8 @@ def main():
                       allow_track_insert_copy=args.approve_track_insert_copy is not None,
                       allow_video_retime_preview=args.enable_video_clip_retime_preview,
                       allow_video_retime_copy=args.approve_video_clip_retime_copy is not None,
+                      allow_audio_crossfade_preview=args.enable_audio_crossfade_preview,
+                      allow_audio_crossfade_copy=args.approve_audio_crossfade_copy is not None,
                       allow_clip_limiter_preview=args.enable_clip_limiter_preview,
                       allow_clip_limiter_copy=args.approve_clip_limiter_copy is not None,
                       allow_clip_compressor_preview=args.enable_clip_compressor_preview,

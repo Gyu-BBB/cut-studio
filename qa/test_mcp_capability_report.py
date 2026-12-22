@@ -24,6 +24,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-new-project':('720p30',),
                 '--approve-track-insert-copy':('project','audio',rev),
+                '--approve-audio-crossfade-copy':('project','left','right','a1','5','gain',rev),
                 '--approve-clip-limiter-copy':('project','clip','a1',rev,'{"enabled":true,"ceiling":-12}'),
                 '--approve-clip-compressor-copy':('project','clip','a1',rev,'{"enabled":true,"threshold":-22,"ratio":4,"attack":8,"release":75}'),
                 '--approve-clip-audio-eq-copy':('project','clip','a1',rev,'{"enabled":true,"bands":[{"frequency":250,"q":1,"gain":6},{"frequency":1000,"q":1.25,"gain":-8},{"frequency":4000,"q":1.5,"gain":3.5}]}'),
@@ -100,7 +101,7 @@ class CapabilityReportQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,msg)
 
                 rows={m['startupFlag']:m for m in report['availableModes']}
-                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-track-order-preview','--enable-cross-track-move-preview','--enable-ripple-delete-preview','--enable-clip-audio-eq-preview','--enable-clip-compressor-preview','--enable-clip-limiter-preview','--enable-frame-addresses','--enable-source-status',
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-track-order-preview','--enable-cross-track-move-preview','--enable-ripple-delete-preview','--enable-clip-audio-eq-preview','--enable-clip-compressor-preview','--enable-clip-limiter-preview','--enable-audio-crossfade-preview','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-track-lock-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-alignment-preview','--enable-title-spacing-preview','--enable-title-font-preview','--enable-sdr-exposure-preview','--enable-sdr-white-balance-preview','--enable-sharpen-amount-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
@@ -130,6 +131,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['cross_track_clip_move'],'bounded')
                 self.assertEqual(gaps['empty_track_reorder'],'bounded')
                 self.assertEqual(gaps['empty_track_insertion'],'bounded')
+                self.assertEqual(gaps['ordinary_audio_crossfade'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_limiter'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_compressor'],'bounded')
                 self.assertEqual(gaps['ordinary_clip_audio_eq'],'bounded')
