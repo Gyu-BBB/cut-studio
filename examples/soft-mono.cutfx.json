@@ -1,0 +1,14 @@
+{
+  "schema": "cut-studio.effect-package",
+  "version": 1,
+  "id": "example.soft-mono",
+  "name": "Soft Monochrome",
+  "contract": "visual-clip",
+  "controls": [
+    {"id": "softness", "label": "Edge Softness", "type": "integer", "min": 1, "max": 20, "default": 4}
+  ],
+  "filters": [
+    {"type": "photoGray", "settings": {}},
+    {"type": "gaussianBlur", "settings": {"x": {"control": "softness"}, "y": {"control": "softness"}}}
+  ]
+}

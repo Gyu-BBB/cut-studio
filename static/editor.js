@@ -437,6 +437,7 @@
     }
     mutate(()=>{if(clearStepMask)delete c.maskSourceSpan;
       if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch)){c.maskKeys=null;c.maskSimilarity=null;}Object.assign(c,patch);normaliseClip(c);});
+    return true;
   }
   function removeClip(id=selected) {
     const c=project.clips.find(q=>q.id===id);if(!c||clipLocked(c))return;
@@ -1435,6 +1436,7 @@
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
+    window.CutStudioEffectPackages?.render($('inspector'),clip,updateClip);
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps,project);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
@@ -2903,10 +2905,12 @@
       });
     }
   }
-  window.CutStudioPresets?.mount({api:json,notify,getSelection:()=>{
+  const effectPanelContext={api:json,notify,getSelection:()=>{
     const clip=project.clips.find(c=>c.id===selected);
     return {id:project.id,clip,locked:clip&&trackLocked(clip.trackId)};
-  }});
+  }};
+  window.CutStudioPresets?.mount(effectPanelContext);
+  window.CutStudioEffectPackages?.mount(effectPanelContext);
   window.CutStudioMulticam?.mount({
     syncAudio:ids=>json('/api/multicam/audio-sync',{assetIds:ids}),
     syncTimecode:(ids,fps)=>json('/api/multicam/timecode-sync',{assetIds:ids,fps}),
