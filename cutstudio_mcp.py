@@ -1303,6 +1303,39 @@ class SharpenAmountCopy(SharpenAmountFields):
     sourceRevision: str
 
 
+LensAmountValue=Annotated[int,Field(ge=-30,le=30,strict=True)]
+
+
+class LensAmountArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    amount: LensAmountValue
+    expected_revision: Revision
+
+
+class LensAmountFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    beforeAmount: LensAmountValue
+    targetAmount: LensAmountValue
+    filesVerified: Literal[False]
+
+
+class LensAmountPreview(LensAmountFields):
+    kind: Literal['lens_amount_preview']
+
+
+class LensAmountCopy(LensAmountFields):
+    kind: Literal['lens_amount_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 MaskFeatherValue=Annotated[int,Field(ge=0,le=120,strict=True)]
 
 
@@ -3120,6 +3153,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_sdr_white_balance_copy': (TypeAdapter(SdrWhiteBalanceArguments),SdrWhiteBalanceArguments.__required_keys__, 'INVALID_SDR_WHITE_BALANCE_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_sharpen_amount_copy': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_COPY_ARGUMENTS'),
+        'preview_lens_amount': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_PREVIEW_ARGUMENTS'),
+        'apply_approved_lens_amount_copy': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_COPY_ARGUMENTS'),
         'preview_mask_feather': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_PREVIEW_ARGUMENTS'),
         'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
@@ -3466,6 +3501,8 @@ def create_server(
     allow_ripple_delete_copy=False,
     allow_sharpen_amount_preview=False,
     allow_sharpen_amount_copy=False,
+    allow_lens_amount_preview=False,
+    allow_lens_amount_copy=False,
     allow_track_rename_preview=False,
     allow_track_rename_copy=False,
     allow_mask_feather_preview=False,
@@ -3610,6 +3647,8 @@ def create_server(
         allow_ripple_delete_copy,
         allow_sharpen_amount_preview,
         allow_sharpen_amount_copy,
+        allow_lens_amount_preview,
+        allow_lens_amount_copy,
         allow_track_rename_preview,
         allow_track_rename_copy,
         allow_mask_feather_preview,
@@ -3646,6 +3685,7 @@ def create_server(
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
+        'Cut Studio Approved Lens Amount Copy' if allow_lens_amount_copy else
         'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
         'Cut Studio Approved Sync Ripple Trim Copy' if allow_sync_ripple_copy else
         'Cut Studio Approved Ripple Trim Copy' if allow_ripple_trim_copy else
@@ -4563,6 +4603,29 @@ def create_server(
         def apply_approved_sharpen_amount_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
                                             amount:SharpenAmountValue,expected_revision:Revision)->SharpenAmountCopy:
             """Set one approved native sharpen amount in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,amount,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_lens_amount_preview or allow_lens_amount_copy:
+        from mcp_lens_amount import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_lens_amount(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 amount:LensAmountValue,expected_revision:Revision)->LensAmountPreview:
+            """Preview the exact amount for one existing canonical native lens warp row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,amount,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_lens_amount_copy:
+        from mcp_lens_amount import ApprovedLensAmountCopyStore
+        if not isinstance(store,ApprovedLensAmountCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_lens_amount_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            amount:LensAmountValue,expected_revision:Revision)->LensAmountCopy:
+            """Set one approved native signed lens amount in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,amount,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
@@ -5689,6 +5752,11 @@ def main():
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','AMOUNT','REVISION'),
                        help='Allow one exact 0–200 native sharpen amount in a new project only.')
+    modes.add_argument('--enable-lens-amount-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native signed lens amount preview.')
+    modes.add_argument('--approve-lens-amount-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','AMOUNT','REVISION'),
+                       help='Allow one exact −30…+30 native signed lens amount in a new project only.')
     modes.add_argument('--enable-mask-feather-preview',action='store_true',
                        help='Enable read-only exact-revision existing rectangular-mask feather preview.')
     modes.add_argument('--approve-mask-feather-copy',nargs=5,action='append',
@@ -6223,6 +6291,14 @@ def main():
             if target not in {str(x) for x in range(201)}:
                 raise ReadFault('INVALID_SHARPEN_AMOUNT_COPY_APPROVAL')
             store=ApprovedSharpenAmountCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
+        elif args.approve_lens_amount_copy is not None:
+            from mcp_lens_amount import ApprovedLensAmountCopyStore
+            if len(args.approve_lens_amount_copy)!=1:
+                raise ReadFault('INVALID_LENS_AMOUNT_COPY_APPROVAL')
+            pid,cid,tid,target,rev=args.approve_lens_amount_copy[0]
+            if target not in {str(x) for x in range(-30,31)}:
+                raise ReadFault('INVALID_LENS_AMOUNT_COPY_APPROVAL')
+            store=ApprovedLensAmountCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
         elif args.approve_mask_feather_copy is not None:
             from mcp_mask_feather import ApprovedMaskFeatherCopyStore
             if len(args.approve_mask_feather_copy)!=1:
@@ -6591,6 +6667,8 @@ def main():
                       allow_sdr_white_balance_copy=args.approve_sdr_white_balance_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
                       allow_sharpen_amount_copy=args.approve_sharpen_amount_copy is not None,
+                      allow_lens_amount_preview=args.enable_lens_amount_preview,
+                      allow_lens_amount_copy=args.approve_lens_amount_copy is not None,
                       allow_mask_feather_preview=args.enable_mask_feather_preview,
                       allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
