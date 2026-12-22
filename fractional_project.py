@@ -1,5 +1,6 @@
-"""Experimental, isolated 29.97 DF cuts with a rational native timeline."""
+"""Experimental, isolated fractional cuts with a rational native timeline."""
 from fractions import Fraction as F
+from math import lcm
 from pathlib import Path
 import json
 import re
@@ -13,8 +14,13 @@ import native_aac_clock
 import source_df
 
 PROFILE='30000/1001'
-FRAME_DURATION=F(1001,30000)
-ZERO='00:00:00;00'
+PROFILES={rate:source_df.RATE[rate] for rate in (PROFILE,'24000/1001')}
+
+
+def clock_spec(rate):
+    if type(rate) is not str or rate not in PROFILES:raise ValueError(ERROR)
+    nominal,mode,drop=PROFILES[rate]
+    return nominal,mode,drop,F(1001,nominal*1000),'00:00:00;00' if drop else '00:00:00:00'
 FORM='cut-studio-fractional-v1'
 ROOT='fractional-projects-v1'
 MAX_FRAMES=120
@@ -24,15 +30,15 @@ MAX_OUTPUT=12*1024*1024
 MAX_PROJECTS=40
 DIMS={(320,180),(640,360),(1280,720)}
 MODE='CUT_STUDIO_EXPERIMENTAL_FRACTIONAL'
-ERROR='실험 편집기는 29.97 fps Rec.709 영상의 단일 컷 트랙만 지원해요.'
-MEDIA='검증된 Rec.709 30000/1001 정속 H.264 MP4 원본을 사용하세요.'
-AUDIO='소리는 0에서 시작하는 48 kHz 스테레오 AAC만 지원해요. 소리가 있는 원본 시작과 각 컷 길이는 5프레임 단위여야 해요.'
+ERROR='실험 편집기는 23.976/29.97 fps Rec.709 영상의 단일 컷 트랙만 지원해요.'
+MEDIA='검증된 프로젝트와 같은 프레임 속도의 Rec.709 정속 H.264 MP4 원본을 사용하세요.'
+AUDIO='소리는 0에서 시작하는 48 kHz 스테레오 AAC만 지원해요. 소리 편집점은 정수 샘플로 맞춰야 해요 (29.97 fps는 5프레임 단위).'
 PCM_RATE=48000
 PCM_BYTES=6
 
 
-def samples(frames):
-    result=frames*FRAME_DURATION*PCM_RATE
+def samples(frames, rate):
+    result=frames*clock_spec(rate)[3]*PCM_RATE
     if result.denominator!=1:raise ValueError(AUDIO)
     return int(result)
 
@@ -51,13 +57,14 @@ def _id(value,pattern):
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
     if (type(raw) is not dict or set(raw)-{'startTimecode'}!=keys
-        or ('startTimecode' in raw and not source_df.label_ok(raw['startTimecode'],30,2))
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
-        or raw['frameRate']!=PROFILE or type(raw['width']) is not int or type(raw['height']) is not int
+        or type(raw['width']) is not int or type(raw['height']) is not int
         or (raw['width'],raw['height']) not in DIMS or type(raw['revision']) is not int
         or not 1<=raw['revision']<2_000_000_000 or type(raw['cuts']) is not list or len(raw['cuts'])>4):
         raise ValueError(ERROR)
+    nominal,_,drop,_,_=clock_spec(raw['frameRate'])
+    if 'startTimecode' in raw and not source_df.label_ok(raw['startTimecode'],nominal,drop):raise ValueError(ERROR)
     length=0
     for c in raw['cuts']:
         if (type(c) is not dict or set(c)!={'assetId','sourceInFrame','lengthFrames'} or not _id(c['assetId'],ASSET)
@@ -85,8 +92,8 @@ def open_project(data, identifier):
 
 
 def new_project(data, raw, write):
-    if type(raw) is not dict or set(raw)!={'name','width','height'}:raise ValueError(ERROR)
-    candidate=validate({**raw,'schema':FORM,'id':uuid.uuid4().hex,'frameRate':PROFILE,'revision':1,'cuts':[]})
+    if type(raw) is not dict or set(raw)-{'frameRate'}!={'name','width','height'}:raise ValueError(ERROR)
+    candidate=validate({**raw,'schema':FORM,'id':uuid.uuid4().hex,'frameRate':raw.get('frameRate',PROFILE),'revision':1,'cuts':[]})
     with LOCK:
         p=path_for(data,candidate['id'])
         if not p.parent.exists():p.parent.mkdir(mode=0o700)
@@ -95,20 +102,21 @@ def new_project(data, raw, write):
     return candidate
 
 
-def timecode_index(label):
-    if not source_df.label_ok(label,30,2):raise ValueError(MEDIA)
+def timecode_index(label,nominal,drop):
+    if not source_df.label_ok(label,nominal,drop):raise ValueError(MEDIA)
     h,m,s,f=map(int,re.split('[:;]',label))
     minute=h*60+m
-    return (minute*60+s)*30+f-2*(minute-minute//10)
+    return (minute*60+s)*nominal+f-drop*(minute-minute//10)
 
 
-def verify_timecode(track, video, frames, read):
+def verify_timecode(track, video, frames, read, rate):
+    nominal,_,drop,step,_=clock_spec(rate)
     label=track.get('tags',{}).get('timecode')
-    expected=timecode_index(label)
+    expected=timecode_index(label,nominal,drop)
     tb=F(track['time_base'])
-    if (video.get('tags',{}).get('timecode')!=label or track['avg_frame_rate']!=PROFILE
+    if (video.get('tags',{}).get('timecode')!=label or track['avg_frame_rate']!=rate
             or track['start_pts']!=0 or track['nb_frames']!='1' or tb<=0
-            or F(track['duration_ts'])*tb!=frames*FRAME_DURATION):
+            or F(track['duration_ts'])*tb!=frames*step):
         raise ValueError(MEDIA)
     packets=read(['-read_intervals','%+#2','-select_streams','d:0','-show_packets','-show_data',
                   '-show_entries','packet=pts,dts,duration,size,data'])['packets']
@@ -116,13 +124,14 @@ def verify_timecode(track, video, frames, read):
     packet=packets[0]
     raw=re.match(r'\n00000000: ([0-9a-f]{4}) ([0-9a-f]{4}) +',packet['data'])
     if (packet['pts']!=0 or packet['dts']!=0 or packet['size']!='4'
-            or F(packet['duration'])*tb!=frames*FRAME_DURATION
+            or F(packet['duration'])*tb!=frames*step
             or raw is None or int(''.join(raw.groups()),16)!=expected):
         raise ValueError(MEDIA)
     return label
 
 
-def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False, output_clock=None):
+def probe(path, ffprobe, file_input, dims, rate, needed=None, output_audio=False, output_clock=None):
+    _,_,_,step,_=clock_spec(rate)
     suffix='.mov' if output_audio else '.mp4'
     if (path.suffix.lower()!=suffix or path.is_symlink() or not path.is_file()
             or not 1<=path.stat().st_size<=(MAX_BYTES if needed is None else MAX_OUTPUT)):raise ValueError(MEDIA)
@@ -145,19 +154,19 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False, outp
               v.get('color_primaries'),v.get('color_transfer'),v.get('field_order'))
         if (data!=('video','h264','avc1','yuv420p','1:1','tv','bt709','bt709','bt709','progressive')
             or (v['width'],v['height'])!=dims or v.get('disposition',{}).get('attached_pic')
-            or v.get('side_data_list') or v['avg_frame_rate']!=PROFILE or v['r_frame_rate']!=PROFILE
+            or v.get('side_data_list') or v['avg_frame_rate']!=rate or v['r_frame_rate']!=rate
             or v['start_pts']!=0):raise ValueError(MEDIA)
         frames=int(v['nb_frames']);tb=F(v['time_base'])
-        if (not 1<=frames<=MAX_SOURCE or tb<=0 or F(v['duration_ts'])*tb!=frames*FRAME_DURATION
+        if (not 1<=frames<=MAX_SOURCE or tb<=0 or F(v['duration_ts'])*tb!=frames*step
             or needed is not None and frames!=needed):raise ValueError(MEDIA)
         records=read(['-read_intervals',f'%+#{MAX_SOURCE+5}','-select_streams','v:0',
                       '-show_frames','-show_entries','frame=best_effort_timestamp,duration'])['frames']
-        if len(records)!=frames or any(F(row['best_effort_timestamp'])*tb!=i*FRAME_DURATION
-            or F(row['duration'])*tb!=FRAME_DURATION for i,row in enumerate(records)):
+        if len(records)!=frames or any(F(row['best_effort_timestamp'])*tb!=i*step
+            or F(row['duration'])*tb!=step for i,row in enumerate(records)):
             raise ValueError(MEDIA)
         clock=None
         if clocks:
-            clock=verify_timecode(clocks[0],v,frames,read)
+            clock=verify_timecode(clocks[0],v,frames,read,rate)
         elif v.get('tags',{}).get('timecode'):
             # A label without a verified native track is not source clock proof.
             raise ValueError(MEDIA)
@@ -171,12 +180,12 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False, outp
                 raise ValueError(AUDIO)
             audio_samples=a['duration_ts']
             if output_audio:
-                if a.get('codec_name')!='pcm_s24le' or audio_samples!=samples(frames):raise ValueError(AUDIO)
+                if a.get('codec_name')!='pcm_s24le' or audio_samples!=samples(frames,rate):raise ValueError(AUDIO)
             else:
                 if (clip_retime.reverse_audio_source_info(a)!=audio_samples or a.get('codec_tag_string')!='mp4a'
-                    or not 0<audio_samples<=PCM_RATE*9):
+                    or not 0<audio_samples<=PCM_RATE*11):
                     raise ValueError(AUDIO)
-                packets=read(['-read_intervals','%+#425','-select_streams','a:0','-show_packets',
+                packets=read(['-read_intervals','%+#540','-select_streams','a:0','-show_packets',
                     '-show_entries','packet=pts,duration:packet_side_data=side_data_type,skip_samples,discard_padding'])
                 if (not clip_retime.reverse_audio_packets(packets['packets'],audio_samples)
                     or native_aac_clock.verify(path,{'streams':streams},ffprobe,file_input('.mp4'))!=audio_samples):
@@ -187,38 +196,41 @@ def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False, outp
 
 
 def inspect_source(raw, read_asset, ffprobe, file_input):
-    if (type(raw) is not dict or set(raw)!={'assetId','width','height'} or not _id(raw['assetId'],ASSET)
+    if (type(raw) is not dict or set(raw)-{'frameRate'}!={'assetId','width','height'} or not _id(raw['assetId'],ASSET)
         or type(raw['width']) is not int or type(raw['height']) is not int
         or (raw['width'],raw['height']) not in DIMS):
         raise ValueError(MEDIA)
+    rate=raw.get('frameRate',PROFILE)
+    clock_spec(rate)
     if not WORK.acquire(blocking=False):raise ValueError(BUSY)
     try:
         try:a,path=read_asset(raw['assetId'])
         except (FileNotFoundError,ValueError):raise ValueError(MEDIA) from None
         if a.get('type')!='video':raise ValueError(MEDIA)
-        n,audio,clock=probe(path,ffprobe,file_input,(raw['width'],raw['height']))
+        n,audio,clock=probe(path,ffprobe,file_input,(raw['width'],raw['height']),rate)
         if bool(a.get('hasAudio'))!=bool(audio):raise ValueError(AUDIO)
-        return {'assetId':raw['assetId'],'frameCount':n,'startTimecode':clock,'hasAudio':bool(audio)}
+        return {'assetId':raw['assetId'],'frameRate':rate,'frameCount':n,'startTimecode':clock,'hasAudio':bool(audio)}
     finally:WORK.release()
 
 
 def sources(project, read_asset, ffprobe, file_input):
     result={}
+    rate=project['frameRate']
     for clip in project['cuts']:
         aid=clip['assetId']
         if aid not in result:
             try:asset,path=read_asset(aid)
             except (FileNotFoundError,ValueError):raise ValueError(MEDIA) from None
             if asset.get('type')!='video':raise ValueError(MEDIA)
-            frame_count,audio_samples,_=probe(path,ffprobe,file_input,(project['width'],project['height']))
+            frame_count,audio_samples,_=probe(path,ffprobe,file_input,(project['width'],project['height']),rate)
             if bool(asset.get('hasAudio'))!=bool(audio_samples):raise ValueError(AUDIO)
             result[aid]=(path,frame_count,audio_samples)
         end=clip['sourceInFrame']+clip['lengthFrames']
         if end>result[aid][1]:raise ValueError(MEDIA)
-        if result[aid][2] and samples(end)>result[aid][2]:raise ValueError(AUDIO)
-        if result[aid][2]:samples(clip['sourceInFrame'])
+        if result[aid][2] and samples(end,rate)>result[aid][2]:raise ValueError(AUDIO)
+        if result[aid][2]:samples(clip['sourceInFrame'],rate)
     if any(row[2] for row in result.values()):
-        for clip in project['cuts']:samples(clip['lengthFrames'])
+        for clip in project['cuts']:samples(clip['lengthFrames'],rate)
     return result
 
 
@@ -230,7 +242,7 @@ def save(data, candidate, write, read_asset, ffprobe, file_input):
         with LOCK:
             prev=open_project(data,p['id'])
             if prev['revision']!=p['revision']:raise ValueError(STALE)
-            if (prev['width'],prev['height'])!=(p['width'],p['height']):raise ValueError(ERROR)
+            if (prev['width'],prev['height'],prev['frameRate'])!=(p['width'],p['height'],p['frameRate']):raise ValueError(ERROR)
             p=validate({**p,'revision':p['revision']+1})
             write(path_for(data,p['id']),p,sync_before_publish=True)
             return p
@@ -256,7 +268,10 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
     if not WORK.acquire(blocking=False):raise ValueError(BUSY)
     try:
         project=open_project(data,raw['id'])
-        clock=project.get('startTimecode',ZERO)
+        rate=project['frameRate']
+        nominal,_,_,_,zero=clock_spec(rate)
+        ticks=nominal*1000
+        clock=project.get('startTimecode',zero)
         if raw['revision']!=project['revision']:raise ValueError(STALE)
         if not project['cuts']:raise ValueError(ERROR)
         media=sources(project,read_asset,ffprobe,file_input)
@@ -273,7 +288,7 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
         if len(clips)>1:
             parts.append(f'{labels}concat=n={len(clips)}:v=1:a=0[v]')
             labels='[v]'
-        parts.append(f'{labels}settb=1/30000,setpts=N*1001[out]')
+        parts.append(f'{labels}settb=1/{ticks},setpts=N*1001[out]')
         with tempfile.TemporaryDirectory(prefix='cut-fractional-') as directory:
             audible=any(row[2] for row in media.values())
             result=Path(directory)/('preview.mov' if audible else 'preview.mp4')
@@ -283,16 +298,16 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 blocks=[]
                 for c in clips:
                     aid=c['assetId'];fp,_,count=media[aid]
-                    take=samples(c['lengthFrames'])
+                    take=samples(c['lengthFrames'],rate)
                     if count:
                         if aid not in pcm_by_id:pcm_by_id[aid]=pcm(ffmpeg,fp,file_input,count)
-                        start=samples(c['sourceInFrame'])
+                        start=samples(c['sourceInFrame'],rate)
                         block=pcm_by_id[aid][start*PCM_BYTES:(start+take)*PCM_BYTES]
                         if len(block)!=take*PCM_BYTES:raise ValueError(AUDIO)
                     else:block=bytes(take*PCM_BYTES)
                     blocks.append(block)
                 expected=b''.join(blocks)
-                if len(expected)!=samples(frames)*PCM_BYTES:raise ValueError(AUDIO)
+                if len(expected)!=samples(frames,rate)*PCM_BYTES:raise ValueError(AUDIO)
                 pcm_input=Path(directory)/'cuts.s24'
                 pcm_input.write_bytes(expected)
                 args.extend(['-f','s24le','-ar','48000','-ac','2','-channel_layout','stereo','-i',str(pcm_input)])
@@ -302,12 +317,12 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                     '-map_metadata','-1','-map_chapters','-1','-write_tmcd','1','-timecode',clock,'-c:v','libx264','-threads','1',
                     '-preset','ultrafast','-crf','14','-pix_fmt','yuv420p','-color_range','tv','-colorspace','bt709',
                     '-color_primaries','bt709','-color_trc','bt709',
-                    '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709','-frames:v',str(frames),'-r',PROFILE,
-                    '-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','240000' if audible else '30000',
+                    '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709','-frames:v',str(frames),'-r',rate,
+                    '-fps_mode','cfr','-video_track_timescale',str(ticks),'-movie_timescale',str(lcm(ticks,PCM_RATE) if audible else ticks),
                     '-fs',str(MAX_OUTPUT),'-movflags','+faststart+write_colr',str(result)],capture_output=True,check=True,timeout=25)
             except (subprocess.SubprocessError,OSError):
-                raise ValueError('29.97 fps 실험 출력을 만들지 못했어요.') from None
-            probe(result,ffprobe,file_input,dims,needed=frames,output_audio=audible,output_clock=clock)
-            if audible and pcm(ffmpeg,result,file_input,samples(frames))!=expected:raise ValueError(AUDIO)
-            return result.suffix,result.read_bytes()
+                raise ValueError('정확한 프레임 속도의 실험 출력을 만들지 못했어요.') from None
+            probe(result,ffprobe,file_input,dims,rate,needed=frames,output_audio=audible,output_clock=clock)
+            if audible and pcm(ffmpeg,result,file_input,samples(frames,rate))!=expected:raise ValueError(AUDIO)
+            return f'fractional-{23976 if nominal==24 else 2997}{result.suffix}',result.read_bytes()
     finally:WORK.release()
