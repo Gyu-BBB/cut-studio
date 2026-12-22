@@ -58,7 +58,9 @@ function chart(file,W,H){
   assert.ok(srcSamples[3]<srcSamples[4]&&srcSamples[4]<srcSamples[5]&&srcSamples[5]<=235);
   const audio=(f)=>execFileSync(ff,['-v','error','-i',f,'-vn','-f','s16le','-']);
   assert.deepEqual(audio(derived),audio(source));
-  await p.click('.asset-info');await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2);
+  const selectedAsset='.asset-card[data-asset-id="'+id+'"]';
+  await p.$eval(selectedAsset+' .asset-info',n=>n.focus());await p.keyboard.press('Enter');
+  await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2);
   await p.click('#source-metadata summary');const info=await p.$eval('#source-metadata-values',e=>e.innerText);
   assert.match(info,/smpte2084/);assert.match(info,/bt709/);assert.match(info,/Möbius/);
   const samples=await p.$eval('#source-screen video',async e=>{
@@ -67,8 +69,12 @@ function chart(file,W,H){
     const ctx=c.getContext('2d');ctx.drawImage(e,0,0);return Array.from({length:6},(_,i)=>ctx.getImageData(Math.floor((.5+i)*c.width/6),Math.floor(c.height/2),1,1).data[0]);
   });
   assert.ok(samples[2]<samples[3]&&samples[3]<samples[4]&&samples[4]<samples[5],JSON.stringify(samples));
-  await p.click('#source-close');await p.click('.asset-add');await p.waitForSelector('.tl-clip[data-kind=video]');
-  await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+  await p.$eval('#source-close',n=>n.focus());await p.keyboard.press('Enter');
+  await p.waitForSelector('#source-overlay[open]',{hidden:true});
+  await p.$eval(selectedAsset+' .asset-add',n=>n.focus());await p.keyboard.press('Enter');
+  await p.waitForSelector('.tl-clip[data-kind=video]');
+  const saved=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+  await p.click('#project-save');assert.equal((await saved).status(),200);await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
   await p.click("#project-export");
   await p.waitForFunction(()=>!document.querySelector('#export-link').hidden,{timeout:30000});
   const out=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
