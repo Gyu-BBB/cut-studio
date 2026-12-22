@@ -108,3 +108,33 @@ U/V **출력**은 아래처럼 달랐습니다. 밝기 0에서도 같은 차이�
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_mirror_effects_browser.cjs
 ```
+
+## RGB 채널 바꾸기: 매핑 규칙 대조, 절대 색 차이는 남음
+
+효과 스택에서 각각의 R/G/B 출력에 기존 R/G/B 중 하나를 지정할 수
+있습니다. 기본 RGB는 아무것도 바꾸지 않고, 원하는 두 채널만
+맞바꾸거나 하나의 입력 채널을 세 출력으로 복제할 수 있습니다.
+알파는 재배치하지 않습니다. 임의의 가중치, Kdenlive 파일 가져오기,
+Adobe 프리셋 지원을 추가한 기능은 아닙니다.
+
+같은 720p/30fps 6프레임 비대칭 색상 영상을 자체 효과와 기존 Kdenlive
+번들의 `avfilter.colorchannelmixer` 0/1 행렬로 각각 렌더했습니다.
+각 도구에서 기본 출력의 채널 순서를 직접 바꾼 예상값과 실제 결과를
+비교했고, 별도로 두 출력의 절대 RGB 차이도 그대로 기록했습니다.
+
+| 설정 | 자체 기준으로 재배치 오차 (컷 스튜디오 / MLT 최대 코드) | 두 도구의 절대 RGB 차이 최대 코드 |
+|---|---:|---:|
+| 기존 순서 | 0 / 0 | 12 |
+| R/B 교환 | 3 / 2 | 14 |
+| G를 RGB로 복제 | 2 / 2 | 12 |
+
+3프레임, 프레임마다 색이 다른 네 영역 중심을 비교한 값입니다.
+기본 출력에서도 차이가 나므로 동일한 색을 재현한다는 뜻은 아닙니다.
+Mac Chrome 미리보기와 별도 ProRes 4444 출력에서는 RGB가 실제로
+바뀌고 기존 알파가 ±1 코드 이내로 유지됐습니다. 저장·재열기와 자체
+시각 프리셋 적용에서도 설정이 유지됐습니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_rgb_channel_route_browser.cjs
+```

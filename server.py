@@ -180,7 +180,9 @@ def missing_sources(p):
     return missing
 
 MIRROR_EFFECTS={'mirrorHorizontal':'hflip','mirrorVertical':'vflip'}
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
+RGB_ROUTE='rgbChannelRoute'
+RGB_ROUTE_PARAMS=('fromRed','fromGreen','fromBlue')
+SUPPORTED_EFFECTS={RGB_ROUTE,'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -208,6 +210,8 @@ def normalize_effects(items):
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in lens_warp.PARAMS.items()})
         if t==highlight_glow.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in highlight_glow.PARAMS.items()})
+        if t==RGB_ROUTE:
+            e.update({k:round(number(item.get(k),i,0,2)) for i,k in enumerate(RGB_ROUTE_PARAMS)})
         if t=='gaussianBlur':
             e.update(x=number(item.get('x'),4,0,24),y=number(item.get('y'),4,0,24))
         if t=='directionalBlur':
@@ -234,6 +238,15 @@ def normalize_effects(items):
                      spill=round(number(item.get('spill'),40,0,100)))
         result.append(e)
     return result
+
+def rgb_route_active(fx):
+    return (fx.get('type')==RGB_ROUTE and fx.get('enabled')
+            and any(fx.get(k,i)!=i for i,k in enumerate(RGB_ROUTE_PARAMS)))
+
+def rgb_route_filter(fx):
+    return 'colorchannelmixer='+':'.join(f'{out}{src}={int(j==fx[k])}'
+        for out,k in zip('rgb',RGB_ROUTE_PARAMS) for j,src in enumerate('rgb')) + ':aa=1'
+
 
 def sharpen_filter(fx):
     """Four-neighbor unsharp mask in RGB; ignore invisible neighbors and keep alpha."""
@@ -1293,7 +1306,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
-                        static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
@@ -1338,6 +1351,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
                                 chain+=noise_grain.filters(fx,fps=fps,start=start)
+                            if rgb_route_active(fx):chain.append(rgb_route_filter(fx))
                             if fx['type'] in MIRROR_EFFECTS:chain.append(MIRROR_EFFECTS[fx['type']])
                             if photo_filters.active(fx):
                                 photo_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
