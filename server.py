@@ -12,7 +12,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
-import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters
+import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
@@ -34,7 +34,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'adjustment-layer.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -481,6 +481,8 @@ def file_input(ext):
 def exchange_project(raw):
     project=validate(raw)
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
+    if any(c.get('maskCompound') for c in project['clips']):
+        raise ValueError(mask_compound.INTERCHANGE)
     if any(c.get('maskFrameEdits') for c in project['clips']):
         raise ValueError('프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.')
     if any(mosaic_effect.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
@@ -654,6 +656,8 @@ def validate(d, *, isolated_assets=None):
         for k in ('cropLeft','cropRight','cropTop','cropBottom'):
             patch[k]=number(c.get(k),0,0,.45)
         patch['maskShape']=c.get('maskShape') if c.get('maskShape') in ('rectangle','ellipse') else 'none'
+        combined=mask_compound.normalize(c.get('maskCompound'))
+        if combined and kind in ('image','video'):patch['maskCompound']=combined
         pts=c.get('maskPath')
         if isinstance(pts,list) and 3<=len(pts)<=12 and all(isinstance(p,list) and len(p)==2 for p in pts):
             patch['maskPath']=[[number(p[0],.5,0,1),number(p[1],.5,0,1)] for p in pts]
@@ -868,7 +872,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
                         static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
-                        static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
+                        static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust:static_effect=True
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -951,7 +955,20 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain += ['colorchannelmixer=' + ':'.join(terms)]
                         if con!=1:
                             chain += ['lutrgb=' + ':'.join(f"{k}='(val-128)*{con:.6f}+128'" for k in 'rgb')]
-                        if c['maskShape']!='none':
+                        if c.get('maskCompound'):
+                            matte=temp/f'compound-mask-{i}.png'
+                            mask_compound.write_png(matte,c['maskCompound'],cw,ch)
+                            matte_input=nxt;nxt+=1
+                            args+=file_input('.png')+['-framerate',str(fps),'-i',str(matte)]
+                            begin=0 if static_refined_mask else start
+                            graph.extend([
+                                ','.join(chain)+f',format=rgba,split=2[cmrgb{i}][cmin{i}]',
+                                f'[cmin{i}]alphaextract[cma{i}]',
+                                f'[{matte_input}:v]format=gray,setpts=PTS-STARTPTS+{begin:.6f}/TB[cmm{i}]',
+                                f'[cma{i}][cmm{i}]blend=all_mode=multiply[cmproduct{i}]',
+                                f'[cmrgb{i}][cmproduct{i}]alphamerge[cmout{i}]'])
+                            chain=[f'[cmout{i}]format=rgba']
+                        elif c['maskShape']!='none':
                             mx,my=f"{c['maskX']:.6f}",f"{c['maskY']:.6f}"
                             if c.get('maskKeys') and c['maskShape'] in ('rectangle','ellipse'):
                                 mx,my=overlay_position(c['maskKeys'],start,d)

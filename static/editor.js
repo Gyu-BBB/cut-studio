@@ -1220,6 +1220,7 @@
     inspector?.render(project,clip?.id);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
+    window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
@@ -1361,7 +1362,8 @@
         const l=aw*(c.cropLeft||0),r=aw*(c.cropRight||0),top=ah*(c.cropTop||0), bottom=ah*(c.cropBottom||0);
         const sw=aw-l-r,sh=ah-top-bottom;
         const mask=window.CutStudioMask, tracked=window.CutStudioMotion?.sample(c.maskKeys,fraction);
-        const hasMask=(c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape);
+        const combined=c.maskCompound&&window.CutStudioCompoundMask;
+        const hasMask=!combined&&((c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape));
         const corrected=window.CutStudioMaskFrames?.at(c,t,project.fps);
         const mx=corrected?.x??tracked?.x??c.maskX??.5,my=corrected?.y??tracked?.y??c.maskY??.5;
         const soft=hasMask&&mask?.amount(c.maskFeather)>0;
@@ -1388,7 +1390,10 @@
         }
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
         try{
-          if(soft){
+          if(combined){
+            const masked=combined.apply(colored,c.maskCompound,aw*size,ah*size,l,top,sw,sh,aw,ah);
+            draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
+          }else if(soft){
             const fit=Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale);
             const masked=mask.apply(colored,c,mx,my,aw*fit,ah*fit,l,top,sw,sh,aw,ah);
             draw.drawImage(masked,-aw*size/2,-ah*size/2,aw*size,ah*size);
