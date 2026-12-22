@@ -1133,8 +1133,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
                     if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
                     # Frame-index PTS must not be masked by rounding start up at e.g. 2/30s.
-                    visible_at=start-1e-7 if reversed_video else round(start,6)
-                    visible_until=start+d-1e-7 if reversed_video else round(start+d,6)
+                    visible_at=start-1e-7 if reversed_video or rate!=100 else round(start,6)
+                    visible_until=start+d-1e-7 if reversed_video or rate!=100 else round(start+d,6)
                     overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
                     if transparent:
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.

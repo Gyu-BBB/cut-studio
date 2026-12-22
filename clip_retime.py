@@ -89,4 +89,5 @@ def video_filters(src, clip, fps):
     # Compensate for <=1 microsecond of input timebase rounding at 0.5x.
     # Otherwise a frame mathematically on a boundary can slip one position.
     return [f'{src}settb=AVTB', f'setpts=(PTS-STARTPTS)*100/{rate}-2',
-            f'fps={fps}:start_time=0:round=up', f'trim=end_frame={round(duration*fps)}', f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+            f'fps={fps}:start_time=0:round=up', f'trim=end_frame={round(duration*fps)}',
+            f'settb=1/{fps}', f'setpts=N+{round(start*fps)}']

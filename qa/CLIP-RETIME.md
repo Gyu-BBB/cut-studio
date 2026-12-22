@@ -22,3 +22,15 @@ python3 -m unittest qa.test_clip_retime
 ```
 
 Actual isolated Mac Chrome test: select on a trimmed CFR 30fps H.264/AAC asset, scrub frames 7 down through 2 with a nonzero timeline start, save and reopen, decode all six emitted clip frames in reverse order, verify zero audio samples in its export while the source has a tone, preserve source bytes, and restore normal playback using the speed dialog.
+
+## Source- and duration-locked two-step speed (MOT-09 subset)
+
+Choose **2× → 0.5× Two-step speed** in the speed dialog. This is an abrupt speed change, not a smooth time-remapping curve. It replaces one ordinary visual clip with two adjacent constant-speed clips. For an original span of (N) frames, the first consumes (2N/3) source frames in (N/3) timeline frames; the second consumes the remaining (N/3) source frames in (2N/3) timeline frames. Both the original trim range and total timeline duration remain unchanged. The operation is a single undo step. The two clips can subsequently be handled as ordinary constant-speed clips.
+
+The feature accepts a matching declared integer-rate native MP4/M4V source, clips of at least 18 frames with length divisible by 3, and no linking, tracked masks, stabilization, effect/position keyframes, fades, existing retime, or nearby same-track overlaps/transitions/crossfades. Unsupported projects are unchanged. The existing audio tempo path preserves pitch on each segment independently. Smooth ramps, holds inside this preset, variable-rate interoperability, tracking sync, and sample-accurate seamless realtime audio across speed boundaries are not claimed. Preview verification uses frame scrubbing, not a realtime throughput benchmark.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_two_step_speed_browser.cjs
+```
+
+On the Mac, one original CFR 30fps H.264/AAC fixture starts two frames into the timeline. Original source range [6,66) is unchanged; 20 timeline frames at 2× are followed by 40 at 0.5×. The app rejects fractional-split and overlapping cases; actual browser tests check options, undo/redo, persistence, source-byte preservation, seven exact scrub frames, all 60 decoded video frame identities, and separate 431 Hz / 719 Hz components around the speed boundary with pitch maintained.

@@ -1430,7 +1430,7 @@
     return Math.min(fi?limit(elapsed/fi,0,1):1,fo?limit(left/fo,0,1):1);
   };
   function mediaTime(asset,clip,t){
-    const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t,project.fps);
+    const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t,project.fps,!playing&&asset.reverseSource?.fps===project.fps);
     if(stabilized){
       const n=Math.min(stabilized.offsets.length-1,Math.max(0,Math.floor((time-clip.sourceIn)*stabilized.fps+1e-5)));
       return Math.max(0,Math.min((asset.duration||0)-.001,clip.sourceIn+(n+.5)/stabilized.fps));
@@ -1639,7 +1639,7 @@
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
-          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time,project.fps),0,Math.max(0,m.duration-.001));
+          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time,project.fps,a.reverseSource?.fps===project.fps),0,Math.max(0,m.duration-.001));
           m.currentTime=at;
           await wait(m,()=>m.readyState>=2&&!m.seeking&&Math.abs(m.currentTime-at)<.075,['loadeddata','seeked','canplay']);
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);
@@ -2207,10 +2207,22 @@
   });
   window.CutStudioRetime?.mount({
     get:()=>{const clip=project.clips.find(c=>c.id===selected);return {
-      clip,asset:clip&&sourceOf(clip),locked:clip&&clipLocked(clip),playhead,fps:project.fps,projectId:project.id,label:clip&&label(clip)
+      clip,neighbors:clip?project.clips.filter(c=>c.id!==clip.id&&c.trackId===clip.trackId):[],asset:clip&&sourceOf(clip),locked:clip&&clipLocked(clip),playhead,fps:project.fps,projectId:project.id,label:clip&&label(clip)
     };},
     stop,notify,apply:(id,setting)=>mutate(()=>{
       const c=project.clips.find(c=>c.id===id);if(!c)return;
+      if(setting.twoStep){
+        const fps=project.fps;
+        const makePart=({startFrame,sourceFrame,length,rate})=>({
+          start:startFrame/fps,sourceIn:sourceFrame/fps,duration:length/fps,ratePercent:rate
+        });
+        const [first,second]=setting.twoStep;
+        const right={...c,...makePart(second),id:uid()};
+        Object.assign(c,makePart(first));
+        project.clips.splice(project.clips.indexOf(c)+1,0,right);
+        selected=right.id;
+        releaseAll();return;
+      }
       delete c.ratePercent;delete c.freezeAt;delete c.reverseVideo;
       if(setting.reverseVideo)c.reverseVideo=true;
       else if(setting.freezeAt!=null)c.freezeAt=setting.freezeAt;
