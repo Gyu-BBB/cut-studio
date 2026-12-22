@@ -1,0 +1,59 @@
+"""Own PSD fixture; published PSD with a partial mask is a rejection control."""
+import struct
+import unittest
+from pathlib import Path
+
+import adjustment_layers
+from psd_export_layers import label_bytes
+from psd_invert_import import read
+from psd_io import HEADER, encode_rgb_psd
+
+
+def block(body):
+    return struct.pack('>I',len(body))+body
+
+
+def fixture(w=1280,h=720,*,opacity=255,original_alpha=255,wrong_composite=False):
+    def row(name,geometry,planes,opacity,flags,extra=b''):
+        return (struct.pack('>iiiiH',*geometry,len(planes))+
+                b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)+
+                b'8BIMnorm'+bytes((opacity,0,flags,0))+block(bytes(8)+label_bytes(name)+extra))
+    rgba=(20,75,120,original_alpha)
+    base=[(i,b'\0\0'+bytes([v])*w*h) for i,v in zip((0,1,2,-1),rgba)]
+    adjustments=[(i,b'\0\0') for i in (0,1,2,-1)]
+    info=(b'\0\2'+row('Editable base',(0,0,h,w),base,255,8)+
+          row('리버스 Invert',(0,0,0,0),adjustments,opacity,24,b'8BIMnvrt'+bytes(4))+
+          b''.join(p for _,p in [*base,*adjustments]))
+    info+=bytes(len(info)%2)
+    sample=rgba[:3] if wrong_composite else tuple(255-v for v in rgba[:3])
+    merged=encode_rgb_psd(w,h,bytes((*sample,255))*w*h)
+    return merged[:HEADER.size+8]+block(block(info)+block(b''))+merged[HEADER.size+12:]
+
+
+class InvertTests(unittest.TestCase):
+    def test_read_known_source(self):
+        w,h,_,base,adj=read(fixture(12,12),('12','12'))
+        self.assertEqual((w,h,base['name'],adj),(12,12,'Editable base','리버스 Invert'))
+        self.assertEqual(base['channels'][1],bytes([75])*144)
+
+    def test_refuse_inexact_case(self):
+        for kw in ({'opacity':128},{'original_alpha':128},{'wrong_composite':True}):
+            with self.assertRaises(ValueError):
+                read(fixture(12,12,**kw),('12','12'))
+        with self.assertRaises(ValueError):
+            read(fixture(12,12),('13','12'))
+
+    def test_backend_edit_recipe(self):
+        tracks={k:{'type':'visual','id':k,'muted':False} for k in ('base','invert')}
+        r={'version':2,'ownerId':'invert','targetIds':['base'],'bounds':[0,0,1,1],
+           'amount':0,'enabled':True,'operation':'invert'}
+        self.assertEqual(adjustment_layers.normalize(r,tracks),r)
+        self.assertIn('255-r(X,Y)',adjustment_layers.filters(r)[1])
+        self.assertEqual(adjustment_layers.active({'tracks':list(tracks.values()),'trackAdjustment':r}),r)
+        for patch in ({'amount':1},{'bounds':[0,0,.5,1]},{'targetIds':['base','invert']},{'operation':'guess'}):
+            with self.assertRaises(ValueError):
+                adjustment_layers.normalize({**r,**patch},tracks)
+
+
+if __name__=='__main__':
+    unittest.main()

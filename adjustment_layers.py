@@ -18,6 +18,11 @@ def normalize(d, tracks, *, color=False):
     if color and 'includeVideo' in d:
         if type(d['includeVideo']) is not bool:raise ValueError(INVALID)
         fields.add('includeVideo')
+    invert=not color and v==2 and d.get('operation')=='invert'
+    if invert:
+        fields.add('operation')
+        if d.get('amount')!=0 or type(d.get('targetIds')) is not list or len(d['targetIds'])!=1 or d.get('bounds')!=[0,0,1,1]:
+            raise ValueError(INVALID)
     if set(d)!=fields or type(d['enabled']) is not bool:raise ValueError(INVALID)
     if color:
         rgb=d['rgb']
@@ -44,7 +49,7 @@ def targets(d):
 
 def active(project, key='trackAdjustment'):
     d=project.get(key)
-    if not d or not d['enabled'] or not (any(d['rgb']) if d['version']==3 else d['amount']):return None
+    if not d or not d['enabled'] or not (any(d['rgb']) if d['version']==3 else d['amount'] or d.get('operation')=='invert'):return None
     tracks=project['tracks'];ids=[t['id'] for t in tracks]
     if d['ownerId'] not in ids:return None
     o=ids.index(d['ownerId'])
@@ -65,6 +70,6 @@ def filters(d):
     parts=[]
     for i,c in enumerate(('r','g','b')):
         val=f'{c}(X,Y)'
-        calc=f'{val}+({d["rgb"][i]})' if d['version']==3 else f'floor({val}*{factor:.8f}+0.5)'
+        calc=f'255-{val}' if d.get('operation')=='invert' else f'{val}+({d["rgb"][i]})' if d['version']==3 else f'floor({val}*{factor:.8f}+0.5)'
         parts.append(f"{c}='if({inside},clip({calc},0,255),{val})'")
     return ['format=gbrap','geq='+':'.join(parts)+":a='alpha(X,Y)':interpolation=nearest",'format=rgba']

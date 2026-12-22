@@ -24,6 +24,8 @@
     const blendInput=document.createElement('input');blendInput.type='file';blendInput.id='psd-blend-pair-input';blendInput.accept=input.accept;blendInput.hidden=true;
     const folderButton=document.createElement('button');folderButton.type='button';folderButton.id='psd-folder-children-button';
     const folderInput=document.createElement('input');folderInput.type='file';folderInput.id='psd-folder-children-input';folderInput.accept=input.accept;folderInput.hidden=true;
+    const invertButton=document.createElement('button');invertButton.type='button';invertButton.id='psd-invert-button';
+    const invertInput=document.createElement('input');invertInput.type='file';invertInput.id='psd-invert-input';invertInput.accept=input.accept;invertInput.hidden=true;
     const psbButton=document.createElement('button');psbButton.type='button';psbButton.id='psb-editable-layers-button';
     const psbInput=document.createElement('input');psbInput.type='file';psbInput.id='psb-editable-layers-input';psbInput.accept='.psb,image/vnd.adobe.photoshop';psbInput.hidden=true;
     const rgb16Button=document.createElement('button');rgb16Button.type='button';rgb16Button.id='psd-rgb16-copy-button';
@@ -39,7 +41,7 @@
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=floatProof.disabled=combinedButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=floatProof.disabled=combinedButton.disabled=invertButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       combinedButton.textContent=en()?'Import masked PSD blend pair':'마스크가 있는 PSD 혼합 레이어 가져오기';
       combinedButton.title=en()?'Normal base + Multiply/Screen with independent raster alpha mask':'기본 레이어와 래스터 마스크가 있는 곱하기·스크린 레이어를 각각 가져오기';
@@ -53,6 +55,8 @@
       sourceButton.title=en()?'Downloads the original bytes, not an edited PSD export':'편집 결과가 아니라 가져온 원본 파일을 그대로 받습니다.';
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
       folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
+      invertButton.textContent=en()?'Import PSD Invert':'PSD 색 반전 조정 가져오기';
+      invertButton.title=en()?'Imports one opaque RGB8 raster and one editable full-canvas Invert adjustment':'불투명 RGB8 레이어와 캔버스 전체 색 반전 조정을 각각 가져오기';
       folderButton.title=en()?'Imports raster layers inside and outside folders as separate tracks, without the folder structure':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
       psbButton.textContent=en()?'Import PSB raster layers':'PSB 픽셀 레이어 가져오기';
       psbButton.title=en()?'One to three verified RGB8 pixel layers, not the flattened composite':'합성 이미지가 아닌 검증 가능한 RGB 8비트 픽셀 레이어 최대 세 장';
@@ -60,7 +64,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton,sourceProof,floatProof,floatInput,combinedButton,combinedInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,rgb16Button,rgb16Input,sourceButton,sourceProof,floatProof,floatInput,combinedButton,combinedInput);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -140,6 +144,7 @@
       }catch{notify(en()?'Unsupported PSD float32 source proof.':'지원하지 않는 32비트 PSD 원본 형식이에요.',true);}
       finally{busy=false;refresh();}
     });
+    invertButton.addEventListener('click',()=>invertInput.click());
     folderButton.addEventListener('click',()=>folderInput.click());
     blendButton.addEventListener('click',()=>blendInput.click());
     psbButton.addEventListener('click',()=>psbInput.click());
@@ -149,15 +154,16 @@
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
-      if(['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
+      if(['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
+      if(mode==='invert-adjustment'&&(room<2||ctx.hasAdjustment)){notify(en()?'Open a timeline with two free tracks and no existing adjustment.':'트랙 두 개를 추가할 수 있고 기존 조정이 없는 타임라인을 열어 주세요.',true);return;}
       if(room<1){notify(label().room,true);return;}
-      if(file.size>(mode==='masked-blend'?16:['psb-layers','rgb16-copy'].includes(mode)?24:96)*1024**2){notify(mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
+      if(file.size>(mode==='invert-adjustment'?8:mode==='masked-blend'?16:['psb-layers','rgb16-copy'].includes(mode)?24:96)*1024**2){notify(mode==='invert-adjustment'?(en()?'Invert PSD is limited to 8 MiB.':'색 반전 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
-          (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&
-          (!['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend'].includes(mode)||!now.clips);};
+          (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&(mode!=='invert-adjustment'||!now.hasAdjustment&&now.tracks<=14)&&
+          (!['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
@@ -175,6 +181,7 @@
     }
     input.addEventListener('change',()=>selected(input,'layers'));
     rgb16Input.addEventListener('change',()=>selected(rgb16Input,'rgb16-copy'));
+    invertInput.addEventListener('change',()=>selected(invertInput,'invert-adjustment'));
     folderInput.addEventListener('change',()=>selected(folderInput,'folder-children'));
     psbInput.addEventListener('change',()=>selected(psbInput,'psb-layers'));
     blendInput.addEventListener('change',()=>selected(blendInput,'blend-pair'));

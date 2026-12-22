@@ -7,7 +7,7 @@
   const groups=d=>d.version===1?[d.targetId]:d.targetIds;
   function active(project,key=BRIGHTNESS) {
     const d=project[key];
-    if(!d?.enabled||!(d.version===3?d.rgb.some(Boolean):d.amount))return null;
+    if(!d?.enabled||!(d.version===3?d.rgb.some(Boolean):d.amount||d.operation==='invert'))return null;
     const o=project.tracks.findIndex(x=>x.id===d.ownerId);
     if(o<1||project.tracks[o].muted)return null;
     const allowed=project.tracks.slice(0,o).filter(t=>!t.muted&&groups(d).includes(t.id)).map(t=>t.id);
@@ -62,7 +62,7 @@
     if(!w||!h||Math.max(w,h)>MAX_SIDE)return media;
     const recipes=(video?[COLOR]:[BRIGHTNESS,COLOR]).map(name=>active(project,name)).filter(d=>d&&groups(d).includes(c.trackId));
     if(!recipes.length)return media;
-    const key=recipes.map(d=>[d.version,d.amount,...(d.rgb??[]),...d.bounds].join(',')).join(';');
+    const key=recipes.map(d=>[d.version,d.operation,d.amount,...(d.rgb??[]),...d.bounds].join(',')).join(';');
     const old=cache.get(media);
     if(!video&&old?.key===key&&old.w===w&&old.h===h){cache.delete(media);cache.set(media,old);return old.canvas;}
     const canvas=video&&old?.w===w&&old?.h===h?old.canvas:document.createElement('canvas');
@@ -77,7 +77,7 @@
       if(r<=l||b<=t)continue;
       const pixels=ctx.getImageData(l,t,r-l,b-t),data=pixels.data,mult=1+(d.amount??0);
       for(let j=0;j<data.length;j+=4)for(let k=0;k<3;k++)
-        data[j+k]=d.version===3?data[j+k]+d.rgb[k]:Math.floor(data[j+k]*mult+.5);
+        data[j+k]=d.operation==='invert'?255-data[j+k]:d.version===3?data[j+k]+d.rgb[k]:Math.floor(data[j+k]*mult+.5);
       ctx.putImageData(pixels,l,t);
     }
     cache.delete(media);
@@ -105,14 +105,17 @@
       stop();currentKey=key;const color=key===COLOR,old=get()[key];
       const d=old?clone(old):{...(color?{version:3,targetIds:[rows.at(-2).id],rgb:[0,0,0]}:{version:1,targetId:rows.at(-2).id,amount:.2}),
         ownerId:rows.at(-1).id,enabled:true,bounds:[.25,.25,.5,.5]};
-      $('adjustment-heading').textContent=color?msg('하위 트랙 색 조정','Lower-track RGB adjustment'):msg('하위 트랙 조정','Lower-track adjustment');
-      $('adjustment-amount-row').hidden=color;$('adjustment-amount').disabled=color;
+      const invert=d.operation==='invert';
+      $('adjustment-heading').textContent=invert?msg('PSD 색 반전','PSD Invert'):color?msg('하위 트랙 색 조정','Lower-track RGB adjustment'):msg('하위 트랙 조정','Lower-track adjustment');
+      $('adjustment-amount-row').hidden=color||invert;$('adjustment-amount').disabled=color||invert;
       $('adjustment-rgb-row').hidden=!color;$('adjustment-rgb-row').disabled=!color;
       $('adjustment-video').checked=!!d.includeVideo;
       rgbKeys.forEach((name,i)=>{$('adjustment-'+name).value=d.rgb?.[i]??0;});
       owner.replaceChildren(...rows.slice(1).reverse().map(t=>new Option(t.name,t.id)));
       if(Array.from(owner.options).some(x=>x.value===d.ownerId))owner.value=d.ownerId;
-      targets(groups(d));$('adjustment-enabled').checked=d.enabled;
+      targets(groups(d));owner.disabled=target.disabled=invert;
+      keys.forEach(k=>{$('adjustment-'+k).disabled=invert;});
+      $('adjustment-enabled').checked=d.enabled;
       $('adjustment-amount').value=Math.round((d.amount??0)*100);
       for(const [i,k] of keys.entries())$('adjustment-'+k).value=Number((d.bounds[i]*100).toFixed(2));
       $('adjustment-status').textContent='';show();dialog.showModal();
@@ -132,7 +135,8 @@
         $('adjustment-status').textContent=msg('보정 범위와 밝기를 확인하세요.','Check the adjustment rectangle and brightness.');return;
       }
       const video=color&&$('adjustment-video').checked?{includeVideo:true}:{};
-      const routing=color?{version:3,targetIds:selected,rgb,...video}:selected.length===1?{version:1,targetId:selected[0],amount}:{version:2,targetIds:selected,amount};
+      const prior=get()[currentKey],invert=prior?.operation==='invert';
+      const routing=invert?{version:2,targetIds:prior.targetIds,amount:0,operation:'invert'}:color?{version:3,targetIds:selected,rgb,...video}:selected.length===1?{version:1,targetId:selected[0],amount}:{version:2,targetIds:selected,amount};
       const recipe={...routing,ownerId:owner.value,enabled:$('adjustment-enabled').checked,bounds};
       if(video.includeVideo){
         const error=canUseVideo(get(),recipe);

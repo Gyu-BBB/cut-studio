@@ -22,6 +22,8 @@
       no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
       folder_unsupported:'보이는 통과 혼합 폴더 하나와 일반 픽셀 하위 레이어만 지원해요. 문서와 프로젝트 크기가 같아야 해요.',
+      invert_editable:'원본 레이어와 색 반전 조정을 각각 편집할 수 있어요.',
+      invert_unsupported:'일치하는 합성 이미지가 있는 불투명 RGB8 픽셀 레이어 하나와 마스크 없는 색 반전 조정 하나만 지원해요.',
       folder_flatten_hierarchy:'픽셀 레이어(폴더 안과 밖)와 순서는 보존하지만 폴더 이름과 계층은 유지하지 않아요.',
       masked_blend_block:'불투명 기본 레이어와 전체 래스터 마스크가 있는 곱하기/스크린 레이어 하나만 지원해요.',
       masked_blend_ready:'레이어 두 장과 알파 매트를 별도로 가져와요. 혼합 모드와 레이어 불투명도도 유지합니다.',
@@ -69,6 +71,8 @@
       no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
       folder_unsupported:'Requires one visible Pass Through folder containing ordinary pixel layers, and matching canvas size.',
+      invert_editable:'The original raster and the Invert adjustment will remain independently editable.',
+      invert_unsupported:'Requires one opaque RGB8 raster, one unmasked Invert adjustment, and a matching stored composite.',
       folder_flatten_hierarchy:'Raster layers inside and outside folders and their order are retained. The folder name and hierarchy are not retained.',
       masked_blend_block:'Requires one opaque base and one Multiply/Screen raster layer with a full-canvas mask.',
       masked_blend_ready:'Preserve two editable raster layers and a separate alpha matte, with blend and opacity kept independently.',
@@ -144,7 +148,7 @@
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
       const masked=mode==='masked-layers'||mode==='masked-blend',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
-      const choices=mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
+      const choices=mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and Invert':'원본과 색 반전 조정 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
@@ -165,7 +169,7 @@
     let consent=false;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='masked-layers'||mode==='masked-blend'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
+      if(mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
@@ -174,7 +178,7 @@
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
       if(consent)headers['X-PSD-Confirm-Loss']='1';
-      const result=await fetch(mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      const result=await fetch(mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
