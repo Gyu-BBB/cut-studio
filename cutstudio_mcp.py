@@ -268,6 +268,37 @@ class RangeDuration(TypedDict):
     denominator: int
 
 
+class RangeCompatibilityArguments(TypedDict):
+    project_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+
+
+RangeCompatibilityReason=Literal['EMPTY_RANGE','SAVED_SOURCE_REFERENCE_MISSING','SOURCE_WINDOW_INVALID',
+                                'UNSUPPORTED_CLIP_FEATURE','UNSUPPORTED_TRANSITION_LAYOUT',
+                                'INVALID_SAVED_LAYOUT','OUTSIDE_VALIDATED_FORMATS']
+
+
+class RangeFormatCompatibility(TypedDict):
+    format: Literal['mp4','prores422','hevc','prores4444Alpha']
+    status: Literal['metadata_match','blocked','not_checked']
+    reason: RangeCompatibilityReason|None
+
+
+class RangeCompatibility(TypedDict):
+    schemaVersion: Literal[1]
+    kind: Literal['range_export_compatibility']
+    projectId: str
+    revision: str
+    fps: int
+    range: TimelineRange
+    formats: list[RangeFormatCompatibility]
+    sourceFilesChecked: Literal[False]
+    codecAvailabilityChecked: Literal[False]
+    createdJob: Literal[False]
+
+
 class PlannedRange(TypedDict):
     startFrame: int
     endFrameExclusive: int
@@ -599,6 +630,8 @@ class ScopedToolServer(MCPServer):
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
         'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
             ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_ARGUMENTS'),
+        'inspect_range_export_compatibility': (TypeAdapter(RangeCompatibilityArguments),
+            RangeCompatibilityArguments.__required_keys__, 'INVALID_RANGE_COMPATIBILITY_ARGUMENTS'),
         'preview_range_render': (TypeAdapter(RangePlanArguments),
             RangePlanArguments.__required_keys__, 'INVALID_RANGE_PLAN_ARGUMENTS'),
     }
@@ -615,8 +648,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -779,6 +812,18 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.apply_approved_split_copy(project_id,clip_id,at_frame,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_range_compatibility:
+        from mcp_range_compatibility import RangeCompatibilityStore
+        if not isinstance(store,RangeCompatibilityStore):
+            raise TypeError('Explicit metadata-only compatibility opt-in required')
+
+        @server.tool(annotations=safety)
+        def inspect_range_export_compatibility(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                               expected_revision:Revision)->RangeCompatibility:
+            """Compare range geometry with supported pure validators, without media checks or export."""
+            try:return store.inspect_range_export_compatibility(project_id,start_frame,end_frame_exclusive,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_range_plan:
         from mcp_range_plan_store import RangePlanStore
         if not isinstance(store, RangePlanStore):
@@ -815,6 +860,7 @@ def main():
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
+    modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
@@ -837,6 +883,9 @@ def main():
         elif args.enable_source_status:
             from mcp_source_status import SourceStatusStore
             store=SourceStatusStore(args.data_root)
+        elif args.enable_range_compatibility:
+            from mcp_range_compatibility import RangeCompatibilityStore
+            store=RangeCompatibilityStore(args.data_root)
         elif args.enable_range_plan:
             from mcp_range_plan_store import RangePlanStore
             store=RangePlanStore(args.data_root)
@@ -856,7 +905,8 @@ def main():
     try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
                       allow_render=args.approve_range_render is not None,
                       allow_source_status=args.enable_source_status,
-                      allow_copy_approval_preview=args.enable_split_copy_approval_preview).run(transport='stdio')
+                      allow_copy_approval_preview=args.enable_split_copy_approval_preview,
+                      allow_range_compatibility=args.enable_range_compatibility).run(transport='stdio')
     finally:store.close()
     return 0
 

@@ -69,6 +69,16 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
     verified_asset_ids is a separate caller-attested inventory scoped to this
     exact snapshot. It is not a request field and is never inferred from URLs.
     """
+    return _plan_range_render(project,request,verified_asset_ids=verified_asset_ids,inspect_only=False)
+
+
+def inspect_range_render_layout(project, request):
+    """Inspect geometry/saved metadata without an inventory. Never returns a render plan."""
+    result=_plan_range_render(project,request,verified_asset_ids=None,inspect_only=True)
+    return None if result['ok'] else result['error']['code']
+
+
+def _plan_range_render(project, request, *, verified_asset_ids, inspect_only):
     if (type(request) is not dict or set(request)!=REQUEST_FIELDS or not _id(request.get('projectId'))
         or type(request.get('expectedRevision')) is not str or not REVISION.fullmatch(request['expectedRevision'])
         or any(type(request.get(k)) is not int for k in ('startFrame', 'endFrameExclusive'))
@@ -169,9 +179,10 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
         audio_count+=bool(audio)
     if not ready:
         return _failure('EMPTY_RANGE')
-    evidence_error=_availability(assets,verified_asset_ids)
-    if evidence_error:
-        return _failure(evidence_error)
+    if not inspect_only:
+        evidence_error=_availability(assets,verified_asset_ids)
+        if evidence_error:
+            return _failure(evidence_error)
     for c in enabled:
         if c['kind'] in ('image','video') and _opacity(c):
             # The manual exporter currently opens LUTs when constructing the full graph,
@@ -182,6 +193,8 @@ def plan_range_render(project, request, *, verified_asset_ids=None):
             if event and event['kind'] in SPATIAL and (c['start']<end/fps and c['start']+event['duration']>start/fps
                 and has_lower_visual(c,event,enabled,t_order)):
                 return _failure('UNSUPPORTED_TRANSITION_LAYOUT')
+    if inspect_only:
+        return {'ok':True}
     ext,mime,video,audio=PRESETS[request['preset']]
     length=end-start
     return {'ok':True,'kind':'range_render_plan','schemaVersion':1,'projectId':pid,'revision':revision,

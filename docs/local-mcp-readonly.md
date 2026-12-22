@@ -107,3 +107,7 @@ Mac mini의 임시 Python 3.13 가상환경에 공식 SDK 2.4.0을 설치하고,
 ### 분할 사본 승인 경계 사전검증
 
 `--enable-split-copy-approval-preview` 별도 로컬 모드에서만 `preview_split_copy_approval`을 노출합니다. 실제 분할 사본 승인·렌더와 동시에 켤 수 없습니다. 운영자 소유의 비공개 프로젝트 폴더와 정확한 저장 리비전, 분할 경계, 가상 사본의 구조·저장 크기 제한을 실제 승인 실행 경로와 같은 검사로 점검합니다. 생성 ID를 요청하거나 반환하지 않습니다. 성공해도 `operatorApprovalRequired: true`, `approvalGranted: false`, `destination: new_project_only`, `overwriteAllowed: false`, `sourceMutationAllowed: false`, `createdProject: false`입니다. 이 예측은 승인·토큰·새 프로젝트가 아니며, 쓰기 권한이나 미래 파일 충돌을 확인 또는 보장하지 않습니다. 이 모드에는 적용 도구가 없고 호출은 저장 JSON만 읽습니다.
+
+### 내보내기 형식의 저장 정보 진단
+
+`--enable-range-compatibility`를 명시한 로컬 모드에서만 `inspect_range_export_compatibility`가 추가됩니다. 정확한 프로젝트 리비전과 반개구간 프레임 범위로 H.264 MP4와 ProRes 422 MOV의 저장 타임라인 조건을 검사합니다. 구간 내 잠재 기여가 없는 경우, 저장 자산 참조 누락, 소스 프레임 범위 오류, 이 검증기가 처리하지 못하는 효과나 전환 배치 등에 고정 상태·이유를 표시합니다. HEVC와 ProRes 4444 알파는 이 검증 범위 밖이므로 `not_checked`입니다. `metadata_match`는 지원되는 순수 검사에 맞았다는 뜻으로 파일·코덱 가용성, 전체 효과 지원, 성공적인 디코딩이나 내보내기를 뜻하지 않습니다. 실제 미디어 폴더와 인코더를 열지 않고 작업이나 파일을 만들지 않으며, 미디어 경로나 외부 링크를 반환하지 않습니다. 실제 원본 파일 메타데이터 검사가 필요한 기존 별도 구간 계획과 다르며, 기존 승인·실행 도구에 결합되지 않습니다.
