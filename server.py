@@ -716,7 +716,7 @@ def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
 
 
-def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None,private_mp4_import=False,private_png_import=False,private_wav_import=False):
+def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None,private_mp4_import=False,private_png_import=False,private_wav_import=False,private_sequence_import=False):
     media_dir=MEDIA if media_dir is None else media_dir
     ext=source_ext or Path(name).suffix.lower()
     private_count=sum((private_mp4_import,private_png_import,private_wav_import))
@@ -726,7 +726,14 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         or private_png_import and ext!='.png'
         or private_wav_import and ext!='.wav'):
         raise ValueError('Private media staging required')
-    registration_input=private_mp4_input if private_mp4_import else file_input
+    if private_sequence_import:
+        if media_dir==MEDIA or ext!='.mov' or any((private_mp4_import,private_png_import,private_wav_import)):
+            raise ValueError('Private generated MOV staging required')
+        def registration_input(extension):
+            if extension!='.mov':raise ValueError('Private generated MOV staging required')
+            return file_input(extension)+['-enable_drefs','0','-use_absolute_path','0']
+    else:
+        registration_input=private_mp4_input if private_mp4_import else file_input
     input_args=registration_input(ext)
     result=subprocess.run([FFPROBE,'-v','error',*input_args,'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
     if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
@@ -734,6 +741,9 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     videos=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
     primary_audio=next((s for s in streams if s.get('codec_type')=='audio'),None)
     audio=primary_audio is not None
+    if private_sequence_import and (len(streams)!=1 or len(videos)!=1 or
+            videos[0].get('codec_name')!='qtrle' or videos[0].get('pix_fmt')!='rgb24'):
+        raise ValueError('Private generated QTRLE MOV required')
     if not videos and not audio: raise ValueError('지원하는 이미지·영상·오디오 트랙이 없어요.')
     v=videos[0] if videos else {}
     kind='image' if videos and ext in IMG_EXT else 'video' if videos else 'audio'
@@ -824,7 +834,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         asset['previewFilename']=preview
         asset['previewUrl']='/preview/'+id_
     write_json(media_dir/(id_+'.json'),asset)
-    if private_mp4_import or private_png_import or private_wav_import:
+    if private_mp4_import or private_png_import or private_wav_import or private_sequence_import:
         return {k:v for k,v in asset.items() if k not in ("filename","previewFilename")}
     return asset_public(asset)
 
@@ -3033,7 +3043,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(400,{'error':'승인된 영상 ID 형식이 맞지 않아요.'})
                 try:
                     asset,_=read_asset(ident)
-                    if asset.get('mcpApprovedVideoImport') is not True or asset.get('type')!='video':
+                    if (asset.get('mcpApprovedVideoImport') is not True and asset.get('mcpApprovedPngSequence') is not True
+                        or asset.get('type')!='video'):
                         raise ValueError('not approved')
                 except (OSError,ValueError,KeyError,TypeError):
                     return self.payload(404,{'error':'승인된 등록 영상을 찾지 못했어요.'})

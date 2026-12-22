@@ -10,6 +10,7 @@ from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
     '--approve-vector-rectangle-bounds-copy',
+    '--approve-png-sequence',
     '--approve-short-proxy',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
@@ -48,6 +49,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
+                '--approve-png-sequence':('1'*32,'24','["'+'2'*64+'","'+'3'*64+'"]'),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-source-technical':('project','asset',rev),
@@ -279,6 +281,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['short_native_proxy_generation'],'bounded')
                 self.assertEqual(gaps['native_source_technical_inspection'],'bounded')
                 self.assertEqual(gaps['native_png_import'],'bounded')
+                self.assertEqual(gaps['native_small_png_sequence'],'bounded')
                 self.assertEqual(gaps['native_media_bin_assignment'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')

@@ -10,7 +10,7 @@ MAX_PNG_BYTES=8*1024**2
 PNG_MAGIC=b'\x89PNG\r\n\x1a\n'
 
 
-def _shape(path):
+def _shape(path, *, opaque_sequence=False):
     raw=path.read_bytes()
     if len(raw)>MAX_PNG_BYTES or not raw.startswith(PNG_MAGIC):
         raise ReadFault('PNG_IMPORT_UNSUPPORTED')
@@ -30,7 +30,7 @@ def _shape(path):
         offset=end
         if tag==b'IHDR' and index==0 and size==13:
             w,h,depth,color,compression,filtering,interlace=struct.unpack('>IIBBBBB',data)
-            if not 1<=w<=1920 or not 1<=h<=1080 or (depth,color,compression,filtering,interlace)!=(8,6,0,0,0):
+            if not 1<=w<=1920 or not 1<=h<=1080 or (depth,compression,filtering,interlace)!=(8,0,0,0) or color not in ((0,2) if opaque_sequence else (6,)):
                 raise ReadFault('PNG_IMPORT_UNSUPPORTED')
             dimensions=(w,h)
         elif tag==b'IDAT' and dimensions and size:
@@ -41,7 +41,7 @@ def _shape(path):
         else:raise ReadFault('PNG_IMPORT_UNSUPPORTED')
     if not ended:raise ReadFault('PNG_IMPORT_UNSUPPORTED')
     w,h=dimensions
-    stride=w*4+1
+    stride=w*{0:1,2:3,6:4}[color]+1
     expected=stride*h
     inflater=zlib.decompressobj()
     try:decoded=inflater.decompress(b''.join(idat),expected+1)

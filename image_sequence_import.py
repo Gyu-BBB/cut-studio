@@ -102,6 +102,27 @@ def jpeg_dimensions(path, ffprobe):
     return video.get('width',0),video.get('height',0)
 
 
+def encode_sequence(root,ext,codec,fps,frame_count,ffmpeg,ffprobe,*,threads=2,encode_timeout=90):
+    """Native encoder shared only with callers that stage canonical local filenames."""
+    output=root/'sequence.mov'
+    result=subprocess.run([ffmpeg,'-v','error','-nostdin','-xerror','-protocol_whitelist','file',
+        '-f','image2','-pattern_type','sequence','-framerate',str(fps),
+        '-start_number','1','-start_number_range','1','-err_detect','explode','-c:v',
+        'png' if codec=='png' else 'mjpeg','-i',str(root/f'%04d.{ext}'),
+        '-map','0:v:0','-map_metadata','-1','-an','-threads',str(threads),'-c:v','qtrle','-pix_fmt','rgb24',str(output)],
+        capture_output=True,timeout=encode_timeout)
+    if result.returncode or not output.is_file():raise ValueError(ENCODE)
+    result=subprocess.run([ffprobe,'-v','error','-protocol_whitelist','file','-f','mov','-select_streams','v:0',
+        '-show_entries','stream=nb_frames,avg_frame_rate,duration','-of','json',str(output)],
+        capture_output=True,timeout=5)
+    rows_out=json.loads(result.stdout or b'{}').get('streams',[])
+    if result.returncode or len(rows_out)!=1:raise ValueError(ENCODE)
+    row=rows_out[0]
+    if row.get('nb_frames')!=str(frame_count) or row.get('avg_frame_rate')!=f'{fps}/1' or abs(float(row.get('duration',0))-frame_count/fps)>1e-5:
+        raise ValueError(ENCODE)
+    return output
+
+
 def dispatch(handler, store_media, ffmpeg, ffprobe, media, asset_id):
     count=int(handler.headers.get('Content-Length','0'))
     try:
@@ -126,22 +147,7 @@ def dispatch(handler, store_media, ffmpeg, ffprobe, media, asset_id):
                 if not 1<=w<=3840 or not 1<=h<=3840 or w*h*len(rows)>MAX_PIXELS or (dims and current!=dims):
                     raise ValueError(RASTER)
                 dims=current
-            output=root/'sequence.mov'
-            result=subprocess.run([ffmpeg,'-v','error','-nostdin','-xerror','-protocol_whitelist','file',
-                '-f','image2','-pattern_type','sequence','-framerate',str(fps),
-                '-start_number','1','-start_number_range','1','-err_detect','explode','-c:v',
-                'png' if codec=='png' else 'mjpeg','-i',str(root/f'%04d.{ext}'),
-                '-map','0:v:0','-map_metadata','-1','-an','-threads','2','-c:v','qtrle','-pix_fmt','rgb24',str(output)],
-                capture_output=True,timeout=90)
-            if result.returncode or not output.is_file():raise ValueError(ENCODE)
-            result=subprocess.run([ffprobe,'-v','error','-protocol_whitelist','file','-f','mov','-select_streams','v:0',
-                '-show_entries','stream=nb_frames,avg_frame_rate,duration','-of','json',str(output)],
-                capture_output=True,timeout=5)
-            rows_out=json.loads(result.stdout or b'{}').get('streams',[])
-            if result.returncode or len(rows_out)!=1:raise ValueError(ENCODE)
-            row=rows_out[0]
-            if row.get('nb_frames')!=str(len(rows)) or row.get('avg_frame_rate')!=f'{fps}/1' or abs(float(row.get('duration',0))-len(rows)/fps)>1e-5:
-                raise ValueError(ENCODE)
+            output=encode_sequence(root,ext,codec,fps,len(rows),ffmpeg,ffprobe)
             try:
                 asset=store_media(output,asset_id,label+'.mov')
             except (ValueError,OSError,subprocess.SubprocessError):

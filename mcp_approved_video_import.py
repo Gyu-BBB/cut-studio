@@ -139,7 +139,7 @@ class _ApprovedStagedImportStore(ProjectStore):
     def _publish(self,asset_id,entries):
         fd=self._media_fd
         pending=[]
-        first=None
+        linked=[]
         try:
             for source,ext,cap in entries:
                 name='.cutstudio-mcp-import-'+uuid4().hex+'.pending'
@@ -153,16 +153,16 @@ class _ApprovedStagedImportStore(ProjectStore):
             self._privacy()
             for name,target in pending: # metadata is the final registration marker
                 os.link(name,target,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
-                if first is None:first=(name,target)
+                linked.append((name,target))
             self._used=True
         finally:
-            if not self._used and first:
-                name,target=first
-                try:
-                    a=os.stat(name,dir_fd=fd,follow_symlinks=False)
-                    b=os.stat(target,dir_fd=fd,follow_symlinks=False)
-                    if (a.st_dev,a.st_ino)==(b.st_dev,b.st_ino):os.unlink(target,dir_fd=fd)
-                except FileNotFoundError:pass
+            if not self._used:
+                for name,target in reversed(linked):
+                    try:
+                        a=os.stat(name,dir_fd=fd,follow_symlinks=False)
+                        b=os.stat(target,dir_fd=fd,follow_symlinks=False)
+                        if (a.st_dev,a.st_ino)==(b.st_dev,b.st_ino):os.unlink(target,dir_fd=fd)
+                    except FileNotFoundError:pass
             for name,_ in pending:
                 try:os.unlink(name,dir_fd=fd)
                 except OSError:pass

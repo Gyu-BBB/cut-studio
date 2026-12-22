@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
     ('--approve-short-proxy',('apply_approved_short_proxy',),'approved_short_proxy_only',True,True,'One exact private 320x180 H.264 MP4 proxy up to one second; no overwrite or asset data returned.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
@@ -234,6 +235,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_small_png_sequence','bounded','Two to four fixed-hash same-size PNGs at 24 or 30 fps, native lossless video and browser preview registration.'),
     ('native_source_technical_inspection','bounded','Redacted format and declared clock facts on one exact registered saved video; no decoder or playback claim.'),
     ('short_native_proxy_generation','bounded','One exact approved and validated short native proxy; no general proxy queue, cancellation, thumbnail or other file reads.'),
     ('native_media_bin_assignment','bounded','One native existing-folder assignment per exact approval; no folder creation or deletion, batch edits, or search.'),
