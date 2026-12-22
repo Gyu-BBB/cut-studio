@@ -255,3 +255,28 @@ nice -n 12 python3 -B qa/check_mask_lk_consensus.py /tmp/cut-qa-mask-lk-consensu
 # 전체 고정 평가에는 위 명령 뒤 아래 순서로 원본 파일 10개를 전달:
 # duck ball dive pivot caterpillar snail rabbit butterfly pendula squirrels
 ```
+
+## 독립 대조: CSRT 상자 추적 후보 (앱에는 반영하지 않음)
+
+같은 로컬 OpenCV 4.11에 있던 [CSRT](https://docs.opencv.org/5.0/main_modules/classcv_1_1TrackerCSRT.html)
+경로도 따로 시험했습니다. 희소 특징점을 쓰는 LK와 달리 상자 전체의
+위치·크기를 찾습니다. 순방향으로 첫 원본 패치와 계속 같은지 검사한 뒤,
+마지막 상자에서 새 트래커로 전체 역방향도 돌려 일치해야 결과를 남깁니다.
+각도 추정, 재획득, 가려진 구간 보간을 하지 않습니다.
+
+독립적인 합성 이동·크기 변화 자료에서 중심 최대 1.581px, 배율 최대 오차
+0.0857을 확인했습니다. 회색으로 가린 첫 프레임인 표본 7에서 거절했습니다.
+그 뒤 고정 코드·기준으로 같은 10개 원본을 비교한 결과 **완전 통과 0편,
+일부 미달 1편, 거절 9편**입니다. 토끼만 궤적을 반환했으나 108·120번
+표식이 어긋났고, IoU 중앙값 0.756과 최대 중심 7.616px를 기록했습니다.
+대부분은 첫 원본 패치와의 일치가 끊겼거나 시작 마스크 내 신호 자체가
+부족했습니다. 새로 완전 통과한 원본이 없어 이 방법은 앱에 넣지 않았습니다.
+
+```sh
+OPENCV=/opt/homebrew/opt/opencv  # 기존 설치만 사용
+c++ -std=c++17 -O2 -I"$OPENCV/include/opencv4" qa/mask_csrt_consensus.cpp \
+  -L"$OPENCV/lib" -lopencv_core -lopencv_imgproc -lopencv_tracking \
+  -o /tmp/cut-qa-mask-csrt-consensus
+nice -n 12 python3 -B qa/check_mask_csrt_consensus.py /tmp/cut-qa-mask-csrt-consensus
+# 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
+```

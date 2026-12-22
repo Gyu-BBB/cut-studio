@@ -107,7 +107,8 @@ def score(name,spec,out,width,height):
     misses=[n for n,iou,err in rows if iou<.65 or err>10]
     return {'name':name,'status':'partial' if misses or occluded else 'complete','medianIoU':round(statistics.median(i for _,i,_ in rows),3),
             'maxCenterPx':round(max(e for _,_,e in rows),3),'missFrames':misses,'unsuppressedOccludedFrames':occluded,
-            'firstPoints':out['seedPoints'],'lastPoints':out['finalPoints']}
+            **({'firstPoints':out['seedPoints'],'lastPoints':out['finalPoints']} if 'seedPoints' in out
+               else {'minAppearance':round(out['minAppearance'],4)})}
 
 
 def corpus(binary, files):
