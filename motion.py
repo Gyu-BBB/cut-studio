@@ -27,7 +27,10 @@ def normalize_motion(value):
         a = _unit(source.get('curveA'), 0.0)
         b = _unit(source.get('curveB'), 1.0)
         row = {'t':when, 'x':_unit(source.get('x'), .5), 'y':_unit(source.get('y'), .5),
-               'ease':mode if isinstance(mode, str) and mode in EASES else 'linear'}
+               'ease':mode if isinstance(mode, str) and (mode in EASES or mode=='bezier') else 'linear'}
+        if mode=='bezier':
+            row['bezier1']=_unit(source.get('bezier1'), .2)
+            row['bezier2']=max(row['bezier1'], _unit(source.get('bezier2'), .8))
         if b-a>0.00000002 and (a!=0 or b!=1):
             row.update(curveA=a,curveB=b)
         points[when] = row
@@ -38,7 +41,9 @@ def _n(x):
     return f'{x:.12f}'
 
 
-def _ease(mode, s):
+def _ease(mode, s, p1=.2, p2=.8):
+    if mode == 'bezier':
+        return 3*p1*s*(1-s)**2+3*p2*s*s*(1-s)+s**3
     if mode == 'easeIn':
         return s*s
     if mode == 'easeOut':
@@ -48,7 +53,10 @@ def _ease(mode, s):
     return s
 
 
-def _ease_expr(mode, s):
+def _ease_expr(mode, s, p1=.2, p2=.8):
+    if mode == 'bezier':
+        # Horner form for the cubic with equally spaced time handles.
+        return f'(({s})*({_n(3*p1)}+({s})*({_n(3*p2-6*p1)}+({s})*{_n(1+3*p1-3*p2)})))'
     if mode == 'easeIn':
         return f'pow({s},2)'
     if mode == 'easeOut':
@@ -75,9 +83,10 @@ def overlay_position(keys, start, duration):
                 u = f'clip((t-{_n(ta)})/{_n(tb-ta)},0,1)'
                 a,b=left.get('curveA',0.0),left.get('curveB',1.0)
                 # Cubic easing is normalized after splitting inside an existing segment.
-                ea,eb=_ease(mode,a),_ease(mode,b)
+                handles=left.get('bezier1',.2),left.get('bezier2',.8)
+                ea,eb=_ease(mode,a,*handles),_ease(mode,b,*handles)
                 if eb-ea > 1e-12:
-                    p=_ease_expr(mode,f'({_n(a)}+{_n(b-a)}*{u})')
+                    p=_ease_expr(mode,f'({_n(a)}+{_n(b-a)}*{u})',*handles)
                     p=f'(({p}-{_n(ea)})/{_n(eb-ea)})'
                 else:
                     p=u
