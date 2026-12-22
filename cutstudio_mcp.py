@@ -2662,6 +2662,43 @@ BrushDabCenter = Annotated[int, Field(strict=True, ge=26, le=1254)]
 BrushDabColor = Literal['#ff0000','#00ff00','#0000ff']
 
 
+StampCloneCoordinate = Annotated[int, Field(strict=True, ge=0, le=511)]
+StampCloneRadius = Annotated[int, Field(strict=True, ge=2, le=32)]
+
+
+class StampCloneArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    source_x: StampCloneCoordinate
+    source_y: StampCloneCoordinate
+    target_x: StampCloneCoordinate
+    target_y: StampCloneCoordinate
+    radius: StampCloneRadius
+    source_sha256: LinkedRasterDigest
+    expected_revision: Revision
+
+
+class StampCloneFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    radius: StampCloneRadius
+    filesVerified: bool
+
+
+class StampClonePreview(StampCloneFields):
+    kind: Literal['stamp_clone_preview']
+
+
+class StampCloneCopy(StampCloneFields):
+    kind: Literal['stamp_clone_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class BrushDabAddArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -4985,6 +5022,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_linked_raster_source_copy': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_COPY_ARGUMENTS'),
         'preview_vector_rectangle_bounds': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_PREVIEW_ARGUMENTS'),
         'apply_approved_vector_rectangle_bounds_copy': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_COPY_ARGUMENTS'),
+        'preview_stamp_clone': (TypeAdapter(StampCloneArguments),StampCloneArguments.__required_keys__, 'INVALID_STAMP_CLONE_ARGUMENTS'),
+        'apply_approved_stamp_clone_copy': (TypeAdapter(StampCloneArguments),StampCloneArguments.__required_keys__, 'INVALID_STAMP_CLONE_ARGUMENTS'),
         'preview_brush_dab_add': (TypeAdapter(BrushDabAddArguments),BrushDabAddArguments.__required_keys__, 'INVALID_BRUSH_DAB_ADD_ARGUMENTS'),
         'apply_approved_brush_dab_add_copy': (TypeAdapter(BrushDabAddArguments),BrushDabAddArguments.__required_keys__, 'INVALID_BRUSH_DAB_ADD_ARGUMENTS'),
         'preview_brush_dab_remove': (TypeAdapter(BrushDabRemoveArguments),BrushDabRemoveArguments.__required_keys__, 'INVALID_BRUSH_DAB_ARGUMENTS'),
@@ -5398,6 +5437,8 @@ def create_server(
     allow_linked_raster_source_copy=False,
     allow_vector_rectangle_bounds_preview=False,
     allow_vector_rectangle_bounds_copy=False,
+    allow_stamp_clone_preview=False,
+    allow_stamp_clone_copy=False,
     allow_brush_dab_add_preview=False,
     allow_brush_dab_add_copy=False,
     allow_brush_dab_remove_preview=False,
@@ -5642,6 +5683,8 @@ def create_server(
         allow_linked_raster_source_copy,
         allow_vector_rectangle_bounds_preview,
         allow_vector_rectangle_bounds_copy,
+        allow_stamp_clone_preview,
+        allow_stamp_clone_copy,
         allow_brush_dab_add_preview,
         allow_brush_dab_add_copy,
         allow_brush_dab_remove_preview,
@@ -5806,6 +5849,7 @@ def create_server(
         'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
         'Cut Studio Approved Linked Raster Source Copy' if allow_linked_raster_source_copy else
         'Cut Studio Approved Vector Rectangle Bounds Copy' if allow_vector_rectangle_bounds_copy else
+        'Cut Studio Approved Stamp Clone Copy' if allow_stamp_clone_copy else
         'Cut Studio Approved Brush Dab Add Copy' if allow_brush_dab_add_copy else
         'Cut Studio Approved Brush Dab Remove Copy' if allow_brush_dab_remove_copy else
         'Cut Studio Approved Region Rectangle Fill Copy' if allow_region_rectangle_fill_copy else
@@ -7810,6 +7854,35 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,bounds,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_stamp_clone_preview or allow_stamp_clone_copy:
+        from mcp_stamp_clone import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_stamp_clone(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 source_x:StampCloneCoordinate,source_y:StampCloneCoordinate,target_x:StampCloneCoordinate,
+                                 target_y:StampCloneCoordinate,radius:StampCloneRadius,source_sha256:LinkedRasterDigest,
+                                 expected_revision:Revision)->StampClonePreview:
+            """Check one clone geometry on a saved plain artwork clip; no image reads."""
+            try:return preview_saved(store,project_id,clip_id,track_id,source_x,source_y,target_x,target_y,
+                                     radius,source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_stamp_clone_copy:
+        from mcp_stamp_clone import ApprovedStampCloneCopyStore
+        if not isinstance(store,ApprovedStampCloneCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_stamp_clone_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                             source_x:StampCloneCoordinate,source_y:StampCloneCoordinate,target_x:StampCloneCoordinate,
+                                             target_y:StampCloneCoordinate,radius:StampCloneRadius,source_sha256:LinkedRasterDigest,
+                                             expected_revision:Revision)->StampCloneCopy:
+            """Add one approved native clone circle to a retouch layer on verified geometric artwork."""
+            try:return store.apply(project_id,clip_id,track_id,source_x,source_y,target_x,target_y,radius,
+                                   source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_brush_dab_add_preview or allow_brush_dab_add_copy:
         from mcp_brush_dab_add import preview_saved
 
@@ -9262,6 +9335,11 @@ def main():
     modes.add_argument('--approve-vector-rectangle-bounds-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','BOUNDS_JSON','REVISION'),
                        help='Approve exact native vector rectangle bounds in hundredths of a percent, private copy only.')
+    modes.add_argument('--enable-stamp-clone-preview',action='store_true',
+                       help='Preview geometry for one approved native geometric artwork clone stamp.')
+    modes.add_argument('--approve-stamp-clone-copy',nargs=10,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SOURCE_X','SOURCE_Y','TARGET_X','TARGET_Y','RADIUS','PNG_SHA256','REVISION'),
+                       help='Approve one source/target/radius clone in a private new artwork project.')
     modes.add_argument('--enable-brush-dab-add-preview',action='store_true',
                        help='Preview eligibility for adding one isolated native brush dab.')
     modes.add_argument('--approve-brush-dab-add-copy',nargs=9,action='append',
@@ -10263,6 +10341,15 @@ def main():
             pid,cid,tid,raw,rev=args.approve_vector_rectangle_bounds_copy[0]
             bounds=_approved_edit_list(raw,VectorRectBounds,'INVALID_VECTOR_RECT_COPY_APPROVAL')
             store=ApprovedVectorRectangleBoundsCopyStore(args.data_root,(pid,cid,tid,bounds,rev))
+        elif args.approve_stamp_clone_copy is not None:
+            from mcp_stamp_clone import ApprovedStampCloneCopyStore
+            if len(args.approve_stamp_clone_copy)!=1:
+                raise ReadFault('INVALID_STAMP_CLONE_COPY_APPROVAL')
+            pid,cid,tid,sx,sy,tx,ty,radius,digest,rev=args.approve_stamp_clone_copy[0]
+            points=(sx,sy,tx,ty,radius)
+            if any(not (1<=len(p)<=3 and p.isascii() and p.isdigit()) for p in points):
+                raise ReadFault('INVALID_STAMP_CLONE_COPY_APPROVAL')
+            store=ApprovedStampCloneCopyStore(args.data_root,(pid,cid,tid,*(int(p) for p in points),digest,rev))
         elif args.approve_brush_dab_add_copy is not None:
             from mcp_brush_dab_add import ApprovedBrushDabAddCopyStore
             if len(args.approve_brush_dab_add_copy)!=1:
@@ -10730,6 +10817,8 @@ def main():
                       allow_linked_raster_source_copy=args.approve_linked_raster_source_copy is not None,
                       allow_vector_rectangle_bounds_preview=args.enable_vector_rectangle_bounds_preview,
                       allow_vector_rectangle_bounds_copy=args.approve_vector_rectangle_bounds_copy is not None,
+                      allow_stamp_clone_preview=args.enable_stamp_clone_preview,
+                      allow_stamp_clone_copy=args.approve_stamp_clone_copy is not None,
                       allow_brush_dab_add_preview=args.enable_brush_dab_add_preview,
                       allow_brush_dab_add_copy=args.approve_brush_dab_add_copy is not None,
                       allow_brush_dab_remove_preview=args.enable_brush_dab_remove_preview,

@@ -138,6 +138,8 @@ MODES=(
     ('--approve-linked-raster-source-copy',('preview_linked_raster_source','apply_approved_linked_raster_source_copy'),'approved_copy_only',True,True,'Replace or restore one compatible registered PNG by exact digest in a private copy; never write the media or original project.'),
     ('--enable-vector-rectangle-bounds-preview',('preview_vector_rectangle_bounds',),'read_only',False,False,'Preview one native pixel-aligned filled rectangle move or resize without opening assets.'),
     ('--approve-vector-rectangle-bounds-copy',('preview_vector_rectangle_bounds','apply_approved_vector_rectangle_bounds_copy'),'approved_copy_only',True,True,'Write one derived native rectangle PNG and edited vector metadata only in a new private project; preserve originals.'),
+    ('--enable-stamp-clone-preview',('preview_stamp_clone',),'read_only',False,False,'Check one native clone geometry request without opening media.'),
+    ('--approve-stamp-clone-copy',('preview_stamp_clone','apply_approved_stamp_clone_copy'),'approved_copy_only',True,True,'Clone one exact isolated circle to a visible native retouch layer on verified opaque two-color artwork in a private copy.'),
     ('--enable-brush-dab-add-preview',('preview_brush_dab_add',),'read_only',False,False,'Check eligibility of one new isolated native brush dab without media reads.'),
     ('--approve-brush-dab-add-copy',('preview_brush_dab_add','apply_approved_brush_dab_add_copy'),'approved_copy_only',True,True,'Paint one fixed native mouse dab into an approved empty area of transparent artwork in a private copy.'),
     ('--enable-brush-dab-remove-preview',('preview_brush_dab_remove',),'read_only',False,False,'Check eligibility of one isolated editable native brush dab without media reads.'),

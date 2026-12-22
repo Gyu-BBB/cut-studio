@@ -12,6 +12,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-psd-pixel-layers',
     '--approve-psd-composite-import',
+    '--approve-stamp-clone-copy',
     '--approve-brush-dab-add-copy',
     '--approve-still-psd-export',
     '--approve-brush-dab-remove-copy',
@@ -139,6 +140,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-title-motion-recipe-copy':('project','clip','v1','lower','36',rev),
                 '--approve-linked-raster-source-copy':('project','clip','v1','asset','0'*64,rev),
                 '--approve-vector-rectangle-bounds-copy':('project','clip','v1','{"x":2500,"y":2500,"width":2500,"height":2500}',rev),
+                '--approve-stamp-clone-copy':('project','clip','v1','80','90','240','90','16','0'*64,rev),
                 '--approve-brush-dab-add-copy':('project','clip','v1','640','360','#00ff00','48','0'*64,rev),
                 '--approve-brush-dab-remove-copy':('project','clip','v1','1','0'*64,rev),
                 '--approve-region-rectangle-fill-copy':('project','clip','v1','{"x":2500,"y":2500,"width":5000,"height":5000}','#219bea','0'*64,rev),
@@ -291,6 +293,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-title-motion-recipe-preview',
                     '--enable-linked-raster-source-preview',
                     '--enable-vector-rectangle-bounds-preview',
+                    '--enable-stamp-clone-preview',
                     '--enable-brush-dab-add-preview',
                     '--enable-brush-dab-remove-preview',
                     '--enable-region-rectangle-fill-preview',
