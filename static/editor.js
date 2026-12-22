@@ -1549,7 +1549,7 @@
     window.CutStudioStabilization.render($('inspector'),clip,project.fps,stabilizeClip,updateClip);
     window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
-    window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip.assetId));
+    window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip?.assetId));
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
     window.CutStudioEffectPackages?.render($('inspector'),clip,updateClip);
