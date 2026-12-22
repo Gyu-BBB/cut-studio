@@ -11,7 +11,8 @@ const upper=[
  [65535,0,0,32768],[0,65535,0,26666],[40000,12000,55555,34878],[32000,38000,48000,65535],
  [13800,23000,37800,0],[40000,30000,19000,0],[41000,32000,17000,0],[15000,21000,65535,1]
 ];
-const stacked=process.env.CUT_STUDIO_LINEAR_STACK==='1';
+const persistent=process.env.CUT_STUDIO_STILL_COLOR==='1';
+const stacked=persistent||process.env.CUT_STUDIO_LINEAR_STACK==='1';
 const middle=lower.map(([r,g,b,a],i)=>[g,b,r,i===4?0:i===7?1:32183]);
 const top=upper.map(([r,g,b,a],i)=>[b,r,g,i===4?0:i===7?5:53921]);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -86,12 +87,28 @@ with open(sys.argv[1],'wb') as f:
    }
   }
   assert.ok((await request('save',spec)).ok);
-  const savedPath=path.join(c.store,'projects',id+'.cutstudio.json'),saved=fs.readFileSync(savedPath);
+  const savedPath=path.join(c.store,'projects',id+'.cutstudio.json'),savedBefore=fs.readFileSync(savedPath);let saved=savedBefore;
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
   await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(name=>document.querySelector('#project-name').value===name,{},label);
   const dir=path.join(c.store,'proof-download');fs.mkdirSync(dir);
   await (await p.createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
-  await p.click('#open-still-formats');await p.select('#still-format-select','srgbLinear16');
+  await p.click('#open-still-formats');
+  if(persistent){
+   assert.equal(await p.$eval('#still-format-select',e=>e.value),'png');
+   await p.click('#still-working-color');
+   assert.equal(await p.$eval('#still-format-select',e=>e.value),'srgbLinear16');
+   await p.click('#close-still-formats');await p.waitForFunction(()=>!document.querySelector('#still-format-dialog').open);
+   const saving=p.waitForResponse(r=>r.url().endsWith('/api/save')&&r.ok());
+   await p.click('#project-save');await saving;
+   await p.waitForFunction(()=>!document.querySelector('#project-save').disabled);
+   saved=fs.readFileSync(savedPath);assert.equal(JSON.parse(saved).stillWorkingColor,'srgb-linear-16');
+   await p.reload({waitUntil:'networkidle0'});
+   await p.waitForFunction(name=>document.querySelector('#project-name').value===name,{},label);
+   await p.click('#open-still-formats');
+   assert.ok(await p.$eval('#still-working-color',e=>e.checked));
+   assert.ok(await p.$eval('#still-format-select',e=>e.disabled));
+   assert.equal(await p.$eval('#still-format-select',e=>e.value),'srgbLinear16');
+  }else await p.select('#still-format-select','srgbLinear16');
   assert.match(await p.$eval('#still-format-hint',x=>x.textContent),/선형광/);
   const rendered=p.waitForResponse(r=>r.url().endsWith('/api/srgb16-linear-frame'));
   await p.click('#preview-srgb16-linear');const result=await rendered;assert.equal(result.status(),200);
@@ -131,11 +148,29 @@ with open(sys.argv[1],'wb') as f:
    const invalid={...spec,clips:[spec.clips[0],{...spec.clips[1],...patch}]};
    assert.equal((await request('srgb16-linear-frame',{project:invalid,frame:0})).status,400);
   }
+  if(persistent){
+   fs.unlinkSync(output);
+   await p.click('#export-frame-png');
+   for(let i=0;i<140&&!fs.existsSync(output);i++)await sleep(50);
+   assert.deepEqual(fs.readFileSync(output),encoded,'ordinary Frame PNG honors project setting');
+   const invalid={...spec,stillWorkingColor:'wide-unknown'};
+   assert.equal((await request('save',invalid)).status,400);
+   // Timelines may be saved with a source that the strict still compositor
+   // cannot manage, but its ordinary quick command must not silently switch modes.
+   const ineligible={...JSON.parse(saved),clips:spec.clips.map((c,i)=>i?c:{...c,assetId:assets[2].id})};
+   assert.ok((await request('save',ineligible)).ok);fs.unlinkSync(output);
+   await p.reload({waitUntil:'networkidle0'});
+   await p.waitForFunction(name=>document.querySelector('#project-name').value===name,{},label);
+   const refused=p.waitForResponse(r=>r.url().endsWith('/api/srgb16-linear-frame')&&r.status()===400);
+   await p.click('#export-frame-png');await refused;
+   assert.deepEqual(fs.readdirSync(dir),['proof.icc']);
+   assert.ok((await request('save',JSON.parse(saved))).ok);
+  }
   assert.deepEqual(fs.readFileSync(savedPath),saved);
   assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),[]);
   for(const [i,asset] of assets.entries())assert.deepEqual(fs.readFileSync(path.join(c.store,'media',asset.id+'.png')),originals[i]);
   assert.deepEqual(c.errors,[]);
   console.log(JSON.stringify({actualMacDownload:true,RGBA16:true,patches:8,worstCodeValue:worst,
-    alphaWordsExact:true,proofClipsOnlyAtEnd:true,untouchedSRGBWords:true,screenMatchesSavedProof:true,stackLayers:stacked?4:2}));
+    alphaWordsExact:true,proofClipsOnlyAtEnd:true,untouchedSRGBWords:true,screenMatchesSavedProof:true,stackLayers:stacked?4:2,projectWorkingColorSaved:persistent}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

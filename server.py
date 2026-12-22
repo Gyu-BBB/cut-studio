@@ -1019,6 +1019,11 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    still_color=d.get('stillWorkingColor')
+    if still_color is not None:
+        if still_color!='srgb-linear-16' or tuple(frame)!=(1280,720):
+            raise ValueError('이 프로젝트의 정지 이미지 작업 색상 설정은 지원하지 않아요.')
+        result['stillWorkingColor']=still_color
     raw_edl=d.get('edlExchange')
     meta=edl.exchange_meta(raw_edl,fps,assets)
     if isinstance(raw_edl,dict) and raw_edl.get('dfConform') is True and not meta:

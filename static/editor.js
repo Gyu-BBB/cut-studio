@@ -3590,7 +3590,9 @@
     const local=(ko,en)=>locale()==='en-US'?en:ko;
     const refresh=()=>{
       png.textContent=local('프레임 PNG','Frame PNG');
-      png.title=local('현재 합성 프레임을 투명 배경 PNG로 저장','Save the current composite as a transparent PNG');
+      png.title=project.stillWorkingColor==='srgb-linear-16'?
+        local('프로젝트 색상으로 16비트 PNG 저장','Save a 16-bit PNG using the project color setting'):
+        local('현재 합성 프레임을 투명 배경 PNG로 저장','Save the current composite as a transparent PNG');
     };
     if(viewer){
       const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
@@ -3606,7 +3608,7 @@
         if(!response.ok){
           const body=await response.json().catch(()=>({}));
           throw Error(local(body.error||'sRGB 프루프 PNG를 저장하지 못했어요.',
-            linear16?'16-bit linear-light sRGB proof requires up to two tagged 720p RGBA16 PNGs at integer positions, without effects.':
+            linear16?'16-bit linear-light sRGB proof requires up to four tagged 720p RGBA16 PNGs at integer positions with normal blending and no effects.':
             transparent?'Transparent sRGB proof requires up to two tagged RGBA PNGs at native size and integer positions without effects.':
             'sRGB proof requires opaque tagged stills at their native size and integer positions without effects.'));
         }
@@ -3614,14 +3616,27 @@
           (!linear16||Math.min(frameCount(playhead),frameCount(anim())-1)===frameIndex)};
       };
       window.CutStudioStillFormats?.mount({getFrameLayers,getSrgbFrame,notify,pngButton:png,onOpen:stop,
-        canOpen:()=>!png.disabled&&!$('psd-layered-export')?.disabled});
+        canOpen:()=>!png.disabled&&!$('psd-layered-export')?.disabled,
+        workingColor:enable=>{
+          const supported=project.width===1280&&project.height===720;
+          if(typeof enable==='boolean'&&supported){
+            mutate(()=>{
+              if(enable)project.stillWorkingColor='srgb-linear-16';
+              else delete project.stillWorkingColor;
+            });
+            refresh();
+          }
+          return {id:project.id,supported,active:project.stillWorkingColor==='srgb-linear-16'};
+        }});
       png.addEventListener('click',async()=>{
         if(png.disabled)return;
         png.disabled=true;
         try{
-          const result=await getFrameLayers({png:true});
+          const linear=project.stillWorkingColor==='srgb-linear-16';
+          const result=linear?await getSrgbFrame(false,true):await getFrameLayers({png:true});
+          if(linear&&!result.isCurrent())throw Error(local('프로젝트가 바뀌어 저장하지 않았어요.','The project changed; the frame was not saved.'));
           const url=URL.createObjectURL(result.blob),link=el('a',null);
-          link.href=url;link.download='cut-studio-frame-'+String(result.frame).padStart(6,'0')+'.png';
+          link.href=url;link.download='cut-studio-frame-'+String(result.frame).padStart(6,'0')+(linear?'-srgb16-linear.png':'.png');
           link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
           notify(local('현재 프레임을 PNG로 저장했어요.','Saved the current frame as PNG.'));
         }catch(e){alertError(e);}

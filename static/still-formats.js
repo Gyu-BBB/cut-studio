@@ -55,7 +55,7 @@
       success:'Saved the current frame as {0}.',failure:'Could not save the current frame.',
     }
   };
-  function mount({getFrameLayers,getSrgbFrame,notify,canOpen,onOpen,pngButton}){
+  function mount({getFrameLayers,getSrgbFrame,notify,canOpen,onOpen,pngButton,workingColor}){
     if(!pngButton||document.getElementById('still-format-dialog'))return;
     const text=()=>words[document.documentElement.lang==='en'?'en':'ko'];
     const el=(tag,role)=>{const node=document.createElement(tag);if(role)node.id=role;return node;};
@@ -71,6 +71,10 @@
     };
     const choose=el('select','still-format-select');
     const options=Object.fromEntries(['png','jpeg','tiff',...(getSrgbFrame?['srgb','srgbAlpha','srgbLinear16']:[])].map(key=>{const o=el('option');o.value=key;choose.append(o);return [key,o];}));
+    const working=el('input','still-working-color');working.type='checkbox';
+    const [workingField,workingLabel]=label('still-working-color-label',working);
+    const workingHint=el('p','still-working-color-hint');
+    working.setAttribute('aria-describedby',workingHint.id);
     const [format,formatLabel]=label('still-format-label',choose);
     const flatten=el('div','still-jpeg-options');
     const color=el('input','still-jpeg-matte');color.type='color';color.value='#ffffff';
@@ -87,21 +91,30 @@
     const save=el('button','save-still-format');save.type='submit';save.className='primary';
     const proofButton=el('button','preview-srgb16-linear');proofButton.type='button';
     const proofImage=el('img','image-srgb16-linear-proof');proofImage.className='still-linear-proof-image';proofImage.hidden=true;
-    form.append(intro,format,flatten,note,proofButton,proofImage,status,save);dialog.append(header,form);document.body.append(dialog);
-    let busy=false,previewing=false,errorMessage='',lastProof=null,proofUrl=null;
+    form.append(intro,workingField,workingHint,format,flatten,note,proofButton,proofImage,status,save);dialog.append(header,form);document.body.append(dialog);
+    let busy=false,previewing=false,errorMessage='',lastProof=null,proofUrl=null,lastProject=null;
     function refresh(){
-      const t=text(),mt=choose.value;
+      const t=text(), english=document.documentElement.lang==='en';
+      const profile=workingColor?.();
+      const active=Boolean(profile?.active);
+      workingField.hidden=workingHint.hidden=!profile;
+      working.checked=active;
+      working.disabled=busy||!profile?.supported;
+      workingLabel.textContent=english?'Use 16-bit linear-light sRGB for this project’s still images':'이 프로젝트의 정지 이미지에 16비트 선형광 sRGB 사용';
+      workingHint.textContent=english?'Saved with the project. Applies to Frame PNG and Still exports only. The proof preview shows the managed result; timeline playback, PSD and video are unchanged.':'프로젝트에 저장돼요. 프레임 PNG와 정지 이미지 저장에만 적용돼요. 프루프에서 관리된 색을 확인할 수 있으며 타임라인 재생, PSD, 영상에는 적용하지 않아요.';
+      if(active)choose.value='srgbLinear16';
+      const mt=choose.value;
       opener.textContent=t.button;opener.title=t.title;opener.setAttribute('aria-label',t.title);
       heading.textContent=t.title;close.textContent=t.close;intro.textContent=t.hint;
       formatLabel.textContent=t.format;matteLabel.textContent=t.matte;qLabel.textContent=t.quality;
-      for(const key of Object.keys(options))options[key].textContent=t[key];
+      for(const key of Object.keys(options)){options[key].textContent=t[key];options[key].disabled=active&&key!=='srgbLinear16';}
       flatten.hidden=mt!=='jpeg';qPercent.textContent=quality.value+'%';
       note.textContent=mt==='jpeg'?t.matteHint:mt==='tiff'?t.tiffHint:mt==='srgb'?t.srgbHint:mt==='srgbAlpha'?t.srgbAlphaHint:mt==='srgbLinear16'?t.srgbLinear16Hint:t.pngHint;
       proofButton.textContent=t.proofPreview;proofButton.hidden=mt!=='srgbLinear16';
       proofImage.alt=t.proofAlt;proofButton.disabled=busy;
       status.textContent=previewing?t.proofBusy:busy?t.saving:errorMessage;
       save.textContent=busy?t.saving:t.save;
-      save.disabled=close.disabled=choose.disabled=color.disabled=quality.disabled=busy;
+      save.disabled=close.disabled=color.disabled=quality.disabled=busy;choose.disabled=busy||active;
       form.setAttribute('aria-busy',String(busy));
     }
     const encodeCanvas=(canvas,type,qualityValue)=>new Promise((resolve,reject)=>{
@@ -123,7 +136,11 @@
     }
     opener.addEventListener('click',()=>{
       if(dialog.open||busy||!canOpen())return;
-      onOpen?.();errorMessage='';refresh();dialog.showModal();
+      onOpen?.();errorMessage='';
+      const profile=workingColor?.();
+      if(profile?.active)choose.value='srgbLinear16';
+      else if(profile?.id!==lastProject)choose.value='png';
+      lastProject=profile?.id;refresh();dialog.showModal();
     });
     close.addEventListener('click',()=>{if(!busy)dialog.close();});
     dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
@@ -132,6 +149,12 @@
       if(proofUrl){URL.revokeObjectURL(proofUrl);proofUrl=null;}
     }
     dialog.addEventListener('close',clearProof);
+    working.addEventListener('change',()=>{
+      if(busy||!workingColor?.()?.supported){refresh();return;}
+      workingColor(working.checked);
+      if(!working.checked)choose.value='png';
+      clearProof();errorMessage='';refresh();
+    });
     choose.addEventListener('change',()=>{clearProof();errorMessage='';refresh();});
     proofButton.addEventListener('click',async()=>{
       if(busy||choose.value!=='srgbLinear16'||!dialog.open)return;
@@ -149,7 +172,7 @@
     quality.addEventListener('input',refresh);
     form.addEventListener('submit',async e=>{
       e.preventDefault();if(busy||!dialog.open)return;
-      const mt=choose.value;
+      const mt=workingColor?.()?.active?'srgbLinear16':choose.value;
       if(!Object.hasOwn(options,mt))return;
       busy=true;errorMessage='';refresh();
       try{

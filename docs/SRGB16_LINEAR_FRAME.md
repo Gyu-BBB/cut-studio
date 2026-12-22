@@ -42,3 +42,26 @@ writes are made.
 This is a bounded project-frame proof, not a project-wide editing space,
 ICC conversion for arbitrary profiles, CMYK print proof, wide-gamut output,
 or a general 16-bit editor.
+
+## Per-project still working color
+
+In the Still dialog, **Use 16-bit linear-light sRGB for this project’s
+still images** makes the true linear compositor the project’s still export
+policy. Save the project normally to retain the checkbox after reopening.
+It applies to both the ordinary **Frame PNG** button and the Still
+dialog’s preview and save. While enabled, the dialog does not permit
+formats that would bypass this policy or drop precision; turn it off
+explicitly to use the other still formats. An unsupported active frame
+produces an error rather than silently generating 8-bit/unmanaged output.
+Old projects have no policy and behave as before.
+
+This setting is limited to eligible 720p still images. Normal timeline
+playback, PSD output, video output and image sequences are separate
+pipelines and do not adopt this setting. The proof preview is the managed
+display for the current frame; this is not a general project-wide color
+pipeline, Adobe document support or print proof.
+
+Set `CUT_STUDIO_STILL_COLOR=1` for the Mac Chrome QA variant that checks
+real setting save/reopen, the ordinary quick PNG’s byte agreement with
+the managed proof, and error/no download on a frame with an unapproved
+source.
