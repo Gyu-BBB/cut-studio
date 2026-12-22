@@ -423,3 +423,9 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This separate approved mode adds \`apply_approved_title_size_copy\` for the exact same reviewed fields. One private pinned new UUID project preserves the internally stored title text, color, font, alignment, line spacing and timing and changes just the selected \`fontSize\` field. The old project is unchanged, no destination path is accepted, and neither preview nor apply performs rendering or font-file/media reads. The result reports only the redacted title size plan and project/clip identities.
+
+### Ordinary title RGB color in a new project copy
+
+Use the exclusive read-only mode --enable-title-color-preview with preview_title_color(project_id, clip_id, track_id, color_hex, expected_revision). Only explicit six-digit RGB (#RRGGBB) is supported, matching the opaque title color control. An exactly saved color is required. Same color regardless of hex case is a no-op; no color alias, opacity or caption control is included.
+
+Start the separate --approve-title-color-copy SOURCE_ID CLIP_ID TRACK_ID '#4f3ce2' REVISION host to expose apply_approved_title_color_copy with the exact reviewed tuple (including the hex spelling). One successful approval produces a private new UUID copy, changing only the title color and project ID. Neither tool accepts or reports title text, reads fonts/media or renders. Locked, caption, animated, masked, overlapped or otherwise complex clips remain excluded.

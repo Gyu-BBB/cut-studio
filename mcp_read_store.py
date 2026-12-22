@@ -9,6 +9,7 @@ import re
 import stat
 import threading
 
+from title_color_edit import is_title_color, preview_title_color
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, preview_title_size
 from audio_fade_edit import MAX_FADE_FRAMES, preview_audio_fades
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, preview_clip_position
@@ -452,6 +453,22 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_title_size(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'fontSizePx':font_size_px,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_title_color(self,project_id,clip_id,track_id,color_hex,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        if not is_title_color(color_hex):
+            _fault('BAD_TITLE_COLOR_REQUEST')
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_title_color(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'colorHex':color_hex,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result
