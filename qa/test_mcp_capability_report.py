@@ -40,6 +40,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-sdr-exposure-copy':('project','clip','v1','-12',rev),
                 '--approve-title-alignment-copy':('project','clip','v1','right',rev),
                 '--approve-title-spacing-copy':('project','clip','v1','34',rev),
+                '--approve-title-font-copy':('project','clip','v1','Georgia',rev),
                 '--approve-title-size-copy':('project','clip','v1','112',rev),
                 '--approve-title-color-copy':('project','clip','v1','#0a22ff',rev),
                 '--approve-audio-fades-copy':('project','clip','a1','3','6',rev),
@@ -96,7 +97,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-track-order-preview','--enable-cross-track-move-preview','--enable-clip-audio-eq-preview','--enable-clip-compressor-preview','--enable-clip-limiter-preview','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
-                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-alignment-preview','--enable-title-spacing-preview','--enable-sdr-exposure-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
+                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-alignment-preview','--enable-title-spacing-preview','--enable-title-font-preview','--enable-sdr-exposure-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))

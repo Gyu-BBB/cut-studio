@@ -57,6 +57,8 @@ MODES=(
     ('--approve-title-alignment-copy',('preview_title_alignment','apply_approved_title_alignment_copy'),'approved_copy_only',True,False,'One exact title alignment in a new private copy; no text input or exposure.'),
     ('--enable-title-spacing-preview',('preview_title_spacing',),'read_only',False,False,'Exact native title line spacing preview (integer 0–120 px), without disclosing text.'),
     ('--approve-title-spacing-copy',('preview_title_spacing','apply_approved_title_spacing_copy'),'approved_copy_only',True,False,'One exact title line spacing in a new private copy; no text input or exposure.'),
+    ('--enable-title-font-preview',('preview_title_font',),'read_only',False,False,'Exact native title font family preview (built-in system fonts only), without disclosing text.'),
+    ('--approve-title-font-copy',('preview_title_font','apply_approved_title_font_copy'),'approved_copy_only',True,False,'One exact title font family in a new private copy; no text input or exposure.'),
     ('--enable-title-color-preview',('preview_title_color',),'read_only',False,False,'Exact opaque six-digit RGB preview for an ordinary title without label disclosure.'),
     ('--approve-title-color-copy',('preview_title_color','apply_approved_title_color_copy'),'approved_copy_only',True,False,'One exact title RGB color in a new project; no title text acceptance or disclosure.'),
     ('--enable-audio-fades-preview',('preview_audio_fades',),'read_only',False,False,'Exact whole-frame fade-in/out pair, individually limited to half of an ordinary audio clip.'),
