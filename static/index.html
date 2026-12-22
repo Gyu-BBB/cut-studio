@@ -216,6 +216,12 @@
     <label class="export-format-choice"><input type="radio" name="format" value="hevc"><span><strong>MP4 · HEVC / AAC</strong><small>8비트 4:2:0 · 알파 없음. 인코더는 아래 설정을 따릅니다.</small></span></label>
     <label class="export-format-choice"><input type="radio" name="format" value="prores422"><span><strong>MOV · ProRes 422 / PCM</strong><small>후속 편집용 · 10비트 4:2:2 · 알파 없음 · 파일이 더 큼</small></span></label>
     <label class="export-format-choice"><input type="radio" name="format" value="prores4444Alpha"><span><strong>MOV · ProRes 4444 Alpha / PCM</strong><small>빈 배경과 레이어 알파 보존 · 디프·푸시·슬라이드 제외</small></span></label>
+    <label class="export-format-choice" for="export-loudness"><span><strong>내보내기 음량 정상화</strong><small>완성 파일의 통합 음량만 바꾸며, 편집 프로젝트는 그대로 유지됩니다.</small></span>
+      <select id="export-loudness" name="loudness"><option value="">사용 안 함</option><option value="-24">−24 LUFS</option><option value="-23">−23 LUFS</option><option value="-16">−16 LUFS</option><option value="-14">−14 LUFS</option></select>
+    </label>
+    <label class="export-format-choice" for="export-loudness-peak"><span><strong>최대 트루 피크</strong><small>음량 정상화를 적용하는 경우에만 사용합니다.</small></span>
+      <select id="export-loudness-peak" name="truePeak" disabled><option value="-1">−1 dBTP</option><option value="-2">−2 dBTP</option><option value="-3">−3 dBTP</option></select>
+    </label>
     <details id="export-presets">
       <summary data-export-word="heading">내보내기 프리셋</summary>
       <div class="export-preset-fields">

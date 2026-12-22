@@ -12,7 +12,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow
-import hardware_diagnostics, encode_policy
+import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
 import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -725,9 +725,9 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1):
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None)):
+        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
@@ -999,6 +999,28 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if sequence:
                     if not progress(percent=94,phase='packaging'):return
                     if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
+                if loudness_target is not None:
+                    def loudness_stage(stage,args):
+                        status=loudness_export.STAGES[stage]
+                        if not progress(percent=status,phase=stage):raise ValueError(loudness_export.CANCELLED)
+                        with (temp/'loudness.log').open('w+b') as stages:
+                            with LOCK:
+                                if TASKS[token]['state']=='cancelled':raise ValueError(loudness_export.CANCELLED)
+                                proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=stages)
+                                ACTIVE_RENDER[token]=proc
+                            try:
+                                try:code=proc.wait(timeout=600)
+                                except subprocess.TimeoutExpired:
+                                    proc.kill();proc.wait();raise ValueError(loudness_export.DID_NOT_COMPLETE)
+                            finally:
+                                with LOCK:ACTIVE_RENDER.pop(token,None)
+                            stages.seek(max(0,stages.tell()-32768))
+                            log_tail=stages.read().decode('utf-8','replace')
+                        if code:raise ValueError(loudness_export.DID_NOT_COMPLETE)
+                        return log_tail
+                    normalized=temp/('normalized'+extension)
+                    loudness_export.apply(executable,result,normalized,loudness_target,loudness_peak,loudness_stage)
+                    result=normalized
                 if private_result is not None:
                     # A controlled file in the caller's private staging directory.
                     # The caller publishes separately through its pinned output fd.
@@ -1327,6 +1349,8 @@ class Handler(BaseHTTPRequestHandler):
                     region=(round(bounds['in']*fps),round(bounds['out']*fps))
                     if not 0<=region[0]<region[1]<=end:
                         raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
+                target=loudness_export.target(request.get('loudnessTarget'),export_format==png_sequence.PRESET)
+                peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
                 policy=encode_policy.check_policy(request.get('encodeAcceleration','auto'))
                 plan=None
                 if export_format==png_sequence.PRESET:png_sequence.plan(region,d['width'],d['height'])
@@ -1340,7 +1364,7 @@ class Handler(BaseHTTPRequestHandler):
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
-                POOL.submit(render,d,token,region,export_format,encoding_plan=plan)
+                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

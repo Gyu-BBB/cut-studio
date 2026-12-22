@@ -1644,12 +1644,19 @@
     if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
+  const loudnessChoices=new Set(['','-24','-23','-16','-14']);
+  const loudnessPeaks=new Set(['-1','-2','-3']);
+  let loudnessTarget='',loudnessPeak='-1';
+  const showPeak=()=>{formatForm.elements.truePeak.disabled=!formatForm.elements.loudness.value;};
+  formatForm.elements.loudness.addEventListener('change',showPeak);
   const encoderPolicy=window.CutStudioEncodePolicy?.mount(formatForm,formatDialog);
   const exportPresets=window.CutStudioExportPresets?.mount(formatForm,formatDialog);
   window.CutStudioHardwareDiagnostics?.mount(()=>Boolean(context));
   button('export-format-open',()=>{
     if(exporting||formatDialog.open)return;
     formatForm.elements.format.value=exportFormat;
+    formatForm.elements.loudness.value=loudnessTarget;
+    formatForm.elements.truePeak.value=loudnessPeak;showPeak();
     formatDialog.showModal();
     encoderPolicy?.open();exportPresets?.open();
   });
@@ -1658,6 +1665,8 @@
     ev.preventDefault();
     const choice=new FormData(formatForm).get('format');
     if(!Object.hasOwn(renderFormats,choice)||encoderPolicy?.commit()===false)return;
+    loudnessTarget=loudnessChoices.has(formatForm.elements.loudness.value)?formatForm.elements.loudness.value:'';
+    loudnessPeak=loudnessPeaks.has(formatForm.elements.truePeak.value)?formatForm.elements.truePeak.value:'-1';
     exportFormat=choice;
     try{localStorage.setItem('cut-studio-export-format',choice);}catch{}
     showExportFormat();formatDialog.close();
@@ -1686,7 +1695,9 @@
     notify(fmt.start);
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',{
-        ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto'
+        ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
+        loudnessTarget:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessTarget):null,
+        loudnessPeak:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessPeak):null
       });
       const encodeLabel=window.CutStudioEncodePolicy?.routeLabel(encodingRoute)||'';
       const jobStatus=(key,...args)=>encodeLabel?setExportStatus(tr(key,...args)+' · '+encodeLabel):setExportStatus(key,...args);
@@ -1703,7 +1714,7 @@
           if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
           notify(fmt.saved,false,r.filename);break;
         }
-        jobStatus(r.phase==='packaging'?'PNG 묶는 중 {0}%':'렌더링 {0}%',r.percent);
+        jobStatus(({packaging:'PNG 묶는 중 {0}%',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[r.phase]??'렌더링 {0}%',r.percent);
       }
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
