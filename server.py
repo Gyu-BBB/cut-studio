@@ -601,7 +601,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
             width,height=height,width; break
     if videos and (not width or not height or width*height>45_000_000): raise ValueError('지원 범위를 넘는 이미지·영상 해상도예요.')
     if videos and any(hdr_color.hdr_flag(stream) for stream in videos):
-        raise ValueError('HDR은 일반 가져오기를 지원하지 않아요. 지원하는 PQ 영상은 PQ → SDR 사본 가져오기를 사용하세요.')
+        raise ValueError('HDR은 일반 가져오기를 지원하지 않아요. 지원되는 PQ 또는 HLG 영상은 해당 SDR 사본 가져오기를 사용하세요.')
     filename=id_+ext
     target=media_dir/filename
     shutil.copyfile(source,target)
@@ -1934,10 +1934,10 @@ class Handler(BaseHTTPRequestHandler):
                 ext=Path(name).suffix.lower()
                 if ext not in SAFE_EXT:raise ValueError('이 미디어 확장자는 아직 지원하지 않아요.')
                 mode=self.headers.get('X-Color-Conversion')
-                if mode not in {None,hdr_color.MODE}:
+                if mode is not None and mode not in hdr_color.MODES:
                     raise ValueError('알 수 없는 색상 변환 방식이에요.')
                 if mode and n>256*1024**2:
-                    raise ValueError('PQ → SDR 사본은 최대 256MiB까지 지원해요.')
+                    raise ValueError('HDR → SDR 사본은 최대 256MiB까지 지원해요.')
                 id_=uuid.uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='cut-import-') as d:
                     filepath=Path(d)/('source'+ext)
@@ -1951,7 +1951,7 @@ class Handler(BaseHTTPRequestHandler):
                         asset=store_media(filepath,id_,name)
                     else:
                         copy=Path(d)/'sdr.mp4'
-                        conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input)
+                        conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input,mode)
                         asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',color_conversion=conversion)
                 return self.payload(201,{'asset':asset})
             if self.path=='/api/proxy-batch':

@@ -636,13 +636,13 @@
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
-  async function upload(files, convertPq=false) {
+  async function upload(files, colorConversion=null) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
     const importProject=project.id, folder=mediaBin?.currentFolder();
     const imported=[], rejected=[];
     for(const f of files){
-      try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name),...(convertPq?{'X-Color-Conversion':'pq-bt2020-to-sdr-bt709-mobius-v1'}:{})});imported.push(r.asset); }
+      try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name),...(colorConversion?{'X-Color-Conversion':colorConversion}:{})});imported.push(r.asset); }
       catch(e){rejected.push([f.name,e.message]);}
     }
     if(project.id!==importProject){
@@ -961,7 +961,14 @@
     if(asset?.sourceColor)add('파일 색상 (원색 · 전달 함수 · 행렬 · 범위 · 픽셀)',colorText(asset.sourceColor));
     if(asset?.colorConversion?.input){
       add('변환 전 원본 색상',colorText(asset.colorConversion.input));
-      add('톤매핑',tr('Möbius · PQ 1000니트 기준 → Rec.709 SDR 100니트'));
+      add('톤매핑',tr(asset.colorConversion.input.color_transfer==='arib-std-b67'
+        ?'Möbius · HLG 기준 화면 1000니트 → Rec.709 SDR 100니트'
+        :'Möbius · PQ 1000니트 기준 → Rec.709 SDR 100니트'));
+      if(asset.colorConversion.input.color_transfer==='arib-std-b67'){
+        const link=el('a','source-download-hlg-sdr',tr('변환한 Rec.709 MP4 다운로드'));
+        link.href='/media/'+encodeURIComponent(asset.id);link.download=asset.name;
+        const value=el('dd');value.append(link);values.append(el('dt',null,tr('SDR 사본')),value);
+      }
     }
     const list=Array.isArray(metadata.audio)?metadata.audio:[];
     if(!list.length){
@@ -2444,7 +2451,11 @@
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
   }
   $('import-pq-sdr')?.addEventListener('click',()=>$('media-pq-input')?.click());
-  $('media-pq-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,true);});
+  $('media-pq-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,'pq-bt2020-to-sdr-bt709-mobius-v1');});
+  $('import-hlg-sdr')?.addEventListener('click',()=>$('media-hlg-input')?.click());
+  $('media-hlg-input')?.addEventListener('change',ev=>{
+    const files=[...ev.target.files];ev.target.value='';void upload(files,'hlg-bt2020-reference-to-sdr-bt709-mobius-v1');
+  });
   $('media-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files);});
   button('image-sequence-open',()=>$('image-sequence-input').click());
   $('image-sequence-input').addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void uploadSequence(files);});

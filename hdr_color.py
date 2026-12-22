@@ -1,11 +1,14 @@
-"""Explicit, bounded PQ to Rec.709 conversion. This is not project HDR."""
+"""Explicit, bounded reference HDR to Rec.709 copies, not project HDR."""
 import json
 import subprocess
 
 COLOR_KEYS = ('color_primaries', 'color_transfer', 'color_space', 'color_range', 'pix_fmt')
+HLG = ('bt2020', 'arib-std-b67', 'bt2020nc', 'tv', 'yuv420p10le')
 PQ = ('bt2020', 'smpte2084', 'bt2020nc', 'tv', 'yuv420p10le')
 SDR = ('bt709', 'bt709', 'bt709', 'tv', 'yuv420p')
 MODE = 'pq-bt2020-to-sdr-bt709-mobius-v1'
+HLG_MODE = 'hlg-bt2020-reference-to-sdr-bt709-mobius-v1'
+MODES = {MODE:PQ, HLG_MODE:HLG}
 # zscale converts into linear light at 100 cd/m² reference white; 10 means
 # the operator's fixed input reference peak is 1000 cd/m², not measured MaxCLL.
 FILTER = ('zscale=matrixin=2020_ncl:primariesin=2020:transferin=smpte2084:rangein=limited:'
@@ -15,9 +18,24 @@ FILTER = ('zscale=matrixin=2020_ncl:primariesin=2020:transferin=smpte2084:rangei
           'format=yuv420p,limiter=min=16:max=235:planes=1,limiter=min=16:max=240:planes=6,sidedata=mode=delete')
 
 
+# BT.2100 HLG nominal 1000-nit display, black zero, gamma 1.2.
+# agamma=0 plus specified primaries forces zimg's display-referred,
+# luminance-dependent RGB OOTF, not its per-channel approximation.
+HLG_FILTER=(
+    'zscale=matrixin=2020_ncl:primariesin=2020:transferin=arib-std-b67:rangein=limited:'
+    'transfer=linear:range=full:npl=100:agamma=0,format=gbrpf32le,'
+    'zscale=primariesin=2020:transferin=linear:primaries=709:transfer=linear:rangein=full:range=full:agamma=0,'
+    'tonemap=mobius:param=0.3:desat=0:peak=10,'
+    'zscale=transferin=linear:transfer=709:rangein=full:primaries=709:matrix=709:range=limited:dither=ordered:agamma=0,'
+    'format=yuv420p,limiter=min=16:max=235:planes=1,limiter=min=16:max=240:planes=6,sidedata=mode=delete'
+)
+HLG_SOURCE = ('HLG SDR 사본은 회전·Dolby Vision·표시 메타데이터 없는 단일 10비트 '
+              'BT.2020 HLG 영상만 지원해요 (30초, 최대 1920×1080).')
+
+
 def tags(v):
     return {k: v[k] for k in COLOR_KEYS if isinstance(v.get(k), str)
-            and 0 < len(v[k]) <= 32 and v[k].isascii() and v[k].replace('_', '').isalnum()
+            and 0 < len(v[k]) <= 32 and v[k].isascii() and v[k].replace('_', '').replace('-', '').isalnum()
             and v[k] not in {'unknown', 'unspecified', 'reserved'}}
 
 
@@ -33,7 +51,10 @@ def key(v):
     return tuple(v.get(k) for k in COLOR_KEYS)
 
 
-def convert(source, output, ext, ffmpeg, ffprobe, file_input):
+def convert(source, output, ext, ffmpeg, ffprobe, file_input, mode=MODE):
+    gamut=MODES.get(mode)
+    if gamut is None:raise ValueError('알 수 없는 색상 변환 방식이에요.')
+    hlg=mode==HLG_MODE
     def probe(path, suffix):
         result = subprocess.run([ffprobe, '-v', 'error', *file_input(suffix), '-show_streams',
                                  '-show_format', '-of', 'json', str(path)],
@@ -53,25 +74,35 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input):
     if (ext not in {'.mp4', '.mov', '.m4v'} or len(videos) != 1
             or any(s.get('codec_type') not in {'video', 'audio'} for s in streams)
             or len(a) > 1 or any(s.get('codec_name') != 'aac' or s.get('channels') not in (1,2) for s in a)
-            or v.get('codec_name') not in {'hevc', 'h264'} or key(v) != PQ
+            or v.get('codec_name') not in {'hevc', 'h264'} or key(v) != gamut
             or v.get('side_data_list') or not 0 < duration <= 30
             or not 2 <= w <= 1920 or not 2 <= h <= 1080 or w % 2 or h % 2):
+        if hlg:raise ValueError(HLG_SOURCE)
         raise ValueError('SDR 사본은 30초 이내의 표시 메타데이터 없는 단일 10비트 BT.2020 PQ 영상만 지원해요.')
+    if hlg:
+        from hlg_container import plain_visual_entry, UnsupportedHLGContainer
+        try:plain_visual_entry(source)
+        except (OSError,UnsupportedHLGContainer) as error:raise ValueError(HLG_SOURCE) from error
+        if (v.get('sample_aspect_ratio','1:1') not in ('1:1','N/A')
+                or v.get('field_order','progressive') not in ('progressive','unknown')):
+            raise ValueError(HLG_SOURCE)
     try:
         # Require every decoded frame to declare the same unambiguous parameters.
-        scan = subprocess.run([ffprobe, '-v', 'error', *file_input(ext), '-select_streams', 'v:0',
-                               '-show_frames', '-show_entries',
-                               'frame=color_range,color_space,color_primaries,color_transfer,pix_fmt:frame_side_data=side_data_type',
-                               '-of', 'json', str(source)], capture_output=True, check=True, timeout=12)
-        frames = json.loads(scan.stdout)['frames']
-        if (not frames or len(frames) > 1800 or any(key(f) != PQ or
+        def frames_of(path,suffix):
+            scan=subprocess.run([ffprobe, '-v', 'error', *file_input(suffix), '-select_streams', 'v:0',
+                                 '-show_frames', '-show_entries',
+                                 'frame=color_range,color_space,color_primaries,color_transfer,pix_fmt,interlaced_frame:frame_side_data=side_data_type',
+                                 '-of', 'json', str(path)],capture_output=True,check=True,timeout=12)
+            return json.loads(scan.stdout)['frames']
+        frames=frames_of(source,ext)
+        if (not frames or len(frames) > 1800 or any(key(f) != gamut or hlg and f.get('interlaced_frame')!=0 or
                 any(str(s.get('side_data_type', '')) not in {'H.264 User Data Unregistered SEI message', 'H.265 User Data Unregistered SEI message'}
                     for s in f.get('side_data_list', [])) for f in frames)):
             raise ValueError('프레임별 HDR 색상 태그가 일치하지 않거나 추가 HDR 메타데이터가 있어요.')
         subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-y',
                         '-filter_threads', '2', *file_input(ext), '-i', str(source),
                         '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
-                        '-vf', FILTER, '-fps_mode', 'passthrough', '-c:v', 'libx264',
+                        '-vf', HLG_FILTER if hlg else FILTER, '-fps_mode', 'passthrough', '-c:v', 'libx264',
                         '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', '16', '-threads', '2',
                         '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
                         '-color_range', 'tv', '-c:a', 'copy', '-movflags', '+faststart', str(output)],
@@ -79,6 +110,11 @@ def convert(source, output, ext, ffmpeg, ffprobe, file_input):
         out = next(s for s in probe(output, '.mp4')['streams'] if s.get('codec_type') == 'video')
         if key(out) != SDR or hdr_flag(out):
             raise ValueError('SDR 사본의 Rec.709 색상 태그를 확인하지 못했어요.')
+        if hlg:
+            delivered=frames_of(output,'.mp4')
+            if (len(delivered)!=len(frames) or any(key(f)!=SDR or hdr_flag(f) for f in delivered)):
+                raise ValueError('SDR 사본의 Rec.709 색상 태그를 확인하지 못했어요.')
     except (OSError, subprocess.SubprocessError, KeyError, StopIteration) as e:
+        if hlg:raise ValueError('HLG를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
         raise ValueError('PQ를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
-    return {'mode': MODE, 'input': tags(v)}
+    return {'mode':mode,'input':tags(v)}

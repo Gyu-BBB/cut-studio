@@ -66,3 +66,61 @@ The 1280×720 fixture verifies `bt709` primaries/transfer/matrix, limited-range
 8-bit 4:2:0, all frame and audio sample equality (decoded frame digests and
 timestamps), independent physical-chart values and pre-queue refusal of source,
 clip, mix, range and output-setting changes. Ordinary export remains unchanged.
+
+## Opt-in plain HLG reference-display copy
+
+**HLG → SDR 사본 가져오기 / Import HLG as SDR copy** creates a new H.264
+MP4 asset (8-bit limited Rec.709). In Source Monitor metadata,
+**Download converted Rec.709 MP4** downloads those exact converted bytes.
+The ordinary importer, original media, project/global working color
+settings, PQ filter, and PQ-only untouched-timeline Rec.709 export remain
+unchanged. Normal mixed timeline output is not guaranteed to retain tags.
+
+This is limited to supported local MP4/MOV/M4V with one square-pixel
+progressive 10-bit limited-range BT.2020 non-constant HLG H.264/HEVC
+video (even sides within 1920×1080, ≤30 s, ≤256 MiB, ≤1800 decoded
+frames) and zero or one mono/stereo AAC audio stream. Stream and
+decoded-frame tags must agree, and result frames are verified as Rec.709.
+AAC is copied. Display/rotation metadata, Dolby Vision and unsupported
+visual sample entries are refused rather than stripped and reinterpreted;
+the gate checks both reported stream/frame side data and known ISO
+visual sample-entry boxes, including `amve`, `dvcC` and `dvvC`.
+[Apple TN3145](https://developer.apple.com/documentation/technotes/tn3145-hdr-video-metadata)
+describes ambient-viewing metadata in iPhone HLG/Dolby Vision, so
+"plain HLG support" is **not** native iPhone/Dolby Vision compatibility.
+No actual iPhone file, 4K media, user footage or Immich sample was used.
+
+### What the fixed conversion means
+
+[ITU-R BT.2100-3, Tables 5–6](https://www.itu.int/rec/R-REC-BT.2100/en)
+defines HLG inverse OETF followed by luminance-dependent OOTF. The
+reference setting here is a 1000 cd/m² display, zero black lift, and
+system gamma 1.2. The FFmpeg 7.1.1
+[zscale options](https://raw.githubusercontent.com/FFmpeg/FFmpeg/n7.1.1/libavfilter/vf_zscale.c)
+default to approximate gamma, so this HLG lane specifies `agamma=0`
+and explicit BT.2020 primaries to select
+[zimg 3.0.5's reference-display operation](https://github.com/sekrit-twc/zimg/blob/release-3.0.5/src/zimg/colorspace/operation_impl.cpp).
+It then converts linear BT.2020 to Rec.709 primaries, applies a declared
+[FFmpeg Möbius tone curve](https://ffmpeg.org/ffmpeg-filters.html#tonemap)
+with knee 0.3, peak 10 in 100-nit SDR units and no adaptive desaturation,
+and encodes limited-tagged Rec.709. This creative SDR rolloff and clipped
+out-of-gamut values are not an ITU conversion recommendation or matching
+Apple's adaptive rendering. Changing only the input transfer tag in the
+existing PQ graph would leave an HLG approximation implicit.
+
+### Verified on Mac
+
+Run `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_hlg_sdr_browser.cjs`
+and `PYTHONPATH=. python3 -B -m unittest qa.test_hlg_container`. The
+browser fixture has eight Y′CbCr patches (five neutral, three chromatic)
+at 512×96 for six frames. Its independent math evaluates the actual
+decoded input codes, not presumed encoder-input codes. The pre-H.264
+transform differs by at most one code from the independent reference;
+all sampled final H.264 Y/U/V codes match the reference, whereas the
+per-channel approximation differs by up to 14 codes. Chrome rendered
+neutral red-channel samples `[0,77,185,241,255]`; source metadata,
+exact file download, nonempty unchanged decoded AAC audio and original
+bytes were checked. The header-gate test distinguishes a plain sample
+entry from one with an ambient environment box. No claim of Dolby
+Vision import, general project HDR, HDR output, 4K performance or
+adaptive display color-management is made.
