@@ -1214,7 +1214,7 @@
     };
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
-  let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null;
+  let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null, fillEditor=null;
   function renderInspector(){
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
@@ -1226,9 +1226,14 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
-    if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&regionEditor){
+    if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&!clip.fillDocument&&regionEditor){
       const button=el('button','edit-brush-layer',regionEditor.label());
       button.id='region-edit';button.type='button';button.addEventListener('click',()=>regionEditor.open(clip.id));
+      $('inspector').append(button);
+    }
+    if(clip?.kind==='image'&&clip.fillDocument&&fillEditor){
+      const button=el('button','edit-brush-layer',fillEditor.label());
+      button.id='fill-layer-edit';button.type='button';button.addEventListener('click',()=>fillEditor.open(clip.id));
       $('inspector').append(button);
     }
     if(clip?.kind==='image'&&clip.vectorDocument&&vectorEditor){
@@ -2082,10 +2087,48 @@
       return true;
     }
   });
+  fillEditor=window.CutStudioFillLayer?.mount({
+    notify,
+    get:id=>{
+      const clip=id&&project.clips.find(x=>x.id===id&&x.fillDocument);
+      if(id&&(!clip||clipLocked(clip)))return null;
+      const track=clip?project.tracks.find(t=>t.id===clip.trackId&&!t.locked):
+        [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.muted&&!t.locked)
+        ??[...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked);
+      if(!track){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return null;}
+      stop();
+      return {projectId:project.id,trackId:track.id,clipId:clip?.id,width:project.width,height:project.height,doc:clip?.fillDocument,time:playhead};
+    },
+    commit:async (ctx,doc,blob)=>{
+      const track=project.tracks.find(t=>t.id===ctx.trackId&&!t.locked);
+      const c=ctx.clipId&&project.clips.find(x=>x.id===ctx.clipId&&x.trackId===ctx.trackId&&x.fillDocument);
+      const unchanged=()=>project.id===ctx.projectId&&track&&!track.locked&&project.tracks.includes(track)&&(!ctx.clipId||c&&project.clips.includes(c));
+      if(!unchanged())throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
+      const old=c?.assetId, replace=old&&!project.clips.some(x=>x.id!==c.id&&(x.assetId===old||x.regionDocument?.originalId===old));
+      if(!replace&&project.assets.length>=500||!c&&project.clips.length>=180)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('채우기 레이어')+'.png')});
+      if(!unchanged())throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
+      mutate(()=>{
+        project.assets.push(asset);
+        if(c){
+          c.fillDocument=doc;c.assetId=asset.id;selected=c.id;
+          if(replace){
+            project.assets=project.assets.filter(x=>x.id!==old);
+            const folder=project.mediaBin?.assignments;
+            if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
+          }
+        }else{
+          const clip=normaliseClip({...baseClip(),id:uid(),trackId:ctx.trackId,assetId:asset.id,kind:'image',start:ctx.time,duration:4,fillDocument:doc});
+          project.clips.push(clip);selected=clip.id;
+        }
+        activeTrack=ctx.trackId;
+      });
+    }
+  });
   regionEditor=window.CutStudioRegion?.mount({
     notify,
     get:id=>{
-      const clip=project.clips.find(c=>c.id===id&&c.kind==='image'&&!c.brushDocument&&!c.vectorDocument);
+      const clip=project.clips.find(c=>c.id===id&&c.kind==='image'&&!c.brushDocument&&!c.vectorDocument&&!c.fillDocument);
       if(!clip||clipLocked(clip))return null;
       const doc=clip.regionDocument;
       const source=doc?project.assets.find(a=>a.id===doc.originalId):sourceOf(clip);

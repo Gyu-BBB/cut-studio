@@ -424,3 +424,11 @@
 .title-motion-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:start}
 .title-motion-fields label,.title-motion-library label{display:grid;gap:4px}
 .title-motion-library{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-top:10px}
+
+#fill-layer-dialog{width:min(680px,94vw)}
+#fill-layer-form{padding:10px 14px}
+#fill-layer-preview{display:block;width:min(100%,520px,calc(39vh * var(--fill-preview-ratio,1)));margin:8px auto;background:repeating-conic-gradient(#45464b 0 25%,#303137 0 50%) 0/16px 16px}
+.fill-layer-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fill-layer-fields label{display:flex;gap:6px;align-items:center}
+.fill-layer-fields label[hidden]{display:none}
+.fill-layer-fields input[type=number]{width:62px}
