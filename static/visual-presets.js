@@ -1,7 +1,16 @@
 
 window.CutStudioPresets=(()=>{
   'use strict';
-  const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['프리셋 저장','Save preset'],import:['프리셋 가져오기','Import preset'],
+  const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['프리셋 파일 저장','Save preset file'],import:['프리셋 파일 가져오기','Import preset file'],
+    library:['이름으로 저장한 효과','Named effect presets'],saveNamed:['라이브러리에 저장','Save to library'],choice:['저장된 프리셋 선택','Choose a saved preset'],
+    loadNamed:['저장된 효과 적용','Apply saved preset'],removeNamed:['라이브러리에서 삭제','Remove from library'],
+    removeConfirm:['라이브러리에서 이 프리셋을 지울까요? 클립에 이미 적용한 효과는 유지돼요.','Remove this preset from the library? Effects already applied to clips remain.'],
+    namedStored:['이 브라우저에 프리셋을 저장했어요.','Preset saved in this browser.'],namedRemoved:['라이브러리에서 프리셋을 지웠어요.','Preset removed from the library.'],
+    namedHint:['이 브라우저의 다른 프로젝트에서 재사용할 수 있어요. 다른 브라우저로 옮기려면 프리셋 파일을 사용하세요.','Reuse presets across projects in this browser. For another browser, use a preset file.'],
+    requiresName:['저장할 프리셋 이름을 입력하세요.','Enter a name for the preset.'],
+    duplicate:['같은 이름이 이미 있어요. 다른 이름을 사용하세요.','That name already exists. Choose another name.'],
+    libraryFull:['최대 20개까지 저장할 수 있어요.','You can save up to 20 presets.'],
+    storageError:['브라우저에 저장하지 못했어요. 프리셋 파일로 저장하세요.','Could not save in this browser. Save a preset file instead.'],
     pickName:['클립 모양','Clip look'],stored:['프리셋 파일을 저장했어요.','Preset file saved.'],applied:['프리셋을 적용했어요.','Preset applied.'],
     file:['2MB 이하의 컷 스튜디오 프리셋 파일을 고르세요.','Choose a Cut Studio preset file up to 2 MB.'],
     changed:['선택한 클립이 바뀌어 프리셋을 적용하지 않았어요.','The selection changed. No preset was applied.'],
@@ -10,6 +19,24 @@ window.CutStudioPresets=(()=>{
   const tr=(k,...p)=>K[k][document.documentElement.lang==='en'?1:0].replace(/\{(\d+)\}/g,(_,i)=>String(p[i]??''));
   const make=(tag,label)=>{const el=document.createElement(tag);if(label)el.textContent=label;return el;};
   let api,notify,getSelection,busy=false;
+  const libraryKey='cut-studio-visual-preset-library-v1',limit=20,capacity=2*1024**2;
+  function readLibrary(){
+    let raw;
+    try{raw=localStorage.getItem(libraryKey);}catch{throw Error(tr('storageError'));}
+    if(raw===null)return [];
+    if(raw.length>capacity)throw Error(tr('storageError'));
+    let saved;
+    try{saved=JSON.parse(raw);}catch{throw Error(tr('storageError'));}
+    if(!Array.isArray(saved)||saved.length>limit||
+       saved.some(p=>!p||p.schema!=='cut-studio.visual-preset'||p.version!==1||typeof p.name!=='string'||!p.name||p.name.length>80)||
+       new Set(saved.map(p=>p.name)).size!==saved.length)throw Error(tr('storageError'));
+    return saved;
+  }
+  function storeLibrary(presets){
+    const raw=JSON.stringify(presets);
+    if(raw.length>capacity)throw Error(tr('storageError'));
+    try{localStorage.setItem(libraryKey,raw);}catch{throw Error(tr('storageError'));}
+  }
   function mount(config){({api,notify,getSelection}=config);}
   function render(root,clip,update){
     if(!root)return;
@@ -20,11 +47,69 @@ window.CutStudioPresets=(()=>{
     const name=make('input');name.id='preset-title';name.placeholder=tr('pickName');name.maxLength=80;name.setAttribute('aria-label',tr('name'));
     const save=make('button',tr('export')), open=make('button',tr('import')), picker=make('input');
     save.type=open.type='button';save.id='preset-export';open.id='preset-import';picker.type='file';picker.id='preset-file';picker.accept='.json,application/json';picker.hidden=true;
-    if(busy){save.disabled=true;open.disabled=true;}
-    const run=async f=>{if(busy)return;busy=true;save.disabled=open.disabled=true;try{await f();}catch(e){notify(e.message,true);}finally{busy=false;for(const k of ['preset-export','preset-import']){const b=document.getElementById(k);if(b)b.disabled=false;}}};
+    const library=make('div');library.className='ceiActions';
+    const select=make('select');select.id='preset-library';select.setAttribute('aria-label',tr('library'));
+    const remember=make('button',tr('saveNamed')), apply=make('button',tr('loadNamed')), remove=make('button',tr('removeNamed'));
+    remember.id='preset-save-named';apply.id='preset-load-named';remove.id='preset-remove-named';
+    for(const btn of [remember,apply,remove])btn.type='button';
+    function mode(){
+      const hasPreset=select.value!=='';
+      for(const btn of [save,open,remember])btn.disabled=busy;
+      for(const btn of [apply,remove])btn.disabled=busy||!hasPreset;
+    }
+    function choices(selected=''){
+      let presets=[];
+      try{presets=readLibrary();}catch{}
+      select.replaceChildren(new Option(tr('choice'),''));
+      for(const preset of presets)select.append(new Option(preset.name,preset.name));
+      select.value=presets.some(preset=>preset.name===selected)?selected:'';
+      mode();
+    }
+    select.addEventListener('change',mode);
+    const pid=getSelection().id;
+    const stillSelected=()=>getSelection().id===pid&&getSelection().clip?.id===clip.id&&!getSelection().locked;
+    const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
+      busy=false;
+      for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named']){
+        const b=document.getElementById(k);
+        if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named')&&!document.getElementById('preset-library')?.value;
+      }
+    }};
+    async function applyPreset(preset){
+      const {summary}=await api('/api/preset/check',preset);
+      if(!stillSelected())throw Error(tr('changed'));
+      const lines=[summary.name,tr('items',summary.effects,summary.motion,summary.transform)];
+      if(summary.lut)lines.push(tr('lut'));
+      lines.push('',tr('replace'));
+      if(!confirm(lines.join('\n')))return;
+      const {patch}=await api('/api/preset/apply',preset);
+      if(!stillSelected())throw Error(tr('changed'));
+      update(clip.id,patch);notify(tr('applied'));
+    }
+    choices();
+    remember.addEventListener('click',()=>run(async()=>{
+      const title=name.value.trim();
+      if(!title)throw Error(tr('requiresName'));
+      const {preset}=await api('/api/preset/export',{name:title,clip});
+      if(!stillSelected())throw Error(tr('changed'));
+      const old=readLibrary();
+      if(old.some(p=>p.name===preset.name))throw Error(tr('duplicate'));
+      if(old.length>=limit)throw Error(tr('libraryFull'));
+      storeLibrary([...old,preset]);choices(preset.name);notify(tr('namedStored'));
+    }));
+    apply.addEventListener('click',()=>run(async()=>{
+      const preset=readLibrary().find(p=>p.name===select.value);
+      if(!preset)return;
+      await applyPreset(preset);
+    }));
+    remove.addEventListener('click',()=>run(async()=>{
+      const title=select.value;
+      if(!title||!confirm(tr('removeConfirm')))return;
+      storeLibrary(readLibrary().filter(p=>p.name!==title));choices();notify(tr('namedRemoved'));
+    }));
     save.addEventListener('click',()=>run(async()=>{
       const {preset}=await api('/api/preset/export',{name:name.value.trim()||tr('pickName'),clip});
-      if(getSelection().clip?.id!==clip.id)throw Error(tr('changed'));
+      if(!stillSelected())throw Error(tr('changed'));
       const uri=URL.createObjectURL(new Blob([JSON.stringify(preset,null,2)+'\n'],{type:'application/json;charset=utf-8'}));
       const a=make('a');a.href=uri;a.download=(preset.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')||'cut-studio')+'.cutpreset.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
@@ -32,23 +117,13 @@ window.CutStudioPresets=(()=>{
     open.addEventListener('click',()=>picker.click());
     picker.addEventListener('change',()=>{
       const file=picker.files?.[0];picker.value='';if(!file)return;
-      const pid=getSelection().id;
-      const stillSelected=()=>getSelection().id===pid&&getSelection().clip?.id===clip.id&&!getSelection().locked;
       void run(async()=>{
         if(file.size>2*1024**2||!file.name.toLowerCase().endsWith('.json'))throw Error(tr('file'));
         let preset;try{const payload=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());preset=JSON.parse(payload);}catch{throw Error(tr('file'));}
-        const {summary}=await api('/api/preset/check',preset);
-        if(!stillSelected())throw Error(tr('changed'));
-        const lines=[summary.name,tr('items',summary.effects,summary.motion,summary.transform)];
-        if(summary.lut)lines.push(tr('lut'));
-        lines.push('',tr('replace'));
-        if(!confirm(lines.join('\n')))return;
-        const {patch}=await api('/api/preset/apply',preset);
-        if(!stillSelected())throw Error(tr('changed'));
-        update(clip.id,patch);notify(tr('applied'));
+        await applyPreset(preset);
       });
     });
-    row.append(save,open,picker);section.append(h,name,row);root.append(section);
+    row.append(save,open,picker);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row);root.append(section);
   }
   return Object.freeze({mount,render});
 })();
