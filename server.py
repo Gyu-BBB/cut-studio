@@ -1095,9 +1095,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                           and (project['width'],project['height'],project['fps'])==(1280,720,30)
                           and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
                           and 0<=region[0]<region[1]<=region[0]+PRIVATE_PRORES_RANGE_FRAMES[export_format])
+    exact_private_loudness=(export_format=='mp4' and private_result is not None and private_result.suffix=='.mp4'
+                            and (project['width'],project['height'],project['fps'])==(1280,720,30)
+                            and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
+                            and 0<=region[0]<region[1]<=region[0]+180
+                            and type(loudness_target) is int and loudness_target in loudness_export.TARGETS
+                            and type(loudness_peak) is int and loudness_peak in loudness_export.PEAKS)
     if ((isolated_assets is None)!=(private_result is None)
         or isolated_assets is not None and (export_format not in ('mp4',WAV_EXPORT) and not (exact_private_png or exact_private_prores)
-            or not region or encoding_plan is not None or loudness_target is not None or rates is not None
+            or not region or encoding_plan is not None or (loudness_target is not None and not exact_private_loudness) or rates is not None
             or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
@@ -1832,7 +1838,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=stages)
                                 ACTIVE_RENDER[token]=proc
                             try:
-                                try:code=proc.wait(timeout=600)
+                                try:code=proc.wait(timeout=ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 600)
                                 except subprocess.TimeoutExpired:
                                     proc.kill();proc.wait();raise ValueError(loudness_export.DID_NOT_COMPLETE)
                             finally:

@@ -259,6 +259,9 @@ class ApprovedRangeRenderStore(RangePlanStore):
             with server.LOCK:
                 server.TASKS.pop(token,None)
 
+    def _native_render_options(self):
+        return {}
+
     def _encode_with_token(self,project,assets,region,output,token):
         import server
         try:
@@ -269,7 +272,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 raise ReadFault('RENDER_NATIVE_MISMATCH')
             preset=self.approval[3]
             export_format=png_sequence.PRESET if preset==FRAME_PNG_PRESET else preset
-            server.render(validated,token,region,export_format,isolated_assets=assets,private_result=output)
+            server.render(validated,token,region,export_format,isolated_assets=assets,private_result=output,**self._native_render_options())
             with server.LOCK:
                 if server.TASKS[token]['state']!='complete':
                     raise ReadFault('LOCAL_RENDER_FAILED')
@@ -540,7 +543,7 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 if not plan['ok']:raise ReadFault(plan['error']['code'])
                 # Same trusted layout/inventory planner; WAV adds a distinct
                 # audibility prerequisite and the native audio-only preset.
-                if preset==WAV_PCM24_PRESET and not plan['potentialAudioClipCount']:
+                if (preset==WAV_PCM24_PRESET or self._native_render_options()) and not plan['potentialAudioClipCount']:
                     raise ReadFault('RENDER_AUDIO_RANGE_EMPTY')
                 if preset in (FRAME_PNG_PRESET,PRORES4444_ALPHA_PRESET) and not plan['potentialVisualClipCount']:
                     raise ReadFault('RENDER_PICTURE_RANGE_EMPTY')
@@ -574,3 +577,24 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 if self._state!='published':
                     self._state='cancelled' if self._cancel_requested else 'failed'
                     self._failure=None if self._cancel_requested else failure
+
+
+class ApprovedLoudnessRenderJobStore(ApprovedRangeRenderJobStore):
+    """Separate operator mode: normalization policy is part of the exact approval."""
+
+    limits=RenderProofLimits(project_frames=360,range_frames=180,asset_seconds=8)
+    allowed_presets=frozenset(('mp4',))
+
+    def __init__(self,data_root,approval,target,true_peak):
+        from loudness_export import PEAKS, TARGETS
+        if type(target) is not int or target not in TARGETS or type(true_peak) is not int or true_peak not in PEAKS:
+            raise ReadFault('INVALID_RENDER_APPROVAL')
+        self.target=target
+        self.true_peak=true_peak
+        super().__init__(data_root,approval)
+
+    def _native_render_options(self):
+        return {'loudness_target':self.target,'loudness_peak':self.true_peak}
+
+    def _response(self):
+        return {**super()._response(),'loudnessTargetLUFS':self.target,'maximumTruePeakDBTP':self.true_peak}

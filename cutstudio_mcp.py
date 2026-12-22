@@ -1021,6 +1021,8 @@ class ApprovedRenderJob(TypedDict):
     percent: int|None
     failureCode: str|None
     receipt: RenderPublicationReceipt|None
+    loudnessTargetLUFS: NotRequired[int]
+    maximumTruePeakDBTP: NotRequired[int]
 
 
 class TrimArguments(TypedDict):
@@ -3684,6 +3686,7 @@ def create_server(
           + (' One operator-approved shortening trim can create a new project; source files and project are untouched.' if allow_trim_copy else '')
           + (' Range render preview checks local metadata only; no jobs, decoding or output.' if allow_range_plan else '')
           + (' One approved short local MP4/WAV, ProRes MOV or single PNG job may be started, observed or cancelled before publication.' if allow_render_job else '')
+          + (f' This approval fixes MP4 normalization to {store.target} LUFS and {store.true_peak} dBTP; library clients cannot alter that policy.' if allow_render_job and hasattr(store,'true_peak') else '')
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
@@ -5730,6 +5733,9 @@ def main():
                        help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-capability-report',action='store_true',
                        help='Enable a read-only inventory of implemented local MCP modes.')
+    modes.add_argument('--approve-loudness-range-render-job',nargs=6,action='append',
+                       metavar=('SOURCE_ID','IN','OUT','REVISION','TARGET_LUFS','MAX_DBTP'),
+                       help='One exact short native normalized local MP4 job (up to 180 frames); use standard range job tools with preset mp4.')
     modes.add_argument('--approve-range-render-job',nargs=5,action='append',
                        metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                        help='One exact local MP4/WAV (up to 10 seconds), ProRes 422 MOV (2 seconds), ProRes 4444 alpha MOV (1 second) or single PNG background job; job-scoped status and cancellation.')
@@ -5775,6 +5781,16 @@ def main():
             if len(args.approve_new_project) != 1:
                 raise ReadFault('INVALID_NEW_PROJECT_APPROVAL')
             store=ApprovedNewProjectStore(args.data_root,args.approve_new_project[0])
+        elif args.approve_loudness_range_render_job is not None:
+            from loudness_export import PEAKS, TARGETS
+            from mcp_approved_render import ApprovedLoudnessRenderJobStore
+            if len(args.approve_loudness_range_render_job)!=1:
+                raise ReadFault('INVALID_RENDER_APPROVAL')
+            pid,start,end,revision,goal,peak=args.approve_loudness_range_render_job[0]
+            if (any(not v.isascii() or not v.isdecimal() or len(v)>3 for v in (start,end))
+                or goal not in tuple(map(str,TARGETS)) or peak not in tuple(map(str,PEAKS))):
+                raise ReadFault('INVALID_RENDER_APPROVAL')
+            store=ApprovedLoudnessRenderJobStore(args.data_root,(pid,int(start),int(end),'mp4',revision),int(goal),int(peak))
         elif args.approve_range_render is not None or args.approve_range_render_job is not None:
             from mcp_approved_render import ApprovedRangeRenderStore, ApprovedRangeRenderJobStore
             approvals_for_render=args.approve_range_render or args.approve_range_render_job
@@ -6369,7 +6385,7 @@ def main():
                       allow_new_project=args.approve_new_project is not None,
                       allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
                       allow_render=args.approve_range_render is not None,
-                      allow_render_job=args.approve_range_render_job is not None,
+                      allow_render_job=(args.approve_range_render_job is not None or args.approve_loudness_range_render_job is not None),
                       allow_source_status=args.enable_source_status,
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
                       allow_range_compatibility=args.enable_range_compatibility,
