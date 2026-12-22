@@ -1,0 +1,155 @@
+"""Export a narrowly scoped offline AAF timing document, no file locator or essence."""
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+FPS=(24,25,30)
+RATE=48_000
+MAX_BYTES=4*1024**2
+PIN='1.7.1'
+KEYS={'id','kind','assetId','trackId','start','duration','sourceIn'}
+DEFAULTS={
+    'x':.5,'y':.5,'endX':None,'endY':None,'scale':1,'opacity':1,'rotation':0,'brightness':0,
+    'volume':1,'contrast':1,'saturation':1,'cropLeft':0,'cropTop':0,'cropRight':0,'cropBottom':0,
+    'maskShape':'none','maskX':.5,'maskY':.5,'maskWidth':.7,'maskHeight':.7,
+    'maskInvert':False,'maskFeather':0,'fadeIn':0,'fadeOut':0,'audioFadeIn':0,'audioFadeOut':0,
+    'ratePercent':100,'blendMode':'normal','effects':[],'transformKeys':{},'motionKeys':[],
+}
+
+
+class ExportError(ValueError):
+    pass
+
+
+def pcm_metadata(d,kind,ext):
+    # Stored during ordinary media registration. The AAF exporter itself
+    # never opens a source file or invokes a subprocess to inspect essence.
+    outputs=d.get('streams',[])
+    if kind!='audio' or ext!='.wav' or len(outputs)!=1:return None
+    s=outputs[0]
+    if (s.get('codec_type')!='audio' or s.get('codec_name')!='pcm_s16le' or s.get('time_base')!='1/48000'
+        or s.get('sample_rate')!='48000' or s.get('start_pts',0)!=0 or s.get('channels') not in (1,2)):
+        return None
+    n=s.get('duration_ts')
+    return {'samples':n} if type(n) is int and 0<n<=86_400*RATE else None
+
+
+def ready(raw,validate):
+    if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
+        raise ExportError('scope')
+    fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
+    if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
+    items=raw.get('clips')
+    if not isinstance(items,list) or len(items)!=2 or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
+        raise ExportError('scope')
+    if sorted(str(c.get('kind')) for c in items)!=['audio','video']:raise ExportError('scope')
+    ts=raw.get('tracks')
+    if not isinstance(ts,list) or any(type(t) is not dict or not isinstance(t.get('id'),str) for t in ts):raise ExportError('scope')
+    used={c.get('trackId') for c in items if isinstance(c.get('trackId'),str)}
+    for t in ts:
+        if set(t)-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb','role'}:
+            raise ExportError('unsupported')
+        if t.get('role')=='caption' and t.get('id') in used:raise ExportError('unsupported')
+        if t.get('muted') or t.get('audioSolo') or t.get('audioGainDb',0)!=0 or t.get('role') not in (None,'caption'):
+            raise ExportError('unsupported')
+    for c in items:
+        for key,value in c.items():
+            if key not in KEYS and (key not in DEFAULTS or value!=DEFAULTS[key]):
+                raise ExportError('unsupported')
+    try:project=validate(raw)
+    except ValueError as exc:raise ExportError('scope') from exc
+    by_id={c['id']:c for c in items}
+    assets={a['id']:a for a in project['assets']}
+    fps=project['fps']
+    answer={'fps':fps,'tracks':{}}
+    for c in project['clips']:
+        old=by_id[c['id']]
+        for k in ('start','sourceIn','duration'):
+            v=old.get(k)
+            if type(v) not in (int,float) or not math.isfinite(v) or abs(v-c[k])>1e-6:
+                raise ExportError('timing')
+        at,start,length=[round(c[k]*fps) for k in ('start','sourceIn','duration')]
+        a=assets[c['assetId']]
+        if c['kind']=='video':
+            meta=a.get('rgbVideoSource',{})
+            if a.get('hasAudio') or meta.get('fps')!=fps or type(meta.get('frames')) is not int:
+                raise ExportError('video')
+            unit,full=1,meta['frames']
+        else:
+            meta=a.get('aafPcmSource',{})
+            if type(meta.get('samples')) is not int:raise ExportError('audio')
+            # The app's ordinary audio mix schedules delay in milliseconds.
+            # Decline video-frame starts it rounds to a different sample.
+            if at*1000%fps:raise ExportError('timing')
+            unit,full=RATE//fps,meta['samples']
+        if start*unit+length*unit>full or min(at,start)<0 or length<1:
+            raise ExportError('timing')
+        answer['tracks'][c['kind']]=[at*unit,start*unit,length*unit,full]
+    return answer
+
+
+def export(plan):
+    from aaf_inspect import LOCK
+    configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
+    if not configured:raise ExportError('parser')
+    python=Path(configured)
+    if not python.is_absolute() or not python.is_file():raise ExportError('parser')
+    if not LOCK.acquire(blocking=False):raise ExportError('limit')
+    try:
+        with tempfile.TemporaryDirectory(prefix='cut-aaf-export-') as d:
+            command=Path(d)/'plan.json'; command.write_text(json.dumps(plan),encoding='utf-8')
+            target=Path(d)/'offline.aaf'
+            try:
+                job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(command),str(target)],
+                    cwd=d,env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5)
+            except (OSError,subprocess.TimeoutExpired) as exc:raise ExportError('limit') from exc
+            if job.returncode or job.stdout!=b'ok\n' or not target.is_file():raise ExportError('parser')
+            with target.open('rb') as stream:data=stream.read(MAX_BYTES+1)
+            if not 512<=len(data)<=MAX_BYTES or not data.startswith(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'):
+                raise ExportError('structure')
+            return data
+    finally:
+        LOCK.release()
+
+
+def write(aaf2,plan,target):
+    fps=plan['fps']
+    last=0
+    with aaf2.open(target,'w') as f:
+        comp=f.create.CompositionMob('Cut Studio offline cuts')
+        f.content.mobs.append(comp)
+        for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
+            at,start,length,full=plan['tracks'][kind]
+            source=f.create.SourceMob(label+' essence offline')
+            source.descriptor=f.create.ImportDescriptor()
+            source_slot=source.create_timeline_slot(clock,1)
+            source_slot.segment=f.create.Filler(medium,full)
+            f.content.mobs.append(source)
+            master=f.create.MasterMob(label)
+            master_slot=master.create_timeline_slot(clock,1)
+            master_slot.segment=source.create_source_clip(1,start=0,length=full)
+            f.content.mobs.append(master)
+            track=comp.create_empty_sequence_slot(clock,media_kind=medium)
+            if at:track.segment.components.append(f.create.Filler(medium,at))
+            track.segment.components.append(master.create_source_clip(1,start=start,length=length))
+            track.segment.length=at+length
+            last=max(last,(at+length)*fps//clock)
+        timecode=comp.create_timeline_slot(fps)
+        timecode.segment=f.create.Timecode(fps,False,last)
+
+
+if __name__=='__main__':
+    import resource
+    try:
+        resource.setrlimit(resource.RLIMIT_CPU,(3,3))
+        import aaf2
+        if aaf2.__version__!=PIN:raise ExportError('parser')
+        d=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+        write(aaf2,d,sys.argv[2])
+        print('ok')
+    except Exception:
+        sys.exit(1)
