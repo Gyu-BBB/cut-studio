@@ -7172,7 +7172,7 @@ def main():
                        help='Preview one existing native SDR red, green, or blue curve midpoint at the exact revision.')
     modes.add_argument('--approve-rgb-curve-midpoint-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','CHANNEL','MIDPOINT','REVISION'),
-                       help='Approve one exact native SDR curve midpoint (5–95%) in a private new project.')
+                       help='Approve one exact native SDR curve midpoint (5–95%%) in a private new project.')
     modes.add_argument('--enable-sharpen-amount-preview',action='store_true',
                        help='Enable read-only exact-revision existing native sharpen amount preview.')
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
