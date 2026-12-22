@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
+const {createHash}=require('node:crypto');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', py=process.env.PYTHON||'python3';
 const w=1280,h=720,sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function fixture(dir,name,rgba){
@@ -18,7 +19,8 @@ function unpack(file,names,folder){
    const d=cp.execFileSync(ff,['-v','error','-i',path.join(folder,n),'-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],{maxBuffer:w*h*5});
    assert.equal(d.length,w*h*4);
    const px=(x,y)=>[...d.subarray((y*w+x)*4,(y*w+x)*4+4)];
-   return {center:px(640,360),corner:px(0,0)};
+   if(n.endsWith('.tiff'))assert.match(cp.execFileSync('/usr/bin/sips',['-g','format','-g','hasAlpha',path.join(folder,n)],{encoding:'utf8'}),/format: tiff\n\s+hasAlpha: yes/);
+   return {rgbaDigest:createHash('sha256').update(d).digest('hex'),center:px(640,360),corner:px(0,0)};
  });
 }
 (async()=>{
@@ -33,7 +35,7 @@ function unpack(file,names,folder){
   await p.click('#new-project-form button[type=submit]');
   await (await p.$('#media-input')).uploadFile(a,b);await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===2);
   const getId=async name=>p.$$eval('.asset-card',(els,n)=>els.find(x=>x.querySelector('.asset-name').textContent===n).dataset.assetId,name);
-  const add=async name=>p.click('.asset-card[data-asset-id="'+await getId(name)+'"] .asset-add');
+  const add=async name=>p.$eval('.asset-card[data-asset-id="'+await getId(name)+'"] .asset-add',e=>e.click());
   const seek=async t=>{
    const xy=await p.$eval('.tl-ruler .tl-line',(e,t)=>{
     const r=e.getBoundingClientRect();return [r.left+t*Number(document.querySelector('#timeline-zoom').value),r.top+r.height/2];
@@ -46,12 +48,13 @@ function unpack(file,names,folder){
     await seek(s);await p.click('#sequence-marks');await p.click('#range-in');await p.click('#marks-close');
     await seek(e);await p.click('#sequence-marks');await p.click('#range-out');
   };
-  const exportRange=async(s,e,names)=>{
+  const exportRange=async(s,e,names,format='png')=>{
+    const button='#range-'+format+'-sequence';
     await bounds(s,e);
-    assert.ok(await p.$eval('#range-png-sequence',e=>!e.disabled));
+    assert.ok(await p.$eval(button,e=>!e.disabled));
     const queued=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render-range');
     const previous=await p.$eval('#export-link',e=>e.getAttribute('href'));
-    await p.click('#range-png-sequence');
+    await p.click(button);
     const req=await queued;assert.equal(req.status(),202,await req.text());
     const {id}=await req.json();
     await p.waitForFunction(previous=>{
@@ -62,7 +65,8 @@ function unpack(file,names,folder){
     const status=await p.evaluate(async id=>(await fetch('/api/render/'+id)).json(),id);
     assert.equal(status.state,'complete');assert.equal(status.percent,100);assert.equal(status.phase,'packaging');
     const name=await p.$eval('#export-link',e=>e.download);
-    assert.match(name,/ · PNG sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip$/);
+    assert.match(name,/ · (PNG|TIFF) sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip$/);
+    assert.ok(name.includes(' · '+format.toUpperCase()+' sequence · '));
     assert.ok(Buffer.byteLength(name,'utf8')<256);
     const mime=await p.$eval('#export-link',async link=>
       (await fetch(link.href,{headers:{Range:'bytes=0-0'}})).headers.get('content-type'));
@@ -75,6 +79,8 @@ function unpack(file,names,folder){
   };
   const boundary=await exportRange(29/30,32/30,['frame_00000029.png','frame_00000030.png','frame_00000031.png']);
   const one=await exportRange(30/30,31/30,['frame_00000030.png']);
+  const tiff=await exportRange(29/30,32/30,['frame_00000029.tiff','frame_00000030.tiff','frame_00000031.tiff'],'tiff');
+  assert.deepEqual(tiff,boundary,'every decoded TIFF RGBA byte must match PNG');
   function verify({center,corner}, expected){
     assert.equal(corner[3],0);assert.ok(center.every((v,i)=>Math.abs(v-expected[i])<=1),JSON.stringify({center,expected}));
   }
@@ -89,6 +95,8 @@ function unpack(file,names,folder){
   const before=fs.readdirSync(path.join(c.store,'exports')).length;
   const full=await post('/api/render',{...project,exportFormat:'pngSequence'});
   assert.equal(full.status,400);assert.match(full.body.error,/구간에서만/);
+  const fullTiff=await post('/api/render',{...project,exportFormat:'tiffSequence'});
+  assert.equal(fullTiff.status,400);assert.match(fullTiff.body.error,/TIFF 시퀀스.*구간에서만/);
   const omitted=await post('/api/render-range',{...project,exportRange:{in:0,out:0},exportFormat:'pngSequence'});
   assert.equal(omitted.status,400);
   const long={...project,width:3840,height:2160,exportRange:{in:0,out:.7},exportFormat:'pngSequence'};
@@ -117,7 +125,8 @@ function unpack(file,names,folder){
   assert.equal(fs.readdirSync(path.join(c.store,'exports')).length,before);
   await p.select('#ui-language','en');await p.click('#sequence-marks');
   assert.match(await p.$eval('#range-png-sequence',e=>e.textContent),/PNG sequence ZIP/);
+  assert.match(await p.$eval('#range-tiff-sequence',e=>e.textContent),/TIFF sequence ZIP/);
   assert.deepEqual(c.errors,[]);
-  console.log('PASS Chrome half-open PNG sequence ZIP, 3 frames and 1 frame, exact RGBA, bounds, no full export, disk cleanup on cancel:',JSON.stringify({boundary,one}));
+  console.log('PASS Chrome half-open PNG/TIFF sequence ZIP (full RGBA parity), 3 frames and 1 frame, exact RGBA, bounds, no full export, disk cleanup on cancel:',JSON.stringify({boundary,one}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});

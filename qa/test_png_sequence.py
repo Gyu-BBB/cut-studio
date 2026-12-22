@@ -59,6 +59,31 @@ class SequenceLimit(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'프레임이 누락'):
                 p.pack(frames,root/'bad-names.zip',job,lambda percent: True)
 
+    def test_tiff_package_keeps_unassociated_alpha_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);frames=root/'frames';frames.mkdir()
+            job=p.plan((3,4),320,320,p.TIFF)
+            raw=bytes((189,14,30,125))*320*320
+            bits=8+len(raw);ifd=bits+8
+            def encoded(extra):
+                fields={254:(4,1,0),256:(4,1,320),257:(4,1,320),258:(3,4,bits),
+                        259:(3,1,1),262:(3,1,2),273:(4,1,8),277:(3,1,4),
+                        278:(4,1,320),279:(4,1,len(raw)),296:(3,1,2),338:(3,1,extra)}
+                return (b'II*\0'+struct.pack('<I',ifd)+raw+struct.pack('<5H',8,8,8,8,len(fields))
+                        +b''.join(struct.pack('<HHII',tag,*data) for tag,data in fields.items())+bytes(4))
+            name=p.filename(job.start,'tiff')
+            (frames/name).write_bytes(encoded(2))
+            out=root/'tiff.zip'
+            self.assertTrue(p.pack(frames,out,job,lambda _:True))
+            with ZipFile(out) as archive:
+                self.assertEqual(archive.namelist(),[name])
+                self.assertEqual(archive.read(name),encoded(2))
+            ticks=iter((True,False))
+            self.assertFalse(p.pack(frames,root/'canceled-tiff.zip',job,lambda _:next(ticks)))
+            (frames/name).write_bytes(encoded(1))
+            with self.assertRaisesRegex(ValueError,'TIFF 시퀀스'):
+                p.pack(frames,root/'associated.zip',job,lambda _:True)
+
 
 if __name__=='__main__':
     unittest.main()

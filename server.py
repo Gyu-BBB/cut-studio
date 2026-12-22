@@ -916,7 +916,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if isolated_assets is not None:
             if any(c.get('speedCurve') for c in project['clips']):raise ValueError(clip_retime.INVALID)
             layer_shadow.require_video_supported(project,region)
-        sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
+        sequence=png_sequence.plan(region,project['width'],project['height'],export_format) if export_format in png_sequence.PRESETS else None
         if sequence:
             extension,pixel_format,codec_args='.zip','rgba',()
         else:
@@ -962,7 +962,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         matte_tracks,matte_sources=track_matte.sources(project)
         enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
         rgb_video=rgb_video_adjustment.plan(project,region,matte_tracks)
-        styled=layer_style_output.plans(project,region,read_asset,matte_tracks,export_format,output_dimensions) if isolated_assets is None else {}
+        styled=layer_style_output.plans(project,region,read_asset,matte_tracks,png_sequence.PRESET if sequence else export_format,output_dimensions) if isolated_assets is None else {}
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
@@ -988,7 +988,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             result=temp/('result'+extension)
             frames=None
             if sequence:
-                if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
+                if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.msg(export_format,png_sequence.DISK_LOW))
                 frames=temp/'frames';frames.mkdir(mode=0o700)
             grade_luts={};curve_luts={};routed=adjustment_layers.active_all(project);adjustment_pixels=0
             has_transitions=any(c.get('transition') for c in enabled)
@@ -1335,7 +1335,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             start>=region[1]/fps or start+transition['duration']<=region[0]/fps):
                         transition=None
                     if sequence and transition and not transition['kind'].startswith('wipe'):
-                        raise ValueError(png_sequence.UNSUPPORTED)
+                        raise ValueError(png_sequence.msg(export_format,png_sequence.UNSUPPORTED))
                     if transition and transition['kind'] in SPATIAL:
                         if transparent:raise ValueError('투명 MOV는 푸시·슬라이드 전환을 지원하지 않아요. 불투명 형식을 선택하세요.')
                         if has_lower_visual(c,transition,enabled,ts):
@@ -1393,9 +1393,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             filters.write_text(';'.join(graph),encoding='utf-8')
             args+=['-/filter_complex',str(filters),'-map','[outv]']
             if sequence:
-                args+=['-an','-frames:v',str(sequence.count),'-c:v','png','-threads','2',
-                       '-compression_level','6','-fps_mode','passthrough','-start_number',str(sequence.start),
-                       '-f','image2',str(frames/'frame_%08d.png')]
+                codec, options=sequence.codec
+                args+=['-an','-frames:v',str(sequence.count),'-c:v',codec,'-threads','2',
+                       *options,'-fps_mode','passthrough','-start_number',str(sequence.start),
+                       '-f','image2',str(frames/('frame_%08d.'+codec))]
             else:
                 args+=['-map','[outa]','-t',f'{effective:.6f}','-r',str(output_fps or fps),*codec_args,str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
@@ -1458,7 +1459,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     shutil.move(result,private_result)
                     progress(state='complete',percent=100,size=private_result.stat().st_size)
                     return
-                format_label=' · PNG sequence' if sequence else ' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
+                format_label=' · '+sequence.codec[0].upper()+' sequence' if sequence else ' · 4444 Alpha' if transparent else ' · HEVC' if export_format=='hevc' else ''
                 title=slug(project['name'])
                 if sequence:
                     title=title.encode('utf-8')[:150].decode('utf-8','ignore').rstrip(' .') or 'PNG'
@@ -1466,7 +1467,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 output=EXPORTS/filename
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
-                    if sequence:png_sequence.publish(result,output)
+                    if sequence:png_sequence.publish(result,output,export_format)
                     else:shutil.move(result,output)
                     TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
                                         size=output.stat().st_size,encoderCodec=observed_codec,encoderPath=observed_path)
@@ -1753,7 +1754,7 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
                 if name!=Path(name).name or not (name.endswith(('.mp4','.mov')) or
-                        re.fullmatch(r'.+ · PNG sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
+                        re.fullmatch(r'.+ · (?:PNG|TIFF) sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
                     raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
             if route.startswith('/api/render/'):
@@ -2104,7 +2105,7 @@ class Handler(BaseHTTPRequestHandler):
                         TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     POOL.submit(render_rec709_copy if lane is rec709_export else render_rec709_hard_cuts,d,spec,token)
                     return self.payload(202,{'id':token,'encodingRoute':None})
-                if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format!=png_sequence.PRESET:
+                if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format not in png_sequence.PRESETS:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')
                 region=None
                 if self.path=='/api/render-range':
@@ -2124,14 +2125,15 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError(clip_retime.INTERPOLATION_OUTPUT)
                     if not clip_retime.have_motion_interpolation(FFMPEG):raise ValueError(clip_retime.INTERPOLATION_ENGINE)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
-                layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],export_format,output_dimensions)
+                layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],png_sequence.PRESET if export_format in png_sequence.PRESETS else export_format,output_dimensions)
                 rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
-                target=loudness_export.target(request.get('loudnessTarget'),export_format==png_sequence.PRESET)
+                try:target=loudness_export.target(request.get('loudnessTarget'),export_format in png_sequence.PRESETS)
+                except ValueError as exc:raise ValueError(png_sequence.msg(export_format,str(exc))) from exc
                 peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
                 policy=encode_policy.check_policy(request.get('encodeAcceleration','auto'))
                 plan=None
-                if export_format==png_sequence.PRESET:png_sequence.plan(region,d['width'],d['height'])
+                if export_format in png_sequence.PRESETS:png_sequence.plan(region,d['width'],d['height'],export_format)
                 else:
                     listed=hardware_diagnostics.build_encoders(FFMPEG)
                     plan=encode_policy.choose(export_format,policy,EXPORT_PROFILES[export_format][2],listed).require()

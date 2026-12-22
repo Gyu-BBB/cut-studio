@@ -2330,7 +2330,7 @@
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
     for(const k of ['in','out'])$('range-'+k+'-value').textContent=Number.isFinite(bounds[k])?timecode(bounds[k]):tr('지정하지 않음');
-    $('range-export').disabled=$('range-png-sequence').disabled=!rangeOk()||exporting;
+    $('range-export').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
@@ -2356,8 +2356,11 @@
   button('range-clear',()=>{mutate(()=>{project.exportRange={};});refreshMarkers();});
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
   button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
+  button('range-tiff-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'tiffSequence');}});
   const sequenceFormat={start:'이 맥에서 PNG 시퀀스 렌더링을 시작했어요.',finished:'PNG 시퀀스 ZIP을 만들었어요.',
                         saved:'PNG 시퀀스를 저장했어요: {0}',download:'PNG 시퀀스 ZIP 열기'};
+  const tiffSequenceFormat={start:'이 맥에서 TIFF 시퀀스 렌더링을 시작했어요.',finished:'TIFF 시퀀스 ZIP을 만들었어요.',
+                            saved:'TIFF 시퀀스를 저장했어요: {0}',download:'TIFF 시퀀스 ZIP 열기'};
   const renderFormats={
     mp4:{full:'MP4 내보내기',range:'구간 MP4 내보내기',start:'이 맥에서 MP4 렌더링을 시작했어요.',finished:'MP4 내보내기를 완료했어요.',saved:'MP4를 저장했어요: {0}',download:'MP4 열기'},
     hevc:{full:'HEVC 내보내기',range:'구간 HEVC 내보내기',start:'이 맥에서 HEVC 렌더링을 시작했어요.',finished:'HEVC 내보내기를 완료했어요.',saved:'HEVC MP4를 저장했어요: {0}',download:'HEVC 파일 열기'},
@@ -2376,7 +2379,7 @@
     const full=tr(fmt.full);
     b.querySelector('span').textContent=full;b.title=full;b.setAttribute('aria-label',full);
     $('range-export').textContent=tr(fmt.range);
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -2460,7 +2463,7 @@
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
     const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
+          fmt=selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
@@ -2469,12 +2472,12 @@
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts'].includes(selectedFormat)?{...project,exportFormat:selectedFormat}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
-        outputSize:selectedFormat!=='pngSequence'&&outputSize?outputSize:null,
-        outputFps:selectedFormat!=='pngSequence'&&outputFps?Number(outputFps):null,
+        outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
+        outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?Number(outputFps):null,
         videoBitrateKbps:selectedFormat==='mp4'&&videoBitrate?Number(videoBitrate):null,
         audioBitrateKbps:['mp4','hevc'].includes(selectedFormat)&&audioBitrate?Number(audioBitrate):null,
-        loudnessTarget:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessTarget):null,
-        loudnessPeak:selectedFormat!=='pngSequence'&&loudnessTarget?Number(loudnessPeak):null
+        loudnessTarget:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessTarget):null,
+        loudnessPeak:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessPeak):null
       });
       const encodeLabel=window.CutStudioEncodePolicy?.routeLabel(encodingRoute)||'';
       const jobStatus=(key,...args)=>encodeLabel?setExportStatus(tr(key,...args)+' · '+encodeLabel):setExportStatus(key,...args);

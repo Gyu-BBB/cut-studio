@@ -15,3 +15,13 @@
 - `node qa/still_formats_check.cjs --unit`: TIFF 헤더, 338번 비결합 알파 태그, 단일 스트립 바이트, 비정상 크기 거절.
 - Mac Chrome `node qa/still_formats_check.cjs`: 실제 편집기에 합성 투명 이미지를 넣고 PNG·TIFF·JPEG를 다운로드. 1280×720 PNG와 TIFF 디코딩 RGBA가 모든 픽셀에서 일치했습니다. 사용자 지정 배경 JPEG는 투명·반투명·불투명 픽셀을 기대값 오차 9 이내로 합성했습니다. TIFF와 JPEG를 실제 편집기로 다시 가져왔고 TIFF→PNG도 RGBA 전체가 일치했습니다. 한·영 전환 및 빈 타임라인 거절을 확인했습니다.
 - 별도 macOS `sips` 검사에서 TIFF의 알파는 `yes`, JPEG는 `no`로 확인했습니다. 합성 자료만 사용했습니다.
+
+## 범위 TIFF 시퀀스 ZIP
+
+**마커·구간 → 구간 TIFF 시퀀스 ZIP**에서 In을 포함하고 Out은 제외한 구간을 프로젝트 해상도와 FPS로 저장합니다. 프레임 번호는 타임라인의 0기준 절대 번호입니다. 투명성을 유지하는 비압축 8비트 straight-alpha RGBA `.tiff` 한 장씩을 ZIP에 저장합니다. 소리·ICC·CMYK·16비트·HDR·레이어는 포함하지 않습니다. PNG 시퀀스와 동일하게 최대 240장 및 합성 RGBA 512 MiB로 제한되며, 범위가 뒤에 있을 때는 접두 프레임 처리 한도도 적용됩니다. 지원되지 않는 전환이나 미완료 출력은 전달하지 않습니다. 같은 범위의 PNG ZIP은 그대로 제공됩니다.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_png_sequence_browser.cjs
+```
+
+Mac Chrome에서 두 클립 사이 29–32(Out 제외) 구간의 PNG와 TIFF ZIP을 각각 다운로드했습니다. 1280×720 TIFF 세 파일의 전체 RGBA는 같은 프레임 PNG와 일치했고, 컷 전·후 표본 알파는 각각 128과 196, 바깥 알파는 0이었습니다. macOS 검사에서도 TIFF 알파를 확인했습니다. 1장 PNG, 구간 없는 두 형식의 거부, 저장 한도, 취소 및 업로드한 원본을 건드리지 않는 경로는 별도로 유지됩니다.
