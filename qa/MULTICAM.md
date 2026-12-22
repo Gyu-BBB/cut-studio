@@ -47,3 +47,27 @@ The native browser builds A→B→A. The official SDK runs against saved
 metadata with no media directory. Both real exports decode to the same
 33 picture frames and same audio samples, independently checked for
 red/blue/yellow and 350→550→350 Hz in the respective cut windows.
+
+## MC-03: approved native audio-sync suggestion via local MCP
+
+`--approve-multicam-audio-sync PROJECT ASSET_A SHA_A ASSET_B SHA_B REVISION`
+enables one `get_approved_multicam_audio_sync` request for the exact saved
+project revision and operator-selected ordered pair. The mode copies only
+the two private registered original MP4s to temporary staging, verifies both
+SHA approvals before probing, then runs the same native shared-audio matcher
+used in the browser. It only supports short H.264/AAC sources (1.6–5 seconds,
+up to 640×360, 2 MiB each). Timing is rounded to project frames like the native
+dialog. Returned fields are fps, normalized frame offsets in the approved
+order, and the native match score. No media content, name, path, copy or
+project changes are returned. Silence or weak/ambiguous alignment yields no
+offset. This is not drift correction or a guarantee of synchronization.
+
+To reproduce:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_multicam_audio_sync_browser.cjs`.
+The two original synthetic clips share irregular events with a separately
+constructed 0.300 seconds delay. UI and real SDK both find frames [0, 9]
+at 30 fps with confidence 0.914. The reopened 72-frame browser export
+demonstrates changed picture selection at the expected source time; decoded
+audio on both sides independently matches the shared reference clock with
+correlation above 0.999. The test also checks silence, approval refusal,
+one-shot access, and byte-unchanged original project and source files.
