@@ -124,3 +124,19 @@ bytes were checked. The header-gate test distinguishes a plain sample
 entry from one with an ambient environment box. No claim of Dolby
 Vision import, general project HDR, HDR output, 4K performance or
 adaptive display color-management is made.
+
+## Explicit limited-range SDR hard-cut archive (COL-08, partial)
+
+The export dialog’s **Rec.709 두 클립 컷 보존 (MOV)** is independent of the untouched-PQ-derived MP4 option and never changes ordinary exports. It saves exactly two contiguous clips on one visual track, optionally trimmed on frame boundaries, at native 1280×720 and 25 or 30 fps. The edited output is limited to four seconds, with each registered original capped at 10 seconds/64 MiB. It accepts progressive square-pixel, left-sited, 8-bit 4:2:0 AVC in MP4/MOV with consistent BT.709 limited-range container/decoded tags and matching coded AVC SPS declarations. Both clips must have no audio or matching mono/stereo 48 kHz AAC or 24-bit PCM. It refuses gaps, dissolves, audio edits, transforms/effects, HDR, mixed modes, non-CFR timing and export overrides rather than retagging an uncertain conversion.
+
+Decoded Y′CbCr samples are passed without RGB conversion, remapping, resize or additional lossy coding. Trimming video by frame and audio by decoded samples in separate graphs avoids concat's A/V padding; an integer video timebase and continuous PCM hold the join exactly. Source audio is kept at its original 48 kHz channel layout and represented in output as 24-bit PCM; previously lossy AAC is not restored and its decoded values are quantized to 24-bit PCM. The archive is coded as lossless AVC High 4:4:4 Predictive with 4:2:0 samples in MOV, not claimed compatible with browser playback, QuickTime, Adobe import or sharing services. We verify FFmpeg's emitted decoded tags/geometry, SPS, and timestamp/sample structure before publishing.
+
+[ITU-R BT.709 Table 4](https://www.itu.int/rec/R-REC-BT.709) specifies the digital components and nominal sample ranges. This option preserves documented source coding, not physical color calibration or the truth of incorrect input declarations. The [FFmpeg filter documentation](https://ffmpeg.org/ffmpeg-filters.html) defines frame/sample trimming, timestamp reset, and concat timing. Neither a working color space nor general graded/HDR/ICC timeline output is implemented here.
+
+Reproduce on Mac in an isolated store, using licensed-to-this-test generated video/audio only:
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_rec709_hard_cuts_browser.cjs
+```
+
+Actual Chrome tests reopen ordinary saved projects and download the UI result. For each cadence the 11 output frames (two different time trims, all 15,206,400 YUV bytes) match independently decoded source slices byte-for-byte. Stereo PCM matches across the cut (105,600 bytes at 30 fps and 126,720 bytes at 25 fps, including decoded AAC at 25); all 11 timestamps and tags match. Managed originals stay unchanged. The default MP4 still exports 11 frames and stereo. Untagged, unspecified SPS, different cadence and wrong audio sample rate all fail with no new file, as do gaps, grade, track gain, output override and range route.

@@ -2327,6 +2327,7 @@
     prores4444Alpha:{full:'투명 MOV 내보내기',range:'구간 투명 MOV 내보내기',start:'이 맥에서 투명 MOV 렌더링을 시작했어요.',finished:'투명 MOV 내보내기를 완료했어요.',saved:'투명 MOV를 저장했어요: {0}',download:'투명 MOV 열기'}
   };
   const rec709Format={start:'Rec.709 사본을 확인하는 중…',finished:'Rec.709 MP4 원본 보존을 완료했어요.',saved:'Rec.709 MP4를 저장했어요: {0}',download:'Rec.709 MP4 열기'};
+  const rec709CutsFormat={start:'Rec.709 컷을 확인하는 중…',finished:'Rec.709 컷 보존 MOV를 저장했어요.',saved:'Rec.709 컷 MOV를 저장했어요: {0}',download:'Rec.709 컷 보존 MOV 받기'};
   let exportFormat='mp4', completedFormat=null;
   try{
     const storedFormat=localStorage.getItem('cut-studio-export-format');
@@ -2337,7 +2338,7 @@
     const full=tr(fmt.full);
     b.querySelector('span').textContent=full;b.title=full;b.setAttribute('aria-label',full);
     $('range-export').textContent=tr(fmt.range);
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:completedFormat==='rec709Copy'?rec709Format:renderFormats[completedFormat]).download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='pngSequence'?sequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -2384,6 +2385,7 @@
   });
   button('export-format-close',()=>formatDialog.close());
   button('export-rec709-copy',()=>{formatDialog.close();void exportProject(false,'rec709Copy');});
+  button('export-rec709-cuts',()=>{formatDialog.close();void exportProject(false,'rec709HardCuts');});
   formatForm.addEventListener('submit',ev=>{
     ev.preventDefault();
     const choice=new FormData(formatForm).get('format');
@@ -2420,14 +2422,14 @@
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
     const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='rec709Copy'?rec709Format:renderFormats[selectedFormat];
+          fmt=selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
     notify(fmt.start);
     try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',selectedFormat==='rec709Copy'?{...project,exportFormat:selectedFormat}:{
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts'].includes(selectedFormat)?{...project,exportFormat:selectedFormat}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:selectedFormat!=='pngSequence'&&outputSize?outputSize:null,
         outputFps:selectedFormat!=='pngSequence'&&outputFps?Number(outputFps):null,
