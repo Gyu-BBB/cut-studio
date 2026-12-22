@@ -636,13 +636,13 @@
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
-  async function upload(files) {
+  async function upload(files, convertPq=false) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
     const importProject=project.id, folder=mediaBin?.currentFolder();
     const imported=[], rejected=[];
     for(const f of files){
-      try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name)});imported.push(r.asset); }
+      try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name),...(convertPq?{'X-Color-Conversion':'pq-bt2020-to-sdr-bt709-mobius-v1'}:{})});imported.push(r.asset); }
       catch(e){rejected.push([f.name,e.message]);}
     }
     if(project.id!==importProject){
@@ -956,6 +956,12 @@
     if(asset?.type==='image'){
       add('카메라 제조사',metadata.cameraMake);
       add('카메라 모델',metadata.cameraModel);
+    }
+    function colorText(c){return ['color_primaries','color_transfer','color_space','color_range','pix_fmt'].map(k=>c[k] || '—').join(' · ');}
+    if(asset?.sourceColor)add('파일 색상 (원색 · 전달 함수 · 행렬 · 범위 · 픽셀)',colorText(asset.sourceColor));
+    if(asset?.colorConversion?.input){
+      add('변환 전 원본 색상',colorText(asset.colorConversion.input));
+      add('톤매핑',tr('Möbius · PQ 1000니트 기준 → Rec.709 SDR 100니트'));
     }
     const list=Array.isArray(metadata.audio)?metadata.audio:[];
     if(!list.length){
@@ -2344,6 +2350,8 @@
     }catch(e){setExportStatus(e.message);alertError(e);}
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
   }
+  $('import-pq-sdr')?.addEventListener('click',()=>$('media-pq-input')?.click());
+  $('media-pq-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,true);});
   $('media-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files);});
   button('image-sequence-open',()=>$('image-sequence-input').click());
   $('image-sequence-input').addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void uploadSequence(files);});

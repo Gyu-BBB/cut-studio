@@ -1,0 +1,84 @@
+"""Explicit, bounded PQ to Rec.709 conversion. This is not project HDR."""
+import json
+import subprocess
+
+COLOR_KEYS = ('color_primaries', 'color_transfer', 'color_space', 'color_range', 'pix_fmt')
+PQ = ('bt2020', 'smpte2084', 'bt2020nc', 'tv', 'yuv420p10le')
+SDR = ('bt709', 'bt709', 'bt709', 'tv', 'yuv420p')
+MODE = 'pq-bt2020-to-sdr-bt709-mobius-v1'
+# zscale converts into linear light at 100 cd/m² reference white; 10 means
+# the operator's fixed input reference peak is 1000 cd/m², not measured MaxCLL.
+FILTER = ('zscale=matrixin=2020_ncl:primariesin=2020:transferin=smpte2084:rangein=limited:'
+          'transfer=linear:range=full:npl=100,format=gbrpf32le,'
+          'zscale=primaries=709:rangein=full:range=full,tonemap=mobius:param=0.3:desat=0:peak=10,'
+          'zscale=transfer=709:rangein=full:primaries=709:matrix=709:range=limited:dither=ordered,'
+          'format=yuv420p,limiter=min=16:max=235:planes=1,limiter=min=16:max=240:planes=6,sidedata=mode=delete')
+
+
+def tags(v):
+    return {k: v[k] for k in COLOR_KEYS if isinstance(v.get(k), str)
+            and 0 < len(v[k]) <= 32 and v[k].isascii() and v[k].replace('_', '').isalnum()
+            and v[k] not in {'unknown', 'unspecified', 'reserved'}}
+
+
+def hdr_flag(v):
+    return v.get('color_transfer') in {'smpte2084', 'arib-std-b67'} or any(
+        any(label in str(s.get('side_data_type', '')).lower()
+            for label in ('dovi', 'dolby vision', 'mastering display', 'content light', 'hdr dynamic'))
+        for s in v.get('side_data_list', [])
+    )
+
+
+def key(v):
+    return tuple(v.get(k) for k in COLOR_KEYS)
+
+
+def convert(source, output, ext, ffmpeg, ffprobe, file_input):
+    def probe(path, suffix):
+        result = subprocess.run([ffprobe, '-v', 'error', *file_input(suffix), '-show_streams',
+                                 '-show_format', '-of', 'json', str(path)],
+                                capture_output=True, check=True, timeout=10)
+        return json.loads(result.stdout)
+
+    try:
+        info = probe(source, ext)
+        streams = info['streams']
+        videos = [v for v in streams if v.get('codec_type') == 'video']
+        v = videos[0]
+        a = [s for s in streams if s.get('codec_type') == 'audio']
+        duration = float(info.get('format', {}).get('duration', 0))
+        w, h = v.get('width', 0), v.get('height', 0)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as e:
+        raise ValueError('HDR 원본 정보를 확인하지 못했어요.') from e
+    if (ext not in {'.mp4', '.mov', '.m4v'} or len(videos) != 1
+            or any(s.get('codec_type') not in {'video', 'audio'} for s in streams)
+            or len(a) > 1 or any(s.get('codec_name') != 'aac' or s.get('channels') not in (1,2) for s in a)
+            or v.get('codec_name') not in {'hevc', 'h264'} or key(v) != PQ
+            or v.get('side_data_list') or not 0 < duration <= 30
+            or not 2 <= w <= 1920 or not 2 <= h <= 1080 or w % 2 or h % 2):
+        raise ValueError('SDR 사본은 30초 이내의 표시 메타데이터 없는 단일 10비트 BT.2020 PQ 영상만 지원해요.')
+    try:
+        # Require every decoded frame to declare the same unambiguous parameters.
+        scan = subprocess.run([ffprobe, '-v', 'error', *file_input(ext), '-select_streams', 'v:0',
+                               '-show_frames', '-show_entries',
+                               'frame=color_range,color_space,color_primaries,color_transfer,pix_fmt:frame_side_data=side_data_type',
+                               '-of', 'json', str(source)], capture_output=True, check=True, timeout=12)
+        frames = json.loads(scan.stdout)['frames']
+        if (not frames or len(frames) > 1800 or any(key(f) != PQ or
+                any(str(s.get('side_data_type', '')) not in {'H.264 User Data Unregistered SEI message', 'H.265 User Data Unregistered SEI message'}
+                    for s in f.get('side_data_list', [])) for f in frames)):
+            raise ValueError('프레임별 HDR 색상 태그가 일치하지 않거나 추가 HDR 메타데이터가 있어요.')
+        subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-y',
+                        '-filter_threads', '2', *file_input(ext), '-i', str(source),
+                        '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
+                        '-vf', FILTER, '-fps_mode', 'passthrough', '-c:v', 'libx264',
+                        '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', '16', '-threads', '2',
+                        '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+                        '-color_range', 'tv', '-c:a', 'copy', '-movflags', '+faststart', str(output)],
+                       capture_output=True, check=True, timeout=90)
+        out = next(s for s in probe(output, '.mp4')['streams'] if s.get('codec_type') == 'video')
+        if key(out) != SDR or hdr_flag(out):
+            raise ValueError('SDR 사본의 Rec.709 색상 태그를 확인하지 못했어요.')
+    except (OSError, subprocess.SubprocessError, KeyError, StopIteration) as e:
+        raise ValueError('PQ를 SDR로 변환하지 못했어요. FFmpeg zscale 및 tonemap 지원을 확인하세요.') from e
+    return {'mode': MODE, 'input': tags(v)}

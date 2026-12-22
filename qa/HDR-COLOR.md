@@ -1,0 +1,42 @@
+# COL-08 first slice: explicit Rec.709 copy from short PQ source
+
+Use **미디어 → PQ → SDR 사본 가져오기 / Import PQ as SDR copy**. This adds a
+separate SDR asset named `[SDR]`, not the unconverted HDR source. The input file
+is not modified. Open the source inspector for its original technical color
+tags, the SDR file tags, and the conversion designation.
+
+A narrow offline CPU path using FFmpeg
+[zscale and tonemap](https://ffmpeg.org/ffmpeg-filters.html#tonemap): convert
+limited-range BT.2020 non-constant-luminance 10-bit PQ to display-linear float,
+convert primaries to BT.709, map with Möbius (0.30 knee, fixed 1000 cd/m² reference
+peak and 100 cd/m² SDR reference white), encode limited-range Rec.709 8-bit 4:2:0
+H.264/AAC. The 1000-nit setting is a fixed conversion recipe, not a measurement
+of the source or HDR metadata. Studio-range luma/chroma are bounded; saturated
+BT.2020 colors can change or clip in the smaller Rec.709 gamut. Supported input:
+one H.264/HEVC video with optional mono/stereo AAC, MP4/MOV/M4V, at most
+1920×1080 even dimensions, 30s, 1800 decoded frames and 256 MiB. Stream and all
+decoded frames must agree with required color tags; display/mastering, HDR10+
+or Dolby Vision metadata, additional streams, and ambiguous tags are refused.
+Ordinary import refuses explicitly HDR-tagged sources instead of tone-mapping
+or making an unconverted compatibility preview. Previously imported assets
+and untagged sources are not reclassified.
+
+The imported SDR asset is explicitly tagged Rec.709 and its optional AAC
+decoded samples remain unchanged. Ordinary timeline rendering uses its SDR
+pixels (no second tone map); the existing timeline MP4 encoder may still emit
+unspecified transfer metadata. This does not establish HDR monitoring,
+end-to-end HDR project or output color management, wide-gamut grading, arbitrary
+HDR mastering, calibrated visual parity, or VideoToolbox HDR conversion.
+
+Run on the Mac with isolated local app and headless Chrome:
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_pq_sdr_browser.cjs
+```
+
+The test generates untouched neutral PQ patches from the independent ST 2084
+equation at 0/18/100/300/600/1000 cd/m². It checks equation-derived target
+samples (Möbius followed by nominal BT.1886 display inverse, as used in
+zimg's display-referred Rec.709 transform), distinct near-white patches, SDR
+tags, tested HLG rejection, ordinary import blocking, both browser source and
+actual timeline MP4 samples, and avoidance of double conversion.

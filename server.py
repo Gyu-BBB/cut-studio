@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
+import hdr_color
 import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -565,7 +566,7 @@ def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
 
 
-def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600):
+def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None):
     media_dir=MEDIA if media_dir is None else media_dir
     ext=source_ext or Path(name).suffix.lower()
     result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
@@ -584,6 +585,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         if abs(int(number(side.get('rotation'),0,-360,360))) % 180 == 90:
             width,height=height,width; break
     if videos and (not width or not height or width*height>45_000_000): raise ValueError('지원 범위를 넘는 이미지·영상 해상도예요.')
+    if videos and any(hdr_color.hdr_flag(stream) for stream in videos):
+        raise ValueError('HDR은 일반 가져오기를 지원하지 않아요. 지원하는 PQ 영상은 PQ → SDR 사본 가져오기를 사용하세요.')
     filename=id_+ext
     target=media_dir/filename
     shutil.copyfile(source,target)
@@ -596,6 +599,10 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         if eligible_rgb:asset['rgbVideoSource']=eligible_rgb
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata
+    if videos and (color:=hdr_color.tags(v)):
+        asset['sourceColor']=color
+    if color_conversion:
+        asset['colorConversion']=color_conversion
     preview=None
     if kind=='image' and ext in {'.tiff','.tif','.bmp'}:
         preview=f'{id_}-preview.png'; output_args=['-frames:v','1','-threads','1','-update','1']
@@ -1790,6 +1797,11 @@ class Handler(BaseHTTPRequestHandler):
                 name=unquote(self.headers.get('X-Filename',''))
                 ext=Path(name).suffix.lower()
                 if ext not in SAFE_EXT:raise ValueError('이 미디어 확장자는 아직 지원하지 않아요.')
+                mode=self.headers.get('X-Color-Conversion')
+                if mode not in {None,hdr_color.MODE}:
+                    raise ValueError('알 수 없는 색상 변환 방식이에요.')
+                if mode and n>256*1024**2:
+                    raise ValueError('PQ → SDR 사본은 최대 256MiB까지 지원해요.')
                 id_=uuid.uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='cut-import-') as d:
                     filepath=Path(d)/('source'+ext)
@@ -1799,7 +1811,12 @@ class Handler(BaseHTTPRequestHandler):
                             chunk=self.rfile.read(min(1024**2,remaining))
                             if not chunk:raise ValueError('파일 전송이 끊겼어요.')
                             f.write(chunk);remaining-=len(chunk)
-                    asset=store_media(filepath,id_,name)
+                    if mode is None:
+                        asset=store_media(filepath,id_,name)
+                    else:
+                        copy=Path(d)/'sdr.mp4'
+                        conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input)
+                        asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',color_conversion=conversion)
                 return self.payload(201,{'asset':asset})
             if self.path=='/api/proxy-batch':
                 return self.payload(202,queue_proxy_batch(json.loads(self.data(4096))))

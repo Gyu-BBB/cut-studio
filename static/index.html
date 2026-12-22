@@ -50,7 +50,8 @@
   <section class="editing-deck" aria-label="편집 작업 공간">
     <aside class="media-panel panel" aria-labelledby="media-heading">
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
-      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
+      <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" accept=".mp4,.mov,.m4v">
+      <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
       <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
       <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
       <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
