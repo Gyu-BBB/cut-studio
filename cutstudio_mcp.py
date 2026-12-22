@@ -4688,6 +4688,33 @@ class ApprovedShortProxyArguments(TypedDict):
     expected_revision: Revision
 
 
+class ApprovedProxyBatchQueueArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+
+
+class ApprovedProxyBatchIdArguments(TypedDict):
+    batch_id: ProjectId
+
+
+class ApprovedProxyBatchCancelArguments(TypedDict):
+    batch_id: ProjectId
+    asset_id: ProjectId
+
+
+class ApprovedProxyBatchItem(TypedDict):
+    assetId: ProjectId
+    state: Literal['queued','running','complete','cancelled','failed']
+
+
+class ApprovedProxyBatchReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_proxy_batch']
+    batchId: ProjectId
+    phase: Literal['held','running','complete']
+    items: list[ApprovedProxyBatchItem]
+
+
 class ApprovedShortProxyReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_short_proxy']
@@ -4839,6 +4866,14 @@ class ScopedToolServer(MCPServer):
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
             SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
+        'queue_approved_proxy_batch': (TypeAdapter(ApprovedProxyBatchQueueArguments),
+            ApprovedProxyBatchQueueArguments.__required_keys__, 'INVALID_PROXY_BATCH_ARGUMENTS'),
+        'start_approved_proxy_batch': (TypeAdapter(ApprovedProxyBatchIdArguments),
+            ApprovedProxyBatchIdArguments.__required_keys__, 'INVALID_PROXY_BATCH_ARGUMENTS'),
+        'get_approved_proxy_batch_status': (TypeAdapter(ApprovedProxyBatchIdArguments),
+            ApprovedProxyBatchIdArguments.__required_keys__, 'INVALID_PROXY_BATCH_ARGUMENTS'),
+        'cancel_approved_proxy_batch_item': (TypeAdapter(ApprovedProxyBatchCancelArguments),
+            ApprovedProxyBatchCancelArguments.__required_keys__, 'INVALID_PROXY_BATCH_ARGUMENTS'),
         'apply_approved_short_proxy': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_SHORT_PROXY_ARGUMENTS'),
         'apply_approved_preview_recovery': (TypeAdapter(ApprovedShortProxyArguments),
@@ -5389,6 +5424,7 @@ def create_server(
     allow_ase_palette=False,
     allow_audio_import=False,
     allow_video_import=False,
+    allow_proxy_batch=False,
     allow_short_proxy=False,
     allow_fcp7_import=False,
     allow_fcp7=False,
@@ -5632,6 +5668,7 @@ def create_server(
         allow_ase_palette,
         allow_audio_import,
         allow_video_import,
+        allow_proxy_batch,
         allow_short_proxy,
         allow_fcp7_import,
         allow_fcp7,
@@ -5750,6 +5787,7 @@ def create_server(
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
         'Cut Studio Approved Original Only While Proxy Exists' if allow_proxy_original else
+        'Cut Studio Approved Proxy Batch' if allow_proxy_batch else
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
         'Cut Studio Approved Preview Recovery' if allow_preview_recovery else
         'Cut Studio Approved Video Import' if allow_video_import else
@@ -6409,6 +6447,35 @@ def create_server(
                                            expected_revision:Revision)->ApprovedProxyOriginalReceipt:
             """Render a tiny approved range from the original only while a separately approved proxy exists."""
             try:return store.render_approved_proxy_original(project_id,start_frame,end_frame_exclusive,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_proxy_batch:
+        from mcp_approved_proxy_batch import ApprovedProxyBatchStore
+        if not isinstance(store,ApprovedProxyBatchStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def queue_approved_proxy_batch(project_id:ProjectId,expected_revision:Revision)->ApprovedProxyBatchReceipt:
+            """Queue the exact two approved short sources and hold until explicit start."""
+            try:return store.queue(project_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=writes)
+        def start_approved_proxy_batch(batch_id:ProjectId)->ApprovedProxyBatchReceipt:
+            """Start one FIFO worker for the approved batch's remaining queued items."""
+            try:return store.start(batch_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,openWorldHint=False))
+        def get_approved_proxy_batch_status(batch_id:ProjectId)->ApprovedProxyBatchReceipt:
+            """Return only states for the exact batch and its approved items."""
+            try:return store.status(batch_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=writes)
+        def cancel_approved_proxy_batch_item(batch_id:ProjectId,asset_id:ProjectId)->ApprovedProxyBatchReceipt:
+            """Cancel only a still-queued approved item, never running or completed work."""
+            try:return store.cancel(batch_id,asset_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_short_proxy:
@@ -8850,6 +8917,9 @@ def main():
     modes.add_argument('--approve-speed-curve-map',nargs=4,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native speed curve frame map.')
+    modes.add_argument('--approve-proxy-batch',nargs=6,action='append',
+                       metavar=('PROJECT_ID','REVISION','ASSET_A','SHA_A','ASSET_B','SHA_B'),
+                       help='Approve one held two-source proxy batch with private exact digests.')
     modes.add_argument('--approve-short-proxy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Generate one exact approved private 320x180 short proxy, no overwrite.')
@@ -9462,6 +9532,10 @@ def main():
             if len(args.approve_speed_curve_map)!=1:
                 raise ReadFault('INVALID_SPEED_CURVE_MAP_APPROVAL')
             store=ApprovedSpeedCurveMapStore(args.data_root,tuple(args.approve_speed_curve_map[0]))
+        elif args.approve_proxy_batch is not None:
+            from mcp_approved_proxy_batch import ApprovedProxyBatchStore
+            if len(args.approve_proxy_batch)!=1:raise ReadFault('INVALID_PROXY_BATCH_APPROVAL')
+            store=ApprovedProxyBatchStore(args.data_root,tuple(args.approve_proxy_batch[0]))
         elif args.approve_short_proxy is not None:
             from mcp_approved_short_proxy import ApprovedShortProxyStore
             if len(args.approve_short_proxy)!=1:
@@ -10491,6 +10565,7 @@ def main():
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
+                      allow_proxy_batch=args.approve_proxy_batch is not None,
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,

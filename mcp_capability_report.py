@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_proxy_batch_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -49,6 +49,7 @@ MODES=(
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
     ('--approve-speed-curve-map',('inspect_approved_speed_curve_map',),'read_only',True,False,'One approved saved native speed curve frame map; no media reads or rendering.'),
+    ('--approve-proxy-batch',('queue_approved_proxy_batch','start_approved_proxy_batch','get_approved_proxy_batch_status','cancel_approved_proxy_batch_item'),'approved_proxy_batch_only',True,True,'One exact two-source tiny proxy batch, held then explicitly started; one worker and queued-only cancellation.'),
     ('--approve-short-proxy',('apply_approved_short_proxy',),'approved_short_proxy_only',True,True,'One exact private 320x180 H.264 MP4 proxy up to one second; no overwrite or asset data returned.'),
     ('--approve-preview-recovery',('apply_approved_preview_recovery',),'approved_preview_recovery_only',True,True,'Restore exactly one missing short native ProRes browser preview without modifying project, metadata, or original.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
@@ -288,6 +289,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_short_proxy_batch','bounded','One approved same-project two-source FIFO batch, held until explicitly started, status and queued-only cancellation, no general media queue.'),
     ('native_psd_pixel_layer_import','bounded','Private raw RGB8 PSD on a small 16:9 canvas becomes one or two editable ordered raster layers preserving layout, visibility and opacity; no other structures or Photoshop host verification.'),
     ('native_psd_composite_import','bounded','One private exact-hash layerless uncompressed opaque RGB8 PSD converted to its pixel-verified registered PNG; no external resources, layers, ICC or Photoshop host verification.'),
     ('fcp7_linked_relink_import','bounded','One canonical placeholder XML and pinned small registered MP4, exact cut geometry and editable linked video/audio in a new native project.'),

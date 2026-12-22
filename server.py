@@ -438,13 +438,14 @@ def _schedule_proxy(row):
 
 
 def _drain_proxies():
+    from proxy_queue_state import pop_queued_proxy
     global PROXY_DRAINING
     while True:
         with LOCK:
-            if not PROXY_PENDING:
+            row=pop_queued_proxy(PROXY_PENDING,PROXY_TASKS)
+            if row is None:
                 PROXY_DRAINING=False
                 return
-            row=PROXY_PENDING.popleft()
         render_proxy(row['assetId'],row)
 
 
@@ -566,12 +567,8 @@ def cancel_proxy_batch(payload):
         requested=payload.get('assetId')
         if 'assetId' in payload and (not cleanid(requested) or not any(row['assetId']==requested for row in rows)):
             raise ValueError('이 일괄 작업에서 취소할 영상을 찾지 못했어요.')
-        for row in rows:
-            if row['state']!='queued' or requested is not None and row['assetId']!=requested:continue
-            asset_id=row['assetId']
-            row['state']='cancelled'
-            if PROXY_TASKS.get(asset_id) is row:PROXY_TASKS.pop(asset_id,None)
-            with contextlib.suppress(ValueError):PROXY_PENDING.remove(row)
+        from proxy_queue_state import cancel_queued_proxies
+        cancel_queued_proxies(rows,PROXY_PENDING,PROXY_TASKS,requested)
         return _batch_proxy_state(batch_id)
 
 def file_input(ext):

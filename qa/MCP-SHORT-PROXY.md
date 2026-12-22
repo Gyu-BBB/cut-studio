@@ -20,3 +20,27 @@ python cutstudio_mcp.py --data-root /absolute/private/data \
 전환합니다. 합성 6프레임 클립으로 맥 Chrome에서 실제 전환과 프록시
 전환 중 내보낸 영상·음성이 전환 전과 같다는 것을 확인했습니다.
 MCP의 프록시 토글, 일반 형식/해상도, 대기열 및 일괄 작업은 범위 밖입니다.
+
+### Approved two-item local batch (MED-09)
+
+Use `--approve-proxy-batch PROJECT_ID REVISION ASSET_A SHA_A ASSET_B SHA_B`
+to pin exactly two distinct registered clips from one saved project. Each uses
+the existing exact short-proxy proof: native source 320×180 H.264 SDR MP4 at
+30 fps, at most one second and 1 MiB, with optional compatible AAC audio.
+No model-supplied paths, IDs for unrelated work, media bytes, or filesystem
+destinations. Source validation and no-overwrite are repeated for each item.
+
+`queue_approved_proxy_batch` creates one held ordered batch.
+`cancel_approved_proxy_batch_item` removes only a queued approved item;
+`start_approved_proxy_batch` starts one FIFO worker for remaining items.
+`get_approved_proxy_batch_status` reports held/running/complete phase and
+the two per-item states. A held batch can be cancelled before starting;
+running and terminal items cannot be cancelled. No resume or retry of the
+same approval. On clean stdio shutdown queued work is cancelled and running
+work is allowed to finish. The UI and MCP share queued-only cancellation
+rules and native output semantics, but the local MCP worker is not a remote
+controller for the browser's independent job queue.
+
+Actual Mac QA:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_proxy_batch_browser.cjs`
+with `CUT_STUDIO_MCP_QA_PYTHON` pointing to the official SDK environment.
