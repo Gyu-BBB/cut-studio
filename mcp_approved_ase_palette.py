@@ -1,14 +1,9 @@
 """Read ordered normal fixed RGB colors from exactly approved staged ASE bytes."""
-import hashlib
 import math
-import os
-import stat
 import struct
 
-from mcp_approved_render import _private
-from mcp_approved_video_import import DIGEST, TOKEN
-from mcp_range_plan_store import _ordinary,_signature
-from mcp_read_store import READ_FLAGS, ProjectStore, ReadFault
+from mcp_read_store import ReadFault
+from mcp_staged_data_read import ApprovedStagedReadStore
 
 MAX_BYTES=4096
 MAX_COLORS=16
@@ -43,41 +38,12 @@ def colors(raw):
         raise ReadFault('ASE_RGB_FIXED_PALETTE_REQUIRED') from None
 
 
-class ApprovedASEPaletteStore(ProjectStore):
-    def __init__(self,root,approval):
-        token,digest=approval
-        if type(token) is not str or not TOKEN.fullmatch(token) or type(digest) is not str or not DIGEST.fullmatch(digest):
-            raise ReadFault('INVALID_ASE_PALETTE_APPROVAL')
-        super().__init__(root,pin_media_import=True)
-        try:self._privacy()
-        except ReadFault:
-            self.close()
-            raise
-        self._approval=approval
-
-    def _privacy(self):
-        if not _private(self._media_import_fd):
-            raise ReadFault('ASE_PALETTE_ROOT_NOT_PRIVATE')
+class ApprovedASEPaletteStore(ApprovedStagedReadStore):
+    prefix='ASE_PALETTE'
+    suffix='.ase'
+    max_bytes=MAX_BYTES
 
     def get_approved_ase_palette(self,approval_id):
-        token,digest=self._approval
-        if approval_id!=token:raise ReadFault('ASE_PALETTE_NOT_APPROVED')
-        with self._lock:
-            self._privacy()
-            try:
-                fd=self._media_import_fd;name=token+'.ase'
-                with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as f:
-                    before=os.fstat(f.fileno())
-                    if (not _ordinary(before) or before.st_size>MAX_BYTES or before.st_uid!=os.geteuid()
-                        or stat.S_IMODE(before.st_mode)&0o077):
-                        raise ReadFault('ASE_PALETTE_SOURCE_UNAVAILABLE')
-                    raw=f.read(MAX_BYTES+1)
-                    after=os.fstat(f.fileno())
-                if (len(raw)!=before.st_size or _signature(before)!=_signature(after)
-                    or _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before)):
-                    raise ReadFault('ASE_PALETTE_SOURCE_CHANGED')
-                if hashlib.sha256(raw).hexdigest()!=digest:raise ReadFault('ASE_PALETTE_DIGEST_MISMATCH')
-                parsed=colors(raw)
-            except OSError:raise ReadFault('ASE_PALETTE_SOURCE_UNAVAILABLE') from None
+        parsed=colors(self._approved_bytes(approval_id))
         return {'kind':'approved_ase_fixed_rgb_palette','version':'1.0','colors':parsed,'colorCount':len(parsed),
                 'namesIncluded':False,'storedInEditor':False}

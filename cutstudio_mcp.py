@@ -4711,6 +4711,31 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+PATScale=Annotated[int,Field(strict=True,ge=1,le=8)]
+PATRepeat=Annotated[int,Field(strict=True,ge=1,le=16)]
+
+
+class ApprovedPATLayoutArguments(TypedDict):
+    approval_id: Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+    scale: PATScale
+    columns: PATRepeat
+    rows: PATRepeat
+
+
+class ApprovedPATLayout(TypedDict):
+    kind: Literal['approved_pat_raw_rgb8_layout']
+    tileWidth: Annotated[int,Field(strict=True,ge=1,le=64)]
+    tileHeight: Annotated[int,Field(strict=True,ge=1,le=64)]
+    scale: PATScale
+    columns: PATRepeat
+    rows: PATRepeat
+    outputWidth: Annotated[int,Field(strict=True,ge=1,le=8192)]
+    outputHeight: Annotated[int,Field(strict=True,ge=1,le=8192)]
+    acceptedByNativeLayout: bool
+    opaque: Literal[True]
+    registeredInEditor: Literal[False]
+
+
 ASERGBColor=Annotated[str,Field(strict=True,pattern=r'^#[0-9a-f]{6}$')]
 
 
@@ -4826,6 +4851,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_pat_layout': (TypeAdapter(ApprovedPATLayoutArguments),
+            ApprovedPATLayoutArguments.__required_keys__, 'INVALID_PAT_LAYOUT_ARGUMENTS'),
         'get_approved_ase_palette': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_ASE_PALETTE_ARGUMENTS'),
         'apply_approved_audio_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5358,6 +5385,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_pat_layout=False,
     allow_ase_palette=False,
     allow_audio_import=False,
     allow_video_import=False,
@@ -5600,6 +5628,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_pat_layout,
         allow_ase_palette,
         allow_audio_import,
         allow_video_import,
@@ -5713,6 +5742,7 @@ def create_server(
         'Cut Studio Approved PSD Raster Layer Import' if allow_psd_raster_layers else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved PAT Layout' if allow_pat_layout else
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
@@ -6290,6 +6320,17 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_pat_layout:
+        from mcp_approved_pat_layout import ApprovedPATLayoutStore
+        if not isinstance(store,ApprovedPATLayoutStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_pat_layout(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')],
+                                    scale:PATScale,columns:PATRepeat,rows:PATRepeat)->ApprovedPATLayout:
+            """Read geometry and native tiling bounds for one exact approved private tiny opaque RGB8 PAT."""
+            try:return store.get_approved_pat_layout(approval_id,scale,columns,rows)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_ase_palette:
@@ -8827,6 +8868,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-pat-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Read only exact staged opaque raw RGB8 PAT (16 KiB / 64px tile) and native layout bounds.')
     modes.add_argument('--approve-ase-palette',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only exact staged ASE 1.0 normal RGB swatches (up to 16 colors / 4 KiB).')
     modes.add_argument('--approve-audio-import',nargs=2,action='append',
@@ -9447,6 +9490,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_pat_layout is not None:
+            from mcp_approved_pat_layout import ApprovedPATLayoutStore
+            if len(args.approve_pat_layout)!=1:raise ReadFault('INVALID_PAT_LAYOUT_APPROVAL')
+            store=ApprovedPATLayoutStore(args.data_root,tuple(args.approve_pat_layout[0]))
         elif args.approve_ase_palette is not None:
             from mcp_approved_ase_palette import ApprovedASEPaletteStore
             if len(args.approve_ase_palette)!=1:raise ReadFault('INVALID_ASE_PALETTE_APPROVAL')
@@ -10450,6 +10497,7 @@ def main():
                       allow_psd_raster_layers=args.approve_psd_pixel_layers is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,

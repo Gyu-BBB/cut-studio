@@ -24,7 +24,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-multicam-audio-sync', '--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
-    '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette',
+    '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
 
@@ -63,6 +63,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-psd-pixel-layers':('a'*32,'1'*64),
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
+                '--approve-pat-layout':('1'*32,'2'*64),
                 '--approve-ase-palette':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-speed-curve-map':('project','clip','v1',rev),
