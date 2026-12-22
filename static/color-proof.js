@@ -1,12 +1,12 @@
 (() => {
   'use strict';
   const words={
-    ko:{title:'원본 ICC · sRGB 프루프',detail:'이 미리보기만 sRGB로 변환합니다. 프로젝트 작업 색공간이나 출력은 바뀌지 않아요. 알려진 sRGB/Display P3 ICC가 포함된 8비트 불투명 RGB PNG만 지원해요. CMYK TIFF는 별도 프루프를 사용하세요.',
+    ko:{title:'원본 ICC · sRGB 프루프',detail:'이 미리보기만 sRGB로 변환합니다. 프로젝트 작업 색공간이나 출력은 바뀌지 않아요. 화면 미리보기는 알려진 sRGB/Display P3 ICC의 불투명 RGB8 PNG만 지원해요. RGB16 PNG는 아래 저장 버튼을 사용하세요.',
       button:'원본 확인 · sRGB 프루프 보기',loading:'원본 ICC를 확인하고 있어요…',ready:'원본 ICC: {0} · 프루프: sRGB (ColorSync, 상대 색도계)',preview:'sRGB 프루프',
       format:'이 파일 형식은 프루프를 지원하지 않아요.',untagged:'내장 ICC가 없어 색공간을 가정하지 않았어요.',unverified:'알 수 없는 ICC는 읽어서 변환하지 않아요.',
       mode:'애니메이션, 투명도, 고심도 및 일반 RGB8이 아닌 PNG는 지원하지 않아요.',size:'8 MiB 및 변당 2048픽셀 이내의 PNG만 프루프를 지원해요.',
       signal:'충돌하거나 별도의 색공간 신호가 있어 프루프하지 않았어요.',malformed:'PNG 또는 ICC 구조를 확인하지 못했어요.',engine:'로컬 ColorSync 프루프를 만들지 못했어요.',busy:'다른 프루프가 진행 중이에요. 다시 시도하세요.'},
-    en:{title:'Source ICC · sRGB proof',detail:'This proof only changes the source preview, not the project working space or exports. Only opaque RGB8 PNG with a known sRGB/Display P3 ICC is supported. Use the separate proof for CMYK TIFF.',
+    en:{title:'Source ICC · sRGB proof',detail:'This proof only changes the source preview, not the project working space or exports. The screen preview supports opaque RGB8 PNG with a known sRGB/Display P3 ICC. Use the separate download button for RGB16 PNG.',
       button:'Check source and view sRGB proof',loading:'Checking the source ICC…',ready:'Source ICC: {0} · Proof: sRGB (ColorSync, relative colorimetric)',preview:'sRGB proof',
       format:'This file format cannot be soft-proofed.',untagged:'No embedded ICC. A source space was not assumed.',unverified:'This unknown ICC was not used for conversion.',
       mode:'Animated, transparent, high-bit-depth, and other non-RGB8 PNG files are unsupported.',size:'Proofing is limited to PNGs of 8 MiB and at most 2048 pixels per side.',
@@ -14,18 +14,26 @@
   };
   const $=id=>document.getElementById('icc-proof-'+id);
   const panel=$('section'),button=$('start'),result=$('image'),status=$('status');
-  let asset=null,epoch=0,url=null,last=null;
+  let asset=null,epoch=0,epoch16=0,url=null,last=null;
   const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
   function say(key,name){last=[key,name];status.textContent=key?(w()[key]??w().engine).replace('{0}',()=>name??''):'';}
+  const p16={
+    ko:{button:'원본 sRGB 16비트 프루프 저장',tip:'알려진 sRGB 또는 Display P3 ICC의 RGB·RGBA 16비트 PNG만 지원합니다. 원본 및 타임라인은 그대로이며, P3에서 sRGB로 옮길 때 일부 색은 잘립니다.',
+      ready:'{0} 원본에서 sRGB 16비트 PNG를 저장했어요.',mode:'RGB 또는 RGBA 16비트 PNG만 지원해요.',size:'최대 8 MiB, 변당 2048픽셀, 총 200만 픽셀까지 지원해요.'},
+    en:{button:'Download source sRGB 16-bit proof',tip:'Requires a known sRGB or Display P3 RGB/RGBA16 PNG. The original and timeline are unchanged; conversion from Display P3 clips colors outside sRGB.',
+      ready:'Saved a 16-bit sRGB PNG proof from {0}.',mode:'Only RGB or RGBA 16-bit PNG is supported.',size:'Up to 8 MiB, 2048 pixels per side and 2 million total pixels.'}
+  };
+  const p16text=()=>p16[document.documentElement.lang==='en'?'en':'ko'];
   function translate(){
     const t=w();
     $('title').textContent=t.title;$('detail').textContent=t.detail;button.textContent=t.button;result.alt=t.preview;
+    $('save16').textContent=p16text().button;$('save16').title=p16text().tip;
     if(last)say(...last);
   }
   function setSource(a){
-    asset=a;nativeSet(a);epoch++;if(url)URL.revokeObjectURL(url);url=null;
+    asset=a;nativeSet(a);epoch++;epoch16++;if(url)URL.revokeObjectURL(url);url=null;
     panel.hidden=a?.type!=='image';panel.open=false;result.hidden=true;result.removeAttribute('src');
-    button.disabled=false;say(null);
+    button.disabled=$('save16').disabled=false;say(null);$('status16').textContent='';
   }
   async function ask(){
     if(!asset||button.disabled)return;
@@ -47,6 +55,27 @@
     finally{if(current===epoch)button.disabled=false;}
   }
   button.addEventListener('click',()=>void ask());
+  $('save16').addEventListener('click',async()=>{
+    if(!asset||$('save16').disabled)return;
+    const current=asset.id,run=++epoch16,target=$('status16');
+    $('save16').disabled=true;target.textContent=w().loading;
+    try{
+      const response=await fetch('/api/color-proof/'+encodeURIComponent(current)+'/srgb16',{cache:'no-store'});
+      if(epoch16!==run)return;
+      if(!response.ok){
+        const {reason}=await response.json();
+        if(epoch16===run)target.textContent=p16text()[reason]??w()[reason]??w().engine;
+        return;
+      }
+      const png=await response.blob();
+      if(epoch16!==run)return;
+      const a=document.createElement('a'), downloadUrl=URL.createObjectURL(png);
+      a.href=downloadUrl;a.download='sRGB16-source-proof.png';a.click();
+      setTimeout(()=>URL.revokeObjectURL(downloadUrl),1500);
+      target.textContent=p16text().ready.replace('{0}',response.headers.get('X-Cut-Source-ICC')??'sRGB');
+    }catch{if(epoch16===run)target.textContent=w().engine;}
+    finally{if(epoch16===run)$('save16').disabled=false;}
+  });
   document.getElementById('source-overlay').addEventListener('close',()=>setSource(null));
   window.addEventListener('cutstudio:language',translate);
   const cmWords={

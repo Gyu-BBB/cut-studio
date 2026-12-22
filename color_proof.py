@@ -31,7 +31,7 @@ def profile_bytes(path):
     return None
 
 
-def inspect(data, *, trusted_srgb=False, straight_alpha=False):
+def inspect(data, *, trusted_srgb=False, straight_alpha=False, bit_depth=8):
     if not data.startswith(PNG) or len(data)>MAX_BYTES:raise ProofError('size')
     pos=len(PNG)
     seen=set(); kept=[PNG]; profile=None
@@ -48,7 +48,7 @@ def inspect(data, *, trusted_srgb=False, straight_alpha=False):
         pos+=4
         if last==len(PNG) and tag!=b'IHDR':raise ProofError('malformed')
         if tag in (b'acTL',b'fcTL',b'fdAT',b'tRNS'):raise ProofError('mode')
-        if tag==b'cICP':raise ProofError('signal')
+        if tag==b'cICP' or (bit_depth==16 and tag in (b'eXIf',b'gAMA',b'cHRM',b'bKGD')):raise ProofError('signal')
         if tag==b'sRGB':
             if not trusted_srgb or tag in seen or b'iCCP' in seen or b'IDAT' in seen or size!=1 or payload[0]>3:
                 raise ProofError('signal')
@@ -56,7 +56,7 @@ def inspect(data, *, trusted_srgb=False, straight_alpha=False):
             if seen or size!=13:raise ProofError('malformed')
             width,height,depth,mode,compress,filter_,interlace=struct.unpack('>IIBBBBB',payload)
             if not (1<=width<=MAX_EDGE and 1<=height<=MAX_EDGE):raise ProofError('size')
-            if (depth,mode,compress,filter_,interlace)!=(8,6 if straight_alpha else 2,0,0,0):raise ProofError('mode')
+            if (depth,mode,compress,filter_,interlace)!=(bit_depth,6 if straight_alpha else 2,0,0,0):raise ProofError('mode')
         elif tag==b'iCCP':
             if tag in seen or b'IDAT' in seen or b'sRGB' in seen:raise ProofError('signal')
             encoded=bytes(payload)

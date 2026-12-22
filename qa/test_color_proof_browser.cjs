@@ -51,12 +51,17 @@ function matrix(p){
   const before=store();
   const open=async name=>{
    const entry=await p.$$eval('.asset-card',(els,name)=>els.find(e=>e.querySelector('.asset-name').textContent===name).dataset.assetId,name);
-   await p.click('.asset-card[data-asset-id="'+entry+'"] .asset-info');
+   await p.$eval('.asset-card[data-asset-id="'+entry+'"] .asset-info',e=>e.click());
    await p.waitForSelector('#source-overlay[open]');
-   await p.click('#icc-proof-title');await p.click('#icc-proof-start');
+   await p.waitForSelector('#icc-proof-section:not([hidden])');
+   await p.$eval('#icc-proof-section',d=>{d.open=true;});
+   await p.$eval('#icc-proof-start',e=>e.focus());await p.keyboard.press('Enter');
    return entry;
   };
-  const close=async()=>p.click('#source-close');
+  const close=async()=>{
+   await p.click('#source-close');
+   await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&document.querySelector('#icc-proof-section').hidden);
+  };
   async function proof(name,profile){
    const [entry,response]=await Promise.all([open(name),
      p.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/api/color-proof/')&&new URL(r.url()).pathname.endsWith('/srgb')&&r.status()===200)]);

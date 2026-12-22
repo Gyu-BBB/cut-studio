@@ -1987,6 +1987,20 @@ class Handler(BaseHTTPRequestHandler):
                 found=hardware_diagnostics.build_encoders(FFMPEG)
                 return self.payload(200,encode_policy.choose(form,policy,EXPORT_PROFILES[form][2],found).public())
             if route=='/api/title-fonts':return self.payload(200,{'fonts':title_typography.available_fonts()})
+            if proof16_match:=re.fullmatch(r'/api/color-proof/([A-Za-z0-9_-]{1,64})/srgb16',route):
+                import srgb16_source
+                id_=proof16_match.group(1)
+                asset,path=read_asset(id_)
+                try: output,name=srgb16_source.render(asset,path,FFMPEG)
+                except color_proof.ProofError as exc:
+                    return self.payload(422,{'reason':str(exc)})
+                self.send_response(200);self.safety()
+                self.send_header('Content-Type','image/png')
+                self.send_header('Content-Disposition','attachment; filename="sRGB16-source-proof.png"')
+                self.send_header('X-Cut-Source-ICC',name)
+                self.send_header('Content-Length',str(len(output)));self.end_headers()
+                if self.command!='HEAD':self.wfile.write(output)
+                return
             if proof_match:=re.fullmatch(r'/api/color-proof/([A-Za-z0-9_-]{1,64})(/srgb)?',route):
                 id_,mode=proof_match.groups()
                 asset,path=read_asset(id_)
