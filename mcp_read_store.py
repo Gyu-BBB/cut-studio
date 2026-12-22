@@ -877,6 +877,18 @@ class ProjectStore:
                 'plannedDurationFrames':max(retained_ends,default=0)}
 
 
+    def preview_property_batch(self,project_id,edits,expected_revision):
+        from clip_property_batch import property_batch
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:_fault('REVISION_MISMATCH')
+        result=property_batch(project,project_id,edits,expected_revision)
+        if not result['ok']:_fault(result['error']['code'])
+        return result
+
     def preview_reduce_edit_batch(self, project_id, edits, expected_revision):
         """Validate independent per-clip trims/removals without simulating chained edits."""
         with self._lock:

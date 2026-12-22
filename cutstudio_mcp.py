@@ -17,6 +17,7 @@ from mcp_frame_source_address import MAX_FRAMES
 from title_color_edit import TITLE_COLOR_PATTERN
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX
 from audio_fade_edit import MAX_FADE_FRAMES
+from clip_property_batch import MAX_PROPERTY_STEPS
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX
@@ -1270,6 +1271,82 @@ class DeleteClipPreview(DeleteClipStepPreview):
     remainingSameTrackOverlapCount: int
 
 
+class PropertyStep(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    clip_id: ProjectId
+    track_id: ProjectId
+
+
+class BatchPosition(PropertyStep):
+    op: Literal['position']
+    x_percent: PositionPercent
+    y_percent: PositionPercent
+
+
+class BatchScale(PropertyStep):
+    op: Literal['scale']
+    scale_percent: ScalePercent
+
+
+class BatchRotation(PropertyStep):
+    op: Literal['rotation']
+    rotation_degrees: RotationDegrees
+
+
+class BatchOpacity(PropertyStep):
+    op: Literal['opacity']
+    opacity_percent: OpacityPercent
+
+
+class BatchVolume(PropertyStep):
+    op: Literal['volume']
+    volume_percent: VolumePercent
+
+
+class BatchAudioFades(PropertyStep):
+    op: Literal['audio_fades']
+    fade_in_frames: FadeFrameCount
+    fade_out_frames: FadeFrameCount
+
+
+PropertyBatchStep=Annotated[BatchPosition|BatchScale|BatchRotation|BatchOpacity|BatchVolume|BatchAudioFades,
+                            Field(discriminator='op')]
+PropertySteps=Annotated[list[PropertyBatchStep],Field(min_length=1,max_length=MAX_PROPERTY_STEPS)]
+
+
+class PropertyBatchArguments(TypedDict):
+    project_id: ProjectId
+    edits: PropertySteps
+    expected_revision: Revision
+
+
+class PropertyChange(TypedDict):
+    op: Literal['position','scale','rotation','opacity','volume','audio_fades']
+    clipId: str
+    trackId: str
+    previous: dict[str,int|float|None]
+    target: dict[str,int|float]
+
+
+class PropertyBatchFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    changes: list[PropertyChange]
+    affectedClipCount: int
+    sourceUnchanged: Literal[True]
+
+
+class PropertyBatchPreview(PropertyBatchFields):
+    kind: Literal['property_batch_preview']
+
+
+class PropertyBatchCopy(PropertyBatchFields):
+    kind: Literal['property_batch_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class ReduceTrimStep(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
     op: Literal['trim']
@@ -1417,6 +1494,10 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'preview_property_batch': (TypeAdapter(PropertyBatchArguments),
+            PropertyBatchArguments.__required_keys__, 'INVALID_PROPERTY_BATCH_ARGUMENTS'),
+        'apply_approved_property_batch_copy': (TypeAdapter(PropertyBatchArguments),
+            PropertyBatchArguments.__required_keys__, 'INVALID_PROPERTY_BATCH_COPY_ARGUMENTS'),
         'apply_approved_reduce_batch_copy': (TypeAdapter(ReduceBatchArguments),
             ReduceBatchArguments.__required_keys__, 'INVALID_REDUCE_BATCH_COPY_ARGUMENTS'),
         'preview_reduce_edit_batch': (TypeAdapter(ReduceBatchArguments),
@@ -1482,14 +1563,15 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False, allow_thumbnail=False, allow_trim_copy=False, allow_move_copy=False, allow_delete_copy=False, allow_duplicate_copy=False, allow_capability_report=False, allow_marker_preview=False, allow_marker_copy=False, allow_marker_move_preview=False, allow_marker_move_copy=False, allow_marker_omit_preview=False, allow_marker_omit_copy=False, allow_slip_preview=False, allow_slip_copy=False, allow_roll_preview=False, allow_roll_copy=False, allow_slide_preview=False, allow_slide_copy=False, allow_track_gain_preview=False, allow_track_gain_copy=False, allow_track_solo_preview=False, allow_track_solo_copy=False, allow_track_mute_preview=False, allow_track_mute_copy=False, allow_clip_volume_preview=False, allow_clip_volume_copy=False, allow_clip_opacity_preview=False, allow_clip_opacity_copy=False, allow_clip_brightness_preview=False, allow_clip_brightness_copy=False, allow_clip_scale_preview=False, allow_clip_scale_copy=False, allow_clip_rotation_preview=False, allow_clip_rotation_copy=False, allow_clip_position_preview=False, allow_clip_position_copy=False, allow_audio_fades_preview=False, allow_audio_fades_copy=False, allow_title_size_preview=False, allow_title_size_copy=False, allow_title_color_preview=False, allow_title_color_copy=False, allow_reduce_batch_copy=False, allow_render_job=False, allow_property_batch_preview=False, allow_property_batch_copy=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses,allow_thumbnail,allow_trim_copy,allow_move_copy,allow_delete_copy,allow_duplicate_copy,allow_capability_report,allow_marker_preview,allow_marker_copy,allow_marker_move_preview,allow_marker_move_copy,allow_marker_omit_preview,allow_marker_omit_copy,allow_slip_preview,allow_slip_copy,allow_roll_preview,allow_roll_copy,allow_slide_preview,allow_slide_copy,allow_track_gain_preview,allow_track_gain_copy,allow_track_solo_preview,allow_track_solo_copy,allow_track_mute_preview,allow_track_mute_copy,allow_clip_volume_preview,allow_clip_volume_copy,allow_clip_opacity_preview,allow_clip_opacity_copy,allow_clip_brightness_preview,allow_clip_brightness_copy,allow_clip_scale_preview,allow_clip_scale_copy,allow_clip_rotation_preview,allow_clip_rotation_copy,allow_clip_position_preview,allow_clip_position_copy,allow_audio_fades_preview,allow_audio_fades_copy,allow_title_size_preview,allow_title_size_copy,allow_title_color_preview,allow_title_color_copy,allow_reduce_batch_copy,allow_render_job,allow_property_batch_preview,allow_property_batch_copy))>1:
         raise TypeError('Choose one isolated opt-in mode')
-    server=ScopedToolServer('Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
+    server=ScopedToolServer('Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else 'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else 'Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Title Color Copy' if allow_title_color_copy else 'Cut Studio Approved Title Size Copy' if allow_title_size_copy else 'Cut Studio Approved Audio Fades Copy' if allow_audio_fades_copy else 'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else 'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else 'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else 'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else 'Cut Studio Approved Clip Opacity Copy' if allow_clip_opacity_copy else 'Cut Studio Approved Clip Volume Copy' if allow_clip_volume_copy else 'Cut Studio Approved Track Mute Copy' if allow_track_mute_copy else 'Cut Studio Approved Track Solo Copy' if allow_track_solo_copy else 'Cut Studio Approved Track Gain Copy' if allow_track_gain_copy else 'Cut Studio Approved Slide Copy' if allow_slide_copy else 'Cut Studio Approved Roll Copy' if allow_roll_copy else 'Cut Studio Approved Slip Copy' if allow_slip_copy else 'Cut Studio Approved Marker Omit Copy' if allow_marker_omit_copy else 'Cut Studio Approved Marker Move Copy' if allow_marker_move_copy else 'Cut Studio Approved Marker Copy' if allow_marker_copy else 'Cut Studio Approved Duplicate Copy' if allow_duplicate_copy else 'Cut Studio Approved Delete Copy' if allow_delete_copy else 'Cut Studio Approved Move Copy' if allow_move_copy else 'Cut Studio Approved Trim Copy' if allow_trim_copy else 'Cut Studio Approved Render Job' if allow_render_job else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
         instructions='Read approved local Cut Studio project IDs. Tools return only technical timeline metadata, not names, media, or project contents.'
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One reviewed transform/mix batch can change a new project copy only.' if allow_property_batch_copy else '')
           + (' One reviewed ordered trim/omission batch may be applied to a new project only.' if allow_reduce_batch_copy else '')
           + (' One reviewed title color may change in a new project only; text is never disclosed.' if allow_title_color_copy else '')
           + (' One reviewed title size may change in a new project only; text is never disclosed.' if allow_title_size_copy else '')
@@ -1765,6 +1847,27 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                            font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
             """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
             try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_property_batch_preview or allow_property_batch_copy:
+        @server.tool(annotations=safety)
+        def preview_property_batch(project_id:ProjectId,edits:PropertySteps,
+                                   expected_revision:Revision)->PropertyBatchPreview:
+            """Validate ordinary transform/audio edits against one exact saved project without writing."""
+            try:return store.preview_property_batch(project_id,edits,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_property_batch_copy:
+        from mcp_split_copy_store import ApprovedPropertyBatchStore
+        if not isinstance(store,ApprovedPropertyBatchStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_property_batch_copy(project_id:ProjectId,edits:PropertySteps,
+                                               expected_revision:Revision)->PropertyBatchCopy:
+            """Apply a reviewed disjoint transform/audio batch to a new private copy atomically."""
+            try:return store.apply_approved_property_batch_copy(project_id,edits,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_reduce_batch_copy:
@@ -2230,6 +2333,19 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
 
     return server
 
+def _approved_edit_list(raw,step_type,error):
+    if not raw.isascii() or len(raw)>2048:
+        raise ReadFault(error)
+    def no_duplicate_keys(pairs):
+        obj=dict(pairs)
+        if len(obj)!=len(pairs):raise ValueError('Duplicate key')
+        return obj
+    try:
+        return TypeAdapter(step_type).validate_python(json.loads(raw,object_pairs_hook=no_duplicate_keys))
+    except (ValueError,RecursionError):
+        raise ReadFault(error) from None
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
@@ -2264,6 +2380,11 @@ def main():
     modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
                        help='Allow one exact title font size in a new project only.')
+    modes.add_argument('--enable-property-batch-preview',action='store_true',
+                       help='Preview up to eight independent native transform/audio field edits.')
+    modes.add_argument('--approve-property-batch-copy',nargs=3,action='append',
+                       metavar=('SOURCE_ID','REVISION','EDIT_LIST_JSON'),
+                       help='Allow one exact native transform/audio batch in a new project only.')
     modes.add_argument('--approve-reduce-batch-copy',nargs=3,action='append',
                        metavar=('SOURCE_ID','REVISION','EDIT_LIST_JSON'),
                        help='Allow one exact ordered trim/omission batch in a new project only.')
@@ -2444,22 +2565,19 @@ def main():
             if not size.isascii() or not size.isdecimal() or len(size)>3:
                 raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
             store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
+        elif args.approve_property_batch_copy is not None:
+            from mcp_split_copy_store import ApprovedPropertyBatchStore
+            if len(args.approve_property_batch_copy)!=1:
+                raise ReadFault('INVALID_PROPERTY_BATCH_COPY_APPROVAL')
+            pid,rev,raw=args.approve_property_batch_copy[0]
+            edits=_approved_edit_list(raw,PropertySteps,'INVALID_PROPERTY_BATCH_COPY_APPROVAL')
+            store=ApprovedPropertyBatchStore(args.data_root,pid,edits,rev)
         elif args.approve_reduce_batch_copy is not None:
             from mcp_split_copy_store import ApprovedReduceBatchStore
             if len(args.approve_reduce_batch_copy)!=1:
                 raise ReadFault('INVALID_REDUCE_BATCH_COPY_APPROVAL')
-            pid,rev,edits_json=args.approve_reduce_batch_copy[0]
-            if not edits_json.isascii() or len(edits_json)>2048:
-                raise ReadFault('INVALID_REDUCE_BATCH_COPY_APPROVAL')
-            def no_duplicate_keys(pairs):
-                obj=dict(pairs)
-                if len(obj)!=len(pairs):
-                    raise ValueError('Duplicate key')
-                return obj
-            try:
-                edits=TypeAdapter(ReduceSteps).validate_python(json.loads(edits_json,object_pairs_hook=no_duplicate_keys))
-            except (ValueError,RecursionError):
-                raise ReadFault('INVALID_REDUCE_BATCH_COPY_APPROVAL') from None
+            pid,rev,raw=args.approve_reduce_batch_copy[0]
+            edits=_approved_edit_list(raw,ReduceSteps,'INVALID_REDUCE_BATCH_COPY_APPROVAL')
             store=ApprovedReduceBatchStore(args.data_root,pid,edits,rev)
         elif args.approve_title_color_copy is not None:
             from mcp_split_copy_store import ApprovedTitleColorCopyStore
@@ -2650,7 +2768,9 @@ def main():
                       allow_title_size_copy=args.approve_title_size_copy is not None,
                       allow_title_color_preview=args.enable_title_color_preview,
                       allow_title_color_copy=args.approve_title_color_copy is not None,
-                      allow_reduce_batch_copy=args.approve_reduce_batch_copy is not None).run(transport='stdio')
+                      allow_reduce_batch_copy=args.approve_reduce_batch_copy is not None,
+                      allow_property_batch_preview=args.enable_property_batch_preview,
+                      allow_property_batch_copy=args.approve_property_batch_copy is not None).run(transport='stdio')
     finally:store.close()
     return 0
 
