@@ -46,13 +46,18 @@ let browser;
  await p.setViewport({width:1450,height:960});
  const cdp=await p.createCDPSession();
  await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl,eventsEnabled:true});
+ const post=async(route,body,filename)=>fetch(base+route,{method:'POST',headers:{'X-Cut-Studio':'local',
+   'Content-Type':filename?'application/octet-stream':'application/json',...(filename?{'X-Filename':filename}:{})},
+   body:filename?body:JSON.stringify(body)});
+ const added=await post('api/assets',fs.readFileSync(picture),'fixture.png');assert.equal(added.status,201);
+ const {asset}=await added.json(),fixtureId='sampled-blur-proof';
+ const saved=await post('api/save',{version:1,id:fixtureId,name:fixtureId,width:W,height:H,fps:30,
+   tracks:[{id:'v',name:'Visual',type:'visual'}],assets:[asset],
+   clips:[{id:'image',kind:'image',assetId:asset.id,trackId:'v',start:0,duration:.5}]});assert.ok(saved.ok);
  await p.goto(base,{waitUntil:'networkidle0'});
- await p.click('#project-new');await p.select('#new-project-form [name=profile]','1280x720');
- await p.click('#new-project-form button[type=submit]');
- await (await p.$('#media-input')).uploadFile(picture);
- await p.waitForFunction(()=>document.querySelector('.asset-name')?.textContent==='fixture.png');
- await p.click('.asset-add');
- await p.waitForSelector('#fx-add');
+ await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),fixtureId);await p.reload({waitUntil:'networkidle0'});
+ await p.waitForSelector('.tl-clip');await p.focus('.tl-clip');await p.keyboard.press('Enter');
+ await p.waitForSelector('#fx-add',{timeout:5000}).catch(e=>{throw Error(JSON.stringify({errors,cause:String(e)}));});
  const num=async (selector,value)=>{
    await p.$eval(selector,(el,v)=>{el.value=String(v);el.dispatchEvent(new Event('change',{bubbles:true}));},value);
  };
@@ -107,6 +112,27 @@ let browser;
  assert.deepEqual(preset.patch.effects,doc.clips[0].effects);
  await p.select('#ui-language','en');
  assert.match(await p.$eval('.fx-row[data-fx-type="radialBlur"] legend',e=>e.textContent),/Radial blur/);
+ // Radius 272 around (640,360): ±30° should move along the arc,
+ // unlike zoom's straight horizontal ray. Center adjustment breaks symmetry.
+ await p.click('.fx-row[data-fx-type="radialBlur"] [data-fx-action="remove"]');
+ await add('spinBlur');await set('spinBlur','spinDegrees',60);
+ const spun=await png(), spunMovie=await mov();
+ for(const px of [spun,spunMovie]){
+   trace(px,876,224);trace(px,876,496);
+   clear(px,1000,360);clear(px,874,360);clear(px,10,10);
+ }
+ for(const [x,y] of [[876,224],[876,496]])assert.ok(Math.abs(spun(x,y)[3]-spunMovie(x,y)[3])<=3);
+ await p.click('#project-save');
+ await p.waitForFunction(()=>/저장했어요|[Ss]aved/.test(document.querySelector('#project-status').textContent));
+ const spinDoc=JSON.parse(fs.readFileSync(path.join(data,'projects',id+'.cutstudio.json'),'utf8'));
+ assert.deepEqual(spinDoc.clips[0].effects,[{type:'spinBlur',enabled:true,centerX:50,centerY:50,spinDegrees:60}]);
+ await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('.tl-clip');await p.focus('.tl-clip');await p.keyboard.press('Enter');await p.waitForSelector('.fx-row[data-fx-type=spinBlur]');
+ assert.deepEqual((await png())(876,224),spun(876,224));
+ await set('spinBlur','centerX',75);
+ const movedSpin=await png();clear(movedSpin,876,224);
+ await set('spinBlur','spinDegrees',0);
+ const bypass=await png();clear(bypass,876,224);trace(bypass,912,360,150);
+ console.log('Spin blur arc matches alpha MOV and PNG:',{upper:spun(876,224),lower:spun(876,496),mov:spunMovie(876,224)});
  assert.deepEqual(errors,[]);
  console.log('PASS real Cut Studio selections, PNG alpha and red edges / angles / radial center movement, ProRes 4444 RGBA direction and zoom, preset roundtrip.',{horizP:horizP(387,315),horizM:horizM(387,315),radP:radP(1000,360),radM:radM(1000,360),moved:center(803,360)});
 }finally{

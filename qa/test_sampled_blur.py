@@ -29,7 +29,11 @@ class BlurPlanTest(unittest.TestCase):
             {'type':'chromaKey','keyColor':'#00ff00','softness':11},
             {'type':'radialBlur','strength':47,'centerX':70,'centerY':30},
             {'type':'directionalBlur','angle':90,'length':65},
+            {'type':'spinBlur','spinDegrees':120,'centerX':80,'centerY':-1},
         ])
+        self.assertEqual(original[-1],{'type':'spinBlur','enabled':True,'spinDegrees':90,'centerX':80,'centerY':0})
+        self.assertEqual(plan(dict(original[-1],spinDegrees=0),320,180).filters,[])
+        self.assertEqual(plan(original[-1],3840,2160).samples_per_frame,TAPS*MAX_LONG_EDGE*576)
         with tempfile.TemporaryDirectory() as temp:
             d=Path(temp)
             exported=export_preset({'clip':{'kind':'video','effects':original}},d,normalize_effects)

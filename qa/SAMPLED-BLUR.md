@@ -5,3 +5,19 @@ The visual clip effect stack has optional Directional blur (0–179° angle, 0�
 The effect's longest internal layer dimension is capped at 1024 px before re-expanding to the clip size. Photos are processed once before timed fades and transforms. Moving layers are substantially slower in CPU export: a standalone Mac M1 run at 1280×720, 1024 px effect intermediate and two filter threads processed 10 radial frames in 9.3 seconds. FFmpeg rendering rejects requests over 2.5 billion estimated taps across all active directional/radial clip stages; at approximately 1024×576 internal resolution and 30 fps that is roughly 20 seconds of moving material for one stage. Processing may vary with sources, active layers and effects. Long projects with the effect through an entire video, heavy combinations, and 4K performance were not verified.
 
 On Mac, run `PUPPETEER_CORE=/path/to/puppeteer-core node qa/sampled_blur_browser.cjs` for a real isolated Chrome app run with PNG and ProRes 4444 downloads, FFprobe codec verification, directional and radial pixel traces, orientation/center changes, alpha and invisible-color regression, and visual preset round-trip. The test measured alpha 37 in both formats at the horizontal fringe and 26 at the radial fringe; empty background remained transparent. Backend parameter/preset bounds are covered by `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s qa -p 'test_sampled_blur.py' -v`. Existing chroma-key and unsharp filter tests also passed.
+
+## Rotational radial blur
+
+A separate **Radial blur (spin)** uses seven symmetric taps over a 0–90°
+arc around a percent-positioned center (0° bypass). Rotation uses physical
+pixel aspect, not a circle in normalized UV coordinates, so a wide clip
+does not turn the kernel into an ellipse. Preview and output use the same
+bounded premultiplied-alpha approach; legacy zoom controls and presets do
+not change. This is sampled blur, not sub-frame motion reconstruction.
+
+On the 1280×720 Mac Chrome fixture, 60° around the center produced red
+traces at the two expected 30° arc ends off the horizontal ray. Both PNG
+and decoded ProRes 4444 measured alpha 26 there; off-arc and invisible
+background stayed transparent. Center adjustment, zero-angle bypass, and
+save/reopen were exercised in the real UI. The long-moving-video cost
+limit above is shared, not a claim of new realtime GPU/export throughput.

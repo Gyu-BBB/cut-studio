@@ -177,7 +177,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -213,6 +213,10 @@ def normalize_effects(items):
             e.update(centerX=round(number(item.get('centerX'),50,0,100)),
                      centerY=round(number(item.get('centerY'),50,0,100)),
                      strength=round(number(item.get('strength'),20,0,55)))
+        if t=='spinBlur':
+            e.update(centerX=round(number(item.get('centerX'),50,0,100)),
+                     centerY=round(number(item.get('centerY'),50,0,100)),
+                     spinDegrees=round(number(item.get('spinDegrees'),30,0,90)))
         if t=='posterize':
             e['levels']=round(number(item.get('levels'),5,2,32))
         if t=='sharpen':

@@ -11,7 +11,8 @@ MAX_SAMPLES = 2_500_000_000
 
 def active(effect):
     return effect.get('enabled') and (effect.get('type') == 'directionalBlur' and effect.get('length', 0) > 0
-                                      or effect.get('type') == 'radialBlur' and effect.get('strength', 0) > 0)
+                                      or effect.get('type') == 'radialBlur' and effect.get('strength', 0) > 0
+                                      or effect.get('type') == 'spinBlur' and effect.get('spinDegrees',0)>0)
 
 
 def _number(effect, field, lower, upper, default):
@@ -41,6 +42,17 @@ def plan(effect, width, height):
         dx=math.cos(angle)*length*small_w/width
         dy=math.sin(angle)*length*small_h/height
         positions=[(f'X{dx*(t-.5):+.8f}',f'Y{dy*(t-.5):+.8f}') for t in fractions]
+    elif kind=='spinBlur':
+        cx=_number(effect,'centerX',0,100,50)/100
+        cy=_number(effect,'centerY',0,100,50)/100
+        span=math.radians(_number(effect,'spinDegrees',0,90,30))
+        x=f'(W*{cx:.8f}-.5)';y=f'(H*{cy:.8f}-.5)'
+        positions=[]
+        for t in fractions:
+            a=(t-.5)*span
+            v,u=math.cos(a),math.sin(a)
+            positions.append((f'{x}+{v:.10f}*(X-{x})+{u*small_w*height/(small_h*width):.10f}*(Y-{y})',
+                              f'{y}-{u*small_h*width/(small_w*height):.10f}*(X-{x})+{v:.10f}*(Y-{y})'))
     else:
         # Pull taps toward the selected center; this creates an outward zoom smear.
         cx=_number(effect,'centerX',0,100,50)/100
