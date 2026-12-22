@@ -140,3 +140,22 @@ rename. This is not a historical backup or a guarantee across sudden power
 loss: directory metadata is not separately synced and forced process
 termination can leave an uncommitted temporary file. It does not provide a
 crash-isolated executable plug-in host.
+
+## Back up and restore a selected recipe
+
+Select an installed package and choose **Back up selected manifest**. This
+downloads one bounded `<id>.cutfx.json`, preserving its exact structured recipe
+and catalog revision. The backup does not include clip contents, applied values,
+catalog installation state, or any executable code. The catalog and project
+are not modified. A stale selection must be refreshed before it can be exported.
+
+To restore an older recipe after updating, inspect that saved file through
+**Inspect multiple packages**, select the revision change and confirm. The same
+guarded update validates the current/backup revisions; the restored recipe is
+disabled until explicitly enabled. Clips with effects already applied still
+render using their stored native settings, not whichever recipe is installed.
+
+The Mac browser test downloads a real backup, compares it against the original
+recipe, rejects a stale revision, replaces then restores the recipe by explicit
+confirmation, checks the original catalog revision is restored disabled, and
+checks identical decoded RGBA and unchanged saved project bytes before/after.

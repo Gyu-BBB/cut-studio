@@ -167,7 +167,7 @@ def handle(request, data, write_json, normalize_effects):
         raise ValueError(BAD)
     op = request.get('action')
     fields = {'check':{'manifest'}, 'install':{'manifest'}, 'list':set(),
-              'set-enabled':{'id','revision','enabled'}, 'remove':{'id','revision'}, 'apply':{'id','revision','values'}}
+              'export':{'id','revision'}, 'set-enabled':{'id','revision','enabled'}, 'remove':{'id','revision'}, 'apply':{'id','revision','values'}}
     if not isinstance(op,str) or op not in fields:
         raise ValueError(BAD)
     _keys(request, fields[op]|{'action'})
@@ -193,6 +193,11 @@ def handle(request, data, write_json, normalize_effects):
         item = items[key]
         if request['revision'] != _revision(item['manifest']):
             raise ValueError('효과 패키지가 바뀌었어요. 목록을 다시 열어주세요.')
+        if op=='export':
+            manifest=json.dumps(item['manifest'],ensure_ascii=False,indent=2,sort_keys=True)+'\n'
+            if len(manifest.encode('utf-8'))>LIMIT:
+                raise ValueError(BAD)
+            return {'manifest':manifest,'revision':request['revision'],'filename':key+'.cutfx.json'}
         if op=='set-enabled':
             if type(request['enabled']) is not bool:
                 raise ValueError(BAD)

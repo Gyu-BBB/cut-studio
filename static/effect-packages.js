@@ -29,6 +29,9 @@ window.CutStudioEffectPackages=(()=>{
     select.setAttribute('aria-label',tr('설치한 효과 패키지','Installed effect packages'));
     const toggle=make('button',null,'fxpkg-enable'),remove=make('button',tr('제거','Remove'),'fxpkg-remove');
     const apply=make('button',audio?tr('오디오 효과 적용','Apply audio effects'):tr('효과 추가','Append effects'),'fxpkg-apply');
+    const backup=make('button',tr('선택 패키지 명세 백업','Back up selected manifest'),'fxpkg-backup');
+    backup.title=tr('효과 설정 명세만 내보냅니다. 프로젝트, 클립, 활성화 상태는 들어가지 않아요.',
+      'Exports only the effect recipe, without projects, clips or enabled state.');
     const controls=make('div',null,'fxpkg-controls');
     const local=make('p',audio?tr('선언된 오디오 효과만 교체해요. 다른 오디오 효과, 볼륨, 타임라인은 유지돼요.',
       'Only the declared audio effects are replaced. Other audio effects, volume, and timing stay in place.'):tr('내장 영상 효과만 사용해요. 기존 효과는 유지되고 제거 후에도 적용된 프로젝트는 그대로예요.',
@@ -45,6 +48,7 @@ window.CutStudioEffectPackages=(()=>{
       const item=current();
       install.disabled=select.disabled=batchOpen.disabled=busy;
       batchCommit.disabled=busy||!candidates.some(x=>x.check.checked);remove.disabled=toggle.disabled=busy||!item;
+      backup.disabled=busy||!item;
       apply.disabled=busy||!item?.enabled||!selected();
       toggle.textContent=item?.enabled?tr('비활성화','Disable'):tr('활성화','Enable');
       for(const [,n] of params)n.disabled=busy||!item?.enabled;
@@ -154,6 +158,16 @@ window.CutStudioEffectPackages=(()=>{
       await reload();notify(batchStatus.textContent);
     }));
     const identity=item=>({id:item.id,revision:item.revision});
+    backup.addEventListener('click',()=>perform(async()=>{
+      const item=current();
+      if(!item||!box.isConnected)return;
+      const reply=await ask({action:'export',...identity(item)});
+      if(!box.isConnected||current()!==item||reply.revision!==item.revision)return;
+      const url=URL.createObjectURL(new Blob([reply.manifest],{type:'application/json;charset=utf-8'}));
+      const link=make('a');link.href=url;link.download=reply.filename;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),2000);
+      notify(tr('선택한 효과 패키지 명세를 백업했어요.','Backed up the selected effect manifest.'));
+    }));
     toggle.addEventListener('click',()=>perform(async()=>{
       const item=current();
       if(item){await ask({action:'set-enabled',...identity(item),enabled:!item.enabled});await reload(item.id);}
@@ -185,7 +199,7 @@ window.CutStudioEffectPackages=(()=>{
         notify(tr('내장 효과를 추가했어요.','Built-in effects appended.'));
       }
     }));
-    box.append(title,local,install,pick,batchOpen,batchPicker,batchReport,select,toggle,remove,controls,apply);root.append(box);
+    box.append(title,local,install,pick,batchOpen,batchPicker,batchReport,select,toggle,backup,remove,controls,apply);root.append(box);
     status();if(hasOpened)void perform(reload);
   }
   return Object.freeze({mount,render});
