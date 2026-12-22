@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 from motion import MAX_KEYS, EASES, _n, _ease, _ease_expr
 
-RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1), 'brightness': (-.5,.5), 'saturation': (0,2)}
-FALLBACK = {'scale':1, 'rotation':0, 'opacity':1, 'brightness':0, 'saturation':1}
+RANGES = {'scale': (.05, 4), 'rotation':(-180,180), 'opacity': (0,1), 'brightness': (-.5,.5), 'saturation': (0,2), 'softFocus': (0,1)}
+FALLBACK = {'scale':1, 'rotation':0, 'opacity':1, 'brightness':0, 'saturation':1, 'softFocus':0}
 MAX_ANIMATED_PIXELS = 20_000_000
 
 
@@ -84,6 +84,23 @@ def animated_saturation_filter(keys,start,duration):
     return f"format=gbrap,geq={channels}:a='alpha(X,Y)':interpolation=nearest,format=rgba"
 
 
+MAX_SOFT_FOCUS_PIXEL_FRAMES=250_000_000
+
+
+def animated_soft_focus_filter(keys,start,duration):
+    """Blend a fixed 4px cross-shaped kernel for RGB, preserving center alpha."""
+    amount=_expr(keys,start,duration,time="T")
+    neighbors=(('X-4','Y'),('X+4','Y'),('X','Y-4'),('X','Y+4'))
+    channels=[]
+    for p in 'rgb':
+        center=f'{p}(X,Y)'
+        taps='+'.join(f'(({p}({x},{y})-{center})*alpha({x},{y})/255)' for x,y in neighbors)
+        # Amount 0 is exact identity; center remains at least half the kernel.
+        expression=f"st(0,{amount});if(lte(ld(0),0),{center},clip(round({center}+ld(0)*({taps})/8),0,255))"
+        channels.append(f"{p}='{expression}'")
+    return "format=gbrap,geq="+':'.join(channels)+":a='alpha(X,Y)':interpolation=nearest,format=rgba"
+
+
 def build_transform_filters(clip,start,duration,base_width,base_height):
     """Return FFmpeg filters for a visual layer immediately before overlay.
 
@@ -94,6 +111,7 @@ def build_transform_filters(clip,start,duration,base_width,base_height):
     keys=normalize_transform_keys(clip.get('transformKeys'))
     keys.pop('brightness',None)
     keys.pop('saturation',None)
+    keys.pop('softFocus',None)
     filters=[]
     cw,ch=base_width,base_height
     if 'scale' in keys:

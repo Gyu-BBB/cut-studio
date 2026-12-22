@@ -18,7 +18,7 @@ import mask_similarity
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
-from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES
+from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES, animated_soft_focus_filter, MAX_SOFT_FOCUS_PIXEL_FRAMES
 
 ROOT = Path(__file__).resolve().parent
 APP_VERSION = (ROOT/'VERSION').read_text(encoding='ascii').strip()
@@ -844,7 +844,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -903,6 +903,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust:static_effect=True
+                        soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
+                        if soft_focus_keys and any(key['v'] for key in soft_focus_keys):
+                            # The filter follows the visual stack and precedes masks. Retain timeline PTS.
+                            static_effect=static_refined_mask=False
+                        else:
+                            soft_focus_keys=None
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
                         if adjust:chain+=adjustment_layers.filters(routed)
@@ -963,6 +969,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 if blur_samples>sampled_blur.MAX_SAMPLES:
                                     raise ValueError('방향·방사형 블러 계산량이 너무 커요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.')
                                 chain += blur.filters
+                        if soft_focus_keys:
+                            soft_focus_pixel_frames+=cw*ch*max(1,math.ceil(d*fps))
+                            if soft_focus_pixel_frames>MAX_SOFT_FOCUS_PIXEL_FRAMES:
+                                raise ValueError('소프트 블러 키프레임의 출력 계산량이 너무 커요. 해상도, 길이 또는 대상 클립 수를 줄이세요.')
+                            chain.append(animated_soft_focus_filter(soft_focus_keys,start,d))
                         if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
                             chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']

@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const limits={scale:[.05,4,1,100,'크기','Scale','%'],rotation:[-180,180,0,1,'회전','Rotation','°'],
-              opacity:[0,1,1,100,'불투명도','Opacity','%'],brightness:[-.5,.5,0,100,'밝기','Brightness','%'],saturation:[0,2,1,100,'채도','Saturation','%']};
+              opacity:[0,1,1,100,'불투명도','Opacity','%'],brightness:[-.5,.5,0,100,'밝기','Brightness','%'],saturation:[0,2,1,100,'채도','Saturation','%'],softFocus:[0,1,0,100,'소프트 블러 강도','Soft blur strength','%']};
 const modes={linear:['직선','Linear'],easeIn:['천천히 시작','Ease in'],easeOut:['천천히 끝','Ease out'],
              smooth:['부드럽게','Ease in/out'],hold:['유지','Hold']};
 const MAX_KEYS=16;
@@ -83,17 +83,18 @@ function render(root,clip,getTime,update){
  }
  const all=normalize(clip.transformKeys);
  const allowColor=['image','video'].includes(clip.kind);
- if(['brightness','saturation'].includes(active)&&!allowColor)active='scale';
+ if(['brightness','saturation','softFocus'].includes(active)&&!allowColor)active='scale';
  const locale=window.CutStudioLocale?.locale?.();
  const signature=JSON.stringify([clip.id,locale,active,all,clip.scale,clip.rotation,clip.opacity,clip.brightness,clip.saturation,clip.duration]);
  if(section.dataset.signature===signature)return;
  section.dataset.signature=signature;
- const title=elem('h3',text('변형·색상 키프레임','Transform & color keyframes'));
+ const title=elem('h3',text('변형·효과 키프레임','Transform & effect keyframes'));
  const hint=elem('p',text('키가 있는 속성은 기본값 대신 키의 값을 사용합니다.','Properties with keys use the keys rather than the base value.'));hint.className='ceiHint';
+ if(active==='softFocus')hint.textContent=text('0%는 적용 안 함, 100%는 고정 범위 흐림입니다. 기존 가우시안 블러의 반경은 바꾸지 않아요.','0% disables this fixed-width blur; 100% applies its full strength. Gaussian blur radius is unchanged.');
  const controls=elem('div');controls.className='tfk-controls';
  const prop=elem('select');prop.setAttribute('aria-label',text('편집 속성','Property to animate'));
  for(const [id,[,,,,ko,en]] of Object.entries(limits)){
-  if(['brightness','saturation'].includes(id)&&!allowColor)continue;
+  if(['brightness','saturation','softFocus'].includes(id)&&!allowColor)continue;
   const o=elem('option',text(ko,en)+(all[id]?.length?' ('+all[id].length+')':''));o.value=id;prop.append(o);
  }
  prop.id='transform-key-property';prop.value=active;

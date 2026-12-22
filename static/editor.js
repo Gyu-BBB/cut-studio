@@ -1399,8 +1399,9 @@
         try{adjusted=window.CutStudioAdjustment?.apply(project,c,media,aw,ah)??media;}
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
-        const colored=c.effects?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,c.effects)??graded):graded;
-        if(snap&&(c.lutId&&graded===adjusted||c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
+        const filters=viz.softFocus>0?[...(c.effects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:c.effects;
+        const colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale))??graded):graded;
+        if(snap&&(c.lutId&&graded===adjusted||filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
         if(colored===graded&&c.effects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
           // Never draw the unfiltered source if this privacy effect fell back.
           if(!snap&&!mosaicWarned.has(c.id)){
@@ -1421,7 +1422,7 @@
           if(!snap){
             if(c.lutId)diagnostics|=graded!==adjusted?1:4;
             if(colored!==graded)diagnostics|=2;
-            else if(c.effects?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false))diagnostics|=8;
+            else if(filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false))diagnostics|=8;
           }
         }catch{if(snap)snap.incomplete=true;}
       }

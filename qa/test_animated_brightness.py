@@ -2,7 +2,7 @@ import os
 import subprocess
 import unittest
 
-from transform_keys import animated_brightness_filter, animated_saturation_filter, normalize_transform_keys
+from transform_keys import animated_brightness_filter, animated_saturation_filter, animated_soft_focus_filter, normalize_transform_keys
 
 
 class AnimatedBrightnessTest(unittest.TestCase):
@@ -39,3 +39,15 @@ class AnimatedBrightnessTest(unittest.TestCase):
         self.assertEqual(len(out),len(data))
         for i,rgba in enumerate(expected):
             self.assertEqual(out[i*16:(i+1)*16],bytes(rgba*4))
+
+    def test_soft_focus_ignores_hidden_pixel_rgb_and_preserves_alpha(self):
+        keys=normalize_transform_keys({'softFocus':[{'t':0,'v':1}]})['softFocus']
+        # Inspect pixel 4 at the center of a 9px row: x-4 is hidden white, x+4 opaque white.
+        data=bytes([255,255,255,0]+[40,40,40,90]*7+[240,240,240,255])
+        ffmpeg=os.environ.get('FFMPEG') or 'ffmpeg'
+        out=subprocess.run([ffmpeg,'-v','error','-f','rawvideo','-pixel_format','rgba',
+                            '-video_size','9x1','-i','-','-vf',animated_soft_focus_filter(keys,0,1),
+                            '-threads','1','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','rgba','-'],
+                           input=data,capture_output=True,check=True).stdout
+        self.assertEqual(out[16:20],bytes([65,65,65,90]))
+        self.assertEqual(out[3::4],data[3::4])
