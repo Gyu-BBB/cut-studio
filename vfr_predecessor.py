@@ -1,9 +1,11 @@
-"""Bounded local MP4/H.264 display-frame seek preparation for normal cuts."""
+"""Bounded local MOV-family display-frame seek preparation for normal cuts."""
 from dataclasses import dataclass, field
 import math
 import json
 import subprocess
 import time
+
+import hdr_color
 
 MAX_FRAMES = 512              # read_intervals bounds demuxed packets, not timeline length
 MAX_ATTEMPTS = 16             # per export (cuts with identical source coordinates reuse a probe)
@@ -19,7 +21,15 @@ def observed_seek(data, source, ordinary):
     """Return earlier seek only when decoded PTS prove a missing predecessor."""
     try:
         streams = data['streams']
-        if len(streams) != 1 or streams[0]['codec_name'] != 'h264':
+        if len(streams) != 1:
+            return None
+        stream = streams[0]
+        hevc = stream['codec_name'] == 'hevc'
+        if (stream['codec_name'] != 'h264' and not (hevc and
+                stream.get('codec_tag_string') in {'hvc1','hev1'}
+                and stream.get('profile') == 'Main'
+                and hdr_color.key(stream) == hdr_color.SDR
+                and not hdr_color.hdr_flag(stream))):
             return None
         if float(streams[0]['start_time']) != 0 or float(data['format']['start_time']) != 0:
             return None
@@ -28,6 +38,8 @@ def observed_seek(data, source, ordinary):
             return None
         frames = data['frames']
         if not 2 <= len(frames) <= MAX_FRAMES:
+            return None
+        if hevc and any(hdr_color.key(f) != hdr_color.SDR or hdr_color.hdr_flag(f) for f in frames):
             return None
         times = [float(f['best_effort_timestamp_time']) for f in frames]
     except (KeyError, TypeError, ValueError, OverflowError):
@@ -70,7 +82,10 @@ class PredecessorProbes:
             result=subprocess.run([
                 self.ffprobe,'-v','error','-threads','1',*demux_opts,'-enable_drefs','0','-use_absolute_path','0','-select_streams','v:0',
                 '-read_intervals',f'{source:.6f}%+#{MAX_FRAMES}',
-                '-show_entries','stream=codec_name,start_time:format=start_time,format_name:frame=best_effort_timestamp_time',
+                '-show_entries',('stream=codec_name,codec_tag_string,profile,start_time,color_range,color_space,color_primaries,color_transfer,pix_fmt'
+                 ':stream_side_data=side_data_type:format=start_time,format_name'
+                 ':frame=best_effort_timestamp_time,color_range,color_space,color_primaries,color_transfer,pix_fmt'
+                 ':frame_side_data=side_data_type'),
                 '-of','json',str(path)],capture_output=True,timeout=budget,check=True)
             if not result.stderr.strip() and len(result.stdout)<1024**2:
                 self.cache[key]=observed_seek(json.loads(result.stdout),source,ordinary)

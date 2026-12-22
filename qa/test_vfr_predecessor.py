@@ -23,6 +23,19 @@ class HeldFramePredecessor(unittest.TestCase):
         self.assertIsNone(vfr.observed_seek(self.fixture([298.9,299.6],origin='.01'),299.333,.25))
         self.assertIsNone(vfr.observed_seek([],299.333,.25))
 
+    def test_only_tagged_sdr_main_hevc_extends_held_frame(self):
+        d=self.fixture([298.9,299.6,299.8],codec='hevc')
+        tags=dict(color_primaries='bt709',color_transfer='bt709',color_space='bt709',color_range='tv',pix_fmt='yuv420p')
+        d['streams'][0].update(tags,codec_tag_string='hvc1',profile='Main')
+        for f in d['frames']:f.update(tags)
+        self.assertAlmostEqual(vfr.observed_seek(d,299.333,.25),298.898)
+        for key,value in [('color_transfer','smpte2084'),('color_range','pc'),('pix_fmt','yuv420p10le')]:
+            d['frames'][1][key]=value
+            self.assertIsNone(vfr.observed_seek(d,299.333,.25))
+            d['frames'][1][key]=tags[key]
+        d['frames'][0]['side_data_list']=[{'side_data_type':'Mastering display metadata'}]
+        self.assertIsNone(vfr.observed_seek(d,299.333,.25))
+
     def test_decoded_query_is_bounded_and_cached(self):
         obs=vfr.PredecessorProbes('ffprobe')
         result=Mock(stdout=json.dumps(self.fixture([0,2,2.8])).encode(),stderr=b'')

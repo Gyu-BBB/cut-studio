@@ -142,3 +142,14 @@ inspected [native iPhone 12 Pro train sample](https://github.com/immich-app/test
 (21.738 s, 1,229 VFR frames) is HLG HDR and out of the app's current normal
 ingest profile; no iPhone HLG preview support is claimed. The existing
 five-minute synthetic acceptance evidence remains separate.
+
+### SDR HEVC의 오래 유지된 프레임에서 자르기 (MED-10 부분 지원)
+
+0시작 MP4/MOV/M4V의 H.264뿐 아니라, 검증 가능한 일반 SDR HEVC 소스에서도 편집점 직전의 실제 보이는 프레임을 보존합니다. HEVC는 컨테이너 스트림과 조회한 실제 프레임 모두 BT.709 제한 범위·8비트 4:2:0을 나타내는 AVC와 별개인 HEVC Main `hvc1`/`hev1` 범위입니다. VFR의 긴 간격이 기존 0.25초 디코딩 준비 범위를 넘고 앞뒤 관측 타임스탬프가 결정되는 경우에만, 영상용 별도 디코더가 가장 가까운 과거 프레임을 읽습니다. 오디오 소스와 샘플 컷은 원래 경로를 그대로 씁니다. 검사 실패, 다른 색공간/HDR/미지정, 2초 초과 또는 자원 제한에 걸리면 이 특별 경로를 적용하지 않습니다. 영상 변환본의 시간축이나 소스 파일은 바뀌지 않습니다.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_hevc_vfr_held_browser.cjs
+PYTHONPATH=. python3 -B -m unittest qa.test_vfr_predecessor
+```
+
+Mac Chrome에서 합성 8초 160×90 HEVC Main MOV(44.1kHz AAC)의 123개 원본/브라우저 미리보기 프레임 타임스탬프가 전부 일치했습니다. 6.9–7.6초 사이의 유지 프레임을 가로지르는 7.333초 소스 편집에서 이전판은 다음 녹색 프레임을 너무 일찍 썼지만, 새 버전의 컷은 원래 자홍색을 사용했습니다. 33개 최종 프로그램 프레임의 색을 소스 직접 디코딩 기준과 대조해 일치했습니다. 마지막 표식 영상 0.966667초와 음성 0.966375초 차이는 0.3ms 미만이며, 이전/새 출력의 디코딩 PCM은 전체 바이트가 동일했습니다. 5분 HEVC 실촬영·장시간 4K, HLG/PQ 및 다른 컨테이너까지 검증한 것은 아닙니다.
