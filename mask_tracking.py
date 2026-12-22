@@ -19,9 +19,17 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=Fal
     lx,ly=round(x*(W-1)),round(y*(H-1))
     if not (rx+1<=lx<W-rx-1 and ry+1<=ly<H-ry-1):
         raise ValueError('영상 가장자리에서는 자동 추적을 시작할 수 없어요.')
-    template=[frames[0][(ly+j)*W+lx+i] for i,j in offsets]
+    def reference(patch):
+        return [frames[0][(ly+j)*W+lx+i] for i,j in patch]
+    template=reference(offsets)
     if statistics.pstdev(template)<10:
-        raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+        # The stride-2 seed sees only one checkerboard phase. Thin real features
+        # can fall between its samples even when the same ROI has ample contrast.
+        # Retry the very same footprint densely; the match gates do not change.
+        offsets=[(i,j) for j in range(-ry,ry+1) for i in range(-rx,rx+1)]
+        template=reference(offsets)
+        if statistics.pstdev(template)<10:
+            raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
     center=statistics.mean(template)
     ref=[v-center for v in template]
     norm=math.sqrt(sum(v*v for v in ref))
