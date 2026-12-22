@@ -368,3 +368,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive mode adds \`apply_approved_clip_brightness_copy\` for the exact approved tuple. The new UUID project changes just the selected native \`brightness\` scalar; opacity, timing, track, other state and original files are unchanged. It publishes at most one owner-only pinned new project, without reading assets or rendering any effect. No-op or out-of-range values are refused rather than silently rounded or clamped.
+
+### Ordinary clip uniform scale in a new project copy
+
+\`--enable-clip-scale-preview\` exposes \`preview_clip_scale(project_id, clip_id, track_id, scale_percent, expected_revision)\`. The exact whole-number range is 5–400%, matching the inspector size field and native uniform 0.05–4 scalar. No X/Y position, crop, aspect, rotation, opacity, brightness or timeline changes are implied. The same ordinary image/video subset as opacity and brightness is required; locked tracks, linked/retimed clips, animating transforms, masks, compositing/effects and overlapping clips are refused. Requests for an unchanged value or outside the range are rejected.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-scale-copy SOURCE_ID CLIP_ID TRACK_ID SCALE_PERCENT sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive mode exposes \`apply_approved_clip_scale_copy\` for the same exact tuple. It publishes one new UUID in the pinned owner-only projects directory without overwriting. Only the selected copied clip's native \`scale\` scalar changes; original data and source media are untouched and no media is read or rendered. Read preview reports the prior scalar and requested percentage, not a pixel-size prediction.

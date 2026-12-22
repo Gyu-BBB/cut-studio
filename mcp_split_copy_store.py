@@ -5,6 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX, clip_scale_copy
 from clip_brightness_edit import BRIGHTNESS_PERCENT_MIN, BRIGHTNESS_PERCENT_MAX, clip_brightness_copy
 from clip_opacity_edit import OPACITY_PERCENT_MIN, OPACITY_PERCENT_MAX, clip_opacity_copy
 from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX, clip_volume_copy
@@ -744,6 +745,42 @@ class ApprovedClipBrightnessCopyStore(PrivateApprovedCopyPublisher):
                 raise ReadFault('REVISION_MISMATCH')
             result,payload=_validated_result(clip_brightness_copy(project,{'projectId':project_id,'clipId':clip_id,
                 'trackId':track_id,'brightnessPercent':brightness_percent,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+
+class ApprovedClipScaleCopyStore(PrivateApprovedCopyPublisher):
+    """Set one exact clip scale in a private new project without media operations."""
+
+    def __init__(self,data_root,approval):
+        project_id,clip_id,track_id,scale,revision=approval
+        _id(project_id); _id(clip_id); _id(track_id); _int(scale,SCALE_PERCENT_MIN,SCALE_PERCENT_MAX)
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_CLIP_SCALE_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_clip_scale_copy(self,project_id,clip_id,track_id,scale_percent,expected_revision):
+        if (type(scale_percent) is not int
+            or (project_id,clip_id,track_id,scale_percent,expected_revision)!=self._approval):
+            raise ReadFault('CLIP_SCALE_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(clip_scale_copy(project,{'projectId':project_id,'clipId':clip_id,
+                'trackId':track_id,'scalePercent':scale_percent,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex))
             response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)
