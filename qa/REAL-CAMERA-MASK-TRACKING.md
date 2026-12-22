@@ -247,11 +247,12 @@ IoU 기준에 미달했습니다. 이전에 통과한 오리도 후보는 분포
 
 ```sh
 # Mac에 OpenCV C++과 컴파일러가 이미 있을 때만. 설치·다운로드하지 않음.
+QA_TMP="$(mktemp -d)"
 OPENCV=/opt/homebrew/opt/opencv
 c++ -std=c++17 -O2 -I"$OPENCV/include/opencv4" qa/mask_lk_consensus.cpp \
   -L"$OPENCV/lib" -lopencv_core -lopencv_imgproc -lopencv_video -lopencv_calib3d \
-  -o /tmp/cut-qa-mask-lk-consensus
-nice -n 12 python3 -B qa/check_mask_lk_consensus.py /tmp/cut-qa-mask-lk-consensus
+  -o "$QA_TMP/cut-qa-mask-lk-consensus"
+nice -n 12 python3 -B qa/check_mask_lk_consensus.py "$QA_TMP/cut-qa-mask-lk-consensus"
 # 전체 고정 평가에는 위 명령 뒤 아래 순서로 원본 파일 10개를 전달:
 # duck ball dive pivot caterpillar snail rabbit butterfly pendula squirrels
 ```
@@ -273,11 +274,12 @@ nice -n 12 python3 -B qa/check_mask_lk_consensus.py /tmp/cut-qa-mask-lk-consensu
 부족했습니다. 새로 완전 통과한 원본이 없어 이 방법은 앱에 넣지 않았습니다.
 
 ```sh
+QA_TMP="$(mktemp -d)"
 OPENCV=/opt/homebrew/opt/opencv  # 기존 설치만 사용
 c++ -std=c++17 -O2 -I"$OPENCV/include/opencv4" qa/mask_csrt_consensus.cpp \
   -L"$OPENCV/lib" -lopencv_core -lopencv_imgproc -lopencv_tracking \
-  -o /tmp/cut-qa-mask-csrt-consensus
-nice -n 12 python3 -B qa/check_mask_csrt_consensus.py /tmp/cut-qa-mask-csrt-consensus
+  -o "$QA_TMP/cut-qa-mask-csrt-consensus"
+nice -n 12 python3 -B qa/check_mask_csrt_consensus.py "$QA_TMP/cut-qa-mask-csrt-consensus"
 # 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
 ```
 
@@ -304,9 +306,10 @@ IoU 중앙값 0.790 및 최대 중심 오차 5.673px였습니다. 기존 앱에�
 
 ```sh
 # 이미 설치된 macOS 도구만 사용. 앱이나 편집 프로젝트는 실행하지 않음.
-mkdir -p /tmp/cut-vision-module-cache
-/usr/bin/swiftc -O -module-cache-path /tmp/cut-vision-module-cache \
-  qa/mask_vision_consensus.swift -o /tmp/cut-qa-mask-vision-consensus
-nice -n 12 python3 -B qa/check_mask_vision_consensus.py /tmp/cut-qa-mask-vision-consensus
+QA_TMP="$(mktemp -d)"
+mkdir -p "$QA_TMP/vision-module-cache"
+/usr/bin/swiftc -O -module-cache-path "$QA_TMP/vision-module-cache" \
+  qa/mask_vision_consensus.swift -o "$QA_TMP/cut-qa-mask-vision-consensus"
+nice -n 12 python3 -B qa/check_mask_vision_consensus.py "$QA_TMP/cut-qa-mask-vision-consensus"
 # 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
 ```
