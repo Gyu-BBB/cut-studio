@@ -43,6 +43,8 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   const proj=await open(),assetId=proj.cuts[0].assetId;
   assert.deepEqual(proj.cuts,[{assetId,sourceInFrame:1,lengthFrames:3}]);
   assert.equal(proj.startTimecode,'23:59:59:22');
+  assert.equal(await p.$eval('#frac-edl-tools',e=>e.hidden),true);
+  assert.equal((await call('api/fractional/edl-export',{id,revision:proj.revision,reel:'REEL01'})).status,400);
   assert.equal((await call('api/fractional/source',{assetId,width:w,height:h,frameRate:'30000/1001'})).status,400);
   assert.equal((await call('api/fractional/save',{...proj,cuts:[],startTimecode:'00:00:00;00',frameRate:'30000/1001'})).status,400);
   assert.equal((await call('api/fractional/new',{name:'rounded',width:w,height:h,frameRate:'23.976'})).status,400);

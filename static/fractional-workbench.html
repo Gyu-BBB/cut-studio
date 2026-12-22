@@ -1,18 +1,18 @@
 <!doctype html>
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>컷 스튜디오 · 23.976 / 29.97 fps 실험 편집</title>
+<title>컷 스튜디오 · 23.976 / 29.97 / 59.94 fps 실험 편집</title>
 <link rel="stylesheet" href="/nested-workbench.css">
 <script defer src="/timecode-calculator.js"></script>
 <script defer src="/fractional-workbench.js"></script>
 </head>
 <body><main>
-<header><h1 data-i18n="title">23.976 / 29.97 fps 실험 편집</h1><label>언어 / Language <select id="frac-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
-<p data-i18n="scope">최대 4컷/120프레임. 같은 해상도·프레임 속도의 Rec.709 H.264 MP4와 48 kHz 스테레오 AAC만 지원합니다. 오디오 편집점은 23.976 NDF에서 매 프레임, 29.97 DF에서 5프레임 단위입니다. 일반 편집기에서 열 수 없는 별도 실험 프로젝트입니다.</p>
+<header><h1 data-i18n="title">23.976 / 29.97 / 59.94 fps 실험 편집</h1><label>언어 / Language <select id="frac-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-i18n="scope">최대 4컷/120프레임. 같은 해상도·프레임 속도의 Rec.709 H.264 MP4와 48 kHz 스테레오 AAC만 지원합니다. 오디오 편집점은 23.976 NDF에서 매 프레임, 29.97/59.94 DF에서 5프레임 단위입니다. 일반 편집기에서 열 수 없는 별도 실험 프로젝트입니다.</p>
 <div class="bar">
 <label><span data-i18n="name">프로젝트 이름</span> <input id="frac-name" value="29.97 fps" maxlength="60"></label>
 <label><span data-i18n="size">해상도</span> <select id="frac-size"><option value="320x180">320×180</option><option value="640x360">640×360</option><option value="1280x720">1280×720</option></select></label>
-<label><span data-i18n="rate">프로젝트 프레임 속도</span> <select id="frac-rate"><option value="30000/1001">29.97 DF (30000/1001)</option><option value="24000/1001">23.976 NDF (24000/1001)</option></select></label>
+<label><span data-i18n="rate">프로젝트 프레임 속도</span> <select id="frac-rate"><option value="30000/1001">29.97 DF (30000/1001)</option><option value="24000/1001">23.976 NDF (24000/1001)</option><option value="60000/1001">59.94 DF (60000/1001)</option></select></label>
 <button id="frac-new" type="button" data-i18n="create">빈 프로젝트 만들기</button>
 </div>
 <div class="bar">
