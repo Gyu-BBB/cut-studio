@@ -151,3 +151,28 @@ is exercised both before applying and after reopening: no original
 fallback was drawn and the submitted server-render job failed without
 publishing another export. This is a process-bounded fixed native
 effect for stills, not a sandbox, editable plugin chain, or generic host.
+
+### Non-destructive short video timeline option
+
+An ordinary video clip can toggle the same fixed Invert0r separately from the
+source-copy feature. The first slice uses the same short, explicitly tagged
+BT.709 CFR H.264/optional stereo AAC subset as the derived copy, with source
+and project frame rates equal. Other effects, transforms with keys, retimes,
+proxies and MCP are outside this slice. Short test files only (at most 2s).
+Paused preview and export use the same checked native derivative. At most
+three verified small encoded results are kept in a process-local cache keyed
+by actual source bytes and project FPS; each request verifies the exact
+registered local worker. Preview supports browser byte-range seeks and
+export stages private inputs; neither adds a media asset. Disabling the
+effect restores ordinary source preview/rendering. A missing worker or
+unsupported source does not substitute the original video while enabled.
+Timeline export includes the ordinary existing audio mix; inversion itself
+never changes source AAC. Native playback uses the derivative's preserved
+CFR/PCM, not a new promise about the editor's general realtime scheduling.
+
+Run `node qa/test_frei0r_video_timeline_browser.cjs` in a disposable Mac
+checkout with the pinned module already installed. It checks different
+source-frame colors across a trimmed clip, actual preview and decoded
+timeline output, exact paired ordinary-export PCM, byte-range reads,
+unregistered/wrong-rate/mismatched-receipt handling, save/reopen, bypass,
+undo and source/media immutability.

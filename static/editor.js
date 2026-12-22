@@ -402,7 +402,7 @@
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
     const updated={...c,...patch};
-    if(updated.frei0rStillInvert&&!plainFreiStill(updated,sourceOf(updated))){
+    if((updated.frei0rStillInvert||updated.frei0rVideoInvert)&&!plainFreiStill(updated,sourceOf(updated))){
       notify(locale()==='en-US'?'Turn off Frei0r before using another effect or a complex layer.':'다른 효과나 레이어 설정을 적용하기 전에 Frei0r 반전을 끄세요.',true);return;
     }
     if(c.frameInterpolation&&window.CutStudioRetime.interpolationConflict(updated)){
@@ -1543,31 +1543,34 @@
     panel.append(el('p',null,tr('미리보기와 정지 프레임에서 지원합니다. 영상과 PNG 시퀀스는 추가 효과 없이 배치한 일반 PNG 클립에서만 지원합니다.')));
     $('inspector').append(panel);
   }
-  const frei0rPreviewUrl=a=>'/api/frei0r-still/'+encodeURIComponent(a.id);
+  const frei0rPreviewUrl=a=>(a.type==='video'?'/api/frei0r-video/'+project.fps+'/':'/api/frei0r-still/')+encodeURIComponent(a.id);
   const frei0rProofs=new Map();
-  function frei0rPreview(c,a){return c.frei0rStillInvert?(frei0rProofs.get(a.id)??frei0rPreviewUrl(a)):null;}
-  const plainFreiStill=(c,a)=>c?.kind==='image'&&!!a&&(!c.blendMode||c.blendMode==='normal')&&
+  function frei0rPreview(c,a){return c.frei0rVideoInvert?frei0rPreviewUrl(a):c.frei0rStillInvert?(frei0rProofs.get(a.id)??frei0rPreviewUrl(a)):null;}
+  const plainFreiStill=(c,a)=>['image','video'].includes(c?.kind)&&!!a&&(c.kind!=='video'||(!a.proxyUrl&&
+      (c.ratePercent??100)===100&&c.freezeAt==null&&(!c.maskShape||c.maskShape==='none')&&
+      !['reverseVideo','reverseAudio','speedCurve','frameInterpolation','angleGroup','multicamGroup','fadeIn','fadeOut','audioDetached'].some(k=>c[k])))&&(!c.blendMode||c.blendMode==='normal')&&
       !['linkedSource','stampDocument','regionDocument','vectorDocument','brushDocument','fillDocument','trackMatte',
         'layerShadow','layerOutline','layerGloss','transition','stabilization','lutId','maskCompound','maskKeys',
         'motionKeys','transformKeys'].some(k=>c[k]&&(typeof c[k]!=='object'||Object.keys(c[k]).length))&&
       !(c.effects?.length)&&[a.width,a.height].every(v=>Number.isInteger(v)&&v>=8&&v<=512&&v%8===0);
   function renderFrei0rStill(c){
     $('frei0r-still-panel')?.remove();
-    if(c?.kind!=='image')return;
-    const a=sourceOf(c);
-    if(!a||!c.frei0rStillInvert&&!/\.png$/i.test(a.name??''))return;
+    if(!['image','video'].includes(c?.kind))return;
+    const a=sourceOf(c),video=c.kind==='video', key=video?'frei0rVideoInvert':'frei0rStillInvert';
+    if(!a||!c[key]&&!(video?/\.(mp4|m4v)$/i:/\.png$/i).test(a.name??''))return;
     const simple=plainFreiStill(c,a);
     const panel=el('section','ceiSection');panel.id='frei0r-still-panel';
     const text=(ko,en)=>locale()==='en-US'?en:ko;
     panel.append(el('h3',null,text('Frei0r 색 반전','Frei0r RGB inversion')));
     const field=el('label',null,text('클립에 반전 적용','Invert this clip')),toggle=el('input');
-    toggle.type='checkbox';toggle.id='frei0r-still-toggle';toggle.checked=c.frei0rStillInvert===true;
+    toggle.type='checkbox';toggle.id='frei0r-still-toggle';toggle.checked=c[key]===true;
     toggle.disabled=!simple&&!toggle.checked;field.prepend(toggle);
     const status=el('p');status.id='frei0r-still-status';status.setAttribute('role','status');
-    status.textContent=text('등록된 Invert0r만 사용하며 원본 사진은 그대로예요.','Uses only registered Invert0r; the source remains unchanged.');
-    if(!simple)status.textContent=text('다른 효과가 없는 8픽셀 격자의 작은 PNG에서만 사용할 수 있어요.','Use an eligible small PNG still without other effects.');
+    status.textContent=text('등록된 Invert0r만 사용하며 원본은 그대로예요.','Uses only registered Invert0r; the source remains unchanged.');
+    if(!simple&&video)status.textContent=text('다른 효과가 없는 짧은 SDR MP4/M4V만 지원해요.','Only short eligible SDR MP4/M4V without other effects is supported.');
+    else if(!simple)status.textContent=text('다른 효과가 없는 8픽셀 격자의 작은 PNG에서만 사용할 수 있어요.','Use an eligible small PNG still without other effects.');
     toggle.addEventListener('change',async()=>{
-      if(!toggle.checked){updateClip(c.id,{frei0rStillInvert:false});return;}
+      if(!toggle.checked){updateClip(c.id,{[key]:false});return;}
       const pid=project.id, rev=revision;
       toggle.checked=false;toggle.disabled=true;
       status.textContent=text('등록된 효과로 미리보기를 만드는 중…','Preparing native effect preview…');
@@ -1576,6 +1579,18 @@
         const response=await fetch(frei0rPreviewUrl(a),{cache:'no-store'});
         if(!response.ok)throw Error('native preview unavailable');
         url=URL.createObjectURL(await response.blob());
+        if(video){
+          const media=document.createElement('video');media.preload='auto';
+          await new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>reject(Error('preview timeout')),5000);
+            media.onloadeddata=()=>{clearTimeout(timer);resolve();};
+            media.onerror=()=>{clearTimeout(timer);reject(Error('preview decode'));};
+            media.src=url;
+          });
+          if(media.videoWidth!==a.width||media.videoHeight!==a.height)throw Error('size');
+          if(project.id!==pid||selected!==c.id||revision!==rev)return;
+          updateClip(c.id,{[key]:true});return;
+        }
         const image=new Image();image.src=url;await image.decode();
         if(image.naturalWidth!==a.width||image.naturalHeight!==a.height)throw Error('size');
         if(project.id!==pid||selected!==c.id||revision!==rev)return;
@@ -1674,7 +1689,7 @@
     const a=sourceOf(c);if(!a)return null;
     let m=mediaByClip.get(c.id);
     const rgbOriginal=window.CutStudioAdjustment?.videoRoute(project,c,a)==='original';
-    const inverted=c.frei0rStillInvert===true;
+    const inverted=c.frei0rStillInvert===true||c.frei0rVideoInvert===true;
     if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal&&!!m.inverted===inverted){m.used=++mediaUse;return m.el;}
     if(m){releaseItem(m);failed.delete(c.id);}
     const n=document.createElement(c.kind==='image'?'img':c.kind==='audio'?'audio':'video');
@@ -1698,6 +1713,11 @@
   };
   function mediaTime(asset,clip,t){
     const stabilized=clip.stabilization, time=window.CutStudioRetime.time(clip,t,project.fps,!playing&&asset.reverseSource?.fps===project.fps);
+    if(clip.frei0rVideoInvert&&!playing){
+      // Chrome may round a rational frame boundary to the preceding microsecond.
+      const frame=Math.round((clip.sourceIn+t-clip.start)*project.fps);
+      return Math.max(0,Math.min((asset.duration||0)-.001,(frame+.5)/project.fps));
+    }
     if(stabilized){
       const n=Math.min(stabilized.offsets.length-1,Math.max(0,Math.floor((time-clip.sourceIn)*stabilized.fps+1e-5)));
       return Math.max(0,Math.min((asset.duration||0)-.001,clip.sourceIn+(n+.5)/stabilized.fps));
@@ -1757,7 +1777,7 @@
           try{media.playbackRate=nativeRate;}catch{native=false;}
         }
         if(!native&&!media.paused)media.pause();
-        const threshold=native&&!force?Math.max(.12,.11*nativeRate):((retimed(c)||c.stabilization) ? .003 : .5/project.fps);
+        const threshold=native&&!force?Math.max(.12,.11*nativeRate):((retimed(c)||c.stabilization||c.frei0rVideoInvert) ? .003 : .5/project.fps);
         if(!reverse&&media.readyState>0&&!media.seeking&&Math.abs(media.currentTime-desired)>threshold){
           try{media.currentTime=desired;}catch{}
         }
@@ -2012,7 +2032,7 @@
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);
-          const at=c.stabilization?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time,project.fps,a.reverseSource?.fps===project.fps),0,Math.max(0,m.duration-.001));
+          const at=c.stabilization||c.frei0rVideoInvert?mediaTime(a,c,time):limit(window.CutStudioRetime.time(c,time,project.fps,a.reverseSource?.fps===project.fps),0,Math.max(0,m.duration-.001));
           m.currentTime=at;
           await wait(m,()=>m.readyState>=2&&!m.seeking&&Math.abs(m.currentTime-at)<.075,['loadeddata','seeked','canplay']);
         }else await wait(m,()=>m.complete&&m.naturalWidth>0,['load']);

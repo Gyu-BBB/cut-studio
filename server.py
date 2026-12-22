@@ -528,6 +528,7 @@ def file_input(ext):
 def exchange_project(raw, *, linked_xml=False):
     project=validate(raw)
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
+    if any(c.get('frei0rVideoInvert') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
     if any(c.get('multicamGroup') for c in project['clips']):
         raise ValueError('편집 가능한 멀티캠 앵글 묶음은 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if any(c.get('linkedSource') for c in project['clips']):
@@ -869,6 +870,13 @@ def validate(d, *, isolated_assets=None):
                 if isolated_assets is not None or not a or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
                     raise ValueError(frei0r_local.STILL_TIMELINE)
                 patch['frei0rStillInvert']=True
+        if 'frei0rVideoInvert' in c:
+            if type(c['frei0rVideoInvert']) is not bool:
+                raise ValueError(frei0r_video.TIMELINE_LIMIT)
+            if c['frei0rVideoInvert']:
+                if isolated_assets is not None or not a or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
+                    raise ValueError(frei0r_video.TIMELINE_LIMIT)
+                patch['frei0rVideoInvert']=True
         effects=normalize_effects(c.get('effects'))
         if any(noise_grain.animated(fx) for fx in effects) and not noise_grain.can_animate(c,a,fps):
             raise ValueError(noise_grain.ANIMATION_LIMIT)
@@ -1064,6 +1072,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 frames=temp/'frames';frames.mkdir(mode=0o700)
             grade_luts={};curve_luts={};routed=[] if audio_only else adjustment_layers.active_all(project);adjustment_pixels=0
             inverted_stills={}
+            inverted_video={}
             has_transitions=any(c.get('transition') for c in enabled)
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
@@ -1128,6 +1137,17 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             except (native_tone.ToneError,OSError) as e:raise ValueError(frei0r_local.STILL_MISSING) from e
                             derived.write_bytes(body)
                             inverted_stills[a['id']]=derived
+                        path=derived
+                    if c.get('frei0rVideoInvert') and not audio_only:
+                        if isolated_assets is not None or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
+                            raise ValueError(frei0r_video.TIMELINE_LIMIT)
+                        derived=inverted_video.get(a['id'])
+                        if derived is None:
+                            if len(inverted_video)>=3:raise ValueError(frei0r_video.TIMELINE_LIMIT)
+                            derived=temp/f'frei0r-invert0r-video-{i}.mp4'
+                            try:derived.write_bytes(frei0r_video.timeline_bytes(path,DATA,FFPROBE,FFMPEG,fps))
+                            except (native_tone.ToneError,OSError) as e:raise ValueError(frei0r_local.STILL_MISSING) from e
+                            inverted_video[a['id']]=derived
                         path=derived
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     if (path.suffix.lower()=='.webm' and a.get('nativeWebmClock') is True and simple_bounds
@@ -1828,6 +1848,19 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
+            if route.startswith('/api/frei0r-video/'):
+                _,_,_,rate,aid=route.split('/') if route.count('/')==4 else ('','','','','')
+                if not cleanid(aid) or not rate.isascii() or not rate.isdigit() or len(rate)>2:
+                    return self.payload(422,{'reason':'format'})
+                asset,path=read_asset(aid)
+                if _proxy_available(aid) or not frei0r_video.timeline_asset(asset):return self.payload(422,{'reason':'externalVideo'})
+                try:body=frei0r_video.timeline_bytes(path,DATA,FFPROBE,FFMPEG,int(rate))
+                except native_tone.ToneError as e:return self.payload(422,{'reason':str(e)})
+                except OSError:return self.payload(422,{'reason':'externalUnavailable'})
+                with tempfile.TemporaryDirectory(prefix='.invert-video-preview-',dir=DATA) as directory:
+                    preview_path=Path(directory)/'preview.mp4'
+                    preview_path.write_bytes(body)
+                    return self.file(preview_path)
             if route.startswith('/api/frei0r-still/'):
                 aid=route.removeprefix('/api/frei0r-still/')
                 if not cleanid(aid):return self.payload(422,{'reason':'format'})

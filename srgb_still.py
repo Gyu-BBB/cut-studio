@@ -20,7 +20,7 @@ NEUTRAL={'scale':1,'opacity':1,'rotation':0,'brightness':0,'contrast':1,'saturat
          'cropLeft':0,'cropRight':0,'cropTop':0,'cropBottom':0,'maskShape':'none',
          'fadeIn':0,'fadeOut':0,'maskFeather':0,'maskInvert':False,'endX':None,'endY':None}
 UNSUPPORTED=('effects','transition','motionKeys','transformKeys','maskCompound','maskKeys','maskSimilarity',
-             'maskFrameEdits','frei0rStillInvert','trackMatte','stabilization','layerShadow','layerOutline','layerGloss',
+             'maskFrameEdits','frei0rStillInvert','frei0rVideoInvert','trackMatte','stabilization','layerShadow','layerOutline','layerGloss',
              'stampDocument','linkedSource','fillDocument','brushDocument','vectorDocument','regionDocument',
              'lutId','blendMode','ratePercent','reverseVideo','speedCurve','frameInterpolation')
 

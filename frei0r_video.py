@@ -1,9 +1,14 @@
 """A derived, verified short BT.709 video via the single pinned invert0r."""
+from collections import OrderedDict
 from dataclasses import dataclass
 from fractions import Fraction
+from hashlib import sha256
+from pathlib import Path
 import json
 import stat
 import subprocess
+import tempfile
+import threading
 
 from clip_retime import reverse_audio_proof
 from frei0r_local import checked,try_worker,verified_result
@@ -102,3 +107,47 @@ def derive(source,dst,root,ffprobe,ffmpeg):
         return t
     finally:
         GATE.release()
+
+TIMELINE_LIMIT='Frei0r 동영상은 프로젝트와 같은 프레임률의 짧은 일반 SDR MP4/M4V 클립에서만 지원해요.'
+# Process-local only: no public asset and no stale derivative after a restart.
+_TIMELINE_CACHE=OrderedDict()
+_TIMELINE_LOCK=threading.Lock()
+
+def timeline_clip(c):
+    return (c.get('kind')=='video' and c.get('ratePercent',100)==100 and c.get('freezeAt') is None
+            and c.get('maskShape') in (None,'none') and c.get('blendMode') in (None,'normal')
+            and not any(c.get(k) for k in ('reverseVideo','reverseAudio','speedCurve','frameInterpolation',
+                'transition','effects','lutId','maskCompound','maskKeys','transformKeys','motionKeys',
+                'trackMatte','stabilization','linkedSource','angleGroup','multicamGroup','fadeIn','fadeOut',
+                'layerShadow','layerOutline','layerGloss','adjustmentMode','audioDetached')))
+
+def timeline_asset(a):
+    return (a.get('type')=='video' and not a.get('proxyUrl') and
+            str(a.get('filename',a.get('name',''))).lower().endswith(('.mp4','.m4v'))
+            and all(type(a.get(k)) is int and 8<=a[k]<=512 and a[k]%8==0 for k in ('width','height')))
+
+def timeline_bytes(source,root,ffprobe,ffmpeg,fps):
+    if type(fps) is not int or fps not in RATES:raise ToneError('externalVideo')
+    checked()  # even on a hit; deregistration always revokes cached results
+    if source.suffix.lower() not in ('.mp4','.m4v'):raise ToneError('externalVideo')
+    if not _TIMELINE_LOCK.acquire(timeout=10):raise ToneError('busy')
+    try:
+        checked()
+        with source.open('rb') as f:body=f.read(MAX_FILE+1)
+        if not 0<len(body)<=MAX_FILE:raise ToneError('externalVideo')
+        key=(sha256(body).digest(),fps)
+        if key in _TIMELINE_CACHE:
+            _TIMELINE_CACHE.move_to_end(key)
+            return _TIMELINE_CACHE[key]
+        with tempfile.TemporaryDirectory(prefix='.invert-video-timeline-',dir=root) as d:
+            src=Path(d)/'input.mp4';dst=Path(d)/'output.mp4'
+            src.write_bytes(body)
+            if proof(src,ffprobe).fps!=fps:raise ToneError('externalVideo')
+            derive(src,dst,root,ffprobe,ffmpeg)
+            if dst.stat().st_size>MAX_FILE:raise ToneError('engine')
+            result=dst.read_bytes()
+        checked()
+        _TIMELINE_CACHE[key]=result
+        if len(_TIMELINE_CACHE)>3:_TIMELINE_CACHE.popitem(last=False)
+        return result
+    finally:_TIMELINE_LOCK.release()
