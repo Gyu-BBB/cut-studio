@@ -26,6 +26,10 @@ class CapabilityReportQA(unittest.TestCase):
         self.assertEqual(modes['--approve-video-import']['access'],'approved_video_import_only')
         self.assertTrue(modes['--approve-video-import']['requiresExactOperatorApproval'])
         self.assertTrue(modes['--approve-video-import']['opensMedia'])
+        source=modes['--approve-source-technical']
+        self.assertEqual(source['access'],'read_only')
+        self.assertTrue(source['requiresExactOperatorApproval'])
+        self.assertFalse(source['opensMedia'])
         self.assertEqual({flag for flag,row in modes.items() if row['opensMedia']},OPEN_MEDIA_FLAGS)
 
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
@@ -45,6 +49,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
+                '--approve-source-technical':('project','asset',rev),
                 '--approve-short-proxy':('project','asset',rev,'1'*64),
                 '--approve-video-import':('1'*32,'2'*64),
                 '--approve-project-package':('project',rev,'asset','1'*64),
@@ -266,6 +271,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['portable_project_export'],'bounded')
                 self.assertEqual(gaps['native_video_import'],'bounded')
                 self.assertEqual(gaps['short_native_proxy_generation'],'bounded')
+                self.assertEqual(gaps['native_source_technical_inspection'],'bounded')
                 self.assertEqual(gaps['native_png_import'],'bounded')
                 self.assertEqual(gaps['native_media_bin_assignment'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')

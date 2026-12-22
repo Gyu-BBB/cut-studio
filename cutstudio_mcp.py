@@ -3691,6 +3691,33 @@ class ApprovedPngImportReceipt(TypedDict):
     height: int
 
 
+class SourceTechnicalArguments(TypedDict):
+    project_id: ProjectId
+    asset_id: ProjectId
+    expected_revision: Revision
+
+
+class SourceTechnicalFields(TypedDict):
+    container: Literal['mov','mp4','mxf','unknown']
+    videoCodec: Literal['h264','hevc','prores','mpeg2video','unknown']
+    videoProfile: str
+    declaredRate: str | None
+    clockStatus: Literal['timescale_reported','unknown']
+    audioTrackCount: int
+    audioCodecs: list[str]
+
+
+class SourceTechnicalReceipt(TypedDict):
+    projectId: ProjectId
+    assetId: ProjectId
+    revision: Revision
+    width: int
+    height: int
+    hasAudio: bool
+    basis: Literal['registration_metadata_only']
+    technical: SourceTechnicalFields | None
+
+
 class ApprovedShortProxyArguments(TypedDict):
     project_id: ProjectId
     asset_id: ProjectId
@@ -3761,6 +3788,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
+            SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'apply_approved_short_proxy': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_SHORT_PROXY_ARGUMENTS'),
         'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
@@ -4200,6 +4229,7 @@ def create_server(
     allow_audio_import=False,
     allow_video_import=False,
     allow_short_proxy=False,
+    allow_source_technical=False,
     allow_png_import=False,
     allow_media_bin_assign=False,
     allow_sync_ripple_preview=False,
@@ -4382,6 +4412,7 @@ def create_server(
         allow_audio_import,
         allow_video_import,
         allow_short_proxy,
+        allow_source_technical,
         allow_png_import,
         allow_media_bin_assign,
         allow_sync_ripple_preview,
@@ -4459,6 +4490,7 @@ def create_server(
         'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Audio Import' if allow_audio_import else
+        'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
         'Cut Studio Approved Video Import' if allow_video_import else
         'Cut Studio Approved Native Package' if allow_package else
@@ -4986,6 +5018,17 @@ def create_server(
         def apply_approved_audio_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedAudioImportReceipt:
             """Register one exact approved 48 kHz PCM16/24 WAV without returning audio contents."""
             try:return store.apply_approved_audio_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_source_technical:
+        from mcp_source_technical import ApprovedSourceTechnicalStore
+        if not isinstance(store,ApprovedSourceTechnicalStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_source_technical(project_id:ProjectId,asset_id:ProjectId,
+                                              expected_revision:Revision)->SourceTechnicalReceipt:
+            """Describe one approved registered source from saved native metadata, without opening the original."""
+            try:return store.inspect_approved_source_technical(project_id,asset_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_short_proxy:
@@ -6819,6 +6862,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-source-technical',nargs=3,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','REVISION'),
+                       help='Read only a locally approved registered source technical report.')
     modes.add_argument('--approve-short-proxy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Generate one exact approved private 320x180 short proxy, no overwrite.')
@@ -7254,7 +7300,12 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_short_proxy is not None:
+        if args.approve_source_technical is not None:
+            from mcp_source_technical import ApprovedSourceTechnicalStore
+            if len(args.approve_source_technical)!=1:
+                raise ReadFault('INVALID_SOURCE_TECHNICAL_APPROVAL')
+            store=ApprovedSourceTechnicalStore(args.data_root,tuple(args.approve_source_technical[0]))
+        elif args.approve_short_proxy is not None:
             from mcp_approved_short_proxy import ApprovedShortProxyStore
             if len(args.approve_short_proxy)!=1:
                 raise ReadFault('INVALID_SHORT_PROXY_APPROVAL')
@@ -8040,7 +8091,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_short_proxy=args.approve_short_proxy is not None,
+    try:create_server(store,allow_source_technical=args.approve_source_technical is not None,
+                      allow_short_proxy=args.approve_short_proxy is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,

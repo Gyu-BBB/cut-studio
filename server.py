@@ -390,6 +390,10 @@ def relink_copy(q):
 
 def asset_public(a):
     public={k:v for k,v in a.items() if k not in ('filename','previewFilename')}
+    if 'sourceTechnical' in public:
+        import source_technical
+        value=source_technical.validated(public.pop('sourceTechnical'))
+        if value is not None:public['sourceTechnical']=value
     p=proxy_path(a['id'])
     if a.get('type')=='video' and p.is_file() and not p.is_symlink():
         public['proxyUrl']='/proxy/'+a['id']
@@ -777,6 +781,9 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if eqpcm:=apple_eq_local.registration_proof(d,kind,ext):asset['appleEqPcmSource']=eqpcm
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata
+    if kind=='video' and not color_conversion:
+        import source_technical
+        asset['sourceTechnical']=source_technical.from_probe(d,v,ext)
     if videos and (color:=hdr_color.tags(v)):
         asset['sourceColor']=color
     if color_conversion:

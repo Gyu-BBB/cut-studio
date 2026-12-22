@@ -1094,6 +1094,19 @@
       asset.duration>=300&&asset.hasAudio&&/\.(mov|mp4|m4v)$/i.test(asset.name));
     $('source-clock-audit-result').replaceChildren();
     if(asset?.type==='video'){
+      const info=asset.sourceTechnical;
+      if(info){
+        const technical=(key,kr,en,value)=>{
+          values.append(el('dt',null,locale()==='en-US'?en:kr));
+          const field=el('dd',null,value);field.dataset.sourceTechnical=key;values.append(field);
+        };
+        technical('container','등록 원본 컨테이너','Registered source container',info.container);
+        technical('videoCodec','등록 영상 코덱','Registered video codec',info.videoCodec+' · '+info.videoProfile);
+        technical('dimensions','등록 원본 크기','Registered source size',asset.width+' × '+asset.height);
+        technical('audio','등록 오디오 트랙','Registered audio tracks',String(info.audioTrackCount)+' · '+(info.audioCodecs.join(', ')||'—'));
+        technical('clock','등록 시간 기준 (프레임 간 검증 아님)','Registered clock (cadence not verified)',
+          (info.declaredRate||'—')+' · '+info.clockStatus);
+      }
       add('원본 시작 타임코드',metadata.timecode);
       add('릴 이름',metadata.reel);
       if(metadata.materialPackage)add('MXF 소재 패키지',metadata.materialPackage);
