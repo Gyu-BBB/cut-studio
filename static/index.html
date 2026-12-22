@@ -52,7 +52,7 @@
     <aside class="media-panel panel" aria-labelledby="media-heading">
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
       <div class="media-pane-scroll">
-        <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" tabindex="-1" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" tabindex="-1" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" tabindex="-1" accept=".mp4,.mov,.m4v">
+        <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><button type="button" id="attach-approved-video">등록 영상 연결</button><button type="button" id="import-pq-sdr">PQ → SDR 사본 가져오기</button><input class="sr" type="file" id="media-pq-input" tabindex="-1" accept=".mp4,.mov,.m4v"><button type="button" id="import-hdr10-source">HDR10 원본 보존 가져오기 (SDR 미리보기)</button><input class="sr" type="file" id="media-hdr10-input" tabindex="-1" accept=".mp4"><button type="button" id="import-hlg-sdr" title="표시 메타데이터 없는 HLG만 지원해요.">HLG → SDR 사본 가져오기</button><input class="sr" type="file" id="media-hlg-input" tabindex="-1" accept=".mp4,.mov,.m4v">
         <input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
         <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
         <button id="apple-highpass-open" type="button" aria-haspopup="dialog">Apple 하이패스 WAV 사본</button>
@@ -105,6 +105,15 @@
   </section>
 </main>
 <footer class="footbar"><span><span class="status-dot"></span>이 컴퓨터에서 편집 중</span><div class="export-activity"><span id="export-status" role="status" aria-live="polite"></span><button id="export-cancel" type="button" hidden>내보내기 취소</button><a id="export-link" download hidden>MP4 열기</a></div><span class="keyboard-tip"><kbd>Space</kbd> 재생 / 정지 <kbd>⌘S</kbd> 저장</span></footer>
+<dialog id="attach-approved-dialog" aria-labelledby="attach-approved-heading">
+  <form id="attach-approved-form">
+    <h2 id="attach-approved-heading">등록 영상 연결</h2>
+    <label for="attach-approved-id" id="attach-approved-label">승인된 영상 ID</label>
+    <input id="attach-approved-id" type="text" maxlength="32" required autocomplete="off" spellcheck="false" pattern="[0-9a-f]{32}">
+    <button type="submit" id="attach-approved-submit">연결</button>
+    <button type="button" id="attach-approved-cancel">취소</button>
+  </form>
+</dialog>
 <dialog id="open-overlay" aria-labelledby="open-heading" aria-modal="true">
   <header class="modal-head"><div><p>내 작업</p><h2 id="open-heading">프로젝트 열기</h2></div><button id="close-project-open" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>
   <div class="form-actions"><button id="project-package-export" type="button">현재 프로젝트 패키지 저장</button><button id="project-package-export-rgb16" type="button">편집 전 16비트 PSD 원본 포함 패키지 저장</button><button id="project-package-export-hdr10" type="button">HDR10 원본 포함 패키지 저장</button><button id="project-package-open" type="button">프로젝트 패키지 열기</button><input id="project-package-input" type="file" accept=".zip,application/zip" hidden></div>

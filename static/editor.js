@@ -736,6 +736,41 @@
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
+  const approvedAttach=$('attach-approved-video');
+  const approvedText=(kr,en)=>locale()==='en-US'?en:kr;
+  const approvedDialog=$('attach-approved-dialog');
+  const approvedLabel=()=>{
+    approvedAttach.textContent=$('attach-approved-heading').textContent=approvedText('등록 영상 연결','Attach registered video');
+    $('attach-approved-label').textContent=approvedText('승인된 영상 ID','Approved video ID');
+    $('attach-approved-submit').textContent=approvedText('연결','Attach');
+    $('attach-approved-cancel').textContent=approvedText('취소','Cancel');
+  };
+  approvedLabel();window.addEventListener('cutstudio:language',approvedLabel);
+  approvedAttach.addEventListener('click',()=>{
+    if(importing||approvedAttach.disabled||approvedDialog.open)return;
+    $('attach-approved-id').value='';approvedDialog.showModal();
+  });
+  $('attach-approved-cancel').addEventListener('click',()=>approvedDialog.close());
+  $('attach-approved-form').addEventListener('submit',async ev=>{
+    ev.preventDefault();
+    if(importing||approvedAttach.disabled)return;
+    const id=$('attach-approved-id').value.trim();
+    approvedDialog.close();
+    if(!/^[0-9a-f]{32}$/.test(id)){
+      notify(approvedText('승인된 영상 ID 형식이 맞지 않아요.','Invalid approved video ID.'),true);return;
+    }
+    if(project.assets.some(a=>a.id===id))return;
+    const target=project, folder=mediaBin?.currentFolder();
+    approvedAttach.disabled=true;
+    try{
+      const {asset}=await json('/api/assets/attach-approved-video',{assetId:id});
+      if(target!==project || project.assets.some(a=>a.id===id))return;
+      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
+      notify(approvedText('등록 영상을 프로젝트에 연결했어요.','Registered video attached.'));
+    }catch{
+      notify(approvedText('승인된 등록 영상을 찾지 못했어요.','Approved registered video not found.'),true);
+    }finally{approvedAttach.disabled=false;}
+  });
   async function upload(files, colorConversion=null) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');

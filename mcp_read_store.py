@@ -157,13 +157,14 @@ def _public_edit(result):
 class ProjectStore:
     """Pin a trusted operator-selected data root and its projects directory by descriptors."""
 
-    def __init__(self, data_root, *, pin_media=False, pin_render_output=False, pin_package_output=False):
+    def __init__(self, data_root, *, pin_media=False, pin_render_output=False, pin_package_output=False, pin_media_import=False):
         root=Path(data_root)
         if not root.is_absolute():_fault('PROJECT_ROOT_UNAVAILABLE')
         self._fd=None
         self._media_fd=None
         self._render_output_fd=None
         self._package_output_fd=None
+        self._media_import_fd=None
         try:
             fd=os.open(root,DIR_FLAGS)
             try:
@@ -174,12 +175,15 @@ class ProjectStore:
                     self._render_output_fd=os.open('mcp-render-output',DIR_FLAGS,dir_fd=fd)
                 if pin_package_output:
                     self._package_output_fd=os.open('mcp-package-output',DIR_FLAGS,dir_fd=fd)
+                if pin_media_import:
+                    self._media_import_fd=os.open('mcp-media-import',DIR_FLAGS,dir_fd=fd)
             finally:os.close(fd)
         except (OSError,ValueError):
             if self._fd is not None:os.close(self._fd)
             if self._media_fd is not None:os.close(self._media_fd)
             if self._render_output_fd is not None:os.close(self._render_output_fd)
             if self._package_output_fd is not None:os.close(self._package_output_fd)
+            if self._media_import_fd is not None:os.close(self._media_import_fd)
             _fault('PROJECT_ROOT_UNAVAILABLE')
         self._lock=threading.Lock()
 
@@ -194,6 +198,9 @@ class ProjectStore:
 
             if self._package_output_fd is not None:
                 os.close(self._package_output_fd);self._package_output_fd=None
+
+            if self._media_import_fd is not None:
+                os.close(self._media_import_fd);self._media_import_fd=None
 
     def _read(self,ident, *, include_project=False):
         _id(ident)

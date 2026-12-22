@@ -708,10 +708,13 @@ def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
 
 
-def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None):
+def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None, private_mp4_import=False):
     media_dir=MEDIA if media_dir is None else media_dir
     ext=source_ext or Path(name).suffix.lower()
-    result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
+    if private_mp4_import and (media_dir==MEDIA or ext!='.mp4'):
+        raise ValueError('Private MP4 staging required')
+    input_args=file_input(ext)+(['-enable_drefs','0','-use_absolute_path','0'] if private_mp4_import else [])
+    result=subprocess.run([FFPROBE,'-v','error',*input_args,'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
     if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
     d=json.loads(result.stdout); streams=d.get('streams',[])
     videos=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
@@ -735,13 +738,13 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
            'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
     clock_shape=kind=='video' and webm_clock.eligible(d,ext)
-    native_audio=(clock_shape or kind=='audio' and webm_clock.eligible_audio(d,ext)) and audio and webm_clock.audio_starts_at_zero(target,FFPROBE,file_input(ext))
+    native_audio=(clock_shape or kind=='audio' and webm_clock.eligible_audio(d,ext)) and audio and webm_clock.audio_starts_at_zero(target,FFPROBE,input_args)
     native_webm=clock_shape and (not audio or native_audio)
     if kind=='audio' and native_audio:asset['nativeWebmAudioClock']=True
     native_wav_samples=native_wav_clock.sample_count(d,ext)
     if native_wav_samples is not None:asset['nativeWavSamples']=native_wav_samples
     if native_aac_clock.eligible(d,ext):
-        native_aac_samples=native_aac_clock.verify(target,d,FFPROBE,file_input(ext))
+        native_aac_samples=native_aac_clock.verify(target,d,FFPROBE,input_args)
         if native_aac_samples is not None:asset['nativeAacSamples']=native_aac_samples
     if kind=='video':
         if native_webm:asset['nativeWebmClock']=True
@@ -792,7 +795,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if preview:
         temp_target=media_dir/preview
         try:
-            rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*(['-copyts'] if native_webm else []),*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=preview_timeout)
+            rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*(['-copyts'] if native_webm else []),*input_args,'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=preview_timeout)
             if (rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128 or
                     native_webm and not webm_clock.verify_video_preview(target,temp_target,FFPROBE,file_input)):
                 raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
@@ -803,6 +806,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         asset['previewFilename']=preview
         asset['previewUrl']='/preview/'+id_
     write_json(media_dir/(id_+'.json'),asset)
+    if private_mp4_import:
+        return {k:v for k,v in asset.items() if k not in ("filename","previewFilename")}
     return asset_public(asset)
 
 def validate(d, *, isolated_assets=None):
@@ -2991,6 +2996,18 @@ class Handler(BaseHTTPRequestHandler):
                         output.unlink(missing_ok=True)
                         raise ValueError('Apple 오디오 필터 사본을 저장하지 못했어요.' if separate_filter else apple_eq_local.FAILED) from None
                 return self.payload(201,{'asset':{**result,key:metadata[key]}})
+            if self.path=='/api/assets/attach-approved-video':
+                request=json.loads(self.data(1000))
+                ident=request.get('assetId') if type(request) is dict and set(request)=={'assetId'} else None
+                if not isinstance(ident,str) or not re.fullmatch(r'[0-9a-f]{32}',ident):
+                    return self.payload(400,{'error':'승인된 영상 ID 형식이 맞지 않아요.'})
+                try:
+                    asset,_=read_asset(ident)
+                    if asset.get('mcpApprovedVideoImport') is not True or asset.get('type')!='video':
+                        raise ValueError('not approved')
+                except (OSError,ValueError,KeyError,TypeError):
+                    return self.payload(404,{'error':'승인된 등록 영상을 찾지 못했어요.'})
+                return self.payload(200,{'asset':asset_public(asset)})
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=MAX_FILE:raise ValueError('한 파일은 최대 4GiB까지 가져올 수 있어요.')
