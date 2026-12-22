@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import stat
 import subprocess
 import sys
@@ -29,6 +30,8 @@ UNAVAILABLE='선택형 Apple EQ 작업기가 없거나 검증되지 않았어요
 INPUT='등록된 10초 이하 48 kHz 16비트 스테레오 PCM WAV만 지원해요.'
 FAILED='Apple EQ 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.'
 PEAK='처리 후 신호가 WAV 범위를 넘어요. 클리핑을 피하려고 사본을 만들지 않았어요.'
+RECIPE='Apple EQ 사본이 가리키는 등록 원본 또는 저장된 설정이 맞지 않아요.'
+SOURCE_CHANGED='Apple EQ 원본 WAV의 샘플이 이전 사본을 만들 때와 달라요.'
 
 
 def _digest(data):
@@ -127,11 +130,31 @@ def _read_pcm(asset,path):
     return n,pcm.tobytes()
 
 
-def derive(asset,path,gain,target):
+def replay_settings(prior,prior_path,source):
+    info=prior.get('appleEq')
+    fields={'sourceId','gainDb','centerHz','bandwidthOctaves','frames'}
+    if (prior.get('type')!='audio' or prior_path.suffix.lower()!='.wav' or prior.get('id')==source.get('id')
+            or type(info) is not dict or not fields<=info.keys()
+            or info.keys()-fields-{'inputPcmSha256'}
+            or info['sourceId']!=source.get('id') or type(info['gainDb']) is not int or info['gainDb'] not in GAINS
+            or type(info['centerHz']) is not int or info['centerHz']!=1000
+            or type(info['bandwidthOctaves']) is not float or info['bandwidthOctaves']!=.5
+            or type(info['frames']) is not int or not 1<=info['frames']<=LIMIT_FRAMES
+            or source.get('aafPcmSource')!={'samples':info['frames']}):
+        raise ValueError(RECIPE)
+    digest=info.get('inputPcmSha256')
+    if 'inputPcmSha256' in info and (type(digest) is not str or not re.fullmatch(r'[0-9a-f]{64}',digest)):
+        raise ValueError(RECIPE)
+    return digest
+
+
+def derive(asset,path,gain,target,*,prior_pcm_digest=None):
     if type(gain) is not int or gain not in GAINS:raise ValueError(INPUT)
     if not LOCK.acquire(blocking=False):raise ValueError(FAILED)
     try:
         n,pcm=_read_pcm(asset,path)
+        digest=_digest(pcm)
+        if prior_pcm_digest is not None and digest!=prior_pcm_digest:raise ValueError(SOURCE_CHANGED)
         worker=checked_worker()
         with tempfile.TemporaryDirectory(prefix='cut-apple-eq-worker-') as stage:
             program=Path(stage)/'worker'
@@ -155,7 +178,7 @@ def derive(asset,path,gain,target):
         with wave.open(str(target),'wb') as w:
             w.setparams((2,3,RATE,n,'NONE','not compressed'))
             w.writeframes(result)
-        return {'gainDb':gain,'centerHz':1000,'bandwidthOctaves':.5,'frames':n}
+        return {'gainDb':gain,'centerHz':1000,'bandwidthOctaves':.5,'frames':n,'inputPcmSha256':digest}
     finally:
         LOCK.release()
 

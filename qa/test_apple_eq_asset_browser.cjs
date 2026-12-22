@@ -56,7 +56,9 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   await p.click('#apple-eq-create');
   const response=await done;assert.equal(response.status(),201);
   const {asset}=await response.json();assert.notEqual(asset.id,quiet.id);
-  assert.deepEqual(asset.appleEq,{sourceId:quiet.id,gainDb:6,centerHz:1000,bandwidthOctaves:.5,frames:24000});
+  const {inputPcmSha256}=asset.appleEq;
+  assert.match(inputPcmSha256,/^[0-9a-f]{64}$/);
+  assert.deepEqual(asset.appleEq,{sourceId:quiet.id,gainDb:6,centerHz:1000,bandwidthOctaves:.5,frames:24000,inputPcmSha256});
   await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===3);
   assert.deepEqual(fs.readFileSync(saved),before); // doesn't auto-save or retarget the clip
   const eqPath=path.join(media,asset.id+'.wav');
@@ -84,7 +86,45 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   assert.deepEqual(fs.readFileSync(path.join(media,quiet.id+'.wav')),original);
   const served=await fetch(c.info+'media/'+asset.id);assert.equal(served.status,200);
   assert.deepEqual(Buffer.from(await served.arrayBuffer()),fs.readFileSync(eqPath));
+  const inventoryAfter=inventory(),req={assetId:quiet.id,previousAssetId:asset.id,gainDb:6,approve:true};
+  assert.equal((await send('api/assets/apple-eq',{...req,assetId:peak.id})).status,400);
+  const registered=path.join(media,quiet.id+'.wav');
+  try{
+   fs.writeFileSync(registered,fs.readFileSync(path.join(media,peak.id+'.wav')));
+   const changed=await send('api/assets/apple-eq',req);assert.equal(changed.status,400);
+   assert.match((await changed.json()).error,/샘플이 이전 사본/);
+  }finally{fs.writeFileSync(registered,original);}
+  assert.deepEqual(inventory(),inventoryAfter);
+  async function reuse(gain){
+   await p.click('#apple-eq-open');
+   await p.select('#apple-eq-previous',asset.id);
+   assert.equal(await p.$eval('#apple-eq-source',n=>n.value),quiet.id);
+   assert.equal(await p.$eval('#apple-eq-gain',n=>n.value),'6');
+   assert.equal(await p.$eval('#apple-eq-create',n=>n.disabled),true);
+   if(gain!==6)await p.select('#apple-eq-gain',String(gain));
+   await p.click('#apple-eq-approved');
+   const ready=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/assets/apple-eq')&&r.ok());
+   await p.click('#apple-eq-create');
+   const re=await ready;assert.equal(re.status(),201);
+   const {asset:newAsset}=await re.json();
+   await p.waitForSelector('#apple-eq-dialog[open]',{hidden:true});
+   assert.equal(newAsset.appleEq.sourceId,quiet.id);
+   assert.equal(newAsset.appleEq.inputPcmSha256,inputPcmSha256);
+   assert.equal(newAsset.appleEq.gainDb,gain);
+   return newAsset;
+  }
+  const replay=await reuse(6);
+  assert.deepEqual(fs.readFileSync(path.join(media,replay.id+'.wav')),fs.readFileSync(eqPath));
+  const adjusted=await reuse(-6),readjusted=decode(path.join(media,adjusted.id+'.wav'));
+  for(const [hz,ch,goal] of [[1000,0,-6],[1000,1,-6],[250,0,0],[4000,1,0]]){
+   const db=20*Math.log10(amp(readjusted,hz,ch)/amp(source,hz,ch));
+   assert.ok(Math.abs(db-goal)<.25,JSON.stringify({hz,ch,db}));
+  }
+  await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===5);
+  assert.equal(JSON.parse(fs.readFileSync(saved)).clips[0].assetId,quiet.id);
+  assert.deepEqual(fs.readFileSync(registered),original);
   assert.deepEqual(c.errors,[]);
-  console.log('Mac Apple AU EQ: validated optional helper, cloned registered WAV, actual PCM and unchanged original/timeline, bad receipt and peak both refused.');
+  console.log('Mac Apple AU EQ: validated optional helper, cloned registered WAV, actual PCM and unchanged original/timeline, bad receipt and peak refused; gain replay exact, adjusted copy uses the unchanged original.');
  }finally{fs.writeFileSync(receipt,goodReceipt);await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
