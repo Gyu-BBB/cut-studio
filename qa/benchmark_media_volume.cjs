@@ -8,6 +8,9 @@ const {performance} = require('node:perf_hooks');
 const {launch} = require('./test_audio_meter_browser.cjs');
 const ff = process.env.FFMPEG || '/opt/homebrew/bin/ffmpeg';
 const fp = process.env.FFPROBE || '/opt/homebrew/bin/ffprobe';
+const late = process.argv.includes('--late');
+assert.ok(process.argv.slice(2).every(arg=>arg==='--late') && process.argv.length <= 3,
+ 'Usage: node qa/benchmark_media_volume.cjs [--late]');
 const count = 50, clipSeconds = 12, duration = count * clipSeconds;
 const names = Array.from({length: count}, (_, i) => 'Volume-' + String(i + 1).padStart(2, '0') + '.mp4');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -126,10 +129,11 @@ function treeRssMiB() {
    maxTotal+=playback.total;maxDropped=Math.max(maxDropped,playback.dropped);
    phase('playback_window', playback);
   }
-  // Exercise a quarter-second on both sides of the first cut, not a 10-minute export.
-  await seek(11.733333333333333);
+  // Exercise both sides of the selected cut, not a 10-minute export.
+  const cut=late?300:12;
+  await seek(cut-8/30);
   await p.click('#sequence-marks');await p.click('#range-in');await p.click('#marks-close');
-  await seek(12.233333333333333);
+  await seek(cut+7/30);
   await p.click('#sequence-marks');await p.click('#range-out');
   const submitted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render-range');
   start=performance.now();
@@ -139,6 +143,8 @@ function treeRssMiB() {
   await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status').dataset.state==='error',{timeout:60000});
   const state=await p.evaluate(async id=>await (await fetch('/api/render/'+id)).json(),id);
   assert.equal(state.state,'complete',JSON.stringify(state));pendingRender=null;
+  if(late)assert.equal(state.rangePrefixSkippedFrames,8640);
+  else assert.equal(state.rangePrefixSkippedFrames,undefined);
   const out=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
   const info=JSON.parse(cmd(fp,['-v','error','-count_frames','-show_streams','-of','json',out])).streams;
   const v=info.find(s=>s.codec_type==='video'),a=info.find(s=>s.codec_type==='audio');
@@ -147,7 +153,7 @@ function treeRssMiB() {
   const pixels=cmd(ff,['-v','error','-xerror','-i',out,'-an','-vf','crop=2:2:1920:1080,format=rgb24','-f','rawvideo','-']);
   const before=[...pixels.subarray(0,3)],after=[...pixels.subarray(pixels.length-12,pixels.length-9)];
   assert.ok(before[0]>220&&before[2]<20&&after[2]>220&&after[0]<20, JSON.stringify({before,after}));
-  phase('4k_cut_output', {wallMs:Math.round(performance.now()-start),frames:Number(v.nb_read_frames),before,after});
+  phase('4k_cut_output', {wallMs:Math.round(performance.now()-start),frames:Number(v.nb_read_frames),cut,skippedFrames:state.rangePrefixSkippedFrames??0,before,after});
   phase('result',{minSystemFreePercent:Math.min(...measurements.map(x=>x.freePercent)),
    peakProcessTreeRssMiB:Math.max(...measurements.map(x=>x.treeRssMiB)),sampleCount:measurements.length,
    observedBrowserErrors:c.errors.length,observedHttpApiErrors:responseErrors.length,maxSampledDecoderDrops:maxDropped,sampledDecodedFrames:maxTotal});

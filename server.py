@@ -14,7 +14,7 @@ import png_sequence, image_sequence_import
 import layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
-import mask_similarity
+import mask_similarity, range_prefix
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
@@ -872,6 +872,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
+        prefix=None if isolated_assets is not None else range_prefix.plan(project,region,export_format)
+        if prefix:
+            project={**project,'clips':prefix.clips}
+            region=prefix.region
+            duration=min(duration-prefix.offset_frames/fps,region[1]/fps+1)
+            if not progress(rangePrefixSkippedFrames=prefix.offset_frames):return
         w,h=project['width'],project['height']
         sizing=output_size.video_filters(output_dimensions,(w,h),transparent)
         base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
