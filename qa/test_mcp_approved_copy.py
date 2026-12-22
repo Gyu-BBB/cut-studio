@@ -73,7 +73,7 @@ class ApprovedTest(unittest.TestCase):
             async with stdio_client(parameters(self.root)) as (recv,send):
                 async with ClientSession(recv,send,read_timeout_seconds=8) as c:
                     await c.initialize()
-                    assert {t.name for t in (await c.list_tools()).tools} == {'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_delete_clip','preview_move_clip'}
+                    assert {t.name for t in (await c.list_tools()).tools} == {'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_trim_batch','preview_delete_clip','preview_move_clip'}
                     try: self.assertTrue((await c.call_tool(ACTION,self.args)).is_error)
                     except MCPError: pass
         asyncio.run(no_extra_tool())
@@ -84,7 +84,7 @@ class ApprovedTest(unittest.TestCase):
                 async with ClientSession(recv,send,read_timeout_seconds=8) as c:
                     await c.initialize()
                     tools={t.name:t for t in (await c.list_tools()).tools}
-                    self.assertEqual(set(tools),{'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_delete_clip','preview_move_clip',ACTION})
+                    self.assertEqual(set(tools),{'list_projects','get_timeline','get_timeline_guides','get_track_states','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_trim_batch','preview_delete_clip','preview_move_clip',ACTION})
                     self.assertFalse(tools[ACTION].annotations.read_only_hint)
                     self.assertFalse(tools[ACTION].annotations.destructive_hint)
                     async def err(args,code):

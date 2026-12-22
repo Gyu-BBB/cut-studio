@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
-from mcp_read_store import MAX_SPLIT_BATCH, ProjectStore, ReadFault
+from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
 Revision=Annotated[str,Field(min_length=71,max_length=71,pattern=r'^sha256:[a-f0-9]{64}$',strict=True)]
@@ -331,6 +331,36 @@ class DeleteClipPreview(TypedDict):
     remainingSameTrackOverlapCount: int
 
 
+class TrimBatchStep(TypedDict):
+    __pydantic_config__ = ConfigDict(extra='forbid')
+
+    clip_id: ProjectId
+    start_frame: Frame
+    end_frame_exclusive: Frame
+
+
+TrimSteps=Annotated[list[TrimBatchStep],Field(min_length=1,max_length=MAX_TRIM_BATCH)]
+
+
+class TrimBatchArguments(TypedDict):
+    project_id: ProjectId
+    trims: TrimSteps
+    expected_revision: Revision
+
+
+class TrimBatchPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['trim_batch_preview']
+    projectId: str
+    revision: str
+    fps: int
+    ripple: Literal[False]
+    plans: list[TrimPreview]
+    clipCount: int
+    durationFramesBefore: int
+    plannedDurationFrames: int
+
+
 class SplitBatchStep(TypedDict):
     __pydantic_config__ = ConfigDict(extra='forbid')
 
@@ -367,6 +397,8 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'preview_trim_batch': (TypeAdapter(TrimBatchArguments),
+            TrimBatchArguments.__required_keys__, 'INVALID_TRIM_BATCH_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_track_states': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_TRACK_STATES_ARGUMENTS'),
@@ -478,6 +510,12 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                             expected_revision:Revision)->SplitBatchPreview:
         """Validate one split per clip for 1–8 distinct saved clips at one exact revision. No edits, media opens, or partial plans."""
         try:return store.preview_split_batch(project_id,splits,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    @server.tool(annotations=safety)
+    def preview_trim_batch(project_id:ProjectId,trims:TrimSteps,expected_revision:Revision)->TrimBatchPreview:
+        """Validate 1–8 distinct shortening trims on one saved snapshot. No writes, media opens or partial plans."""
+        try:return store.preview_trim_batch(project_id,trims,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_source_status:

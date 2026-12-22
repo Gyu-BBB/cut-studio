@@ -19,6 +19,7 @@ MAX_LIST_READS=64
 MAX_LIST_PAGE=25
 MAX_CLIP_PAGE=100
 MAX_SPLIT_BATCH=8
+MAX_TRIM_BATCH=8
 MAX_MARKERS=100
 FPS={24,25,30,50,60}
 PROFILES={(1280,720),(720,1280),(720,720),(1920,1080),(1080,1920),(1080,1080),(3840,2160),(2160,3840)}
@@ -417,3 +418,41 @@ class ProjectStore:
         return {'ok':True,'kind':'split_batch_preview','projectId':project_id,
                 'revision':expected_revision,'fps':summary['fps'],'plans':plans,
                 'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']+len(plans)}
+
+
+    def preview_trim_batch(self, project_id, trims, expected_revision):
+        """Predict independent same-position shortening trims against one saved snapshot."""
+        from edit_preflight import preview_trim
+        _id(project_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        if type(trims) is not list or not 1<=len(trims)<=MAX_TRIM_BATCH:
+            _fault('INVALID_TRIM_BATCH_ARGUMENTS')
+        targets=set()
+        for i,trim in enumerate(trims,1):
+            if type(trim) is not dict or set(trim)!={'clip_id','start_frame','end_frame_exclusive'}:
+                _fault('INVALID_TRIM_BATCH_ARGUMENTS')
+            clip_id=_id(trim['clip_id'])
+            _int(trim['start_frame'],0,MAX_SECONDS*max(FPS))
+            _int(trim['end_frame_exclusive'],0,MAX_SECONDS*max(FPS))
+            if clip_id in targets:
+                _fault(f'TRIM_BATCH_ITEM_REJECTED:{i}:DUPLICATE_CLIP')
+            targets.add(clip_id)
+        with self._lock:
+            summary,_,clips,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        retained_ends=[clip['endFrameExclusive'] for clip in clips if clip['clipId'] not in targets]
+        plans=[]
+        for i,trim in enumerate(trims,1):
+            result=preview_trim(project,{'projectId':project_id,'clipId':trim['clip_id'],
+                'startFrame':trim['start_frame'],'endFrameExclusive':trim['end_frame_exclusive'],
+                'expectedRevision':expected_revision})
+            if not result['ok']:
+                _fault(f"TRIM_BATCH_ITEM_REJECTED:{i}:{result['error']['code']}")
+            plans.append(_public_edit(result))
+            retained_ends.append(result['changes'][0]['sequenceOutFrame'])
+        return {'ok':True,'kind':'trim_batch_preview','projectId':project_id,
+                'revision':expected_revision,'fps':summary['fps'],'ripple':False,'plans':plans,
+                'clipCount':summary['clipCount'],'durationFramesBefore':summary['durationFrames'],
+                'plannedDurationFrames':max(retained_ends,default=0)}
