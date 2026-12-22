@@ -30,6 +30,14 @@ async function open(){
   fs.symlinkSync(foreign,hidden);
   assert.equal(spawnSync('/bin/zsh',[launcher,'--fractional-workspace',work],{env}).status,2);
   fs.unlinkSync(hidden);
+  fs.mkdirSync(hidden,{mode:0o755});fs.chmodSync(hidden,0o755);
+  assert.equal(spawnSync('/bin/zsh',[launcher,'--fractional-workspace',work],{env}).status,2);
+  assert.equal(fs.statSync(hidden).mode&0o777,0o755);
+  fs.rmdirSync(hidden);
+  fs.chmodSync(work,0o777);
+  assert.equal(spawnSync('/bin/zsh',[launcher,'--fractional-workspace',work],{env}).status,2);
+  assert.equal(fs.existsSync(hidden),false);
+  fs.chmodSync(work,0o700);
   const url=await open();
   assert.deepEqual(await (await fetch(url+'api/fractional-capability')).json(),{enabled:true});
   const res=await fetch(url+'api/fractional/new',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
@@ -41,6 +49,6 @@ async function open(){
   await close();
   const next=await open(),{projects}=await (await fetch(next+'api/fractional/projects')).json();
   assert.equal(projects[0].id,project.id);assert.equal(projects[0].frameRate,'60000/1001');
-  console.log('Opt-in launcher refuses relative and symlink roots; ephemeral port, private directory, persists across restarts and ignores inherited data path.');
+  console.log('Opt-in launcher refuses relative, symlink and shared roots; ephemeral port, private directory, persists across restarts and ignores inherited data path.');
  }finally{await close();fs.rmSync(work,{recursive:true,force:true});fs.rmSync(foreign,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

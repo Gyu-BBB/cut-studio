@@ -65,10 +65,29 @@ if [[ "${1:-}" == "--fractional-workspace" ]]; then
       echo '일반 프로젝트 데이터와 별도의 폴더를 지정하세요.'
       exit 2
    fi
-   old_umask="$(umask)"
-   umask 077
-   mkdir -p -- "$private"
-   umask "$old_umask"
+   if ! "$python" -I -B - "$parent" "$private" <<'FRACTIONAL_DIR'
+import os, stat, sys
+
+try:
+    parent, private = sys.argv[1:]
+    p = os.lstat(parent)
+    if not stat.S_ISDIR(p.st_mode) or p.st_uid != os.geteuid() or p.st_mode & 0o022:
+        raise PermissionError
+    try:
+        os.umask(0o077)
+        os.mkdir(private, mode=0o700)
+    except FileExistsError:
+        pass
+    d = os.lstat(private)
+    if not stat.S_ISDIR(d.st_mode) or d.st_uid != os.geteuid() or stat.S_IMODE(d.st_mode) != 0o700:
+        raise PermissionError
+except OSError:
+    sys.exit(1)
+FRACTIONAL_DIR
+   then
+      echo '내 계정 소유의 전용 부모 폴더와 다른 계정이 접근할 수 없는 700 실험 폴더만 사용할 수 있어요.'
+      exit 2
+   fi
    export CUT_STUDIO_DATA="$private"
    export CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1
    exec "$python" -B "$root/server.py" --port 0

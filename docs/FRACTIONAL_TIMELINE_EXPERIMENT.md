@@ -170,7 +170,10 @@ CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_
 ### Launch beside the ordinary editor
 
 On macOS, run the existing launcher with an explicit opt-in. Pass an
-existing private folder that is separate from ordinary project data:
+existing folder you own that is separate from ordinary project data and
+not writable by other accounts. A previously created workspace must
+still have private 0700 permissions; shared folders are refused without
+changing their permissions.
 
     "./컷 스튜디오 열기.command" --fractional-workspace "/absolute/path/to/private-test-folder"
 
