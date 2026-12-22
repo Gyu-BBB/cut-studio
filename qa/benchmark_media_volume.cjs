@@ -157,7 +157,7 @@ async function verifyLongOutput(file){
  }
  const {audio,signals}=await verifyLongAudio(file);
  phase('long_verify',{seconds:LONG.seconds,frames:video.buffer.length/12,cutBoundaries:LONG.segments-1,audioWindows:LONG.segments*3,signals,
-  videoDecodeMs:video.wallMs,audioDecodeMs:audio.wallMs,decodePeakMiB:Math.max(video.peak,audio.peak),
+  audioSamples:audio.buffer.length/2,videoDecodeMs:video.wallMs,audioDecodeMs:audio.wallMs,decodePeakMiB:Math.max(video.peak,audio.peak),
   minDecodeFreePercent:Math.min(video.free,audio.free)});
 }
 async function verifyLongAudio(file){
@@ -346,7 +346,8 @@ async function runBenchmark(){
    const file=path.join(c.store,'exports',state.filename);
    gate('after render',{file});
    phase('long_render',{wallMs:Math.round(performance.now()-start),bytes:fs.statSync(file).size,
-    seconds:LONG.seconds,skippedFrames:state.rangePrefixSkippedFrames??0});
+    seconds:LONG.seconds,skippedFrames:state.rangePrefixSkippedFrames??0,
+    encoderPath:state.encoderPath,encoderCodec:state.encoderCodec,renderFormat:state.renderFormat});
    await verifyLongOutput(file);
   }else{
    await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||document.querySelector('#project-status').dataset.state==='error',{timeout:60000});
@@ -371,6 +372,7 @@ async function runBenchmark(){
    observedBrowserErrors:c.errors.length,observedHttpApiErrors:responseErrors.length,maxSampledDecoderDrops:maxDropped,sampledDecodedFrames:maxTotal});
   assert.deepEqual(c.errors,[]);
   assert.deepEqual(responseErrors,[]);
+  if(long)phase('qa03_complete',{full,seconds:LONG.seconds,sources:count});
  } finally {
   clearInterval(timer);
   if (pendingRender) {

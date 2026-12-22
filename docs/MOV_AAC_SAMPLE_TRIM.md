@@ -48,3 +48,13 @@ lists 4K long takes with sound but explicitly disclaims independent
 camera-original and calibrated alignment proof, and lists multi-GB
 sources. These are useful leads, not validation files; no large or
 unlicensed source was downloaded.
+
+The authors' [Jiku synchronization ground truth](https://protyposis.github.io/JikuMVD-SynchronizationGroundTruth/)
+is another possible research lead: its alignments use audio across devices
+and the authors explicitly report that physical audio/video offsets depend
+on each camera's distance from the scene. The [hosting catalog](https://traces.cs.umass.edu/docs/traces/multimedia/#the-jiku-mobile-video-dataset)
+links a download script and selective archive, but no candidate's unaltered
+phone VFR, separate visible/audio event reference, and redistribution license
+were verified together; the selective archive was not accessible when checked.
+The catalog's website license alone does not prove rights to every event clip.
+No downloader or large dataset was fetched.

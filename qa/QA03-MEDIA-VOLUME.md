@@ -212,3 +212,37 @@ Read-only container headers still report the preserved 120-second synthetic
 file as 3840×2160 HEVC 30 fps, 3,600 video frames, with 120 seconds of AAC;
 this hardware/format check did not decode the output again and is not new
 performance or a full 600-second result.
+
+### Manual, quiet one-shot with a separate evidence log
+
+Only after confirming no normal editing, regression runs, or parallel agents
+are using the Mac, run this once. The benchmark itself still checks the guard
+before any heavy work. A denied precheck does not launch the full phase.
+
+```sh
+export PATH=/opt/homebrew/bin:/usr/bin:/bin
+log="$(mktemp -t cut-qa03-full)"
+if nice -n 14 node qa/benchmark_media_volume.cjs --check-full-4k; then
+  nice -n 14 node qa/benchmark_media_volume.cjs --full-4k >"$log" 2>&1
+  rc=$?
+  node qa/report_media_volume.cjs --log "$log"
+  printf 'benchmark exit: %s; log: %s\n' "$rc" "$log"
+fi
+```
+
+On an explicitly selected preserved 120s file you may run
+`node qa/report_media_volume.cjs --prior-120 /path/to/proof-120s.mp4`.
+It checks the 3,600 video packet positions/durations as exact native timeline
+ticks and reads video/audio headers; it does not decode or re-render.
+Historical provenance, wall time, encoder backend and decoded pixel/audio
+quality cannot be recovered from a container header. The currently preserved
+120s proof recheck independently found all 3,600 ticks, file size 5,537,516
+bytes, 3840×2160/30 HEVC and 48 kHz AAC, result explicitly
+`metadata-verified` and `fullAccepted:false`.
+
+The new JSONL report reader distinguishes preflight-only readiness, deferral,
+incomplete results, verified 120s, and a coherent completed 600s run.
+A whole-run report demands hardware-required HEVC, 18,000 exact video
+ticks, 49 checked cut boundaries, 150 audio windows across 50 known tones,
+the bounded PCM count and a final successful marker. It never upgrades the
+120s artifact or a partial run to the 600s acceptance.
