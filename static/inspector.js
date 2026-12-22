@@ -137,6 +137,8 @@ window.CutStudioLocale = (() => {
   "이름이 같은 PNG 시퀀스 ZIP이 이미 있어요. 기존 파일을 변경하지 않았어요.": "A PNG sequence ZIP with that name already exists and was not changed.",
   "PNG 시퀀스는 투명도를 보존하므로 구간 내 디프·푸시·슬라이드 전환을 지원하지 않아요.": "PNG sequences preserve alpha and do not support dip, push, or slide within the range.",
   "구간 MP4 내보내기": "Export range to MP4",
+  "RGB 곡선과 색상 휠은 교환 형식으로 보존할 수 없어요. 합성 출력 형식을 사용하세요.": "Interchange cannot preserve RGB curves and color wheels. Use a flattened export.",
+  "RGB 곡선 설정 조합이 너무 많아요. 여러 클립에 같은 설정을 쓰거나 나눠 내보내세요.": "There are too many unique RGB curve settings. Reuse settings across clips or export in sections.",
   "색 보정 설정 조합이 너무 많아요. 여러 클립에 같은 설정을 쓰거나 나눠 내보내세요.": "There are too many unique color grades. Reuse grades across clips or export in sections.",
   "방향·방사형 블러 계산량이 너무 커요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Directional/radial blur would take too much processing. Shorten the clips, use fewer effects, or lower the resolution.",
   "빈 배경과 레이어 알파 보존 · 디프·푸시·슬라이드 제외": "Preserves the empty background and layer alpha · excludes dip, push, and slide",

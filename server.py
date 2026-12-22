@@ -15,7 +15,7 @@ import project_package, project_migration
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
-import sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
+import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 from motion import normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters
 
@@ -145,7 +145,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE}
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -162,6 +162,8 @@ def normalize_effects(items):
                      temperature=round(number(item.get('temperature'),0,-100,100)),
                      tint=round(number(item.get('tint'),0,-100,100)),
                      highlights=round(number(item.get('highlights'),0,-100,100)))
+        if t==color_curves.TYPE:
+            e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in color_curves.PARAMS.items()})
         if t==mosaic_effect.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in mosaic_effect.PARAMS.items()})
         if t==noise_grain.TYPE:
@@ -483,6 +485,8 @@ def exchange_project(raw):
         raise ValueError(lens_warp.INTERCHANGE)
     if any(noise_grain.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
         raise ValueError(noise_grain.INTERCHANGE)
+    if any(color_curves.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
+        raise ValueError(color_curves.INTERCHANGE)
     if any(c.get('blendMode') for c in project['clips']):
         raise ValueError('혼합 모드를 교환 형식으로 보존할 수 없어요. 영상 또는 컷 스튜디오 프로젝트를 사용하세요.')
     if any(c.get('ratePercent') or c.get('freezeAt') is not None for c in project['clips']):
@@ -786,7 +790,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if sequence:
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
                 frames=temp/'frames';frames.mkdir(mode=0o700)
-            grade_luts={}
+            grade_luts={};curve_luts={}
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); read_source=source if hold is None else hold
@@ -820,7 +824,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
-                        static_effect=kind=='image' and any(sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -867,6 +871,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 chain += [chroma_key_filter(fx)]
                             if sdr_grade.active(fx):
                                 cube=sdr_grade.get_cube(fx,temp,grade_luts)
+                                chain += [f"lut3d=file={localpath(cube)}:interp=trilinear",'format=rgba']
+                            if color_curves.active(fx):
+                                cube=color_curves.get_cube(fx,temp,curve_luts)
                                 chain += [f"lut3d=file={localpath(cube)}:interp=trilinear",'format=rgba']
                             if sampled_blur.active(fx):
                                 blur=sampled_blur.plan(fx,cw,ch)
