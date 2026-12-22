@@ -23,3 +23,43 @@ Dynamics receipt and always restores it; explicit
 CUT_STUDIO_QA_DISPOSABLE_AU=1 is mandatory. The separate
 test_apple_au_worker_failure_browser.cjs tests actual after-output HiPass
 nonzero exit and timeout against the project/media write route.
+
+## Optional least-privilege OS policy for the same three offline units
+
+Set `CUT_STUDIO_APPLE_AU_REQUIRE_SEATBELT=1` in the local server's launch
+environment (also supported by the local diagnostic command). An unavailable
+legacy macOS `sandbox-exec` or rejected policy fails closed. There is no
+unsandboxed retry. Unset/0 preserves the previously supported isolated
+process behavior; other values are refused. No OS, account, audio-device
+or policy configuration is changed by the feature. Optional worker
+compilation and registration remain explicit separate steps.
+
+Only the same receipt-verified, already-built app-owned EQ/HiPass/Dynamics
+workers are covered. The policy starts from deny default, explicitly denies
+direct network operations, grants no file writes and grants one executable
+path for the exact staged worker. The available read content comprises the
+staged worker, its scratch directory entry, OS bootstrap root and /dev/null,
+and Apple system libraries. Selected ancestor metadata is permitted to
+resolve those paths. File content from the project, home, other scratch
+directories, or other plug-ins is not allowed.
+
+AVFoundation offline setup requires **two named local Mach services**
+(`com.apple.audio.AudioComponentRegistrar` and `com.apple.audio.audiohald`).
+On the tested Mac, allowing registrar only failed to initialize the worker;
+the exact two services suffice, without a general Mach lookup allowance,
+a plist preference read, or the Apple audio SandboxHelper. These Apple
+services are trusted system dependencies: this is not proof about what
+operating-system services themselves can access or provide. It does not
+imply generic AU/VST3 hosting, undocumented cross-version guarantees,
+or an OS-policy equivalent to the separate editor-wide App Sandbox.
+
+Disposable Mac regression (already-built receipts for browser cases):
+
+    PYTHONPATH=. CUT_STUDIO_QA_DISPOSABLE_AU=1 nice -n 18 python3 -B qa/test_apple_au_seatbelt.py -v
+    CUT_STUDIO_APPLE_AU_REQUIRE_SEATBELT=1 CUT_STUDIO_QA_DISPOSABLE_AU=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 nice -n 18 node qa/test_apple_au_runtime_probe.cjs
+    CUT_STUDIO_APPLE_AU_REQUIRE_SEATBELT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 nice -n 18 node qa/test_apple_dynamics_asset_browser.cjs
+
+The standalone policy test exercises the real fixed Apple HiPass before
+attempting a read/write of generated sentinels and a loopback connection
+in an isolated QA-only copy. A direct control verifies those targets are
+accessible without policy. No outside network or user files are probed.

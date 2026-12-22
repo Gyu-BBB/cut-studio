@@ -14,6 +14,8 @@ import tempfile
 import threading
 import wave
 
+import apple_au_seatbelt
+
 ROOT=Path(__file__).resolve().parent
 SOURCE=ROOT/'native/apple_offline_eq_worker.swift'
 INSTALL=ROOT/'.apple-eq-local-v2'
@@ -101,7 +103,10 @@ def checked_worker(highpass=False):
 
 
 def available(highpass=False):
-    try:checked_worker(highpass);return True
+    try:
+        if apple_au_seatbelt.required() and not apple_au_seatbelt.available():return False
+        checked_worker(highpass)
+        return True
     except ValueError:return False
 
 
@@ -227,8 +232,9 @@ def _derive(asset,path,options,target,*,highpass=False,prior_pcm_digest=None):
             fd=os.open(program,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o700)
             with os.fdopen(fd,'wb') as f:f.write(worker)
             try:
-                out=subprocess.run([str(program),'--frames',str(n),*options,'--render'],
-                                   input=pcm,capture_output=True,timeout=15,env=ENV,cwd=stage)
+                try:argv=apple_au_seatbelt.command(Path(stage),[str(program),'--frames',str(n),*options,'--render'])
+                except ValueError as error:raise ValueError(UNAVAILABLE) from error
+                out=subprocess.run(argv,input=pcm,capture_output=True,timeout=15,env=ENV,cwd=stage)
             except (OSError,subprocess.TimeoutExpired) as error:
                 raise ValueError(FAILED) from error
         if out.returncode or out.stderr or len(out.stdout)!=n*8:raise ValueError(FAILED)
