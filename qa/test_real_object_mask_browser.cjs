@@ -68,7 +68,9 @@ function measure(box,ref){
    if(!response.ok()){
     assert.equal(data.keys,undefined);assert.deepEqual(after,before);
     const f=data.trackingFailure;
-    if(f){
+    if(f?.phase==='preflight'){
+     assert.equal(f.sample,null);assert.equal(await p.$('#mask-seek-failed'),null);
+    }else if(f){
      assert.equal(f.sampleRate,6);
      assert.ok(Number.isInteger(f.sample)&&f.sample>=0&&f.sample/f.sampleRate<duration);
      await p.click('#mask-seek-failed');
@@ -77,7 +79,7 @@ function measure(box,ref){
      assert.equal(await p.$eval('#playhead-time',e=>e.textContent),tc);
     }else assert.equal(await p.$('#mask-seek-failed'),null);
     results.push({mode,outcome:'rejected-no-keys',status:response.status(),reason:data.error,
-                  firstFailedTimelineFrame:f?Math.round(f.sample*fps/f.sampleRate):null,sampleFailure:f?.reason??null});
+                  firstFailedTimelineFrame:Number.isInteger(f?.sample)?Math.round(f.sample*fps/f.sampleRate):null,sampleFailure:f?.reason??null});
     continue;
    }
    assert.ok(after.maskKeys?.length);

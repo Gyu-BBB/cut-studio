@@ -12,7 +12,10 @@ class TrackingFailure(ValueError):
         self.reason=reason
 
     def payload(self):
-        return {'error':str(self),'trackingFailure':{'sample':self.sample,'sampleRate':FPS,'reason':self.reason}}
+        detail={'sample':self.sample,'reason':self.reason}
+        if self.sample is None:detail['phase']='preflight'
+        else:detail['sampleRate']=FPS
+        return {'error':str(self),'trackingFailure':detail}
 
 
 def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=False):

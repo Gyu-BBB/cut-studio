@@ -39,6 +39,7 @@ function movie(p,blank=false,occluded=false,duplicate=false){
  assert.equal(up.status,201);assert.equal(plain.status,201);
  const a=up.d.asset,id='mask-similarity';
  const v={id:'v',trackId:'v1',kind:'video',assetId:a.id,start:START/FPS,duration:N/FPS,sourceIn:0,maskShape:'rectangle',maskX:show[0],maskY:show[1],maskWidth:.42*stretch,maskHeight:.23*stretch};
+ let thin;
  const project={version:1,id,name:'Mask similarity',width:720,height:720,fps:FPS,tracks:[{id:'v1',name:'Visual',type:'visual'}],assets:[a,plain.d.asset],
   clips:[v],exportRange:{in:(START+19)/FPS,out:(START+22)/FPS}};
  const initial=await post('api/save',project);assert.ok(initial.status<300,JSON.stringify(initial));
@@ -54,14 +55,15 @@ function movie(p,blank=false,occluded=false,duplicate=false){
   assert.equal(ambiguous.status,400);assert.equal(ambiguous.d.keys,undefined);
   const small=path.join(c.store,'undersampled.mp4');
   execFileSync(ff,['-v','error','-i',vid,'-vf','scale=160:120','-an','-c:v','libx264','-threads','1',small]);
-  const thin=await post('api/assets',fs.readFileSync(small),'undersampled.mp4');
+  thin=await post('api/assets',fs.readFileSync(small),'undersampled.mp4');
   assert.equal(thin.status,201);
   const noUpscale=await post('api/mask-track',{...v,assetId:thin.d.asset.id,mode:'similarity'});
   assert.equal(noUpscale.status,400);assert.equal(noUpscale.d.keys,undefined);
+  assert.deepEqual(noUpscale.d.trackingFailure,{sample:null,phase:'preflight',reason:'seedResolution'});
  }
  await p.goto(c.info,{waitUntil:'networkidle0'});
- const open=async()=>{
-  await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
+ const open=async(projectId=id)=>{
+  await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),projectId);
   await p.reload({waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip[data-clip-id=v]');
   await p.focus('.tl-clip[data-clip-id=v]');await p.keyboard.press('Enter');
  };
@@ -95,6 +97,29 @@ function movie(p,blank=false,occluded=false,duplicate=false){
  assert.equal((await post('api/exchange/edl/export',{...project,clips:[clip()]})).status,400);
  await p.select('#ui-language','en');
  assert.equal(await p.$eval('[data-mask-similarity=track]',n=>n.textContent),'Track rotation and scale');
+ if(compact){
+  for(const part of [
+   {id:'too-small',asset:thin.d.asset,resize:{},reason:'seedResolution',label:/too few actual source pixels/i},
+   {id:'too-close',asset:a,resize:{maskX:0},reason:'seedBoundary',label:/too close to the source edge/i},
+  ]){
+   const target={...project,id:part.id,name:part.id,assets:[part.asset],clips:[{...v,assetId:part.asset.id,...part.resize}]};
+   assert.equal((await post('api/save',target)).status,200);
+   const file=path.join(c.store,'projects',part.id+'.cutstudio.json');
+   const before=fs.readFileSync(file);
+   await open(part.id);
+   const checking=p.waitForResponse(r=>r.url().endsWith('/api/mask-track')&&r.request().method()==='POST');
+   await p.click('[data-mask-similarity=track]');const response=await checking;
+   assert.equal(response.status(),400);
+   const result=await response.json();
+   assert.deepEqual(result.trackingFailure,{sample:null,phase:'preflight',reason:part.reason});
+   assert.equal(result.keys,undefined);
+   await p.waitForSelector('#mask-failure-frame');
+   assert.match(await p.$eval('#mask-failure-frame',n=>n.textContent),part.label);
+   assert.equal(await p.$('#mask-seek-failed'),null);
+   assert.deepEqual(fs.readFileSync(file),before);
+   await save();assert.deepEqual(JSON.parse(fs.readFileSync(file)),JSON.parse(before));
+  }
+ }
  assert.deepEqual(c.errors,[]);
  console.log(compact?'MSK-05 compact PASS:':'MSK-08 PASS:', 'rotation and scale retained in native reopen; Chrome and decoded ranged PNG same alpha geometry; textureless target rejected.',k.at(-1));
  }finally{await c.cleanup();}

@@ -513,22 +513,32 @@
     $('mask-failure-frame')?.remove();
     const f=maskFailure;
     if(!f||!clip||f.pid!==project.id||f.clipId!==clip.id||f.revision!==revision)return;
-    const en=locale()==='en-US', fps=project.fps;
-    const begin=Math.round(clip.start*fps),length=Math.max(1,Math.round(clip.duration*fps));
-    const t=(begin+Math.min(length-1,Math.round(f.sample*fps/f.sampleRate)))/fps;
-    const reason=f.reason==='weakSeed'?(en?'The starting area does not have enough detail.':'시작 영역의 특징이 부족해요.') :
-      f.reason==='ambiguous'?(en?'Multiple regions looked similar.':'비슷한 영역이 여러 곳이었어요.') :
-      (en?'The selected area could not be located reliably.':'선택 영역을 확실하게 찾지 못했어요.');
+    const en=locale()==='en-US',fps=project.fps;
+    const say=(ko,eng)=>en?eng:ko;
     const panel=el('section','ceiSection');panel.id='mask-failure-frame';
-    const status=el('p','ceiHint',reason+' '+(en?'Approximate timeline position: ':'타임라인의 대략적인 위치: ')+timecode(t));
-    status.setAttribute('role','status');panel.append(status);
-    const jump=el('button',null,en?'Go to the failed tracking sample':'추적이 끊긴 지점으로 이동');
-    jump.type='button';jump.id='mask-seek-failed';
-    jump.addEventListener('click',()=>{
-      if(maskFailure!==f||project.id!==f.pid||selected!==f.clipId||revision!==f.revision)return;
-      stop();setTime(t);
-    });
-    panel.append(jump);
+    if(f.phase==='preflight'){
+      const hints={
+        seedResolution:['현재 원본에서 마스크 안의 실제 픽셀이 너무 적어요. 대상을 포함하도록 마스크를 넓히거나 더 높은 해상도의 원본을 사용하세요.','This mask contains too few actual source pixels. Enlarge the mask around the target or use a higher-resolution original.'],
+        seedBoundary:['시작 마스크가 원본 화면 가장자리에 너무 가까워요. 마스크 시작 위치를 영상 안쪽으로 옮겨 보세요.','The starting mask is too close to the source edge. Move its starting position inward.'],
+      };
+      const status=el('p','ceiHint',say(...hints[f.reason]));
+      status.setAttribute('role','status');panel.append(status);
+    }else{
+      const begin=Math.round(clip.start*fps),length=Math.max(1,Math.round(clip.duration*fps));
+      const t=(begin+Math.min(length-1,Math.round(f.sample*fps/f.sampleRate)))/fps;
+      const reason=f.reason==='weakSeed'?say('시작 영역의 특징이 부족해요.','The starting area does not have enough detail.') :
+        f.reason==='ambiguous'?say('비슷한 영역이 여러 곳이었어요.','Multiple regions looked similar.') :
+        say('선택 영역을 확실하게 찾지 못했어요.','The selected area could not be located reliably.');
+      const status=el('p','ceiHint',reason+' '+say('타임라인의 대략적인 위치: ','Approximate timeline position: ')+timecode(t));
+      status.setAttribute('role','status');panel.append(status);
+      const jump=el('button',null,say('추적이 끊긴 지점으로 이동','Go to the failed tracking sample'));
+      jump.type='button';jump.id='mask-seek-failed';
+      jump.addEventListener('click',()=>{
+        if(maskFailure!==f||project.id!==f.pid||selected!==f.clipId||revision!==f.revision)return;
+        stop();setTime(t);
+      });
+      panel.append(jump);
+    }
     const anchor=$('inspector').querySelector('[data-mask-translation=track]')?.closest('.ceiSection');
     if(anchor)anchor.after(panel);else $('inspector').append(panel);
   }
@@ -548,8 +558,10 @@
       const f=e.trackingFailure;
       if(project.id!==pid||revision!==rev||selected!==id)return;
       alertError(e);
-      if(f&&Number.isInteger(f.sample)&&f.sample>=0&&f.sampleRate===6&&f.sample/f.sampleRate<c.duration&&
-         ['weakSeed','weakMatch','ambiguous'].includes(f.reason)){
+      const preflight=f?.phase==='preflight'&&f.sample===null&&['seedResolution','seedBoundary'].includes(f.reason);
+      const sample=Number.isInteger(f?.sample)&&f.sample>=0&&f.sampleRate===6&&f.sample/f.sampleRate<c.duration&&
+         ['weakSeed','weakMatch','ambiguous'].includes(f.reason);
+      if(preflight||sample){
         maskFailure={...f,pid,clipId:id,revision:rev};
         renderMaskFailure(c);
       }

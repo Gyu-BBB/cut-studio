@@ -55,8 +55,14 @@ def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*
         detail_w,detail_h=256,max(106,round(256/aspect))
         if (not source_size or source_size[0]<detail_w or source_size[1]<detail_h
             or min(int(mask_width*detail_w*.38),int(mask_height*detail_h*.38))<5):
-            raise ValueError(FAIL)
+            raise TrackingFailure(FAIL,None,'seedResolution')
         w,h=detail_w,detail_h
+    rx=min(20,int(mask_width*w*.38));ry=min(20,int(mask_height*h*.38))
+    lx=x*w-.5;ly=y*h-.5
+    if min(rx,ry)<5:
+        raise TrackingFailure(FAIL,None,'seedResolution')
+    if not (rx+1<=lx<w-rx-1 and ry+1<=ly<h-ry-1):
+        raise TrackingFailure(FAIL,None,'seedBoundary')
     fps=FPS; area=w*h
     args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
           '-an','-vf',f'fps={fps}:round=up,scale={w}:{h}:flags=area,format=gray',
@@ -64,10 +70,6 @@ def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*
     proc=subprocess.run(args,capture_output=True,timeout=25)
     frames=[memoryview(proc.stdout)[i:i+area] for i in range(0,len(proc.stdout)-area+1,area)]
     if proc.returncode or len(frames)<4:
-        raise ValueError(FAIL)
-    rx=min(20,int(mask_width*w*.38));ry=min(20,int(mask_height*h*.38))
-    lx=x*w-.5;ly=y*h-.5
-    if min(rx,ry)<5 or not (rx+1<=lx<w-rx-1 and ry+1<=ly<h-ry-1):
         raise ValueError(FAIL)
     offsets=[(i,j) for j in range(-ry,ry+1,2) for i in range(-rx,rx+1,2)
              if (i/rx)**2+(j/ry)**2<=1]
