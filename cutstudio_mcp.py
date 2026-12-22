@@ -1339,6 +1339,35 @@ class LensAmountCopy(LensAmountFields):
 MaskFeatherValue=Annotated[int,Field(ge=0,le=120,strict=True)]
 
 
+class EffectOrderArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    operation: Literal['swap_adjacent_pair']
+    expected_revision: Revision
+
+
+class EffectOrderFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeOrder: list[Literal['sharpen','posterize']]
+    targetOrder: list[Literal['sharpen','posterize']]
+    filesVerified: Literal[False]
+
+
+class EffectOrderPreview(EffectOrderFields):
+    kind: Literal['effect_order_preview']
+
+
+class EffectOrderCopy(EffectOrderFields):
+    kind: Literal['effect_order_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class MaskFeatherArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3151,6 +3180,8 @@ class ScopedToolServer(MCPServer):
         'preview_title_size': (TypeAdapter(TitleSizeArguments),TitleSizeArguments.__required_keys__, 'INVALID_TITLE_SIZE_PREVIEW_ARGUMENTS'),
         'preview_sdr_white_balance': (TypeAdapter(SdrWhiteBalanceArguments),SdrWhiteBalanceArguments.__required_keys__, 'INVALID_SDR_WHITE_BALANCE_PREVIEW_ARGUMENTS'),
         'apply_approved_sdr_white_balance_copy': (TypeAdapter(SdrWhiteBalanceArguments),SdrWhiteBalanceArguments.__required_keys__, 'INVALID_SDR_WHITE_BALANCE_COPY_ARGUMENTS'),
+        'preview_effect_order': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_PREVIEW_ARGUMENTS'),
+        'apply_approved_effect_order_copy': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_sharpen_amount_copy': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_COPY_ARGUMENTS'),
         'preview_lens_amount': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_PREVIEW_ARGUMENTS'),
@@ -3499,6 +3530,8 @@ def create_server(
     allow_ripple_trim_copy=False,
     allow_ripple_delete_preview=False,
     allow_ripple_delete_copy=False,
+    allow_effect_order_preview=False,
+    allow_effect_order_copy=False,
     allow_sharpen_amount_preview=False,
     allow_sharpen_amount_copy=False,
     allow_lens_amount_preview=False,
@@ -3645,6 +3678,8 @@ def create_server(
         allow_ripple_trim_copy,
         allow_ripple_delete_preview,
         allow_ripple_delete_copy,
+        allow_effect_order_preview,
+        allow_effect_order_copy,
         allow_sharpen_amount_preview,
         allow_sharpen_amount_copy,
         allow_lens_amount_preview,
@@ -3684,6 +3719,7 @@ def create_server(
         'Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
+        'Cut Studio Approved Effect Order Copy' if allow_effect_order_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
         'Cut Studio Approved Lens Amount Copy' if allow_lens_amount_copy else
         'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
@@ -4581,6 +4617,29 @@ def create_server(
                 temperature:SdrWhiteBalanceValue,tint:SdrWhiteBalanceValue,expected_revision:Revision)->SdrWhiteBalanceCopy:
             """Set one exact approved relative SDR temperature/tint pair in a new private copy."""
             try:return store.apply(project_id,clip_id,track_id,temperature,tint,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_effect_order_preview or allow_effect_order_copy:
+        from mcp_effect_order import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_effect_order(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 operation:Literal['swap_adjacent_pair'],expected_revision:Revision)->EffectOrderPreview:
+            """Preview a native adjacent swap of the only supported enabled sharpen/posterize pair; no media reads."""
+            try:return preview_saved(store,project_id,clip_id,track_id,operation,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_effect_order_copy:
+        from mcp_effect_order import ApprovedEffectOrderCopyStore
+        if not isinstance(store,ApprovedEffectOrderCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_effect_order_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                             operation:Literal['swap_adjacent_pair'],expected_revision:Revision)->EffectOrderCopy:
+            """Swap the exact operator-approved native effect pair in a private copy without changing parameters."""
+            try:return store.apply(project_id,clip_id,track_id,operation,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_sharpen_amount_preview or allow_sharpen_amount_copy:
@@ -5747,6 +5806,11 @@ def main():
     modes.add_argument('--approve-sdr-white-balance-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','TEMPERATURE','TINT','REVISION'),
                        help='Allow one exact native SDR temperature/tint pair in a new project only.')
+    modes.add_argument('--enable-effect-order-preview',action='store_true',
+                       help='Preview the enabled native sharpen/posterize effect-pair swap at one saved revision.')
+    modes.add_argument('--approve-effect-order-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SWAP_ADJACENT_PAIR','REVISION'),
+                       help='Approve one exact native sharpen/posterize swap in a private new project.')
     modes.add_argument('--enable-sharpen-amount-preview',action='store_true',
                        help='Enable read-only exact-revision existing native sharpen amount preview.')
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
@@ -6283,6 +6347,11 @@ def main():
             if temp not in canonical or tint not in canonical:
                 raise ReadFault('INVALID_SDR_WHITE_BALANCE_COPY_APPROVAL')
             store=ApprovedSdrWhiteBalanceCopyStore(args.data_root,(pid,cid,tid,int(temp),int(tint),rev))
+        elif args.approve_effect_order_copy is not None:
+            from mcp_effect_order import ApprovedEffectOrderCopyStore
+            if len(args.approve_effect_order_copy)!=1:
+                raise ReadFault('INVALID_EFFECT_ORDER_COPY_APPROVAL')
+            store=ApprovedEffectOrderCopyStore(args.data_root,tuple(args.approve_effect_order_copy[0]))
         elif args.approve_sharpen_amount_copy is not None:
             from mcp_sharpen_amount import ApprovedSharpenAmountCopyStore
             if len(args.approve_sharpen_amount_copy)!=1:
@@ -6665,6 +6734,8 @@ def main():
                       allow_title_size_copy=args.approve_title_size_copy is not None,
                       allow_sdr_white_balance_preview=args.enable_sdr_white_balance_preview,
                       allow_sdr_white_balance_copy=args.approve_sdr_white_balance_copy is not None,
+                      allow_effect_order_preview=args.enable_effect_order_preview,
+                      allow_effect_order_copy=args.approve_effect_order_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
                       allow_sharpen_amount_copy=args.approve_sharpen_amount_copy is not None,
                       allow_lens_amount_preview=args.enable_lens_amount_preview,
