@@ -35,6 +35,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       'markers':['마커','Markers'],
       'export-range':['별도 내보내기 범위','Separate export range'],
       'other-clips':['제외되는 다른 클립','Other clips omitted'],
+      'local-media-paths':['이 컴퓨터의 원본 경로 포함','Local source paths included'],
       'video-effects':['영상 효과·전환이 빠지는 컷','Cuts losing visual effects or transitions'],
       'source-audio':['원본 오디오가 빠지는 컷','Cuts losing source audio'],
       'audio-edits':['오디오 믹스·효과가 빠지는 컷','Cuts losing audio mix or effects'],
@@ -69,6 +70,23 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const saved=await json('/api/save',result.project);
       loadProject(saved.project);
       notify(tr('XML 컷과 지원하는 제목을 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles as a new project.'));
+    }catch(e){handleError(e);}
+  });
+  const otio=document.createElement('button');otio.type='button';otio.dataset.action='export-otio';list.append(otio);
+  function otioWords(){otio.textContent=tr('영상 컷 OTIO 내보내기','Export video cuts OTIO');}
+  otioWords();window.addEventListener('cutstudio:language',otioWords);
+  otio.addEventListener('click',async()=>{
+    const p=getProject();host.open=false;
+    try{
+      const reply=await json('/api/exchange/otio/export',p);
+      if(getProject().id!==p.id)return;
+      if(!window.confirm(tr(
+        'OTIO는 단일 무음 영상 트랙의 컷과 이 컴퓨터의 원본 파일 경로를 포함합니다. 다른 컴퓨터에서는 원본을 다시 연결해야 할 수 있어요. 파일을 저장할까요?',
+        'OTIO includes cuts from one silent video track and original file paths on this computer. Another computer may need relinking. Save the file?')))return;
+      const url=URL.createObjectURL(new Blob([reply.otio],{type:'application/json;charset=utf-8'}));
+      const link=document.createElement('a');link.download=safeFilename(p.name)+'-cuts.otio';link.href=url;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify(tr('영상 컷 OTIO를 내보냈어요.','Video cuts OTIO exported.'));
     }catch(e){handleError(e);}
   });
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
@@ -271,7 +289,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const checkBody=document.createElement('div');checkBody.className='exchange-preflight-body';
   const checkLabel=document.createElement('label');checkLabel.htmlFor='exchange-preflight-format';
   const checkFormat=document.createElement('select');checkFormat.id='exchange-preflight-format';
-  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL']])
+  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL'],['otio','OpenTimelineIO']])
     checkFormat.append(new Option(label,key));
   const checkNote=document.createElement('p');
   const checkRun=document.createElement('button');checkRun.type='button';checkRun.id='exchange-preflight-run';

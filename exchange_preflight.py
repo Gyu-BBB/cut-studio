@@ -2,7 +2,7 @@
 import re
 import subprocess
 
-FORMATS=frozenset(('xml','edl','fcpxml'))
+FORMATS=frozenset(('xml','edl','fcpxml','otio'))
 BAD_REQUEST='점검할 프로젝트와 교환 형식을 선택하세요.'
 CHECK_FAILED='원본을 확인하지 못했어요. 파일과 접근 권한을 확인한 뒤 다시 시도하세요.'
 MISSING='원본 미디어가 없어요. 원본을 다시 연결하세요.'
@@ -10,6 +10,7 @@ XML_CODES=frozenset(('title-generator','title-style','title-font','title-size','
                      'title-alpha','title-layout','title-other','disabled-clip','audio-filter','video-filter',
                      'linked-audio','track-mix','markers','export-range'))
 VIDEO_WARNINGS={
+    'otio':(('localPaths','local-media-paths'),),
     'edl':(('omittedClips','other-clips'),('omittedEffects','video-effects'),('omittedSourceAudio','source-audio'),
            ('omittedMarkers','markers'),('ignoredRange','export-range')),
     'fcpxml':(('omittedClips','other-clips'),('omittedEffects','video-effects'),('omittedAudioCuts','source-audio'),

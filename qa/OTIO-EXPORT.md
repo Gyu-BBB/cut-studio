@@ -1,0 +1,9 @@
+# OpenTimelineIO 하드 컷 내보내기
+
+교환 → **영상 컷 OTIO 내보내기**. 단일 활성 영상 트랙의 겹치지 않는 무음 컷만 저장합니다. 프로젝트와 크기·정수 24/25/30fps가 같은 로컬 H.264/ProRes MP4/MOV를 대상으로 합니다. 평균·기본 FPS, 스트림 치수, 프레임 수, 시간 시작, 오디오 없음은 FFprobe 메타데이터로 검사하나 VFR 여부를 독립 판정하지는 않습니다. 앱 관리 원본의 file URI를 포함하며, 프록시나 클라이언트가 보낸 경로는 사용하지 않습니다. 다른 컴퓨터에서는 원본을 옮기고 다시 연결해야 할 수 있습니다. 경로 포함 안내에 동의하기 전에는 다운로드하지 않습니다. 효과, 마커, 오디오, 제목, 활성 범위와 복수·겹친 트랙은 묵시적으로 버리지 않고 거절합니다.
+
+[공식 직렬화 형식](https://opentimelineio.readthedocs.io/en/v0.18.0/tutorials/otio-serialized-schema.html)으로, Mac Chrome의 합성 다운로드를 공식 OpenTimelineIO 0.18.1 파서로 읽었습니다. 두 컷의 타임라인 [3,11), [17,29), 소스 [4,12), [6,18) 프레임 및 앞·중간 공백, 로컬 URI와 기존 프로젝트 무변경을 확인했습니다.
+
+[Kdenlive 도움말](https://docs.kdenlive.org/en/user_interface/menu/file_menu.html)의 별도 OTIO 가져오기 UI를 통한 실제 열기는 검증하지 않았습니다. Kdenlive CLI의 --verify-file은 native 프로젝트 검증용입니다. 이 검증을 Kdenlive 프로젝트 왕복 또는 기능 동등성으로 보지 않습니다. 컷 스튜디오의 OTIO 가져오기도 이 변경에 포함하지 않았습니다.
+
+재실행: CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_OTIO_PYTHON=/tmp/otio-qa/bin/python node qa/test_otio_export_browser.cjs
