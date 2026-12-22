@@ -11,7 +11,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-short-proxy',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
-    '--approve-source-thumbnail', '--approve-project-package',
+    '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import',
     '--approve-solid-fill-color-copy',
 }
@@ -132,6 +132,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-loudness-range-render-job':('project','2','7',rev,'-16','-3'),
                 '--approve-range-render-job':('project','2','7','mp4',rev),
                 '--approve-range-render':('project','2','7','mp4',rev),
+                '--approve-clip-waveform':('project','clip','asset','2','7',rev,'1'*64),
                 '--approve-source-thumbnail':('project','v1','2','asset','2',rev,'1'*64),
             }
 
