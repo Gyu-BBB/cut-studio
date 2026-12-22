@@ -3006,6 +3006,37 @@ class PositionEaseCopy(PositionEaseFields):
     sourceRevision: str
 
 
+class MotionSplitArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    at_frame: Frame
+    expected_revision: Revision
+
+
+class MotionSplitFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    fps: int
+    atFrame: int
+    leftFrames: int
+    rightFrames: int
+
+
+class MotionSplitPreview(MotionSplitFields):
+    kind: Literal['motion_split_preview']
+
+
+class MotionSplitCopy(MotionSplitFields):
+    kind: Literal['motion_split_copy']
+    sourceProjectId: str
+    sourceRevision: str
+    rightClipId: str
+
+
 RotationDegrees=Annotated[int,Field(ge=ROTATION_MIN,le=ROTATION_MAX,strict=True)]
 
 
@@ -4567,10 +4598,12 @@ class ScopedToolServer(MCPServer):
         'preview_position_keys': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_PREVIEW_ARGUMENTS'),
         'preview_opacity_keys': (TypeAdapter(OpacityKeysArguments),OpacityKeysArguments.__required_keys__, 'INVALID_OPACITY_KEYS_PREVIEW_ARGUMENTS'),
         'preview_position_ease': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_PREVIEW_ARGUMENTS'),
+        'preview_motion_split': (TypeAdapter(MotionSplitArguments),MotionSplitArguments.__required_keys__, 'INVALID_MOTION_SPLIT_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'apply_approved_position_keys_copy': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_COPY_ARGUMENTS'),
         'apply_approved_opacity_keys_copy': (TypeAdapter(OpacityKeysArguments),OpacityKeysArguments.__required_keys__, 'INVALID_OPACITY_KEYS_COPY_ARGUMENTS'),
         'apply_approved_position_ease_copy': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_COPY_ARGUMENTS'),
+        'apply_approved_motion_split_copy': (TypeAdapter(MotionSplitArguments),MotionSplitArguments.__required_keys__, 'INVALID_MOTION_SPLIT_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_rotation_copy': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_COPY_ARGUMENTS'),
         'preview_track_rename': (TypeAdapter(TrackRenameArguments),TrackRenameArguments.__required_keys__, 'INVALID_TRACK_RENAME_ARGUMENTS'),
@@ -4838,10 +4871,12 @@ def create_server(
     allow_position_keys_preview=False,
     allow_opacity_keys_preview=False,
     allow_position_ease_preview=False,
+    allow_motion_split_preview=False,
     allow_clip_position_copy=False,
     allow_position_keys_copy=False,
     allow_opacity_keys_copy=False,
     allow_position_ease_copy=False,
+    allow_motion_split_copy=False,
     allow_audio_fades_preview=False,
     allow_video_fades_preview=False,
     allow_dissolve_preview=False,
@@ -5058,10 +5093,12 @@ def create_server(
         allow_position_keys_preview,
         allow_opacity_keys_preview,
         allow_position_ease_preview,
+        allow_motion_split_preview,
         allow_clip_position_copy,
         allow_position_keys_copy,
         allow_opacity_keys_copy,
         allow_position_ease_copy,
+        allow_motion_split_copy,
         allow_audio_fades_preview,
         allow_video_fades_preview,
         allow_dissolve_preview,
@@ -5322,6 +5359,7 @@ def create_server(
         'Cut Studio Approved Position Keys Copy' if allow_position_keys_copy else
         'Cut Studio Approved Opacity Keys Copy' if allow_opacity_keys_copy else
         'Cut Studio Approved Position Ease Copy' if allow_position_ease_copy else
+        'Cut Studio Approved Motion Split Copy' if allow_motion_split_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
         'Cut Studio Approved Clip Scale Copy' if allow_clip_scale_copy else
         'Cut Studio Approved Clip Brightness Copy' if allow_clip_brightness_copy else
@@ -5374,6 +5412,7 @@ def create_server(
           + (' One reviewed position endpoint key pair may change in a new project only.' if allow_position_keys_copy else '')
           + (' One reviewed opacity endpoint key pair may change in a new project only.' if allow_opacity_keys_copy else '')
           + (' One reviewed position easing mode may change in a new project only.' if allow_position_ease_copy else '')
+          + (' One reviewed animation split may change in a new project only.' if allow_motion_split_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
           + (' One reviewed clip uniform scale may change in a new project only.' if allow_clip_scale_copy else '')
           + (' One reviewed clip brightness may change in a new project only.' if allow_clip_brightness_copy else '')
@@ -7553,6 +7592,29 @@ def create_server(
             try:return store.apply_approved_position_ease_copy(project_id,clip_id,track_id,easing,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_motion_split_preview or allow_motion_split_copy:
+        @server.tool(annotations=safety)
+        def preview_motion_split(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                  at_frame:Frame,
+                                  expected_revision:Revision)->MotionSplitPreview:
+            """Preview an exact interior-frame split of a plain two-linear-key still path."""
+            try:return store.preview_motion_split(project_id,clip_id,track_id,at_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_motion_split_copy:
+        from mcp_split_copy_store import ApprovedMotionSplitCopyStore
+        if not isinstance(store,ApprovedMotionSplitCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_motion_split_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              at_frame:Frame,
+                                              expected_revision:Revision)->MotionSplitCopy:
+            """Split the exact approved still in a new private project; preserve the position path and source."""
+            try:return store.apply_approved_motion_split_copy(project_id,clip_id,track_id,at_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_clip_rotation_preview or allow_clip_rotation_copy:
         @server.tool(annotations=safety)
         def preview_clip_rotation(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -8502,6 +8564,11 @@ def main():
     modes.add_argument('--approve-position-ease-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','EASING','REVISION'),
                        help='Allow one reviewed position easing mode in a new project only.')
+    modes.add_argument('--enable-motion-split-preview',action='store_true',
+                       help='Enable read-only exact-revision animation split preview.')
+    modes.add_argument('--approve-motion-split-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','AT_FRAME','REVISION'),
+                       help='Allow one reviewed animation split in a new project only.')
     modes.add_argument('--enable-clip-rotation-preview',action='store_true',
                        help='Enable read-only exact-revision clip rotation preview.')
     modes.add_argument('--approve-clip-rotation-copy',nargs=5,action='append',
@@ -9434,6 +9501,14 @@ def main():
                 raise ReadFault('INVALID_POSITION_EASE_COPY_APPROVAL')
             pid,cid,tid,easing,rev=args.approve_position_ease_copy[0]
             store=ApprovedPositionEaseCopyStore(args.data_root,(pid,cid,tid,easing,rev))
+        elif args.approve_motion_split_copy is not None:
+            from mcp_split_copy_store import ApprovedMotionSplitCopyStore
+            if len(args.approve_motion_split_copy)!=1:
+                raise ReadFault('INVALID_MOTION_SPLIT_COPY_APPROVAL')
+            pid,cid,tid,frame,rev=args.approve_motion_split_copy[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>6:
+                raise ReadFault('INVALID_MOTION_SPLIT_COPY_APPROVAL')
+            store=ApprovedMotionSplitCopyStore(args.data_root,(pid,cid,tid,int(frame),rev))
         elif args.approve_clip_rotation_copy is not None:
             from mcp_split_copy_store import ApprovedClipRotationCopyStore
             if len(args.approve_clip_rotation_copy)!=1:
@@ -9644,10 +9719,12 @@ def main():
                       allow_position_keys_preview=args.enable_position_keys_preview,
                       allow_opacity_keys_preview=args.enable_opacity_keys_preview,
                       allow_position_ease_preview=args.enable_position_ease_preview,
+                      allow_motion_split_preview=args.enable_motion_split_preview,
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_position_keys_copy=args.approve_position_keys_copy is not None,
                       allow_opacity_keys_copy=args.approve_opacity_keys_copy is not None,
                       allow_position_ease_copy=args.approve_position_ease_copy is not None,
+                      allow_motion_split_copy=args.approve_motion_split_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,
                       allow_video_fades_preview=args.enable_video_fades_preview,
                       allow_dissolve_preview=args.enable_dissolve_preview,

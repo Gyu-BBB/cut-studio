@@ -14,6 +14,7 @@ from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, preview_title_size
 from audio_fade_edit import MAX_FADE_FRAMES, preview_audio_fades
 from video_fade_edit import preview_video_fades
 from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, preview_dissolve, preview_wipe, preview_spatial_transition, preview_color_dip
+from motion_split_edit import preview_motion_split
 from position_ease_edit import POSITION_EASES, preview_position_ease
 from opacity_keys_edit import preview_opacity_keys
 from position_keys_edit import preview_position_keys
@@ -659,6 +660,21 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_position_ease(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'easing':easing,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_motion_split(self,project_id,clip_id,track_id,at_frame,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        _int(at_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_motion_split(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'atFrame':at_frame,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

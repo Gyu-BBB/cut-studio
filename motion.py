@@ -140,3 +140,18 @@ def overlay_position(keys, start, duration, *, stabilize_linear=False):
         # integer coordinate truncation. Nonlinear/longer curves are unchanged.
         return f'(round({offset}*10000)/10000)' if linear_endpoints else offset
     return axis('x','main_w','overlay_w'),axis('y','main_h','overlay_h')
+
+
+def split_linear_endpoints(rows, fraction):
+    """Mirror the native motion editor split for exactly two linear endpoint keys."""
+    keys=normalize_motion(rows)
+    if (len(keys)!=2 or rows!=keys or [k['t'] for k in keys]!=[0,1]
+        or any(set(k)!={'t','x','y','ease'} or k['ease']!='linear' for k in keys)
+        or any(type(rows[i][axis]) not in (int,float) for i in range(2) for axis in ('t','x','y'))
+        or not 0<fraction<1):
+        return None
+    start,end=keys
+    at={axis:start[axis]+(end[axis]-start[axis])*fraction for axis in ('x','y')}
+    left=normalize_motion([start|{'curveA':0,'curveB':fraction},{'t':1,**at,'ease':'linear'}])
+    right=normalize_motion([{'t':0,**at,'ease':'linear','curveA':fraction,'curveB':1},end])
+    return left,right
