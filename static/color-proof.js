@@ -124,42 +124,47 @@
   cmLabels();window.addEventListener('cutstudio:language',cmLabels);
   const nt=id=>document.getElementById('native-tone-'+id);
   const nWords={
-    ko:{title:'네이티브 이미지 사본',detail:'최대 512×512의 단일 RGB/RGBA 8비트 PNG만 지원해요. macOS의 앱 전용 네이티브 작업기로 원본을 바꾸지 않고 새 미디어를 만들어요.',
+    ko:{title:'네이티브 효과 사본',videoDetail:'Frei0r 색 반전만 지원해요. 2초 이하이고 가로·세로가 8의 배수인 512픽셀 이하의 SDR BT.709 H.264 정속 영상이 필요해요.',detail:'최대 512×512의 단일 RGB/RGBA 8비트 PNG만 지원해요. macOS의 앱 전용 네이티브 작업기로 원본을 바꾸지 않고 새 미디어를 만들어요.',
       label:'효과',mono:'흑백',contrast:'대비 강화',invert0r:'Frei0r Invert0r · 색 반전',neutral:'색 변화 없는 사본',create:'미디어에 사본 추가',working:'사본을 만드는 중…',added:'새 미디어를 추가했어요. 원본은 그대로예요.',
       unavailable:'등록된 앱 작업기가 없거나 검증되지 않았어요. 터미널에서 선택형 작업기를 빌드하세요.',engine:'작업을 안전하게 완료하지 못해 사본을 추가하지 않았어요.',
-      externalUnavailable:'검증된 선택형 Frei0r Invert0r가 등록되지 않았어요.',externalGeometry:'Frei0r는 가로·세로가 8의 배수이고 512 이하인 PNG만 지원해요.',
+      externalVideo:'검증된 2초 이하 SDR BT.709 정속 영상과 지원되는 AAC 음성만 사용할 수 있어요.',externalUnavailable:'검증된 선택형 Frei0r Invert0r가 등록되지 않았어요.',externalGeometry:'Frei0r는 가로·세로가 8의 배수이고 512 이하인 PNG만 지원해요.',
       size:'한 변이 최대 512픽셀인 PNG를 사용하세요.',format:'지원하지 않는 PNG 구조 또는 색상 프로필이에요.',busy:'다른 네이티브 작업이 진행 중이에요.',capacity:'현재 프로젝트에 미디어를 추가할 수 없어요.'},
-    en:{title:'Native image copy',detail:'Use a single RGB/RGBA 8-bit PNG up to 512×512. An app-owned native worker on macOS creates a new media item without modifying the source.',
+    en:{title:'Native effect copy',videoDetail:'Frei0r RGB inversion only. Use a verified SDR BT.709 H.264 constant-rate clip up to two seconds, with both sides divisible by 8 and at most 512.',detail:'Use a single RGB/RGBA 8-bit PNG up to 512×512. An app-owned native worker on macOS creates a new media item without modifying the source.',
       label:'Effect',mono:'Monochrome',contrast:'Increase contrast',invert0r:'Frei0r Invert0r · Invert RGB',neutral:'Copy without color changes',create:'Add a copy to Media',working:'Creating a copy…',added:'Added a new media item. The source is unchanged.',
       unavailable:'The optional app worker is missing or unverified. Build it explicitly in Terminal.',engine:'The operation did not complete safely. No copy was added.',
-      externalUnavailable:'The verified optional Frei0r Invert0r is not registered.',externalGeometry:'Frei0r requires dimensions divisible by 8 and at most 512.',
+      externalVideo:'Use a verified SDR BT.709 constant-rate video up to two seconds with eligible AAC audio.',externalUnavailable:'The verified optional Frei0r Invert0r is not registered.',externalGeometry:'Frei0r requires dimensions divisible by 8 and at most 512.',
       size:'Use a PNG up to 512 pixels per side.',format:'Unsupported PNG structure or color profile.',busy:'Another native operation is running.',capacity:'Media cannot be added to the current project.'}
   };
+  let nativeAccept=null;
   let activeNative=null, nativeBusy=false, nativeStatus='', nativeAvailable=false,
       externalAvailable=false, nativeEpoch=0;
   const nativeCanCreate=()=>nt('mode').value==='invert0r'?externalAvailable:nativeAvailable;
   const canUseExternal=()=>externalAvailable&&activeNative?.width>=8&&activeNative?.width<=512&&
-    activeNative?.height>=8&&activeNative?.height<=512&&activeNative.width%8===0&&activeNative.height%8===0;
+    activeNative?.height>=8&&activeNative?.height<=512&&activeNative.width%8===0&&activeNative.height%8===0&&
+    (activeNative.type!=='video'||activeNative.duration<=2);
   function chooseNative(){
     nt('create').disabled=nativeBusy||!nativeCanCreate()||(nt('mode').value==='invert0r'&&!canUseExternal());
     nt('mode').disabled=nativeBusy;
   }
   function nativeText(){
     const t=nWords[document.documentElement.lang==='en'?'en':'ko'];
-    for(const k of ['title','detail','label','create'])nt(k).textContent=t[k];
+    for(const k of ['title','detail','label','create'])nt(k).textContent=k==='detail'&&activeNative?.type==='video'?t.videoDetail:t[k];
     for(const o of nt('mode').options)o.textContent=t[o.value];
     nt('status').textContent=nativeStatus?(t[nativeStatus]??t.engine):'';
   }
   function nativeSet(a){
     activeNative=a;nativeAvailable=externalAvailable=false;const current=++nativeEpoch;
-    nt('section').hidden=a?.type!=='image'||!String(a.filename??a.name??'').toLowerCase().endsWith('.png');
-    nt('section').open=false;nt('mode').value='mono';nativeStatus='';
+    const isVideo=a?.type==='video', ext=String(a?.filename??a?.name??'').toLowerCase();
+    nt('section').hidden=!(a?.type==='image'&&ext.endsWith('.png')||isVideo&&/\.(mp4|m4v)$/i.test(ext));
+    nt('section').open=false;nt('mode').value=isVideo?'invert0r':'mono';nativeStatus='';
+    for(const o of nt('mode').options)o.disabled=isVideo&&o.value!=='invert0r';
     nt('create').disabled=nt('mode').disabled=true;nativeText();
     if(!nt('section').hidden)void fetch('/api/native-tone-capabilities',{cache:'no-store'})
       .then(async r=>r.ok?await r.json():{}).catch(()=>({})).then(result=>{
         if(current!==nativeEpoch)return;
         nativeAvailable=result.available===true;externalAvailable=result.externalInvert===true;
-        nativeStatus=nativeAvailable?'':'unavailable';chooseNative();nativeText();
+        nativeStatus=isVideo?(!externalAvailable?'externalUnavailable':!canUseExternal()?'externalVideo':''):(nativeAvailable?'':'unavailable');
+        chooseNative();nativeText();
       });
   }
   nt('mode').addEventListener('change',()=>{
@@ -179,7 +184,7 @@
         'X-Cut-Studio':'local','Content-Type':'application/json',
       },body:JSON.stringify({assetId:source.id,mode:nt('mode').value}),cache:'no-store'});
       const data=await response.json();
-      nativeStatus=!response.ok?data.reason??'engine':accept?.(data.asset,context)?'added':'capacity';
+      nativeStatus=!response.ok?data.reason??'engine':nativeAccept?.(data.asset,context)?'added':'capacity';
     }catch{nativeStatus='engine';}
     finally{
       if(nativeStatus==='unavailable')nativeAvailable=false;
@@ -190,5 +195,5 @@
   });
   document.getElementById('source-overlay').addEventListener('cancel',event=>{if(nativeBusy)event.preventDefault();});
   nativeText();translate();window.addEventListener('cutstudio:language',nativeText);
-  window.CutStudioColorProof=Object.freeze({setSource,mountCMYK({getContext,addAsset}){canAdd=getContext;accept=addAsset;}});
+  window.CutStudioColorProof=Object.freeze({setSource,mountCMYK({getContext,addAsset}){canAdd=getContext;accept=addAsset;},mountNative(addAsset){nativeAccept=addAsset;}});
 })();

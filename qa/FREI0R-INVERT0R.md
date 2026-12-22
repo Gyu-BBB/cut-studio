@@ -66,3 +66,51 @@ dimensions, and rejection of an extra plugin path field. Unit-injected
 nonzero/signal exits with complete output, truncated output, stderr,
 changed alpha and wrong colors are rejected. No third-party code is
 downloaded or installed by these tests.
+
+## Short CFR SDR video copies
+
+The same explicitly registered, exact pinned Invert0r bundle can also
+create a **separate MP4 copy** from a qualifying local video in the Media
+source monitor. This is not a new playback renderer or a general plugin
+slot. Updating the checked-in worker code invalidates prior image-only
+receipts; in a reviewed checkout, register the new worker explicitly.
+Existing source files and previously generated copies are unaffected.
+
+Limits: single progressive 8-bit H.264 YUV420P MP4/M4V, square pixels,
+explicit limited BT.709 matrix/primaries/transfer, one zero-start
+integer CFR clock at 24/25/30/50/60 fps proven by actual presentation
+packet positions and durations, at most two seconds and 8 MiB. Both
+sides must be 8–512 and multiples of eight, with at most 24 MiB of raw
+RGBA frames in one call. Non-BT.709, VFR, fractional-rate, additional
+streams and incompatible media refuse. Audio is absent or one
+zero-start continuous 48 kHz stereo AAC-LC track, with the same timing
+span as the video (the existing AAC priming contract is checked).
+
+Fixed FFmpeg decoding converts the tagged BT.709 source to straight
+RGBA; only the already registered exact Frei0r effect is invoked in
+the bounded isolated worker process. All frames are passed to its
+fixed ABI in order with the exact source frame index/rate for time,
+and parent validation compares every RGB channel and alpha before
+re-encoding. The resulting H.264 keeps the verified input time base
+and PTS lattice and uses explicitly limited BT.709 tags. H.264 and
+4:2:0 produce minor RGB differences compared to raw worker bytes;
+this is not lossless video. Audio is bitstream-copied and the parent
+decodes source and candidate to stereo float PCM to require exact
+equality before publication. Preview/render from the derived Media
+item is the standard native MP4 workflow.
+
+Mac Chrome test, in disposable checkout with the already installed
+pinned local bundle:
+
+    PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
+      nice -n 12 node qa/test_frei0r_video_browser.cjs
+
+In the 96×64 synthetic clip the candidate’s 12 presentation packet
+timestamps and durations exactly match the source in 1/15360 ticks.
+All independently measured per-frame RGB patches differed from the
+ideal inversion by at most 5 code values after H.264. All 155,648
+decoded stereo PCM bytes, including decoder padding behavior, were
+identical, and a no-audio copy also passed. The browser reopened the
+newly added copy and inserted it as an editable video. Source/project
+bytes were unchanged before explicit save; missing registration,
+untagged video and arbitrary parameters were refused.

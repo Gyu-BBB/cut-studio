@@ -95,9 +95,12 @@ def register():
         raise ToneError('externalUnavailable') from e
 
 
-def try_worker(width,height,rgba,root):
+def try_worker(width,height,rgba,root,*,frames=1,fps=1):
     if (type(width) is not int or type(height) is not int
-        or not all(8<=v<=512 and v%8==0 for v in (width,height)) or len(rgba)!=width*height*4):
+        or not all(8<=v<=512 and v%8==0 for v in (width,height))
+        or type(frames) is not int or type(fps) is not int
+        or not ((frames,fps)==(1,1) or fps in (24,25,30,50,60) and 2<=frames<=2*fps)
+        or not 0<len(rgba)==width*height*frames*4<=24*1024**2):
         raise ToneError('externalGeometry')
     body,code=checked()
     try:
@@ -105,9 +108,22 @@ def try_worker(width,height,rgba,root):
             stage=Path(directory)
             _private_write(stage/'invert0r.so',body,0o600)
             script=stage/'worker.py';_private_write(script,code,0o600)
-            return subprocess.run([sys.executable,'-I','-S','-B',str(script),str(width),str(height)],
+            clock=[str(frames),str(fps)] if frames>1 else []
+            return subprocess.run([sys.executable,'-I','-S','-B',str(script),str(width),str(height),*clock],
                 cwd=stage,env=_env(stage),input=rgba,capture_output=True,timeout=2,check=False)
     except (OSError,subprocess.TimeoutExpired) as e:raise ToneError('engine') from e
+
+
+_INVERT=bytes(range(255,-1,-1))
+
+
+def verified_result(rgba,completed):
+    result=completed.stdout
+    if (completed.returncode or completed.stderr or len(result)!=len(rgba)
+        or result[3::4]!=rgba[3::4]
+        or any(result[i::4]!=rgba[i::4].translate(_INVERT) for i in range(3))):
+        raise ToneError('engine')
+    return result
 
 
 def derive(source,root):
@@ -115,12 +131,7 @@ def derive(source,root):
     try:
         with source.open('rb') as f:data=f.read(MAX_BYTES+1)
         width,height,profile,rgba=decode(data)
-        completed=try_worker(width,height,rgba,root)
-        result=completed.stdout
-        if (completed.returncode or completed.stderr or len(result)!=len(rgba)
-            or result[3::4]!=rgba[3::4]
-            or any(result[i]!=255-rgba[i] for i in range(len(rgba)) if i%4!=3)):
-            raise ToneError('engine')
+        result=verified_result(rgba,try_worker(width,height,rgba,root))
         return encode(width,height,profile,result)
     finally:GATE.release()
 

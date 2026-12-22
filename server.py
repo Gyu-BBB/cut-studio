@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import marker_placement, apple_eq_local, native_tone, frei0r_local, audio_stems
+import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
 from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
@@ -1881,20 +1881,27 @@ class Handler(BaseHTTPRequestHandler):
                     or type(value['mode']) is not str or value['mode'] not in native_tone.MODES|{'invert0r'}):
                     return self.payload(422,{'reason':'mode'})
                 original,source=read_asset(value['assetId'])
-                if original.get('type')!='image' or source.suffix.lower()!='.png':
-                    return self.payload(422,{'reason':'format'})
                 mode=value['mode']
-                try:encoded=(frei0r_local.derive(source,DATA) if mode=='invert0r' else native_tone.derive(source,mode,DATA))
-                except native_tone.ToneError as error:return self.payload(422,{'reason':str(error)})
-                except OSError:return self.payload(422,{'reason':'engine'})
+                video=(original.get('type')=='video' and mode=='invert0r' and source.suffix.lower() in ('.mp4','.m4v'))
+                if not video and (original.get('type')!='image' or source.suffix.lower()!='.png'):
+                    return self.payload(422,{'reason':'format'})
                 asset_id=uuid.uuid4().hex
                 label={'neutral':'Neutral','mono':'Mono','contrast':'Contrast','invert0r':'Frei0r Invert0r'}[mode]
+                extension='.mp4' if video else '.png'
                 with tempfile.TemporaryDirectory(prefix='.tone-copy-',dir=DATA) as t:
-                    stage=Path(t);path=stage/'copy.png';path.write_bytes(encoded)
+                    stage=Path(t);path=stage/('copy'+extension)
+                    try:
+                        if video:
+                            frei0r_video.derive(source,path,DATA,FFPROBE,FFMPEG)
+                        else:
+                            encoded=(frei0r_local.derive(source,DATA) if mode=='invert0r' else native_tone.derive(source,mode,DATA))
+                            path.write_bytes(encoded)
+                    except native_tone.ToneError as error:return self.payload(422,{'reason':str(error)})
+                    except OSError:return self.payload(422,{'reason':'engine'})
                     published=[]
                     try:
-                        asset=store_media(path,asset_id,slug(Path(original['name']).stem)[:84]+' ['+label+'].png',media_dir=stage)
-                        for ext in ('.png','.json'):
+                        asset=store_media(path,asset_id,slug(Path(original['name']).stem)[:52]+' ['+label+']'+extension,media_dir=stage)
+                        for ext in (extension,'.json'):
                             name=asset_id+ext; target=MEDIA/name
                             os.link(stage/name,target);published.append(target)
                     except (ValueError,OSError,subprocess.TimeoutExpired):

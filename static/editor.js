@@ -3227,6 +3227,14 @@
       return true;
     }
   });
+  window.CutStudioColorProof?.mountNative((asset,context)=>{
+    if(project.id!==context.id||project.assets.length>=500||!['image','video'].includes(asset?.type))return false;
+    mutate(()=>{
+      project.assets.push(asset);
+      if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);
+    });
+    return true;
+  });
   window.CutStudioPSDLayers?.mount({api,notify,
     getContext:()=>({id:project.id,width:project.width,height:project.height,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
     addComposite:(asset,pid)=>{

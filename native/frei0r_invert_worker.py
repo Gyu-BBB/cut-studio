@@ -11,7 +11,7 @@ class PluginInfo(c.Structure):
               ('parameters',c.c_int),('explanation',c.c_char_p)]
 
 
-def apply(w,h,rgba):
+def apply(w,h,rgba,frames,fps):
     # The parent stages the only allowlisted bundle in this private run dir.
     p=Path.cwd()/'invert0r.so'
     lib=c.CDLL(str(p),mode=os.RTLD_LOCAL|os.RTLD_NOW)
@@ -30,13 +30,16 @@ def apply(w,h,rgba):
         instance=lib.f0r_construct(w,h)
         if not instance:raise ValueError('construct')
         try:
-            n=len(rgba)
+            n=w*h*4
             source=c.create_string_buffer(n+15);output=c.create_string_buffer(n+15)
             source_addr=(c.addressof(source)+15)&~15
             output_addr=(c.addressof(output)+15)&~15
-            c.memmove(source_addr,rgba,n)
-            lib.f0r_update(instance,0.,source_addr,output_addr)
-            return c.string_at(output_addr,n)
+            for frame in range(frames):
+                start=frame*n
+                c.memmove(source_addr,rgba[start:start+n],n)
+                lib.f0r_update(instance,frame/fps,source_addr,output_addr)
+                sys.stdout.buffer.write(c.string_at(output_addr,n))
+            sys.stdout.buffer.flush()
         finally:
             lib.f0r_destruct(instance)
     finally:
@@ -46,14 +49,17 @@ def apply(w,h,rgba):
 def main():
     try:
         args=sys.argv[1:]
-        if len(args)!=2 or not all(x.isdecimal() and len(x)<=3 for x in args):return 64
-        w,h=map(int,args)
-        if not all(8<=v<=512 and v%8==0 for v in (w,h)):return 64
-        n=w*h*4
+        if len(args) not in (2,4) or not all(x.isdecimal() and len(x)<=3 for x in args):return 64
+        w,h,*clock=map(int,args)
+        frames,fps=clock if clock else (1,1)
+        if (not all(8<=v<=512 and v%8==0 for v in (w,h))
+            or clock and (fps not in (24,25,30,50,60) or not 2<=frames<=2*fps)):
+            return 64
+        n=w*h*4*frames
+        if n>24*1024**2:return 64
         rgba=sys.stdin.buffer.read(n+1)
         if len(rgba)!=n:return 64
-        result=apply(w,h,rgba)
-        sys.stdout.buffer.write(result);sys.stdout.buffer.flush()
+        apply(w,h,rgba,frames,fps)
         return 0
     except (OSError,ValueError,AttributeError):
         return 70
