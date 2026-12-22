@@ -1,4 +1,4 @@
-"""Portable RAW PSB v2 writer for up to three ordinary editable RGB8 layers."""
+"""Portable RAW PSB v2 writer for ordinary RGB8 layers, or up to eight sparse Full HD layers."""
 import json
 import shutil
 import struct
@@ -12,8 +12,8 @@ from psd_export_layers import label_bytes
 from psd_io import HEADER, PSD_MIME
 from srgb_still import NEUTRAL, UNSUPPORTED
 
-ERROR=('Editable PSB export requires an opaque full-canvas RGBA PNG base and up to two ordinary '
-       'RGBA PNG overlays, with exact native placement and no effects, masks, rotation or scaling.')
+ERROR=('Editable PSB export requires an opaque full-canvas RGBA PNG base and ordinary '
+       'RGBA PNG overlays within the dense/sparse raster budget, with exact native placement and no effects, masks, rotation or scaling.')
 LOCK=threading.BoundedSemaphore(1)
 
 

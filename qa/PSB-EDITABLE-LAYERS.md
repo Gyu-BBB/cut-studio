@@ -1,7 +1,7 @@
 # XCH-16: bounded editable PSB pixel layers
 
 **Import PSB raster layers** is separate from **Import PSD/PSB composite**.
-On an empty timeline it can add one to three separately editable images,
+On an empty timeline it can add one to three ordinary dense layers, or up to eight cropped layers on matching Full HD,
 preserving their Unicode names, source alpha, raster offsets, order and
 record opacity. Both imports have the same source-canvas proportions, so
 application fit/rescaling moves them together rather than stretching one
@@ -10,7 +10,7 @@ never silently substitutes the flattened image.
 
 Scope: version-2 PSB, RGB8 with three-channel merged composite, RAW or
 PackBits with 32-bit row sizes, normal visible raster layers, full-canvas
-opaque lower layer and up to two unclipped overlays. Maximum 24 MiB input,
+opaque lower layer and up to two dense or seven sparse Full HD unclipped overlays. Maximum 24 MiB input,
 one concurrent editable PSB operation, and 22,000,000 modeled decoded bytes
 (`width × height × (4 × layer count + 3)`). This allows 2 million pixels
 for one or two layers and 1,466,666 for three layers. The preceding total
@@ -92,7 +92,7 @@ the uploaded bytes; a budget refusal does not call plane decoding.
 
 On an empty matching **1920×1080** landscape project, a PSB document that
 exceeds the ordinary full-canvas path can use an exact sparse-layer import.
-The opaque base stays full-canvas and up to two ordinary normal RGB8
+The opaque base stays full-canvas and up to seven ordinary normal RGB8
 overlays keep separate cropped RGBA assets instead of expanding the transparent
 surround. Original document positions and layer opacity become ordinary editable
 native properties. This path requires even aligned source rectangle geometry
@@ -116,7 +116,7 @@ Photoshop layer types are not covered by this test.
 **Layered PSB** re-exports qualifying 1920×1080 normal raster layers using true
 record rectangles and separate native 8-bit layer opacity rather than
 expanding the cropped upper PNGs to full-canvas bitmaps. The export only accepts
-the native pixel mapping: an opaque full-canvas base, up to two ordinary
+the native pixel mapping: an opaque full-canvas base, up to seven ordinary
 overlay PNGs at an exact even position and native scale with representable
 opacity, no rotation, resampling, effects or masks. It cannot export a cropped
 asset if its placement falls between pixels. The same 22 MB modeled raster
@@ -130,3 +130,26 @@ scale and opacity; changing the top opacity independently and reopening
 produced the expected composite. The previous full-canvas browser roundtrip
 and external PackBits checks pass. No Photoshop host execution, arbitrary
 layer structure or cross-host claim.
+
+### Expanded sparse stacks under the same bound
+
+Matching 1920×1080 projects can now import and re-export up to eight ordinary
+visible raster layers: one opaque full-size base plus at most seven upper
+raster rectangles. Other document geometries remain on the original dense
+path of up to three layers. The 22,000,000 modeled-byte and 24 MiB upload caps
+do not increase. PackBits rows still decode incrementally; model rejection
+and structural preflight happen before decoding any layer raster. After
+consent, every asset is staged before being registered, and a failed publish
+removes only the files created by that attempt.
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSB_EIGHT=1 node qa/test_psb_sparse_browser.cjs`
+uses a true eight-layer PackBits Full HD input and models 15,232,000 bytes
+(14.53 MiB). Cancellation creates no media. The exported native PSB decodes
+through independent macOS `sips` byte-identically to the input composite;
+the browser-rendered RGBA PNG differs by at most one channel code because of
+8-bit blending. A separate reimport preserves the names, placement, layer
+opacity, and every decoded RGBA asset byte. After changing only layer eight
+and reopening, pixels change in its rectangle but the unrelated lower
+overlap does not. Unit tests also reject nine layers, insufficient track
+capacity, mismatched canvas and an over-budget edit before channel decode.
+No Photoshop-host, near-limit PSB canvas, or measured process-memory claim.

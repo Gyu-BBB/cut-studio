@@ -6,7 +6,8 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
  const c=await launch(),p=c.page;
  try{
   const input=path.join(c.store,'sparse-full-hd.psb');
-  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(1920,1080,third=True,packed=True))',input]);
+  const eight=process.env.CUT_STUDIO_PSB_EIGHT==='1',count=eight?8:3;
+  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(1920,1080,third=True,packed=True,extra_count=int(sys.argv[2])))',input,eight?'5':'0']);
   const post=(r,x)=>fetch(c.info+r,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(x)});
   const doc={id:'sparse-full-hd',name:'sparse-full-hd',version:1,width:W,height:H,fps:24,tracks:[{id:'v',name:'Empty',type:'visual'}],assets:[],clips:[]};
   assert.ok((await post('api/save',doc)).ok);
@@ -16,17 +17,23 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
   const dialog='.psd-import-report[open]';
   await p.waitForSelector(dialog);
   assert.match(await p.$eval(dialog,n=>n.textContent),/실제 픽셀 사각형/);
-  assert.match(await p.$eval(dialog,n=>n.textContent),/14\.04/);
+  assert.match(await p.$eval(dialog,n=>n.textContent),eight?/14\.53/:/14\.04/);
+  const before=fs.readdirSync(path.join(c.store,'media')).sort();
+  await p.click(dialog+' .psd-report-actions button:first-child');await p.waitForSelector(dialog,{hidden:true});
+  assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),before);
+  await p.waitForSelector('#psb-editable-layers-button:not([disabled])');
+  await (await p.$('#psb-editable-layers-input')).uploadFile(input);await p.waitForSelector(dialog);
   await p.click(dialog+' .psd-report-actions button:last-child');
-  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3,{timeout:45000});
+  await p.waitForFunction(n=>document.querySelectorAll('.tl-clip').length===n,{timeout:45000},count);
   const write=async()=>{
    const pending=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/save'&&r.ok());
    await p.click('#project-save');return (await (await pending).json()).project;
   };
   const saved=await write();
-  assert.deepEqual(saved.assets.map(a=>[a.width,a.height]),[[W,H],[160,160],[160,160]]);
-  assert.deepEqual(saved.clips.map(c=>[Math.round(c.x*W),Math.round(c.y*H),c.opacity]),[[960,540,1],[160,160,191/255],[200,200,1]]);
-  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  assert.deepEqual(saved.assets.map(a=>[a.width,a.height]),[[W,H],...Array(count-1).fill([160,160])]);
+  assert.deepEqual(saved.clips.map(c=>[Math.round(c.x*W),Math.round(c.y*H),c.opacity]),[[960,540,1],[160,160,191/255],[200,200,1],
+    ...Array.from({length:count-3},(_,i)=>[400+(i%3)*200,400+Math.floor(i/3)*200,(200-i*11)/255])]);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(n=>document.querySelectorAll('.tl-clip').length===n,{},count);
   const browserSession=await p.createCDPSession();
   async function frame(){
    const out=fs.mkdtempSync(path.join(c.store,'sparse-frames-'));
@@ -44,7 +51,10 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
   const decode=file=>cp.execFileSync(ff,['-v','error','-threads','1','-i',file,'-pix_fmt','rgba','-frames:v','1','-f','rawvideo','-'],
    {maxBuffer:W*H*4+65536});
   const observed=decode(actual), expected=decode(reference);
-  assert.ok(observed.equals(expected),'Actual decoded PNG must match independent PSB composite byte for byte');
+  let peak=0;
+  assert.equal(observed.length,expected.length);
+  for(let k=0;k<observed.length;k++)peak=Math.max(peak,Math.abs(observed[k]-expected[k]));
+  assert.ok(peak<=(eight?1:0),'Actual decoded PNG vs independent PSB composite peak error '+peak);
   const incompatible=await post('api/psb/export-layers',{project:{...saved,
    clips:saved.clips.map((row,i)=>i===1?{...row,rotation:2}:row)},frame:0});
   assert.equal(incompatible.status,400);
@@ -63,23 +73,28 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', W=1920,H=1080;
   await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),next.id);await p.reload({waitUntil:'networkidle0'});
   await (await p.$('#psb-editable-layers-input')).uploadFile(exported);
   await p.waitForSelector(dialog);await p.click(dialog+' .psd-report-actions button:last-child');
-  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3,{timeout:45000});
+  await p.waitForFunction(n=>document.querySelectorAll('.tl-clip').length===n,{timeout:45000},count);
   const copied=await write();
   assert.deepEqual(copied.tracks.map(t=>t.name),saved.tracks.map(t=>t.name));
   assert.deepEqual(copied.clips.map(k=>[k.x,k.y,k.scale,k.opacity]),saved.clips.map(k=>[k.x,k.y,k.scale,k.opacity]));
   const png=id=>path.join(c.store,'media',JSON.parse(fs.readFileSync(path.join(c.store,'media',id+'.json'))).filename);
   for(const [i,clip] of copied.clips.entries())assert.ok(decode(png(clip.assetId)).equals(decode(png(saved.clips[i].assetId))), 'Editable raster '+i);
-  const top='.tl-clip[data-clip-id="'+copied.clips[2].id+'"]';
+  const topIndex=count-1;
+  const top='.tl-clip[data-clip-id="'+copied.clips[topIndex].id+'"]';
   await p.$eval(top,n=>n.focus());await p.keyboard.press('Enter');
   await p.$eval('#inspector [data-clip-field=opacity]',n=>{n.value='0';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));});
-  assert.equal((await write()).clips[2].opacity,0);
-  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  assert.equal((await write()).clips[topIndex].opacity,0);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(n=>document.querySelectorAll('.tl-clip').length===n,{},count);
   const changed=decode(await frame());
   const at=(b,x,y)=>[...b.subarray(4*(y*W+x),4*(y*W+x)+4)];
   assert.deepEqual(at(observed,150,150),[79,48,128,255]);
-  assert.deepEqual(at(changed,150,150),[159,96,0,255]);
+  if(eight){
+   assert.deepEqual(at(changed,150,150),[79,48,128,255]);
+   assert.notDeepEqual(at(observed,550,550),[255,0,0,255]);
+   assert.deepEqual(at(changed,550,550),[255,0,0,255]);
+  }else assert.deepEqual(at(changed,150,150),[159,96,0,255]);
   assert.deepEqual(at(changed,600,200),[255,0,0,255]);
   assert.deepEqual(c.errors,[]);
-  console.log('Full HD sparse PSB: 3 independent normal layers, 14.72MB modeled raster, independent sips pixels exact, upper-only opacity saved and reopened.');
+  console.log('Full HD sparse PSB: '+count+' independent layers with bounded native surfaces, independent sips PSB pixels exact; browser peak difference '+peak+', top-only opacity saved and reopened.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

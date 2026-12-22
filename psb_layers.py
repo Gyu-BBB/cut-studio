@@ -1,4 +1,5 @@
-"""Editable PSB v2 subset: opaque ordinary RGB8 base and up to two normal overlays."""
+"""Editable PSB v2 subset: opaque RGB8 base with up to seven cropped Full HD overlays."""
+import os
 import struct
 from array import array
 import tempfile
@@ -13,11 +14,12 @@ from psd_io import HEADER
 
 MAX_BYTES=24*1024**2
 MAX_PIXELS=2_000_000
-MAX_LAYERS=3
+DENSE_MAX_LAYERS=3
+MAX_LAYERS=8
 SPARSE_CANVASES={(1920,1080)}
 MAX_DECODED_BYTES=22_000_000
 ACTIVE=threading.BoundedSemaphore(1)
-ERROR='This PSB does not match the verified one- to three-layer raster subset.'
+ERROR='This PSB does not match the verified RGB8 raster subset (up to three dense layers or eight cropped Full HD layers).'
 # Known inert layer metadata only; never dispatch a descriptor or read its references.
 ANNOTATION_SIZES={b'lyid':4,b'lnsr':4,b'lclr':8,b'fxrp':16,b'lspf':4,
                   b'clbl':4,b'infx':4,b'knko':4}
@@ -143,7 +145,7 @@ def decode(desc,w,h):
 def budget(w,h,layer_count):
     # Bound full-canvas RGBA equivalents, including cropped layers, and
     # the RGB merged image. Preserve the previous 2-layer memory ceiling.
-    return (1<=layer_count<=MAX_LAYERS and 1<=w*h<=MAX_PIXELS and
+    return (1<=layer_count<=DENSE_MAX_LAYERS and 1<=w*h<=MAX_PIXELS and
             w*h*(4*layer_count+3)<=MAX_DECODED_BYTES)
 
 
@@ -246,17 +248,16 @@ def read(body, capacity, matching_canvas=None):
     return w,h,profile,records
 
 
-def dispatch(handler,store_media):
-    body=handler.data(MAX_BYTES)
+def dispatch(handler,store_media,media):
     if not ACTIVE.acquire(blocking=False):
         raise ValueError('Another PSB layer inspection is running.')
     try:
-        return confirmed(handler,store_media,body)
+        return confirmed(handler,store_media,handler.data(MAX_BYTES),media)
     finally:
         ACTIVE.release()
 
 
-def confirmed(handler,store_media,body):
+def confirmed(handler,store_media,body,media):
     try:
         canvas=tuple(int(handler.headers.get(f'X-PSD-Project-{side}','0')) for side in ('Width','Height'))
         w,h,profile,records=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),canvas)
@@ -272,8 +273,9 @@ def confirmed(handler,store_media,body):
         return handler.payload(409,{'report':{'format':'PSB','mode':'RGB','width':w,'height':h,'depth':8,
           'layerCount':len(records),'editableRasterBytes':estimated,'editableRasterLimit':MAX_DECODED_BYTES,
           'issues':[{'code':'psb_editable_sparse' if sparse else 'psb_editable_confirm','level':'notice'}]}})
-    with tempfile.TemporaryDirectory(prefix='cut-psb-layers-') as tmp:
-        out=[]
+    with tempfile.TemporaryDirectory(prefix='cut-psb-layers-',dir=media.parent) as tmp:
+        stage=Path(tmp)/'stage';stage.mkdir()
+        out=[];publish=[]
         for i,record in enumerate(records):
             png=Path(tmp)/f'layer-{i}.png'
             placement=record.get('nativeRect')
@@ -282,7 +284,18 @@ def confirmed(handler,store_media,body):
                 image(png,sw,sh,{'bounds':(0,0,sw,sh),'opacity':255},record['channels'],profile)
             else:
                 image(png,w,h,{**record,'opacity':255},record['channels'],profile)
-            asset=store_media(png,uuid.uuid4().hex,record['name']+'.png')
+            ident=uuid.uuid4().hex
+            asset=store_media(png,ident,record['name']+'.png',media_dir=stage)
+            publish.extend((ident+'.json',ident+'.png'))
             out.append({'asset':asset,'name':record['name'],'opacity':record['opacity']/255,'visible':True,
                         **({'nativeRect':placement} if placement else {})})
+        linked=[]
+        try:
+            for name in publish:
+                path=media/name
+                os.link(stage/name,path);linked.append(path)
+        except OSError as exc:
+            for name in linked:
+                name.unlink(missing_ok=True)
+            raise ValueError('Could not register the separate PSB raster layers.') from exc
     return handler.payload(201,{'layers':out,'mode':'psb-layers'})

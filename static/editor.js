@@ -3600,7 +3600,7 @@
           &&(index!==0||(l===0&&t===0&&w===pw&&h===ph))
           && Math.max(w/pw,h/ph)>=.05;
       }
-      if(mode==='psb-layers'&&(project.clips.length||layers.length>3||!layers.every((l,i)=>l?.visible===true&&!l.matteAsset&&
+      if(mode==='psb-layers'&&(project.clips.length||layers.length>(sparse?8:3)||!layers.every((l,i)=>l?.visible===true&&!l.matteAsset&&
           (sparse?validSparse(l,i):l.asset?.width===layers[0].asset.width&&l.asset?.height===layers[0].asset.height))))return false;
       if(mode==='folder-children'&&(project.clips.length||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;

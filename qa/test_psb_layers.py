@@ -1,16 +1,17 @@
 import hashlib
 import os
 import struct
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
 from psd_io import HEADER
 from psd_export_layers import label_bytes
-from psb_layers import read, budget, MemoryBudget, PackedPlane, MAX_DECODED_BYTES
+from psb_layers import confirmed, read, budget, MemoryBudget, PackedPlane, MAX_DECODED_BYTES
 
 
-def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False, packed=False):
+def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False, packed=False, extra_count=0):
     struct_size=lambda p,n: struct.pack('>I' if n==4 else '>Q',len(p))+p
     rect=lambda l,t,r,b: (t,l,b,r)
     doc=[]
@@ -35,6 +36,14 @@ def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=Fal
         doc.append(record(rect(80,80,240,240),(0,255,0,128),'위 레이어',191,blend))
     if third:
         doc.append(record(rect(120,120,280,280),(0,0,255,128),'Blue upper',255,b'norm'))
+    # Separate colored 160px rectangles, independent alpha and exact byte opacity.
+    added=[]
+    for i in range(extra_count):
+        x,y=320+(i%3)*200,320+(i//3)*200
+        rgba=(40+i*20,80+i*10,210-i*20,96+i*19)
+        opacity=200-i*11
+        doc.append(record(rect(x,y,x+160,y+160),rgba,f'픽셀 {i+4}',opacity,b'norm'))
+        added.append((x,y,rgba,opacity))
     layers=struct.pack('>h',len(doc))+b''.join(rec for rec,_ in doc)+b''.join(data for _,data in doc)
     layers+=bytes(-len(layers)%4)
     layer_mask=struct_size(layers,8)+bytes(4)
@@ -46,6 +55,12 @@ def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=Fal
         for y in range(120,280):
             for x in range(120,280):
                 out[(y*w+x)*3:(y*w+x+1)*3]=bytes((79,48,128) if x<240 and y<240 else (127,0,128))
+    for left,top,rgba,op in added:
+        if correct:
+            alpha=rgba[3]*op/(255*255)
+            rgb=bytes(round(low*(1-alpha)+high*alpha) for low,high in zip((255,0,0),rgba[:3]))
+            for y in range(top,top+160):
+                out[(y*w+left)*3:(y*w+left+160)*3]=rgb*160
     merged=bytes(2)+b''.join(out[k::3] for k in range(3))
     return HEADER.pack(b'8BPS',2,bytes(6),3,h,w,8,3)+bytes(8)+struct_size(layer_mask,8)+merged
 
@@ -108,6 +123,50 @@ class PsbLayers(unittest.TestCase):
                 read(body,3,(1920,1080))
             decode.assert_not_called()
 
+
+    def test_eight_sparse_layers_and_conservative_limits(self):
+        body=fixture(1920,1080,third=True,packed=True,extra_count=5)
+        rows=read(body,8,(1920,1080))[3]
+        self.assertEqual(len(rows),8)
+        self.assertEqual([r['name'] for r in rows[3:]],['픽셀 '+str(i) for i in range(4,9)])
+        self.assertEqual(rows[-1]['nativeRect'],(520,520,160,160))
+        self.assertEqual(1920*1080*3+4*sum(w*h for _,_,w,h in (r['nativeRect'] for r in rows)),15_232_000)
+        self.assertEqual(rows[-1]['channels'][-1].row(0),bytes([172])*160)
+        self.assertIs(rows[-1]['channels'][-1].image.obj,body)
+        with patch('psb_layers.decode') as no_decode:
+            with self.assertRaises(MemoryBudget):
+                read(body,8,(1280,720))
+            with self.assertRaises(ValueError):
+                read(body,7,(1920,1080))
+            with self.assertRaises(ValueError):
+                read(fixture(1920,1080,third=True,packed=True,extra_count=6),9,(1920,1080))
+            with patch('psb_layers.MAX_DECODED_BYTES',15_231_999),self.assertRaises(MemoryBudget):
+                read(body,8,(1920,1080))
+            no_decode.assert_not_called()
+
+    def test_failed_publication_removes_only_its_staged_assets(self):
+        class Handler:
+            headers={'X-PSD-Project-Width':'320','X-PSD-Project-Height':'320',
+                     'X-PSD-Max-Layers':'3','X-PSD-Confirm-Loss':'1'}
+        with tempfile.TemporaryDirectory() as tmp:
+            destination=Path(tmp)/'media';destination.mkdir()
+            user=destination/'unchanged.txt';user.write_bytes(b'untouched')
+            def store(p,ident,name,*,media_dir):
+                (media_dir/(ident+'.png')).write_bytes(p.read_bytes())
+                (media_dir/(ident+'.json')).write_text('{}')
+                return {'id':ident,'name':name}
+            link=os.link
+            seen=[]
+            def failure(src,dst):
+                seen.append(dst)
+                if len(seen)==3:
+                    raise OSError('simulated stage handoff failure')
+                return link(src,dst)
+            with patch('psb_layers.os.link',side_effect=failure),self.assertRaises(ValueError):
+                confirmed(Handler(),store,fixture(third=True),destination)
+            self.assertEqual(len(seen),3)
+            self.assertEqual(list(destination.iterdir()),[user])
+            self.assertEqual(user.read_bytes(),b'untouched')
 
     def test_editable_budget_rejects_before_any_layer_channel_decode(self):
         body=fixture(750,750,third=True)

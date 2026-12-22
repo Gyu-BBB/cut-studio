@@ -2708,7 +2708,7 @@ class Handler(BaseHTTPRequestHandler):
                 return psb_export.dispatch(self,validate,read_asset,FFMPEG)
             if self.path=='/api/psb/editable-layers':
                 import psb_layers
-                return psb_layers.dispatch(self,store_media)
+                return psb_layers.dispatch(self,store_media,MEDIA)
             if self.path=='/api/psb/header-preflight':
                 from psb_composite import header_report
                 raw_size=self.headers.get('X-PSB-Size','')
