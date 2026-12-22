@@ -1,0 +1,154 @@
+"""Bounded, media-inclusive native project packages. No archive paths are extracted."""
+import contextlib
+import json
+import re
+import shutil
+import stat
+import struct
+import uuid
+import zipfile
+from pathlib import Path
+
+MAX_MEDIA=512*1024**2
+MAX_COUNT=32
+MAX_PROJECT=2*1024**2
+MAX_PACKAGE=MAX_MEDIA+MAX_PROJECT+64*1024
+BAD='지원하지 않거나 손상된 프로젝트 패키지예요.'
+LIMIT='패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.'
+DEPEND='LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.'
+ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
+
+def object_no_duplicates(rows):
+    d=dict(rows)
+    if len(d)!=len(rows):raise ValueError(BAD)
+    return d
+
+def dependencies(project, default_font, fonts, effects):
+    clips=project.get('clips')
+    if not isinstance(clips,list) or any(not isinstance(c,dict) for c in clips):raise ValueError(BAD)
+    for c in clips:
+        if c.get('lutId') or c.get('pluginId'):
+            raise ValueError(DEPEND)
+        if c.get('kind')=='text' and (c.get('fontFamily',default_font)!=default_font or default_font not in fonts):
+            raise ValueError(DEPEND)
+        if 'effects' in c and (not isinstance(c['effects'],list) or any(
+            not isinstance(f,dict) or not isinstance(f.get('type'),str) or f['type'] not in effects for f in c['effects'])):
+            raise ValueError(BAD)
+
+def export(path, project, read_asset, extensions):
+    assets=project['assets']
+    if len(assets)>MAX_COUNT:raise ValueError(LIMIT)
+    rows=[];total=0
+    for i,asset in enumerate(assets):
+        aid=asset['id']
+        real,source=read_asset(aid)
+        ext=source.suffix.lower()
+        if ext not in extensions:raise ValueError(BAD)
+        total+=source.stat().st_size
+        if total>MAX_MEDIA:raise ValueError(LIMIT)
+        rows.append(({'id':aid,'name':real['name'],'file':f'media/{i:03d}{ext}'},source))
+    # Strip all local filenames, browser URLs, proxies, and probe tag sidecars.
+    manifest={'kind':'cut-studio-project-package','version':1,
+              'project':{**project,'assets':[{'id':a['id']} for a in assets]},
+              'media':[r for r,_ in rows]}
+    raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode()
+    if len(raw)>MAX_PROJECT:raise ValueError(LIMIT)
+    with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_STORED) as out:
+        out.writestr('manifest.json',raw)
+        for record,src in rows:out.write(src,record['file'])
+    if path.stat().st_size>MAX_PACKAGE:raise ValueError(LIMIT)
+
+def _check(z, extensions):
+    infos=z.infolist()
+    if not 1<=len(infos)<=MAX_COUNT+1 or len(infos)!=len({i.filename for i in infos}):raise ValueError(BAD)
+    total=0
+    for info in infos:
+        mode=stat.S_IFMT(info.external_attr>>16)
+        if (info.is_dir() or mode not in (0,stat.S_IFREG) or info.compress_type!=zipfile.ZIP_STORED
+                or info.flag_bits&1 or info.compress_size!=info.file_size or info.file_size<=0):
+            raise ValueError(BAD)
+        if info.filename=='manifest.json':
+            if info.file_size>MAX_PROJECT:raise ValueError(LIMIT)
+        else:
+            total+=info.file_size
+            if total>MAX_MEDIA:raise ValueError(LIMIT)
+    doc=json.loads(z.read('manifest.json'),object_pairs_hook=object_no_duplicates,
+                   parse_constant=lambda _value: (_ for _ in ()).throw(ValueError(BAD)))
+    if (type(doc) is not dict or set(doc)!={'kind','version','project','media'}
+        or doc['kind']!='cut-studio-project-package' or type(doc['version']) is not int or doc['version']!=1
+        or type(doc['media']) is not list or type(doc['project']) is not dict):raise ValueError(BAD)
+    expected={'manifest.json'};ids=set()
+    for i,row in enumerate(doc['media']):
+        if type(row) is not dict or set(row)!={'id','name','file'} or any(type(v) is not str for v in row.values()):
+            raise ValueError(BAD)
+        ext=Path(row['file']).suffix.lower()
+        if (ext not in extensions or row['file']!=f'media/{i:03d}{ext}' or not ID.fullmatch(row['id'])
+                or row['id'] in ids or not 1<=len(row['name'])<=100 or any(ord(c)<32 or c in '/\\' for c in row['name'])):
+            raise ValueError(BAD)
+        expected.add(row['file']);ids.add(row['id'])
+    if {i.filename for i in infos}!=expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
+        raise ValueError(BAD)
+    return doc
+
+def _check_directory(file):
+    # Check the fixed end record before ZipFile allocates central-directory records.
+    # Our own uncompressed packages never require ZIP64, comments or split volumes.
+    length=file.stat().st_size
+    if not 22<=length<=MAX_PACKAGE:raise ValueError(BAD)
+    with file.open('rb') as f:
+        f.seek(-22,2)
+        sig,disk,cd_disk,here,num,size,offset,comment=struct.unpack('<4s4H2IH',f.read(22))
+    if (sig!=b'PK\x05\x06' or disk or cd_disk or here!=num or comment
+            or not 1<=num<=MAX_COUNT+1 or not 46<=size<=16*1024
+            or offset+size!=length-22):raise ValueError(BAD)
+
+def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json):
+    installed=[]
+    def publish(source,destination):
+        # Atomic create-if-absent, rather than replace. Both directories are on the same data filesystem.
+        destination.hardlink_to(source)
+        installed.append(destination)
+    try:
+        _check_directory(file)
+        with zipfile.ZipFile(file) as archive:
+            doc=_check(archive,extensions)
+            project=doc['project']
+            dependencies_check(project)
+            project['id']=uuid.uuid4().hex
+            replacements={};local={}
+            for row in doc['media']:
+                ident=uuid.uuid4().hex
+                source=staging/('in'+Path(row['file']).suffix)
+                with archive.open(row['file']) as src, source.open('xb') as dst:
+                    shutil.copyfileobj(src,dst,1024**2)
+                asset=store_media(source,ident,row['name'],source.suffix)
+                source.unlink()
+                local[ident]=(asset,None);replacements[row['id']]=ident
+            project['assets']=[{'id':v} for v in replacements.values()]
+            for clip in project['clips']:
+                if 'assetId' in clip:clip['assetId']=replacements[clip['assetId']]
+            if project.get('mediaBin',{}).get('assignments'):
+                old=project['mediaBin']['assignments']
+                project['mediaBin']['assignments']={replacements[k]:v for k,v in old.items()}
+            normalized=validate(project,isolated_assets=local)
+            # Only assets are substituted by the local canonical records; unknown/dropped edits are rejected.
+            if {k:v for k,v in normalized.items() if k!='assets'}!={k:v for k,v in project.items() if k!='assets'}:
+                raise ValueError(BAD)
+            projectfile=staging/'project.json';write_json(projectfile,normalized)
+            for item in staging.iterdir():
+                if item not in (file,projectfile):publish(item,media_dir/item.name)
+            publish(projectfile,proj_dir/(project['id']+'.cutstudio.json'))
+            return normalized
+    except (zipfile.BadZipFile,KeyError,TypeError,ValueError,OSError,RecursionError,RuntimeError) as exc:
+        for destination in reversed(installed):
+            with contextlib.suppress(OSError):destination.unlink()
+        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,LIMIT,DEPEND) else BAD) from exc
+
+def receive(handler,file):
+    size=int(handler.headers.get('Content-Length','0'))
+    if not 0<size<=MAX_PACKAGE:raise ValueError(LIMIT)
+    with file.open('xb') as dst:
+        while size:
+            piece=handler.rfile.read(min(size,1024**2))
+            if not piece:raise ValueError(BAD)
+            dst.write(piece);size-=len(piece)

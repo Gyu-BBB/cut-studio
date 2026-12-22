@@ -1591,6 +1591,36 @@
     if(missing.length){launchRelink(id,missing);return false;}
     loadProject((await api('/api/project/'+path)).project);return true;
   }
+  let packageBusy=false;
+  function packageStatus(message){$('project-package-status').textContent=tr(message);}
+  function packageBlocked(value){
+    packageBusy=value;
+    for(const id of ['project-package-export','project-package-open','close-project-open'])$(id).disabled=value;
+    for(const node of $('open-overlay').querySelectorAll('#project-list button, #recovery-list button'))node.disabled=value;
+  }
+  $('open-overlay').addEventListener('cancel',e=>{if(packageBusy)e.preventDefault();});
+  button('project-package-open',()=>{if(!packageBusy)$('project-package-input').click();});
+  $('project-package-input').addEventListener('change',async e=>{
+    const f=e.target.files?.[0];e.target.value='';
+    if(!f||packageBusy||!safeToChange())return;
+    if(f.size>514*1024**2+65536){packageStatus('패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.');return;}
+    packageBlocked(true);packageStatus('프로젝트 패키지 확인 중…');
+    try{
+      const {project:p}=await api('/api/package/import',f,{'Content-Type':'application/zip'});
+      loadProject(p);$('open-overlay').close();notify('원본 미디어와 함께 새 프로젝트 사본을 열었어요.');
+    }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
+  });
+  button('project-package-export',async()=>{
+    if(packageBusy)return;
+    commitFocusedInlineEdit();packageBlocked(true);packageStatus('프로젝트 패키지 만드는 중…');
+    try{
+      const r=await fetch('/api/package/export',{method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},body:JSON.stringify(clone(project))});
+      if(!r.ok)throw Error((await r.json()).error);
+      const url=URL.createObjectURL(await r.blob()), a=document.createElement('a');
+      a.href=url;a.download='Cut Studio 프로젝트.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
+      packageStatus('원본 미디어를 포함한 패키지를 저장했어요.');
+    }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
+  });
   async function openProjects() {
     try{
       const p=(await api('/api/projects')).projects??[];
@@ -1605,6 +1635,7 @@
       }
       if(!p.length)list.append(el('p',null,tr('저장된 프로젝트가 없어요.')));
       if(!dialog.open)dialog.showModal();
+      packageStatus('');
       await renderRecovery();
     }catch(e){alertError(e);}
   }

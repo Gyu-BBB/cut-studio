@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
+import project_package
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
@@ -25,6 +26,7 @@ DATA = Path(os.environ.get('CUT_STUDIO_DATA', ROOT / 'data')).resolve()
 MEDIA, PROJECTS, EXPORTS = [DATA / x for x in ('media', 'projects', 'exports')]
 RECOVERY = DATA / 'recovery'
 DRAFT_LOCK = threading.Lock()
+PACKAGE_LOCK = threading.Lock()
 FFMPEG = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
 FFPROBE = shutil.which('ffprobe') or '/opt/homebrew/bin/ffprobe'
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
@@ -497,8 +499,9 @@ def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
 
 
-def store_media(source,id_,name):
-    ext=Path(name).suffix.lower()
+def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600):
+    media_dir=MEDIA if media_dir is None else media_dir
+    ext=source_ext or Path(name).suffix.lower()
     result=subprocess.run([FFPROBE,'-v','error',*file_input(ext),'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
     if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
     d=json.loads(result.stdout); streams=d.get('streams',[])
@@ -516,7 +519,7 @@ def store_media(source,id_,name):
             width,height=height,width; break
     if videos and (not width or not height or width*height>45_000_000): raise ValueError('지원 범위를 넘는 이미지·영상 해상도예요.')
     filename=id_+ext
-    target=MEDIA/filename
+    target=media_dir/filename
     shutil.copyfile(source,target)
     asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
            'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
@@ -543,9 +546,9 @@ def store_media(source,id_,name):
         preview=f'{id_}-preview.m4a'
         output_args=['-map',f"0:{primary_audio['index']}",'-vn','-c:a','aac','-profile:a','aac_low','-ac','2','-b:a','160k','-movflags','+faststart']
     if preview:
-        temp_target=MEDIA/preview
+        temp_target=media_dir/preview
         try:
-            rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=600)
+            rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*file_input(ext),'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=preview_timeout)
             if rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128:
                 raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
         except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
@@ -554,7 +557,7 @@ def store_media(source,id_,name):
             raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.') from exc
         asset['previewFilename']=preview
         asset['previewUrl']='/preview/'+id_
-    write_json(MEDIA/(id_+'.json'),asset)
+    write_json(media_dir/(id_+'.json'),asset)
     return asset_public(asset)
 
 def validate(d, *, isolated_assets=None):
@@ -1244,6 +1247,25 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path in ('/api/package/export','/api/package/import'):
+                if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
+                try:
+                    check=lambda p:project_package.dependencies(p,title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
+                    with tempfile.TemporaryDirectory(prefix='.package-',dir=DATA) as temp:
+                        stage=Path(temp)
+                        target=stage/'Cut Studio 프로젝트.zip'
+                        if self.path.endswith('/export'):
+                            raw=json.loads(self.data(2*1024**2))
+                            if not isinstance(raw,dict):raise ValueError(project_package.BAD)
+                            check(raw)
+                            project_package.export(target,validate(raw),read_asset,SAFE_EXT)
+                            return self.file(target,downloadable=True)
+                        project_package.receive(self,target)
+                        p=project_package.read_package(target,stage,SAFE_EXT,
+                            lambda source,aid,name,ext:store_media(source,aid,name,media_dir=stage,source_ext=ext,preview_timeout=90),
+                            validate,check,PROJECTS,MEDIA,write_json)
+                        return self.payload(201,{'project':p})
+                finally:PACKAGE_LOCK.release()
             if self.path in ('/api/preset/export','/api/preset/check','/api/preset/apply'):
                 request=json.loads(self.data(visual_presets.MAX_PAYLOAD))
                 if self.path=='/api/preset/export':
