@@ -183,7 +183,9 @@ def missing_sources(p):
 MIRROR_EFFECTS={'mirrorHorizontal':'hflip','mirrorVertical':'vflip'}
 RGB_ROUTE='rgbChannelRoute'
 RGB_ROUTE_PARAMS=('fromRed','fromGreen','fromBlue')
-SUPPORTED_EFFECTS={RGB_ROUTE,'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
+BINARY_THRESHOLD='binaryThreshold'
+BINARY_PIXEL_BUDGET=150_000_000
+SUPPORTED_EFFECTS={BINARY_THRESHOLD,RGB_ROUTE,'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -211,6 +213,9 @@ def normalize_effects(items):
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in lens_warp.PARAMS.items()})
         if t==highlight_glow.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in highlight_glow.PARAMS.items()})
+        if t==BINARY_THRESHOLD:
+            e.update(binCut=round(number(item.get('binCut'),128,0,255)),
+                     binAlpha=item.get('binAlpha') is True,binInvert=item.get('binInvert') is True)
         if t==RGB_ROUTE:
             e.update({k:round(number(item.get(k),i,0,2)) for i,k in enumerate(RGB_ROUTE_PARAMS)})
         if t=='gaussianBlur':
@@ -239,6 +244,14 @@ def normalize_effects(items):
                      spill=round(number(item.get('spill'),40,0,100)))
         result.append(e)
     return result
+
+def binary_threshold_filter(fx):
+    # Operate on RGB but compare the rounded BT.709 limited-range luma code.
+    # The stock alpha-comparison option classifies the picture, not its matte.
+    plane='alpha(X,Y)' if fx['binAlpha'] else 'floor(16.5+219*(.2126*r(X,Y)+.7152*g(X,Y)+.0722*b(X,Y))/255)'
+    low,high=(255,0) if fx['binInvert'] else (0,255)
+    expression=f'if(lt({plane},{fx["binCut"]}),{low},{high})'
+    return 'geq='+':'.join(f"{key}='{expression}'" for key in 'rgb')+":a='alpha(X,Y)':interpolation=nearest"
 
 def rgb_route_active(fx):
     return (fx.get('type')==RGB_ROUTE and fx.get('enabled')
@@ -1082,7 +1095,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             match_pixels+=round(hint['duration']*fps)*w*h
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
+        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         predecessor_adjustments=0
         webm_prefix_cost=0; native_audio_prefix_frames=0
@@ -1307,7 +1320,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
-                        static_effect=kind=='image' and any(rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type'] in ('chromaKey',BINARY_THRESHOLD) or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
@@ -1352,6 +1365,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
                                 chain+=noise_grain.filters(fx,fps=fps,start=start)
+                            if fx['type']==BINARY_THRESHOLD:
+                                binary_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
+                                if binary_pixels>BINARY_PIXEL_BUDGET:
+                                    raise ValueError('흑백 임계값 효과의 출력 한도를 넘었어요. 길이, 해상도 또는 효과 수를 줄이세요.')
+                                tag=f'binary{i}_{fx_no}'
+                                graph.append(','.join(chain)+f',format=rgba,split[{tag}_work][{tag}_keep]')
+                                graph.append(f'[{tag}_keep]alphaextract[{tag}_alpha]')
+                                graph.append(f'[{tag}_work]{binary_threshold_filter(fx)},format=rgba[{tag}_rgb]')
+                                chain=[f'[{tag}_rgb][{tag}_alpha]alphamerge,format=rgba']
                             if rgb_route_active(fx):chain.append(rgb_route_filter(fx))
                             if fx['type'] in MIRROR_EFFECTS:chain.append(MIRROR_EFFECTS[fx['type']])
                             if photo_filters.active(fx):

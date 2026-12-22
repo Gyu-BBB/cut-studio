@@ -138,3 +138,28 @@ Mac Chrome 미리보기와 별도 ProRes 4444 출력에서는 RGB가 실제로
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_rgb_channel_route_browser.cjs
 ```
+
+## 흑백 임계값: 중성 휘도와 알파 경계
+
+흑백 임계값 효과는 BT.709 제한 휘도 코드(16–235), 또는 알파
+코드(0–255)를 비교해 흑백 두 값으로 만듭니다. 임계값과 같은 샘플은
+기본으로 흰색이며, 반전을 켜면 검은색입니다. 입력 알파를 바꾸는
+마스크 생성 기능은 아닙니다. 출력에서 별도로 원래 알파를 보존하고,
+긴 영상의 GEQ 처리는 1억 5천만 픽셀·프레임 계산 한도를 둡니다.
+
+문서화된 [MLT Threshold](https://www.mltframework.org/plugins/FilterThreshold/)
+동작을, 기존 Kdenlive 번들의 내장 `threshold`와 독립적으로 비교했습니다.
+같은 720p/30fps 6프레임 중성 원본을 임계값 128과 132로 각각 처리해
+0·2·5번 프레임의 네 영역을 샘플링했습니다. 경계값을 포함해 두
+엔진의 디코딩 RGB 표본은 모두 일치했습니다. 별도의 투명 PNG에서는
+40·127·128·210 알파의 표본으로 정상과 반전 동작을 검사했습니다.
+127/128의 서로 다른 분류도 두 엔진에서 맞았고, 자체 ProRes 4444의
+디코딩 알파는 동일 코덱의 효과 끄기 결과와 표본별로 같았습니다.
+Mac Chrome 미리보기, 저장·재열기 및 자체 프리셋 재적용을 시험했습니다.
+유색 입력 전체, HDR/임의 감마의 휘도 변환이나 Kdenlive/Adobe 파일을
+가져오는 기능까지 검증했다는 뜻은 아닙니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_binary_threshold_browser.cjs
+```
