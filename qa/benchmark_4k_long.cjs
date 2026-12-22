@@ -5,7 +5,9 @@ const {execFile,execFileSync}=require('node:child_process'),{promisify}=require(
 const {performance}=require('node:perf_hooks');
 const run=promisify(execFile),{launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',fp=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
-const cli=process.argv.slice(2),importProbe=cli.includes('--import-probe');if(cli.some(x=>!['--full','--import-probe'].includes(x))||cli.length>1)throw Error('Usage: node qa/benchmark_4k_long.cjs [--full|--import-probe]');
+const cli=process.argv.slice(2),importProbe=cli.includes('--import-probe'),playbackProbe=cli.includes('--playback-probe');
+if(cli.some(x=>!['--full','--import-probe','--playback-probe'].includes(x))||cli.length>1)
+ throw Error('Usage: node qa/benchmark_4k_long.cjs [--full|--import-probe|--playback-probe]');
 const full=cli.length===1,seconds=full?600:6,fps=30,width=3840,height=2160, frames=seconds*fps;
 const duration=full?10:1, windows=full?[1,303,586]:[0,1,4];
 const opts={encoding:'utf8',maxBuffer:2*1024*1024,timeout:12*60*1000};
@@ -53,7 +55,7 @@ async function verifyDecode(file,codec){
  process.env.CUT_STUDIO_QA_LOOPBACK_ONLY='0';
  const c=await launch(),p=c.page,unexpected=new Set(),origin=new URL(c.info).origin;
  p.on('request',r=>{const u=new URL(r.url());if(u.origin!==origin&&u.protocol!=='data:'&&u.href!=='about:blank')unexpected.add(u.origin);});
- let exporting=false;
+ let exporting=false,activeRenderId=null;
  try{
   log('start',{full,host,seconds,width,height,fps,chrome:await p.browser().version(),port:new URL(c.info).port});
   assert.notEqual(new URL(c.info).port,'8768');
@@ -64,7 +66,7 @@ async function verifyDecode(file,codec){
   await run(ff,['-v','error','-nostdin','-stream_loop',String(seconds/period-1),'-i',segment,
     '-f','lavfi','-i','sine=frequency=421:sample_rate=48000','-t',String(seconds),
     '-c:v','copy','-c:a','aac','-threads','2','-movflags','+faststart',input],opts);
-  log('source',{fixture:'moving testsrc2 scaled to 4K; repeated compressed GOPs; 421Hz audio',...(importProbe?{fileBytes:fs.statSync(input).size}:await verifyDecode(input,'h264'))});
+  log('source',{fixture:'moving testsrc2 scaled to 4K; repeated compressed GOPs; 421Hz audio',...((importProbe||playbackProbe)?{fileBytes:fs.statSync(input).size}:await verifyDecode(input,'h264'))});
   await p.evaluateOnNewDocument(()=>{
    window.__benchVideos=[];window.__benchDraws=[];
    const create=document.createElement.bind(document);
@@ -118,7 +120,8 @@ async function verifyDecode(file,codec){
    const result=await measured(async()=>{
     await p.click('#playback-toggle');
     // Allow the first hundred milliseconds to fill the decoder after scrubbing.
-    await p.waitForFunction(()=>window.__benchVideos.some(v=>!v.paused&&!v.seeking&&v.readyState>=2&&v.src.includes('/media/')),{timeout:5000});
+    await p.waitForFunction(target=>window.__benchVideos.some(v=>!v.paused&&!v.seeking&&v.readyState>=2&&
+      v.src.includes('/media/')&&Math.abs(v.currentTime-target)<=.4),{timeout:8000},at);
     const quality=()=>p.evaluate(()=>{
      const valid=window.__benchVideos.filter(v=>!v.paused&&v.readyState>=2&&v.src.includes('/media/')).at(-1);
      if(!valid)throw Error('No playing original media');
@@ -132,22 +135,42 @@ async function verifyDecode(file,codec){
     const draws=await p.evaluate(()=>{window.__benchTracking=false;return window.__benchDraws;});
     await p.click('#playback-toggle');
     return {at,elapsedS:(after.t-before.t)/1000,sourceTimeDelta:after.srcTime-before.srcTime,
+      sourceStart:before.srcTime,sourceEnd:after.srcTime,
       receivedVideoFrames:after.totalVideoFrames-before.totalVideoFrames,droppedVideoFrames:after.droppedVideoFrames-before.droppedVideoFrames,
       canvasDraws:draws.length,largestDrawGapMs:Math.round(Math.max(0,...draws.slice(1).map((v,i)=>v-draws[i])))};
    });
-   assert.ok(result.value.receivedVideoFrames>0&&result.value.canvasDraws>0,result.value);
+   assert.ok(result.value.receivedVideoFrames>0&&result.value.canvasDraws>0,JSON.stringify(result.value));
+   assert.ok(Math.abs(result.value.sourceTimeDelta-result.value.elapsedS)<.5,JSON.stringify(result.value));
    log('playback',{...result.value,peakTreeRssMiB:result.peakTreeRssMiB,rssSamples:result.rssSamples});
   }
+  if(playbackProbe){assert.deepEqual([...unexpected],[]);return;}
   await p.click('#export-format-open');await p.click('input[name=format][value="hevc"]');
   await p.select('#export-encode-acceleration','preferHardware');
   await p.click('#export-format-form button[type=submit]');
   const exportResult=await measured(async()=>{
+   const submitted=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render',
+     {timeout:15000});
    await p.click('#project-export');exporting=true;
-   await p.waitForFunction(()=>!document.querySelector('#export-link').hidden||!document.querySelector('#project-export').disabled,{timeout:15*60*1000,polling:500});
-   if(await p.$eval('#export-link',e=>e.hidden))throw Error(await p.$eval('#export-status',e=>e.textContent));
+   const response=await submitted;
+   const {id,error}=await response.json();
+   if(!response.ok()||!id||!/^[A-Za-z0-9_-]{1,64}$/.test(id))throw Error(error||'Invalid render response');
+   activeRenderId=id;
+   // Short independent localhost reads avoid a single DevTools command spanning a long render.
+   const deadline=performance.now()+15*60*1000;
+   let final,reported=-1;
+   while(performance.now()<deadline){
+      const state=await fetch(c.info+'api/render/'+id,{signal:AbortSignal.timeout(5000)}).then(r=>r.json());
+      if(state.state==='failed'||state.state==='cancelled')throw Error(state.error||state.state);
+      if(state.state==='complete'){final=state;break;}
+      const progress=Math.floor(Number(state.percent||0)/10)*10;
+      if(progress!==reported){reported=progress;log('export-progress',{percent:progress});}
+      await sleep(1500);
+   }
+   if(!final)throw Error('Timed out waiting for isolated render');
    exporting=false;
-   return {file:path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download)),
-     status:await p.$eval('#export-status',e=>e.textContent)};
+   await p.waitForSelector('#export-link:not([hidden])',{timeout:10000});
+   assert.equal(await p.$eval('#export-link',e=>e.download),final.filename);
+   return {file:path.join(c.store,'exports',final.filename),status:await p.$eval('#export-status',e=>e.textContent)};
   });
   assert.match(exportResult.value.status,/VideoToolbox/);
   log('export',{wallS:exportResult.wallS,peakTreeRssMiB:exportResult.peakTreeRssMiB,rssSamples:exportResult.rssSamples,route:exportResult.value.status});
@@ -155,7 +178,11 @@ async function verifyDecode(file,codec){
   assert.deepEqual(c.errors,[]);assert.deepEqual([...unexpected],[]);
   log('complete',{full,seconds,frames});
  }finally{
-  if(exporting)try{if(await p.$eval('#export-cancel',e=>!e.hidden&&!e.disabled))await p.click('#export-cancel');}catch{}
+  if(exporting)try{
+    if(activeRenderId)await fetch(c.info+'api/render-cancel',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
+      body:JSON.stringify({id:activeRenderId}),signal:AbortSignal.timeout(5000)});
+    else if(await p.$eval('#export-cancel',e=>!e.hidden&&!e.disabled))await p.click('#export-cancel');
+  }catch{}
   await c.cleanup();
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
