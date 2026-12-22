@@ -1,4 +1,4 @@
-"""sRGB timeline proof for bounded opaque stills and one straight-alpha still."""
+"""sRGB timeline proof for bounded opaque stills and one or two straight-alpha stills."""
 import struct
 import subprocess
 import threading
@@ -10,7 +10,7 @@ import psd_icc
 
 MESSAGE = ('sRGB 프루프 PNG는 색 프로필이 확인된 sRGB·Display P3 불투명 PNG만 '
            '지원해요. 가로 720p 프로젝트의 원본 크기, 정수 위치, 효과 없는 프레임을 선택하세요.')
-ALPHA_MESSAGE=('투명 sRGB 프루프는 색 프로필이 확인된 sRGB·Display P3 RGBA PNG 한 장만 지원해요. '
+ALPHA_MESSAGE=('투명 sRGB 프루프는 색 프로필이 확인된 sRGB·Display P3 RGBA PNG를 두 장까지 지원해요. '
                '가로 720p 프로젝트의 원본 크기, 정수 위치, 효과 없는 프레임을 선택하세요.')
 LOCK=threading.BoundedSemaphore(1)
 MAX_CLIPS=4
@@ -49,7 +49,7 @@ def plan(project,frame,*,transparent=False):
         output.append((c['assetId'],round(dx),round(dy)))
     # The base proof must actually cover every output pixel, not fill
     # uncovered/unknown values with a newly tagged matte.
-    if (transparent and len(output)!=1) or (not transparent and output[0][1:]!=(0,0)):
+    if (transparent and len(output)>2) or (not transparent and output[0][1:]!=(0,0)):
         raise ValueError(message)
     return w,h,output
 
@@ -132,6 +132,28 @@ def _encode(raster,w,h,channels,profile):
             +_chunk(b'IDAT',zlib.compress(raw,3))+_chunk(b'IEND',b''))
 
 
+def _source_over(raster, layer, dst, src, width):
+    """Composite encoded sRGB with unassociated RGBA and exact 8-bit rounding."""
+    limit=width*4
+    for i in range(0,limit,4):
+        bg=dst+i;fg=src+i
+        da,sa=raster[bg+3],layer[fg+3]
+        if not sa:
+            # When both covered pixels are fully transparent, the straight
+            # color is undefined; normalize that intersection to zero.
+            if not da:raster[bg:bg+4]=b'\0'*4
+            continue
+        if sa==255 or not da:
+            raster[bg:bg+4]=layer[fg:fg+4]
+            continue
+        a_front=sa*255
+        a_back=da*(255-sa)
+        alpha=a_front+a_back
+        for j in (0,1,2):
+            raster[bg+j]=(layer[fg+j]*a_front+raster[bg+j]*a_back+alpha//2)//alpha
+        raster[bg+3]=(alpha+127)//255
+
+
 def compose(project,frame,read_asset,ffmpeg,*,transparent=False):
     w,h,layers=plan(project,frame,transparent=transparent)
     message=ALPHA_MESSAGE if transparent else MESSAGE
@@ -144,6 +166,7 @@ def compose(project,frame,read_asset,ffmpeg,*,transparent=False):
         channels=4 if transparent else 3
         line=w*channels
         result=bytearray(line*h)
+        lower=None
         for aid,dx,dy in layers:
             if aid not in rasters:
                 asset,path=read_asset(aid)
@@ -153,8 +176,20 @@ def compose(project,frame,read_asset,ffmpeg,*,transparent=False):
             x0,x1=max(0,dx),min(w,w+dx)
             y0,y1=max(0,dy),min(h,h+dy)
             for y in range(y0,y1):
-                dst=y*line+x0*channels;src=(y-dy)*line+(x0-dx)*channels;n=(x1-x0)*channels
-                result[dst:dst+n]=image[src:src+n]
+                def copy(left,right):
+                    if left>=right:return
+                    dst=y*line+left*channels;src=(y-dy)*line+(left-dx)*channels
+                    result[dst:dst+(right-left)*channels]=image[src:src+(right-left)*channels]
+                if lower is not None and lower[1]<=y<lower[3]:
+                    overlap0,overlap1=max(x0,lower[0]),min(x1,lower[2])
+                    if overlap0<overlap1:
+                        copy(x0,overlap0)
+                        dst=y*line+overlap0*channels;src=(y-dy)*line+(overlap0-dx)*channels
+                        _source_over(result,image,dst,src,overlap1-overlap0)
+                        copy(overlap1,x1)
+                        continue
+                copy(x0,x1)
+            if transparent:lower=(x0,y0,x1,y1)
         return _encode(result,w,h,channels,dest)
     except (OSError,subprocess.SubprocessError,color_proof.ProofError) as error:
         raise ValueError(message) from error

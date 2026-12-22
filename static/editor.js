@@ -3268,7 +3268,7 @@
         if(!response.ok){
           const body=await response.json().catch(()=>({}));
           throw Error(local(body.error||'sRGB 프루프 PNG를 저장하지 못했어요.',
-            transparent?'Transparent sRGB proof requires one tagged RGBA PNG at its native size and integer position without effects.':
+            transparent?'Transparent sRGB proof requires up to two tagged RGBA PNGs at native size and integer positions without effects.':
             'sRGB proof requires opaque tagged stills at their native size and integer positions without effects.'));
         }
         return {frame:frameIndex,blob:await response.blob(),isCurrent:()=>project.id===id&&revision===rev};

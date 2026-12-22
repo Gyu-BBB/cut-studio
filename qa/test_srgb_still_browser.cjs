@@ -170,7 +170,7 @@ function expected(p){
   fs.writeFileSync(knownPNG,Buffer.from(await knownResult.arrayBuffer()));
   assert.deepEqual(rgbaOf(knownPNG),rgbaOf(path.join(c.store,'media',srgbAlpha.id+'.png')));
   const invalids=[
-    {...shotAlpha,clips:[...shotAlpha.clips,{...shotAlpha.clips[0],id:'nextAlpha',trackId:'low'}]},
+    {...shotAlpha,clips:[...shotAlpha.clips,{...shotAlpha.clips[0],id:'nextAlpha'}]},
     ...[{x:.626},{opacity:.5},{assetId:untaggedAlpha.id},{assetId:lower.id}].map(change=>({...shotAlpha,clips:[{...shotAlpha.clips[0],...change}]})),
   ];
   for(const project of invalids){
@@ -180,6 +180,94 @@ function expected(p){
   assert.deepEqual(fs.readFileSync(alphaFile),alphaSaved);
   for(const a of [p3alpha,srgbAlpha,untaggedAlpha])assert.deepEqual(fs.readFileSync(path.join(c.store,'media',a.id+'.png')),a.fixture);
   assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),[]);
+  const two={...shotAlpha,id:'alpha-two-proof',name:'Two alpha sources',clips:[
+    {id:'bottomRGBA',trackId:'low',kind:'image',assetId:srgbAlpha.id,start:0,duration:1,x:.375,y:.4},
+    {...shotAlpha.clips[0]},
+  ]};
+  const twoR=await post('api/save',two);assert.ok(twoR.ok,await twoR.clone().text());
+  // Retain the first downloaded reference and select the two-layer timeline
+  // after a real reload so tests never rely on unsaved project objects.
+  fs.renameSync(alphaOutput,path.join(dir,'saved-one-layer.png'));
+  await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),two.id);await p.reload({waitUntil:'networkidle0'});
+  await p.waitForFunction(()=>document.querySelector('#project-name').value==='Two alpha sources'&&document.querySelectorAll('.tl-clip').length===2);
+  await p.click('#open-still-formats');await p.select('#still-format-select','srgbAlpha');
+  const merged=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/srgb-frame'&&r.status()===200);
+  await p.click('#save-still-format');await merged;
+  let mergedName;for(let i=0;i<120&&!mergedName;i++){
+    mergedName=fs.readdirSync(dir).find(n=>n.endsWith('-srgb-alpha.png'));if(!mergedName)await wait();
+  }
+  assert.ok(mergedName);
+  const mergedFile=path.join(dir,mergedName);
+  execFileSync('/usr/bin/sips',['-x',profile,mergedFile]);assert.deepEqual(fs.readFileSync(profile),fs.readFileSync(path.join(mac,'sRGB Profile.icc')));
+  const mergedRGBA=rgbaOf(mergedFile);
+  const floorIndex=x=>Math.min(4,Math.floor(x/160));
+  const roundValue=x=>Math.floor(x+.5+1e-9);
+  const expectedAlpha=(below,above)=>roundValue(255*(above/255+below/255*(1-above/255)));
+  const equations=(below,above)=>{
+    const hi=above[3]/255,lo=below[3]/255,shared=hi+lo*(1-hi);
+    if(!shared)return [0,0,0,0];
+    return [...above.slice(0,3).map((v,j)=>roundValue((v*hi+below[j]*lo*(1-hi))/shared)),roundValue(255*shared)];
+  };
+  function lowerAt(x,y){return x<1120&&y<648 ? floorIndex(x+160):-1;}
+  function upperAt(x,y){return x>=160&&y>=72 ? floorIndex(x-160):-1;}
+  let alphaDiff=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const low=lowerAt(x,y),high=upperAt(x,y);
+    const target=expectedAlpha(low<0?0:alphas[low],high<0?0:alphas[high]);
+    if(mergedRGBA[(y*w+x)*4+3]!==target)alphaDiff++;
+  }
+  assert.equal(alphaDiff,0);
+  const samples=[[240,300],[400,300],[560,300],[720,300],[880,300],[80,300],[1250,300],[40,680],[520,700]];
+  let twoRGBError=0;
+  for(const [x,y] of samples){
+    const low=lowerAt(x,y),high=upperAt(x,y),
+      below=low<0?null:[...colors[low],alphas[low]],above=high<0?null:[...expected(colors[high]),alphas[high]];
+    const want=below&&above?equations(below,above):above??below??[0,0,0,0];
+    const actual=[...mergedRGBA.subarray((y*w+x)*4,(y*w+x)*4+4)];
+    for(let j=0;j<3;j++)twoRGBError=Math.max(twoRGBError,Math.abs(actual[j]-want[j]));
+    assert.equal(actual[3],want[3]);
+  }
+  assert.ok(twoRGBError<=2,twoRGBError);
+  // Independent sRGB Canvas 2D source-over of the managed originals. Compare
+  // appearance with a common opaque matte to avoid re-unpremultiplication
+  // exaggerating unavoidable Canvas byte rounding at low alpha.
+  const chromeCompare=await p.evaluate(async({out,low,high,samples})=>{
+    const load=async url=>{const im=new Image();im.src=url;await im.decode();return im;};
+    const [one,two,combined]=await Promise.all([low,high,out].map(load));
+    const draw=(kind)=>{
+      const cv=document.createElement('canvas');cv.width=1280;cv.height=720;
+      const ctx=cv.getContext('2d',{colorSpace:'srgb'});ctx.fillStyle='rgb(18,43,91)';ctx.fillRect(0,0,1280,720);
+      if(kind==='source'){ctx.drawImage(one,-160,-72);ctx.drawImage(two,0,0);}
+      else ctx.drawImage(combined,0,0);
+      return samples.map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);
+    };
+    return [draw('source'),draw('proof')];
+  },{out:'data:image/png;base64,'+fs.readFileSync(mergedFile).toString('base64'),
+     low:srgbAlpha.url,high:'data:image/png;base64,'+fs.readFileSync(path.join(dir,'saved-one-layer.png')).toString('base64'),samples});
+  const chromeDelta=Math.max(...chromeCompare[0].flatMap((v,i)=>v.map((c,j)=>Math.abs(c-chromeCompare[1][i][j]))));
+  assert.ok(chromeDelta<=3,JSON.stringify({chromeDelta,chromeCompare}));
+  await p.waitForFunction(()=>{
+    const cv=document.querySelector('#viewer-canvas'),ctx=cv.getContext('2d');
+    return ctx.getImageData(Math.round(cv.width*400/1280),Math.round(cv.height*300/720),1,1).data[1]>15;
+  });
+  const actualViewer=await p.$eval('#viewer-canvas',(cv,samples)=>{
+    const ctx=cv.getContext('2d');
+    return samples.map(([x,y])=>[...ctx.getImageData(Math.round(x*cv.width/1280),Math.round(y*cv.height/720),1,1).data]);
+  },samples);
+  const predictedViewer=samples.map(([x,y])=>{
+    const pixel=[...mergedRGBA.subarray((y*w+x)*4,(y*w+x)*4+4)];
+    return [...pixel.slice(0,3).map(v=>Math.round(v*pixel[3]/255)),255];
+  });
+  const viewerDelta=Math.max(...actualViewer.flatMap((v,i)=>v.map((n,j)=>Math.abs(n-predictedViewer[i][j]))));
+  assert.ok(viewerDelta<=4,JSON.stringify({viewerDelta,actualViewer,predictedViewer}));
+
+  const tooMany={...two,tracks:[...two.tracks,{id:'third',type:'visual'}],clips:[...two.clips,{...two.clips[1],id:'thirdPNG',trackId:'third'}]};
+  const blend={...two,clips:[two.clips[0],{...two.clips[1],blendMode:'multiply'}]};
+  for(const project of [tooMany,blend]){
+    const r=await post('api/srgb-frame',{project,frame:0,transparent:true});
+    assert.equal(r.status,400,await r.clone().text());
+  }
+  console.log('Two-layer sRGB compositing: exact 921600 alpha values, independent RGB Δ',twoRGBError,'Chrome matte Δ',chromeDelta,'app preview Δ',viewerDelta);
   console.log('Transparent P3→sRGB Mac Chrome proof: exact 921600 alpha pixels, preserved hidden RGB, independent patch Δ',alphaWorst);
   assert.deepEqual(c.errors,[]);
   console.log('sRGB still Mac Chrome: exact Apple ICC, unchanged base and standard frame PNG, independent P3 matrix max error',worst);

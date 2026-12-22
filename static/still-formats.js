@@ -38,18 +38,18 @@
   const words={
     ko:{
       button:'정지 이미지',title:'정지 이미지 형식',hint:'현재 합성 프레임을 프로젝트 해상도로 저장합니다.',
-      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',srgbAlpha:'sRGB 프루프 PNG · 한 장 투명도 유지',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
+      format:'파일 형식',png:'PNG · 투명도 유지',srgb:'sRGB 프루프 PNG · 제한 합성',srgbAlpha:'sRGB 프루프 PNG · 투명도 유지',jpeg:'JPEG · 배경색으로 합성',tiff:'TIFF · 투명도 유지',
       matte:'JPEG 배경색',matteHint:'투명한 부분은 이 색으로 합쳐지고, JPEG에는 투명도가 남지 않아요.',
       quality:'JPEG 품질',tiffHint:'8비트 RGBA로 투명도를 유지합니다. 압축하지 않아 파일이 클 수 있어요.',
-      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbAlphaHint:'720p 프로젝트와 같은 크기의 sRGB·Display P3 RGBA PNG 한 장을 사용합니다. 정수 위치에서 색을 sRGB로 변환하되 원래 투명도는 그대로 유지합니다. 효과와 여러 장 합성은 지원하지 않습니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
+      pngHint:'8비트 RGBA로 투명도를 유지합니다.',srgbAlphaHint:'720p 프로젝트와 같은 크기의 sRGB·Display P3 RGBA PNG를 두 장까지 지원합니다. 색을 sRGB로 변환한 뒤 정수 위치에서 보통 합성으로 겹칩니다. 효과와 다른 혼합 모드는 지원하지 않습니다.',srgbHint:'확인된 sRGB·Display P3 불투명 PNG를 sRGB로 변환해 합성합니다. 가로 720p, 화면을 채우는 바탕 PNG, 원본 크기와 정수 위치, 효과 없는 프레임만 지원합니다.',save:'프레임 저장',saving:'프레임 저장 중…',close:'닫기',
       success:'현재 프레임을 {0}로 저장했어요.',failure:'현재 프레임을 저장하지 못했어요.',
     },
     en:{
       button:'Still',title:'Still image format',hint:'Save the current composite at the project resolution.',
-      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',srgbAlpha:'sRGB proof PNG · one transparent still',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
+      format:'File format',png:'PNG · preserve transparency',srgb:'sRGB proof PNG · limited composite',srgbAlpha:'sRGB proof PNG · preserve transparency',jpeg:'JPEG · flatten to background',tiff:'TIFF · preserve transparency',
       matte:'JPEG background',matteHint:'Transparent areas are composited over this color. JPEG cannot retain transparency.',
       quality:'JPEG quality',tiffHint:'Keeps transparency as 8-bit RGBA. Uncompressed TIFF files can be large.',
-      pngHint:'Keeps transparency as 8-bit RGBA.',srgbAlphaHint:'Converts one sRGB or Display P3 RGBA PNG at the same 720p size and integer position, with original alpha unchanged. Effects and multiple layers are not supported.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
+      pngHint:'Keeps transparency as 8-bit RGBA.',srgbAlphaHint:'Converts up to two sRGB or Display P3 RGBA PNGs at the same 720p size and integer positions, then layers them in normal mode. Effects and other blend modes are not supported.',srgbHint:'Converts verified opaque sRGB and Display P3 PNGs to sRGB before compositing. Landscape 720p with a full-frame base PNG; native size, integer positions and no effects.',save:'Save frame',saving:'Saving frame…',close:'Close',
       success:'Saved the current frame as {0}.',failure:'Could not save the current frame.',
     }
   };
