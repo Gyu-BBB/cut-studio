@@ -23,7 +23,9 @@ and page are disabled unless the opt-in flag is exactly `1`. Select a
 resolution, create the blank project, import a matching original MP4,
 add a cut, set the source In and length in frames, and explicitly save.
 Copy the project ID to reopen. An output is generated only for a verified
-saved revision. Preview and Download use the same local MP4 blob.
+saved revision. Preview and Download use the same local output blob (MP4 for silent cuts,
+MOV with PCM24 when the project contains audio). If a browser cannot play
+MOV, the download remains available; it is not replaced by a silent preview.
 
 ## Boundaries
 
@@ -33,10 +35,13 @@ saved revision. Preview and Download use the same local MP4 blob.
 - Untouched original registered, square-pixel, progressive MP4 with one
   H.264 8-bit 4:2:0 video stream, explicit limited Rec.709 (primaries,
   transfer and matrix), 30000/1001 constant rate verified across decoded
-  frame timestamps and durations. Other streams, variable/mixed rates,
-  rotation metadata, audio, proxies as a source, gaps, effects, captions,
-  transitions and render-setting overrides are outside scope. Unsupported
-  inputs are rejected rather than flattened or muted silently.
+  frame timestamps and durations. A single optional AAC-LC audio stream
+  is allowed: 48 kHz, stereo, sample zero start, certified priming and
+  constant decoded sample continuity. Video and audio are not regenerated
+  from a proxy. Other streams, variable/mixed rates, rotation metadata,
+  gaps, effects, captions, transitions and render-setting overrides are
+  outside scope. Unsupported inputs are rejected rather than flattened or
+  muted silently.
 - The dedicated data directory stores only project JSON; media imports
   use the app's existing local media registry. Ordinary integer project
   files/validators are not reused to interpret this schema. Older revisions
@@ -66,3 +71,30 @@ browser preview and untouched source bytes. It also verifies stale
 revisions, unknown options, out-of-bounds / nonintegral trims, real audio
 and variable-frame-rate sources, and the ordinary edit API's refusal. The
 ordinary project files and output directory remain untouched.
+
+## Exact stereo audio
+
+At this timebase, one picture frame is **1601.6** 48 kHz sample intervals;
+five frames align to exactly **8008** samples. With any audible cut, each
+cut length must be a multiple of five frames, and each audible cut's
+source In must also be a multiple of five. An off-lattice edit is rejected:
+there is no sample rounding or retiming of either clock. An originally
+silent cut in an audible project contributes the exact expected number of
+zero samples. An audible source cannot silently become a video-only cut.
+
+The encoder reads each selected AAC stream from sample zero, trims off
+only declared end padding, then slices the PCM24 data using the integer
+bounds and assembles the output. The MOV uses a 240 kHz movie clock
+common to the 30 kHz video and 48 kHz audio clocks. Output is decoded
+again and must exactly match both the expected PCM24 bytes and declared
+audio duration before delivery. This preserves **decoded samples at
+24-bit precision**, not the original AAC packets.
+
+```sh
+CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_audio_browser.cjs
+```
+
+The test verifies two AAC-backed cuts around a genuinely silent cut.
+It matches all 25 picture IDs and 40,040 stereo PCM samples against the
+decoded input slices and verifies the exact 8,008-sample silent section,
+Chrome MOV readiness, and rejection of off-lattice source or timeline edits.

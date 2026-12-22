@@ -2411,8 +2411,8 @@ class Handler(BaseHTTPRequestHandler):
                     p=fractional_project.save(DATA,raw,write_json,read_asset,FFPROBE,file_input)
                     return self.payload(200,{'project':p})
                 if self.path=='/api/fractional/render':
-                    b=fractional_project.render(DATA,raw,read_asset,FFPROBE,FFMPEG,file_input)
-                    return self.file(Path('fractional-2997.mp4'),approved_body=b)
+                    ext,b=fractional_project.render(DATA,raw,read_asset,FFPROBE,FFMPEG,file_input)
+                    return self.file(Path('fractional-2997'+ext),approved_body=b)
             if self.path=='/api/retime-audition':
                 raw=json.loads(self.data(4096))
                 if (type(raw) is not dict or set(raw)!={'assetId','fps','inFrame','frames','speedCurve'}

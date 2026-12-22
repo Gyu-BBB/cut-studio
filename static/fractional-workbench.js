@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'29.97 fps experimental editor',scope:'30000/1001 · drop frame · up to 4 cuts / 120 frames. Matching silent SDR Rec.709 H.264 MP4 only. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start (DF)',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download MP4'};
+ const dict={title:'29.97 fps experimental editor',scope:'30000/1001 · drop frame · up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 only. Audio requires 48 kHz stereo AAC and five-frame boundaries. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start (DF)',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file'};
  let project=null,busy=false,dirty=false,media=null,result=null;
  const korean=new Map([...document.querySelectorAll('[data-i18n]')].map(n=>[n.dataset.i18n,n.textContent]));
  const en=()=>$('language').value==='en',w=(ko,eng)=>en()?eng:ko;
@@ -112,9 +112,17 @@
   videoClear();status('29.97 fps로 미리보기·출력 중…','Rendering at exact 29.97 fps…');
   const file=await request('render',{id:project.id,revision:project.revision},true);
   result=URL.createObjectURL(file);
-  $('preview').src=result;$('preview').hidden=false;
+  const audio=file.type==='video/quicktime';
+  $('download').download='fractional-2997.'+(audio?'mov':'mp4');
   $('download').href=result;$('download').hidden=false;
-  status('검증된 29.97 fps MP4를 만들었어요.','Verified the 29.97 fps MP4.');
+  $('preview').onerror=()=>{
+   $('preview').hidden=true;
+   status('이 브라우저에서 이 파일을 미리볼 수 없어요. 결과 파일을 받아 재생하세요.',
+     'This browser cannot preview the file. Download it to play it locally.');
+  };
+  $('preview').src=result;$('preview').hidden=false;
+  if(audio)status('검증된 29.97 fps PCM MOV를 만들었어요.','Verified the 29.97 fps PCM MOV.');
+  else status('검증된 29.97 fps MP4를 만들었어요.','Verified the 29.97 fps MP4.');
  });
  $('id').value=new URLSearchParams(location.search).get('id')||'';language();
 })();
