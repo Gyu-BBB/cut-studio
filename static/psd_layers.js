@@ -31,6 +31,7 @@
     const rgb16Button=document.createElement('button');rgb16Button.type='button';rgb16Button.id='psd-rgb16-copy-button';
     const rgb16Input=document.createElement('input');rgb16Input.type='file';rgb16Input.id='psd-rgb16-copy-input';rgb16Input.accept=input.accept;rgb16Input.hidden=true;
     const sourceButton=document.createElement('button');sourceButton.type='button';sourceButton.id='psd-rgb16-source-button';
+    const edit16=document.createElement('button');edit16.type='button';edit16.id='psd-rgb16-edit-export';
     const sourceProof=document.createElement('button');sourceProof.type='button';sourceProof.id='psd-rgb16-layer-proof';
     const floatProof=document.createElement('button');floatProof.type='button';floatProof.id='psd-float-proof';
     const floatInput=document.createElement('input');floatInput.type='file';floatInput.accept='.psd';floatInput.hidden=true;
@@ -41,13 +42,16 @@
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=floatProof.disabled=combinedButton.disabled=invertButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=combinedButton.disabled=invertButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       combinedButton.textContent=en()?'Import masked PSD blend pair':'마스크가 있는 PSD 혼합 레이어 가져오기';
       combinedButton.title=en()?'Normal base + Multiply/Screen with independent raster alpha mask':'기본 레이어와 래스터 마스크가 있는 곱하기·스크린 레이어를 각각 가져오기';
       floatProof.textContent=en()?'Inspect original float32 PSD layer':'32비트 PSD 원본 레이어 검사';
       floatProof.title=en()?'Read supported raster samples as floating-point TIFF, without importing the document.':
         '지원되는 레이어의 원본 부동소수점 TIFF를 받습니다. 프로젝트에 추가하지 않습니다.';
+      edit16.textContent=en()?'Export editable RGB16 PSD':'편집 레이어 16비트 PSD 저장';
+      edit16.title=en()?'Use archived 16-bit pixels, preserving layer names, visibility and byte-exact opacity. The preview stays 8-bit.':
+        '보관된 16비트 픽셀과 레이어 이름·표시·정확한 불투명도를 저장해요. 미리보기는 8비트예요.';
       sourceProof.textContent=en()?'Download selected original RGB16 layer':'선택한 RGB16 원본 레이어 받기';
       sourceProof.title=en()?'Original cropped RGB16 PNG with source ICC and unbaked alpha. The project edit is not exported.':
         '원본 색상 프로파일과 알파를 유지한 16비트 PNG입니다. 편집 결과가 아닙니다.';
@@ -64,7 +68,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,rgb16Button,rgb16Input,sourceButton,sourceProof,floatProof,floatInput,combinedButton,combinedInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,combinedButton,combinedInput);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -82,6 +86,24 @@
         notify(local('가져온 16비트 PSD 원본을 그대로 받았어요.','Downloaded the unchanged original 16-bit PSD.'));
       }catch(e){notify(local('아직 편집하지 않은 원본 레이어와 이 맥에 보관된 PSD가 있어야 해요.',
         'Requires the original unedited layer stack and its locally archived PSD.'),true);}
+      finally{busy=false;refresh();}
+    });
+    edit16.addEventListener('click',async()=>{
+      if(busy)return;
+      busy=true;refresh();
+      try{
+        const snapshot=JSON.stringify(getProject());
+        const response=await fetch('/api/psd/rgb16-edit-export',{method:'POST',headers:{
+          'X-Cut-Studio':'local','Content-Type':'application/json'},body:snapshot});
+        if(!response.ok||JSON.stringify(getProject())!==snapshot)throw Error();
+        const blob=await response.blob();
+        if(JSON.stringify(getProject())!==snapshot)throw Error();
+        const url=URL.createObjectURL(blob),a=document.createElement('a');
+        a.href=url;a.download='cut-studio-edited-rgb16.psd';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+        notify(en()?'Saved exact original RGB16 pixels with layer edits.':'원본 16비트 픽셀을 유지한 채 레이어 편집을 저장했어요.');
+      }catch{notify(en()?'Requires an archived RGB16 PSD with an opaque unchanged base. Edit only names, visibility or byte-exact opacity (for example 20%, 40%, 60% or 80%).':
+        '보관된 16비트 PSD와 불투명한 기본 레이어가 필요해요. 이름·표시·정확한 불투명도(예: 20%, 40%, 60%, 80%)만 바꿀 수 있어요.',true);}
       finally{busy=false;refresh();}
     });
     sourceProof.addEventListener('click',async()=>{

@@ -61,7 +61,7 @@ def stage(body,stage_path,root,pid,fps,w,h,layers,*,media_stage=None):
     return root/(records[0]['assetId']+'.source')
 
 
-def untouched(actual,receipt,normalize,read_asset,media):
+def untouched(actual,receipt,normalize,read_asset,media,*,layer_edits=False):
     context={'id':receipt['pid'],'width':receipt['width'],'height':receipt['height'],'fps':receipt['fps']}
     if any(actual[k]!=v for k,v in context.items()) or actual.get('trackAdjustment') or actual.get('trackColorAdjustment'):
         return False
@@ -79,15 +79,24 @@ def untouched(actual,receipt,normalize,read_asset,media):
             return False
         if digest(read_bounded(p,MAX_PNG,related_root=media))!=item['pngDigest']:
             return False
-        expected_tracks.append({'id':track['id'],'name':item['name'],'type':'visual','muted':not item['visible']})
+        if layer_edits:
+            opacity=round(clip['opacity']*255)
+            if abs(opacity/255-clip['opacity'])>1e-10:
+                return False
+            label=track['name']
+            if (not label or len(label.encode('utf-16-be'))>160 or label.strip()!=label
+                or not all(c.isprintable() for c in label)):
+                return False
+        expected_tracks.append({'id':track['id'],'name':track['name'] if layer_edits else item['name'],
+                                'type':'visual','muted':track['muted'] if layer_edits else not item['visible']})
         expected_clips.append({'id':clip['id'],'trackId':track['id'],'kind':'image','assetId':item['assetId'],
-                               'start':0,'duration':4,'opacity':item['opacity']})
+                               'start':0,'duration':4,'opacity':clip['opacity'] if layer_edits else item['opacity']})
     expected=normalize({'version':1,**context,'tracks':expected_tracks,'clips':expected_clips,
                         'assets':[{'id':x['assetId']} for x in expected_clips]})
     return tracks==expected['tracks'] and ordered==expected['clips']
 
 
-def original_for(actual,normalize,read_asset,media):
+def original_for(actual,normalize,read_asset,media,*,layer_edits=False):
     visual={c['trackId']:c for c in actual['clips']}
     first=next(visual[t['id']] for t in actual['tracks'] if t['id'] in visual)
     ident=first.get('assetId') or ''
@@ -101,7 +110,7 @@ def original_for(actual,normalize,read_asset,media):
     receipt=json.loads(packed[4:4+n])
     original=packed[4+n:]
     if (receipt['version']!=1 or len(original)!=receipt['originalSize'] or digest(original)!=receipt['originalDigest']
-            or not untouched(actual,receipt,normalize,read_asset,media)):
+            or not untouched(actual,receipt,normalize,read_asset,media,layer_edits=layer_edits)):
         raise ValueError(DENIED)
     return original
 

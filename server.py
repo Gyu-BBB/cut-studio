@@ -2600,6 +2600,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/rgb16-layer-proof':
                 import psd_rgb16_layer_proof
                 return psd_rgb16_layer_proof.dispatch(self,validate,read_asset,MEDIA)
+            if self.path=='/api/psd/rgb16-edit-export':
+                import psd_rgb16_edit_export
+                return psd_rgb16_edit_export.dispatch(self,validate,read_asset,MEDIA)
             if self.path=='/api/psd/rgb16-source':
                 import psd_rgb16_source
                 return psd_rgb16_source.dispatch(self,validate,read_asset,MEDIA)
