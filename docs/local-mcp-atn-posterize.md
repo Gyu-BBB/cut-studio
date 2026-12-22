@@ -1,0 +1,7 @@
+# Local MCP: inspect one native ATN Posterize translation (PST-07)
+
+`--approve-atn-posterize STAGED_TOKEN SOURCE_SHA256` enables a read-only check for one exact owner-approved ATN file. Stage the file in the selected data directory's private `mcp-media-import` folder as `<32 lower-case hex digits>.atn` (private file permissions). The tool `get_approved_atn_posterize` takes the opaque `approval_id` only. It opens no other files, URLs, assets or projects as inputs, and saves nothing.
+
+This uses the existing bounded Cut Studio ATN data parser, without mounting or invoking the native GUI or ever dispatching Adobe actions. The mode accepts at most 4 KiB, ATN v16, one action containing exactly one enabled, dialog-free, already supported Posterize step with the native parser's canonical levels descriptor (2–32). Other filters, scripts, descriptor payloads with unrelated fields, multi-step actions and dialogs are not supported. The report contains only the version, fixed native-effect identifier, bounded level count and `applied:false`. Names, labels, Adobe event tokens, descriptors, commands, raw bytes, paths and source digests are not returned.
+
+Applying an effect is a separate explicit native UI action, not something this MCP tool can do. Mac Chrome QA loads the same synthetic file, previews the exact reported four-level local effect, explicitly accepts it, saves/reopens the project, and verifies decoded PNG colors while the source image remains unchanged. No Photoshop execution or Photoshop pixel compatibility is claimed. This is partial PST-07 coverage.

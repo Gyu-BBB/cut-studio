@@ -59,6 +59,7 @@ MODES=(
     ('--approve-psd-composite-import',('import_approved_psd_composite',),'approved_psd_composite_import_only',True,True,'One exact raw layerless RGB8 PSD converted to a pixel-verified private registered PNG; no user paths or image returned.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-grd-preview',('get_approved_grd_preview',),'read_only',True,True,'PST-08: exact staged tiny simple linear GRD RGB and alpha endpoints plus native fill geometry; no labels, bytes or project mutation.'),
+    ('--approve-atn-posterize',('get_approved_atn_posterize',),'read_only',True,True,'PST-07: report one exact staged tiny ATN native posterize translation without executing, applying or exposing source records.'),
     ('--approve-abr-layout',('get_approved_abr_layout',),'read_only',True,True,'PST-06: measure one tiny exact staged native geometric ABR tip without exposing image data, names or installing it.'),
     ('--approve-pat-layout',('get_approved_pat_layout',),'read_only',True,True,'PST-09: exact staged tiny opaque raw RGB8 PAT tile geometry and native repeat/scale limits, without exposing names, pixels or copying assets.'),
     ('--approve-ase-palette',('get_approved_ase_palette',),'read_only',True,True,'PST-10: exact owner-staged tiny flat fixed RGB ASE, return approved hex colors in source order only; no editor write, labels, paths or bytes.'),
