@@ -19,6 +19,7 @@ class CapabilityReportQA(unittest.TestCase):
             # Non-persisted placeholders: constructors validate shape only; no
             # approved tools are called. Every host starts with no media/project.
             args={
+                '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
                 '--approve-pcm-placement-copy':('project','a1','1','0','1600','0',rev),
                 '--approve-shot-sequence-copy':('project','v1','0',rev,'[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}]'),
@@ -83,7 +84,7 @@ class CapabilityReportQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,msg)
 
                 rows={m['startupFlag']:m for m in report['availableModes']}
-                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-frame-addresses','--enable-source-status',
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))

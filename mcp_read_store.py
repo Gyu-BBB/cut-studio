@@ -63,6 +63,17 @@ def _score(value,fps,span):
     if abs(product-frames)>1e-5:_fault('INVALID_PROJECT')
     return frames
 
+def saved_export_bounds(bounds,fps,duration):
+    if type(bounds) is not dict or not bounds.keys()<={'in','out'}:_fault('INVALID_PROJECT')
+    start=_score(bounds['in'],fps,MAX_SECONDS) if 'in' in bounds else None
+    end=_score(bounds['out'],fps,MAX_SECONDS) if 'out' in bounds else None
+    if start is None and end is None:status='unset'
+    elif start is None or end is None:status='incomplete'
+    elif start<end<=duration:status='ready'
+    else:status='invalid'
+    return {'startFrame':start,'endFrameExclusive':end,'status':status}
+
+
 def _unknown_constant(_):
     _fault('INVALID_PROJECT')
 
@@ -547,23 +558,15 @@ class ProjectStore:
         fps=summary['fps']
         duration=summary['durationFrames']
         markers=project.get('markers',[])
-        bounds=project.get('exportRange',{})
-        if (type(markers) is not list or len(markers)>MAX_MARKERS
-                or type(bounds) is not dict or not bounds.keys()<={'in','out'}):
+        if type(markers) is not list or len(markers)>MAX_MARKERS:
             _fault('INVALID_PROJECT')
         frames=[]
         for marker in markers:
             if type(marker) is not dict:_fault('INVALID_PROJECT')
             frames.append(_score(marker.get('time'),fps,MAX_SECONDS))
-        start=_score(bounds['in'],fps,MAX_SECONDS) if 'in' in bounds else None
-        end=_score(bounds['out'],fps,MAX_SECONDS) if 'out' in bounds else None
-        if start is None and end is None:status='unset'
-        elif start is None or end is None:status='incomplete'
-        elif start<end<=duration:status='ready'
-        else:status='invalid'
         return {'schemaVersion':1,'projectId':project_id,'revision':expected_revision,
                 'fps':fps,'durationFrames':duration,'markerFrames':sorted(frames),
-                'exportRange':{'startFrame':start,'endFrameExclusive':end,'status':status}}
+                'exportRange':saved_export_bounds(project.get('exportRange',{}),fps,duration)}
 
     def preview_marker_placement(self, project_id, frame, marker_kind, expected_revision):
         _id(project_id); _int(frame,0,MAX_SECONDS*max(FPS))
