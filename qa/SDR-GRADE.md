@@ -9,3 +9,37 @@ Verification on Mac:
 - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -m unittest discover -s qa -p 'test_sdr_grade.py' -v`: actual FFmpeg tested exposure, warm/cool, green/magenta, highlight selectivity and exact RGBA alpha passthrough before container encoding; malformed setting normalization, preset round-trip and same-grade cache. Existing sampled-blur and chroma-key tests passed.
 
 Long 4K performance and HDR, ICC-managed, or camera raw workflows were not tested.
+
+## Local MCP: existing SDR exposure (COL-06 partial)
+
+`--enable-sdr-exposure-preview` adds read-only `preview_sdr_exposure`.
+It takes a saved project/clip/track ID, exact saved revision and
+`exposure_tenths` as an integer from −30 through +30. For example, 12 means
++1.2 EV. Before/after exposure is returned, but neither project content,
+media names/paths nor evidence of a media probe is included.
+
+After checking the preview, a local operator can instead start the server
+with `--approve-sdr-exposure-copy SOURCE_ID CLIP_ID TRACK_ID TENTHS_EV REVISION`
+and call `apply_approved_sdr_exposure_copy` with the identical terms. Only
+one private new project is allowed; the existing project and originals are
+not written. A stale revision, repeated apply or mismatched term is rejected.
+These mutually exclusive modes are not in the default inventory.
+
+This supports one existing enabled, canonical `sdrGrade` row on an ordinary
+image/video clip. It sets only its `exposure`. There is no adding or reordering
+effects. Existing clip brightness/contrast/saturation and grade temperature,
+tint and highlights remain untouched. The mode declines multiple effects,
+recognized HDR source metadata, complex masks/composites, transitions, retimed
+or linked media, and unsupported tracks. The approval does not open, render,
+or guarantee the availability or color of original media.
+
+On the Mac, SDK approval converted a synthetic native grade from -0.3 to
++1.2 EV. Opening that new copy and doing the same edit manually in a separately
+saved project produced identical decoded RGBA in both browser PNG and actual
+ProRes 4444 MOV. This is not a proof for generalized color automation or HDR.
+
+```sh
+PYTHONPATH=.:qa "$CUT_STUDIO_MCP_TEST_PYTHON" -B \
+  -m unittest qa.test_mcp_sdr_exposure qa.test_mcp_capability_report
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_sdr_exposure_browser.cjs
+```
