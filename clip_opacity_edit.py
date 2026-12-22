@@ -91,6 +91,10 @@ def clip_opacity_copy(project,request,*,new_project_id):
 
 
 def visual_scalar_copy(saved,check,new_project_id,field,value,copy_kind):
+    return visual_fields_copy(saved,check,new_project_id,{field:value},copy_kind)
+
+
+def visual_fields_copy(saved,check,new_project_id,fields,copy_kind):
     if not _id(new_project_id):
         return _error('BAD_COPY_IDS')
     from edit_split_copy import _reserved_ids
@@ -98,7 +102,7 @@ def visual_scalar_copy(saved,check,new_project_id,field,value,copy_kind):
         return _error('ID_COLLISION')
     saved['id']=new_project_id
     clip=next(c for c in saved['clips'] if c['id']==check['clipId'])
-    clip[field]=value
+    clip.update(fields)
     try:
         revision=snapshot_revision(saved)
     except (ValueError,RecursionError,OverflowError):

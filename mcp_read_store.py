@@ -9,6 +9,7 @@ import re
 import stat
 import threading
 
+from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, preview_clip_position
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, preview_clip_rotation
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX, preview_clip_scale
 from clip_brightness_edit import BRIGHTNESS_PERCENT_MIN, BRIGHTNESS_PERCENT_MAX, preview_clip_brightness
@@ -435,6 +436,22 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_clip_scale(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'scalePercent':scale_percent,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_clip_position(self,project_id,clip_id,track_id,x_percent,y_percent,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        for coord in (x_percent,y_percent):
+            _int(coord,POSITION_PERCENT_MIN,POSITION_PERCENT_MAX)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_clip_position(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'xPercent':x_percent,'yPercent':y_percent,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

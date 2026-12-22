@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
+from clip_position_edit import POSITION_MIN, POSITION_MAX, POSITION_DEFAULT
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, ROTATION_DEFAULT
 from clip_scale_edit import SCALE_MIN, SCALE_MAX, SCALE_DEFAULT
 from clip_brightness_edit import BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_DEFAULT
@@ -802,7 +803,7 @@ def validate(d, *, isolated_assets=None):
             clip_retime.curve_mask_cost(a,*frame,number(c.get('scale'),1,.05,4),length_f)>clip_retime.CURVE_MASK_PIXELS):
             raise ValueError(clip_retime.CURVE_LIMIT)
         patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
-               'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),SCALE_DEFAULT,SCALE_MIN,SCALE_MAX),
+               'x':number(c.get('x'),POSITION_DEFAULT,POSITION_MIN,POSITION_MAX),'y':number(c.get('y'),POSITION_DEFAULT,POSITION_MIN,POSITION_MAX),'scale':number(c.get('scale'),SCALE_DEFAULT,SCALE_MIN,SCALE_MAX),
                'opacity':number(c.get('opacity'),OPACITY_DEFAULT,OPACITY_MIN,OPACITY_MAX),'rotation':number(c.get('rotation'),ROTATION_DEFAULT,ROTATION_MIN,ROTATION_MAX),
                'volume':number(c.get('volume'),VOLUME_DEFAULT,VOLUME_MIN,VOLUME_MAX),'brightness':number(c.get('brightness'),BRIGHTNESS_DEFAULT,BRIGHTNESS_MIN,BRIGHTNESS_MAX)}
         if 'layerGloss' in c:

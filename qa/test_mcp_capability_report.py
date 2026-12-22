@@ -23,6 +23,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-trim-copy':('project','clip','2','7',rev),
                 '--approve-move-copy':('project','clip','v1','7',rev),
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
+                '--approve-clip-position-copy':('project','clip','v1','25','70',rev),
                 '--approve-clip-rotation-copy':('project','clip','v1','-73',rev),
                 '--approve-clip-scale-copy':('project','clip','v1','73',rev),
                 '--approve-clip-brightness-copy':('project','clip','v1','-23',rev),
@@ -74,7 +75,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{FLAG,'--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
-                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview'})
+                    '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))

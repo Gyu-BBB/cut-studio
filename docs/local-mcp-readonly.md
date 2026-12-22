@@ -390,3 +390,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive mode also exposes \`apply_approved_clip_rotation_copy\` for the exact approved tuple. It changes the selected clip's native \`rotation\` field and the new project's identity only. The pinned owner-only publisher never replaces any entry or alters the source project. Other transforms, all project settings and all media are untouched. This is metadata only: no render and no predicted visible pixels.
+
+### Ordinary clip paired position in a new project copy
+
+\`--enable-clip-position-preview\` exposes \`preview_clip_position(project_id, clip_id, track_id, x_percent, y_percent, expected_revision)\`. Both coordinates are required: they are the inspector's independent whole-number X and Y positions from 0 to 100 percent of the frame, stored as native normalized coordinates 0–1 (default 0.5 on each axis). Inputs outside the range, booleans, fractions, and exact no-ops are refused; this is not a drag, an anchor change, pixel prediction, scaling or cropping. The same ordinary image/video eligibility as opacity, brightness, scale and rotation applies.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-position-copy SOURCE_ID CLIP_ID TRACK_ID X_PERCENT Y_PERCENT sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive mode also exposes \`apply_approved_clip_position_copy\` for the exact approved pair. Both coordinates are written together in a private pinned new UUID project, without overwriting or changing the source. Only \`x\`, \`y\` and the copied project ID change. The pair and current native scalars are returned as technical metadata without revealing any source path, clip name, pixels or media.
