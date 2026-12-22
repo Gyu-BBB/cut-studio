@@ -276,6 +276,38 @@ class TrimPreview(TypedDict):
     changes: list[TrimRow]
 
 
+class MoveClipArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    target_start_frame: Frame
+    expected_revision: Revision
+
+
+class MoveClipRow(TypedDict):
+    role: Literal['original','moved']
+    clipId: str
+    kind: Literal['video','audio']
+    trackId: str
+    sequenceInFrame: int
+    sequenceOutFrame: int
+    sourceInFrame: int
+    sourceOutFrame: int
+
+
+class MoveClipPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['move_clip_preview']
+    projectId: str
+    revision: str
+    clipId: str
+    fps: int
+    ripple: Literal[False]
+    before: MoveClipRow
+    changes: list[MoveClipRow]
+    durationFramesBefore: int
+    plannedDurationFrames: int
+
+
 class DeleteClipArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -331,6 +363,8 @@ class ScopedToolServer(MCPServer):
     _contracts = {
         'get_timeline_source_status': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_SOURCE_STATUS_ARGUMENTS'),
+        'preview_move_clip': (TypeAdapter(MoveClipArguments),
+            MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
@@ -418,6 +452,15 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                      end_frame_exclusive:Frame,expected_revision:Revision)->TrimPreview:
         """Preview a shortening single-clip non-ripple trim in integer timeline frames; no writes."""
         try:result=store.preview_trim(project_id,clip_id,start_frame,end_frame_exclusive,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+        if not result['ok']:raise ToolError(result['error']['code'])
+        return result
+
+    @server.tool(annotations=safety)
+    def preview_move_clip(project_id:ProjectId,clip_id:ProjectId,target_start_frame:Frame,
+                          expected_revision:Revision)->MoveClipPreview:
+        """Preview a same-track move that cannot overlap other clips. No edits, media opens, cross-track moves or writes."""
+        try:result=store.preview_move_clip(project_id,clip_id,target_start_frame,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
         if not result['ok']:raise ToolError(result['error']['code'])
         return result

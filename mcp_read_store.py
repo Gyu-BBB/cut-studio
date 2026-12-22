@@ -344,6 +344,23 @@ class ProjectStore:
                             'expectedRevision':expected_revision})
         return _public_edit(result) if result['ok'] else result
 
+    def preview_move_clip(self, project_id, clip_id, target_start_frame, expected_revision):
+        """Predict a same-track absolute relocation without modifying a saved snapshot."""
+        from edit_preflight import preview_move_clip
+        _id(project_id);_id(clip_id);_int(target_start_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,clips,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_move_clip(project,{'projectId':project_id,'clipId':clip_id,
+                               'targetStartFrame':target_start_frame,'expectedRevision':expected_revision})
+        if not result['ok']:return result
+        retained=[clip['endFrameExclusive'] for clip in clips if clip['clipId']!=clip_id]
+        return {**_public_edit(result),'durationFramesBefore':summary['durationFrames'],
+                'plannedDurationFrames':max([result['changes'][0]['sequenceOutFrame'],*retained])}
+
     def preview_delete_clip(self, project_id, clip_id, expected_revision):
         """Predict removing one clip instance, without moving peers or removing media."""
         from edit_preflight import preview_delete_clip

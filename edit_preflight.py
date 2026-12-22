@@ -10,9 +10,13 @@ _FPS = frozenset((24, 25, 30, 50, 60))
 _ID = re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 _REV = re.compile(r'sha256:[a-f0-9]{64}\Z')
 _FIELDS = frozenset(('projectId', 'clipId', 'atFrame', 'expectedRevision'))
+_MOVE_FIELDS = frozenset(('projectId','clipId','targetStartFrame','expectedRevision'))
 _DELETE_FIELDS = frozenset(('projectId','clipId','expectedRevision'))
 _TRIM_FIELDS = frozenset(('projectId','clipId','startFrame','endFrameExclusive','expectedRevision'))
 _MESSAGES = {
+    'BAD_MOVE_REQUEST': 'Supply the exact project ID, clip ID, integer destination start and expected revision.',
+    'MOVE_RANGE_INVALID': 'Move must change the start and stay within the timeline limit.',
+    'MOVE_OVERLAP': 'The destination overlaps another clip on the same track.',
     'BAD_DELETE_REQUEST': 'Supply the exact project ID, clip ID and expected snapshot revision.',
     'BAD_TRIM_REQUEST': 'Supply the exact project ID, clip ID, two integer frame bounds, and expected snapshot revision.',
     'TRIM_RANGE_INVALID': 'A shortening trim must retain a nonempty subrange strictly smaller than the saved clip.',
@@ -129,11 +133,17 @@ def preview_delete_clip(project, request):
     return _preview_media_edit(project, request, mode='delete')
 
 
+def preview_move_clip(project, request):
+    """Preview a same-track move to an empty interval; never shift peers."""
+    return _preview_media_edit(project, request, mode='move')
+
+
 def _preview_media_edit(project, request, *, mode):
     fields,bounds,bad = {
         'split':(_FIELDS,('atFrame',),'BAD_REQUEST'),
         'trim':(_TRIM_FIELDS,('startFrame','endFrameExclusive'),'BAD_TRIM_REQUEST'),
         'delete':(_DELETE_FIELDS,(),'BAD_DELETE_REQUEST'),
+        'move':(_MOVE_FIELDS,('targetStartFrame',),'BAD_MOVE_REQUEST'),
     }[mode]
     if (type(request) is not dict or set(request) != fields or not _id(request.get('projectId'))
         or not _id(request.get('clipId'))
@@ -199,6 +209,20 @@ def _preview_media_edit(project, request, *, mode):
         at = request['atFrame']
         if not start < at < end:
             return _error('FRAME_NOT_INTERIOR')
+    if mode=='move':
+        move_in=request['targetStartFrame']
+        move_out=move_in+length
+        if move_in==start or move_out>_MAX_SECONDS*fps:
+            return _error('MOVE_RANGE_INVALID')
+        for peer in clips.values():
+            if peer is clip or peer.get('trackId')!=tid:
+                continue
+            peer_in=_frame(peer.get('start'),fps)
+            peer_len=_frame(peer.get('duration'),fps)
+            if peer_in is None or peer_len is None or peer_len<1 or peer_in+peer_len>_MAX_SECONDS*fps:
+                return _error('BAD_SNAPSHOT')
+            if move_in < peer_in+peer_len and peer_in < move_out:
+                return _error('MOVE_OVERLAP')
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
     if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys'))
@@ -216,6 +240,12 @@ def _preview_media_edit(project, request, *, mode):
     def row(role, identifier, a, b, s):
         return {'role':role,'clipId':identifier,'kind':kind,'trackId':tid,'assetId':aid,
                 'sequenceInFrame':a,'sequenceOutFrame':b,'sourceInFrame':s,'sourceOutFrame':s+b-a}
+
+    if mode=='move':
+        return {'ok':True,'kind':'move_clip_preview','projectId':canonical['id'],'revision':revision,
+                'clipId':clip['id'],'fps':fps,'ripple':False,
+                'before':row('original',clip['id'],start,end,source),
+                'changes':[row('moved',clip['id'],move_in,move_out,source)]}
 
     if mode=='delete':
         return {'ok':True,'kind':'delete_clip_preview','projectId':canonical['id'],'revision':revision,
