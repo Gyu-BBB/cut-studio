@@ -746,6 +746,7 @@
     for(const option of $('attach-approved-kind').options){
       if(option.value==='video')option.textContent=approvedText('영상','Video');
       if(option.value==='image')option.textContent=approvedText('이미지','Image');
+      if(option.value==='audio')option.textContent=approvedText('오디오','Audio');
     }
     $('attach-approved-submit').textContent=approvedText('연결','Attach');
     $('attach-approved-cancel').textContent=approvedText('취소','Cancel');
@@ -760,7 +761,7 @@
     ev.preventDefault();
     if(importing||approvedAttach.disabled)return;
     const id=$('attach-approved-id').value.trim(), kind=$('attach-approved-kind').value;
-    const route=kind==='video'?'/api/assets/attach-approved-video':kind==='image'?'/api/assets/attach-approved-image':null;
+    const route=kind==='video'?'/api/assets/attach-approved-video':kind==='image'?'/api/assets/attach-approved-image':kind==='audio'?'/api/assets/attach-approved-audio':null;
     if(!route)return;
     approvedDialog.close();
     if(!/^[0-9a-f]{32}$/.test(id)){
