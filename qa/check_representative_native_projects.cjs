@@ -4,7 +4,7 @@
 const {spawnSync}=require('node:child_process');
 const path=require('node:path');
 const cases=[
- ['Multitrack timeline, editable title and PCM','test_representative_package_browser.cjs',180000],
+ [process.env.CUT_STUDIO_QA_REAL_REEL_DIR?'Multitrack camera footage and editable title':'Multitrack timeline, editable title and PCM','test_representative_package_browser.cjs',180000],
  ['Layered RGB16 artwork and verified original','test_rgb16_project_package_browser.cjs',120000],
  ['HDR10 source-safe master cut','test_hdr10_project_package_browser.cjs',150000],
 ];
@@ -19,4 +19,6 @@ for(const [label,entry,timeout] of cases){
   process.exit(1);
  }
 }
-console.log('\n3/3 native synthetic workflows passed; no external host or user project exercised.');
+console.log(process.env.CUT_STUDIO_QA_REAL_REEL_DIR
+ ? '\n3/3 native workflows passed (one licensed-camera case and two synthetic cases); no external host or user project exercised.'
+ : '\n3/3 native synthetic workflows passed; no external host or user project exercised.');

@@ -2,35 +2,64 @@
 const {launch}=require('./test_audio_meter_browser.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',fp=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
-const w=1280,h=720,frameBytes=w*h*4, projectName='QA-01 multi-layer handoff';
-const titleBefore='편집 가능한 제목',titleAfter='다시 편집한 문구';
+const publicDir=process.env.CUT_STUDIO_QA_REAL_REEL_DIR;
+const real=Boolean(publicDir),w=1280,h=720,frameBytes=w*h*4;
+const totalFrames=real?120:36,half=totalFrames/2;
+const seen=real?[10,44,70,84,115]:[3,14,20,27,34];
+const timing=real?{graphicIn:18,graphicLen:82,titleIn:65,titleLen:45,toneIn:12,toneLen:98,
+                   cutLeft:[1.05,1.65],cutRight:[2.55,3.10]}:
+                  {graphicIn:8,graphicLen:22,titleIn:20,titleLen:13,toneIn:6,toneLen:24,
+                   cutLeft:[.31,.53],cutRight:[.71,.93]};
+const projectName=real?'정원의 작은 움직임 · 공개 원본 편집 QA':'QA-01 multi-layer handoff';
+const titleBefore=real?'정원의 작은 움직임':'편집 가능한 제목';
+const titleAfter=real?'정원에서 보낸 오후':'다시 편집한 문구';
 const thresholds={rgb:1,alpha:0,pcm:0};
+const publicSources=real?['snail','caterpillar'].map(role=>{
+ const proof=require('./fixtures/msk05-camera-'+role+'.json');
+ const original=path.join(publicDir,role+'.webm');
+ const info=fs.lstatSync(original);assert.ok(info.isFile()&&info.size<=32*1024*1024);
+ const verify=()=>assert.equal(createHash('sha256').update(fs.readFileSync(original)).digest('hex'),proof.originalSHA256,role+' rights-cleared original');
+ verify();
+ return {original,proof,verify};
+}):[];
 function media(store){
  const files=[];
  for(const [name,color,hz] of [['left.mp4','0x808080',421],['right.mp4','0x174fc9',733]]){
   const file=path.join(store,name);
-  execFileSync(ff,['-v','error','-f','lavfi','-i','color=c='+color+':s=320x180:r=30:d=0.9','-f','lavfi','-i',
+  if(real){
+   const {original,proof}=publicSources[files.length];
+   execFileSync(ff,['-v','error','-threads','1','-ss',String(proof.clip.sourceIn),'-i',original,'-f','lavfi','-i',
+    'sine=f='+hz+':r=48000:d=2.4','-filter_threads','1','-vf',
+    'fps=30,scale=640:360:force_original_aspect_ratio=increase,crop=640:360,setsar=1','-map','0:v:0','-map','1:a:0',
+    '-t','2.4','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-c:a','aac','-threads','1',file]);
+  }else{
+   execFileSync(ff,['-v','error','-f','lavfi','-i','color=c='+color+':s=320x180:r=30:d=0.9','-f','lavfi','-i',
     'sine=f='+hz+':r=48000:d=0.9','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest',file]);
+  }
   files.push(file);
  }
  const image=path.join(store,'overlay.png'),raw=Buffer.alloc(160*90*4);
- for(let y=20;y<70;y++)for(let x=25;x<135;x++)raw.set([232,28,80,128],(y*160+x)*4);
+ for(let y=20;y<70;y++)for(let x=25;x<135;x++){
+  const color=!real?[232,28,80,128]:y<24?[199,231,154,255]:x<30?[199,231,154,245]:[14,30,25,185];
+  raw.set(color,(y*160+x)*4);
+ }
  execFileSync(ff,['-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','160x90','-i','-','-frames:v','1','-threads','1',image],{input:raw});
  const tone=path.join(store,'separate.wav');
- execFileSync(ff,['-v','error','-f','lavfi','-i','sine=f=1097:r=48000:d=0.9','-c:a','pcm_s24le',tone]);
+ execFileSync(ff,['-v','error','-f','lavfi','-i','sine=f=1097:r=48000:d='+(real?'3.6':'0.9'),'-c:a','pcm_s24le',tone]);
  return [...files,image,tone];
 }
 function decode(file){
  const {streams}=JSON.parse(execFileSync(fp,['-v','error','-count_frames','-show_streams','-of','json',file]));
  const v=streams.find(x=>x.codec_type==='video'),a=streams.find(x=>x.codec_type==='audio');
  assert.deepEqual([v.codec_name,v.profile,v.width,v.height,v.nb_read_frames,a.codec_name,a.sample_rate,a.channels],
-                  ['prores','4444',w,h,'36','pcm_s24le','48000',2]);
- const frames=execFileSync(ff,['-v','error','-i',file,'-vf',"select='eq(n,3)+eq(n,14)+eq(n,20)+eq(n,27)+eq(n,34)',format=rgba",
+                  ['prores','4444',w,h,String(totalFrames),'pcm_s24le','48000',2]);
+ const frames=execFileSync(ff,['-v','error','-i',file,'-vf',"select='"+seen.map(n=>'eq(n,'+n+')').join('+')+"',format=rgba",
                               '-fps_mode','passthrough','-threads','1','-f','rawvideo','-'],{maxBuffer:frameBytes*6});
  assert.equal(frames.length,frameBytes*5);
- const pcm=execFileSync(ff,['-v','error','-i',file,'-vn','-f','s24le','-']);
- assert.equal(pcm.length,57600*6);
+ const pcm=execFileSync(ff,['-v','error','-i',file,'-vn','-f','s24le','-'],{maxBuffer:totalFrames*1600*6+65536});
+ assert.equal(pcm.length,totalFrames*1600*6);
  return {frames,pcm};
 }
 const mediaPath=(store,asset)=>path.join(store,'media',asset.id+path.extname(asset.name));
@@ -116,12 +145,12 @@ function pcmPower(bytes,hz,start,end){
     tracks:[{id:'v1',name:'Cuts',type:'visual'},{id:'v2',name:'Graphic',type:'visual'},
             {id:'v3',name:'Editable title',type:'visual'},{id:'a1',name:'Independent tone',type:'audio'}],
     assets,clips:[
-     {id:'left',trackId:'v1',kind:'video',assetId:left.id,start:0,sourceIn:3/30,duration:18/30,brightness:.2},
-     {id:'right',trackId:'v1',kind:'video',assetId:right.id,start:18/30,sourceIn:1/30,duration:18/30,saturation:1.25,
-      effects:[{type:'posterize',levels:7,enabled:true}]},
-     {id:'overlay',trackId:'v2',kind:'image',assetId:overlay.id,start:8/30,duration:22/30,x:.75,y:.73,scale:.38,opacity:.8},
-     {id:'title',trackId:'v3',kind:'text',text:titleBefore,start:20/30,duration:13/30,x:.43,y:.24,fontSize:58,color:'#ffffff'},
-     {id:'tone',trackId:'a1',kind:'audio',assetId:tone.id,start:6/30,sourceIn:0,duration:24/30,volume:.48,
+     {id:'left',trackId:'v1',kind:'video',assetId:left.id,start:0,sourceIn:3/30,duration:half/30,brightness:real?.08:.2},
+     {id:'right',trackId:'v1',kind:'video',assetId:right.id,start:half/30,sourceIn:1/30,duration:half/30,saturation:real?1.12:1.25,
+      effects:[{type:'posterize',levels:real?20:7,enabled:true}]},
+     {id:'overlay',trackId:'v2',kind:'image',assetId:overlay.id,start:timing.graphicIn/30,duration:timing.graphicLen/30,x:.75,y:.73,scale:.38,opacity:.8},
+     {id:'title',trackId:'v3',kind:'text',text:titleBefore,start:timing.titleIn/30,duration:timing.titleLen/30,x:.43,y:.24,fontSize:58,color:'#ffffff'},
+     {id:'tone',trackId:'a1',kind:'audio',assetId:tone.id,start:timing.toneIn/30,sourceIn:0,duration:timing.toneLen/30,volume:.48,
       audioFX:{eq:{enabled:true,bands:[{frequency:1097,q:1,gain:3}]}}}
     ]};
   await request('api/save',payload);
@@ -182,9 +211,9 @@ with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as o
   }
   assert.ok(rgb<=thresholds.rgb&&alpha===thresholds.alpha,JSON.stringify({rgb,alpha}));
   assert.ok(reference.pcm.equals(after.pcm),'PCM tolerance is zero decoded 24-bit samples');
-  const tones=[pcmPower(after.pcm,421,.31,.53),pcmPower(after.pcm,733,.71,.93),pcmPower(after.pcm,1097,.71,.93)];
+  const tones=[pcmPower(after.pcm,421,...timing.cutLeft),pcmPower(after.pcm,733,...timing.cutRight),pcmPower(after.pcm,1097,...timing.cutRight)];
   assert.ok(tones.every(x=>x>1e8),JSON.stringify(tones));
-  assert.ok(tones[0]>10*pcmPower(after.pcm,733,.31,.53)&&tones[1]>10*pcmPower(after.pcm,421,.71,.93));
+  assert.ok(tones[0]>10*pcmPower(after.pcm,733,...timing.cutLeft)&&tones[1]>10*pcmPower(after.pcm,421,...timing.cutRight));
 
   await q.$eval('.tl-clip[data-kind=text]',n=>n.focus());await q.keyboard.press('Enter');
   await q.$eval('[data-clip-field=text]',(n,value)=>{n.value=value;n.dispatchEvent(new Event('change',{bubbles:true}));},titleAfter);
@@ -198,14 +227,15 @@ with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w') as o
   assert.ok(after.pcm.equals(changed.pcm));
   for(const frame of [0,1,4])assert.ok(after.frames.subarray(frame*frameBytes,(frame+1)*frameBytes).equals(changed.frames.subarray(frame*frameBytes,(frame+1)*frameBytes)));
   let changedTitlePixels=0;
-  for(const frame of [2,3])for(let y=100;y<260;y++)for(let x=320;x<780;x++){
+  for(const frame of [2,3])for(let y=Math.floor(h*.13);y<Math.floor(h*.38);y++)for(let x=Math.floor(w*.17);x<Math.floor(w*.74);x++){
    const i=(frame*w*h+y*w+x)*4;
    if(Math.abs(after.frames[i]-changed.frames[i])>8)changedTitlePixels++;
   }
   assert.ok(changedTitlePixels>300,changedTitlePixels);
   assert.deepEqual(fs.readFileSync(sourcePath),sourceBefore);
   assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
-  console.log('QA-01 native editable multitrack handoff; '+JSON.stringify({media:4,tracks:4,clips:5,frames:36,sampled:[3,14,20,27,34],rgb,alpha,pcmBytes:after.pcm.length,pcmSampleDelta:0,changedTitlePixels,unsupportedFontRefused:true,missingMediaRefused:true,tones:tones.map(Math.round)}));
+  for(const item of publicSources)item.verify();
+  console.log((real?'QA-01 rights-cleared camera-footage handoff; ':'QA-01 native editable multitrack handoff; ' )+JSON.stringify({media:4,tracks:4,clips:5,frames:totalFrames,sampled:seen,rgb,alpha,pcmBytes:after.pcm.length,pcmSampleDelta:0,changedTitlePixels,unsupportedFontRefused:true,missingMediaRefused:true,tones:tones.map(Math.round)}));
  }finally{await Promise.all([a.cleanup(),b?.cleanup()].filter(Boolean));}
 })().then(()=>{
  // The serial runner owns this process; by now the cleanup in finally has
