@@ -26,3 +26,13 @@
 ```
 
 이 테스트는 짧은 빨강·청록 화면과 합성음을 만들어 공식 MCP SDK로 15프레임(0.5초)을 실제 인코딩합니다. FFprobe로 H.264/AAC와 프레임 수를 확인하고 영상과 소리를 디코딩해 요청한 청록 구간과 일치하는지 확인합니다. 테스트는 링크·범위·낡은 리비전·중복 실행도 검사하며 실제 사용자 데이터나 호스트 설정은 사용하지 않습니다.
+
+### Read the current approval state
+
+The same opt-in host also exposes read-only `get_approved_range_render_status`. It requires the exact same project ID, start and exclusive end frames, MP4 preset and saved revision as the launch approval. It rechecks the private pinned directory handles and project revision. It never opens a source or output file, starts a process, or submits a render.
+
+- `not_consumed`: this host has not spent the approval. This does **not** confirm that the media exists or is renderable.
+- `consumed_without_receipt`: execution spent the approval but no output publication was confirmed. Pre-encode validation refusals do not spend it.
+- `published`: this host has confirmed one publication and returns its opaque output ID and publication-time byte count. The receipt is in memory only. It does not verify that the file still exists or is unchanged, and contains no path or bytes.
+
+The render remains synchronous. This is not a background job, live progress feed, cancellation tool, persistent history or file download. The default MCP host does not expose either approved-render tool.

@@ -122,20 +122,39 @@ class ApprovedRangeRenderStore(RangePlanStore):
             raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
         self.approval=approval
         self.used=False
+        self._receipt=None
+
+    def _require_approved_request(self, project_id, start, end, preset, expected_revision):
+        if (type(start) is not int or type(end) is not int or
+            (project_id,start,end,preset,expected_revision)!=self.approval):
+            raise ReadFault('RENDER_NOT_APPROVED')
+
+    def _current_approved_project(self, project_id, expected_revision):
+        if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
+            raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
+        summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            raise ReadFault('REVISION_MISMATCH')
+        _bounded_project(project)
+        return project
+
+    def get_approved_range_render_status(self, project_id, start_frame, end_frame_exclusive, preset, expected_revision):
+        self._require_approved_request(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+        with self._lock:
+            self._current_approved_project(project_id,expected_revision)
+            state=('published' if self._receipt else
+                   'consumed_without_receipt' if self.used else 'not_consumed')
+            return {'ok':True,'kind':'approved_range_render_status','projectId':project_id,
+                    'revision':expected_revision,'state':state,'startFrame':start_frame,
+                    'endFrameExclusive':end_frame_exclusive,'preset':preset,
+                    'receipt':dict(self._receipt) if self._receipt else None}
 
     def render_approved_range(self, project_id, start_frame, end_frame_exclusive, preset, expected_revision):
-        request=(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
-        if request!=self.approval or type(start_frame) is not int or type(end_frame_exclusive) is not int:
-            raise ReadFault('RENDER_NOT_APPROVED')
+        self._require_approved_request(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
         with self._lock:
             if self.used:
                 raise ReadFault('APPROVAL_ALREADY_USED')
-            if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
-                raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
-            summary,_,_,project=self._read(project_id,include_project=True)
-            if summary['revision']!=expected_revision:
-                raise ReadFault('REVISION_MISMATCH')
-            _bounded_project(project)
+            project=self._current_approved_project(project_id,expected_revision)
             try:
                 with tempfile.TemporaryDirectory(prefix='cut-mcp-render-',dir='/tmp') as stage:
                     stage=Path(stage)
@@ -151,6 +170,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                     output=stage/'rendered.mp4'
                     self._encode(project,assets,(start_frame,end_frame_exclusive),output)
                     output_id,size=self._publish(output,project_id,expected_revision)
+                    self._receipt={'outputId':output_id,'sizeBytes':size}
             except OSError:
                 raise ReadFault('LOCAL_RENDER_IO_FAILED') from None
             return {'ok':True,'kind':'approved_range_render','projectId':project_id,'revision':expected_revision,

@@ -391,6 +391,23 @@ class ApprovedRenderOutput(TypedDict):
     sizeBytes: int
 
 
+class RenderPublicationReceipt(TypedDict):
+    outputId: str
+    sizeBytes: int
+
+
+class ApprovedRenderStatus(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_range_render_status']
+    projectId: str
+    revision: str
+    startFrame: int
+    endFrameExclusive: int
+    preset: Literal['mp4']
+    state: Literal['not_consumed','consumed_without_receipt','published']
+    receipt: RenderPublicationReceipt|None
+
+
 class TrimArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -686,6 +703,8 @@ class ScopedToolServer(MCPServer):
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_APPROVAL_PREVIEW_ARGUMENTS'),
         'apply_approved_split_copy': (TypeAdapter(ApprovedCopyArguments),
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
+        'get_approved_range_render_status': (TypeAdapter(ApprovedRenderArguments),
+            ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_STATUS_ARGUMENTS'),
         'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
             ApprovedRenderArguments.__required_keys__, 'INVALID_RENDER_ARGUMENTS'),
         'inspect_range_export_compatibility': (TypeAdapter(RangeCompatibilityArguments),
@@ -946,6 +965,13 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
                                   preset:Literal['mp4'],expected_revision:Revision)->ApprovedRenderOutput:
             """Render one exact operator-approved synthetic MP4 range into private local output."""
             try:return store.render_approved_range(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=safety)
+        def get_approved_range_render_status(project_id:ProjectId,start_frame:Frame,end_frame_exclusive:Frame,
+                                             preset:Literal['mp4'],expected_revision:Revision)->ApprovedRenderStatus:
+            """Read the exact synchronous approval state and in-memory publication receipt, not output files."""
+            try:return store.get_approved_range_render_status(project_id,start_frame,end_frame_exclusive,preset,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     return server

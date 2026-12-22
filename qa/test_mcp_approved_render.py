@@ -18,6 +18,7 @@ from mcp_read_store import ReadFault, snapshot_revision
 FFMPEG='/opt/homebrew/bin/ffmpeg'
 FFPROBE='/opt/homebrew/bin/ffprobe'
 ACTION='render_approved_range'
+STATUS='get_approved_range_render_status'
 SECRET='PRIVATE_SYNTHETIC_TEST_NAME'
 
 
@@ -82,7 +83,7 @@ class RenderTest(unittest.TestCase):
                 async with ClientSession(recv,send,read_timeout_seconds=25) as c:
                     await c.initialize()
                     listed={t.name:t for t in (await c.list_tools()).tools}
-                    self.assertEqual(set(listed),{'list_projects','get_timeline','get_timeline_guides','get_track_states','get_track_gaps','get_caption_export_diagnostics','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_trim_batch','preview_reduce_edit_batch','preview_delete_clip','preview_move_clip','preview_duplicate_clip','preview_duplicate_clip_batch',ACTION})
+                    self.assertEqual(set(listed),{'list_projects','get_timeline','get_timeline_guides','get_track_states','get_track_gaps','get_caption_export_diagnostics','get_clip_details','preview_split','preview_split_batch','preview_trim','preview_trim_batch','preview_reduce_edit_batch','preview_delete_clip','preview_move_clip','preview_duplicate_clip','preview_duplicate_clip_batch',ACTION,STATUS})
                     self.assertFalse(listed[ACTION].annotations.read_only_hint)
                     self.assertFalse(listed[ACTION].annotations.open_world_hint)
                     async def invoke(args,code=None):
