@@ -115,6 +115,37 @@ class CaptionDiagnostics(TypedDict):
 FrameSamples=Annotated[list[Frame],Field(min_length=1,max_length=MAX_FRAMES,strict=True)]
 
 
+class ApprovedMulticamAlignmentArguments(TypedDict):
+    project_id: ProjectId
+    group_id: ProjectId
+    expected_revision: Revision
+
+
+class MulticamAlignmentAngle(TypedDict):
+    angle: int
+    offsetFrame: int
+    sourceFrameLimit: int
+
+
+class MulticamAlignmentCut(TypedDict):
+    angle: int
+    startFrame: int
+    endFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+
+
+class ApprovedMulticamAlignment(TypedDict):
+    kind: Literal['approved_multicam_alignment']
+    fps: int
+    groupStartFrame: int
+    groupEndFrameExclusive: int
+    sharedCapacityFrames: int
+    angles: list[MulticamAlignmentAngle]
+    cuts: list[MulticamAlignmentCut]
+    basis: Literal['saved_native_multicam_offsets']
+
+
 class ApprovedHistogramArguments(TypedDict):
     project_id: ProjectId
     timeline_frame: Frame
@@ -4342,6 +4373,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
+        'get_approved_multicam_alignment': (TypeAdapter(ApprovedMulticamAlignmentArguments),
+            ApprovedMulticamAlignmentArguments.__required_keys__, 'INVALID_MULTICAM_ALIGNMENT_ARGUMENTS'),
         'get_approved_frame_histogram': (TypeAdapter(ApprovedHistogramArguments),
             ApprovedHistogramArguments.__required_keys__, 'INVALID_HISTOGRAM_ARGUMENTS'),
         'get_approved_clip_waveform': (TypeAdapter(ApprovedWaveformArguments),
@@ -4411,6 +4444,7 @@ def create_server(
     allow_copy_approval_preview=False,
     allow_range_compatibility=False,
     allow_frame_addresses=False,
+    allow_multicam_alignment=False,
     allow_histogram=False,
     allow_waveform=False,
     allow_thumbnail=False,
@@ -4610,6 +4644,7 @@ def create_server(
         allow_copy_approval_preview,
         allow_range_compatibility,
         allow_frame_addresses,
+        allow_multicam_alignment,
         allow_histogram,
         allow_waveform,
         allow_thumbnail,
@@ -7159,6 +7194,17 @@ def create_server(
             try:return store.apply_approved_marker_copy(project_id,frame,marker_kind,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_multicam_alignment:
+        from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
+        if not isinstance(store,ApprovedMulticamAlignmentStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=safety)
+        def get_approved_multicam_alignment(project_id:ProjectId,group_id:ProjectId,
+                                             expected_revision:Revision)->ApprovedMulticamAlignment:
+            """Read one approved saved multicam group's verified manual offset geometry, without opening media or editing."""
+            try:return store.get_approved_multicam_alignment(project_id,group_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_histogram:
         from mcp_approved_histogram import ApprovedHistogramStore
         if not isinstance(store,ApprovedHistogramStore):raise TypeError('Explicit operator opt-in required')
@@ -7844,6 +7890,9 @@ def main():
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
+    modes.add_argument('--approve-multicam-alignment',nargs=3,action='append',
+                       metavar=('PROJECT_ID','GROUP_ID','REVISION'),
+                       help='Read one approved saved native multicam group geometry without media or mutation.')
     modes.add_argument('--approve-frame-histogram',nargs=5,action='append',
                        metavar=('PROJECT_ID','FRAME','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Measure one approved short native opaque SDR composite, RGB histogram counts only.')
@@ -7956,6 +8005,11 @@ def main():
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
+        elif args.approve_multicam_alignment is not None:
+            from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
+            if len(args.approve_multicam_alignment)!=1:
+                raise ReadFault('INVALID_MULTICAM_ALIGNMENT_APPROVAL')
+            store=ApprovedMulticamAlignmentStore(args.data_root,tuple(args.approve_multicam_alignment[0]))
         elif args.approve_frame_histogram is not None:
             from mcp_approved_histogram import ApprovedHistogramStore
             if len(args.approve_frame_histogram)!=1:
@@ -8761,6 +8815,7 @@ def main():
                       allow_range_compatibility=args.enable_range_compatibility,
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
+                      allow_multicam_alignment=args.approve_multicam_alignment is not None,
                       allow_histogram=args.approve_frame_histogram is not None,
                       allow_waveform=args.approve_clip_waveform is not None,
                       allow_thumbnail=args.approve_source_thumbnail is not None,
