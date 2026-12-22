@@ -34,3 +34,42 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_two_step_speed_browser.cjs
 ```
 
 On the Mac, one original CFR 30fps H.264/AAC fixture starts two frames into the timeline. Original source range [6,66) is unchanged; 20 timeline frames at 2× are followed by 40 at 0.5×. The app rejects fractional-split and overlapping cases; actual browser tests check options, undo/redo, persistence, source-byte preservation, seven exact scrub frames, all 60 decoded video frame identities, and separate 431 Hz / 719 Hz components around the speed boundary with pitch maintained.
+
+### Exact midpoint two-step alternative
+
+Choose **1.5× → 0.5× Two-step speed (midpoint)** in Speed / Freeze Frame.
+Unlike the previous 2× → 0.5× preset, the transition happens halfway
+through the timeline clip, at three-quarters of the original source
+span. Total timeline duration, source In/Out, and neighbouring edits
+are unchanged. There is no silent frame clamping or partial-frame pivot.
+The command is one undo step and persists as two ordinary retimed clips;
+it makes a hard speed change, not a continuous ramp or a live keyframe lane.
+
+Only a plain video with compatible MP4/M4V integer-rate metadata matching
+the timeline is accepted. The range must have at least 18 frames and be
+divisible by four (minimum eligible range: 20 frames). Linked audio/video,
+multicam, overlapping clips on the same track, effects, keys, fades,
+tracking, and transitions stay outside this workflow. Its source eligibility
+metadata is a conservative profile check, not proof about all VFR inputs.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/test_two_step_plan.cjs
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_midpoint_two_step_browser.cjs
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_two_step_speed_browser.cjs
+
+Mac Chrome, 30 fps H.264/AAC: imported source IDs 6–65 (source cut
+boundary 66), placed at timeline frame 3. Original 1× export decoded all
+60 consecutive source IDs. After applying the alternative, undo/redo, save,
+and reopen, all 60 output IDs matched the independently calculated time
+map. The output had two thirty-frame parts starting on timeline frames
+3 and 33, using source In frames 6 and 51. Nine timeline preview samples
+matched. In 20.8 ms mono PCM windows, the 431 Hz tone dominates before
+the pivot at 1.100 s and 719 Hz dominates afterwards, with the exchange
+visible around the intended boundary. Both frequencies and audible audio
+near the end were verified; this is not a phase/continuous-alignment or
+gapless real-time playback claim. Original file bytes were unchanged.
+The existing 2× → 0.5× browser regression still passes.
+
+An exploratory 1× baseline at timeline frame 2 of a 30 fps edit exposed
+a pre-existing missing first visible frame on the ordinary renderer;
+at frame 3 the unretimed reference and complete decoded sequence passed.
+This feature does not change the ordinary renderer or that boundary case.

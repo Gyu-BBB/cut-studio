@@ -2,6 +2,11 @@
 (() => {
   'use strict';
   const rates=[50,75,100,125,150,200];
+  const twoSteps=new Map([
+    ['two-step',{rates:[200,50],label:'twoStep',invalid:'twoStepRange'}],
+    ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
+  ]);
+  const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
   const active=c=>!!c&&(c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
   const frame=(n,fps)=>Math.floor(n*fps+.5+1e-8);
@@ -17,6 +22,7 @@
     linked:'분리되거나 링크된 영상·오디오는 지원하지 않아요.',available:'이 속도로 재생할 원본 프레임이 부족해요.',
     freezePosition:'정지할 프레임에 재생 헤드를 놓으세요.',mask:'기존 마스크 추적을 지운 뒤 적용하세요.',close:'닫기',
     twoStep:'2× → 0.5× 두 단계 배속',twoStepRange:'시퀀스와 원본 프레임률이 같고, 길이가 18프레임 이상이며 3의 배수인 영상만 지원해요.',
+    twoStepMidpoint:'1.5× → 0.5× 두 단계 배속 (중간 전환)',twoStepMidpointRange:'시퀀스와 원본 프레임률이 같고, 길이가 18프레임 이상이며 4의 배수인 영상만 지원해요.',
     twoStepPlain:'기본 영상 클립에서만 적용할 수 있어요. 배속·전환·추적·키프레임 또는 같은 트랙의 겹침을 먼저 제거하세요.',
     twoStepNote:'원본 구간과 전체 길이를 유지하고, 두 배속 클립으로 나눕니다. 부드러운 속도 램프는 아닙니다.',
     twoStepDone:'원본 구간과 전체 길이를 유지한 두 단계 배속을 적용했어요.',
@@ -29,6 +35,7 @@
     linked:'Linked or detached audio/video is not supported.',available:'There are not enough source frames at this speed.',
     freezePosition:'Put the playhead on the frame to freeze.',mask:'Clear the tracked mask before applying.',close:'Close',
     twoStep:'2× → 0.5× Two-step speed',twoStepRange:'Use a video matching the sequence frame rate, at least 18 frames long and divisible by 3.',
+    twoStepMidpoint:'1.5× → 0.5× Two-step speed (midpoint)',twoStepMidpointRange:'Use a video matching the sequence frame rate, at least 18 frames long and divisible by 4.',
     twoStepPlain:'Use a plain video clip without retiming, transitions, tracking, keyframes or overlapping clips on the same track.',
     twoStepNote:'Keep the source span and total duration. Creates two speed segments, not a continuous ramp.',
     twoStepDone:'Applied two speed segments without changing the source span or total duration.',
@@ -44,19 +51,23 @@
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
     if(mode!=='100'&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
-    if(mode==='two-step'){
-      const start=frame(c.start,fps), end=start+len;
-      if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<18||len%3!==0||src+len>a.reverseSource.frames)return error('twoStepRange');
+    const two=twoSteps.get(mode);
+    if(two){
+      const start=frame(c.start,fps),end=start+len,[fast,slow]=two.rates;
+      const first=len*(100-slow)/(fast-slow),usedFast=first*fast/100,usedSlow=(len-first)*slow/100;
+      if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<18||src+len>Math.min(limit,a.reverseSource.frames)||
+         !Number.isInteger(first)||!Number.isInteger(usedFast)||!Number.isInteger(usedSlow)||
+         first<=0||first>=len||usedFast+usedSlow!==len)return error(two.invalid);
       const keys=['motionKeys','maskKeys','maskFrameEdits','maskSimilarity','effects'];
-      if(active(c)||c.transition||c.audioCrossfade||c.stabilization||keys.some(key=>c[key]?.length)||
+      if(active(c)||c.transition||c.audioCrossfade||c.stabilization||c.multicamGroup||c.trackMatte||keys.some(key=>c[key]?.length)||
          Object.keys(c.transformKeys??{}).length||c.endX!=null||c.endY!=null||
          ['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(key=>c[key]>0)||
          neighbors.some(other=>other.transition||other.audioCrossfade||
            frame(other.start,fps)<end&&frame(other.start+other.duration,fps)>start))return error('twoStepPlain');
-      const first=len/3, cut=src+2*first;
+      const cut=src+usedFast;
       return {twoStep:[
-        {startFrame:start,sourceFrame:src,length:first,rate:200},
-        {startFrame:start+first,sourceFrame:cut,length:len-first,rate:50},
+        {startFrame:start,sourceFrame:src,length:first,rate:fast},
+        {startFrame:start+first,sourceFrame:cut,length:len-first,rate:slow},
       ],source:[src,cut,src+len]};
     }
     if(mode==='reverse'){
@@ -89,7 +100,7 @@
     const row=node('div',form);row.className='precision-edit-row';
     const wrap=node('label',row),name=node('span',wrap),select=node('select',wrap,'clip-retime-mode');
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
-    const step=node('option',select);step.value='two-step';
+    const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
     const reverse=node('option',select);reverse.value='reverse';
     const freeze=node('option',select);freeze.value='freeze';
     const result=node('p',form,'clip-retime-status');result.setAttribute('role','status');
@@ -101,9 +112,9 @@
       const out=valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
-      note.textContent=select.value==='two-step'?t.twoStepNote:t.fixed;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
-        (english?'Timeline frames (2× + 0.5×): ':'타임라인 프레임 (2× + 0.5×): ')+out.twoStep.map(part=>part.length).join(' + ')+
+        (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
         :out.hold!=null?(english?'Source frame ':'원본 프레임 ')+out.hold
         :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(out.reverseVideo?(english?' (inclusive; silent)':' (양끝 포함, 무음)'):(english?' (end excluded)':' (끝 제외)'));
@@ -113,12 +124,14 @@
       const t=words();launch.textContent=heading.textContent=t.name;
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
-      step.textContent=t.twoStep;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      for(const [opt,config] of steps)opt.textContent=t[config.label];
+      reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=step.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=x.clip?.kind!=='video';
+      for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
       select.value=x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100);
       dialog.showModal();localize();select.focus();
     });
