@@ -3246,6 +3246,43 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+class MissingRelinkArguments(TypedDict):
+    project_id: ProjectId
+    missing_asset_id: ProjectId
+    replacement_asset_id: ProjectId
+    expected_revision: Revision
+
+
+class MissingRelinkClip(TypedDict):
+    clipId: str
+    trackId: str
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+
+
+class MissingRelinkFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    fps: int
+    affected: list[MissingRelinkClip]
+    registrationVerified: Literal[True]
+    mediaDecoded: Literal[False]
+    sourceUnchanged: Literal[True]
+
+
+class MissingRelinkPreview(MissingRelinkFields):
+    kind: Literal['missing_media_relink_preview']
+
+
+class MissingRelinkCopy(MissingRelinkFields):
+    kind: Literal['missing_media_relink_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class AVDetachWindow(TypedDict):
     __pydantic_config__=ConfigDict(extra='forbid')
     timeline_start_frame: Frame
@@ -3760,6 +3797,10 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'preview_missing_media_relink': (TypeAdapter(MissingRelinkArguments),
+            MissingRelinkArguments.__required_keys__, 'INVALID_MISSING_RELINK_ARGUMENTS'),
+        'apply_approved_missing_media_relink_copy': (TypeAdapter(MissingRelinkArguments),
+            MissingRelinkArguments.__required_keys__, 'INVALID_MISSING_RELINK_ARGUMENTS'),
         'preview_av_detach': (TypeAdapter(AVDetachArguments),
             AVDetachArguments.__required_keys__, 'INVALID_AV_DETACH_ARGUMENTS'),
         'apply_approved_av_detach_copy': (TypeAdapter(AVDetachArguments),
@@ -3925,6 +3966,7 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_missing_relink_copy=False,
     allow_av_detach_preview=False,
     allow_av_detach_copy=False,
     allow_three_point_insert_preview=False,
@@ -4097,6 +4139,7 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_missing_relink_copy,
         allow_av_detach_preview,
         allow_av_detach_copy,
         allow_three_point_insert_preview,
@@ -4255,6 +4298,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Approved Missing Media Relink Copy' if allow_missing_relink_copy else
         'Cut Studio Approved AV Detach Copy' if allow_av_detach_copy else
         'Cut Studio Approved Three Point Insert Copy' if allow_three_point_insert_copy else
         'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
@@ -5041,6 +5085,25 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_missing_relink_copy:
+        from mcp_missing_relink import ApprovedMissingRelinkStore
+        if not isinstance(store,ApprovedMissingRelinkStore):raise TypeError('Exact operator approval required')
+
+        @server.tool(annotations=safety)
+        def preview_missing_media_relink(project_id:ProjectId,missing_asset_id:ProjectId,replacement_asset_id:ProjectId,
+                                          expected_revision:Revision)->MissingRelinkPreview:
+            """Verify an exact approved missing-video registration substitution without opening media."""
+            try:return store.preview_missing_media_relink(project_id,missing_asset_id,replacement_asset_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+        @server.tool(annotations=writes)
+        def apply_approved_missing_media_relink_copy(project_id:ProjectId,missing_asset_id:ProjectId,replacement_asset_id:ProjectId,
+                                                       expected_revision:Revision)->MissingRelinkCopy:
+            """Replace one exactly approved missing video registration in a distinct private project."""
+            try:return store.apply_approved_missing_media_relink_copy(project_id,missing_asset_id,replacement_asset_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_av_detach_preview or allow_av_detach_copy:
@@ -6577,6 +6640,9 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--approve-missing-media-relink-copy',nargs=4,action='append',
+                       metavar=('PROJECT','MISSING_ASSET','REPLACEMENT_ASSET','REVISION'),
+                       help='Approve one exact saved missing video relink; no media is opened.')
     modes.add_argument('--enable-av-detach-preview',action='store_true',help='Preview exact native audio split into a new linked track.')
     modes.add_argument('--approve-av-detach-copy',nargs=5,action='append',
                        metavar=('PROJECT','CLIP','TRACK','WINDOW_JSON','REVISION'),help='Approve one exact native audio split.')
@@ -7156,6 +7222,11 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.approve_missing_media_relink_copy is not None:
+            from mcp_missing_relink import ApprovedMissingRelinkStore
+            if len(args.approve_missing_media_relink_copy)!=1:
+                raise ReadFault('INVALID_MISSING_RELINK_APPROVAL')
+            store=ApprovedMissingRelinkStore(args.data_root,tuple(args.approve_missing_media_relink_copy[0]))
         elif args.enable_av_detach_preview:
             from mcp_av_detach import AVDetachStore
             store=AVDetachStore(args.data_root)
@@ -7746,6 +7817,7 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_missing_relink_copy=args.approve_missing_media_relink_copy is not None,
                       allow_av_detach_preview=args.enable_av_detach_preview,
                       allow_av_detach_copy=args.approve_av_detach_copy is not None,
                       allow_three_point_insert_preview=args.enable_three_point_insert_preview,
