@@ -2113,6 +2113,41 @@ class ScaleKeysCopy(ScaleKeysFields):
     sourceRevision: str
 
 
+
+class SilentReverseArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+
+
+class SilentReverseFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    fps: int
+    audioPolicy: Literal['silent']
+    timelineInFrame: int
+    timelineOutFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    firstDisplayedSourceFrame: int
+    lastDisplayedSourceFrame: int
+    filesVerified: Literal[False]
+
+
+class SilentReversePreview(SilentReverseFields):
+    kind: Literal['silent_reverse_preview']
+
+
+class SilentReverseCopy(SilentReverseFields):
+    kind: Literal['silent_reverse_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 RotationKeyDegrees=Annotated[int,Field(ge=-90,le=90,strict=True)]
 
 
@@ -4846,6 +4881,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_polygon_mask_add_copy': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_COPY_ARGUMENTS'),
         'preview_scale_keys': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
+        'preview_silent_reverse': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_PREVIEW_ARGUMENTS'),
+        'apply_approved_silent_reverse_copy': (TypeAdapter(SilentReverseArguments),SilentReverseArguments.__required_keys__, 'INVALID_SILENT_REVERSE_COPY_ARGUMENTS'),
         'preview_rotation_keys': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_rotation_keys_copy': (TypeAdapter(RotationKeysArguments),RotationKeysArguments.__required_keys__, 'INVALID_ROTATION_KEYS_COPY_ARGUMENTS'),
         'preview_position_bezier': (TypeAdapter(PositionBezierArguments),PositionBezierArguments.__required_keys__, 'INVALID_POSITION_BEZIER_PREVIEW_ARGUMENTS'),
@@ -5371,6 +5408,8 @@ def create_server(
     allow_polygon_mask_add_copy=False,
     allow_scale_keys_preview=False,
     allow_scale_keys_copy=False,
+    allow_silent_reverse_preview=False,
+    allow_silent_reverse_copy=False,
     allow_rotation_keys_preview=False,
     allow_rotation_keys_copy=False,
     allow_position_bezier_preview=False,
@@ -5610,6 +5649,8 @@ def create_server(
         allow_polygon_mask_add_copy,
         allow_scale_keys_preview,
         allow_scale_keys_copy,
+        allow_silent_reverse_preview,
+        allow_silent_reverse_copy,
         allow_rotation_keys_preview,
         allow_rotation_keys_copy,
         allow_position_bezier_preview,
@@ -5630,6 +5671,7 @@ def create_server(
         'Cut Studio Approved Privacy Mosaic Add Copy' if allow_privacy_mosaic_add_copy else
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
+        'Cut Studio Approved Silent Reverse Copy' if allow_silent_reverse_copy else
         'Cut Studio Approved Rotation Keys Copy' if allow_rotation_keys_copy else
         'Cut Studio Approved Position Bézier Copy' if allow_position_bezier_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
@@ -7293,6 +7335,29 @@ def create_server(
                                             start_scale_percent:ScaleKeyPercent,end_scale_percent:ScaleKeyPercent,expected_revision:Revision)->ScaleKeysCopy:
             """Set one approved native linear native scale key pair in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,start_scale_percent,end_scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_silent_reverse_preview or allow_silent_reverse_copy:
+        from mcp_silent_reverse import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_silent_reverse(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 expected_revision:Revision)->SilentReversePreview:
+            """Preview the exact settings for one existing native one exact native silent reverse."""
+            try:return preview_saved(store,project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_silent_reverse_copy:
+        from mcp_silent_reverse import ApprovedSilentReverseCopyStore
+        if not isinstance(store,ApprovedSilentReverseCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_silent_reverse_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            expected_revision:Revision)->SilentReverseCopy:
+            """Set one approved native silent video reverse in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_rotation_keys_preview or allow_rotation_keys_copy:
@@ -8983,6 +9048,11 @@ def main():
     modes.add_argument('--approve-scale-keys-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_SCALE','END_SCALE','REVISION'),
                        help='Allow one exact native linear native scale key pair in a new project only.')
+    modes.add_argument('--enable-silent-reverse-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native silent video reverse preview.')
+    modes.add_argument('--approve-silent-reverse-copy',nargs=4,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Allow one exact native silent video reverse in a new project only.')
     modes.add_argument('--enable-rotation-keys-preview',action='store_true',
                        help='Enable read-only exact-revision existing native linear native rotation key pair preview.')
     modes.add_argument('--approve-rotation-keys-copy',nargs=6,action='append',
@@ -9936,6 +10006,11 @@ def main():
             if first not in {str(x) for x in range(5,101)} or last not in {str(x) for x in range(5,101)}:
                 raise ReadFault('INVALID_SCALE_KEYS_COPY_APPROVAL')
             store=ApprovedScaleKeysCopyStore(args.data_root,(pid,cid,tid,int(first),int(last),rev))
+        elif args.approve_silent_reverse_copy is not None:
+            from mcp_silent_reverse import ApprovedSilentReverseCopyStore
+            if len(args.approve_silent_reverse_copy)!=1:
+                raise ReadFault('INVALID_SILENT_REVERSE_COPY_APPROVAL')
+            store=ApprovedSilentReverseCopyStore(args.data_root,tuple(args.approve_silent_reverse_copy[0]))
         elif args.approve_rotation_keys_copy is not None:
             from mcp_rotation_keys import ApprovedRotationKeysCopyStore
             if len(args.approve_rotation_keys_copy)!=1:
@@ -10467,6 +10542,8 @@ def main():
                       allow_polygon_mask_add_copy=args.approve_polygon_mask_add_copy is not None,
                       allow_scale_keys_preview=args.enable_scale_keys_preview,
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
+                      allow_silent_reverse_preview=args.enable_silent_reverse_preview,
+                      allow_silent_reverse_copy=args.approve_silent_reverse_copy is not None,
                       allow_rotation_keys_preview=args.enable_rotation_keys_preview,
                       allow_rotation_keys_copy=args.approve_rotation_keys_copy is not None,
                       allow_position_bezier_preview=args.enable_position_bezier_preview,
