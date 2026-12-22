@@ -20,3 +20,16 @@ CUT_STUDIO_AAF_PYTHON="$test_dir/venv/bin/python" CUT_STUDIO_AAF_FIXTURE="$test_
 일반 실행 시에는 신뢰할 수 있는 가상환경 Python 절대 경로를 `CUT_STUDIO_AAF_PYTHON`으로 전달해야 합니다. 설정을 바꾸지 않은 기존 앱은 AAF 검사기 미설정 안내만 표시합니다.
 
 Mac Chrome에서 생성한 표준 AAF의 30000/1001 영상 2컷, 48000/1 오디오 1컷, 참조 ID/슬롯, 빈 구간과 DF 시작 프레임 107892를 확인했습니다. [업스트림의 고정 실제 AAF 샘플](https://github.com/markreidvfx/pyaaf2/blob/08dcc3dfe823ea5781db1cb657d9c2606557fcdc/tests/test_files/test_file_01.aaf)에서는 12트랙과 원본 23976/1000을 보고했고, 중첩 영상·효과 오디오 트랙을 단순 컷으로 표시하지 않았습니다. 원본과 프로젝트/미디어/출력에 변경 없음, URL 접근 감시 0건, 잘못된 파일·초과 크기·잘린 컨테이너 거부를 검증했습니다. 바이너리는 저장소에 넣지 않습니다.
+
+### 컷 스튜디오 오프라인 AAF의 수동 재연결
+
+**오프라인 AAF 원본 연결**은 컷 스튜디오 [오프라인 AAF 출력](AAF-OFFLINE-EXPORT.md)의 정확한 단순 구조만 지원합니다. 단일 컴포지션 내 24·25·30fps 무음 영상 컷 하나와 48kHz PCM16 WAV 컷 하나, 필요 시 선행 빈 구간 및 0 시작 논드롭 타임코드만 허용합니다. 미디어 로케이터 및 내장 미디어가 있으면 읽거나 가져오지 않고 파일을 거부합니다. 일반 AAF 구조 검사 기능과 달리 전환·효과·중첩·여러 소스를 변환하지 않습니다.
+
+현재 프로젝트 미디어에 이미 등록된 원본을 각각 직접 선택해야 합니다. 영상은 동일한 검증된 CFR과 전체 프레임 수, WAV는 정확한 전체 샘플 수가 일치해야 합니다. 길이가 같다고 파일 내용이 같다는 뜻은 아니며, 사용자가 원본을 확인하고 동의한 뒤에만 진행합니다. 처음 검사한 AAF와 적용할 AAF가 동일한지 파일 해시를 다시 확인합니다. 선택·취소·실패는 프로젝트를 저장하지 않으며, 적용 시 기존 프로젝트에는 손대지 않고 현재 캔버스 크기의 새 프로젝트를 만듭니다.
+
+```sh
+CUT_STUDIO_AAF_PYTHON="/absolute/optional/aaf-venv/bin/python" \
+  CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_QA_AAF_RELINK=1 node qa/test_aaf_export_browser.cjs
+```
+
+Mac Chrome에서 컷 스튜디오의 실제 AAF 출력물을 받아 수동 연결, 별도 저장·재열기, 편집점에서 브라우저 미리보기와 MP4/ProRes 출력을 확인했습니다. PCM은 샘플 단위 위치와 위상을 비교했고, 다른 FPS 영상이나 길이가 맞지 않는 WAV, 미디어 로케이터가 포함된 파일, 확인하지 않은 파일·변경된 파일 해시는 거부했습니다. 외부 편집기 또는 일반 AAF의 가져오기 호환은 확인하지 않았습니다.

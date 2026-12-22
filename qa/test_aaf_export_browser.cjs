@@ -31,7 +31,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    const receipt=await call('api/save',project);
    assert.ok(receipt.ok,await receipt.text());
    const saved=path.join(c.store,'projects',project.id+'.cutstudio.json'),projectBefore=fs.readFileSync(saved);
-   const inv=()=>fs.readdirSync(path.join(c.store,'media')).sort(),mediaBefore=inv();
+   const inv=()=>fs.readdirSync(path.join(c.store,'media')).sort();let mediaBefore=inv();
    const fixtureDir=path.join(c.store,'downloads');fs.mkdirSync(fixtureDir);
    const session=await p.createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:fixtureDir});
    await p.goto(c.info,{waitUntil:'networkidle0'});
@@ -75,6 +75,9 @@ with aaf2.open(sys.argv[1],'r') as f:
      assert.equal(denied.status,422);assert.equal((await denied.json()).reason,reason);
    }
    await p.click('#aaf-export-close');
+   if(process.env.CUT_STUDIO_QA_AAF_RELINK==='1'){
+     mediaBefore=await require('./aaf_relink_cases.cjs')({c,p,call,project,assets,output,video,wav});
+   }
    await p.click('#project-export');
    await p.waitForSelector('#export-link:not([hidden])',{timeout:45000});
    const reference=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));

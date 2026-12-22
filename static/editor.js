@@ -2996,6 +2996,7 @@
     }
   });
   window.CutStudioAAFExport?.mount(()=>project);
+  window.CutStudioAAFRelink?.mount({getProject:()=>project,safeToChange,loadProject,notify,json});
   window.CutStudioExchange?.mount({api,json,notify,getProject:()=>project,loadProject,safeToChange});
   window.CutStudioPSD?.mount({api,notify,getCanvas:()=>preview,getProjectId:()=>project.id,addAssets:assets=>mutate(()=>project.assets.push(...assets))});
   window.CutStudioPSDLayers?.mount({api,notify,

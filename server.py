@@ -42,8 +42,9 @@ import stabilization
 import color_proof
 import aaf_inspect
 import aaf_export
+import aaf_relink
 
-UI_ASSETS = {'aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -1708,6 +1709,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header('Content-Disposition','attachment; filename="cut-studio-offline-cuts.aaf"')
                 self.send_header('Content-Length',str(len(output)));self.end_headers();self.wfile.write(output)
                 return
+            if self.path in ('/api/exchange/aaf/relink-check','/api/exchange/aaf/relink-plan'):
+                if self.headers.get('Content-Type')!='application/octet-stream':
+                    self.close_connection=True
+                    return self.payload(415,{'reason':'format'})
+                if not 0<int(self.headers.get('Content-Length','0'))<=aaf_inspect.MAX_BYTES:
+                    self.close_connection=True
+                    return self.payload(413,{'reason':'limit'})
+                data=self.data(aaf_inspect.MAX_BYTES)
+                try:
+                    if self.path.endswith('/relink-check'):
+                        return self.payload(200,aaf_relink.check(data))
+                    if self.headers.get('X-AAF-Approve')!='1':return self.payload(422,{'reason':'consent'})
+                    draft=aaf_relink.relink(data,self.headers.get('X-AAF-Video',''),self.headers.get('X-AAF-Audio',''),
+                        self.headers.get('X-AAF-Size',''),self.headers.get('X-AAF-Revision',''),read_asset,validate)
+                    return self.payload(200,{'project':draft})
+                except aaf_inspect.InspectorError as exc:return self.payload(422,{'reason':str(exc)})
             if self.path=='/api/exchange/aaf/inspect':
                 if self.headers.get('Content-Type')!='application/octet-stream':
                     self.close_connection=True

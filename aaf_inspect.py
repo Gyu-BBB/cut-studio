@@ -23,13 +23,13 @@ class InspectorError(ValueError):
     pass
 
 
-def inspect(data):
+def inspect(data, *, offline=False):
     if not LOCK.acquire(blocking=False):raise InspectorError('limit')
-    try:return inspect_one(data)
+    try:return inspect_one(data,offline=offline)
     finally:LOCK.release()
 
 
-def inspect_one(data):
+def inspect_one(data, *, offline=False):
     if not data.startswith(CFBF) or not 512<=len(data)<=MAX_BYTES:
         raise InspectorError('format')
     configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
@@ -39,7 +39,7 @@ def inspect_one(data):
     with tempfile.TemporaryDirectory(prefix='cut-aaf-inspect-') as d:
         p=Path(d)/'document.aaf';p.write_bytes(data)
         try:
-            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p)],cwd=d,
+            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p),*(['--offline'] if offline else [])],cwd=d,
                 env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5)
         except (OSError,subprocess.TimeoutExpired) as exc:
             raise InspectorError('limit') from exc
@@ -47,8 +47,8 @@ def inspect_one(data):
         try:answer=json.loads(job.stdout)
         except ValueError as exc:raise InspectorError('structure') from exc
         if type(answer) is not dict:raise InspectorError('structure')
-        if answer.get('reason') in ('parser','limit','composition','structure'):raise InspectorError(answer['reason'])
-        if answer.get('mode')!='inspect-only':raise InspectorError('structure')
+        if answer.get('reason') in ('parser','limit','composition','structure','offline'):raise InspectorError(answer['reason'])
+        if answer.get('mode')!=('offline-cuts' if offline else 'inspect-only'):raise InspectorError('structure')
         return answer
 
 
@@ -160,6 +160,66 @@ def document(aaf2,p):
         return {'mode':'inspect-only','compositionId':uid(comp.mob_id),'tracks':tracks}
 
 
+def offline_document(aaf2,p):
+    from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
+    with aaf2.open(p,'r') as f:
+        if len(f.content.mobs)!=5 or len(f.content.essencedata):
+            raise InspectorError('offline')
+        comp=list(f.content.compositionmobs())
+        if len(comp)!=1 or len(comp[0].slots)!=3:raise InspectorError('offline')
+        composition=comp[0]
+        picture,sound,tc=composition.slots
+        def check(ok):
+            if not ok:raise InspectorError('offline')
+        fps=rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
+        check(fps in (24,25,30))
+        metas={}
+        seen={uid(composition.mob_id)}
+        for slot,key,kind,clock in [(picture,'video','Picture',fps),(sound,'audio','Sound',48_000)]:
+            check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
+            seq=slot.segment
+            check(type(seq) is c.Sequence and seq.media_kind==kind and len(seq.components) in (1,2))
+            parts=list(seq.components)
+            if len(parts)==2:check(type(parts[0]) is c.Filler and parts[0].media_kind==kind)
+            cut=parts[-1]
+            check(type(cut) is c.SourceClip and cut.media_kind==kind)
+            at=bounded(parts[0].length,1) if len(parts)==2 else 0
+            length=bounded(cut.length,1)
+            start=bounded(cut.start)
+            check(at+length==seq.length)
+            master=cut.mob
+            check(type(master) is m.MasterMob and len(master.slots)==1 and uid(master.mob_id) not in seen)
+            seen.add(uid(master.mob_id))
+            ms=master.slots[0]
+            check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
+            link=ms.segment
+            check(type(link) is c.SourceClip and link.start==0 and link.media_kind==kind)
+            source=link.mob
+            check(type(source) is m.SourceMob and len(source.slots)==1 and uid(source.mob_id) not in seen)
+            seen.add(uid(source.mob_id))
+            ss=source.slots[0]
+            desc=source.descriptor
+            check(type(desc) is e.ImportDescriptor)
+            prop=desc.get('Locator')
+            check(prop is None or len(prop)==0)
+            check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
+            terminal=ss.segment
+            check(type(terminal) is c.Filler and terminal.media_kind==kind)
+            full=bounded(terminal.length,1)
+            check(link.length==full and start+length<=full)
+            unit=clock//fps
+            check(clock%fps==0 and all(x%unit==0 for x in (at,start,length)))
+            if key=='audio':check((at//unit)*1000%fps==0)
+            metas[key]={'offset':at,'length':length,'sourceStart':start,'sourceTotal':full,
+                        'editRate':[clock,1],'unit':unit,'sourceId':uid(master.mob_id)}
+        check(len(seen)==5)
+        ending=max((v['offset']+v['length'])//v['unit'] for v in metas.values())
+        check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])
+        stamp=tc.segment
+        check(type(stamp) is c.Timecode and stamp.start==0 and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
+        return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending}
+
+
 if __name__=='__main__':
     import resource
     try:
@@ -167,7 +227,7 @@ if __name__=='__main__':
         import aaf2
         if aaf2.__version__!=PIN:raise InspectorError('parser')
         container_bounds(sys.argv[1])
-        result=document(aaf2,sys.argv[1])
+        result=offline_document(aaf2,sys.argv[1]) if sys.argv[2:]==['--offline'] else document(aaf2,sys.argv[1])
     except MemoryError:
         result={'reason':'limit'}
     except ImportError:

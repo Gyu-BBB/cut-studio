@@ -463,5 +463,5 @@
 .protected-project-open{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:6px;color:var(--text)}
 .protected-project-open:hover{text-decoration:underline}
 
-#aaf-inspect-dialog,#aaf-export-dialog{width:min(730px,calc(100vw - 24px));max-height:85dvh;overflow:auto;background:#1e1f27;color:var(--text);border:1px solid var(--line);border-radius:12px}
+#aaf-inspect-dialog,#aaf-export-dialog,#aaf-relink-dialog{width:min(730px,calc(100vw - 24px));max-height:85dvh;overflow:auto;background:#1e1f27;color:var(--text);border:1px solid var(--line);border-radius:12px}
 #aaf-inspect-tracks li{overflow-wrap:anywhere;margin-bottom:.35rem}

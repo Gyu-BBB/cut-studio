@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/aaf-inspector.js"></script><script defer src="/aaf-export.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/effect-packages.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/aaf-inspector.js"></script><script defer src="/aaf-relink.js"></script><script defer src="/aaf-export.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/effect-packages.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
 <script defer src="/compound-mask.js"></script>
 <script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/abr-brush.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion.js"></script><script defer src="/grd-gradient.js"></script><script defer src="/fill-layer.js"></script><script defer src="/pat-pattern.js"></script><script defer src="/atn-inspect.js"></script><script defer src="/premiere-preset-inspect.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/color-proof.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script>
 </head>
@@ -55,6 +55,7 @@
       <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
       <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
       <button id="aaf-export-open" type="button" aria-haspopup="dialog">오프라인 AAF 컷 내보내기</button>
+      <button id="aaf-relink-open" type="button" aria-haspopup="dialog">오프라인 AAF 원본 연결</button>
       <button id="aaf-inspect-open" type="button" aria-haspopup="dialog">AAF 구조 검사</button>
       <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
       <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
@@ -145,6 +146,20 @@
   <label><input id="aaf-export-approved" type="checkbox"><span id="aaf-export-ack"></span></label>
   <p id="aaf-export-status" role="status"></p>
   <button id="aaf-export-save" type="button" disabled>AAF 받기</button>
+</dialog>
+<dialog id="aaf-relink-dialog" aria-labelledby="aaf-relink-heading" aria-describedby="aaf-relink-note">
+  <header class="modal-head"><h2 id="aaf-relink-heading">오프라인 AAF 원본 연결</h2><button id="aaf-relink-close" type="button" aria-label="닫기">×</button></header>
+  <p id="aaf-relink-note"></p>
+  <label><span id="aaf-relink-label"></span><input id="aaf-relink-file" type="file" accept=".aaf"></label>
+  <div id="aaf-relink-choices" hidden>
+    <p id="aaf-relink-video-info"></p>
+    <label><span id="aaf-relink-video-label"></span><select id="aaf-relink-video"></select></label>
+    <p id="aaf-relink-audio-info"></p>
+    <label><span id="aaf-relink-audio-label"></span><select id="aaf-relink-audio"></select></label>
+    <label><input id="aaf-relink-confirm" type="checkbox"><span id="aaf-relink-ack"></span></label>
+  </div>
+  <p id="aaf-relink-status" role="status"></p>
+  <button id="aaf-relink-apply" type="button" disabled>새 프로젝트 만들기</button>
 </dialog>
 <dialog id="aaf-inspect-dialog" aria-labelledby="aaf-inspect-heading" aria-describedby="aaf-inspect-note">
   <header class="modal-head"><h2 id="aaf-inspect-heading">AAF 구조 검사</h2><button id="aaf-inspect-close" type="button" aria-label="닫기">×</button></header>
