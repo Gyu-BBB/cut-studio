@@ -3303,6 +3303,30 @@ class ShotPlanRow(TypedDict):
     timelineOutFrameExclusive: int
 
 
+class ProjectEffectReviewArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+
+
+class ProjectEffectReviewCounts(TypedDict):
+    malformed_effect_entry: int
+    unsupported_effect_type: int
+    malformed_effect_stack: int
+    unavailable_plugin_reference: int
+
+
+class ProjectEffectReview(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    scope: Literal['native_open_effect_findings']
+    resourceAvailabilityChecked: Literal[False]
+    examinedClipCount: int
+    affectedClipCount: int
+    effectFindingCount: int
+    counts: ProjectEffectReviewCounts
+
+
 class MissingRelinkArguments(TypedDict):
     project_id: ProjectId
     missing_asset_id: ProjectId
@@ -3858,6 +3882,8 @@ class ScopedToolServer(MCPServer):
             PcmPlacementArguments.__required_keys__, 'INVALID_PCM_PLACEMENT_ARGUMENTS'),
         'list_shot_sources': (TypeAdapter(ShotCatalogArguments),
             ShotCatalogArguments.__required_keys__, 'INVALID_SHOT_SOURCE_ARGUMENTS'),
+        'inspect_project_effect_recovery': (TypeAdapter(ProjectEffectReviewArguments),
+            ProjectEffectReviewArguments.__required_keys__, 'INVALID_PROJECT_EFFECT_REVIEW_ARGUMENTS'),
         'preview_missing_media_relink': (TypeAdapter(MissingRelinkArguments),
             MissingRelinkArguments.__required_keys__, 'INVALID_MISSING_RELINK_ARGUMENTS'),
         'apply_approved_missing_media_relink_copy': (TypeAdapter(MissingRelinkArguments),
@@ -4027,6 +4053,7 @@ def create_server(
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
+    allow_project_effect_review=False,
     allow_missing_relink_copy=False,
     allow_av_detach_preview=False,
     allow_av_detach_copy=False,
@@ -4204,6 +4231,7 @@ def create_server(
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
+        allow_project_effect_review,
         allow_missing_relink_copy,
         allow_av_detach_preview,
         allow_av_detach_copy,
@@ -4369,6 +4397,7 @@ def create_server(
         'Cut Studio Approved Export Range Marks Copy' if allow_export_marks_copy else
         'Cut Studio Approved AV Assembly Copy' if allow_av_copy else
         'Cut Studio Approved PCM Placement Copy' if allow_pcm_copy else
+        'Cut Studio Scoped Project Effect Review' if allow_project_effect_review else
         'Cut Studio Approved Missing Media Relink Copy' if allow_missing_relink_copy else
         'Cut Studio Approved AV Detach Copy' if allow_av_detach_copy else
         'Cut Studio Approved Three Point Insert Copy' if allow_three_point_insert_copy else
@@ -5156,6 +5185,16 @@ def create_server(
             """Create one new native private project with an exact approved PCM placement."""
             try:return store.apply_approved_pcm_placement_copy(project_id,track_id,source_slot,source_in_sample,
                 source_out_sample_exclusive,destination_start_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_project_effect_review:
+        from mcp_project_effect_review import ProjectEffectReviewStore
+        if not isinstance(store,ProjectEffectReviewStore):raise TypeError('Explicit project-effect review scope required')
+
+        @server.tool(annotations=safety)
+        def inspect_project_effect_recovery(project_id:ProjectId,expected_revision:Revision)->ProjectEffectReview:
+            """Read only bounded counts of native open-effect findings on the exact operator-scoped revision."""
+            try:return store.inspect_project_effect_recovery(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_missing_relink_copy:
@@ -6757,6 +6796,8 @@ def main():
     modes.add_argument('--approve-pcm-placement-copy',nargs=7,action='append',metavar=(
                        'SOURCE_ID','TRACK_ID','SOURCE_SLOT','IN_SAMPLE','OUT_SAMPLE','DEST_FRAME','REVISION'),
                        help='Allow one exact frame-aligned PCM placement in a private new project only.')
+    modes.add_argument('--scope-project-effect-review',nargs=2,action='append',
+                       metavar=('PROJECT','REVISION'),help='Scope read-only native open-effect counts to one saved revision.')
     modes.add_argument('--approve-missing-media-relink-copy',nargs=4,action='append',
                        metavar=('PROJECT','MISSING_ASSET','REPLACEMENT_ASSET','REVISION'),
                        help='Approve one exact saved missing video relink; no media is opened.')
@@ -7349,6 +7390,11 @@ def main():
             if any(not s.isascii() or not s.isdecimal() or len(s)>8 for s in (slot,start,end,at)):
                 raise ReadFault('INVALID_PCM_PLACEMENT_APPROVAL')
             store=ApprovedPcmPlacementStore(args.data_root,pid,tid,int(slot),int(start),int(end),int(at),rev)
+        elif args.scope_project_effect_review is not None:
+            from mcp_project_effect_review import ProjectEffectReviewStore
+            if len(args.scope_project_effect_review)!=1:
+                raise ReadFault('INVALID_PROJECT_EFFECT_REVIEW_SCOPE')
+            store=ProjectEffectReviewStore(args.data_root,tuple(args.scope_project_effect_review[0]))
         elif args.approve_missing_media_relink_copy is not None:
             from mcp_missing_relink import ApprovedMissingRelinkStore
             if len(args.approve_missing_media_relink_copy)!=1:
@@ -7959,6 +8005,7 @@ def main():
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
+                      allow_project_effect_review=args.scope_project_effect_review is not None,
                       allow_missing_relink_copy=args.approve_missing_media_relink_copy is not None,
                       allow_av_detach_preview=args.enable_av_detach_preview,
                       allow_av_detach_copy=args.approve_av_detach_copy is not None,

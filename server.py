@@ -61,6 +61,7 @@ import color_proof
 import aaf_inspect
 import aaf_export
 import aaf_relink
+from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, SUPPORTED_EFFECTS, effect_findings
 
 UI_ASSETS = {'fractional-entry.js','apple-eq.js','marker-placement.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
@@ -187,12 +188,8 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-MIRROR_EFFECTS={'mirrorHorizontal':'hflip','mirrorVertical':'vflip'}
-RGB_ROUTE='rgbChannelRoute'
 RGB_ROUTE_PARAMS=('fromRed','fromGreen','fromBlue')
-BINARY_THRESHOLD='binaryThreshold'
 BINARY_PIXEL_BUDGET=150_000_000
-SUPPORTED_EFFECTS={BINARY_THRESHOLD,RGB_ROUTE,'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS | MIRROR_EFFECTS.keys()
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -336,15 +333,8 @@ def inspect_project(p):
             f=DATA/'luts'/(lid+'.cube') if lid else None
             if not f or not f.is_file() or f.is_symlink():
                 issues.append({'kind':'lut','name':slug(c.get('lutName'),'LUT'),'clipId':cid,'block':False})
-        effects=c.get('effects',[])
-        if isinstance(effects,list):
-            for fx in effects:
-                if not isinstance(fx,dict) or not isinstance(fx.get('type'),str) or fx['type'] not in SUPPORTED_EFFECTS:
-                    label=slug(fx.get('name') or fx.get('type'),'효과') if isinstance(fx,dict) else '효과'
-                    issues.append({'kind':'effect','name':label,'clipId':cid,'block':False})
-        elif effects:issues.append({'kind':'effect','name':'효과','clipId':cid,'block':False})
-        if c.get('pluginId'):
-            issues.append({'kind':'effect','name':slug(c.get('pluginId'),'효과'),'clipId':cid,'block':False})
+        for _, label in effect_findings(c,include_labels=True):
+            issues.append({'kind':'effect','name':slug(label,'효과'),'clipId':cid,'block':False})
     return {'missing':missing,'issues':issues[:500]}
 
 def relink_copy(q):
