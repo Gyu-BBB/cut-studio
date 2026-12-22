@@ -2191,6 +2191,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/blend-pair':
                 import psd_blend_import
                 return psd_blend_import.dispatch(self,store_media)
+            if self.path=='/api/psd/rgb16-copy':
+                import psd_rgb16_copy
+                return psd_rgb16_copy.dispatch(self,store_media,MEDIA)
             if self.path=='/api/psd/masked-layers':
                 return psd_layers.dispatch(self,store_media,allow_mask=True)
             if self.path=='/api/psd/layers':

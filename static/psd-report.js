@@ -28,6 +28,8 @@
       blend_pair_unsupported:'같은 크기의 캔버스에서 네이티브 sRGB 곱하기·스크린 쌍만 가져올 수 있어요.',
       blend_pair_ready:'두 픽셀 레이어와 위 레이어의 혼합 모드를 보존해요.',
       blend_pair_intro:'레이어를 합치지 않고 가져옵니다. 원본 PSD는 그대로입니다.',
+      rgb16_copy_block:'같은 크기의 빈 캔버스에서 Mac sRGB 프로필이 내장된 기본 RGB 16비트 PSD 픽셀 레이어만 지원해요.',
+      rgb16_copy_notice:'각 레이어의 RGB와 투명도를 8비트로 반올림합니다. 16비트 정밀도는 가져오지 않으며, 원본 파일은 그대로예요.',
       raster_matte:'레이어 본체와 알파 매트를 따로 가져와요.',positioned_raster_matte:'마스크 위치와 바깥 영역의 기본값을 전체 크기 알파 매트에 옮겨요. 원래 PSD 마스크 사각형은 별도로 보존하지 않아요.',one_simple_mask:'전체 크기 이미지에 붙은 단순 래스터 마스크 하나만 지원해요.',
       mask_canvas:'PSD와 프로젝트의 크기가 같아야 해요.',mask_color:'이 ICC 프로파일은 편집할 수 있는 마스크 가져오기에서 지원하지 않아요.',
       layer_mask:'레이어 마스크',vector:'벡터 레이어 또는 획',adjustment:'조정 레이어 또는 채우기',
@@ -66,6 +68,8 @@
       blend_pair_unsupported:'Only the native sRGB Multiply/Screen pair on a matching canvas can be imported.',
       blend_pair_ready:'Both raster layers and the upper blend mode will be preserved.',
       blend_pair_intro:'Import as separate layers. The original PSD is unchanged.',
+      rgb16_copy_block:'Requires same canvas size and basic RGB16 PSD raster layers with the embedded trusted Mac sRGB profile.',
+      rgb16_copy_notice:'Each layer’s RGB and alpha samples are rounded to 8 bits. 16-bit precision is not retained; the original document stays unchanged.',
       raster_matte:'Import the layer and alpha matte separately.',positioned_raster_matte:'Mask placement and outside coverage are mapped into a full-canvas alpha matte. The original rectangle is not retained as PSD metadata.',one_simple_mask:'One simple raster mask on a full-canvas image is required.',
       mask_canvas:'PSD and project dimensions must match.',mask_color:'This ICC profile is not supported for editable masks.',
       layer_mask:'Layer mask',vector:'Vector layer or stroke',adjustment:'Adjustment or fill layer',
@@ -126,7 +130,7 @@
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
       const masked=mode==='masked-layers',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
-      const choices=psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
+      const choices=mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
@@ -143,12 +147,12 @@
     let consent=false;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='masked-layers'||mode==='blend-pair'||mode==='folder-children'){
+      if(mode==='masked-layers'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
       if(consent)headers['X-PSD-Confirm-Loss']='1';
-      const result=await fetch(mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      const result=await fetch(mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){

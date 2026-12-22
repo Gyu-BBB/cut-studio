@@ -1,0 +1,31 @@
+# PSD RGB16 as separate 8-bit layer copies
+
+On an empty matching timeline, **PSD 16-bit → 8-bit layers** explicitly
+converts a supported PSD to one to three independent editable image tracks.
+The initial inspection does not create media, and requires acceptance of
+precision loss. The source file is untouched; this is not a 16-bit editing
+mode or Photoshop save round-trip.
+
+The accepted subset is PSD v1, a normal RGB16 document with a single exact
+local Mac sRGB ICC resource and a standard global `Lr16` layer table with no
+other global layer data. Source pixels can be raw planar or PackBits. Layer
+names, stack order, in-canvas placement, visibility, and independent layer
+opacity are retained. Masks, adjusted or vector layers, blends, unknown
+profiles/metadata, PSB, CMYK, wide gamut, 32-bit data, ZIP channels and
+out-of-canvas layers are not accepted by this path. Limits: 24 MiB input,
+2 million canvas pixels, three layers. The embedded composite is not used to
+generate these layers.
+
+The [Adobe PSD file specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+defines the layer table and channel data. The importer rounds unsigned
+big-endian 16-bit straight components independently with `(value + 128) // 257`,
+carries the original sRGB ICC onward unchanged, and does not apply a gamut
+or gamma conversion. Alpha is rounded separately, not premultiplied before
+quantization. The separate layer opacity is not baked into RGBA.
+
+`qa/test_psd_rgb16_browser.cjs` uses a synthetic source with actual 16-bit
+sample differences, raw and PackBits sections, partial alpha, an invisible
+layer, and independently generated 16-bit composite. FFmpeg decodes its
+16-bit original composite as a reference, while benchmark checks use decoded
+individual app PNGs and ICC bytes, visual PNG output, and actual opacity
+edit/save/reopen in Mac Chrome. Adobe Photoshop itself was not exercised.
