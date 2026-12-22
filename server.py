@@ -575,6 +575,11 @@ def file_input(ext):
     if ext in IMG_EXT:return ['-protocol_whitelist','file','-f','image2','-pattern_type','none']
     return ['-protocol_whitelist','file','-f',PROBE_FMT[ext]]
 
+def private_mp4_input(ext):
+    if ext!='.mp4':raise ValueError('Private MP4 staging required')
+    return file_input(ext)+['-enable_drefs','0','-use_absolute_path','0']
+
+
 def exchange_project(raw, *, linked_xml=False):
     project=validate(raw)
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
@@ -713,7 +718,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     ext=source_ext or Path(name).suffix.lower()
     if private_mp4_import and (media_dir==MEDIA or ext!='.mp4'):
         raise ValueError('Private MP4 staging required')
-    input_args=file_input(ext)+(['-enable_drefs','0','-use_absolute_path','0'] if private_mp4_import else [])
+    registration_input=private_mp4_input if private_mp4_import else file_input
+    input_args=registration_input(ext)
     result=subprocess.run([FFPROBE,'-v','error',*input_args,'-show_streams','-show_format','-of','json',str(source)],capture_output=True,timeout=30)
     if result.returncode: raise ValueError('이 파일을 영상·이미지·오디오로 읽을 수 없어요.')
     d=json.loads(result.stdout); streams=d.get('streams',[])
@@ -754,9 +760,9 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         if reverse_info:
             asset['reverseSource']=reverse_info
             if len(videos)==1 and sum(s.get('codec_type')=='audio' for s in streams)==1:
-                samples=clip_retime.reverse_audio_proof(target,primary_audio,reverse_info,FFPROBE,file_input)
+                samples=clip_retime.reverse_audio_proof(target,primary_audio,reverse_info,FFPROBE,registration_input)
                 if samples:asset['reverseAudioSamples']=samples
-        eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,file_input)
+        eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,registration_input)
         if eligible_rgb:asset['rgbVideoSource']=eligible_rgb
     if pcm:=aaf_export.pcm_metadata(d,kind,ext):
         asset['aafPcmSource']=pcm
@@ -793,11 +799,12 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         preview=f'{id_}-preview.m4a'
         output_args=['-map',f"0:{primary_audio['index']}",'-vn','-c:a','aac','-profile:a','aac_low','-ac','2','-b:a','160k','-movflags','+faststart']
     if preview:
+        if private_mp4_import:raise ValueError('Private MP4 registration cannot create a preview derivative')
         temp_target=media_dir/preview
         try:
             rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*(['-copyts'] if native_webm else []),*input_args,'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=preview_timeout)
             if (rc.returncode or not temp_target.is_file() or temp_target.stat().st_size<128 or
-                    native_webm and not webm_clock.verify_video_preview(target,temp_target,FFPROBE,file_input)):
+                    native_webm and not webm_clock.verify_video_preview(target,temp_target,FFPROBE,registration_input)):
                 raise ValueError('브라우저에서 재생할 미리보기로 변환하지 못했어요.')
         except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
             temp_target.unlink(missing_ok=True)

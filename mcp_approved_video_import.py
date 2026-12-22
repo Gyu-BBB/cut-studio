@@ -30,10 +30,9 @@ def _fingerprint(source):
 
 
 def _probe(source):
-    from server import FFPROBE, browser_aac, file_input
+    from server import FFPROBE, browser_aac, private_mp4_input
     import hdr_color
-    result=subprocess.run([FFPROBE,'-v','error',*file_input('.mp4'),
-                           '-enable_drefs','0','-use_absolute_path','0',
+    result=subprocess.run([FFPROBE,'-v','error',*private_mp4_input('.mp4'),
                            '-max_streams','2','-show_streams','-show_format',
                            '-of','json',str(source)],capture_output=True,timeout=8)
     if result.returncode or len(result.stdout)>MAX_METADATA:
@@ -107,10 +106,13 @@ class ApprovedVideoImportStore(ProjectStore):
                     asset=store_media(source,asset_id,'승인된 영상.mp4',media_dir=temp,source_ext='.mp4',preview_timeout=8,private_mp4_import=True)
                     payload=temp/(asset_id+'.mp4')
                     metadata=temp/(asset_id+'.json')
-                    if (asset.get('type')!='video' or asset.get('previewFilename') or asset.get('duration',0)>MAX_DURATION
-                        or _fingerprint(payload)!=digest):
-                        raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
                     doc=json.loads(metadata.read_text(encoding='utf-8'))
+                    if (type(doc) is not dict or {'previewFilename','previewUrl'} & doc.keys()
+                        or doc.get('filename')!=asset_id+'.mp4'
+                        or any(doc.get(key)!=asset.get(key) for key in ('id','type','duration','width','height'))
+                        or asset.get('id')!=asset_id or asset.get('type')!='video'
+                        or not 0<asset.get('duration',0)<=MAX_DURATION or _fingerprint(payload)!=digest):
+                        raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
                     doc['mcpApprovedVideoImport']=True
                     write_json(metadata,doc)
                     self._publish(asset_id,((payload,'.mp4',MAX_BYTES),(metadata,'.json',MAX_METADATA)))
