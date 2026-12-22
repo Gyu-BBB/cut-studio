@@ -35,10 +35,11 @@ def inspect(data, capacity):
             from psb_composite import inspect as inspect_psb, PSBError
             report["format"]="PSB"
             try:
-                plan=inspect_psb(data)
+                plan=inspect_psb(data,report_layers=True)
             except PSBError as exc:
                 note(exc.code);return report
             report["canFlatten"]=True
+            report["layerRecords"]=plan.layer_records
             note("psb",warning=True)
             note("psb_layers")
             if plan.metadata:note("document_metadata",warning=True)

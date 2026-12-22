@@ -69,6 +69,25 @@ class PSBTests(unittest.TestCase):
                 self.assertFalse(report['canFlatten'])
                 self.assertEqual(report['issues'][0]['code'],reason)
 
+    def test_advisory_primary_layer_record_bounds(self):
+        base=fixture()
+        def wrap(info):
+            section=struct.pack('>Q',len(info))+info+bytes(4)
+            return base[:34]+struct.pack('>Q',len(section))+section+base[42:]
+        pixels=bytes((0,0,30,0,0,40,0,0,50))
+        spec=struct.pack('>iiiiH',0,0,1,1,3)
+        chans=b''.join(struct.pack('>hQ',i,3) for i in range(3))
+        blend=struct.pack('>4s4sBBBBI',b'8BIM',b'norm',255,0,0,0,0)
+        record=spec+chans+blend
+        known=psd_report.inspect(wrap(struct.pack('>h',-1)+record+pixels+bytes(3)),12)
+        self.assertEqual(known['layerRecords'],1)
+        self.assertTrue(psd_report.blocked(known) and known['canFlatten'])
+        for bad in (struct.pack('>h',513),struct.pack('>h',1)+record+pixels[:-1],
+                    struct.pack('>h',1)+record+pixels+b'x',struct.pack('>h',1)+record+pixels+bytes(4)):
+            invalid=psd_report.inspect(wrap(bad),12)
+            self.assertIsNone(invalid['layerRecords'])
+            self.assertTrue(psd_report.blocked(invalid) and invalid['canFlatten'])
+
     def test_bad_packed_pixels_refused(self):
         blob=bytearray(fixture(raw=False));blob[-2:-1]=bytes((249,))
         with tempfile.TemporaryDirectory() as d, self.assertRaises(psb.PSBError) as e:

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const words={
-    ko:{title:'PSD·PSB 가져오기 검사', document:'문서', count:'레이어 {0}개',unknown:'레이어 수 확인 불가',
+    ko:{title:'PSD·PSB 가져오기 검사', document:'문서', count:'레이어 {0}개',recordCount:'원본 레이어 레코드 {0}개 (편집 가능한 레이어 수 아님)',unknown:'레이어 수 확인 불가',
       layer:'레이어 {0}',blocked:'편집 가능한 레이어로 가져오지 않았어요. 프로젝트는 바뀌지 않았습니다.',
       loss:'계속하면 아래 정보는 가려지거나 변환됩니다. 원본 PSD는 그대로입니다.',
       flat:'합성 이미지로 가져오면 각 레이어·편집 효과·스마트 오브젝트가 별도로 남지 않습니다.',
@@ -21,7 +21,7 @@
       document_metadata:'문서 설정·레이어 컴프 같은 편집 메타데이터는 유지하지 않아요.',
       structure:'PSD 구조를 끝까지 확인하지 못했어요.',raster_data:'픽셀 데이터를 읽지 못했어요.'
     },
-    en:{title:'PSD/PSB import report',document:'Document',count:'{0} layers',unknown:'Layer count unavailable',
+    en:{title:'PSD/PSB import report',document:'Document',count:'{0} layers',recordCount:'{0} source layer records (not the editable layer count)',unknown:'Layer count unavailable',
       layer:'Layer {0}',blocked:'No editable layers were imported. The project is unchanged.',
       loss:'Continuing will omit or convert the information listed below. Your original PSD stays untouched.',
       flat:'A composite is a single image. Individual layers, editable effects, and smart objects are not retained.',
@@ -52,7 +52,9 @@
       d.setAttribute('aria-labelledby',title.id);
       const issue=blocked(report);
       const doc=[report.mode,report.depth?report.depth+'-bit':null,report.width&&report.height?report.width+' × '+report.height:null].filter(Boolean).join(' · ');
-      const stats=el('p',(doc?t.document+': '+doc+' · ':'')+(Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown));
+      const count=Number.isInteger(report.layerRecords)?t.recordCount.replace('{0}',report.layerRecords):
+        Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown;
+      const stats=el('p',(doc?t.document+': '+doc+' · ':'')+count);
       const intro=el('p',mode==='composite'?t.flat:issue?t.blocked:t.loss);
       const profile=report.iccProfile;
       const color=profile?el('p',['ICC: '+(profile.state==='srgb'?'sRGB':(t['icc_'+profile.state]||t.icc_unverified)),
