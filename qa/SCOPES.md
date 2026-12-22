@@ -28,3 +28,27 @@ general viewer/export equivalence, HDR, broadcast range or encoder QC.
 compares all 768 counts with the actual Mac Chrome viewer on known black/white
 patches and checks the actual native scope plot. The independent RGB PNG
 math test verifies distinct channel codes, a tied red peak and exact counts.
+
+### Bounded local MCP luminance waveform (COL-04)
+
+`--approve-frame-luma-waveform PROJECT FRAME ASSET REVISION SOURCE_SHA256`
+adds one local read-only `get_approved_luma_waveform` call. This reuses the
+same private, hash-pinned opaque native 720p30 composition as the histogram
+mode. It returns only the sparse per-column counts over 64 brightness levels
+and the first/99th percentile as percentages of display code (not IRE).
+Each sampled RGB channel is bilinearly sampled, and the rounded nonlinear
+Rec.709 display-luma formula and quantization match the native scope math.
+
+The measurement is from the temporary native composed frame, not the video
+element or the encoder. The approved source and project are unchanged, and
+no image, frame, file path or export is returned/published. Renderer and browser
+can differ for untagged video, color conversion, or antialiasing at detailed
+edges. This is not universal viewer equivalence, broadcast legal range, HDR,
+or a chroma/vector scope.
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_luma_scope_browser.cjs`
+verifies all 180×64 bins, the actual native plotted trace and the readout
+against Mac Chrome, for correctly tagged Rec.709 test bars. Known dominant
+levels were 13/39/4/63 and the percentiles were P1=7%, P99=99%. The official
+SDK test additionally checks exact scope, source digest, no file output and
+rejection of unauthorized or repeated requests.

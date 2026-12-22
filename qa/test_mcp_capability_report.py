@@ -17,7 +17,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-png-sequence',
     '--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
-    '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
+    '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
@@ -160,6 +160,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-range-render-job':('project','2','7','mp4',rev),
                 '--approve-range-render':('project','2','7','mp4',rev),
                 '--approve-multicam-alignment':('project','group',rev),
+                '--approve-frame-luma-waveform':('project','2','asset',rev,'1'*64),
                 '--approve-frame-histogram':('project','2','asset',rev,'1'*64),
                 '--approve-clip-waveform':('project','clip','asset','2','7',rev,'1'*64),
                 '--approve-source-thumbnail':('project','v1','2','asset','2',rev,'1'*64),

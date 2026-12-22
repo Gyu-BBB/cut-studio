@@ -16,19 +16,23 @@ COLS,ROWS=180,100
 WIDTH,HEIGHT=1280,720
 
 
-def _rgb_histogram(image):
-    # Decode one locally generated native PNG, sample pixel centers without
-    # interpolation, and count display codes exactly as the browser histogram.
+def _read_opaque_rgba(image, fault_prefix):
+    """Decode one locally generated native opaque PNG, never returning pixels over MCP."""
     try:
         outcome=subprocess.run([FFMPEG,'-v','error','-nostdin','-max_alloc','16777216','-threads','1',
             '-protocol_whitelist','file','-f','png_pipe','-c:v','png','-i',str(image),
             '-map','0:v:0','-an','-sn','-dn','-frames:v','1','-threads','1',
             '-pix_fmt','rgba','-f','rawvideo','pipe:1'],capture_output=True,timeout=5,check=True)
     except (OSError,subprocess.SubprocessError):
-        raise ReadFault('HISTOGRAM_SAMPLE_UNAVAILABLE') from None
+        raise ReadFault(fault_prefix+'_SAMPLE_UNAVAILABLE') from None
     raw=outcome.stdout
     if len(raw)!=WIDTH*HEIGHT*4 or any(a!=255 for a in raw[3::4]):
-        raise ReadFault('HISTOGRAM_REQUIRES_OPAQUE_COMPOSITE')
+        raise ReadFault(fault_prefix+'_REQUIRES_OPAQUE_COMPOSITE')
+    return raw
+
+
+def _rgb_histogram(image):
+    raw=_read_opaque_rgba(image,'HISTOGRAM')
     counts=[[0]*256 for _ in range(3)]
     for y in range(ROWS):
         row=((2*y+1)*HEIGHT//(2*ROWS))*WIDTH
@@ -39,9 +43,10 @@ def _rgb_histogram(image):
     return counts,[max(range(256),key=c.__getitem__) for c in counts]
 
 
-class ApprovedHistogramStore(ApprovedRangeRenderStore):
+class ApprovedOpaqueFrameAnalysisStore(ApprovedRangeRenderStore):
     """Uses existing private frame renderer, never its publication path."""
 
+    fault_prefix=None
     limits=RenderProofLimits(project_frames=60,range_frames=1,asset_seconds=2)
 
     def __init__(self,root,approval):
@@ -50,19 +55,19 @@ class ApprovedHistogramStore(ApprovedRangeRenderStore):
         if (type(frame) is not int or not 0<=frame<self.limits.project_frames
             or not isinstance(revision,str) or not REVISION.fullmatch(revision)
             or not isinstance(digest,str) or not DIGEST.fullmatch(digest)):
-            raise ReadFault('INVALID_HISTOGRAM_APPROVAL')
+            raise ReadFault('INVALID_'+self.fault_prefix+'_APPROVAL')
         ProjectStore.__init__(self,root,pin_media=True)
         try:self._privacy()
         except ReadFault:
             self.close()
             raise
-        self.hist_approval=approval
+        self.scope_approval=approval
         self.approval=(pid,frame,frame+1,FRAME_PNG_PRESET,revision)
         self.used=False
 
     def _privacy(self):
         if not _private(self._fd) or not _private(self._media_fd):
-            raise ReadFault('HISTOGRAM_ROOT_NOT_PRIVATE')
+            raise ReadFault(self.fault_prefix+'_ROOT_NOT_PRIVATE')
 
     def _stage(self,asset,path,digest):
         fd=self._media_fd
@@ -72,31 +77,31 @@ class ApprovedHistogramStore(ApprovedRangeRenderStore):
         if (_technical_fields(asset)!=_technical_fields(row) or kind!='video' or has_audio
             or not 0<duration<=2 or (w,h)!=(WIDTH,HEIGHT) or row.get('filename')!=aid+'.mp4'
             or row.get('previewFilename') or row.get('colorConversion')):
-            raise ReadFault('HISTOGRAM_SOURCE_UNSUPPORTED')
+            raise ReadFault(self.fault_prefix+'_SOURCE_UNSUPPORTED')
         name=aid+'.mp4'
         before=os.stat(name,dir_fd=fd,follow_symlinks=False)
         if not _ordinary(before) or before.st_uid!=os.geteuid() or before.st_size>CAP_BYTES:
-            raise ReadFault('HISTOGRAM_SOURCE_UNAVAILABLE')
+            raise ReadFault(self.fault_prefix+'_SOURCE_UNAVAILABLE')
         with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as src,path.open('xb') as copy:
             if _signature(os.fstat(src.fileno()))!=_signature(before):
-                raise ReadFault('HISTOGRAM_SOURCE_CHANGED')
+                raise ReadFault(self.fault_prefix+'_SOURCE_CHANGED')
             _copy_bytes(src,copy,before.st_size,CAP_BYTES)
             if _signature(os.fstat(src.fileno()))!=_signature(before):
-                raise ReadFault('HISTOGRAM_SOURCE_CHANGED')
+                raise ReadFault(self.fault_prefix+'_SOURCE_CHANGED')
         if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before) or _source_metadata(fd,aid)!=row:
-            raise ReadFault('HISTOGRAM_SOURCE_CHANGED')
+            raise ReadFault(self.fault_prefix+'_SOURCE_CHANGED')
         if _fingerprint(path)!=digest:
-            raise ReadFault('HISTOGRAM_DIGEST_MISMATCH')
+            raise ReadFault(self.fault_prefix+'_DIGEST_MISMATCH')
         from mcp_approved_video_import import _probe
         _probe(path)
 
         _verify_staged_mp4(path,row,self.limits)
         return {k:row[k] for k in ('id','type','width','height','duration','hasAudio')},path
 
-    def get_approved_frame_histogram(self,project_id,timeline_frame,expected_revision):
-        pid,frame,aid,revision,digest=self.hist_approval
+    def _analyze(self,project_id,timeline_frame,expected_revision):
+        pid,frame,aid,revision,digest=self.scope_approval
         if type(timeline_frame) is not int or (project_id,timeline_frame,expected_revision)!=(pid,frame,revision):
-            raise ReadFault('HISTOGRAM_NOT_APPROVED')
+            raise ReadFault(self.fault_prefix+'_NOT_APPROVED')
         with self._lock:
             if self.used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._privacy()
@@ -111,23 +116,34 @@ class ApprovedHistogramStore(ApprovedRangeRenderStore):
                 or any(project.get(k) for k in ('trackColorAdjustment','trackAdjustment','nestedSequences','multicamGroups'))
                 or any(project['clips'][0].get(k) for k in ('reverseVideo','freezeAt','speedCurve','frameInterpolation'))
                 or project['clips'][0].get('ratePercent',100)!=100 or project['clips'][0].get('opacity',1)!=1):
-                raise ReadFault('HISTOGRAM_PROJECT_SCOPE')
+                raise ReadFault(self.fault_prefix+'_PROJECT_SCOPE')
             self.used=True
             try:
-                with tempfile.TemporaryDirectory(prefix='cut-mcp-histogram-',dir='/tmp') as temporary:
+                with tempfile.TemporaryDirectory(prefix='cut-mcp-frame-scope-',dir='/tmp') as temporary:
                     folder=Path(temporary)
                     staged=self._stage(project['assets'][0],folder/'source.mp4',digest)
                     archive=folder/'frame.zip'
                     self._encode(project,{aid:staged},(frame,frame+1),archive)
                     image=folder/'frame.png'
                     _verify_job_frame_png(archive,image,frame)
-                    counts,dominant=_rgb_histogram(image)
+                    result=self._measure(image,frame)
                     self._privacy()
                     if self._read(pid)[0]['revision']!=revision:
                         raise ReadFault('REVISION_MISMATCH')
             except ReadFault:raise
             except (ValueError,OSError,TypeError,KeyError):
-                raise ReadFault('HISTOGRAM_SAMPLE_UNAVAILABLE') from None
-            return {'kind':'approved_frame_rgb_histogram','timelineFrame':frame,'fps':30,
-                    'sampleWidth':COLS,'sampleHeight':ROWS,'dominantRGB':dominant,
-                    'rgbCounts':counts,'basis':'native_opaque_sdr_composite_8bit'}
+                raise ReadFault(self.fault_prefix+'_SAMPLE_UNAVAILABLE') from None
+            return result
+
+
+class ApprovedHistogramStore(ApprovedOpaqueFrameAnalysisStore):
+    fault_prefix='HISTOGRAM'
+
+    def get_approved_frame_histogram(self,project_id,timeline_frame,expected_revision):
+        return self._analyze(project_id,timeline_frame,expected_revision)
+
+    def _measure(self,image,frame):
+        counts,dominant=_rgb_histogram(image)
+        return {'kind':'approved_frame_rgb_histogram','timelineFrame':frame,'fps':30,
+                'sampleWidth':COLS,'sampleHeight':ROWS,'dominantRGB':dominant,
+                'rgbCounts':counts,'basis':'native_opaque_sdr_composite_8bit'}
