@@ -280,7 +280,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
             if isinstance(exc,ReadFault):raise
             raise ReadFault('LOCAL_RENDER_FAILED') from None
 
-    def _publish(self, output, project_id, expected_revision):
+    def _publish(self, output, project_id, expected_revision, *, check_inputs=None):
         fd=self._render_output_fd
         final_id=uuid4().hex
         tmp='.'+uuid4().hex+'.pending'
@@ -295,6 +295,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
             if self._read(project_id)[0]['revision']!=expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
+            if check_inputs is not None:check_inputs()
             os.link(tmp,final_id+JOB_FORMATS[self.approval[3]],src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
         finally:
             os.unlink(tmp,dir_fd=fd)

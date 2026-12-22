@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-proxy-original-render',('render_approved_proxy_original',),'approved_render_proof',True,True,'One tiny exact native original-only MP4 range with separately SHA-approved proxy available but not decoded.'),
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
     ('--approve-short-proxy',('apply_approved_short_proxy',),'approved_short_proxy_only',True,True,'One exact private 320x180 H.264 MP4 proxy up to one second; no overwrite or asset data returned.'),
@@ -246,6 +247,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('original_render_with_proxy','bounded','One tiny 720p30 H.264/AAC native source range with two exact hashes; proxy can never supply output samples.'),
     ('native_small_png_sequence','bounded','Two to four fixed-hash same-size PNGs at 24 or 30 fps, native lossless video and browser preview registration.'),
     ('native_source_technical_inspection','bounded','Redacted format and declared clock facts on one exact registered saved video; no decoder or playback claim.'),
     ('short_native_proxy_generation','bounded','One exact approved and validated short native proxy; no general proxy queue, cancellation, thumbnail or other file reads.'),
