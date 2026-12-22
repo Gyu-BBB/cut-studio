@@ -115,9 +115,13 @@ that original without changing the cut. For a bound at the end of media,
 an editable frame count can include the final frame.
 
 A sequence can have a saved starting DF label different from its sources
-and can wrap at midnight. The displayed DF marks are not PTS and are not
-written as a timecode track into the output. The output clock still starts
-at zero and stores exact ticks. When an audible edit is saved, the original
+and can wrap at midnight. The saved sequence start is written as a native
+drop-frame timecode track in both the silent MP4 and PCM MOV. The media
+timeline itself still starts at zero and stores exact ticks. The renderer
+checks the track rate, label, extent, zero PTS and single, four-byte timecode
+sample against the saved start before returning any output. Source and
+sequence labels are independent. Ordinary desktop-app interchange is not
+verified. When an audible edit is saved, the original
 five-frame audio lattice restrictions still apply; a source mark is never
 rounded to nearest audio sample.
 
@@ -128,6 +132,7 @@ CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_
 The Chrome check crosses the source hour boundary with actual decoded
 pictures, sets two source intervals from those pictures, saves a distinct
 sequence DF start across midnight, reopens, and verifies seven expected
-decoded output frames with exact 1001-tick cadence. Skipped DF labels
+decoded output frames with exact 1001-tick cadence and an independently
+read drop-frame timecode track sample at the intended start. Skipped DF labels
 are refused rather than normalized. This does not certify real-time source
 scrubbing or export any remote media.

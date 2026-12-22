@@ -71,7 +71,19 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
   assert.equal(decoded.length,21);
   for(let i=0;i<7;i++)assert.ok(Math.abs(decoded[i*3]-shade(i+2))<=4,{i,actual:decoded[i*3]});
   const meta=JSON.parse(run(fp,['-show_frames','-show_streams','-of','json',out]));
-  assert.equal(meta.streams.length,1);
+  assert.equal(meta.streams.length,2);
+  const [picture,track]=meta.streams;
+  assert.deepEqual([picture.start_pts,picture.tags.timecode], [0,'23:59:59;28']);
+  assert.deepEqual([track.codec_tag_string,track.avg_frame_rate,track.time_base,track.start_pts,track.duration_ts,track.nb_frames,track.tags.timecode],
+   ['tmcd','30000/1001','1/30000',0,7007,'1','23:59:59;28']);
+  const tags=JSON.parse(run(fp,['-select_streams','d:0','-show_packets','-show_data','-of','json',out])).packets;
+  assert.equal(tags.length,1);
+  assert.deepEqual([tags[0].pts,tags[0].duration,tags[0].size],[0,7007,'4']);
+  assert.equal(fs.readFileSync(out).readUInt32BE(Number(tags[0].pos)),2589406);
+  assert.equal((await fetch(c.info+'api/fractional/projects/extra/'+id)).status,404);
+  const forged=await fetch(c.info+'api/fractional/save',{method:'POST',headers:{'Content-Type':'application/json',
+   'X-Cut-Studio':'local','Origin':'https://external.example'},body:JSON.stringify(saved)});
+  assert.equal(forged.status,403);
   assert.deepEqual(meta.frames.map(x=>[x.best_effort_timestamp,x.duration]),Array.from({length:7},(_,i)=>[i*1001,1001]));
   assert.deepEqual(fs.readFileSync(file),original);assert.deepEqual(await read(),saved);assert.deepEqual(c.errors,[]);
   console.log('Native source DF hour transition used actual decoded frames 2,6,9; trims [2,6)/[6,9), project DF wrap and exact output 7 frame identities / 1001-tick cadence.');
