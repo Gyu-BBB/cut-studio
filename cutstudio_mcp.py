@@ -1493,6 +1493,35 @@ class TrackSoloCopy(TrackSoloFields):
     sourceRevision: str
 
 
+TrackRenameLabel=Annotated[str,Field(strict=True,min_length=1,max_length=80)]
+
+
+class TrackRenameArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    label: TrackRenameLabel
+    expected_revision: Revision
+
+
+class TrackRenameFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    trackKind: Literal['audio','visual']
+    sourceUnchanged: Literal[True]
+
+
+class TrackRenamePreview(TrackRenameFields):
+    kind: Literal['track_rename_preview']
+
+
+class TrackRenameCopy(TrackRenameFields):
+    kind: Literal['track_rename_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class TrackLockArguments(TypedDict):
     project_id: ProjectId
     track_id: ProjectId
@@ -2444,6 +2473,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_rotation_copy': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_COPY_ARGUMENTS'),
+        'preview_track_rename': (TypeAdapter(TrackRenameArguments),TrackRenameArguments.__required_keys__, 'INVALID_TRACK_RENAME_ARGUMENTS'),
+        'apply_approved_track_rename_copy': (TypeAdapter(TrackRenameArguments),TrackRenameArguments.__required_keys__, 'INVALID_TRACK_RENAME_ARGUMENTS'),
         'preview_track_lock': (TypeAdapter(TrackLockArguments),TrackLockArguments.__required_keys__, 'INVALID_TRACK_LOCK_ARGUMENTS'),
         'preview_track_mute': (TypeAdapter(TrackMuteArguments),TrackMuteArguments.__required_keys__, 'INVALID_TRACK_MUTE_PREVIEW_ARGUMENTS'),
         'apply_approved_track_lock_copy': (TypeAdapter(TrackLockArguments),TrackLockArguments.__required_keys__, 'INVALID_TRACK_LOCK_ARGUMENTS'),
@@ -2692,6 +2723,8 @@ def create_server(
     allow_ripple_delete_copy=False,
     allow_sharpen_amount_preview=False,
     allow_sharpen_amount_copy=False,
+    allow_track_rename_preview=False,
+    allow_track_rename_copy=False,
     allow_track_lock_preview=False,
     allow_track_lock_copy=False,
     allow_audio_crossfade_preview=False,
@@ -2795,6 +2828,8 @@ def create_server(
         allow_ripple_delete_copy,
         allow_sharpen_amount_preview,
         allow_sharpen_amount_copy,
+        allow_track_rename_preview,
+        allow_track_rename_copy,
         allow_track_lock_preview,
         allow_track_lock_copy,
         allow_audio_crossfade_preview,
@@ -2809,6 +2844,7 @@ def create_server(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
         'Cut Studio Approved Image Outline Width Copy' if allow_image_outline_width_copy else
         'Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else
+        'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
@@ -2884,6 +2920,7 @@ def create_server(
           + (' One reviewed clip brightness may change in a new project only.' if allow_clip_brightness_copy else '')
           + (' One reviewed clip opacity may change in a new project only.' if allow_clip_opacity_copy else '')
           + (' One reviewed clip volume may change in a new project only.' if allow_clip_volume_copy else '')
+          + (' One exact operator-supplied track label may change in a private copy only.' if allow_track_rename_copy else '')
           + (' One exact native track editor lock may change in a private copy only.' if allow_track_lock_copy else '')
           + (' One reviewed track mute/visibility flag may change in a new project only.' if allow_track_mute_copy else '')
           + (' One reviewed track solo flag may change in a new project only.' if allow_track_solo_copy else '')
@@ -3806,6 +3843,29 @@ def create_server(
             try:return store.apply_approved_clip_rotation_copy(project_id,clip_id,track_id,rotation_degrees,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_track_rename_preview or allow_track_rename_copy:
+        from mcp_track_rename import TrackRenameStore
+        if not isinstance(store,TrackRenameStore):raise TypeError('Explicit track rename preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_track_rename(project_id:ProjectId,track_id:ProjectId,label:TrackRenameLabel,
+                                 expected_revision:Revision)->TrackRenamePreview:
+            """Validate an exact operator-supplied track label without disclosing labels."""
+            try:return store.preview_track_rename(project_id,track_id,label,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_track_rename_copy:
+        from mcp_track_rename import ApprovedTrackRenameStore
+        if not isinstance(store,ApprovedTrackRenameStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_track_rename_copy(project_id:ProjectId,track_id:ProjectId,label:TrackRenameLabel,
+                                             expected_revision:Revision)->TrackRenameCopy:
+            """Save one exact operator-supplied label to an approved track in a new copy."""
+            try:return store.apply_approved_track_rename_copy(project_id,track_id,label,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_track_lock_preview or allow_track_lock_copy:
         from mcp_track_lock import TrackLockStore
         if not isinstance(store,TrackLockStore):raise TypeError('Explicit track lock preview opt-in required')
@@ -4383,6 +4443,9 @@ def main():
     modes.add_argument('--approve-clip-rotation-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SIGNED_ROTATION_DEGREES','REVISION'),
                        help='Allow one exact clip rotation value in a new project only.')
+    modes.add_argument('--enable-track-rename-preview',action='store_true',help='Validate a native track label without echoing labels.')
+    modes.add_argument('--approve-track-rename-copy',nargs=4,action='append',
+                       metavar=('PROJECT','TRACK','REVISION','LABEL_JSON'),help='Approve one exact JSON string label in a private copy.')
     modes.add_argument('--enable-track-lock-preview',action='store_true',help='Preview a native track editor lock change.')
     modes.add_argument('--approve-track-lock-copy',nargs=4,action='append',
                        metavar=('PROJECT','TRACK','TRUE_OR_FALSE','REVISION'),help='Approve one native track lock change in a private copy.')
@@ -4793,6 +4856,16 @@ def main():
             if not digits.isascii() or not digits.isdecimal() or len(digits)>3:
                 raise ReadFault('INVALID_CLIP_ROTATION_COPY_APPROVAL')
             store=ApprovedClipRotationCopyStore(args.data_root,(pid,cid,tid,int(degrees),rev))
+        elif args.enable_track_rename_preview:
+            from mcp_track_rename import TrackRenameStore
+            store=TrackRenameStore(args.data_root)
+        elif args.approve_track_rename_copy is not None:
+            from mcp_track_rename import ApprovedTrackRenameStore
+            if len(args.approve_track_rename_copy)!=1:
+                raise ReadFault('INVALID_TRACK_RENAME_APPROVAL')
+            pid,tid,rev,encoded=args.approve_track_rename_copy[0]
+            label=_approved_edit_list(encoded,TrackRenameLabel,'INVALID_TRACK_RENAME_APPROVAL')
+            store=ApprovedTrackRenameStore(args.data_root,(pid,tid,label,rev))
         elif args.enable_track_lock_preview:
             from mcp_track_lock import TrackLockStore
             store=TrackLockStore(args.data_root)
@@ -4944,6 +5017,8 @@ def main():
                       allow_track_gain_copy=args.approve_track_gain_copy is not None,
                       allow_track_solo_preview=args.enable_track_solo_preview,
                       allow_track_solo_copy=args.approve_track_solo_copy is not None,
+                      allow_track_rename_preview=args.enable_track_rename_preview,
+                      allow_track_rename_copy=args.approve_track_rename_copy is not None,
                       allow_track_lock_preview=args.enable_track_lock_preview,
                       allow_track_lock_copy=args.approve_track_lock_copy is not None,
                       allow_track_mute_preview=args.enable_track_mute_preview,

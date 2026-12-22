@@ -57,6 +57,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-clip-brightness-copy':('project','clip','v1','-23',rev),
                 '--approve-clip-opacity-copy':('project','clip','v1','73',rev),
                 '--approve-clip-volume-copy':('project','clip','a1','140',rev),
+                '--approve-track-rename-copy':('project','v1',rev,'"Title"'),
                 '--approve-track-lock-copy':('project','a1','true',rev),
                 '--approve-track-mute-copy':('project','a1','true',rev),
                 '--approve-track-solo-copy':('project','a1','true',rev),
@@ -133,6 +134,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-track-gain-preview',
                     '--enable-track-solo-preview',
                     '--enable-track-mute-preview',
+                    '--enable-track-rename-preview',
                     '--enable-track-lock-preview',
                     '--enable-clip-volume-preview',
                     '--enable-clip-opacity-preview',
@@ -176,6 +178,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertEqual(gaps[key],'unavailable')
                 self.assertEqual(gaps['native_project_creation'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
+                self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_delete'],'bounded')
                 self.assertEqual(gaps['cross_track_clip_move'],'bounded')
