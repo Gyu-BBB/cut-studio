@@ -1170,6 +1170,38 @@ class SharpenAmountCopy(SharpenAmountFields):
     sourceRevision: str
 
 
+MaskFeatherValue=Annotated[int,Field(ge=0,le=120,strict=True)]
+
+
+class MaskFeatherArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    feather_px: MaskFeatherValue
+    expected_revision: Revision
+
+
+class MaskFeatherFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeFeatherPx: MaskFeatherValue
+    targetFeatherPx: MaskFeatherValue
+    filesVerified: Literal[False]
+
+
+class MaskFeatherPreview(MaskFeatherFields):
+    kind: Literal['mask_feather_preview']
+
+
+class MaskFeatherCopy(MaskFeatherFields):
+    kind: Literal['mask_feather_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 DirectionalBlurAngle=Annotated[int,Field(ge=0,le=179,strict=True)]
 DirectionalBlurLength=Annotated[int,Field(ge=0,le=72,strict=True)]
 
@@ -2488,6 +2520,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_sdr_white_balance_copy': (TypeAdapter(SdrWhiteBalanceArguments),SdrWhiteBalanceArguments.__required_keys__, 'INVALID_SDR_WHITE_BALANCE_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_sharpen_amount_copy': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_COPY_ARGUMENTS'),
+        'preview_mask_feather': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_PREVIEW_ARGUMENTS'),
+        'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_directional_blur_copy': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_COPY_ARGUMENTS'),
         'preview_sdr_exposure': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_PREVIEW_ARGUMENTS'),
@@ -2767,6 +2801,8 @@ def create_server(
     allow_sharpen_amount_copy=False,
     allow_track_rename_preview=False,
     allow_track_rename_copy=False,
+    allow_mask_feather_preview=False,
+    allow_mask_feather_copy=False,
     allow_track_lock_preview=False,
     allow_track_lock_copy=False,
     allow_audio_crossfade_preview=False,
@@ -2874,6 +2910,8 @@ def create_server(
         allow_sharpen_amount_copy,
         allow_track_rename_preview,
         allow_track_rename_copy,
+        allow_mask_feather_preview,
+        allow_mask_feather_copy,
         allow_track_lock_preview,
         allow_track_lock_copy,
         allow_audio_crossfade_preview,
@@ -2891,6 +2929,7 @@ def create_server(
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
+        'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved New Project' if allow_new_project else
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
@@ -3685,6 +3724,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,amount,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_mask_feather_preview or allow_mask_feather_copy:
+        from mcp_mask_feather import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_mask_feather(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 feather_px:MaskFeatherValue,expected_revision:Revision)->MaskFeatherPreview:
+            """Preview the exact feather pixels for one existing static rectangular still-image mask."""
+            try:return preview_saved(store,project_id,clip_id,track_id,feather_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_mask_feather_copy:
+        from mcp_mask_feather import ApprovedMaskFeatherCopyStore
+        if not isinstance(store,ApprovedMaskFeatherCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_mask_feather_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            feather_px:MaskFeatherValue,expected_revision:Revision)->MaskFeatherCopy:
+            """Set one approved rectangular-mask feather in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,feather_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_directional_blur_preview or allow_directional_blur_copy:
         from mcp_directional_blur import preview_saved
 
@@ -4466,6 +4528,11 @@ def main():
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','AMOUNT','REVISION'),
                        help='Allow one exact 0–200 native sharpen amount in a new project only.')
+    modes.add_argument('--enable-mask-feather-preview',action='store_true',
+                       help='Enable read-only exact-revision existing rectangular-mask feather preview.')
+    modes.add_argument('--approve-mask-feather-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FEATHER_PX','REVISION'),
+                       help='Allow one exact 0–120 rectangular-mask feather in a new project only.')
     modes.add_argument('--enable-directional-blur-preview',action='store_true',
                        help='Enable read-only exact-revision existing native directional blur angle/length pair preview.')
     modes.add_argument('--approve-directional-blur-copy',nargs=6,action='append',
@@ -4867,6 +4934,14 @@ def main():
             if target not in {str(x) for x in range(201)}:
                 raise ReadFault('INVALID_SHARPEN_AMOUNT_COPY_APPROVAL')
             store=ApprovedSharpenAmountCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
+        elif args.approve_mask_feather_copy is not None:
+            from mcp_mask_feather import ApprovedMaskFeatherCopyStore
+            if len(args.approve_mask_feather_copy)!=1:
+                raise ReadFault('INVALID_MASK_FEATHER_COPY_APPROVAL')
+            pid,cid,tid,target,rev=args.approve_mask_feather_copy[0]
+            if target not in {str(x) for x in range(121)}:
+                raise ReadFault('INVALID_MASK_FEATHER_COPY_APPROVAL')
+            store=ApprovedMaskFeatherCopyStore(args.data_root,(pid,cid,tid,int(target),rev))
         elif args.approve_directional_blur_copy is not None:
             from mcp_directional_blur import ApprovedDirectionalBlurCopyStore
             if len(args.approve_directional_blur_copy)!=1:
@@ -5126,6 +5201,8 @@ def main():
                       allow_sdr_white_balance_copy=args.approve_sdr_white_balance_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
                       allow_sharpen_amount_copy=args.approve_sharpen_amount_copy is not None,
+                      allow_mask_feather_preview=args.enable_mask_feather_preview,
+                      allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
                       allow_directional_blur_copy=args.approve_directional_blur_copy is not None,
                       allow_sdr_exposure_preview=args.enable_sdr_exposure_preview,

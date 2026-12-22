@@ -42,6 +42,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-move-copy':('project','clip','v1','7',rev),
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
                 '--approve-directional-blur-copy':('project','clip','v1','65','42',rev),
+                '--approve-mask-feather-copy':('project','clip','v1','28',rev),
                 '--approve-sharpen-amount-copy':('project','clip','v1','125',rev),
                 '--approve-sdr-white-balance-copy':('project','clip','v1','-20','34',rev),
                 '--approve-sdr-exposure-copy':('project','clip','v1','-12',rev),
@@ -152,7 +153,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-image-outline-width-preview',
                     '--enable-directional-blur-preview',
                     '--enable-sdr-white-balance-preview',
-                    '--enable-sharpen-amount-preview',
+                    '--enable-sharpen-amount-preview','--enable-mask-feather-preview',
                     '--enable-title-color-preview',
                     '--enable-property-batch-preview',
                     '--enable-mixed-transaction-preview',
@@ -193,6 +194,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_sdr_grade_exposure'],'bounded')
                 self.assertEqual(gaps['ordinary_sdr_white_balance'],'bounded')
                 self.assertEqual(gaps['ordinary_sharpen_amount'],'bounded')
+                self.assertEqual(gaps['ordinary_mask_feather'],'bounded')
                 self.assertEqual(gaps['ordinary_directional_blur'],'bounded')
                 self.assertEqual(gaps['ordinary_video_retime'],'bounded')
                 self.assertEqual(gaps['render_job_control'],'bounded')
