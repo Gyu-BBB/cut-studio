@@ -61,3 +61,27 @@ and healing operations, reorders them, compares before/after, toggles
 each independently, tests undo/redo and native/portable reopening,
 and checks a real transparent PNG against unmodified original bytes,
 zero/half alpha and both selected pixel regions.
+
+## Named child layer
+
+After applying a retouch, choose **Add retouch to the layer list** in the
+inspector. Open **Layers**, then expand the parent image's clip group.
+Its retouch child has an independent display name and visibility switch,
+and **Edit retouch layer** opens its editable operations. Editing a hidden
+layer does not display it. Each still clip can have one such child; other
+clips, including separate uses of the same original image, are unaffected.
+
+The child inherits the clip position/scale/duration. Instead of overlaying
+a derived image on top of the original and making erased alpha show
+through, it selects the same-position retouched raster or the untouched
+source as mutually exclusive inputs. Its identifier and name persist
+across native reopen and ZIP import; the ZIP remaps media identifiers
+normally. It is not a detached movable track, a layer in a Photoshop
+file, or an effect on moving-video clips. Legacy v1, v2, v3 recipes
+remain usable without conversion, or can be promoted without rebaking.
+
+Mac Chrome: `node qa/test_retouch_child_layer_browser.cjs` tests a
+positioned alpha-removal clone, opening the layer tree, naming and
+independent visibility, hidden edits without a visibility change,
+native/portable preservation, and decoded still PNG, transparent PNG
+sequence, and MP4.

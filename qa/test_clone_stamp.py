@@ -41,3 +41,16 @@ class CloneStampTest(unittest.TestCase):
                     [dict(second,radius=3)],[dict(first,source=[319,50])],[dict(first,hidden=None)]):
             with self.subTest(ops=ops),self.assertRaises(ValueError):
                 clone_stamp.normalize(dict(stack,operations=ops),'r',self.assets)
+
+    def test_named_child_visibility_selects_raster_or_original(self):
+        child=dict(id='layer-a',name='Dust repair 01',visible=False)
+        op=dict(mode='clone',enabled=True,source=[80,90],target=[240,90],radius=16)
+        v4=dict(version=4,originalId='o',rasterId='r',layer=child,operations=[op])
+        normalized=clone_stamp.normalize(v4,'o',self.assets)
+        self.assertEqual(normalized,v4)
+        self.assertIsNot(normalized['layer'],child)
+        with self.assertRaises(ValueError):clone_stamp.normalize(v4,'r',self.assets)
+        self.assertEqual(clone_stamp.normalize(dict(v4,layer=dict(child,visible=True)),'r',self.assets)['layer']['id'],'layer-a')
+        for patch in (dict(visible=0),dict(name='\n'),dict(name=' leading'),dict(id='../outside'),dict(name='x'*81)):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                clone_stamp.normalize(dict(v4,layer=dict(child,**patch)),'o',self.assets)

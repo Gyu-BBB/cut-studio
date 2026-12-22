@@ -88,7 +88,7 @@
       if(dialog.open)return;
       const next=get(id);if(!next)return;
       ctx=next;img=null;canvas.width=next.source.width;canvas.height=next.source.height;
-      stack=next.doc?.version===3?structuredClone(next.doc.operations):null;
+      stack=[3,4].includes(next.doc?.version)?structuredClone(next.doc.operations):null;
       draft=stack?stack[0]:next.doc?structuredClone(next.doc):{...fresh(),mode:undefined,version:1,originalId:next.source.id};
       if(draft.version===1)delete draft.mode;
       healable=true;$('stamp-before').checked=false;$('stamp-status').textContent='';
@@ -144,7 +144,9 @@
     form.addEventListener('submit',async e=>{
       e.preventDefault();if(busy||!(stack??[draft]).every(valid)||!healable)return;
       const png=document.createElement('canvas');png.width=canvas.width;png.height=canvas.height;if(!paint(png))return;
-      const recipe=stack?{version:3,originalId:ctx.source.id,enabled:true,operations:structuredClone(stack)}:{...draft,enabled:true};
+      const recipe=ctx.doc?.version===4
+        ?{version:4,originalId:ctx.source.id,layer:{...ctx.doc.layer},operations:structuredClone(stack)}
+        :stack?{version:3,originalId:ctx.source.id,enabled:true,operations:structuredClone(stack)}:{...draft,enabled:true};
       const message=stack?tr('리터칭 작업 묶음을 적용했어요.','Applied the retouch stack.'):
         healing(draft)?tr('힐링을 적용했어요.','Applied manual healing.'):tr('복제 스탬프를 적용했어요.','Applied the clone stamp.');
       busy=true;refresh();
@@ -155,7 +157,9 @@
       finally{busy=false;refresh();}
     });
     return {open,label:()=>tr('복제·힐링 편집','Edit clone or healing'),
-      toggle:d=>d.version===3
+      toggle:d=>d.version===4
+        ?(d.layer.visible?tr('리터칭 레이어 숨기기','Hide retouch layer'):tr('리터칭 레이어 표시','Show retouch layer'))
+        :d.version===3
         ?(d.enabled?tr('리터칭 묶음 끄기','Disable retouch stack'):tr('리터칭 묶음 켜기','Enable retouch stack'))
         :d.version===2
           ?(d.enabled?tr('힐링 끄기','Disable healing'):tr('힐링 켜기','Enable healing'))

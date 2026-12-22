@@ -103,7 +103,9 @@
   function layerStatus(message,...args){$('layers-status').textContent=message?tr(message,...args):'';}
   function renderLayerGroups(){
     if(!layerDialog.open)return;
-    const list=$('layer-groups');list.replaceChildren();
+    const list=$('layer-groups');
+    const opened=new Set([...list.querySelectorAll('.layer-group')].filter(row=>row.querySelector('details')?.open).map(row=>row.dataset.layerGroup));
+    list.replaceChildren();
     for(const t of [...layerTracks()].reverse()){
       const row=el('li','layer-group');row.dataset.layerGroup=t.id;
       const entry=el('div','layer-entry');
@@ -123,7 +125,35 @@
       const details=el('details','layer-children'), children=el('ul');
       const items=project.clips.filter(c=>c.trackId===t.id).sort((a,b)=>a.start-b.start);
       details.append(el('summary',null,tr('클립 {0}개',items.length)));
-      for(const c of items)children.append(el('li',null,label(c)+' · '+timecode(c.start)));
+      details.open=opened.has(t.id);
+      for(const c of items){
+        const d=c.stampDocument;
+        const source=d?.version===4?project.assets.find(a=>a.id===d.originalId):null;
+        const item=el('li',null,(source?.name??label(c))+' · '+timecode(c.start));
+        if(d?.version===4){
+          const list=el('ul','retouch-layer-children'),line=el('li','retouch-layer-entry');
+          line.dataset.retouchLayer=d.layer.id;line.dataset.retouchClip=c.id;
+          const type=el('span',null,tr('리터칭 레이어'));
+          const name=el('input','layer-name');name.type='text';name.maxLength=80;name.value=d.layer.name;name.disabled=!!t.locked;
+          name.setAttribute('aria-label',tr('리터칭 레이어 이름'));
+          name.addEventListener('change',()=>{
+            const current=project.clips.find(x=>x.id===c.id&&x.stampDocument?.layer?.id===d.layer.id);
+            const value=name.value.trim();
+            if(!current||clipLocked(current))return;
+            const doc=current.stampDocument;
+            if(!value||value===doc.layer.name||/[\u0000-\u001f\u007f]/.test(value)){name.value=doc.layer.name;return;}
+            mutate(()=>{current.stampDocument={...doc,layer:{...doc.layer,name:value}};});
+          });
+          name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
+          const toggle=el('input');toggle.type='checkbox';toggle.className='retouch-layer-visible';toggle.checked=d.layer.visible;toggle.disabled=!!t.locked;
+          toggle.setAttribute('aria-label',tr('리터칭 레이어 표시'));
+          toggle.addEventListener('change',()=>setStampVisible(c.id,toggle.checked,d.layer.id));
+          const edit=el('button',null,tr('리터칭 레이어 편집'));edit.type='button';edit.disabled=!!t.locked;
+          edit.addEventListener('click',()=>{layerDialog.close();stampEditor?.open(c.id);});
+          line.append(type,name,toggle,edit);list.append(line);item.append(list);
+        }
+        children.append(item);
+      }
       details.append(children);row.append(entry,details);list.append(row);
     }
     layerActions();
@@ -1234,6 +1264,23 @@
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
   let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null, fillEditor=null, stampEditor=null;
+  const stampVisible=d=>d.version===4?d.layer.visible:d.enabled;
+  function setStampVisible(clipId,visible,layerId=null){
+    const c=project.clips.find(x=>x.id===clipId),d=c?.stampDocument;
+    if(!d||layerId&&d.layer?.id!==layerId||clipLocked(c)||stampVisible(d)===visible)return;
+    mutate(()=>{
+      c.stampDocument=d.version===4?{...d,layer:{...d.layer,visible}}:{...d,enabled:visible};
+      c.assetId=visible?d.rasterId:d.originalId;
+    });
+  }
+  function createRetouchLayer(clipId){
+    const c=project.clips.find(x=>x.id===clipId),d=c?.stampDocument;
+    if(!d||d.version===4||clipLocked(c))return;
+    const operations=d.version===3?clone(d.operations):[{mode:d.version===2?'healing':'clone',enabled:true,
+      source:[...d.source],target:[...d.target],radius:d.radius}];
+    mutate(()=>{c.stampDocument={version:4,originalId:d.originalId,rasterId:d.rasterId,operations,
+      layer:{id:uid(),name:tr('리터칭 레이어'),visible:stampVisible(d)}};});
+  }
   const storedImageRef=(c,id)=>c.linkedSource?.originalId===id||(c.stampDocument&&[c.stampDocument.originalId,c.stampDocument.rasterId].includes(id));
   const stampClip=c=>c?.kind==='image'&&!c.vectorDocument&&!c.brushDocument&&!c.fillDocument&&!c.regionDocument;
   function renderLinkedSource(clip){
@@ -1349,7 +1396,7 @@
     $('inspector').append(panel);
   }
   function renderInspector(){
-    for(const id of ['region-edit','stamp-edit','stamp-toggle'])$(id)?.remove();
+    for(const id of ['region-edit','stamp-edit','stamp-toggle','stamp-layer-promote'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
     renderLinkedSource(clip);
@@ -1381,11 +1428,12 @@
         const toggle=el('button','edit-brush-layer',stampEditor.toggle(clip.stampDocument));
         toggle.id='stamp-toggle';toggle.type='button';toggle.addEventListener('click',()=>{
           const current=project.clips.find(x=>x.id===clip.id);
-          if(!current?.stampDocument||clipLocked(current))return;
-          mutate(()=>{
-            const d=current.stampDocument;d.enabled=!d.enabled;current.assetId=d.enabled?d.rasterId:d.originalId;
-          });
+          if(current?.stampDocument)setStampVisible(current.id,!stampVisible(current.stampDocument));
         });$('inspector').append(toggle);
+        if(clip.stampDocument.version!==4){
+          const promote=el('button','edit-brush-layer',tr('리터칭을 레이어 목록에 추가'));promote.id='stamp-layer-promote';promote.type='button';
+          promote.addEventListener('click',()=>createRetouchLayer(clip.id));$('inspector').append(promote);
+        }
       }
     }
     if(clip?.kind==='image'&&clip.fillDocument&&fillEditor){
@@ -2466,10 +2514,10 @@
       const old=ctx.doc?.rasterId;
       const replace=old&&!project.clips.some(c=>c!==clip&&(c.assetId===old||c.regionDocument?.originalId===old||storedImageRef(c,old)));
       if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
-      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===3?'Retouch stack.png':doc.version===2?'Healing.png':'Clone stamp.png')});
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===4?'Retouch layer.png':doc.version===3?'Retouch stack.png':doc.version===2?'Healing.png':'Clone stamp.png')});
       if(!same())throw Error(tr('편집하는 동안 클립이 변경됐어요.'));
       mutate(()=>{
-        project.assets.push(asset);clip.stampDocument={...doc,rasterId:asset.id};clip.assetId=asset.id;
+        project.assets.push(asset);clip.stampDocument={...doc,rasterId:asset.id};clip.assetId=stampVisible(doc)?asset.id:doc.originalId;
         if(replace){
           project.assets=project.assets.filter(a=>a.id!==old);
           const folder=project.mediaBin?.assignments;

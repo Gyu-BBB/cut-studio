@@ -394,6 +394,9 @@
 .layer-entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
 .layer-children{margin:6px 0 0 28px}
 .layer-children li{overflow-wrap:anywhere}
+.retouch-layer-children{list-style:none;padding-left:16px;margin:6px 0 10px;border-left:1px solid var(--line)}
+.retouch-layer-entry{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.retouch-layer-entry input[type=text]{min-width:0;width:13em;max-width:100%}
 
 #paint-stroke-sheet{margin:8px 14px 0}
 #paint-strokes{max-height:112px;overflow:auto;margin:6px 0;padding-left:26px}
