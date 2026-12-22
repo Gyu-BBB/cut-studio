@@ -89,11 +89,11 @@
       form.elements.audioBitrateKbps.value=p.settings.audioBitrateKbps??'';
       form.elements.outputFps.value=p.settings.outputFps??'';
       form.elements.outputSize.value=p.settings.outputSize??'';
-      if(p.version>=2){
-        form.elements.loudness.value=p.settings.loudnessTarget??'';
-        form.elements.truePeak.value=p.settings.loudnessPeak??'-1';
-        form.elements.loudness.dispatchEvent(new Event('change',{bubbles:true}));
-      }
+      // A preset is a snapshot, not a patch. Legacy v1 has no loudness
+      // values and must disable, rather than borrow, the current settings.
+      form.elements.loudness.value=p.settings.loudnessTarget??'';
+      form.elements.truePeak.value=p.settings.loudnessPeak??'-1';
+      form.elements.loudness.dispatchEvent(new Event('change',{bubbles:true}));
       selector.dispatchEvent(new Event('change',{bubbles:true}));
       name.value=p.name;
       message('loaded');
