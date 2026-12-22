@@ -401,3 +401,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive mode also exposes \`apply_approved_clip_position_copy\` for the exact approved pair. Both coordinates are written together in a private pinned new UUID project, without overwriting or changing the source. Only \`x\`, \`y\` and the copied project ID change. The pair and current native scalars are returned as technical metadata without revealing any source path, clip name, pixels or media.
+
+### Paired ordinary audio clip fades in a new project copy
+
+\`--enable-audio-fades-preview\` exposes \`preview_audio_fades(project_id, clip_id, track_id, fade_in_frames, fade_out_frames, expected_revision)\`. Both nonnegative integer timeline-frame counts are required. Each may be at most \`floor(clip_duration_frames / 2)\`, the exact whole-frame subset of the native editor's half-duration bound. Zero clears that fade. The saved FPS converts the new values to seconds; previous saved seconds are returned as-is because the inspector can save fractions of a frame. This only targets a single ordinary audio clip on its exact unlocked audio track. Same-track overlap, crossfade references in either direction, linked/detached/retimed clips and invalid source windows are refused.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-audio-fades-copy SOURCE_ID CLIP_ID TRACK_ID FADE_IN_FRAMES FADE_OUT_FRAMES sha256:REVIEWED_REVISION
+\`\`\`
+
+The separate approved host exposes \`apply_approved_audio_fades_copy\` with the exact same reviewed pair. A pinned owner-only UUID copy changes only the selected clip's \`audioFadeIn\` and \`audioFadeOut\` seconds plus the new project ID. Nothing is read from audio or rendered by MCP, no crossfade is applied, no destination is accepted, and original projects, media, clip timing and other settings stay unchanged.

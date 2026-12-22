@@ -9,6 +9,7 @@ import re
 import stat
 import threading
 
+from audio_fade_edit import MAX_FADE_FRAMES, preview_audio_fades
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, preview_clip_position
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, preview_clip_rotation
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX, preview_clip_scale
@@ -436,6 +437,22 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_clip_scale(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'scalePercent':scale_percent,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_audio_fades(self,project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        for duration in (fade_in_frames,fade_out_frames):
+            _int(duration,0,MAX_FADE_FRAMES)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_audio_fades(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'fadeInFrames':fade_in_frames,'fadeOutFrames':fade_out_frames,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

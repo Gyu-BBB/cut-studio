@@ -5,6 +5,7 @@ import stat
 from uuid import uuid4
 
 from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
+from audio_fade_edit import MAX_FADE_FRAMES, audio_fades_copy
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, clip_position_copy
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, clip_rotation_copy
 from clip_scale_edit import SCALE_PERCENT_MIN, SCALE_PERCENT_MAX, clip_scale_copy
@@ -856,6 +857,43 @@ class ApprovedClipPositionCopyStore(PrivateApprovedCopyPublisher):
                 raise ReadFault('REVISION_MISMATCH')
             result,payload=_validated_result(clip_position_copy(project,{'projectId':project_id,'clipId':clip_id,
                 'trackId':track_id,'xPercent':x_percent,'yPercent':y_percent,'expectedRevision':expected_revision},
+                new_project_id=uuid4().hex))
+            response={key:val for key,val in result.items() if key!='project'}
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return response
+
+class ApprovedAudioFadesCopyStore(PrivateApprovedCopyPublisher):
+    """Set one exact paired audio fade in a new local project copy only."""
+
+    def __init__(self,data_root,approval):
+        project_id,clip_id,track_id,fade_in,fade_out,revision=approval
+        _id(project_id); _id(clip_id); _id(track_id)
+        for duration in (fade_in,fade_out):
+            _int(duration,0,MAX_FADE_FRAMES)
+        if not isinstance(revision,str) or not REVISION.fullmatch(revision):
+            raise ReadFault('INVALID_AUDIO_FADES_COPY_APPROVAL')
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=approval
+        self._used=False
+
+    def apply_approved_audio_fades_copy(self,project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision):
+        if (type(fade_in_frames) is not int or type(fade_out_frames) is not int
+            or (project_id,clip_id,track_id,fade_in_frames,fade_out_frames,expected_revision)!=self._approval):
+            raise ReadFault('AUDIO_FADES_NOT_APPROVED')
+        with self._lock:
+            if self._used:
+                raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            summary,_,_,project=self._read(project_id,include_project=True)
+            if summary['revision']!=expected_revision:
+                raise ReadFault('REVISION_MISMATCH')
+            result,payload=_validated_result(audio_fades_copy(project,{'projectId':project_id,'clipId':clip_id,
+                'trackId':track_id,'fadeInFrames':fade_in_frames,'fadeOutFrames':fade_out_frames,'expectedRevision':expected_revision},
                 new_project_id=uuid4().hex))
             response={key:val for key,val in result.items() if key!='project'}
             self._publish(payload,result['projectId'],project_id,expected_revision)

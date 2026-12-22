@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
+from audio_fade_edit import fade_max_seconds
 from clip_position_edit import POSITION_MIN, POSITION_MAX, POSITION_DEFAULT
 from clip_rotation_edit import ROTATION_MIN, ROTATION_MAX, ROTATION_DEFAULT
 from clip_scale_edit import SCALE_MIN, SCALE_MAX, SCALE_DEFAULT
@@ -870,7 +871,7 @@ def validate(d, *, isolated_assets=None):
         patch['contrast']=number(c.get('contrast'),1,.5,1.5)
         patch['saturation']=number(c.get('saturation'),1,0,2)
         for k in ('fadeIn','fadeOut','audioFadeIn','audioFadeOut'):
-            patch[k]=number(c.get(k),0,0,dur/2)
+            patch[k]=number(c.get(k),0,0,fade_max_seconds(dur))
         for k in ('endX','endY'):patch[k]=None if c.get(k) is None else number(c[k],patch[k[-1].lower()],0,1)
         lut_id=cleanid(c.get('lutId'))
         if lut_id and kind in ('video','image'):

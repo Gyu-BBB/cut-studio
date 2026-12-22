@@ -1,5 +1,5 @@
 """Bounded ordinary clip opacity metadata preview and copy, never compositing."""
-from clip_volume_edit import _checked_clip, _error
+from clip_volume_edit import _checked_clip, _error, clip_fields_copy
 from edit_preflight import _FPS, _frame, _id, _number, _uses_transition, snapshot_revision
 
 OPACITY_MIN=0
@@ -95,17 +95,4 @@ def visual_scalar_copy(saved,check,new_project_id,field,value,copy_kind):
 
 
 def visual_fields_copy(saved,check,new_project_id,fields,copy_kind):
-    if not _id(new_project_id):
-        return _error('BAD_COPY_IDS')
-    from edit_split_copy import _reserved_ids
-    if new_project_id in _reserved_ids(saved):
-        return _error('ID_COLLISION')
-    saved['id']=new_project_id
-    clip=next(c for c in saved['clips'] if c['id']==check['clipId'])
-    clip.update(fields)
-    try:
-        revision=snapshot_revision(saved)
-    except (ValueError,RecursionError,OverflowError):
-        return _error('COPY_TOO_LARGE')
-    return check|{'kind':copy_kind,'sourceProjectId':check['projectId'],
-                  'sourceRevision':check['revision'],'projectId':new_project_id,'revision':revision,'project':saved}
+    return clip_fields_copy(saved,check,new_project_id,fields,copy_kind)

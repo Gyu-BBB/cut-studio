@@ -108,3 +108,20 @@ def clip_volume_copy(project,request,*,new_project_id):
     return check|{'kind':'clip_volume_copy','sourceProjectId':check['projectId'],
                   'sourceRevision':check['revision'],'projectId':new_project_id,
                   'revision':revision,'project':saved}
+
+
+def clip_fields_copy(saved,check,new_project_id,fields,copy_kind):
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    from edit_split_copy import _reserved_ids
+    if new_project_id in _reserved_ids(saved):
+        return _error('ID_COLLISION')
+    saved['id']=new_project_id
+    clip=next(c for c in saved['clips'] if c['id']==check['clipId'])
+    clip.update(fields)
+    try:
+        revision=snapshot_revision(saved)
+    except (ValueError,RecursionError,OverflowError):
+        return _error('COPY_TOO_LARGE')
+    return check|{'kind':copy_kind,'sourceProjectId':check['projectId'],
+                  'sourceRevision':check['revision'],'projectId':new_project_id,'revision':revision,'project':saved}

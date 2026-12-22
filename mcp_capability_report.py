@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-audio-fades-preview',('preview_audio_fades',),'read_only',False,False,'Exact whole-frame fade-in/out pair, individually limited to half of an ordinary audio clip.'),
+    ('--approve-audio-fades-copy',('preview_audio_fades','apply_approved_audio_fades_copy'),'approved_copy_only',True,False,'One exact audio fade pair in a new native project; no crossfade, playback or export.'),
     ('--enable-clip-position-preview',('preview_clip_position',),'read_only',False,False,'Exact paired 0–100% X/Y native position preview on an ordinary image/video clip.'),
     ('--approve-clip-position-copy',('preview_clip_position','apply_approved_clip_position_copy'),'approved_copy_only',True,False,'One approved paired X/Y position in a new native project.'),
     ('--enable-clip-rotation-preview',('preview_clip_rotation',),'read_only',False,False,'Exact signed −180..180-degree ordinary image/video rotation preview.'),
