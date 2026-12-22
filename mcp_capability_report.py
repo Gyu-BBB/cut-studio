@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -52,6 +52,7 @@ MODES=(
     ('--approve-preview-recovery',('apply_approved_preview_recovery',),'approved_preview_recovery_only',True,True,'Restore exactly one missing short native ProRes browser preview without modifying project, metadata, or original.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--approve-psd-composite-import',('import_approved_psd_composite',),'approved_psd_composite_import_only',True,True,'One exact raw layerless RGB8 PSD converted to a pixel-verified private registered PNG; no user paths or image returned.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-audio-import',('apply_approved_audio_import',),'approved_audio_import_only',True,True,'MED-03: exact operator-staged canonical 48 kHz PCM16/24 mono/stereo WAV, at most 30 seconds. Byte-identical private registration, opaque technical receipt, no source path/data.'),
     ('--approve-video-import',('apply_approved_video_import',),'approved_video_import_only',True,True,'One operator-staged 16 MiB H.264 MP4 with exact approved SHA256, no caller path, media bytes or preview URL in reply.'),
@@ -272,6 +273,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_psd_composite_import','bounded','One private exact-hash layerless uncompressed opaque RGB8 PSD converted to its pixel-verified registered PNG; no external resources, layers, ICC or Photoshop host verification.'),
     ('fcp7_linked_relink_import','bounded','One canonical placeholder XML and pinned small registered MP4, exact cut geometry and editable linked video/audio in a new native project.'),
     ('fcp7_cut_relink_export','bounded','One exact 720p30 registered source with plain cuts and linked AAC in private native xmeml; only synthetic relink labels and path, no Adobe host claim.'),
     ('original_render_with_proxy','bounded','One tiny 720p30 H.264/AAC native source range with two exact hashes; proxy can never supply output samples.'),

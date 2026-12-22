@@ -4573,6 +4573,8 @@ class ScopedToolServer(MCPServer):
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_PREVIEW_RECOVERY_ARGUMENTS'),
         'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
             MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
+        'import_approved_psd_composite': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
         'apply_approved_audio_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5088,6 +5090,7 @@ def create_server(
     allow_proxy_original=False,
     allow_preview_recovery=False,
     allow_source_technical=False,
+    allow_psd_composite=False,
     allow_png_import=False,
     allow_png_sequence=False,
     allow_media_bin_assign=False,
@@ -5315,6 +5318,7 @@ def create_server(
         allow_proxy_original,
         allow_preview_recovery,
         allow_source_technical,
+        allow_psd_composite,
         allow_png_import,
         allow_png_sequence,
         allow_media_bin_assign,
@@ -5410,6 +5414,7 @@ def create_server(
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Sequence' if allow_png_sequence else
+        'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
@@ -5950,6 +5955,17 @@ def create_server(
         def apply_approved_png_sequence(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngSequenceReceipt:
             """Register one exact operator-staged native numbered PNG sequence without returning media."""
             try:return store.apply_approved_png_sequence(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_psd_composite:
+        from mcp_approved_psd_composite import ApprovedPsdCompositeStore
+        if not isinstance(store,ApprovedPsdCompositeStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def import_approved_psd_composite(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
+            """Decode one approved simple PSD composite into a new private registered PNG."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_png_import:
@@ -8342,6 +8358,9 @@ def main():
     modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
                        help='Move one exact saved asset to one existing folder in a private new project.')
+    modes.add_argument('--approve-psd-composite-import',nargs=2,action='append',
+                       metavar=('APPROVAL_ID','PSD_SHA256'),
+                       help='Approve one exact staged bounded opaque RGB8 PSD composite conversion to registered PNG.')
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
@@ -8917,6 +8936,10 @@ def main():
             if len(args.approve_media_bin_assign_copy)!=1:
                 raise ReadFault('INVALID_MEDIA_BIN_ASSIGN_APPROVAL')
             store=ApprovedMediaBinAssignStore(args.data_root,tuple(args.approve_media_bin_assign_copy[0]))
+        elif args.approve_psd_composite_import is not None:
+            from mcp_approved_psd_composite import ApprovedPsdCompositeStore
+            if len(args.approve_psd_composite_import)!=1:raise ReadFault('INVALID_PSD_COMPOSITE_APPROVAL')
+            store=ApprovedPsdCompositeStore(args.data_root,tuple(args.approve_psd_composite_import[0]))
         elif args.approve_png_import is not None:
             from mcp_approved_png_import import ApprovedPngImportStore
             if len(args.approve_png_import)!=1:
@@ -9866,6 +9889,7 @@ def main():
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
+                      allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,

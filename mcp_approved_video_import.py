@@ -136,7 +136,7 @@ class _ApprovedStagedImportStore(ProjectStore):
                 raise ReadFault(self.prefix+'_UNSUPPORTED_OR_UNAVAILABLE') from None
             return {key:asset[key] for key in self.receipt_keys}
 
-    def _publish(self,asset_id,entries):
+    def _publish(self,asset_id,entries,*,check_inputs=None):
         fd=self._media_fd
         pending=[]
         linked=[]
@@ -151,6 +151,7 @@ class _ApprovedStagedImportStore(ProjectStore):
                     out.flush()
                     os.fsync(out.fileno())
             self._privacy()
+            if check_inputs is not None:check_inputs()
             for name,target in pending: # metadata is the final registration marker
                 os.link(name,target,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
                 linked.append((name,target))

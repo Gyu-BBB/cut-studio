@@ -9,6 +9,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
+    '--approve-psd-composite-import',
     '--approve-brush-dab-add-copy',
     '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
@@ -56,6 +57,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-sequence':('1'*32,'24','["'+'2'*64+'","'+'3'*64+'"]'),
+                '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-source-technical':('project','asset',rev),
