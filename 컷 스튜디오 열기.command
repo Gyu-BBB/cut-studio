@@ -1,13 +1,32 @@
 #!/bin/zsh
 set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 root="$(cd -- "$(dirname -- "$0")" && pwd)"
 data="$root/data"
 port=8768
 url="http://127.0.0.1:$port"
-python=/opt/homebrew/bin/python3
-[[ -x "$python" ]] || python=/usr/bin/python3
+# Do not trigger the macOS developer-tools installer stub at /usr/bin/python3.
+python=''
+for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+   if [[ -x "$candidate" ]] && "$candidate" -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' </dev/null 2>/dev/null; then
+      python="$candidate"; break
+   fi
+done
+if [[ -z "$python" ]]; then
+   if verify_dir="$(/usr/bin/xcode-select -p 2>/dev/null)" && [[ -x "$verify_dir/usr/bin/python3" ]] &&
+      "$verify_dir/usr/bin/python3" -B -c 'import sys; sys.exit(sys.version_info < (3, 10))' </dev/null 2>/dev/null; then
+      python="$verify_dir/usr/bin/python3"
+   fi
+fi
+if [[ -z "$python" ]]; then
+   echo '[필수 없음] Python 3.10 이상 실행 파일. /opt/homebrew/bin 또는 /usr/local/bin의 python3이나 설치된 개발자 도구를 확인하세요.'
+   echo '자동 설치나 다운로드는 하지 않았어요.'
+   exit 1
+fi
+if [[ "${1:-}" == "--check-dependencies" ]]; then
+   exec "$python" -B "$root/launcher_preflight.py" --detail
+fi
 expected="$(<"$root/VERSION")"
-mkdir -p "$data"
 working() {
    /usr/bin/curl --noproxy '*' -fsS --max-time 1 "$url/api/health" 2>/dev/null \
      | "$python" -c 'import json,sys
@@ -17,11 +36,13 @@ try:
 except Exception:sys.exit(1)' "$expected"
 }
 if ! working; then
+   "$python" -B "$root/launcher_preflight.py"
+   mkdir -p "$data"
    lock="$data/.starting"
    if mkdir "$lock" 2>/dev/null; then
       trap 'rmdir "$lock" 2>/dev/null || true' EXIT
       : >> "$data/server.log"
-      PATH="/opt/homebrew/bin:/usr/bin:/bin" /usr/bin/nohup "$python" "$root/server.py" --port "$port" >> "$data/server.log" 2>&1 </dev/null &
+      /usr/bin/nohup "$python" "$root/server.py" --port "$port" >> "$data/server.log" 2>&1 </dev/null &
       started=$!
       for ((tries=0;tries<45;tries++)); do
          working && break

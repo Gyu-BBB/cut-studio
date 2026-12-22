@@ -19,3 +19,29 @@ PATH=/opt/homebrew/bin:/usr/bin:/bin node qa/check_offline_workflows.cjs
 이 결과는 **편집기 페이지 범위의 오프라인 작업**을 입증합니다. 앱 서버나 브라우저의 모든 하위 프로세스를 OS 수준에서 격리하는 방화벽 검증이 아니고, 다른 하드웨어의 무설치·무의존성 배포나 서드파티 Adobe 앱 연동도 테스트하지 않았습니다. 따라서 '의존성 없는 오프라인 신규 설치'까지 통과한 것으로 보지 않습니다.
 
 기존 보충 범위: `CUT_STUDIO_QA_LOOPBACK_ONLY=1`로 `test_named_effect_presets_browser.cjs`(프리셋 파일과 동일한 출력) 및 `test_original_codec_matrix_browser.cjs`(ProRes·HEVC·MXF의 36프레임과 세 음성 신호)를 별도로 실행할 수 있습니다. 위 최신 3개 작업의 집계에는 포함하지 않았습니다.
+
+## Finder launcher preflight
+
+```sh
+./컷\ 스튜디오\ 열기.command --check-dependencies
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin python3 -B -m unittest qa.test_launcher_preflight
+```
+
+The explicit read-only check uses the same executable search path as a fresh
+launch. It reports Python 3.10+, FFmpeg, FFprobe, and mandatory MP4 components
+(`libx264` and `aac`), then actually encodes a tiny MP4 into a memory pipe and
+checks its stream types with local FFprobe. Optional install listings for HEVC
+VideoToolbox, software HEVC, ProRes and PQ to SDR are not runtime certification.
+A fresh server start checks tool availability and encoder listing before data
+directory creation; a server already responding with this version is reused.
+There is no browser/net/package-manager launch in diagnostic mode. The script
+does not run the macOS Python installer stub. A missing local FFmpeg feature is
+not silently downloaded or substituted; explicitly prepared tools are still
+required. Diagnostic mode does not test browser render compatibility.
+
+The negative tests substitute only temporary executables under a controlled
+PATH/HOME: no tools, unlaunchable FFmpeg, absent H.264/AAC, and an encoder table
+that advertises both but fails the actual encode. The positive test runs the
+packaged Finder launcher under a fresh HOME with the Mac's preinstalled tools,
+without an app data directory or editor server. This is not a USB/offline
+dependency installer or proof on a machine with no software preinstalled.
