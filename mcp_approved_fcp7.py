@@ -79,6 +79,13 @@ def _projection(p, aid, source_frames):
             'tracks':[dict(id='v1',name='Video',type='visual')],'clips':entries}
 
 
+def render_relink_xml(projected,meta,count):
+    result=exchange.export_xml(projected,lambda aid:(
+        dict(meta,id='source',name=RELINK.name,duration=count/30),RELINK))
+    if result['omittedItems']:raise ReadFault('FCP7_SCOPE')
+    return result['xml'].encode()
+
+
 class ApprovedFcp7Store(ApprovedRangeRenderStore):
     limits=LIMITS
 
@@ -116,10 +123,7 @@ class ApprovedFcp7Store(ApprovedRangeRenderStore):
                     count=_proof(path)
                     projected=_projection(p,asset_id,count)
                     if abs(meta['duration']*30-count)>1e-5:raise ReadFault('FCP7_SOURCE_UNSUPPORTED')
-                    result=exchange.export_xml(projected,lambda aid:(
-                        dict(meta,id='source',name=RELINK.name,duration=count/30),RELINK))
-                    if result['omittedItems']:raise ReadFault('FCP7_SCOPE')
-                    raw=result['xml'].encode()
+                    raw=render_relink_xml(projected,meta,count)
                 ident=uuid4().hex; temp='.'+uuid4().hex+'.pending'; fd=self._render_output_fd
                 f=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
                 try:

@@ -45,7 +45,7 @@ class ApprovedNewProjectStore(PrivateApprovedCopyPublisher):
             return {'ok': True, 'kind': 'new_native_project', 'profile': PROFILE,
                     **{k: summary[k] for k in ('projectId', 'revision', 'width', 'height', 'fps', 'trackCount', 'clipCount')}}
 
-    def _publish_blank(self, raw, project_id):
+    def _publish_blank(self, raw, project_id, *, check_inputs=None):
         temp = '.cutstudio-new-' + uuid4().hex + '.pending'
         staged = False
         try:
@@ -57,6 +57,7 @@ class ApprovedNewProjectStore(PrivateApprovedCopyPublisher):
                 stream.flush()
                 os.fsync(stream.fileno())
             self._ensure_publisher_private()
+            if check_inputs is not None:check_inputs()
             os.link(temp, project_id + SUFFIX, src_dir_fd=self._fd, dst_dir_fd=self._fd,
                     follow_symlinks=False)
             self._used = True

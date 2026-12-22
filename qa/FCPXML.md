@@ -144,3 +144,23 @@ tracks, arbitrary file paths, or Adobe desktop verification are included.
 
 Focused QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_fcp7_relink_browser.cjs`
 with `CUT_STUDIO_MCP_QA_PYTHON` set to the official SDK environment.
+
+### FCP 7 xmeml approved MCP linked import (XCH-02)
+
+Stage one prior canonical XCH-01 relink artifact as
+`mcp-media-import/<32-lowercase-hex-approval-id>.xml` (0600, at most 32 KiB).
+All three input/project directories must be owner-private. The operator starts
+the local stdio server with
+`--approve-fcp7-relink-import APPROVAL_ID ASSET_ID XML_SHA256 SOURCE_SHA256`.
+The client supplies only the approved token. The existing registered source must
+match the exact hash and the same short stereo H.264/AAC profile verified by
+XCH-01. Native XML import is invoked with separate linked audio enabled and
+only that registered source mapped; no XML URI is opened. Canonical XML is
+checked by exact regeneration before importing. The result is one newly named
+private 0600 project containing editable reciprocal video/audio links. The
+receipt contains its ID/revision and counts, never paths or source/XML bytes.
+No generic third-party xmeml, effects, arbitrary paths, Adobe desktop
+verification or in-place updates are covered.
+
+Focused actual Mac QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_fcp7_import_browser.cjs`
+with the official-SDK interpreter set using `CUT_STUDIO_MCP_QA_PYTHON`.

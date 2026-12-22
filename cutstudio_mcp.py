@@ -4301,6 +4301,15 @@ class SourceTechnicalReceipt(TypedDict):
     technical: SourceTechnicalFields | None
 
 
+class ApprovedFcp7ImportReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_fcp7_relink_import']
+    projectId: ProjectId
+    revision: Revision
+    cutCount: int
+    linkedAudioCount: int
+
+
 class ApprovedFcp7Receipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_fcp7_relink_export']
@@ -4418,6 +4427,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'import_approved_fcp7_relink': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_FCP7_IMPORT_ARGUMENTS'),
         'export_approved_fcp7_relink': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_FCP7_ARGUMENTS'),
         'render_approved_proxy_original': (TypeAdapter(ApprovedProxyOriginalArguments),
@@ -4931,6 +4942,7 @@ def create_server(
     allow_audio_import=False,
     allow_video_import=False,
     allow_short_proxy=False,
+    allow_fcp7_import=False,
     allow_fcp7=False,
     allow_proxy_original=False,
     allow_preview_recovery=False,
@@ -5150,6 +5162,7 @@ def create_server(
         allow_audio_import,
         allow_video_import,
         allow_short_proxy,
+        allow_fcp7_import,
         allow_fcp7,
         allow_proxy_original,
         allow_preview_recovery,
@@ -5246,6 +5259,7 @@ def create_server(
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
+        'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
         'Cut Studio Approved Original Only While Proxy Exists' if allow_proxy_original else
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
@@ -5812,6 +5826,17 @@ def create_server(
                                               expected_revision:Revision)->SourceTechnicalReceipt:
             """Describe one approved registered source from saved native metadata, without opening the original."""
             try:return store.inspect_approved_source_technical(project_id,asset_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_fcp7_import:
+        from mcp_approved_fcp7_import import ApprovedFcp7ImportStore
+        if not isinstance(store,ApprovedFcp7ImportStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def import_approved_fcp7_relink(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedFcp7ImportReceipt:
+            """Import exact operator-staged canonical XML as a private new linked native project."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_fcp7:
@@ -8052,6 +8077,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-fcp7-relink-import',nargs=4,action='append',
+                       metavar=('APPROVAL_ID','ASSET_ID','XML_SHA256','SOURCE_SHA256'),
+                       help='Approve one exact staged canonical XML and registered MP4 for private new linked project import.')
     modes.add_argument('--approve-fcp7-relink-export',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Approve one private native XML with a placeholder source to relink manually.')
@@ -8585,7 +8613,11 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_fcp7_relink_export is not None:
+        if args.approve_fcp7_relink_import is not None:
+            from mcp_approved_fcp7_import import ApprovedFcp7ImportStore
+            if len(args.approve_fcp7_relink_import)!=1:raise ReadFault('INVALID_FCP7_IMPORT_APPROVAL')
+            store=ApprovedFcp7ImportStore(args.data_root,tuple(args.approve_fcp7_relink_import[0]))
+        elif args.approve_fcp7_relink_export is not None:
             from mcp_approved_fcp7 import ApprovedFcp7Store
             if len(args.approve_fcp7_relink_export)!=1:raise ReadFault('INVALID_FCP7_APPROVAL')
             store=ApprovedFcp7Store(args.data_root,tuple(args.approve_fcp7_relink_export[0]))
@@ -9541,7 +9573,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_fcp7=args.approve_fcp7_relink_export is not None,
+    try:create_server(store,allow_fcp7_import=args.approve_fcp7_relink_import is not None,
+                      allow_fcp7=args.approve_fcp7_relink_export is not None,
                       allow_proxy_original=args.approve_proxy_original_render is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
