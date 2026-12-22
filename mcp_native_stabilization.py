@@ -50,14 +50,15 @@ def _review(project,request):
     return saved,revision,clip,track,asset,length
 
 
-class ApprovedNativeStabilizationStore(PrivateApprovedCopyPublisher):
-    """Fixed native analysis of locally registered, digest-pinned source bytes."""
+class ApprovedShortNativeVideoStore(PrivateApprovedCopyPublisher):
+    """Shared private staging for one exact short native video approval."""
+    approval_prefix = 'NATIVE_STABILIZATION'
     def __init__(self,root,approval):
         pid,cid,tid,revision,digest=approval
         for ident in (pid,cid,tid):_id(ident)
         if (type(revision) is not str or not REVISION.fullmatch(revision)
             or type(digest) is not str or not DIGEST.fullmatch(digest)):
-            raise ReadFault('INVALID_NATIVE_STABILIZATION_APPROVAL')
+            raise ReadFault('INVALID_'+self.approval_prefix+'_APPROVAL')
         ProjectStore.__init__(self,root,pin_media=True)
         try:self._ensure_publisher_private()
         except ReadFault:
@@ -69,7 +70,7 @@ class ApprovedNativeStabilizationStore(PrivateApprovedCopyPublisher):
     def _ensure_publisher_private(self):
         super()._ensure_publisher_private()
         if not _private(self._media_fd):
-            raise ReadFault('NATIVE_STABILIZATION_ROOT_NOT_PRIVATE')
+            raise ReadFault(self.approval_prefix+'_ROOT_NOT_PRIVATE')
 
     def _stage(self,asset,path,digest):
         fd=self._media_fd
@@ -79,23 +80,25 @@ class ApprovedNativeStabilizationStore(PrivateApprovedCopyPublisher):
         if (_technical_fields(asset)!=_technical_fields(row) or row.get('filename')!=name
             or row.get('reverseSource')!=asset.get('reverseSource')
             or any(row.get(k) for k in ('nativeHdr10','colorConversion','previewFilename','proxyFilename'))):
-            raise ReadFault('NATIVE_STABILIZATION_SOURCE_UNSUPPORTED')
+            raise ReadFault(self.approval_prefix+'_SOURCE_UNSUPPORTED')
         before=os.stat(name,dir_fd=fd,follow_symlinks=False)
         if not _ordinary(before) or before.st_uid!=os.geteuid() or not 0<before.st_size<=_CAP:
-            raise ReadFault('NATIVE_STABILIZATION_SOURCE_UNAVAILABLE')
+            raise ReadFault(self.approval_prefix+'_SOURCE_UNAVAILABLE')
         with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as src,path.open('xb') as out:
             if _signature(os.fstat(src.fileno()))!=_signature(before):
-                raise ReadFault('NATIVE_STABILIZATION_SOURCE_CHANGED')
+                raise ReadFault(self.approval_prefix+'_SOURCE_CHANGED')
             _copy_bytes(src,out,before.st_size,_CAP)
             if _signature(os.fstat(src.fileno()))!=_signature(before):
-                raise ReadFault('NATIVE_STABILIZATION_SOURCE_CHANGED')
+                raise ReadFault(self.approval_prefix+'_SOURCE_CHANGED')
         if _fingerprint(path)!=digest:
-            raise ReadFault('NATIVE_STABILIZATION_DIGEST_MISMATCH')
+            raise ReadFault(self.approval_prefix+'_DIGEST_MISMATCH')
         with path.open('rb') as src:
             if src.read(8)[4:]!=b'ftyp':
-                raise ReadFault('NATIVE_STABILIZATION_SOURCE_UNSUPPORTED')
+                raise ReadFault(self.approval_prefix+'_SOURCE_UNSUPPORTED')
         return name,before,row
 
+class ApprovedNativeStabilizationStore(ApprovedShortNativeVideoStore):
+    """Fixed native stabilization of digest-pinned source bytes."""
     def apply_approved_native_stabilization(self,project_id,clip_id,track_id,expected_revision,source_sha256):
         if (project_id,clip_id,track_id,expected_revision,source_sha256)!=self._approval:
             raise ReadFault('NATIVE_STABILIZATION_NOT_APPROVED')
