@@ -8,6 +8,9 @@ import tempfile
 import threading
 import uuid
 
+import clip_retime
+import native_aac_clock
+
 PROFILE='30000/1001'
 FRAME_DURATION=F(1001,30000)
 FORM='cut-studio-fractional-v1'
@@ -19,8 +22,18 @@ MAX_OUTPUT=12*1024*1024
 MAX_PROJECTS=40
 DIMS={(320,180),(640,360),(1280,720)}
 MODE='CUT_STUDIO_EXPERIMENTAL_FRACTIONAL'
-ERROR='실험 편집기는 29.97 fps Rec.709 무음 영상의 단일 컷 트랙만 지원해요.'
-MEDIA='검증된 무음 Rec.709 30000/1001 정속 H.264 MP4 원본을 사용하세요.'
+ERROR='실험 편집기는 29.97 fps Rec.709 영상의 단일 컷 트랙만 지원해요.'
+MEDIA='검증된 Rec.709 30000/1001 정속 H.264 MP4 원본을 사용하세요.'
+AUDIO='소리는 0에서 시작하는 48 kHz 스테레오 AAC만 지원해요. 소리가 있는 원본 시작과 각 컷 길이는 5프레임 단위여야 해요.'
+PCM_RATE=48000
+PCM_BYTES=6
+
+
+def samples(frames):
+    result=frames*FRAME_DURATION*PCM_RATE
+    if result.denominator!=1:raise ValueError(AUDIO)
+    return int(result)
+
 STALE='다른 편집에서 이미 저장했어요. 다시 열고 수정하세요.'
 BUSY='다른 실험 프로젝트를 확인하거나 출력 중이에요.'
 ID=re.compile(r'[a-f0-9]{32}')
@@ -78,17 +91,19 @@ def new_project(data, raw, write):
     return candidate
 
 
-def probe(path, ffprobe, file_input, dims, needed=None):
-    if (path.suffix.lower()!='.mp4' or path.is_symlink() or not path.is_file()
+def probe(path, ffprobe, file_input, dims, needed=None, output_audio=False):
+    suffix='.mov' if output_audio else '.mp4'
+    if (path.suffix.lower()!=suffix or path.is_symlink() or not path.is_file()
             or not 1<=path.stat().st_size<=(MAX_BYTES if needed is None else MAX_OUTPUT)):raise ValueError(MEDIA)
-    base=[ffprobe,'-v','error',*file_input('.mp4'),'-enable_drefs','0','-use_absolute_path','0']
+    base=[ffprobe,'-v','error',*file_input(suffix),'-enable_drefs','0','-use_absolute_path','0']
     def read(args):
         result=subprocess.run([*base,*args,'-of','json',str(path)],check=True,capture_output=True,timeout=8)
         if result.stderr or len(result.stdout)>1_000_000:raise ValueError(MEDIA)
         return json.loads(result.stdout)
     try:
         streams=read(['-show_streams'])['streams']
-        if len(streams)!=1:raise ValueError(MEDIA)
+        if not 1<=len(streams)<=2 or needed is not None and len(streams)!=(2 if output_audio else 1):
+            raise ValueError(MEDIA)
         v=streams[0]
         data=(v.get('codec_type'),v.get('codec_name'),v.get('codec_tag_string'),v.get('pix_fmt'),
               v.get('sample_aspect_ratio'),v.get('color_range'),v.get('color_space'),
@@ -105,9 +120,28 @@ def probe(path, ffprobe, file_input, dims, needed=None):
         if len(records)!=frames or any(F(row['best_effort_timestamp'])*tb!=i*FRAME_DURATION
             or F(row['duration'])*tb!=FRAME_DURATION for i,row in enumerate(records)):
             raise ValueError(MEDIA)
-        return frames
-    except (KeyError,TypeError,ValueError,ZeroDivisionError,subprocess.SubprocessError,OSError):
-        raise ValueError(MEDIA) from None
+        audio_samples=0
+        if len(streams)==2:
+            a=streams[1]
+            if (a.get('codec_type')!='audio' or a.get('channels')!=2 or a.get('channel_layout')!='stereo'
+                or a.get('sample_rate')!='48000' or a.get('time_base')!='1/48000' or a.get('start_pts')!=0
+                or type(a.get('duration_ts')) is not int):
+                raise ValueError(AUDIO)
+            audio_samples=a['duration_ts']
+            if output_audio:
+                if a.get('codec_name')!='pcm_s24le' or audio_samples!=samples(frames):raise ValueError(AUDIO)
+            else:
+                if (clip_retime.reverse_audio_source_info(a)!=audio_samples or a.get('codec_tag_string')!='mp4a'
+                    or not 0<audio_samples<=PCM_RATE*9):
+                    raise ValueError(AUDIO)
+                packets=read(['-read_intervals','%+#425','-select_streams','a:0','-show_packets',
+                    '-show_entries','packet=pts,duration:packet_side_data=side_data_type,skip_samples,discard_padding'])
+                if (not clip_retime.reverse_audio_packets(packets['packets'],audio_samples)
+                    or native_aac_clock.verify(path,{'streams':streams},ffprobe,file_input('.mp4'))!=audio_samples):
+                    raise ValueError(AUDIO)
+        return frames,audio_samples
+    except (KeyError,TypeError,ValueError,ZeroDivisionError,subprocess.SubprocessError,OSError) as exc:
+        raise ValueError(AUDIO if str(exc)==AUDIO else MEDIA) from None
 
 
 def sources(project, read_asset, ffprobe, file_input):
@@ -117,9 +151,16 @@ def sources(project, read_asset, ffprobe, file_input):
         if aid not in result:
             try:asset,path=read_asset(aid)
             except (FileNotFoundError,ValueError):raise ValueError(MEDIA) from None
-            if asset.get('type')!='video' or asset.get('hasAudio'):raise ValueError(MEDIA)
-            result[aid]=(path,probe(path,ffprobe,file_input,(project['width'],project['height'])))
-        if clip['sourceInFrame']+clip['lengthFrames']>result[aid][1]:raise ValueError(MEDIA)
+            if asset.get('type')!='video':raise ValueError(MEDIA)
+            frame_count,audio_samples=probe(path,ffprobe,file_input,(project['width'],project['height']))
+            if bool(asset.get('hasAudio'))!=bool(audio_samples):raise ValueError(AUDIO)
+            result[aid]=(path,frame_count,audio_samples)
+        end=clip['sourceInFrame']+clip['lengthFrames']
+        if end>result[aid][1]:raise ValueError(MEDIA)
+        if result[aid][2] and samples(end)>result[aid][2]:raise ValueError(AUDIO)
+        if result[aid][2]:samples(clip['sourceInFrame'])
+    if any(row[2] for row in result.values()):
+        for clip in project['cuts']:samples(clip['lengthFrames'])
     return result
 
 
@@ -136,6 +177,19 @@ def save(data, candidate, write, read_asset, ffprobe, file_input):
             write(path_for(data,p['id']),p,sync_before_publish=True)
             return p
     finally:WORK.release()
+
+
+def pcm(ffmpeg,path,file_input,count):
+    # Trim decoded AAC padding after opening at stream zero. PCM MOV output
+    # must decode to the exact requested extent without truncating anything.
+    filters=[] if path.suffix.lower()=='.mov' else ['-af',f'atrim=end_sample={count}']
+    try:
+        result=subprocess.run([ffmpeg,'-v','error','-nostdin','-threads','1',*file_input(path.suffix.lower()),
+            '-enable_drefs','0','-use_absolute_path','0','-i',str(path),'-map','0:a:0','-vn',
+            *filters,'-c:a','pcm_s24le','-f','s24le','-'],capture_output=True,check=True,timeout=8)
+    except (OSError,subprocess.SubprocessError):raise ValueError(AUDIO) from None
+    if result.stderr or len(result.stdout)!=count*PCM_BYTES:raise ValueError(AUDIO)
+    return result.stdout
 
 
 def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
@@ -162,17 +216,39 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
             labels='[v]'
         parts.append(f'{labels}settb=1/30000,setpts=N*1001[out]')
         with tempfile.TemporaryDirectory(prefix='cut-fractional-') as directory:
-            result=Path(directory)/'preview.mp4'
+            audible=any(row[2] for row in media.values())
+            result=Path(directory)/('preview.mov' if audible else 'preview.mp4')
+            audio_args=['-an'];expected=b''
+            if audible:
+                pcm_by_id={}
+                blocks=[]
+                for c in clips:
+                    aid=c['assetId'];fp,_,count=media[aid]
+                    take=samples(c['lengthFrames'])
+                    if count:
+                        if aid not in pcm_by_id:pcm_by_id[aid]=pcm(ffmpeg,fp,file_input,count)
+                        start=samples(c['sourceInFrame'])
+                        block=pcm_by_id[aid][start*PCM_BYTES:(start+take)*PCM_BYTES]
+                        if len(block)!=take*PCM_BYTES:raise ValueError(AUDIO)
+                    else:block=bytes(take*PCM_BYTES)
+                    blocks.append(block)
+                expected=b''.join(blocks)
+                if len(expected)!=samples(frames)*PCM_BYTES:raise ValueError(AUDIO)
+                pcm_input=Path(directory)/'cuts.s24'
+                pcm_input.write_bytes(expected)
+                args.extend(['-f','s24le','-ar','48000','-ac','2','-channel_layout','stereo','-i',str(pcm_input)])
+                audio_args=['-map',f'{len(clips)}:a:0','-c:a','pcm_s24le']
             try:
-                subprocess.run([*args,'-filter_complex',';'.join(parts),'-map','[out]','-an','-sn','-dn',
+                subprocess.run([*args,'-filter_complex',';'.join(parts),'-map','[out]',*audio_args,'-sn','-dn',
                     '-map_metadata','-1','-map_chapters','-1','-write_tmcd','0','-c:v','libx264','-threads','1',
                     '-preset','ultrafast','-crf','14','-pix_fmt','yuv420p','-color_range','tv','-colorspace','bt709',
                     '-color_primaries','bt709','-color_trc','bt709',
                     '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709','-frames:v',str(frames),'-r',PROFILE,
-                    '-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','30000',
+                    '-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','240000' if audible else '30000',
                     '-fs',str(MAX_OUTPUT),'-movflags','+faststart+write_colr',str(result)],capture_output=True,check=True,timeout=25)
             except (subprocess.SubprocessError,OSError):
                 raise ValueError('29.97 fps 실험 출력을 만들지 못했어요.') from None
-            probe(result,ffprobe,file_input,dims,needed=frames)
-            return result.read_bytes()
+            probe(result,ffprobe,file_input,dims,needed=frames,output_audio=audible)
+            if audible and pcm(ffmpeg,result,file_input,samples(frames))!=expected:raise ValueError(AUDIO)
+            return result.suffix,result.read_bytes()
     finally:WORK.release()

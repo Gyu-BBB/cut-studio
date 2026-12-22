@@ -15,7 +15,7 @@ const run=(tool,args,input)=>execFileSync(tool,['-v','error',...args],{input,max
    '-color_primaries','bt709','-color_trc','bt709','-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709','-movflags','+write_colr',original],raw);
   const sourceBytes=fs.readFileSync(original);
   const withSound=path.join(lab.store,'has-sound.mp4'),vfr=path.join(lab.store,'vfr.mp4');
-  run(ff,['-i',original,'-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-map','0:v','-map','1:a',
+  run(ff,['-i',original,'-f','lavfi','-i','anullsrc=r=44100:cl=stereo','-map','0:v','-map','1:a',
    '-c:v','copy','-c:a','aac','-shortest','-movflags','+write_colr',withSound]);
   run(ff,['-i',original,'-vf',"select='not(eq(n,8))'",'-fps_mode','vfr','-threads','1','-c:v','libx264',
    '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709','-video_track_timescale','30000',
