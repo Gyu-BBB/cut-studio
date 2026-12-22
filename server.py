@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity
@@ -504,6 +504,7 @@ def exchange_project(raw):
         raise ValueError('편집 가능한 연결 이미지의 원본 참조는 교환 파일로 보낼 수 없어요.')
     if any(c.get('stampDocument') for c in project['clips']):
         raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
+    if any(c.get('layerShadow') for c in project['clips']):raise ValueError(layer_shadow.EXCHANGE)
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('stabilization') for c in project['clips']):raise ValueError(stabilization.INTERCHANGE)
     if any(c.get('trackMatte') for c in project['clips']):raise ValueError(track_matte.EXCHANGE)
@@ -684,6 +685,9 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'layerShadow' in c:
+            if kind!='image':raise ValueError(layer_shadow.INVALID)
+            patch['layerShadow']=layer_shadow.normalize(c['layerShadow'])
         if 'multicamGroup' in c:
             if kind!='video':raise ValueError(multicam_group.INVALID)
             patch['multicamGroup']=multicam_group.normalize(c['multicamGroup'],c.get('assetId'),assets,fps)
@@ -841,6 +845,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        layer_shadow.require_video_supported(project,region)
         sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
         if sequence:
             extension,pixel_format,codec_args='.zip','rgba',()
@@ -1631,6 +1636,7 @@ class Handler(BaseHTTPRequestHandler):
                     region=(round(bounds['in']*fps),round(bounds['out']*fps))
                     if not 0<=region[0]<region[1]<=end:
                         raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
+                layer_shadow.require_video_supported(d,region)
                 project_fps=d['fps']
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)

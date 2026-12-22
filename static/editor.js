@@ -1306,12 +1306,46 @@
     panel.append(el('p',null,tr(range?'현재 컷 전체를 덮는 앵글만 선택할 수 있어요.':'배속·정지 프레임·분리 오디오·추적 마스크가 있는 컷은 앵글을 바꿀 수 없어요.')));
     $('inspector').append(panel);
   }
+  function renderLayerShadow(clip){
+    $('layer-shadow-panel')?.remove();
+    if(clip?.kind!=='image')return;
+    const defaults={version:1,enabled:false,color:'#000000',opacity:55,x:24,y:18};
+    const panel=el('fieldset');panel.id='layer-shadow-panel';
+    panel.append(el('legend',null,tr('레이어 스타일 · 그림자')));
+    const d=clip.layerShadow??defaults;
+    const fields=[
+      ['enabled','그림자 켜기','checkbox'],['color','그림자 색','color'],
+      ['opacity','그림자 불투명도 (%)','number',0,100],
+      ['x','그림자 X (프레임 px)','number',-256,256],['y','그림자 Y (프레임 px)','number',-256,256]
+    ];
+    for(const [key,label,type,min,max] of fields){
+      const node=el('input');node.type=type;node.id='layer-shadow-'+key;
+      if(type==='checkbox')node.checked=d[key];
+      else {
+        node.value=d[key];
+        if(type==='number'){node.min=min;node.max=max;node.step=1;}
+      }
+      node.addEventListener('change',()=>{
+        const current=project.clips.find(c=>c.id===clip.id&&c.kind==='image');
+        if(!current||clipLocked(current))return;
+        const saved=current.layerShadow??defaults;
+        const value=type==='checkbox'?node.checked:type==='color'?node.value:Math.min(max,Math.max(min,Math.round(node.valueAsNumber)));
+        if(type==='number'&&!Number.isFinite(value)){node.value=saved[key];return;}
+        if(value===saved[key]){if(type==='number')node.value=value;return;}
+        updateClip(current.id,{layerShadow:{...saved,[key]:value}});
+      });
+      const name=el('label',null,tr(label)+' ');name.append(node);panel.append(name);
+    }
+    panel.append(el('p',null,tr('미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
+    $('inspector').append(panel);
+  }
   function renderInspector(){
     for(const id of ['region-edit','stamp-edit','stamp-toggle'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
     renderLinkedSource(clip);
     renderMulticamAngle(clip);
+    renderLayerShadow(clip);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
@@ -1526,6 +1560,12 @@
           if(!colored){if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         }
         const fx=colored===media?1:colored.width/aw,fy=colored===media?1:colored.height/ah;
+        const shadow=c.kind==='image'&&c.layerShadow;
+        if(shadow?.enabled&&shadow.opacity>0){
+          const rgb=shadow.color.slice(1).match(/../g).map(v=>Number.parseInt(v,16));
+          draw.shadowColor='rgba('+rgb.join(',')+','+(shadow.opacity/100)+')';
+          draw.shadowBlur=0;draw.shadowOffsetX=shadow.x;draw.shadowOffsetY=shadow.y;
+        }
         try{
           if(combined){
             const masked=combined.apply(colored,c.maskCompound,aw*size,ah*size,l,top,sw,sh,aw,ah);
