@@ -13,6 +13,7 @@ from mcp.types import TextContent, ToolAnnotations
 from mcp.server.mcpserver.utilities.types import Image
 from pydantic import BeforeValidator, ConfigDict, Field, TypeAdapter, ValidationError
 
+from mcp_caption_style import COLOR_PATTERN as CAPTION_COLOR_PATTERN
 from mcp_pcm_placement import MAX_SOURCE_SAMPLES
 from mcp_shot_assembly import MAX_CATALOG_PAGE, MAX_SHOTS, MAX_SOURCE_SLOTS
 from mcp_analysis_window import AnalysisWindow, MAX_ANALYSIS_ROWS
@@ -1305,6 +1306,43 @@ class TitleAlignmentCopy(TitleAlignmentFields):
     sourceRevision: str
 
 
+class CaptionTrackStyle(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    font_size_px: Annotated[int,Field(ge=16,le=240,strict=True)]
+    x_percent: Annotated[int,Field(ge=0,le=100,strict=True)]
+    y_percent: Annotated[int,Field(ge=0,le=100,strict=True)]
+    line_spacing_px: Annotated[int,Field(ge=0,le=120,strict=True)]
+    color_hex: Annotated[str,Field(min_length=7,max_length=7,pattern=CAPTION_COLOR_PATTERN,strict=True)]
+    alignment: TitleAlignment
+
+
+class CaptionStyleArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    style: CaptionTrackStyle
+    expected_revision: Revision
+
+
+class CaptionStyleFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    trackId: str
+    cueCount: int
+    changedCueCount: int
+    targetStyle: CaptionTrackStyle
+
+
+class CaptionStylePreview(CaptionStyleFields):
+    kind: Literal['caption_style_preview']
+
+
+class CaptionStyleCopy(CaptionStyleFields):
+    kind: Literal['caption_style_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 TitleSpacing=Annotated[int,Field(ge=0,le=120,strict=True)]
 
 
@@ -2528,6 +2566,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_sdr_exposure_copy': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_COPY_ARGUMENTS'),
         'preview_title_alignment': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_PREVIEW_ARGUMENTS'),
         'apply_approved_title_alignment_copy': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_COPY_ARGUMENTS'),
+        'preview_caption_style': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_PREVIEW_ARGUMENTS'),
+        'apply_approved_caption_style_copy': (TypeAdapter(CaptionStyleArguments),CaptionStyleArguments.__required_keys__, 'INVALID_CAPTION_STYLE_COPY_ARGUMENTS'),
         'preview_title_spacing': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_PREVIEW_ARGUMENTS'),
         'apply_approved_title_spacing_copy': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_COPY_ARGUMENTS'),
         'preview_image_outline_width': (TypeAdapter(ImageOutlineWidthArguments),ImageOutlineWidthArguments.__required_keys__, 'INVALID_IMAGE_OUTLINE_WIDTH_PREVIEW_ARGUMENTS'),
@@ -2786,6 +2826,8 @@ def create_server(
     allow_clip_noise_reduction_copy=False,
     allow_title_alignment_preview=False,
     allow_title_alignment_copy=False,
+    allow_caption_style_preview=False,
+    allow_caption_style_copy=False,
     allow_title_spacing_preview=False,
     allow_title_spacing_copy=False,
     allow_sdr_exposure_preview=False,
@@ -2895,6 +2937,8 @@ def create_server(
         allow_clip_noise_reduction_copy,
         allow_title_alignment_preview,
         allow_title_alignment_copy,
+        allow_caption_style_preview,
+        allow_caption_style_copy,
         allow_title_spacing_preview,
         allow_title_spacing_copy,
         allow_sdr_exposure_preview,
@@ -2935,6 +2979,7 @@ def create_server(
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
         'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else
+        'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
         'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else
         'Cut Studio Approved Title Alignment Copy' if allow_title_alignment_copy else
         'Cut Studio Approved Clip Audio EQ Copy' if allow_clip_audio_eq_copy else
@@ -3816,6 +3861,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,text_align,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_caption_style_preview or allow_caption_style_copy:
+        from mcp_caption_style import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_caption_style(project_id:ProjectId,track_id:ProjectId,
+                                  style:CaptionTrackStyle,expected_revision:Revision)->CaptionStylePreview:
+            """Preview all cues on one caption track adopting exactly six explicit style fields. No cue contents."""
+            try:return preview_saved(store,project_id,track_id,style,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_caption_style_copy:
+        from mcp_caption_style import ApprovedCaptionStyleCopyStore
+        if not isinstance(store,ApprovedCaptionStyleCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_caption_style_copy(project_id:ProjectId,track_id:ProjectId,
+                                       style:CaptionTrackStyle,expected_revision:Revision)->CaptionStyleCopy:
+            """Apply exact approved caption styling to a new private copy, preserving cue text and timing."""
+            try:return store.apply(project_id,track_id,style,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_title_spacing_preview or allow_title_spacing_copy:
         from mcp_title_spacing import preview_saved
 
@@ -4548,6 +4616,11 @@ def main():
     modes.add_argument('--approve-title-alignment-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ALIGNMENT','REVISION'),
                        help='Allow one exact left, center or right alignment in a new project only.')
+    modes.add_argument('--enable-caption-style-preview',action='store_true',
+                       help='Enable native caption track style preview for the exact revision, without cue text.')
+    modes.add_argument('--approve-caption-style-copy',nargs=4,action='append',
+                       metavar=('SOURCE_ID','TRACK_ID','REVISION','STYLE_JSON'),
+                       help='Allow one exact six-field caption style in a new private project only.')
     modes.add_argument('--enable-title-spacing-preview',action='store_true',
                        help='Enable native title line spacing preview for the exact revision, without title content.')
     modes.add_argument('--approve-title-spacing-copy',nargs=5,action='append',
@@ -4963,6 +5036,13 @@ def main():
             if len(args.approve_title_alignment_copy)!=1:
                 raise ReadFault('INVALID_TITLE_ALIGNMENT_COPY_APPROVAL')
             store=ApprovedTitleAlignmentCopyStore(args.data_root,tuple(args.approve_title_alignment_copy[0]))
+        elif args.approve_caption_style_copy is not None:
+            from mcp_caption_style import ApprovedCaptionStyleCopyStore
+            if len(args.approve_caption_style_copy)!=1:
+                raise ReadFault('INVALID_CAPTION_STYLE_COPY_APPROVAL')
+            pid,tid,rev,raw=args.approve_caption_style_copy[0]
+            style=_approved_edit_list(raw,CaptionTrackStyle,'INVALID_CAPTION_STYLE_COPY_APPROVAL')
+            store=ApprovedCaptionStyleCopyStore(args.data_root,(pid,tid,style,rev))
         elif args.approve_title_spacing_copy is not None:
             from mcp_title_spacing import ApprovedTitleSpacingCopyStore
             if len(args.approve_title_spacing_copy)!=1:
@@ -5209,6 +5289,8 @@ def main():
                       allow_sdr_exposure_copy=args.approve_sdr_exposure_copy is not None,
                       allow_title_alignment_preview=args.enable_title_alignment_preview,
                       allow_title_alignment_copy=args.approve_title_alignment_copy is not None,
+                      allow_caption_style_preview=args.enable_caption_style_preview,
+                      allow_caption_style_copy=args.approve_caption_style_copy is not None,
                       allow_title_spacing_preview=args.enable_title_spacing_preview,
                       allow_title_spacing_copy=args.approve_title_spacing_copy is not None,
                       allow_image_outline_width_preview=args.enable_image_outline_width_preview,
