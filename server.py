@@ -2523,20 +2523,23 @@ class Handler(BaseHTTPRequestHandler):
                 if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
                 src=number(q.get('sourceIn'),0,0,a['duration'])
                 d=min(a['duration']-src,number(q.get('duration'),0,0,1800))
-                if q.get('mode')=='similarity':
-                    if q.get('maskShape') not in ('rectangle','ellipse') or not a.get('height'):
-                        raise ValueError(mask_similarity.FAIL)
-                    keys,similarity=mask_similarity.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,
-                        number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
-                        number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'],
-                        source_size=(a['width'],a['height']))
-                    return self.payload(200,{'keys':normalize_motion(keys),'similarity':mask_similarity.normalize(similarity)})
-                if q.get('maskShape')=='polygon':
-                    seed=mask_tracking.polygon_seed(q.get('maskPath'))
-                    keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,*seed,first_frame=True)
+                try:
+                    if q.get('mode')=='similarity':
+                        if q.get('maskShape') not in ('rectangle','ellipse') or not a.get('height'):
+                            raise ValueError(mask_similarity.FAIL)
+                        keys,similarity=mask_similarity.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,
+                            number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
+                            number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'],
+                            source_size=(a['width'],a['height']))
+                        return self.payload(200,{'keys':normalize_motion(keys),'similarity':mask_similarity.normalize(similarity)})
+                    if q.get('maskShape')=='polygon':
+                        seed=mask_tracking.polygon_seed(q.get('maskPath'))
+                        keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,*seed,first_frame=True)
+                        return self.payload(200,{'keys':normalize_motion(keys)})
+                    keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1))
                     return self.payload(200,{'keys':normalize_motion(keys)})
-                keys=mask_tracking.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1))
-                return self.payload(200,{'keys':normalize_motion(keys)})
+                except mask_tracking.TrackingFailure as e:
+                    return self.payload(400,e.payload())
             if self.path=='/api/recovery':
                 return self.payload(200,{'draft':draft_save(json.loads(self.data(2*1024**2)))})
             if self.path=='/api/recovery/discard':

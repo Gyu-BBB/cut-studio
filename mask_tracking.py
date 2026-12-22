@@ -2,6 +2,18 @@
 import math, statistics, subprocess
 
 W,H,FPS=144,96,6
+FAIL='추적 단서가 부족해 마스크를 변경하지 않았어요.'
+
+
+class TrackingFailure(ValueError):
+    def __init__(self, message, sample, reason):
+        super().__init__(message)
+        self.sample=sample
+        self.reason=reason
+
+    def payload(self):
+        return {'error':str(self),'trackingFailure':{'sample':self.sample,'sampleRate':FPS,'reason':self.reason}}
+
 
 def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=False):
     if not .5<=duration<=8:
@@ -29,7 +41,7 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=Fal
         offsets=[(i,j) for j in range(-ry,ry+1) for i in range(-rx,rx+1)]
         template=reference(offsets)
         if statistics.pstdev(template)<10:
-            raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+            raise TrackingFailure(FAIL,0,'weakSeed')
     center=statistics.mean(template)
     ref=[v-center for v in template]
     norm=math.sqrt(sum(v*v for v in ref))
@@ -81,10 +93,10 @@ def track(ffmpeg,source,options,src,duration,x,y, width,height,*,first_frame=Fal
         if best==coarse[0][0]:lx,ly=bx,by
         far=next((v for v,xx,yy in coarse if abs(xx-lx)+abs(yy-ly)>=7),-1)
         if far>.65 and best-far<.055:
-            raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+            raise TrackingFailure(FAIL,len(points),'ambiguous')
         if best<.69:
             recovered=rescue(f,last_x,last_y)
-            if recovered is None:raise ValueError('추적 단서가 부족해 마스크를 변경하지 않았어요.')
+            if recovered is None:raise TrackingFailure(FAIL,len(points),'weakMatch')
             best,lx,ly=recovered
             rescues+=1
         points.append((lx,ly))

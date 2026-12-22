@@ -17,7 +17,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.PYTHON||'
    const file=path.join(c.store,name+'.mp4');
    execFileSync(ff,['-v','error','-f','rawvideo','-pix_fmt','gray','-s','144x96','-r','6','-i','pipe:0','-vf','fps=30,format=yuv420p','-c:v','libx264','-threads','1','-crf','8',file],{input:raw});
    const {asset}=await post('api/assets',fs.readFileSync(file),name+'.mp4');
-   const clip={id:'clip',kind:'video',trackId:'v',assetId:asset.id,start:0,duration,sourceIn:0,maskShape:'rectangle',
+   const clip={id:'clip',kind:'video',trackId:'v',assetId:asset.id,start:name==='positive'?0:2/30,duration,sourceIn:0,maskShape:'rectangle',
     maskWidth:26/W,maskHeight:22/H,maskX:24/(W-1),maskY:48/(H-1)};
    await post('api/save',{id:name,name,version:1,width:1280,height:720,fps,
      tracks:[{id:'v',name:'Visual',type:'visual'}],assets:[asset],clips:[clip]});
@@ -40,11 +40,22 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.PYTHON||'
    }else{
     assert.equal(body.keys,undefined);
     await p.waitForFunction(message=>document.querySelector('#project-status').textContent.includes(message),{},body.error);
+    assert.equal(body.trackingFailure.sampleRate,6);
+    assert.equal(body.trackingFailure.sample,3);
+    assert.ok(['ambiguous','weakMatch'].includes(body.trackingFailure.reason));
+    const start=await p.$eval('#playhead-time',n=>n.textContent);
+    await p.click('#mask-seek-failed');
+    await p.waitForFunction(before=>document.querySelector('#playhead-time').textContent!==before,{},start);
+    assert.equal(await p.$eval('#playhead-time',n=>n.textContent),'00:00:17');
    }
    const save=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
    await p.click('#project-save');await save;
    const after=JSON.parse(fs.readFileSync(project)).clips[0];
-   if(name!=='positive')assert.deepEqual(after,before);
+   if(name!=='positive'){
+     assert.deepEqual(after,before);
+     await open();
+     assert.equal(await p.$('#mask-seek-failed'),null); // not project data
+   }
    else{
     assert.deepEqual(after.maskKeys.map(k=>Math.round(k.x*(W-1))),centers);
     await open();await p.waitForFunction(()=>document.querySelector('#project-name')?.value==='positive');

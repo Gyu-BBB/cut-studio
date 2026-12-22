@@ -2,6 +2,7 @@
 import math
 import statistics
 import subprocess
+from mask_tracking import FPS, TrackingFailure
 
 
 def normalize(value):
@@ -56,7 +57,7 @@ def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*
             or min(int(mask_width*detail_w*.38),int(mask_height*detail_h*.38))<5):
             raise ValueError(FAIL)
         w,h=detail_w,detail_h
-    fps=6; area=w*h
+    fps=FPS; area=w*h
     args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
           '-an','-vf',f'fps={fps}:round=up,scale={w}:{h}:flags=area,format=gray',
           '-frames:v',str(math.ceil(duration*fps)),'-f','rawvideo','-']
@@ -90,7 +91,7 @@ def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*
         return score
     template=score_factory(frames[0])(lx,ly,0,1)
     if not isinstance(template,list) or statistics.pstdev(template)<12:
-        raise ValueError(FAIL)
+        raise TrackingFailure(FAIL,0,'weakSeed')
     avg=statistics.mean(template); normal=math.sqrt(sum((p-avg)**2 for p in template))
     template=[(p-avg)/normal for p in template]
     angle,scale=0,1
@@ -121,7 +122,8 @@ def track(ffmpeg,source,options,src,duration,x,y,mask_width,mask_height,aspect,*
                             quality=score(*trial)
                             if quality>best:best,pose=quality,trial
         if best<.74 or (far>.70 and best-far<.055):
-            raise ValueError(FAIL)
+            reason='ambiguous' if far>.70 and best-far<.055 else 'weakMatch'
+            raise TrackingFailure(FAIL,len(points),reason)
         lx,ly,angle,scale=pose
         points.append(pose)
     picks=sorted({round(i*(len(points)-1)/min(14,len(points)-1)) for i in range(min(14,len(points)-1)+1)})

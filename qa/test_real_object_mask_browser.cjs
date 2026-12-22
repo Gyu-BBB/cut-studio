@@ -4,12 +4,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const caseId=process.argv[3]||'ball';
-const fixtures={ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json',caterpillar:'./fixtures/msk05-camera-caterpillar.json',snail:'./fixtures/msk05-camera-snail.json',rabbit:'./fixtures/msk05-camera-rabbit.json',butterfly:'./fixtures/msk05-camera-butterfly.json',pendula:'./fixtures/msk05-camera-pendula.json',squirrels:'./fixtures/msk05-camera-squirrels.json'};
+const fixtures={duck:'./fixtures/msk05-real-camera.json',ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json',caterpillar:'./fixtures/msk05-camera-caterpillar.json',snail:'./fixtures/msk05-camera-snail.json',rabbit:'./fixtures/msk05-camera-rabbit.json',butterfly:'./fixtures/msk05-camera-butterfly.json',pendula:'./fixtures/msk05-camera-pendula.json',squirrels:'./fixtures/msk05-camera-squirrels.json'};
 assert.ok(Object.hasOwn(fixtures,caseId),'unknown camera case');
 const fixture=require(fixtures[caseId]);
 const visible=fixture.annotations.filter(([,x])=>x!==null);
 const occluded=fixture.annotations.filter(([,x])=>x===null).map(([frame])=>frame);
-const {fps,width,height,sourceIn,duration}=fixture.clip,seed=fixture.trackerSeed;
+const {fps,width,height,sourceIn,duration}=fixture.clip,seed=fixture.trackerSeed||fixture.annotations[0].slice(1);
 const [mx,my]=[(seed[0]+seed[2])/2,(seed[1]+seed[3])/2],bw=seed[2]-seed[0],bh=seed[3]-seed[1];
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', round=n=>Math.round(n*1000)/1000;
 const med=values=>{const arr=values.slice().sort((a,b)=>a-b);return (arr[(arr.length-1)>>1]+arr[arr.length>>1])/2;};
@@ -67,7 +67,17 @@ function measure(box,ref){
    const after=JSON.parse(fs.readFileSync(file)).clips[0];
    if(!response.ok()){
     assert.equal(data.keys,undefined);assert.deepEqual(after,before);
-    results.push({mode,outcome:'rejected-no-keys',status:response.status(),reason:data.error});
+    const f=data.trackingFailure;
+    if(f){
+     assert.equal(f.sampleRate,6);
+     assert.ok(Number.isInteger(f.sample)&&f.sample>=0&&f.sample/f.sampleRate<duration);
+     await p.click('#mask-seek-failed');
+     const now=fps*Math.floor(f.sample/f.sampleRate)+Math.round((f.sample/f.sampleRate%1)*fps);
+     const tc=[Math.floor(now/(fps*60)),Math.floor(now/fps)%60,now%fps].map(x=>String(x).padStart(2,'0')).join(':');
+     assert.equal(await p.$eval('#playhead-time',e=>e.textContent),tc);
+    }else assert.equal(await p.$('#mask-seek-failed'),null);
+    results.push({mode,outcome:'rejected-no-keys',status:response.status(),reason:data.error,
+                  firstFailedTimelineFrame:f?Math.round(f.sample*fps/f.sampleRate):null,sampleFailure:f?.reason??null});
     continue;
    }
    assert.ok(after.maskKeys?.length);

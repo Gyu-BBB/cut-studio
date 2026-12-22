@@ -72,7 +72,11 @@
     const p = body===undefined ? {} : {method:'POST',headers:{'X-Cut-Studio':'local',...headers},body};
     const r = await fetch(path,p);
     const data = await r.json().catch(()=>({}));
-    if(!r.ok) throw new Error(data.error || '요청을 마치지 못했어요.');
+    if(!r.ok){
+      const error=new Error(data.error || '요청을 마치지 못했어요.');
+      if(path==='/api/mask-track')error.trackingFailure=data.trackingFailure;
+      throw error;
+    }
     return data;
   }
   const json = (path, obj) => api(path, JSON.stringify(obj), {'Content-Type':'application/json'});
@@ -482,10 +486,35 @@
     }catch(e){alertError(e);}
   }
   const trackingMasks=new Set();
+  let maskFailure=null;
+  function renderMaskFailure(clip){
+    $('mask-failure-frame')?.remove();
+    const f=maskFailure;
+    if(!f||!clip||f.pid!==project.id||f.clipId!==clip.id||f.revision!==revision)return;
+    const en=locale()==='en-US', fps=project.fps;
+    const begin=Math.round(clip.start*fps),length=Math.max(1,Math.round(clip.duration*fps));
+    const t=(begin+Math.min(length-1,Math.round(f.sample*fps/f.sampleRate)))/fps;
+    const reason=f.reason==='weakSeed'?(en?'The starting area does not have enough detail.':'시작 영역의 특징이 부족해요.') :
+      f.reason==='ambiguous'?(en?'Multiple regions looked similar.':'비슷한 영역이 여러 곳이었어요.') :
+      (en?'The selected area could not be located reliably.':'선택 영역을 확실하게 찾지 못했어요.');
+    const panel=el('section','ceiSection');panel.id='mask-failure-frame';
+    const status=el('p','ceiHint',reason+' '+(en?'Approximate timeline position: ':'타임라인의 대략적인 위치: ')+timecode(t));
+    status.setAttribute('role','status');panel.append(status);
+    const jump=el('button',null,en?'Go to the failed tracking sample':'추적이 끊긴 지점으로 이동');
+    jump.type='button';jump.id='mask-seek-failed';
+    jump.addEventListener('click',()=>{
+      if(maskFailure!==f||project.id!==f.pid||selected!==f.clipId||revision!==f.revision)return;
+      stop();setTime(t);
+    });
+    panel.append(jump);
+    const anchor=$('inspector').querySelector('[data-mask-translation=track]')?.closest('.ceiSection');
+    if(anchor)anchor.after(panel);else $('inspector').append(panel);
+  }
   async function trackMask(id,mode){
     const c=project.clips.find(x=>x.id===id);if(!c||c.kind!=='video'||trackingMasks.has(id))return;
     if(retimed(c)){retimeBlocked();return;}
-    const snapshot=JSON.stringify(c),pid=project.id;
+    const snapshot=JSON.stringify(c),pid=project.id,rev=revision;
+    maskFailure=null;renderMaskFailure(c);
     trackingMasks.add(id);notify('마스크 추적 중…');
     try{
       const {keys,similarity}=await json('/api/mask-track',{assetId:c.assetId,sourceIn:c.sourceIn,duration:c.duration,ratePercent:c.ratePercent,freezeAt:c.freezeAt,reverseVideo:c.reverseVideo,maskShape:c.maskShape,maskX:c.maskX,maskY:c.maskY,maskWidth:c.maskWidth,maskHeight:c.maskHeight,maskPath:c.maskPath,mode});
@@ -493,7 +522,16 @@
         notify('영상 구간이 바뀌어 추적을 적용하지 않았어요.',true);return;
       }
       updateClip(id,{maskKeys:keys,maskSimilarity:similarity??null});notify('마스크 추적을 적용했어요.');
-    }catch(e){alertError(e);}
+    }catch(e){
+      const f=e.trackingFailure;
+      if(project.id!==pid||revision!==rev||selected!==id)return;
+      alertError(e);
+      if(f&&Number.isInteger(f.sample)&&f.sample>=0&&f.sampleRate===6&&f.sample/f.sampleRate<c.duration&&
+         ['weakSeed','weakMatch','ambiguous'].includes(f.reason)){
+        maskFailure={...f,pid,clipId:id,revision:rev};
+        renderMaskFailure(c);
+      }
+    }
     finally{trackingMasks.delete(id);}
   }
   const analyzingStabilization=new Set();
@@ -1648,6 +1686,7 @@
     for(const id of ['region-edit','stamp-edit','stamp-toggle','stamp-layer-promote'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
+    renderMaskFailure(clip);
     renderLinkedSource(clip);
     renderMulticamAngle(clip);
     renderLayerStyle(clip);
