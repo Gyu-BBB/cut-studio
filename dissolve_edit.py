@@ -1,10 +1,10 @@
-"""One native opaque dissolve on an existing, ordinary two-clip overlap."""
+"""Revision-pinned native transitions on existing ordinary two-clip overlaps."""
 import math
 
 from clip_opacity_edit import ordinary_visual_error
 from clip_volume_edit import _checked_clip, _error, clip_fields_copy
 from edit_preflight import _FPS, _frame, _id, _number
-from transitions import active_transition, normalize_transition
+from transitions import SPATIAL, active_transition, normalize_transition
 
 MAX_DISSOLVE_FRAMES=480
 _FIELDS={'projectId','clipId','trackId','fromClipId','durationFrames','expectedRevision'}
@@ -13,18 +13,20 @@ _DEFAULTS={'x':.5,'y':.5,'scale':1,'rotation':0,'opacity':1,'brightness':0,'satu
 
 
 WIPE_KINDS=('wipeLeft','wipeRight','wipeUp','wipeDown')
+SPATIAL_TRANSITION_KINDS=tuple(sorted(SPATIAL))
 
 
-def _preview(project,request,*,wipe=False):
-    kind=request.get('transitionKind') if wipe and type(request) is dict else 'dissolve'
-    if wipe and kind not in WIPE_KINDS:
-        return None,None,_error('BAD_WIPE_KIND')
-    label='WIPE' if wipe else 'DISSOLVE'
+def _preview(project,request,*,wipe=False,spatial=False):
+    explicit=wipe or spatial
+    kind=request.get('transitionKind') if explicit and type(request) is dict else 'dissolve'
+    label='SPATIAL_TRANSITION' if spatial else 'WIPE' if wipe else 'DISSOLVE'
+    if explicit and kind not in (SPATIAL_TRANSITION_KINDS if spatial else WIPE_KINDS):
+        return None,None,_error(f'BAD_{label}_KIND')
 
     if (type(request) is not dict or not _id(request.get('fromClipId'))
         or type(request.get('durationFrames')) is not int or not 1<=request['durationFrames']<=MAX_DISSOLVE_FRAMES):
         return None,None,_error(f'BAD_{label}_REQUEST')
-    state,error=_checked_clip(project,request,_FIELDS|({"transitionKind"} if wipe else set()))
+    state,error=_checked_clip(project,request,_FIELDS|({"transitionKind"} if explicit else set()))
     if error:return None,None,error
     saved,revision,incoming,track,clips,assets=state
     old=clips.get(request['fromClipId'])
@@ -75,10 +77,10 @@ def _preview(project,request,*,wipe=False):
                                 **({'overlapDuration':seconds} if target!=overlap else {})})
     if not event or not active_transition(dict(incoming,transition=event),list(clips.values())):
         return None,None,_error(f'{label}_NATIVE_REJECTED')
-    return saved,event,{'ok':True,'kind':('wipe_preview' if wipe else 'dissolve_preview'),'projectId':saved['id'],'revision':revision,
+    return saved,event,{'ok':True,'kind':('spatial_transition_preview' if spatial else 'wipe_preview' if wipe else 'dissolve_preview'),'projectId':saved['id'],'revision':revision,
                        'clipId':incoming['id'],'fromClipId':old['id'],'trackId':track['id'],'fps':fps,
                        'durationFrames':target,'overlapFrames':overlap,'startFrame':start,
-                       **({'transitionKind':kind} if wipe else {})}
+                       **({'transitionKind':kind} if explicit else {})}
 
 
 def preview_dissolve(project,request):
@@ -98,3 +100,12 @@ def preview_wipe(project,request):
 def wipe_copy(project,request,*,new_project_id):
     saved,event,check=_preview(project,request,wipe=True)
     return clip_fields_copy(saved,check,new_project_id,{'transition':event,'fadeIn':0},'wipe_copy') if check['ok'] else check
+
+
+def preview_spatial_transition(project,request):
+    return _preview(project,request,spatial=True)[2]
+
+
+def spatial_transition_copy(project,request,*,new_project_id):
+    saved,event,check=_preview(project,request,spatial=True)
+    return clip_fields_copy(saved,check,new_project_id,{'transition':event,'fadeIn':0},'spatial_transition_copy') if check['ok'] else check
