@@ -1345,7 +1345,7 @@
       });
       const name=el('label',null,tr(label)+' ');name.append(node);panel.append(name);
     }
-    panel.append(el('p',null,tr(gloss?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 광택을 끄세요.':outline?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 외곽선을 끄세요.':'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
+    panel.append(el('p',null,tr('미리보기와 정지 프레임에서 지원합니다. 영상과 PNG 시퀀스는 추가 효과 없이 배치한 일반 PNG 클립에서만 지원합니다.')));
     $('inspector').append(panel);
   }
   function renderInspector(){

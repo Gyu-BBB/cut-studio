@@ -9,10 +9,10 @@ output-frame pixels, not in source image pixels. The supported range is
 Settings remain in the project while the effect is unchecked.
 
 Preview and composited still output use the same drawing path; the
-transparent frame PNG includes the rasterized shadow. Standard video and
-PNG sequence exports containing a visible active shadow are rejected
-rather than silently omitting it. An export range that does not overlap
-the styled image is not blocked. Native project saves and portable
+transparent frame PNG includes the rasterized shadow. The bounded MP4 and
+PNG sequence path below renders eligible PNG clips; other combinations
+are rejected rather than silently omitting a visible shadow. Ranges that
+do not overlap the styled clip are not blocked by that clip. Native project saves and portable
 packages retain the settings. Project interchange does not support an
 editable shadow recipe. This shadow does not add bevel, editable Photoshop layer styles,
 or new blend modes. See the separate outline below.
@@ -38,9 +38,9 @@ The post-scale outline scratch canvas (including padding) is limited to
 exceeds that limit does not silently export: the preview reports the limit
 and still export fails; reduce the scale or turn off the outline. A hard
 clip mask may clip the outline just as it clips the image. The outline
-uses the same still compositing path in preview and real PNG. As with
-shadow, enabled visible outlines are explicitly unavailable in video
-or PNG sequence export and editable project interchange. Both styles
+uses the same still compositing path in preview and real PNG. The bounded
+MP4 and PNG sequence path below also supports an enabled outline;
+editable project interchange does not. Both styles
 round-trip in a native portable package.
 
 Mac Chrome: `node qa/test_layer_outline_browser.cjs` verifies native
@@ -59,9 +59,9 @@ gloss does not change their color, position, shape or settings.
 
 The gloss requires a compositing source at most 1,920 px per side and
 2.2 million pixels, and is a deterministic sheen, not 3D material gloss
-or Photoshop exchange. It is currently supported in the Mac preview and
-composited still outputs only; visible active gloss explicitly blocks
-video and PNG sequence exports, and editable interchange is rejected.
+or Photoshop exchange. The Mac preview and composited still outputs
+support it, as does the bounded MP4 / PNG sequence path below. Editable
+interchange is rejected.
 Native save and portable package preserve its parameters and toggle.
 
 Mac Chrome: `node qa/test_layer_gloss_browser.cjs` decodes real PNGs
@@ -69,3 +69,29 @@ with three styles enabled, verifies that gloss lifts opaque and partly
 transparent source RGB without changing their alpha, checks the region
 outside the band and all shadow/outline pixels are unaffected, and tests
 individual toggle, save/reopen, and portable-package behavior.
+
+## Bounded H.264 / PNG sequence output
+
+The renderer bakes all three enabled styles once for each eligible PNG
+still and then overlays that RGBA layer at the correct start time and
+position. Shadow → image color/gloss → outer outline preserves the same
+ordering as the Mac compositor. H.264 MP4 composites onto black where
+nothing else occupies the frame. PNG sequences retain transparency.
+
+The eligible clip is a stationary, unrotated local PNG still, normally
+blended and at 100% clip opacity, with integer fitted size and placement,
+no crop, fade, mask/matte, color/effect stack, per-layer adjustment,
+animation, or transition. The output must use the same logical project
+resolution. Source, fitted size and project are limited to 1,920 px per
+side and 2.2 million pixels, with a 12-million-pixel aggregate bake
+budget and the existing outline bounds. Active styles on incompatible
+visible clips fail preflight. HEVC, ProRes, movies as styled sources,
+and non-normal blend modes are not supported by this new path.
+
+Mac Chrome: `node qa/test_layer_style_output_browser.cjs` compares an
+independently captured preview frame, the downloaded still image, an
+actual three-frame PNG ZIP, and actual H.264 at two timestamps. The
+synthetic layer is offset in both dimensions. Sample tolerances are
+within three RGBA values for sequence vs. standalone PNG and nine
+encoded channel values for H.264 vs. opaque preview; not a global
+pixel-exact claim.

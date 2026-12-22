@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
-import layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity, range_prefix
@@ -854,7 +854,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
-        layer_shadow.require_video_supported(project,region)
+        if isolated_assets is not None:layer_shadow.require_video_supported(project,region)
         sequence=png_sequence.plan(region,project['width'],project['height']) if export_format==png_sequence.PRESET else None
         if sequence:
             extension,pixel_format,codec_args='.zip','rgba',()
@@ -898,6 +898,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         matte_tracks,matte_sources=track_matte.sources(project)
         enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
+        styled=layer_style_output.plans(project,region,read_asset,matte_tracks,export_format,output_dimensions) if isolated_assets is None else {}
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
@@ -928,6 +929,20 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 if sequence and (kind=='audio' or start>=sequence.end/fps):continue
+                if c['id'] in styled:
+                    rgba=temp/f'layer-style-{i}.rgba'
+                    layer_style_output.bake(executable,styled[c['id']],c,w,h,rgba)
+                    j=nxt;nxt+=1
+                    args+=['-f','rawvideo','-pixel_format','rgba','-video_size',f'{w}x{h}',
+                           '-framerate',str(fps),'-i',str(rgba)]
+                    count=round(d*fps)
+                    graph.append(f'[{j}:v]loop=loop=-1:size=1:start=0,trim=end_frame={count},'
+                                 f'setpts=N/({fps}*TB)+{start:.9f}/TB[styled{i}]')
+                    visible=f'gte(t,{start-1e-7:.9f})*lt(t,{start+d-1e-7:.9f})'
+                    graph.append(f'[{visual}][styled{i}]overlay=x=0:y=0:enable={quote_graph(visible)}:'
+                                 f'eof_action=pass:repeatlast=0:format=auto:alpha=straight[v{i}]')
+                    visual=f'v{i}'
+                    continue
                 keys=c.get('transformKeys',{})
                 scale=1 if 'scale' in keys else c['scale']
                 visible=c['opacity']>0 or 'opacity' in keys
@@ -1667,11 +1682,11 @@ class Handler(BaseHTTPRequestHandler):
                     region=(round(bounds['in']*fps),round(bounds['out']*fps))
                     if not 0<=region[0]<region[1]<=end:
                         raise ValueError('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.')
-                layer_shadow.require_video_supported(d,region)
                 project_fps=d['fps']
                 length=region[1]-region[0] if region else round(track_matte.end_time(d)*project_fps)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 output_dimensions=output_size.choice(request.get('outputSize'),export_format,(d['width'],d['height']))
+                layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],export_format,output_dimensions)
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
                 target=loudness_export.target(request.get('loudnessTarget'),export_format==png_sequence.PRESET)
                 peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
