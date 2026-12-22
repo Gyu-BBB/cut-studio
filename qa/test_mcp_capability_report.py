@@ -46,6 +46,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-move-copy':('project','clip','v1','7',rev),
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
                 '--approve-color-controls-copy':('project','clip','v1','120','0',rev),
+                '--approve-highlight-glow-copy':('project','clip','v1','58','12','130',rev),
                 '--approve-chroma-key-copy':('project','clip','v1','#00ff00','28','16','40',rev),
                 '--approve-gaussian-blur-copy':('project','clip','v1','12','3',rev),
                 '--approve-directional-blur-copy':('project','clip','v1','65','42',rev),
@@ -175,7 +176,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-image-outline-width-preview',
                     '--enable-layer-blend-mode-preview',
                     '--enable-directional-blur-preview','--enable-gaussian-blur-preview',
-                    '--enable-chroma-key-preview',
+                    '--enable-chroma-key-preview','--enable-highlight-glow-preview',
                     '--enable-color-controls-preview',
                     '--enable-sdr-white-balance-preview',
                     '--enable-sharpen-amount-preview','--enable-mask-feather-preview',
@@ -227,6 +228,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_directional_blur'],'bounded')
                 self.assertEqual(gaps['ordinary_gaussian_blur'],'bounded')
                 self.assertEqual(gaps['ordinary_chroma_key'],'bounded')
+                self.assertEqual(gaps['ordinary_highlight_glow'],'bounded')
                 self.assertEqual(gaps['ordinary_color_controls'],'bounded')
                 self.assertEqual(gaps['ordinary_video_retime'],'bounded')
                 self.assertEqual(gaps['render_job_control'],'bounded')

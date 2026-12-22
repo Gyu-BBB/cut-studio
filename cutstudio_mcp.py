@@ -1462,6 +1462,49 @@ class ChromaKeyCopy(ChromaKeyFields):
     sourceRevision: str
 
 
+HighlightGlowThreshold=Annotated[int,Field(ge=0,le=100,strict=True)]
+HighlightGlowRadius=Annotated[int,Field(ge=1,le=24,strict=True)]
+HighlightGlowStrength=Annotated[int,Field(ge=0,le=200,strict=True)]
+
+
+class HighlightGlowSettings(TypedDict):
+    glowThreshold: HighlightGlowThreshold
+    glowRadius: HighlightGlowRadius
+    glowStrength: HighlightGlowStrength
+
+
+class HighlightGlowArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    glow_threshold: HighlightGlowThreshold
+    glow_radius: HighlightGlowRadius
+    glow_strength: HighlightGlowStrength
+    expected_revision: Revision
+
+
+class HighlightGlowFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    before: HighlightGlowSettings
+    target: HighlightGlowSettings
+    filesVerified: Literal[False]
+
+
+class HighlightGlowPreview(HighlightGlowFields):
+    kind: Literal['highlight_glow_preview']
+
+
+class HighlightGlowCopy(HighlightGlowFields):
+    kind: Literal['highlight_glow_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 ColorContrastPercent=Annotated[int,Field(ge=50,le=150,strict=True)]
 ColorSaturationPercent=Annotated[int,Field(ge=0,le=200,strict=True)]
 
@@ -3004,6 +3047,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_gaussian_blur_copy': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_COPY_ARGUMENTS'),
         'preview_chroma_key': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_PREVIEW_ARGUMENTS'),
         'apply_approved_chroma_key_copy': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_COPY_ARGUMENTS'),
+        'preview_highlight_glow': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_PREVIEW_ARGUMENTS'),
+        'apply_approved_highlight_glow_copy': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
         'apply_approved_color_controls_copy': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_COPY_ARGUMENTS'),
         'preview_sdr_exposure': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_PREVIEW_ARGUMENTS'),
@@ -3344,6 +3389,8 @@ def create_server(
     allow_gaussian_blur_copy=False,
     allow_chroma_key_preview=False,
     allow_chroma_key_copy=False,
+    allow_highlight_glow_preview=False,
+    allow_highlight_glow_copy=False,
     allow_color_controls_preview=False,
     allow_color_controls_copy=False,
 ):
@@ -3480,6 +3527,8 @@ def create_server(
         allow_gaussian_blur_copy,
         allow_chroma_key_preview,
         allow_chroma_key_copy,
+        allow_highlight_glow_preview,
+        allow_highlight_glow_copy,
         allow_color_controls_preview,
         allow_color_controls_copy,
     )) > 1:
@@ -3488,6 +3537,7 @@ def create_server(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
         'Cut Studio Approved Gaussian Blur Copy' if allow_gaussian_blur_copy else
         'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
+        'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
         'Cut Studio Approved Image Outline Width Copy' if allow_image_outline_width_copy else
@@ -4479,6 +4529,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,key_color,tolerance,softness,spill,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_highlight_glow_preview or allow_highlight_glow_copy:
+        from mcp_highlight_glow import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_highlight_glow(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 glow_threshold:HighlightGlowThreshold,glow_radius:HighlightGlowRadius,glow_strength:HighlightGlowStrength,expected_revision:Revision)->HighlightGlowPreview:
+            """Preview the exact settings for one existing native highlight glow row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,glow_threshold,glow_radius,glow_strength,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_highlight_glow_copy:
+        from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
+        if not isinstance(store,ApprovedHighlightGlowCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_highlight_glow_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            glow_threshold:HighlightGlowThreshold,glow_radius:HighlightGlowRadius,glow_strength:HighlightGlowStrength,expected_revision:Revision)->HighlightGlowCopy:
+            """Set one approved native highlight glow setting in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,glow_threshold,glow_radius,glow_strength,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_color_controls_preview or allow_color_controls_copy:
         from mcp_color_controls import preview_saved
 
@@ -5456,6 +5529,11 @@ def main():
     modes.add_argument('--approve-chroma-key-copy',nargs=8,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','KEY_COLOR','TOLERANCE','SOFTNESS','SPILL','REVISION'),
                        help='Allow one exact native chroma key setting in a new project only.')
+    modes.add_argument('--enable-highlight-glow-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native highlight glow setting preview.')
+    modes.add_argument('--approve-highlight-glow-copy',nargs=7,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','THRESHOLD','RADIUS','STRENGTH','REVISION'),
+                       help='Allow one exact native highlight glow setting in a new project only.')
     modes.add_argument('--enable-color-controls-preview',action='store_true',
                        help='Enable read-only exact-revision existing native clip contrast and saturation pair preview.')
     modes.add_argument('--approve-color-controls-copy',nargs=6,action='append',
@@ -5962,6 +6040,15 @@ def main():
             if tolerance not in {str(x) for x in range(1,101)} or any(v not in {str(x) for x in range(101)} for v in (softness,spill)):
                 raise ReadFault('INVALID_CHROMA_KEY_COPY_APPROVAL')
             store=ApprovedChromaKeyCopyStore(args.data_root,(pid,cid,tid,key_color,int(tolerance),int(softness),int(spill),rev))
+        elif args.approve_highlight_glow_copy is not None:
+            from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
+            if len(args.approve_highlight_glow_copy)!=1:
+                raise ReadFault('INVALID_HIGHLIGHT_GLOW_COPY_APPROVAL')
+            pid,cid,tid,glow_threshold,glow_radius,glow_strength,rev=args.approve_highlight_glow_copy[0]
+            if (glow_threshold not in {str(x) for x in range(101)} or glow_radius not in {str(x) for x in range(1,25)}
+                or glow_strength not in {str(x) for x in range(201)}):
+                raise ReadFault('INVALID_HIGHLIGHT_GLOW_COPY_APPROVAL')
+            store=ApprovedHighlightGlowCopyStore(args.data_root,(pid,cid,tid,int(glow_threshold),int(glow_radius),int(glow_strength),rev))
         elif args.approve_color_controls_copy is not None:
             from mcp_color_controls import ApprovedColorControlsCopyStore
             if len(args.approve_color_controls_copy)!=1:
@@ -6282,6 +6369,8 @@ def main():
                       allow_gaussian_blur_copy=args.approve_gaussian_blur_copy is not None,
                       allow_chroma_key_preview=args.enable_chroma_key_preview,
                       allow_chroma_key_copy=args.approve_chroma_key_copy is not None,
+                      allow_highlight_glow_preview=args.enable_highlight_glow_preview,
+                      allow_highlight_glow_copy=args.approve_highlight_glow_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
                       allow_color_controls_copy=args.approve_color_controls_copy is not None,
                       allow_sdr_exposure_preview=args.enable_sdr_exposure_preview,
