@@ -5,6 +5,26 @@ root="$(cd -- "$(dirname -- "$0")" && pwd)"
 data="$root/data"
 port=8768
 url="http://127.0.0.1:$port"
+# Explicit foreground mode for offline-prepared executables; no PATH search,
+# no built-in Python installer stub, and never touch the normal editor port.
+if [[ "${1:-}" == "--offline-toolchain-check" || "${1:-}" == "--offline-workspace" ]]; then
+   mode=check; port_args=()
+   if [[ "$1" == "--offline-workspace" && "$#" -eq 4 ]]; then
+      mode=workspace; port_args=("$2"); shift
+   elif [[ "$1" != "--offline-toolchain-check" || "$#" -ne 3 ]]; then
+      echo '사용법: --offline-toolchain-check Python절대경로 미디어도구폴더 또는 --offline-workspace 포트 Python절대경로 미디어도구폴더'
+      exit 2
+   fi
+   python="$2"
+   if [[ "$python" != /* || ! -f "$python" || ! -x "$python" || "${python:A}" == /usr/bin/python3 ]]; then
+      echo '[실행 불가] 설치 준비가 끝난 Python 3.10 이상 실행 파일의 절대 경로를 지정하세요.'
+      exit 1
+   fi
+   unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES CUT_STUDIO_MEDIA_BIN
+   export PATH="/usr/bin:/bin"
+   exec "$python" -E -B "$root/media_toolchain.py" "$mode" "$3" "${port_args[@]}"
+fi
+unset CUT_STUDIO_MEDIA_BIN
 # Do not trigger the macOS developer-tools installer stub at /usr/bin/python3.
 python=''
 for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3; do

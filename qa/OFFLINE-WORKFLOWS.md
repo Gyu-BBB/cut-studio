@@ -116,3 +116,49 @@ close during archive upload/reopen also produced a transient localhost
 connection reset traceback in the server, without loss or failed assertions.
 The OS network stayed unchanged. No bare/offline machine installation without
 existing dependencies or real Adobe round trip was tested.
+
+## 준비된 별도 오프라인 실행 도구
+
+기본 설치를 바꾸지 않고, 사용자가 이미 준비한 **Python 3.10 이상
+실행 파일의 절대 경로**와 **`ffmpeg`·`ffprobe`가 함께 있는 절대 경로
+폴더**를 명시할 수 있습니다. 사전 확인만 할 때:
+
+```sh
+./컷\ 스튜디오\ 열기.command --offline-toolchain-check /absolute/python3 /absolute/media-tools
+```
+
+별도의 포트와 새 빈 데이터 폴더에서 서버를 열려면:
+
+```sh
+./컷\ 스튜디오\ 열기.command --offline-workspace 18879 /absolute/python3 /absolute/media-tools
+```
+
+선택한 두 미디어 실행 파일을 검사하고 작은 H.264/AAC를 실제로
+만들어 읽어봅니다. 둘 중 하나가 없거나 실행이 안 되면 다른 도구로
+대체하지 않습니다. Python도 시스템 설치 도구를 자동으로 부르지
+않습니다. 진단만 하면 서버를 열거나 데이터를 생성하지 않습니다.
+실행 모드는 기존 기본 포트와 기존 프로젝트를 건드리지 않으며
+자동으로 브라우저를 열지 않습니다. 출력된 로컬 주소를 여세요.
+이 모드 자체는 시스템 네트워크나 기존 런타임을 변경하지 않습니다.
+
+실제 Mac M1에서 앱 소스만 공백·한글이 포함된 별도 임시 위치로
+옮기고, 새 HOME과 임시 작업공간으로 실행했습니다. 로컬 보유
+Python 3.13과 독립 설치되어 있던 Kdenlive 번들의 FFmpeg/FFprobe
+9.1을 지정했습니다. 서버 하위 프로세스는 루프백 외 네트워크와
+설치된 Homebrew FFmpeg 디렉터리의 읽기·실행을 거부하는 시험
+정책에서 실행했고, 별도 Chrome 프로필은 기존 전달 없는 거부
+프록시를 사용했습니다. 로컬 거부 제어가 통과한 뒤 실제 영상 편집
+및 H.264/AAC 파일 내보내기, 알파 PNG/편집 가능 PSD 재열기,
+원본 포함 ZIP을 다른 빈 프로젝트로 복원 후 출력까지 통과했습니다.
+실행 파일이 없는 지정 폴더의 사전 확인은 대체 설치 없이 실패했습니다.
+
+이 검증에서 다른 번들의 실행 파일은 **복사, 설치, 재서명 또는
+배포하지 않았습니다**. 이미 준비된 로컬 실행 도구를 선택하는 흐름이지
+번들을 배포한다는 뜻이 아닙니다. 기존 Python과 브라우저는 필요하고,
+옵션 기능의 전체 코덱 호환이나 아무 의존성도 없는 새 Mac에서의 설치는
+미검증입니다.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin nice -n 12 \
+  node qa/check_prepared_offline_workflows.cjs /absolute/python3 /absolute/media-tools
+```

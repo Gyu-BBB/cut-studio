@@ -43,8 +43,11 @@ MEDIA, PROJECTS, EXPORTS = [DATA / x for x in ('media', 'projects', 'exports')]
 RECOVERY = DATA / 'recovery'
 DRAFT_LOCK = threading.Lock()
 PACKAGE_LOCK = threading.Lock()
-FFMPEG = shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg'
-FFPROBE = shutil.which('ffprobe') or '/opt/homebrew/bin/ffprobe'
+import media_toolchain
+
+FFMPEG, FFPROBE = media_toolchain.configured_pair() or (
+    shutil.which('ffmpeg') or '/opt/homebrew/bin/ffmpeg',
+    shutil.which('ffprobe') or '/opt/homebrew/bin/ffprobe')
 ID = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif','.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}

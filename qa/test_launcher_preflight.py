@@ -40,7 +40,7 @@ class LauncherPreflightTest(unittest.TestCase):
     def test_actual_finder_launcher_in_fresh_home_does_not_start_server_or_make_data(self):
         if sys.platform!='darwin':
             self.skipTest('macOS Finder launcher')
-        for filename in ('컷 스튜디오 열기.command','launcher_preflight.py'):
+        for filename in ('컷 스튜디오 열기.command','launcher_preflight.py','media_toolchain.py'):
             shutil.copy2(ROOT/filename,self.working/filename)
         launch=subprocess.run([str(self.working/'컷 스튜디오 열기.command'),'--check-dependencies'],
                               env=self.env,cwd=self.working,capture_output=True,text=True,timeout=25)

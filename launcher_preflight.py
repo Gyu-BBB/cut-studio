@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import sys
 
+import media_toolchain
+
 _REQUIRED = {'libx264': '기본 H.264 MP4 영상', 'aac': '기본 MP4 오디오'}
 _OPTIONAL = {'hevc_videotoolbox': 'HEVC 하드웨어', 'libx265': 'HEVC 소프트웨어',
              'prores_ks': 'ProRes MOV', 'pcm_s24le': 'ProRes MOV 오디오'}
 _ENCODER = re.compile(r'^\s*[VAS][A-Z.]{5}\s+([a-zA-Z0-9_]+)\b', re.MULTILINE)
-_FILTER = re.compile(r'^\s*[TSC.]{3}\s+([a-zA-Z0-9_]+)\s', re.MULTILINE)
+_FILTER = re.compile(r'^\s*[TSC.]{2,3}\s+([a-zA-Z0-9_]+)\s', re.MULTILINE)
 _WAIT = 5
 
 
@@ -26,8 +28,8 @@ def _run(args, data=None):
         return None
 
 
-def _tool(name, report):
-    path = shutil.which(name)
+def _tool(name, report, explicit=None):
+    path = explicit if explicit is not None else shutil.which(name)
     if not path:
         report(f'[필수 없음] {name} 실행 파일 (앱 실행 경로에서 찾지 못했어요.)')
         return None
@@ -56,7 +58,11 @@ def _smoke(ffmpeg, ffprobe):
 
 def evaluate(report=print, detail=False):
     report(f'[확인] Python {sys.version_info.major}.{sys.version_info.minor}: {sys.executable}')
-    ffmpeg, ffprobe = _tool('ffmpeg', report), _tool('ffprobe', report)
+    try:explicit=media_toolchain.configured_pair()
+    except ValueError as exc:
+        report(str(exc));return False
+    a,b=explicit or (None,None)
+    ffmpeg, ffprobe = _tool('ffmpeg', report, a), _tool('ffprobe', report, b)
     if ffmpeg is None or ffprobe is None:
         return False
     result = _run([ffmpeg,'-hide_banner','-encoders'])

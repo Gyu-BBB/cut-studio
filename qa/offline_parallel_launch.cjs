@@ -29,11 +29,21 @@ async function runParallel(){
  assert.equal(process.platform,'darwin');
  assert.ok(fs.existsSync(mac),'legacy macOS sandbox-exec is unavailable');
  const n=await port();
- const profile=child.execFileSync(py,['-I','-B',script,'--profile'],{encoding:'utf8',timeout:5000});
- const launch=path.join(app,'컷 스튜디오 열기.command');
+ let profile=child.execFileSync(py,['-I','-B',script,'--profile'],{encoding:'utf8',timeout:5000});
+ const prepared=process.env.CUT_STUDIO_QA_OFFLINE_MEDIA_BIN;
+ const alternate=process.env.CUT_STUDIO_QA_RELOCATED_ROOT;
+ const executable=process.env.CUT_STUDIO_QA_OFFLINE_PYTHON;
+ if(prepared){
+  assert.ok(alternate&&path.isAbsolute(alternate)&&executable&&path.isAbsolute(executable)&&path.isAbsolute(prepared));
+  // Restrict the exact original Homebrew media dependency, not Python or the
+  // operating system. The caller owns this disposable process; no OS changes.
+  profile+='\n(deny file-read* process-exec (subpath "/opt/homebrew/Cellar/ffmpeg") (subpath "/opt/homebrew/opt/ffmpeg") (literal "/opt/homebrew/bin/ffmpeg") (literal "/opt/homebrew/bin/ffprobe"))\n';
+ }
+ const launch=path.join(prepared?alternate:app,'컷 스튜디오 열기.command');
  const home=fs.mkdtempSync(path.join(fs.realpathSync('/tmp'),'cut-studio-offline-home-'));
- const server=child.spawn(mac,['-p',profile,py,'-I','-B',script,launch,String(n)],{
-  cwd:app,env:{...process.env,HOME:home,PYTHONPATH:'',PYTHONDONTWRITEBYTECODE:'1'},stdio:['ignore','pipe','pipe']
+ const server=child.spawn(mac,['-p',profile,py,'-I','-B',script,launch,String(n),...(prepared?[executable,prepared]:[])],{
+  cwd:app,env:{...process.env,HOME:home,PYTHONPATH:'',PYTHONDONTWRITEBYTECODE:'1',
+   CUT_STUDIO_QA_LEGACY_FFMPEG_PRESENT:fs.existsSync('/opt/homebrew/Cellar/ffmpeg')?'1':'0'},stdio:['ignore','pipe','pipe']
  });
  let store=null,proof=false,ready=false,logs='';
  server.stderr.pipe(process.stderr);
@@ -61,6 +71,10 @@ async function runParallel(){
     if(logs.includes(`격리 테스트 준비 완료: http://127.0.0.1:${n}/`)){
      clearTimeout(timer);
      if(!store||!proof)reject(Error('No private store or enforced descendant policy proof'));
+     else if(prepared&&(!logs.includes('Seatbelt media guard: legacy Homebrew FFmpeg directory inaccessible')||
+           !logs.includes('[확인] ffmpeg: '+path.join(prepared,'ffmpeg'))||
+           !logs.includes('[확인] ffprobe: '+path.join(prepared,'ffprobe'))))
+          reject(Error('No local prepared media tool proof: '+logs));
      else{ready=true;resolve(`http://127.0.0.1:${n}/`);}
     }
    });

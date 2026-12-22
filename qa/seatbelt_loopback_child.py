@@ -42,14 +42,24 @@ def main():
     if sys.argv[1:]==['--child']:
         reserved_denied()
         return
-    if len(sys.argv)!=3:
-        raise ValueError('expected the isolated Finder launcher and its test port')
+    if len(sys.argv) not in (3,5):
+        raise ValueError('expected isolated Finder launcher, test port and optional prepared tool pair')
     loopback_ok()
     reserved_denied()
     # A descendant must receive the same policy, as the FFmpeg helpers do.
     subprocess.run([sys.executable,'-I','-B',__file__,'--child'],timeout=4,check=True)
     print('Seatbelt platform guard: loopback works, reserved non-loopback denied in parent and child',flush=True)
-    os.execv(sys.argv[1],[sys.argv[1],'--parallel-test',sys.argv[2]])
+    args=[sys.argv[1],'--parallel-test',sys.argv[2]]
+    if len(sys.argv)==5:
+        try:os.listdir('/opt/homebrew/Cellar/ffmpeg')
+        except PermissionError:pass
+        except FileNotFoundError:
+            if os.environ.get('CUT_STUDIO_QA_LEGACY_FFMPEG_PRESENT')=='1':
+                raise RuntimeError('Expected kernel denial for the installed legacy FFmpeg path.')
+        else:raise RuntimeError('Homebrew FFmpeg must be inaccessible to prepared-runtime QA.')
+        print('Seatbelt media guard: legacy Homebrew FFmpeg directory inaccessible',flush=True)
+        args=[sys.argv[1],'--offline-workspace',sys.argv[2],sys.argv[3],sys.argv[4]]
+    os.execv(sys.argv[1],args)
 
 
 if __name__=='__main__':
