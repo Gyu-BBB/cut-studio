@@ -495,6 +495,7 @@ window.CutStudioLocale = (() => {
   "활성 하위 트랙 조정은 교환 파일로 보낼 수 없어요. 먼저 끄거나 컷 스튜디오 프로젝트로 저장하세요.": "An active lower-track adjustment cannot be exported as interchange. Disable it or keep the native Cut Studio project.",
   "ATN 검사": "Inspect ATN",
   "PRFPSET 검사": "Inspect PRFPSET",
+  "MOGRT 검사": "Inspect MOGRT",
   "Premiere 효과 프리셋 검사": "Inspect Premiere effect presets",
   "기록된 효과 정보만 봅니다. 프리셋을 설치하거나 적용하지 않아요.": "Shows recorded effect metadata only. Does not install or apply presets.",
   "PRFPSET 파일": "PRFPSET file",
