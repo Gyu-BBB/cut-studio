@@ -32,6 +32,12 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       'video-filter':['미지원 영상 클립 효과','Unsupported video clip effects'],
       'linked-audio':['분리한 원본 오디오 클립','Detached source audio clips'],
       'track-mix':['트랙 믹스·솔로 설정','Track mix or solo settings'],
+      'markers':['마커','Markers'],
+      'export-range':['별도 내보내기 범위','Separate export range'],
+      'other-clips':['제외되는 다른 클립','Other clips omitted'],
+      'video-effects':['영상 효과·전환이 빠지는 컷','Cuts losing visual effects or transitions'],
+      'source-audio':['원본 오디오가 빠지는 컷','Cuts losing source audio'],
+      'audio-edits':['오디오 믹스·효과가 빠지는 컷','Cuts losing audio mix or effects'],
     };
     return Object.entries(report??{}).filter(([k,v])=>labels[k]&&Number.isInteger(v)&&v>0)
       .map(([k,v])=>'• '+tr(...labels[k])+': '+v);
@@ -208,5 +214,60 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       notify(tr('Final Cut 영상 컷을 내보냈어요.','Final Cut video cuts exported.'));
     }catch(e){handleError(e);}
     finally{busy=false;}
+  });
+  const checkButton=document.createElement('button');checkButton.type='button';checkButton.id='exchange-preflight-open';
+  checkButton.setAttribute('aria-haspopup','dialog');list.prepend(checkButton);
+  const checkDialog=document.createElement('dialog');checkDialog.id='exchange-preflight-dialog';
+  checkDialog.setAttribute('aria-labelledby','exchange-preflight-heading');
+  const checkHeader=document.createElement('header');checkHeader.className='modal-head';
+  const checkHeading=document.createElement('h2');checkHeading.id='exchange-preflight-heading';
+  const checkClose=document.createElement('button');checkClose.type='button';checkClose.id='exchange-preflight-close';
+  checkHeader.append(checkHeading,checkClose);
+  const checkBody=document.createElement('div');checkBody.className='exchange-preflight-body';
+  const checkLabel=document.createElement('label');checkLabel.htmlFor='exchange-preflight-format';
+  const checkFormat=document.createElement('select');checkFormat.id='exchange-preflight-format';
+  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL']])
+    checkFormat.append(new Option(label,key));
+  const checkNote=document.createElement('p');
+  const checkRun=document.createElement('button');checkRun.type='button';checkRun.id='exchange-preflight-run';
+  const checkStatus=document.createElement('p');checkStatus.id='exchange-preflight-status';checkStatus.setAttribute('role','status');
+  const checkList=document.createElement('ul');checkList.id='exchange-preflight-warnings';
+  checkBody.append(checkLabel,checkFormat,checkNote,checkRun,checkStatus,checkList);
+  checkDialog.append(checkHeader,checkBody);document.body.append(checkDialog);
+  let serial=0;
+  function languageCheck(){
+    checkButton.textContent=checkHeading.textContent=tr('프로젝트 교환 사전점검','Project exchange preflight');
+    checkClose.textContent=tr('닫기','Close');checkLabel.textContent=tr('점검할 형식','Format to check');
+    checkNote.textContent=tr('현재 프로젝트와 로컬 원본을 점검할 뿐, 파일을 만들거나 다른 편집기 호환을 확인하지는 않습니다.',
+      'Checks the current project and local source media. It creates no file and does not verify compatibility in another editor.');
+    checkRun.textContent=tr('점검 시작','Run check');
+  }
+  languageCheck();window.addEventListener('cutstudio:language',languageCheck);
+  function resetCheck(){serial++;checkRun.disabled=false;checkStatus.textContent='';checkList.replaceChildren();}
+  checkButton.addEventListener('click',()=>{
+    if(document.querySelector('dialog[open]'))return;
+    host.open=false;resetCheck();checkDialog.showModal();
+  });
+  checkDialog.addEventListener('close',resetCheck);
+  checkClose.addEventListener('click',()=>checkDialog.close());
+  checkFormat.addEventListener('change',resetCheck);
+  checkRun.addEventListener('click',async()=>{
+    const project=getProject();const attempt=++serial;
+    checkRun.disabled=true;checkList.replaceChildren();checkStatus.textContent=tr('점검 중…','Checking…');
+    const current=()=>serial===attempt&&checkDialog.open&&getProject()===project;
+    try{
+      const result=await json('/api/exchange/preflight',{format:checkFormat.value,project});
+      if(!current())return;
+      const cuts=Number.isInteger(result.cuts)?' · '+tr('영상 컷 ','Video cuts: ')+result.cuts:'';
+      if(result.status==='blocked'){
+        checkStatus.textContent=tr('내보낼 수 없어요: ','Cannot export: ')+(window.CutStudioLocale?.error(result.issue)??result.issue);return;
+      }
+      checkStatus.textContent=(result.status==='review'?
+        tr('제외 항목을 확인하세요.','Review omitted items.'):
+        tr('현재 범위에서 제외 항목을 발견하지 못했어요.','No omissions detected in this supported scope.'))+cuts;
+      const labels=xmlWarnings(Object.fromEntries((result.warnings||[]).map(({code,count})=>[code,count])));
+      for(const label of labels){const li=document.createElement('li');li.textContent=label.replace(/^• /,'');checkList.append(li);}
+    }catch(e){if(current())checkStatus.textContent=tr('점검 실패: ','Check failed: ')+String(e?.message||e);}
+    finally{if(current())checkRun.disabled=false;}
   });
 }});

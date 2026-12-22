@@ -215,6 +215,8 @@ def export_xml(project, read_asset):
                 l=child(descriptors[owner][0],'link')
                 for key,val in [('linkclipref',linked),('mediatype',ml),('trackindex',ti),('clipindex',ci)]:child(l,key,val)
     if not descriptors and not titles_written:raise ValueError('지원하는 XML 컷이나 제목이 없어요.')
+    if project.get('markers'):warnings['markers']=len(project['markers'])
+    if project.get('exportRange'):warnings['export-range']=1
     ET.indent(root)
     body='<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'+ET.tostring(root,encoding='unicode')
     return {'xml':body,'titlesOmitted':titles,'effectsOmitted':effects,'omittedItems':dict(warnings)}

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
@@ -504,6 +504,16 @@ def exchange_project(raw):
     if any(c.get('audioDetached') or c.get('audioFromVideo') for c in project['clips']):
         raise ValueError('분리 오디오는 이 교환 형식으로 보존할 수 없어요. MP4 또는 컷 스튜디오 프로젝트를 사용하세요.')
     return project
+
+def run_exchange_export(kind,raw):
+    project=exchange_project(raw)
+    if kind=='fcpxml':
+        deadline=time.monotonic()+15
+        return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
+    if kind=='edl':return edl.export_edl(project,read_asset)
+    if kind=='xml':return exchange.export_xml(project,read_asset)
+    raise ValueError(exchange_preflight.BAD_REQUEST)
+
 
 def inspect_fcpxml_asset(path, deadline):
     remaining=deadline-time.monotonic()
@@ -1381,17 +1391,18 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_layers.dispatch(self,store_media)
             if self.path in ('/api/psd/import','/api/psd/export'):
                 return psd_io.dispatch(self,store_media,FFMPEG)
+            if self.path=='/api/exchange/preflight':
+                return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export))
             if self.path=='/api/exchange/fcpxml/export':
-                project=exchange_project(json.loads(self.data(2*1024**2)));deadline=time.monotonic()+15
-                return self.payload(200,fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline)))
+                return self.payload(200,run_exchange_export('fcpxml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/import':
                 return self.payload(200,fcpxml_import.import_fcpxml(json.loads(self.data(6*1024**2)),read_asset,validate))
             if self.path=='/api/exchange/edl/export':
-                return self.payload(200,edl.export_edl(exchange_project(json.loads(self.data(2*1024**2))),read_asset))
+                return self.payload(200,run_exchange_export('edl',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/edl/import':
                 return self.payload(200,edl.import_edl(json.loads(self.data(1400000)),read_asset,validate))
             if self.path=='/api/exchange/export':
-                return self.payload(200,exchange.export_xml(exchange_project(json.loads(self.data(2*1024**2))),read_asset))
+                return self.payload(200,run_exchange_export('xml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/import':
                 return self.payload(200,exchange.import_xml(json.loads(self.data(2*1024**2)),read_asset,validate))
             if self.path=='/api/lut-library':
