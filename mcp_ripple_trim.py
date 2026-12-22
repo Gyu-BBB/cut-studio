@@ -14,7 +14,7 @@ def _validate(project_id,clip_id,track_id,end_frame_exclusive,expected_revision)
 
 
 class RippleTrimStore(ProjectStore):
-    def _plan_ripple_trim(self,project_id,clip_id,track_id,end_frame_exclusive,expected_revision):
+    def _plan_ripple_trim(self,project_id,clip_id,track_id,end_frame_exclusive,expected_revision,*,_sync_tracks=None):
         _validate(project_id,clip_id,track_id,end_frame_exclusive,expected_revision)
         summary,_,_,project=self._read(project_id,include_project=True)
         if summary['revision']!=expected_revision:raise ReadFault('REVISION_MISMATCH')
@@ -27,7 +27,8 @@ class RippleTrimStore(ProjectStore):
         delta=pivot-end_frame_exclusive
         fps=summary['fps']
         changes=ripple_shifts(project,project_id,clip_id,track_id,expected_revision,fps,
-                              before,left,pivot,delta,prefix='RIPPLE_TRIM')
+                              before,left,pivot,delta,prefix='RIPPLE_TRIM' if _sync_tracks is None else 'SYNC_RIPPLE',
+                              sync_tracks=_sync_tracks)
         retained=check['changes'][0]
         return {'ok':True,'kind':'ripple_trim_preview','projectId':project_id,'revision':expected_revision,
                 'clipId':clip_id,'trackId':track_id,'fps':fps,'startFrame':left,
@@ -60,15 +61,19 @@ class ApprovedRippleTrimStore(PrivateApprovedCopyPublisher,RippleTrimStore):
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._ensure_publisher_private()
             plan,project=self._plan_ripple_trim(*args)
-            pid=uuid4().hex
-            if pid in _reserved_ids(project):raise ReadFault('ID_COLLISION')
-            fps=plan['fps']
-            moves={row['clipId']:row['toFrame']/fps for row in plan['shifted']}
-            project['id']=pid
-            for clip in project['clips']:
-                if clip['id']==clip_id:clip['duration']=(end_frame_exclusive-plan['startFrame'])/fps
-                if clip['id'] in moves:clip['start']=moves[clip['id']]
-            result,payload=_validated_result(plan|{'kind':'ripple_trim_copy','sourceProjectId':project_id,
-                'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),'project':project})
-            self._publish(payload,pid,project_id,expected_revision)
-            return {k:v for k,v in result.items() if k!='project'}
+            return _publish_trim(self,plan,project,project_id,clip_id,expected_revision,'ripple_trim_copy')
+
+
+def _publish_trim(store,plan,project,project_id,clip_id,expected_revision,kind):
+    pid=uuid4().hex
+    if pid in _reserved_ids(project):raise ReadFault('ID_COLLISION')
+    fps=plan['fps']
+    moves={row['clipId']:row['toFrame']/fps for row in plan['shifted']}
+    project['id']=pid
+    for clip in project['clips']:
+        if clip['id']==clip_id:clip['duration']=(plan['targetEndFrameExclusive']-plan['startFrame'])/fps
+        if clip['id'] in moves:clip['start']=moves[clip['id']]
+    result,payload=_validated_result(plan|{'kind':kind,'sourceProjectId':project_id,
+        'sourceRevision':expected_revision,'projectId':pid,'revision':snapshot_revision(project),'project':project})
+    store._publish(payload,pid,project_id,expected_revision)
+    return {k:v for k,v in result.items() if k!='project'}

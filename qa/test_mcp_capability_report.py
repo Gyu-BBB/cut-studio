@@ -19,6 +19,7 @@ class CapabilityReportQA(unittest.TestCase):
             # Non-persisted placeholders: constructors validate shape only; no
             # approved tools are called. Every host starts with no media/project.
             args={
+                '--approve-sync-ripple-trim-copy':('project','clip','v1','12','["a1"]',rev),
                 '--approve-ripple-trim-copy':('project','clip','v1','12',rev),
                 '--approve-ripple-delete-copy':('project','clip','v1',rev),
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
@@ -122,6 +123,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-track-insert-preview',
                     '--enable-track-order-preview',
                     '--enable-cross-track-move-preview',
+                    '--enable-sync-ripple-trim-preview',
                     '--enable-ripple-trim-preview',
                     '--enable-ripple-delete-preview',
                     '--enable-clip-audio-eq-preview',
@@ -191,6 +193,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['native_track_rename'],'bounded')
                 self.assertEqual(gaps['native_track_lock'],'bounded')
+                self.assertEqual(gaps['native_sync_ripple_trim'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_trim'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_delete'],'bounded')
                 self.assertEqual(gaps['cross_track_clip_move'],'bounded')

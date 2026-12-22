@@ -313,6 +313,18 @@ class TrackInsertCopy(TrackInsertFields):
     trackId: str
 
 
+SyncRippleTrackIds=Annotated[list[ProjectId],Field(min_length=1,max_length=3)]
+
+
+class SyncRippleTrimArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    end_frame_exclusive: Frame
+    sync_track_ids: SyncRippleTrackIds
+    expected_revision: Revision
+
+
 class RippleTrimArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -360,6 +372,38 @@ class RippleTrimPreview(RippleTrimFields):
 
 class RippleTrimCopy(RippleTrimFields):
     kind: Literal['ripple_trim_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
+class SyncRippleShift(RippleDeleteShift):
+    trackId: str
+
+
+class SyncRippleTrimFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    fps: int
+    startFrame: int
+    previousEndFrameExclusive: int
+    targetEndFrameExclusive: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    shiftByFrames: int
+    shifted: list[SyncRippleShift]
+    syncTrackIds: list[str]
+    sourceUnchanged: Literal[True]
+
+
+class SyncRippleTrimPreview(SyncRippleTrimFields):
+    kind: Literal['sync_ripple_trim_preview']
+
+
+class SyncRippleTrimCopy(SyncRippleTrimFields):
+    kind: Literal['sync_ripple_trim_copy']
     sourceProjectId: str
     sourceRevision: str
 
@@ -2731,6 +2775,10 @@ class ScopedToolServer(MCPServer):
             MoveClipArguments.__required_keys__, 'INVALID_MOVE_PREVIEW_ARGUMENTS'),
         'preview_delete_clip': (TypeAdapter(DeleteClipArguments),
             DeleteClipArguments.__required_keys__, 'INVALID_DELETE_PREVIEW_ARGUMENTS'),
+        'preview_sync_ripple_trim': (TypeAdapter(SyncRippleTrimArguments),
+            SyncRippleTrimArguments.__required_keys__, 'INVALID_SYNC_RIPPLE_ARGUMENTS'),
+        'apply_approved_sync_ripple_trim_copy': (TypeAdapter(SyncRippleTrimArguments),
+            SyncRippleTrimArguments.__required_keys__, 'INVALID_SYNC_RIPPLE_ARGUMENTS'),
         'preview_ripple_trim': (TypeAdapter(RippleTrimArguments),
             RippleTrimArguments.__required_keys__, 'INVALID_RIPPLE_TRIM_ARGUMENTS'),
         'apply_approved_ripple_trim_copy': (TypeAdapter(RippleTrimArguments),
@@ -2975,6 +3023,8 @@ def create_server(
     allow_sdr_white_balance_preview=False,
     allow_sdr_white_balance_copy=False,
     allow_new_project=False,
+    allow_sync_ripple_preview=False,
+    allow_sync_ripple_copy=False,
     allow_ripple_trim_preview=False,
     allow_ripple_trim_copy=False,
     allow_ripple_delete_preview=False,
@@ -3094,6 +3144,8 @@ def create_server(
         allow_sdr_white_balance_preview,
         allow_sdr_white_balance_copy,
         allow_new_project,
+        allow_sync_ripple_preview,
+        allow_sync_ripple_copy,
         allow_ripple_trim_preview,
         allow_ripple_trim_copy,
         allow_ripple_delete_preview,
@@ -3125,6 +3177,7 @@ def create_server(
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
         'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
+        'Cut Studio Approved Sync Ripple Trim Copy' if allow_sync_ripple_copy else
         'Cut Studio Approved Ripple Trim Copy' if allow_ripple_trim_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved New Project' if allow_new_project else
@@ -3182,6 +3235,7 @@ def create_server(
           + (' One explicitly approved empty 720p30 project may be created locally.' if allow_new_project else '')
           + (' One operator-approved split of an exact saved revision can create a new project; it never updates the source.' if allow_split_copy else '')
           + (' One operator-approved same-track duplication can create a new project without changing the source.' if allow_duplicate_copy else '')
+          + (' One exact synchronized ripple end shortening may be saved in a private copy only.' if allow_sync_ripple_copy else '')
           + (' One exact same-track ripple end shortening may be saved in a private copy only.' if allow_ripple_trim_copy else '')
           + (' One exact same-track ripple deletion may be saved in a private copy only.' if allow_ripple_delete_copy else '')
           + (' One exact cross-track clip move may be saved to a private copy only.' if allow_cross_track_copy else '')
@@ -3472,6 +3526,31 @@ def create_server(
                                            font_size_px:TitleSizePx,expected_revision:Revision)->TitleSizeCopy:
             """Set one reviewed ordinary title size in a new native copy, without exposing or changing text."""
             try:return store.apply_approved_title_size_copy(project_id,clip_id,track_id,font_size_px,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_sync_ripple_preview or allow_sync_ripple_copy:
+        from mcp_sync_ripple import SyncRippleTrimStore
+        if not isinstance(store,SyncRippleTrimStore):raise TypeError('Explicit sync ripple preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_sync_ripple_trim(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                     end_frame_exclusive:Frame,sync_track_ids:SyncRippleTrackIds,
+                                     expected_revision:Revision)->SyncRippleTrimPreview:
+            """Preview a right-edge trim and shifts on explicitly opted-in native peer tracks."""
+            try:return store.preview_sync_ripple_trim(project_id,clip_id,track_id,end_frame_exclusive,sync_track_ids,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_sync_ripple_copy:
+        from mcp_sync_ripple import ApprovedSyncRippleTrimStore
+        if not isinstance(store,ApprovedSyncRippleTrimStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_sync_ripple_trim_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                 end_frame_exclusive:Frame,sync_track_ids:SyncRippleTrackIds,
+                                                 expected_revision:Revision)->SyncRippleTrimCopy:
+            """Save one exact synchronized right-edge trim to a distinct private project."""
+            try:return store.apply_approved_sync_ripple_trim_copy(project_id,clip_id,track_id,end_frame_exclusive,sync_track_ids,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_ripple_trim_preview or allow_ripple_trim_copy:
@@ -4759,6 +4838,10 @@ def main():
     modes.add_argument('--approve-title-size-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_SIZE_PX','REVISION'),
                        help='Allow one exact title font size in a new project only.')
+    modes.add_argument('--enable-sync-ripple-trim-preview',action='store_true',help='Preview one exact native shortening with already-enabled sync tracks.')
+    modes.add_argument('--approve-sync-ripple-trim-copy',nargs=6,action='append',
+                       metavar=('PROJECT','CLIP','TRACK','END_FRAME','SYNC_TRACK_IDS_JSON','REVISION'),
+                       help='Approve one exact synchronized right-edge trim in a private copy.')
     modes.add_argument('--enable-ripple-trim-preview',action='store_true',help='Preview one exact single-track ripple shortening.')
     modes.add_argument('--approve-ripple-trim-copy',nargs=5,action='append',
                        metavar=('PROJECT','CLIP','TRACK','END_FRAME','REVISION'),help='Approve one exact single-track ripple shortening in a private copy.')
@@ -5095,6 +5178,18 @@ def main():
             if not size.isascii() or not size.isdecimal() or len(size)>3:
                 raise ReadFault('INVALID_TITLE_SIZE_COPY_APPROVAL')
             store=ApprovedTitleSizeCopyStore(args.data_root,(pid,cid,tid,int(size),rev))
+        elif args.enable_sync_ripple_trim_preview:
+            from mcp_sync_ripple import SyncRippleTrimStore
+            store=SyncRippleTrimStore(args.data_root)
+        elif args.approve_sync_ripple_trim_copy is not None:
+            from mcp_sync_ripple import ApprovedSyncRippleTrimStore
+            if len(args.approve_sync_ripple_trim_copy)!=1:
+                raise ReadFault('INVALID_SYNC_RIPPLE_APPROVAL')
+            pid,cid,tid,frame,encoded,rev=args.approve_sync_ripple_trim_copy[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>7:
+                raise ReadFault('INVALID_SYNC_RIPPLE_APPROVAL')
+            ids=_approved_edit_list(encoded,SyncRippleTrackIds,'INVALID_SYNC_RIPPLE_APPROVAL')
+            store=ApprovedSyncRippleTrimStore(args.data_root,(pid,cid,tid,int(frame),ids,rev))
         elif args.enable_ripple_trim_preview:
             from mcp_ripple_trim import RippleTrimStore
             store=RippleTrimStore(args.data_root)
@@ -5616,6 +5711,8 @@ def main():
                       allow_av_copy=args.approve_av_assembly_copy is not None,
                       allow_export_marks_preview=args.enable_export_range_marks_preview,
                       allow_export_marks_copy=args.approve_export_range_marks_copy is not None,
+                      allow_sync_ripple_preview=args.enable_sync_ripple_trim_preview,
+                      allow_sync_ripple_copy=args.approve_sync_ripple_trim_copy is not None,
                       allow_ripple_trim_preview=args.enable_ripple_trim_preview,
                       allow_ripple_trim_copy=args.approve_ripple_trim_copy is not None,
                       allow_ripple_delete_preview=args.enable_ripple_delete_preview,

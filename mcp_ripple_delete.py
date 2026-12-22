@@ -22,31 +22,48 @@ def ordinary_ripple_clip(project,project_id,ident,expected_revision):
     return check['before']
 
 
-def ripple_shifts(project,project_id,clip_id,track_id,expected_revision,fps,removed,left,pivot,delta,*,prefix):
+def ripple_shifts(project,project_id,clip_id,track_id,expected_revision,fps,removed,left,pivot,delta,*,prefix,sync_tracks=None):
     if removed['trackId']!=track_id:raise ReadFault(f'{prefix}_TRACK_MISMATCH')
+    scope={track_id}
+    if sync_tracks is not None:
+        scope.update(sync_tracks)
+        flagged=[]
+        for track in project['tracks']:
+            flag=track.get('syncRipple',False)
+            if type(flag) is not bool:raise ReadFault('SYNC_RIPPLE_TRACK_STATE_INVALID')
+            if flag and track['id']!=track_id:flagged.append(track['id'])
+        if tuple(sorted(flagged))!=sync_tracks:raise ReadFault('SYNC_RIPPLE_TRACK_SET_MISMATCH')
     for t in project['tracks']:
-        if t['id']==track_id and t.get('role'):raise ReadFault(f'{prefix}_SPECIAL_ROLE')
-        if t['id']!=track_id and t.get('syncRipple'):raise ReadFault(f'{prefix}_SYNC_TRACK')
+        if sync_tracks is not None and t['id'] in scope and t.get('locked'):
+            raise ReadFault('TRACK_LOCKED')
+        if t['id'] in scope and t.get('role'):raise ReadFault(f'{prefix}_SPECIAL_ROLE')
+        if sync_tracks is None and t['id']!=track_id and t.get('syncRipple'):raise ReadFault(f'{prefix}_SYNC_TRACK')
     shifted=[]
     for c in project['clips']:
         matte=c.get('trackMatte')
-        if matte and (type(matte) is not dict or c['trackId']==track_id or matte.get('track')==track_id):
+        if matte and (type(matte) is not dict or c['trackId'] in scope or any(matte.get('track')==tid for tid in scope)):
             raise ReadFault(f'{prefix}_MATTE')
-        if c['id']==clip_id or c['trackId']!=track_id:continue
+        if c['id']==clip_id or c['trackId'] not in scope:continue
         at,length=(_frame(c.get(k),fps) for k in ('start','duration'))
         if at is None or length is None or length<1:raise ReadFault('BAD_SNAPSHOT')
-        if at<pivot and at+length>left:raise ReadFault(f'{prefix}_OVERLAP')
-        if at>=pivot:shifted.append((at,at+length,c['id']))
+        guard=left if c['trackId']==track_id else pivot-delta
+        if at<pivot and at+length>guard:raise ReadFault(f'{prefix}_OVERLAP')
+        if at>=pivot:shifted.append((at,at+length,c['id'],c['trackId']))
     if len(shifted)>MAX_SHIFTED_CLIPS:raise ReadFault(f'{prefix}_LIMIT')
     shifted.sort()
-    for a,b in zip(shifted,shifted[1:]):
-        if b[0]<a[1]:raise ReadFault(f'{prefix}_OVERLAP')
+    last_end={}
+    for at,end,_,tid in shifted:
+        if at<last_end.get(tid,0):raise ReadFault(f'{prefix}_OVERLAP')
+        last_end[tid]=end
+    if sync_tracks is not None and not any(tid!=track_id for _,_,_,tid in shifted):
+        raise ReadFault('SYNC_RIPPLE_NO_PEER_SHIFT')
     changes=[]
-    for at,end,ident in shifted:
+    for at,end,ident,tid in shifted:
         before=ordinary_ripple_clip(project,project_id,ident,expected_revision)
         changes.append({'clipId':ident,'fromFrame':at,'toFrame':at-delta,
             'endFrameExclusive':end-delta,'sourceInFrame':before['sourceInFrame'],
             'sourceOutFrameExclusive':before['sourceOutFrame']})
+        if sync_tracks is not None:changes[-1]['trackId']=tid
     return changes
 
 
