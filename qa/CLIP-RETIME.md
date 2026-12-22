@@ -69,10 +69,22 @@ near the end were verified; this is not a phase/continuous-alignment or
 gapless real-time playback claim. Original file bytes were unchanged.
 The existing 2× → 0.5× browser regression still passes.
 
-An exploratory 1× baseline at timeline frame 2 of a 30 fps edit exposed
-a pre-existing missing first visible frame on the ordinary renderer;
-at frame 3 the unretimed reference and complete decoded sequence passed.
-This feature does not change the ordinary renderer or that boundary case.
+An earlier exploratory 1× baseline at timeline frame 2 of a 30 fps edit
+exposed a missing first visible frame. The current ordinary plain-cut
+path already passes that isolated fixture, but adding the built-in fixed
+grayscale effect reproduced the drop at frame 2 (source In 0 or 6). At
+timeline frame 1 with grayscale and source In 6, the renderer additionally
+shifted the picture one frame early relative to the selected source,
+producing the next source frame first and a black frame at the end.
+
+The narrow fix applies the existing exact CFR tick trim and visibility
+gate to an ordinary supported same-rate video with only fixed grayscale
+filters. At source In zero the timestamp is also assigned directly in
+project ticks. Actual Chrome export is checked by
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_cut_frame2_boundary_browser.cjs`:
+the plain control, four grayscale start/source combinations, all 40 source
+frame IDs and preceding black frames pass. This does not resolve unknown
+timing for other filter/transition stacks or native fractional projects.
 
 ### Fixed continuous speed curve (silent)
 

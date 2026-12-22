@@ -1172,9 +1172,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                                                      or reversed_video or speed_curve))):
                     continue
                 interp=not audio_only and c.get('frameInterpolation')==clip_retime.MOTION_INTERPOLATION
+                # A fixed built-in grayscale pass maps each frame independently.
+                # Keep its CFR clip on the same exact tick clock as a plain cut
+                # instead of rounding a 1/30- or 2/30-second placement to µs.
+                effects=c.get('effects',[])
+                gray_cfr=(kind=='video' and bool(effects) and all(fx['type']=='photoGray' for fx in effects)
+                          and (assets_by_id[c['assetId']].get('reverseSource') or {}).get('fps')==fps)
                 simple_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
-                               c['maskShape']=='none' and not any(c.get(k) for k in
-                                   ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
+                               c['maskShape']=='none' and (not effects or gray_cfr) and not any(c.get(k) for k in
+                                   ('transition','blendMode','maskCompound','motionKeys','transformKeys',
                                     'stabilization','trackMatte','fadeIn','fadeOut')))
                 exact_still=(kind=='image' and (simple_bounds or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
                 dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
@@ -1343,6 +1349,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         # Like the ordinary video cut path, keep the native
                         # CFR program clock in integer ticks at cut edges.
                         chain=[f'{src}trim=end_frame={count}',f'settb=1/{fps}',f'setpts=N+{first}']
+                    if gray_cfr and exact_bounds and not video_preroll:
+                        # No pre-roll is needed at source frame zero; still
+                        # rebuild PTS in sequence ticks before the spatial pass.
+                        chain=[f'{src}fps={fps}:start_time=0:round=up',f'trim=end_frame={count}',
+                               f'settb=1/{fps}',f'setpts=N+{first}']
                     if video_preroll:
                         # Rebase to requested source-in, not the first decoded frame.
                         # Round future input timestamps up, holding the earlier frame.
