@@ -507,7 +507,7 @@ def exchange_project(raw):
     if any(c.get('layerGloss') for c in project['clips']):raise ValueError(layer_shadow.GLOSS_EXCHANGE)
     if any(c.get('layerOutline') for c in project['clips']):raise ValueError(layer_shadow.OUTLINE_EXCHANGE)
     if any(c.get('layerShadow') for c in project['clips']):raise ValueError(layer_shadow.EXCHANGE)
-    if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
+    if adjustment_layers.active_all(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('stabilization') for c in project['clips']):raise ValueError(stabilization.INTERCHANGE)
     if any(c.get('trackMatte') for c in project['clips']):raise ValueError(track_matte.EXCHANGE)
     if any(c.get('maskCompound') for c in project['clips']):
@@ -818,6 +818,8 @@ def validate(d, *, isolated_assets=None):
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
     if 'trackAdjustment' in d:
         result['trackAdjustment']=adjustment_layers.normalize(d['trackAdjustment'],tracks)
+    if 'trackColorAdjustment' in d:
+        result['trackColorAdjustment']=adjustment_layers.normalize(d['trackColorAdjustment'],tracks,color=True)
     bin_=media_bin.normalize(d.get('mediaBin'),assets)
     if bin_:result['mediaBin']=bin_
     return result
@@ -924,7 +926,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if sequence:
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
                 frames=temp/'frames';frames.mkdir(mode=0o700)
-            grade_luts={};curve_luts={};routed=adjustment_layers.active(project);adjustment_pixels=0
+            grade_luts={};curve_luts={};routed=adjustment_layers.active_all(project);adjustment_pixels=0
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
@@ -995,9 +997,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         chain+=['setpts=PTS-STARTPTS',f'fps={fps}:start_time=0:round=up',
                                 stabilization.crop(c['stabilization']['offsets']),f'setpts=PTS+{start:.6f}/TB']
                     if kind!='text':
-                        adjust=kind=='image' and routed and c['trackId'] in adjustment_layers.targets(routed) and adjustment_layers.supported(a)
+                        adjust=[recipe for recipe in routed if c['trackId'] in adjustment_layers.targets(recipe)] if kind=='image' and adjustment_layers.supported(a) else []
                         if adjust:
-                            adjustment_pixels+=srcw*srch
+                            adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
                         static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
@@ -1011,7 +1013,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             soft_focus_keys=None
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
-                        if adjust:chain+=adjustment_layers.filters(routed)
+                        for recipe in adjust:chain+=adjustment_layers.filters(recipe)
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
                         chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']

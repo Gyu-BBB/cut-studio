@@ -41,8 +41,7 @@ def plans(project, region, read_asset, excluded, export_format, output_dimension
     muted={t['id'] for t in project['tracks'] if t['muted']}|set(excluded)
     enabled=[c for c in project['clips'] if c['trackId'] not in muted]
     outgoing={c['transition'].get('fromId') for c in enabled if c.get('transition')}
-    adjust=adjustment_layers.active(project)
-    adjust_tracks=adjustment_layers.targets(adjust) if adjust else []
+    adjust_tracks={track for adjust in adjustment_layers.active_all(project) for track in adjustment_layers.targets(adjust)}
     for c in enabled:
         if not any(layer_shadow.active(c,key) for key in KEYS):continue
         start=round(c['start']*fps); end=start+round(c['duration']*fps)

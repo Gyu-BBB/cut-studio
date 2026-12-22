@@ -2411,16 +2411,16 @@
   });
   window.CutStudioAdjustment?.mount({
     get:()=>project,stop,notify,
-    commit:recipe=>{
+    commit:(recipe,key)=>{
       const o=project.tracks.findIndex(t=>t.id===recipe.ownerId&&t.type==='visual'&&t.role!=='caption');
-      const targets=recipe.version===2?recipe.targetIds:[recipe.targetId];
+      const targets=recipe.version===1?[recipe.targetId]:recipe.targetIds;
       if(!targets.length||targets.some(id=>{
         const t=project.tracks.findIndex(t=>t.id===id&&t.type==='visual'&&t.role!=='caption');
         return t<0||o<=t;
       }))return false;
-      mutate(()=>{project.trackAdjustment=recipe;});return true;
+      mutate(()=>{project[key]=recipe;});return true;
     },
-    clear:()=>{if(project.trackAdjustment)mutate(()=>{delete project.trackAdjustment;});}
+    clear:key=>{if(project[key])mutate(()=>{delete project[key];});}
   });
   window.CutStudioTitleMotion?.mount({
     fonts:()=>availableTitleFonts,stop,

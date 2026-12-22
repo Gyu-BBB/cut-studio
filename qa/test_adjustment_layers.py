@@ -39,3 +39,19 @@ class AdjustmentLayerTest(unittest.TestCase):
         for ids in ([], 'target', ['target','target'], ['owner'], [['target']], ['missing'], ['target']*9):
             with self.subTest(ids=ids),self.assertRaises(ValueError):
                 adjustment_layers.normalize(dict(a,targetIds=ids),track_map)
+
+    def test_independent_rgb_recipe_and_activity(self):
+        d=dict(version=3,ownerId='owner',targetIds=['target'],enabled=True,rgb=[30,-20,10],bounds=[.2,.3,.5,.2])
+        project=dict(tracks=[self.target,self.owner],trackAdjustment=self.doc,trackColorAdjustment=d)
+        normalized=adjustment_layers.normalize(d,self.map,color=True)
+        self.assertEqual(normalized,d)
+        self.assertIsNot(normalized['rgb'],d['rgb'])
+        self.assertEqual([n['version'] for n in adjustment_layers.active_all(project)],[1,3])
+        no_color=dict(project,trackColorAdjustment=dict(d,rgb=[0,0,0]))
+        self.assertEqual(adjustment_layers.active_all(no_color),[self.doc])
+        no_brightness=dict(project,trackAdjustment=dict(self.doc,enabled=False))
+        self.assertEqual(adjustment_layers.active_all(no_brightness),[d])
+        for patch in ({'rgb':[1,2]},{'rgb':[65,0,0]},{'rgb':[1,False,0]},{'amount':.2},{'targetIds':['owner']}):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                adjustment_layers.normalize(dict(d,**patch),self.map,color=True)
+        with self.assertRaises(ValueError):adjustment_layers.normalize(d,self.map)

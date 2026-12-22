@@ -5,3 +5,29 @@ Open **Lower-track adjustment** with at least two visual, non-caption tracks. Ch
 The enabled switch or hiding the control track disables the adjustment without deleting its color/brightness parameters or mask. If tracks are reordered so that the a configured target is not lower, that target is inert while any other valid targets continue to work. Existing version-1 documents retain their one-target behavior. The multi-target recipe is validated as a list of at most eight distinct non-caption visual tracks. Source files are unchanged. MP4 and still exports bake the result; active native adjustment recipes cannot be silently omitted by XML/EDL/FCPXML interchange. This is one full-sequence brightness adjustment, not a timed general-purpose adjustment clip, nested/composited group correction, HDR/large sources, or native Adobe adjustment-layer exchange. The render guard bounds accumulated adjusted source pixels to 24 million.
 
 Mac Chrome: `node qa/test_adjustment_layer_browser.cjs`. The test routes one masked gray image, leaves an upper green peer alone, switches off/on with the same mask and numeric settings, saves and reopens the native project, and decodes a short MP4 for independent interior/exterior/peer pixel checks. Add `--groups` to the browser test for two explicitly selected groups and an unchanged unselected group between them.
+
+## Independently routed RGB adjustment
+
+**Lower-track RGB adjustment** is independent of the existing brightness
+slot. Choose its own control track and target group(s), source-relative
+rectangle, and red/green/blue offsets (integer −64 to +64 in 8-bit SDR).
+The two recipes can be edited, toggled, or removed separately. When
+both affect a pixel, brightness is applied first and RGB second, with
+a clamp to 0–255 after each. RGB offsets leave alpha unchanged. The
+original media, clips, and track states are unmodified.
+
+Both slots are native, and native reopen or portable package preserves
+each selection and mask. Any nonzero enabled route must have an unmuted
+control track above the target. This is a static full-sequence source-local
+effect on supported still images (1,920 px maximum per source side);
+it does not adjust video frames, text, a nested/composited layer group,
+or HDR. Native preview, standalone frame PNG, and the normal video
+renderer use the same ordering. The shared render input budget is still
+24 million adjusted source pixels, counting each enabled pass separately.
+Exchange and restricted styled-PNG renders retain their explicit
+limitations and cannot silently discard active group color.
+
+Mac Chrome: `node qa/test_rgb_group_adjustment_browser.cjs`
+checks independent edits and enable switches, original-byte and outside-
+mask/group equality, an untouched video on a routed track, save/reopen
+and portable preservation, and actual PNG and decoded MP4.
