@@ -55,6 +55,7 @@ MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
     ('--approve-psd-composite-import',('import_approved_psd_composite',),'approved_psd_composite_import_only',True,True,'One exact raw layerless RGB8 PSD converted to a pixel-verified private registered PNG; no user paths or image returned.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
+    ('--approve-ase-palette',('get_approved_ase_palette',),'read_only',True,True,'PST-10: exact owner-staged tiny flat fixed RGB ASE, return approved hex colors in source order only; no editor write, labels, paths or bytes.'),
     ('--approve-audio-import',('apply_approved_audio_import',),'approved_audio_import_only',True,True,'MED-03: exact operator-staged canonical 48 kHz PCM16/24 mono/stereo WAV, at most 30 seconds. Byte-identical private registration, opaque technical receipt, no source path/data.'),
     ('--approve-video-import',('apply_approved_video_import',),'approved_video_import_only',True,True,'One operator-staged 16 MiB H.264 MP4 with exact approved SHA256, no caller path, media bytes or preview URL in reply.'),
     ('--approve-offline-fcpxml-export',('apply_approved_offline_fcpxml_export',),'approved_offline_fcpxml_output_only',True,False,'Exact private FCPXML 1.14 silent hard-cut timing with redacted paths and labels; manual relink required.'),

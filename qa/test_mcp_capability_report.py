@@ -21,7 +21,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
-    '--approve-video-import', '--approve-png-import', '--approve-audio-import',
+    '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
 
@@ -59,6 +59,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-png-sequence':('1'*32,'24','["'+'2'*64+'","'+'3'*64+'"]'),
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
+                '--approve-ase-palette':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-source-technical':('project','asset',rev),

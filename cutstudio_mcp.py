@@ -4569,6 +4569,18 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+ASERGBColor=Annotated[str,Field(strict=True,pattern=r'^#[0-9a-f]{6}$')]
+
+
+class ApprovedASEPalette(TypedDict):
+    kind: Literal['approved_ase_fixed_rgb_palette']
+    version: Literal['1.0']
+    colors: Annotated[list[ASERGBColor],Field(min_length=1,max_length=16)]
+    colorCount: Annotated[int,Field(strict=True,ge=1,le=16)]
+    namesIncluded: Literal[False]
+    storedInEditor: Literal[False]
+
+
 class ApprovedAudioImportReceipt(TypedDict):
     id: ProjectId
     duration: float
@@ -4670,6 +4682,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_ase_palette': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_ASE_PALETTE_ARGUMENTS'),
         'apply_approved_audio_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AUDIO_IMPORT_ARGUMENTS'),
         'apply_approved_video_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5185,6 +5199,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_ase_palette=False,
     allow_audio_import=False,
     allow_video_import=False,
     allow_short_proxy=False,
@@ -5418,6 +5433,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_ase_palette,
         allow_audio_import,
         allow_video_import,
         allow_short_proxy,
@@ -5525,6 +5541,7 @@ def create_server(
         'Cut Studio Approved PNG Sequence' if allow_png_sequence else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
@@ -6089,6 +6106,16 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_ase_palette:
+        from mcp_approved_ase_palette import ApprovedASEPaletteStore
+        if not isinstance(store,ApprovedASEPaletteStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_ase_palette(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedASEPalette:
+            """Read only hex colors from an exact locally staged flat ASE 1.0 RGB palette; never register or store it."""
+            try:return store.get_approved_ase_palette(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_audio_import:
@@ -8535,6 +8562,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-ase-palette',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Read only exact staged ASE 1.0 normal RGB swatches (up to 16 colors / 4 KiB).')
     modes.add_argument('--approve-audio-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged 48 kHz PCM WAV whose exact SHA256 was approved.')
@@ -9131,6 +9160,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_ase_palette is not None:
+            from mcp_approved_ase_palette import ApprovedASEPaletteStore
+            if len(args.approve_ase_palette)!=1:raise ReadFault('INVALID_ASE_PALETTE_APPROVAL')
+            store=ApprovedASEPaletteStore(args.data_root,tuple(args.approve_ase_palette[0]))
         elif args.approve_audio_import is not None:
             from mcp_approved_audio_import import ApprovedAudioImportStore
             if len(args.approve_audio_import)!=1:
@@ -10097,6 +10130,7 @@ def main():
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_ase_palette=args.approve_ase_palette is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,
                       allow_offline_fcpxml=args.approve_offline_fcpxml_export is not None,
