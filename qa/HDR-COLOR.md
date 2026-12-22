@@ -140,3 +140,37 @@ PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_
 ```
 
 Actual Chrome tests reopen ordinary saved projects and download the UI result. For each cadence the 11 output frames (two different time trims, all 15,206,400 YUV bytes) match independently decoded source slices byte-for-byte. Stereo PCM matches across the cut (105,600 bytes at 30 fps and 126,720 bytes at 25 fps, including decoded AAC at 25); all 11 timestamps and tags match. Managed originals stay unchanged. The default MP4 still exports 11 frames and stereo. Untagged, unspecified SPS, different cadence and wrong audio sample rate all fail with no new file, as do gaps, grade, track gain, output override and range route.
+
+## PQ/HLG SDR source copy: exact VFR video and AAC clock
+
+Both explicit HDR imports can preserve variable presentation cadence on short,
+zero-origin supported SDR-copy sources. The normal tone curves remain the
+same, and Source Monitor can download the exact verified Rec.709 MP4 for
+either transfer. This affects the imported source only, **not the integer
+project timebase or a later timeline export**.
+
+The encoder and muxer keep the original video time base. Each decoded
+presentation timestamp and final video duration must match before the SDR
+copy is registered. On irregular cadence, video is encoded without frame
+reordering, and [FFmpeg setts](https://www.ffmpeg.org/ffmpeg-bitstream-filters.html#setts)
+sets the last packet's duration to the original declared remainder. The
+movie timescale can represent the verified video and AAC time bases.
+The original AAC is copied and every packet's payload digest, timestamps,
+duration, and declared priming/skip values are checked. Nonzero/ambiguous
+origins, variable dimensions, unknown clocks, nonmatching A/V timing, or a
+failed verification are not silently retimed or published. The same size,
+length, tag, and transfer-specific source restrictions above still apply.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_hdr_vfr_clock_browser.cjs
+```
+
+Mac Chrome actual PQ and HLG imports/downloads preserved all 9 known
+presentation times at a 1/120000 video time base (0, 3000, 11000, 24000,
+29000, 45000, 52000, 60000, 64000), and the exact 65000-tick clip
+duration. The original AAC packet timing and payloads (27 packets incl.
+priming) and every decoded PCM byte matched. Independent PQ ST 2084 and
+HLG reference equations gave maximum luma error 1/255 and 0/255
+respectively; picture and sound were never externally transmitted.
+Existing CFR PQ and HLG tests still pass. No 4K, iPhone metadata
+interpretation, mixed HDR workspace or HDR output claims.

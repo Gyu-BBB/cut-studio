@@ -622,6 +622,7 @@ window.CutStudioLocale = (() => {
   "원본 미디어 정보": "Original media information",
   "기록 없음": "Not recorded",
   "HLG → SDR 사본 가져오기": "Import HLG as SDR copy",
+  "HDR 원본의 프레임과 오디오 시간 또는 길이를 정확히 보존할 수 없어요.": "The HDR source frame and audio timing or duration could not be preserved exactly.",
   "변환한 Rec.709 MP4 다운로드": "Download converted Rec.709 MP4",
   "SDR 사본": "SDR copy",
   "표시 메타데이터 없는 HLG만 지원해요.": "Only HLG without display metadata is supported.",
