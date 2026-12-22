@@ -941,11 +941,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 speed_curve=c.get('speedCurve')==clip_retime.LINEAR_CURVE
-                exact_bounds=(kind=='video' and rate==100 and hold is None and not reversed_video and not speed_curve and
-                              isolated_assets is None and not transparent and not sequence and not has_transitions and
-                              c['maskShape']=='none' and not any(c.get(k) for k in
-                                  ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
-                                   'stabilization','trackMatte','fadeIn','fadeOut')))
+                simple_bounds=(isolated_assets is None and not transparent and not sequence and not has_transitions and
+                               c['maskShape']=='none' and not any(c.get(k) for k in
+                                   ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
+                                    'stabilization','trackMatte','fadeIn','fadeOut')))
+                exact_still=(kind=='image' and simple_bounds and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
+                exact_bounds=exact_still or (kind=='video' and rate==100 and hold is None and not reversed_video
+                                             and not speed_curve and simple_bounds)
                 first=round(start*fps)
                 count=round(d*fps)
                 if sequence and (kind=='audio' or start>=sequence.end/fps):continue
@@ -1010,6 +1012,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+                    if exact_still:
+                        # Like the ordinary video cut path, keep the native
+                        # CFR program clock in integer ticks at cut edges.
+                        chain=[f'{src}trim=end_frame={count}',f'settb=1/{fps}',f'setpts=N+{first}']
                     if preroll:
                         # Rebase to requested source-in, not the first decoded frame.
                         # Round future input timestamps up, holding the earlier frame.
