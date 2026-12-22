@@ -70,6 +70,35 @@ const ffout=(...args)=>execFileSync(ff,['-v','error',...args]);
   let rangeVideo=ffout('-i',range,'-vf','format=rgb24,crop=1:1:640:360','-threads','1','-f','rawvideo','-');
   assert.equal(rangeVideo.length,(rangeEnd-rangeStart)*3);
   for(let i=0;i<rangeVideo.length;i++)assert.ok(Math.abs(rangeVideo[i]-out[rangeStart*3+i])<=3);
+  await p.click('#export-format-open');await p.click('#export-stems-master');
+  const stems=await render('#export-stems');
+  const bytes=(file,name)=>execFileSync('/usr/bin/unzip',['-p',file,name]);
+  const floatPCM=(file)=>execFileSync(ff,['-v','error','-f','wav','-i','pipe:0','-f','f32le','-'],
+                                      {input:bytes(file,'track-01.wav')});
+  const masterPCM=(file)=>execFileSync(ff,['-v','error','-f','wav','-i','pipe:0','-f','s24le','-'],
+                                       {input:bytes(file,'master-reference.wav')});
+  const floatFull=floatPCM(stems);
+  assert.equal(floatFull.length,(temporal+samples)*8);
+  assert.ok(floatFull.subarray(0,temporal*8).every(x=>x===0));
+  for(let k=0;k<samples;k++)for(let ch=0;ch<2;ch++){
+   assert.equal(floatFull.readFloatLE((temporal+k)*8+4*ch),decoded.readFloatLE((first+samples-1-k)*8+4*ch));
+  }
+  await p.click('#export-format-open');
+  const fullWAV=await render('#export-wav');
+  assert.deepEqual(masterPCM(stems),ffout('-i',fullWAV,'-f','s24le','-'));
+  await p.click('#sequence-marks');await p.click('#range-stems-master');
+  const rangeStems=await render('#range-export-stems');
+  assert.deepEqual(floatPCM(rangeStems),floatFull.subarray(rangeStart*step*8,rangeEnd*step*8));
+  await p.click('#sequence-marks');
+  const rangeWAV=await render('#range-export-wav');
+  assert.deepEqual(masterPCM(rangeStems),ffout('-i',rangeWAV,'-f','s24le','-'));
+  assert.deepEqual(masterPCM(rangeStems),masterPCM(stems).subarray(rangeStart*step*6,rangeEnd*step*6));
+  const before=fs.readdirSync(path.join(c.store,'exports')).sort();
+  for(const patch of [{reverseAudio:true,reverseVideo:false},{audioFadeIn:.1},{sourceIn:1.6}]){
+   const denied=await call('api/render',{...ranged,clips:[{...ranged.clips[0],...patch}],exportFormat:'wavTrackStems',stemsMasterReference:true});
+   assert.equal(denied.status,400);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')).sort(),before);
   await p.keyboard.press('Escape');
   await p.click('#clip-retime');await p.select('#clip-retime-mode','reverse');await p.click('#clip-retime-apply');
   const silent=await render();
@@ -77,6 +106,6 @@ const ffout=(...args)=>execFileSync(ff,['-v','error',...args]);
   assert.ok(ffout('-i',silent,'-vn','-f','s24le','-').every(x=>x===0));await save();assert.equal(read().reverseAudio,undefined);
   assert.deepEqual(Buffer.from(await (await fetch(c.info.replace(/\/$/,'')+asset.url)).arrayBuffer()),original);
   assert.deepEqual(c.errors,[]);
-  console.log('CUT-21 explicit reverse audio: 18 original video frames and 28,800 stereo source samples in exact reverse order; 3,200 preceding samples stay silent; eight-frame In/Out PCM exactly matches the full MOV crop; max PCM 24-bit delta '+maxDelta+'.');
+  console.log('CUT-21 explicit reverse audio: 18 original video frames and 28,800 stereo source samples in exact reverse order; 3,200 preceding samples stay silent; eight-frame In/Out PCM exactly matches the full MOV crop; stems exact reverse Float32 samples and full/range master PCM24 parity; max PCM 24-bit delta '+maxDelta+'.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

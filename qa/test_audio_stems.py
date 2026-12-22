@@ -1,5 +1,5 @@
 import unittest
-from audio_stems import plan, append_mix, LIMIT, NO_TRACKS, REVERSE
+from audio_stems import plan, append_mix, LIMIT, NO_TRACKS
 
 
 def fixture(tracks=3, clips=1):
@@ -29,8 +29,7 @@ class StemsPlan(unittest.TestCase):
                (fixture(),(2,2),25,LIMIT),(fixture(),(0,26),25,LIMIT)]
         blank=fixture()
         for clip in blank['clips']:clip['assetId']='plain'
-        reverse=fixture();reverse['clips'][0]['reverseAudio']=True
-        cases.extend([(blank,None,25,NO_TRACKS),(reverse,None,25,REVERSE)])
+        cases.append((blank,None,25,NO_TRACKS))
         for project,region,end,message in cases:
             with self.subTest(region=region,end=end),self.assertRaisesRegex(ValueError,message):
                 plan(project,region,end)

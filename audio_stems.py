@@ -12,7 +12,6 @@ MAX_AUDIO_CLIPS=24
 MAX_SECONDS=30
 LIMIT='트랙 스템은 30초 이내 타임라인, 오디오가 있는 최대 6트랙·24클립을 지원해요.'
 NO_TRACKS='스템으로 내보낼 오디오 포함 트랙이 없어요.'
-REVERSE='역재생 오디오가 있는 프로젝트는 트랙 스템으로 내보낼 수 없어요.'
 OUTPUT='스템의 PCM 길이 또는 형식을 검증하지 못했어요.'
 LOUDNESS='트랙 스템은 마스터 리미터 및 별도 음량 정상화 없이 저장해요.'
 SUFFIX=re.compile(r'.+ · audio-stems(?: · range)? · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip\Z')
@@ -60,7 +59,6 @@ def plan(project,region,end,master_reference=False):
     audio_assets={a['id'] for a in project['assets'] if a['hasAudio']}
     clips=[c for c in project['clips'] if c['kind'] in ('video','audio') and c.get('assetId') in audio_assets]
     if len(clips)>MAX_AUDIO_CLIPS:raise ValueError(LIMIT)
-    if any(c.get('reverseAudio') for c in clips):raise ValueError(REVERSE)
     ids={c['trackId'] for c in clips}
     solo=any(t.get('audioSolo') and not t.get('muted') for t in project['tracks'])
     rows=tuple(Stem(t['id'],i,t['name'],'muted' if t.get('muted') else
