@@ -4,14 +4,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
 const run=(prog,args)=>execFileSync(prog,args,{maxBuffer:12*1024*1024});
-const eventTime=299.5,tailStart=299+8/30,fps=30;
+const alternate=process.env.MED10_ALTERNATE==='1';
+const eventTime=alternate?299.366666:299.5,tailStart=299+(alternate?5:8)/30,fps=30;
 const cadence=file=>{
  const json=JSON.parse(run(probe,['-v','error','-select_streams','v:0','-show_entries','frame=best_effort_timestamp,pts_time','-show_frames','-of','json',file]));
  return json.frames.map(f=>+f.pts_time);
 };
 const deltaCounts=times=>[...new Set(times.slice(1).map((t,i)=>Math.round((t-times[i])*1000)))].sort((a,b)=>a-b);
 const streams=file=>JSON.parse(run(probe,['-v','error','-show_streams','-show_format','-of','json',file]));
-const tailColor=rgb=>rgb[1]>180&&rgb[2]>180&&rgb[0]<70?'cyan':rgb[2]>180&&rgb[0]>180&&rgb[1]<70?'magenta':rgb[0]>180&&rgb[1]<70?'red':'other';
+const tailColor=rgb=>rgb[1]>180&&rgb[2]>180&&rgb[0]<70?'cyan':rgb[2]>180&&rgb[0]>180&&rgb[1]<70?'magenta':rgb[0]>180&&rgb[1]<70?'red':rgb[1]>180&&rgb[0]<70&&rgb[2]<70?'lime':'other';
 function videoEdge(file,beginAt=0){
  const rgb=run(ff,['-v','error','-i',file,'-an','-vf','crop=2:2,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']);
  const frames=Array.from({length:rgb.length/12},(_,i)=>tailColor(rgb.subarray(i*12,i*12+3)));
@@ -32,13 +33,13 @@ function audioEdge(file,start,duration){
  try{
   const input=path.join(c.store,'phone-like-vfr.mp4');
   run(ff,['-v','error','-y','-f','lavfi','-i','color=red:s=320x180:r=60:d=300',
-   '-f','lavfi','-i',"aevalsrc=exprs='if(gte(t,299.5),0.4*sin(2*PI*800*t),0)':s=48000:d=300",
-   '-vf',"drawbox=x=0:y=0:w=iw:h=ih:color=magenta:t=fill:enable='gte(t,299)',drawbox=x=0:y=0:w=iw:h=ih:color=cyan:t=fill:enable='gte(t,299.5)',select='if(lt(mod(t,2),1),not(mod(n,2)),not(mod(n,5)))'",
+   '-f','lavfi','-i',`aevalsrc=exprs='if(gte(t,${eventTime}),0.4*sin(2*PI*800*t),0)':s=48000:d=300`,
+   '-vf',`drawbox=x=0:y=0:w=iw:h=ih:color=magenta:t=fill:enable='gte(t,299)'${alternate?",drawbox=x=0:y=0:w=iw:h=ih:color=lime:t=fill:enable='gte(t,299.15)'":''},drawbox=x=0:y=0:w=iw:h=ih:color=cyan:t=fill:enable='gte(t,${eventTime})',select='if(lt(mod(t,2),1),not(mod(n,2)),not(mod(n,${alternate?7:5})))'`,
    '-fps_mode','passthrough','-c:v','libx264','-threads','2','-preset','ultrafast','-pix_fmt','yuv420p',
    '-c:a','aac','-movflags','+faststart',input]);
   const originalTimes=cadence(input),origInfo=streams(input);
   assert.ok(+origInfo.format.duration>=300&&+origInfo.format.duration<301);
-  assert.ok(deltaCounts(originalTimes).length>=2&&deltaCounts(originalTimes).includes(83));
+  assert.ok(deltaCounts(originalTimes).length>=2&&deltaCounts(originalTimes).includes(alternate?117:83));
   const inputAudio=audioEdge(input,299.2,.7);
   assert.ok(inputAudio!==null&&Math.abs(inputAudio-eventTime)<.01,{inputAudio});
   await p.goto(c.info,{waitUntil:'networkidle0'});
@@ -67,7 +68,7 @@ function audioEdge(file,start,duration){
    return {t:video.currentTime,rgb:[...ctx.getImageData(0,0,1,1).data].slice(0,3)};
   },kind,t,id);
   const browser=[];
-  for(const t of [.2667,299.35,299.56]) {
+  for(const t of alternate?[.2667,299.17,299.30,299.56]:[.2667,299.35,299.56]) {
    const original=await pick('media',t),pview=await pick('proxy',t);
    browser.push({t,original:tailColor(original.rgb),proxy:tailColor(pview.rgb)});
   }
@@ -107,14 +108,14 @@ function audioEdge(file,start,duration){
   const edgeFrameError=edge<0?null:Math.abs(edge-expectedProgramEvent*fps);
   const outputMisalignmentFrames=edge<0||outputAudio===null?null:Math.abs(edge-outputAudio*fps);
   const cutErrorFrames=cutEdge<0?null:Math.abs(cutEdge-15);
-  const originalProxyBrowser=browser.every(x=>x.original===x.proxy)&&browser.map(x=>x.original).join(',')==='red,magenta,cyan';
+  const originalProxyBrowser=browser.every(x=>x.original===x.proxy)&&browser.map(x=>x.original).join(',')===(alternate?'red,magenta,lime,cyan':'red,magenta,cyan');
   const checks={proxyFrameCount:proxyCountError===0,proxyFramePTS:proxyMaxError!==null&&proxyMaxError<=1/fps&&proxyEndError<=1/fps,
    proxyAudio:proxyAudio!==null&&Math.abs(inputAudio-proxyAudio)<=1/fps,browserSeek:originalProxyBrowser,
-   cut:cutErrorFrames!==null&&cutErrorFrames<=1,videoTimestamp:edgeFrameError!==null&&edgeFrameError<=1+1e-6,
+   cut:cutErrorFrames!==null&&cutErrorFrames<=1,heldFrameAtTailIn:frames[15]==='magenta',videoTimestamp:edgeFrameError!==null&&edgeFrameError<=1+1e-6,
    audioTimestamp:outputAudio!==null&&Math.abs(outputAudio-expectedProgramEvent)<=1/fps,outputAV:outputMisalignmentFrames!==null&&outputMisalignmentFrames<=1};
   assert.deepEqual(c.errors,[]);
   const details={originalCount:originalTimes.length,proxyCount:proxyTimes.length,sourceCadenceMs:deltaCounts(originalTimes),proxyCadenceMs:deltaCounts(proxyTimes),
-   proxyMaxError,proxyEndError,inputAudio,proxyAudio,browser,cutEdge,edge,expectedEdgeFrame:Math.round(expectedProgramEvent*fps),edgeFrameError,cutErrorFrames,outputAudio,outputMisalignmentFrames,checks};
+   proxyMaxError,proxyEndError,inputAudio,proxyAudio,browser,cutEdge,edge,expectedEdgeFrame:Math.round(expectedProgramEvent*fps),edgeFrameError,cutErrorFrames,heldFrameAtTailIn:frames[15],outputAudio,outputMisalignmentFrames,checks};
   console.log(JSON.stringify(details,null,2));
   if(process.env.REQUIRE_MED10==='1')assert.ok(Object.values(checks).every(Boolean),'MED-10 1-frame acceptance failed');
   else console.log(Object.values(checks).every(Boolean)?'PASS synthetic five-minute MED-10 fixture only':'MED-10 failure(s) measured; acceptance is not passed.');

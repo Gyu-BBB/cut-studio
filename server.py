@@ -800,15 +800,20 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 visible=c['opacity']>0 or 'opacity' in keys
                 if kind=='text' and not visible:
                     continue
+                preroll=0
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     args+=file_input(path.suffix.lower())
                     if isolated_assets is not None:args+=['-enable_drefs','0','-use_absolute_path','0','-c:v','h264','-c:a','aac']
+                    # Keep a bounded prior frame when the requested source-in
+                    # falls between VFR timestamps. Apply only to normal video.
+                    if kind=='video' and isolated_assets is None and rate==100 and hold is None and read_source>0:
+                        preroll=min(.25,read_source)
                     if kind=='image':args+=['-loop','1','-framerate',str(fps)]
-                    elif read_source>0:args+=['-ss',f'{read_source:.6f}']
-                    read_len=(max(.25,2/fps) if hold is not None else d*rate/100+.12)
+                    elif read_source>preroll:args+=['-ss',f'{read_source-preroll:.6f}']
+                    read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
                 if kind=='text':
                     px=max(9,math.floor(c['fontSize']*scale+.5))
@@ -821,6 +826,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+                    if preroll:
+                        # Rebase to requested source-in, not the first decoded frame.
+                        # Round future input timestamps up, holding the earlier frame.
+                        chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',f'trim=duration={d:.6f}',f'setpts=PTS+{start:.6f}/TB']
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
@@ -975,7 +984,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     fades+=audio_crossfade.filter_suffix(overlap_fades)
                     delay=f'{round(start*48000)}S' if overlap_fades else str(round(start*1000))
                     tempo=(f'atrim=duration={d*rate/100:.6f},asetpts=PTS-STARTPTS,atempo={rate/100:.2f},apad,' if rate!=100 else '')
-                    graph.append(f'[{j}:a]{tempo}atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
+                    trim_source=f'atrim=start={preroll:.6f},asetpts=PTS-STARTPTS,' if preroll else ''
+                    graph.append(f'[{j}:a]{trim_source}{tempo}atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
                     aud.append(f'a{i}')
             vtrim=atrim=''
             if region:
