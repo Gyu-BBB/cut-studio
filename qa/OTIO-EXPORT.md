@@ -24,3 +24,23 @@ the file must match this strict subset. Kdenlive application interchange is not
 claimed. Browser QA exports the file, parses it with official OpenTimelineIO,
 cancels once, then imports the same file and checks persisted source and sequence
 frame positions after reopening.
+
+The inbound QA also authors a **second** timeline directly with the official
+OpenTimelineIO 0.18.1 objects and writer. It deliberately reverses the two
+sources, puts the first cut at frame 0, uses a different gap and source trims,
+and omits optional available-range metadata for one clip. Cut Studio resolves
+those pre-registered originals and reports the separately expected positions
+and trims. This is independent format evidence, not Kdenlive application QA.
+
+### Why Kdenlive application import remains unverified
+
+The existing Kdenlive 26.12.0 macOS bundle contains the OpenTimelineIO 0.18.1
+library. The app's documented route is **File → OpenTimelineIO → Import**.
+In a disposable profile, offscreen and under a macOS sandbox that denied all
+network and writes outside the temporary directory, the actual Kdenlive
+`--verify-file fixture.otio` command returned 1 with a native project parser
+error at line 1, column 1. This verifies that that CLI action is **not** the
+OpenTimelineIO importer, not that the GUI importer rejects the file. The
+Kdenlive source routes OpenTimelineIO import via a separate dialog, and the
+distribution does not furnish its source-tree test executable. No GUI import
+was attempted without a confirmed isolated interactive driver.

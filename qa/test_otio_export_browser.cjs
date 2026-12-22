@@ -111,8 +111,34 @@ print(json.dumps(dict(version=otio.__version__,timeline=s.name,track=v.kind,n=le
   await p.waitForFunction(id=>localStorage.getItem('cutStudioLast')===id,{},saved.id);
   await p.reload({waitUntil:'networkidle0'});
   await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  // Independent inbound case: author a different layout using only the official
+  // writer's object model; no structures copied from the Cut Studio download.
+  const officialFile=path.join(dl,'official-writer.otio');
+  execFileSync(parser,['-c',`
+import sys
+import opentimelineio as otio
+s=otio.schema
+t=otio.opentime
+def tr(start,length): return t.TimeRange(t.RationalTime(start,24),t.RationalTime(length,24))
+timeline=s.Timeline(name='Official writer')
+track=s.Track(name='Writer video',kind=s.TrackKind.Video)
+timeline.tracks.append(track)
+track.append(s.Clip(name='Second source first',media_reference=s.ExternalReference(target_url=sys.argv[2]),
+                    source_range=tr(2,5)))
+track.append(s.Gap(source_range=tr(0,4)))
+track.append(s.Clip(name='First source second',media_reference=s.ExternalReference(target_url=sys.argv[3],
+                    available_range=tr(0,48)),source_range=tr(14,7)))
+otio.adapters.write_to_file(timeline,sys.argv[1])
+`,officialFile,parsed.urls[1],parsed.urls[0]]);
+  const official=await inspect({...request,otio:fs.readFileSync(officialFile,'utf8')});
+  assert.equal(official.status,200,await official.clone().text());
+  const authored=await official.json();
+  assert.deepEqual([authored.cuts,authored.gaps,authored.frames],[2,1,16]);
+  assert.deepEqual(authored.project.clips.map(x=>[x.assetId,x.start*24,x.duration*24,x.sourceIn*24]),
+   [[blue.id,0,5,2],[red.id,9,7,14]]);
+
   assert.deepEqual(fs.readFileSync(disk),orig);
   assert.deepEqual(c.errors,[]);
-  console.log('OTIO 0.18.1 parsed actual Chrome download; guarded import cancels without saving, reopens exact source/sequence frames and rejects unsupported edits atomically');
+  console.log('OTIO 0.18.1 parsed actual Chrome download; guarded import cancels without saving, reopens exact source/sequence frames; independent official-writer timeline and atomic rejection passed');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
