@@ -1437,6 +1437,46 @@ class DirectionalBlurCopy(DirectionalBlurFields):
     sourceRevision: str
 
 
+StaticGrainAmount=Annotated[int,Field(ge=0,le=100,strict=True)]
+StaticGrainSeed=Annotated[int,Field(ge=0,le=255,strict=True)]
+
+
+class StaticGrainPair(TypedDict):
+    amount: StaticGrainAmount
+    seed: StaticGrainSeed
+
+
+class StaticGrainArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    amount: StaticGrainAmount
+    seed: StaticGrainSeed
+    expected_revision: Revision
+
+
+class StaticGrainFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    before: StaticGrainPair
+    target: StaticGrainPair
+    filesVerified: Literal[False]
+
+
+class StaticGrainPreview(StaticGrainFields):
+    kind: Literal['static_grain_preview']
+
+
+class StaticGrainCopy(StaticGrainFields):
+    kind: Literal['static_grain_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 GaussianBlurSigma=Annotated[int,Field(ge=0,le=24,strict=True)]
 
 
@@ -3190,6 +3230,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_directional_blur_copy': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_COPY_ARGUMENTS'),
+        'preview_static_grain': (TypeAdapter(StaticGrainArguments),StaticGrainArguments.__required_keys__, 'INVALID_STATIC_GRAIN_PREVIEW_ARGUMENTS'),
+        'apply_approved_static_grain_copy': (TypeAdapter(StaticGrainArguments),StaticGrainArguments.__required_keys__, 'INVALID_STATIC_GRAIN_COPY_ARGUMENTS'),
         'preview_gaussian_blur': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_gaussian_blur_copy': (TypeAdapter(GaussianBlurArguments),GaussianBlurArguments.__required_keys__, 'INVALID_GAUSSIAN_BLUR_COPY_ARGUMENTS'),
         'preview_chroma_key': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_PREVIEW_ARGUMENTS'),
@@ -3550,6 +3592,8 @@ def create_server(
     allow_layer_blend_mode_copy=False,
     allow_directional_blur_preview=False,
     allow_directional_blur_copy=False,
+    allow_static_grain_preview=False,
+    allow_static_grain_copy=False,
     allow_gaussian_blur_preview=False,
     allow_gaussian_blur_copy=False,
     allow_chroma_key_preview=False,
@@ -3698,6 +3742,8 @@ def create_server(
         allow_layer_blend_mode_copy,
         allow_directional_blur_preview,
         allow_directional_blur_copy,
+        allow_static_grain_preview,
+        allow_static_grain_copy,
         allow_gaussian_blur_preview,
         allow_gaussian_blur_copy,
         allow_chroma_key_preview,
@@ -3710,6 +3756,7 @@ def create_server(
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
+        'Cut Studio Approved Static Grain Copy' if allow_static_grain_copy else
         'Cut Studio Approved Gaussian Blur Copy' if allow_gaussian_blur_copy else
         'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
@@ -4732,6 +4779,29 @@ def create_server(
                                             angle:DirectionalBlurAngle,length:DirectionalBlurLength,expected_revision:Revision)->DirectionalBlurCopy:
             """Set one approved native directional blur angle/length pair in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,angle,length,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_static_grain_preview or allow_static_grain_copy:
+        from mcp_static_grain import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_static_grain(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 amount:StaticGrainAmount,seed:StaticGrainSeed,expected_revision:Revision)->StaticGrainPreview:
+            """Preview the exact amount and seed for one existing native static grain row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,amount,seed,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_static_grain_copy:
+        from mcp_static_grain import ApprovedStaticGrainCopyStore
+        if not isinstance(store,ApprovedStaticGrainCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_static_grain_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            amount:StaticGrainAmount,seed:StaticGrainSeed,expected_revision:Revision)->StaticGrainCopy:
+            """Set one approved native static grain amount/seed pair in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,amount,seed,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_gaussian_blur_preview or allow_gaussian_blur_copy:
@@ -5831,6 +5901,11 @@ def main():
     modes.add_argument('--approve-directional-blur-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ANGLE','LENGTH','REVISION'),
                        help='Allow one exact native directional blur angle/length pair in a new project only.')
+    modes.add_argument('--enable-static-grain-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native static grain amount/seed pair preview.')
+    modes.add_argument('--approve-static-grain-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','GRAIN_AMOUNT','GRAIN_SEED','REVISION'),
+                       help='Allow one exact native static grain amount/seed pair in a new project only.')
     modes.add_argument('--enable-gaussian-blur-preview',action='store_true',
                        help='Enable read-only exact-revision existing native Gaussian blur horizontal/vertical sigma pair preview.')
     modes.add_argument('--approve-gaussian-blur-copy',nargs=6,action='append',
@@ -6384,6 +6459,14 @@ def main():
             if angle not in {str(x) for x in range(180)} or length not in {str(x) for x in range(73)}:
                 raise ReadFault('INVALID_DIRECTIONAL_BLUR_COPY_APPROVAL')
             store=ApprovedDirectionalBlurCopyStore(args.data_root,(pid,cid,tid,int(angle),int(length),rev))
+        elif args.approve_static_grain_copy is not None:
+            from mcp_static_grain import ApprovedStaticGrainCopyStore
+            if len(args.approve_static_grain_copy)!=1:
+                raise ReadFault('INVALID_STATIC_GRAIN_COPY_APPROVAL')
+            pid,cid,tid,amount,seed,rev=args.approve_static_grain_copy[0]
+            if amount not in {str(x) for x in range(101)} or seed not in {str(x) for x in range(256)}:
+                raise ReadFault('INVALID_STATIC_GRAIN_COPY_APPROVAL')
+            store=ApprovedStaticGrainCopyStore(args.data_root,(pid,cid,tid,int(amount),int(seed),rev))
         elif args.approve_gaussian_blur_copy is not None:
             from mcp_gaussian_blur import ApprovedGaussianBlurCopyStore
             if len(args.approve_gaussian_blur_copy)!=1:
@@ -6744,6 +6827,8 @@ def main():
                       allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
                       allow_directional_blur_copy=args.approve_directional_blur_copy is not None,
+                      allow_static_grain_preview=args.enable_static_grain_preview,
+                      allow_static_grain_copy=args.approve_static_grain_copy is not None,
                       allow_gaussian_blur_preview=args.enable_gaussian_blur_preview,
                       allow_gaussian_blur_copy=args.approve_gaussian_blur_copy is not None,
                       allow_chroma_key_preview=args.enable_chroma_key_preview,

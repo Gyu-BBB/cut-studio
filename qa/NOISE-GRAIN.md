@@ -41,3 +41,25 @@ PNG는 비교 지점당 오차가 8비트 기준 최대 2였으며 마스크 바
 
     PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
       nice -n 12 node qa/test_animated_grain_browser.cjs
+
+## Local MCP: static film-grain settings (FX-10 partial)
+
+`--enable-static-grain-preview` exposes read-only `preview_static_grain`.
+`--approve-static-grain-copy SOURCE_ID CLIP_ID TRACK_ID GRAIN_AMOUNT
+GRAIN_SEED REVISION` additionally exposes
+`apply_approved_static_grain_copy` for a single exact edit in a separate
+private project. Both settings are required integers: amount 0–100% and
+seed 0–255. The existing enabled canonical static effect row keeps its
+noise-reduction value; animation and ambiguous or complex stacks are
+refused. Canonical mirror/posterize/gray companions retain values and
+order. No original project, media, or other settings are written.
+
+A real Mac Chrome three-frame synthetic 720p fixture retained denoise 23%
+while changing grain 0%/9 to 80%/97. Native inspector and official SDK copy
+were byte-identical after save/reopen, separately for decoded PNG and ProRes
+4444. The flat gray patch went from one red-channel level to 39 in the PNG
+and 42 in ProRes. The latter's first and third RGBA frames were identical,
+confirming static behavior. PNG alpha remained unchanged, and 745,213
+pixels differed by at least four RGB levels. Targeted official SDK tests
+cover exact values, redacted errors, stale revision, one-shot write, and
+animated-row refusal.
