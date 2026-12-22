@@ -6,16 +6,22 @@ const cases=[
   {name:'ten-30',rate:30,tc:'00:09:59;28',index:[0,1,2,3],labels:['00:09:59;28','00:09:59;29','00:10:00;00','00:10:00;01']},
   {name:'minute-60',rate:60,tc:'00:00:59;58',index:[0,1,2,3],labels:['00:00:59;58','00:00:59;59','00:01:00;04','00:01:00;05']},
   {name:'hour-60',rate:60,tc:'00:59:59;58',index:[0,1,2,3],labels:['00:59:59;58','00:59:59;59','01:00:00;00','01:00:00;01']},
+  {name:'minute-ndf-24',ext:'mov',rate:24, tc:'00:00:59:22',audio:true,index:[0,1,2,3],labels:['00:00:59:22','00:00:59:23','00:01:00:00','00:01:00:01']},
+  {name:'hour-ndf-24',ext:'mov',rate:24,tc:'00:59:59:22',index:[0,1,2,3],labels:['00:59:59:22','00:59:59:23','01:00:00:00','01:00:00:01']},
+  {name:'wrap-ndf-24',ext:'mp4',rate:24,tc:'23:59:59:22',index:[0,1,2,3],labels:['23:59:59:22','23:59:59:23','00:00:00:00','00:00:00:01']},
+  {name:'exact-24-not-fractional',rate:24,integer:true,tc:'00:59:59:22'},
+  {name:'vfr-24',rate:24,tc:'00:59:59:22',vfr:true},
   {name:'untagged',rate:30},
   {name:'non-drop',rate:30,tc:'00:00:59:28'},
   {name:'vfr',rate:30,tc:'00:00:59;28',vfr:true}
 ];
 function create(dir,c){
-  const file=path.join(dir,c.name+'.mp4');
+  const file=path.join(dir,c.name+'.'+(c.ext||'mp4'));
   // Green starts at the physical third frame, proving labels follow video content
   // rather than the project In/Out countdown or an elapsed wall clock.
   const filter="drawbox=x=0:y=0:w=iw:h=ih:color=lime:t=fill:enable='gte(n,2)'"+(c.vfr?",select='not(eq(n,5))'":'');
-  execFileSync(ff,['-v','error','-f','lavfi','-i',`color=red:s=64x64:r=${c.rate*1000}/1001`,
+  execFileSync(ff,['-v','error','-f','lavfi','-i',`color=red:s=64x64:r=${c.integer?c.rate:c.rate*1000+'/1001'}`,
+    ...(c.audio?['-f','lavfi','-i','sine=frequency=550:sample_rate=48000','-c:a','aac']:[]),
     '-vf',filter,'-fps_mode','passthrough','-t','1.2','-c:v','libx264','-pix_fmt','yuv420p','-bf','2',
     '-g','18','-video_track_timescale',String(c.rate*1000),...(c.tc?['-timecode',c.tc]:[]),file]);
   return file;
@@ -43,24 +49,36 @@ try{
     });
   },t);
   const seen=[];
+  const close=async()=>{
+    await p.click('#source-close');
+    await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&!document.querySelector('#source-screen video'));
+  };
   for(const [i,x] of cases.entries()){
-    await p.click(card(i)+' .asset-info');
-    await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2);
+    await p.$eval(card(i)+' .asset-info',e=>e.click());
+    try{await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2,{timeout:4000});}
+    catch(error){throw Error(x.name+': '+JSON.stringify(await p.evaluate(()=>({
+       name:document.querySelector('#source-name').textContent, open:document.querySelector('#source-overlay').open,
+       src:document.querySelector('#source-screen video')?.getAttribute('src'),error:document.querySelector('#source-error').textContent
+    })))+' '+JSON.stringify(c.errors),{cause:error});}
     assert.equal(await p.$eval('#source-df-result',e=>e.textContent),'');
+    if(x.ext==='mov'){
+      const src=await p.$eval('#source-screen video',e=>e.getAttribute('src'));
+      assert.match(src,/^\/media\//); // never use the derivative for native frame labels
+    }
     const response=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/source-df');
     await p.click('#source-df-enable'); const r=await response;
     assert.equal(r.status(),x.labels?200:400);
     if(!x.labels){
       await p.waitForFunction(()=>document.querySelector('#source-df-result').textContent.includes('없어요'));
-      await p.click('#source-close');continue;
+      await close();continue;
     }
     await p.waitForFunction(label=>document.querySelector('#source-df-result').textContent.startsWith(label),{timeout:5000},x.labels[0]);
     for(const n of x.index.slice(1)){
       await seek((n+.15)*1001/(x.rate*1000));
-      await p.waitForFunction((label,n)=>{
+      await p.waitForFunction((label,n,rate)=>{
         const value=document.querySelector('#source-df-result').textContent;
-        return value.startsWith(label)&&value.endsWith(' '+n);
-      },{timeout:5000},x.labels[n],n);
+        return value.startsWith(label)&&value.endsWith(' '+n)&&(rate!==24||value.includes('23.976 NDF'));
+      },{timeout:5000},x.labels[n],n,x.rate);
       if(n===1||n===2){
         const [r,g]=await p.$eval('#source-screen video',v=>{
           const c=document.createElement('canvas');c.width=c.height=64;
@@ -70,20 +88,30 @@ try{
       }
     }
     seen.push(x.labels);
-    if(i===0){
-      // Mark an actual decoded source moment, but leave the program's project
-      // frame arithmetic exactly as before. Here 3 native frames is ~3 project frames.
-      await p.click('#source-mark-in');assert.equal(await p.$eval('#source-in-frame',e=>e.valueAsNumber),3);
-      await seek(8.15*1001/30000);await p.click('#source-mark-out');
-      assert.equal(await p.$eval('#source-out-frame',e=>e.valueAsNumber),8);
+    if(x.name==='hour-ndf-24'){
+      // The NDF clock uses native 24-count labels, but a native frame
+      // at 3.15×1001/24000 seconds falls on the integer project's tick 4.
+      await p.click('#source-mark-in');assert.equal(await p.$eval('#source-in-frame',e=>e.valueAsNumber),4);
+      await seek(7.15*1001/24000);await p.click('#source-mark-out');
+      assert.equal(await p.$eval('#source-out-frame',e=>e.valueAsNumber),9);
       await p.click('#source-add');
-      await p.waitForSelector('.tl-clip[data-kind="video"]');await p.click('#project-save');
+      await p.waitForSelector('.tl-clip[data-kind="video"]');
+      const saving=p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+      await p.click('#project-save');assert.equal((await saving).status(),200);
       await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
       const prj=fs.readdirSync(path.join(c.store,'projects')).map(f=>JSON.parse(fs.readFileSync(path.join(c.store,'projects',f)))).find(d=>d.name==='Source DF QA');
-      assert.equal(prj.fps,30);assert.equal(prj.clips[0].sourceIn,3/30);assert.equal(prj.clips[0].duration,5/30);
-    }else await p.click('#source-close');
+      const movie=prj.assets.find(a=>a.id===prj.clips[0].assetId);
+      assert.ok(movie.previewUrl&&movie.originalClockPreview);
+      assert.equal(prj.fps,30);assert.equal(prj.clips[0].sourceIn,4/30);assert.equal(prj.clips[0].duration,5/30);
+    }else await close();
   }
+  // Switching to the compatibility derivative never transfers the clock.
+  await p.$eval('#proxy-mode',e=>{e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));});
+  await p.$eval(card(4)+' .asset-info',e=>e.click());
+  await p.waitForFunction(()=>document.querySelector('#source-screen video')?.getAttribute('src')?.startsWith('/preview/'));
+  assert.equal(await p.$eval('#source-df-section',e=>e.hidden),true);
+  await close();
   assert.deepEqual(c.errors,[]);
-  console.log({verifiedPresentedLabels:seen,explicitNegative:['untagged','non-drop','VFR'],projectEdit:{fps:30,in:3,out:8,duration:5}});
+  console.log({verifiedPresentedLabels:seen,explicitNegative:['untagged','unsupported non-drop','VFR','integer 24'],projectEdit:{fps:30,in:4,out:9,duration:5}});
 }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

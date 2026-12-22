@@ -608,6 +608,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
            'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
     if kind=='video':
+        if source_df.original_mov_candidate(ext,d):asset['originalClockPreview']=True
         reverse_info=clip_retime.reverse_source_info(v,ext,not audio or browser_aac(primary_audio))
         if reverse_info:asset['reverseSource']=reverse_info
         eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,file_input)
@@ -1924,7 +1925,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(request,dict) or not cleanid(request.get('assetId')):
                     raise ValueError(source_df.UNAVAILABLE)
                 a,path=read_asset(request['assetId'])
-                if a.get('previewFilename') or a.get('type')!='video':
+                if (a.get('previewFilename') and not a.get('originalClockPreview')) or a.get('type')!='video':
                     raise ValueError(source_df.UNAVAILABLE)
                 return self.payload(200,{'clock':source_df.verify(path,FFPROBE,file_input)})
             if self.path=='/api/assets':

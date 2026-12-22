@@ -984,16 +984,17 @@
   function drawSourceDf(session){
     const result=$('source-df-result');
     if(!session.clock){result.textContent=session.dfStatus ? tr(session.dfStatus):'';return;}
-    const {nominal,frameCount,start}=session.clock, time=session.presentedTime;
+    const {nominal,frameCount,start,mode,drop}=session.clock, time=session.presentedTime;
     const frame=time==null?-1:Math.round(time*nominal*1000/1001);
     // Chromium presents video timestamps in integer microseconds.
     if(!Number.isFinite(frame)||frame<0||frame>=frameCount||Math.abs(time-frame*1001/(nominal*1000))>.000002){
       result.textContent=tr('표시된 원본 프레임을 기다리는 중…');return;
     }
-    const tc=window.CutStudioTimecode, mode=nominal===30?'2997-df':'5994-df';
-    const frames24h=(nominal*600-(nominal/15)*9)*144;
+    const tc=window.CutStudioTimecode;
+    const frames24h=(nominal*600-drop*9)*144;
     const label=tc.toLabel((tc.toIndex(start,mode)+frame)%frames24h,mode);
-    const value=tr('{0} · 원본 프레임 {1}',label,frame);
+    const displayRate=({24:'23.976 NDF',30:'29.97 DF',60:'59.94 DF'})[nominal];
+    const value=tr('{0} · 원본 프레임 {1}',label+' · '+displayRate,frame);
     if(result.textContent!==value)result.textContent=value;
   }
   function watchSourceDf(session){
@@ -1022,7 +1023,7 @@
     session.dfStatus='원본의 프레임 타이밍을 확인하는 중…';drawSourceDf(session);
     try{
       const response=await json('/api/source-df',{assetId:session.asset.id});
-      if(sourceSession!==session)return;
+      if(sourceSession!==session||session.node.getAttribute('src')!==session.asset.url)return;
       session.clock=response.clock;
     }catch(error){
       if(sourceSession!==session)return;
@@ -1045,7 +1046,17 @@
     $('source-range').hidden=asset.type==='image';
     $('source-name').textContent=asset.name;err.textContent='';
     $('source-metadata').open=false;renderSourceMetadata(asset);window.CutStudioColorProof?.setSource(asset);
-    node.addEventListener('error',()=>{if(sourceSession?.node===node)err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');});
+    const useNativeClockPreview=asset.originalClockPreview&&!proxyMode&&asset.previewUrl;
+    node.addEventListener('error',()=>{
+      const session=sourceSession;
+      if(session?.node!==node)return;
+      if(useNativeClockPreview&&node.getAttribute('src')===asset.url){
+        if(session.dfCallback!=null)node.cancelVideoFrameCallback?.(session.dfCallback);
+        session.clock=null;session.presentedTime=null;session.dfCallback=null;
+        $('source-df-section').hidden=true;$('source-df-result').textContent='';
+        node.src=asset.previewUrl;
+      }else err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');
+    });
     const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
     sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
     $('source-exact').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
@@ -1059,7 +1070,7 @@
         !matchTrack(target,asset.type)||target.role==='caption'?tr('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.'):
           tr('대상: {0} · 시퀀스 재생 위치 {1}',target.name,timecode(sourceSession.at/project.fps));
     }
-    node.src=previewSource(asset);
+    node.src=useNativeClockPreview?asset.url:previewSource(asset);
     watchSourceDf(sourceSession);
     $('source-screen').replaceChildren(node);
     dialog.showModal();
