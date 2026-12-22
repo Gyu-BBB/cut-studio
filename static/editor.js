@@ -1306,15 +1306,20 @@
     panel.append(el('p',null,tr(range?'현재 컷 전체를 덮는 앵글만 선택할 수 있어요.':'배속·정지 프레임·분리 오디오·추적 마스크가 있는 컷은 앵글을 바꿀 수 없어요.')));
     $('inspector').append(panel);
   }
-  function renderLayerStyle(clip,outline=false){
-    const prefix=outline?'layer-outline':'layer-shadow', keyName=outline?'layerOutline':'layerShadow';
+  function renderLayerStyle(clip,style='shadow'){
+    const outline=style==='outline',gloss=style==='gloss';
+    const prefix='layer-'+style, keyName=gloss?'layerGloss':outline?'layerOutline':'layerShadow';
     $(prefix+'-panel')?.remove();
     if(clip?.kind!=='image')return;
-    const defaults=outline?{version:1,enabled:false,color:'#ffffff',opacity:100,width:4}:{version:1,enabled:false,color:'#000000',opacity:55,x:24,y:18};
+    const defaults=gloss?{version:1,enabled:false,opacity:40,position:45,width:45,angle:20}:outline?{version:1,enabled:false,color:'#ffffff',opacity:100,width:4}:{version:1,enabled:false,color:'#000000',opacity:55,x:24,y:18};
     const panel=el('fieldset');panel.id=prefix+'-panel';
-    panel.append(el('legend',null,tr(outline?'레이어 스타일 · 외곽선':'레이어 스타일 · 그림자')));
+    panel.append(el('legend',null,tr(gloss?'레이어 스타일 · 광택':outline?'레이어 스타일 · 외곽선':'레이어 스타일 · 그림자')));
     const d=clip[keyName]??defaults;
-    const fields=outline?[
+    const fields=gloss?[
+      ['enabled','광택 켜기','checkbox'],['opacity','광택 강도 (%)','number',0,100],
+      ['position','광택 위치 (%)','number',0,100],['width','광택 너비 (%)','number',5,100],
+      ['angle','광택 방향 (°)','number',-90,90]
+    ]:outline?[
       ['enabled','외곽선 켜기','checkbox'],['color','외곽선 색','color'],
       ['opacity','외곽선 불투명도 (%)','number',0,100],['width','외곽선 두께 (px)','number',1,16]
     ]:[
@@ -1340,7 +1345,7 @@
       });
       const name=el('label',null,tr(label)+' ');name.append(node);panel.append(name);
     }
-    panel.append(el('p',null,tr(outline?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 외곽선을 끄세요.':'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
+    panel.append(el('p',null,tr(gloss?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 광택을 끄세요.':outline?'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 외곽선을 끄세요.':'미리보기와 정지 프레임 전용입니다. 영상 내보내기 전에 그림자를 끄세요.')));
     $('inspector').append(panel);
   }
   function renderInspector(){
@@ -1350,7 +1355,8 @@
     renderLinkedSource(clip);
     renderMulticamAngle(clip);
     renderLayerStyle(clip);
-    renderLayerStyle(clip,true);
+    renderLayerStyle(clip,'outline');
+    renderLayerStyle(clip,'gloss');
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
@@ -1442,7 +1448,7 @@
     }
     return Math.max(0,Math.min((asset.duration||0)-(retimed(clip) ? .001 : .016),time));
   }
-  const mosaicWarned=new Set(),outlineWarned=new Set();
+  const mosaicWarned=new Set(),outlineWarned=new Set(),glossWarned=new Set();
   function syncAndDraw(force=false,snap=null,decoded=false){
     const draw=snap?.ctx||context, viewCanvas=snap?.ctx.canvas||preview;
     if(!draw)return;
@@ -1585,8 +1591,16 @@
           draw.shadowBlur=0;draw.shadowOffsetX=shadow.x;draw.shadowOffsetY=shadow.y;
         }
         const outline=c.kind==='image'&&c.layerOutline;
+        const gloss=c.kind==='image'&&c.layerGloss;
         const drawStyled=(input,box,x,y,dw,dh)=>{
-          draw.drawImage(input,...box,x,y,dw,dh);
+          const shine=gloss?.enabled&&gloss.opacity>0;
+          const surface=shine?window.CutStudioLayerGloss?.image(input,box,gloss):null;
+          if(shine&&!surface){
+            if(snap)throw Error(tr('광택 이미지 처리 한도를 넘었어요.'));
+            if(!glossWarned.has(c.id)){glossWarned.add(c.id);notify('광택 이미지 처리 한도를 넘었어요.',true);}
+          }
+          if(surface)draw.drawImage(surface,...box,x,y,dw,dh);
+          else draw.drawImage(input,...box,x,y,dw,dh);
           if(!outline?.enabled||!outline.opacity)return;
           const raster=window.CutStudioLayerOutline?.image(input,box,dw,dh,outline);
           if(!raster){

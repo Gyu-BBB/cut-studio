@@ -38,7 +38,7 @@ AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
 import track_matte
 import stabilization
 
-UI_ASSETS = {'layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -504,6 +504,7 @@ def exchange_project(raw):
         raise ValueError('편집 가능한 연결 이미지의 원본 참조는 교환 파일로 보낼 수 없어요.')
     if any(c.get('stampDocument') for c in project['clips']):
         raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
+    if any(c.get('layerGloss') for c in project['clips']):raise ValueError(layer_shadow.GLOSS_EXCHANGE)
     if any(c.get('layerOutline') for c in project['clips']):raise ValueError(layer_shadow.OUTLINE_EXCHANGE)
     if any(c.get('layerShadow') for c in project['clips']):raise ValueError(layer_shadow.EXCHANGE)
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
@@ -686,6 +687,9 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'layerGloss' in c:
+            if kind!='image':raise ValueError(layer_shadow.GLOSS_INVALID)
+            patch['layerGloss']=layer_shadow.normalize_gloss(c['layerGloss'])
         if 'layerOutline' in c:
             if kind!='image':raise ValueError(layer_shadow.OUTLINE_INVALID)
             patch['layerOutline']=layer_shadow.normalize_outline(c['layerOutline'])

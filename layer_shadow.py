@@ -1,7 +1,10 @@
-"""Native still-image hard shadow, currently implemented by the still compositor."""
+"""Native still-image layer styles implemented by the still compositor."""
 import re
 
 INVALID='이미지 레이어 그림자 설정이 올바르지 않아요.'
+GLOSS_INVALID='이미지 레이어 광택 설정이 올바르지 않아요.'
+GLOSS_UNSUPPORTED='활성 이미지 광택은 프레임 이미지에서만 지원해요. 영상·PNG 시퀀스를 내보내려면 광택을 끄세요.'
+GLOSS_EXCHANGE='편집 가능한 이미지 광택은 교환 파일로 보낼 수 없어요.'
 OUTLINE_INVALID='이미지 레이어 외곽선 설정이 올바르지 않아요.'
 OUTLINE_UNSUPPORTED='활성 이미지 외곽선은 프레임 이미지에서만 지원해요. 영상·PNG 시퀀스를 내보내려면 외곽선을 끄세요.'
 OUTLINE_EXCHANGE='편집 가능한 이미지 외곽선은 교환 파일로 보낼 수 없어요.'
@@ -27,6 +30,14 @@ def normalize_outline(doc):
         raise ValueError(OUTLINE_INVALID)
     return {**doc,'color':doc['color'].lower()}
 
+def normalize_gloss(doc):
+    limits={'width':(5,100),'position':(0,100),'angle':(-90,90),'opacity':(0,100)}
+    if (type(doc) is not dict or set(doc)!={'version','enabled',*limits}
+        or type(doc['version']) is not int or doc['version']!=1 or type(doc['enabled']) is not bool
+        or any(type(doc[k]) is not int or not lo<=doc[k]<=hi for k,(lo,hi) in limits.items())):
+        raise ValueError(GLOSS_INVALID)
+    return doc.copy()
+
 def active(clip,key='layerShadow'):
     doc=clip.get(key)
     return bool(doc and doc['enabled'] and doc['opacity'])
@@ -39,5 +50,5 @@ def require_video_supported(project, region=None):
         start=round(c['start']*fps)
         return start<region[1] and start+round(c['duration']*fps)>region[0]
     eligible=[c for c in project['clips'] if c['trackId'] not in muted and intersects(c)]
-    for key,error in (('layerShadow',UNSUPPORTED),('layerOutline',OUTLINE_UNSUPPORTED)):
+    for key,error in (('layerShadow',UNSUPPORTED),('layerOutline',OUTLINE_UNSUPPORTED),('layerGloss',GLOSS_UNSUPPORTED)):
         if any(active(c,key) for c in eligible):raise ValueError(error)

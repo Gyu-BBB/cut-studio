@@ -38,3 +38,19 @@ class LayerShadowTests(unittest.TestCase):
         layer_shadow.require_video_supported(self.proj,(0,30))
         outline['enabled']=False
         layer_shadow.require_video_supported(self.proj)
+
+    def test_gloss_schema_and_independent_output_guard(self):
+        gloss=dict(version=1,enabled=True,opacity=50,position=46,width=56,angle=-20)
+        normalized=layer_shadow.normalize_gloss(gloss)
+        self.assertEqual(normalized,gloss)
+        self.assertIsNot(normalized,gloss)
+        for patch in ({'opacity':False},{'width':4},{'position':101},{'angle':-91},{'color':'#fff'}):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                layer_shadow.normalize_gloss(dict(gloss,**patch))
+        self.doc['enabled']=False
+        self.clip['layerGloss']=gloss
+        with self.assertRaisesRegex(ValueError,'광택'):
+            layer_shadow.require_video_supported(self.proj,(31,35))
+        layer_shadow.require_video_supported(self.proj,(0,30))
+        gloss['enabled']=False
+        layer_shadow.require_video_supported(self.proj)
