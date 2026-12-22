@@ -26,6 +26,51 @@
     let selected=null, draft=null, busy=false, generation=0, importBlocked=false;
     const grdFile=$('fill-grd-file'), grdStops=$('fill-grd-stops');
     const GRD=window.CutStudioGRD;
+    const grdInspect=$('fill-grd-inspect'), grdChoose=$('fill-grd-selection'), grdUse=$('fill-grd-use'), readout=$('fill-grd-inspect-values');
+    let entries=[];
+    const node=(type,text)=>{const el=document.createElement(type);el.textContent=text;return el;};
+    function lockImport(lock){importBlocked=lock;$('fill-layer-save').disabled=lock;}
+    function resetImport(){
+      entries=[];grdInspect.hidden=true;grdChoose.replaceChildren();readout.replaceChildren();grdUse.hidden=true;
+    }
+    function prepare(preset){
+      lockImport(false);draft.grd=GRD.toEditable(preset);draft.mode='grd';
+      $('fill-layer-mode').querySelector('[value=grd]').hidden=false;$('fill-layer-mode').value='grd';
+      status(msg('RGB와 알파 정지점을 가져왔어요. 컷 스튜디오의 선형 보간으로 편집할 수 있어요.','Imported RGB and alpha stops with editable Cut Studio linear interpolation.'));
+      stops();show();
+    }
+    function inspectRow(){
+      const idx=Number(grdChoose.value),row=entries[idx];
+      readout.replaceChildren();grdUse.disabled=!row?.editable;grdUse.hidden=entries.length<2;
+      if(!row)return;
+      if(!row.preset){
+        status(msg('이 그라디언트의 정지점 형식은 읽거나 가져올 수 없어요.','Cannot read or import this gradient’s stop format.'));
+        return;
+      }
+      const {preset}=row;
+      const fmt=n=>new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:6,useGrouping:false}).format(n);
+      readout.append(node('p',msg('원본 스무딩 ','Source smoothness ')+fmt(preset.smoothness/4096*100)+'%'));
+      for(const [key,label] of [['colors',msg('원본 색 정지점','Source color stops')],['alphas',msg('원본 불투명도 정지점','Source opacity stops')]]){
+        const group=node('div',''), rows=node('ul','');
+        group.dataset.grdTrack=key;group.append(node('strong',label),rows);readout.append(group);
+        for(const stop of preset[key]){
+          const v=key==='colors'?stop.value:fmt(stop.value)+'%';
+          rows.append(node('li',stop.at+' / 4096 · '+v+' · '+msg('중간점 ','midpoint ')+fmt(stop.midpoint)+'%'));
+        }
+      }
+      if(!row.editable){
+        status(msg('이 GRD의 스무딩 또는 중간점 방식은 보존할 수 없어요. 스무딩 0%, 중간점 50%인 사전 설정만 지원해요.',
+          'This GRD uses unsupported smoothness or midpoints. Only 0% smoothness and 50% midpoints can be imported.'));
+      }else if(entries.length>1){
+        status(msg('정지점을 확인하고 선택한 그라디언트 사용을 누르세요.','Inspect the stops, then choose Use selected gradient.'));
+      }
+    }
+    grdChoose.addEventListener('change',()=>{lockImport(true);inspectRow();});
+    grdUse.addEventListener('click',()=>{
+      if(!busy&&entries.length>1&&entries[Number(grdChoose.value)]?.editable){
+        prepare(entries[Number(grdChoose.value)].preset);grdUse.disabled=true;
+      }
+    });
     function stops(){
       grdStops.replaceChildren();
       if(!draft?.grd)return;
@@ -74,7 +119,7 @@
       const {width,height,doc}=selected, factor=Math.min(1,1920/Math.max(width,height));
       draft=doc?clone(doc):{version:1,width:Math.round(width*factor),height:Math.round(height*factor),mode:'solid',
         first:'#ff0000',second:'#0000ff',angle:0,size:32,opacity:1};
-      generation++;grdFile.value='';importBlocked=false;$('fill-layer-save').disabled=false;
+      generation++;grdFile.value='';resetImport();lockImport(false);
       $('fill-layer-mode').querySelector('[value=grd]').hidden=!draft.grd;
       $('fill-layer-mode').value=draft.mode;$('fill-layer-first').value=draft.first;$('fill-layer-second').value=draft.second;
       for(const key of Object.keys(limits))$('fill-layer-'+key).value=key==='opacity'?draft[key]*100:draft[key];
@@ -85,29 +130,32 @@
     $('fill-layer-open').addEventListener('click',()=>open());
     $('fill-layer-close').addEventListener('click',()=>{if(!busy)dialog.close();});
     dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-    dialog.addEventListener('close',()=>{generation++;grdFile.value='';});
+    dialog.addEventListener('close',()=>{generation++;grdFile.value='';resetImport();});
     grdFile.addEventListener('change',async()=>{
       const file=grdFile.files[0], token=++generation;
       if(!file)return;
-      importBlocked=true;$('fill-layer-save').disabled=true;
+      resetImport();lockImport(true);
       try{
         if(!/\.grd$/i.test(file.name)||file.size>GRD.MAX_FILE)throw Error('GRD_UNSUPPORTED');
-        const preset=GRD.toEditable(GRD.parse(new Uint8Array(await file.arrayBuffer())));
+        const result=GRD.inspect(new Uint8Array(await file.arrayBuffer()));
         if(token!==generation||!dialog.open||busy)return;
-        importBlocked=false;$('fill-layer-save').disabled=false;
-        draft.grd=preset;draft.mode='grd';
-        $('fill-layer-mode').querySelector('[value=grd]').hidden=false;$('fill-layer-mode').value='grd';
-        status(msg('RGB와 알파 정지점을 가져왔어요. 컷 스튜디오의 선형 보간으로 편집할 수 있어요.','Imported RGB and alpha stops with editable Cut Studio linear interpolation.'));
-        stops();show();
+        entries=result;grdInspect.hidden=false;
+        $('fill-grd-selection-heading').textContent=msg('파일 내 그라디언트','Gradients in file');
+        grdUse.textContent=msg('선택한 그라디언트 사용','Use selected gradient');
+        for(const [i,row] of entries.entries()){
+          grdChoose.append(new Option((i+1)+'. '+(row.name||msg('이름 없음','Untitled'))+
+            (row.editable?'':msg(' · 읽기 전용 또는 미지원',' · Read-only or unsupported')),String(i)));
+        }
+        $('fill-grd-selection-label').hidden=entries.length<2;
+        inspectRow();
+        if(entries.length===1&&entries[0].editable)prepare(entries[0].preset);
       }catch(err){
         if(token!==generation||!dialog.open||busy)return;
-        status(err.message==='GRD_INTERPOLATION'?msg('이 GRD의 스무딩 또는 중간점 방식은 보존할 수 없어요. 스무딩 0%, 중간점 50%인 사전 설정만 지원해요.',
-            'This GRD uses unsupported smoothness or midpoints. Only 0% smoothness and 50% midpoints can be imported.')
-          :msg('단일 Photoshop GRD v5 RGB 사용자 정지점 파일만 지원해요.','Only single Photoshop GRD v5 files with custom RGB stops are supported.'));
+        status(msg('지원하는 Photoshop GRD v5 RGB 사용자 정지점 파일이 아니에요.','This is not a supported Photoshop GRD v5 custom RGB stop file.'));
       }
     });
     const read=ev=>{
-      if(ev.target===grdFile||grdStops.contains(ev.target))return;
+      if(ev.target===grdFile||grdStops.contains(ev.target)||grdInspect.contains(ev.target))return;
       if(ev.target===$('fill-layer-mode')&&importBlocked){importBlocked=false;$('fill-layer-save').disabled=false;status('');}
       draft.mode=$('fill-layer-mode').value;draft.first=$('fill-layer-first').value;draft.second=$('fill-layer-second').value;
       for(const [key,[lo,hi]] of Object.entries(limits)){

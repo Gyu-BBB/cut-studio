@@ -56,12 +56,15 @@ function ordered(list){
 }
 const loc=v=>{if(!Number.isInteger(v)||!check(v,0,END))unsupported();return v;};
 const hex=channels=>'#'+channels.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
-function parse(data){
+function pack(data){
  const f=new Reader(data);
  if(f.tag(4)!=='8BGR'||f.u16()!==5||f.u32()!==16)unsupported();
  const src=keys(f.desc(0),'null',['GrdL'])('GrdL');
- if(f.p!==f.b.length||!Array.isArray(src)||src.length!==1)unsupported();
- const grad=keys(keys(src[0],'Grdn',['Grad'])('Grad'),'Grdn',['Nm  ','GrdF','Intr','Clrs','Trns']);
+ if(f.p!==f.b.length||!Array.isArray(src)||src.length<1||src.length>16)unsupported();
+ return src;
+}
+function entry(source){
+ const grad=keys(keys(source,'Grdn',['Grad'])('Grad'),'Grdn',['Nm  ','GrdF','Intr','Clrs','Trns']);
  if(!enumerated(grad('GrdF'),'GrdF','CstS')||!check(grad('Intr'),0,END)||typeof grad('Nm  ')!=='string'||
     !Array.isArray(grad('Clrs'))||!Array.isArray(grad('Trns')))unsupported();
  const colors=ordered(grad('Clrs').map(stop=>{
@@ -78,6 +81,24 @@ function parse(data){
   return {at:loc(row('Lctn')),value:o.amount,midpoint:row('Mdpn')};
  }));
  return {name:grad('Nm  ').slice(0,120),smoothness:grad('Intr'),colors,alphas};
+}
+function parse(data){
+ const rows=pack(data);if(rows.length!==1)unsupported();
+ return entry(rows[0]);
+}
+function inspect(data){
+ return pack(data).map(source=>{
+  try{
+   const preset=entry(source);
+   const smooth=preset.smoothness!==0;
+   const midpoint=[...preset.colors,...preset.alphas].some(s=>s.midpoint!==50);
+   return {name:preset.name,preset,smooth,midpoint,editable:!smooth&&!midpoint};
+  }catch(error){
+   if(error.message!=='GRD_UNSUPPORTED')throw error;
+   const raw=source?.v?.get('Grad')?.v?.get('Nm  ');
+   return {name:typeof raw==='string'?raw.slice(0,120):'',editable:false};
+  }
+ });
 }
 function toEditable(preset){
  if(preset.smoothness!==0||[...preset.colors,...preset.alphas].some(s=>s.midpoint!==50))throw Error('GRD_INTERPOLATION');
@@ -107,5 +128,5 @@ function raster(canvas,g,angle,opacity){
  }
  ctx.putImageData(img,0,0);
 }
-window.CutStudioGRD=Object.freeze({parse,toEditable,raster,MAX_FILE});
+window.CutStudioGRD=Object.freeze({parse,inspect,toEditable,raster,MAX_FILE});
 })();

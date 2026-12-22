@@ -310,6 +310,11 @@
 <form id="fill-layer-form">
   <label>채우기 종류<select id="fill-layer-mode"><option value="solid">단색</option><option value="gradient">선형 그라디언트</option><option value="checker">체커 패턴</option><option value="grd" hidden>가져온 GRD</option></select></label>
   <label>Photoshop GRD 가져오기<input id="fill-grd-file" type="file" accept=".grd"></label>
+  <section id="fill-grd-inspect" hidden>
+    <label id="fill-grd-selection-label"><span id="fill-grd-selection-heading">파일 내 그라디언트</span><select id="fill-grd-selection"></select></label>
+    <div id="fill-grd-inspect-values"></div>
+    <button id="fill-grd-use" type="button" hidden>선택한 그라디언트 사용</button>
+  </section>
   <canvas id="fill-layer-preview" aria-label="채우기 레이어 미리보기"></canvas>
   <div class="fill-layer-fields">
     <label id="fill-layer-first-control">첫 번째 색<input id="fill-layer-first" type="color" value="#ff0000"></label>
