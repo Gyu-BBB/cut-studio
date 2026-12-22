@@ -215,3 +215,31 @@ recipe’s white). PTS and decoded AAC remained unchanged, and output
 frames carried only the expected Rec.709 color tags. A 2000-nit peak,
 MaxCLL above the mastering peak, and non-D65 declarations created no asset. Separate guards test conflicting or
 missing metadata and HDR10+/Dolby Vision markers.
+
+## COL-08: approved local MCP report for a retained HDR10/SDR pair
+
+`--approve-native-hdr-proof PROJECT ASSET REVISION HDR_SHA256 SDR_SHA256`
+opens one `get_approved_native_hdr_proof` request. This selects the exact
+saved registered HDR10 original and its Rec.709 edit copy. Both files are
+SHA-pinned, remain unchanged, and are inspected in private temporary staging.
+The native original inspection verifies PQ/Main10 and its static display
+metadata. The same native HDR→SDR recipe must reproduce the registered SDR
+copy byte-for-byte on this host, including matching native conversion facts.
+
+The scope is an already retained native 720p30 pair, 1–12 video frames, up
+to 2 MiB per source, in the existing explicit HDR10 SDR-copy mode. The result
+contains numeric frame/dimension/mastering data, technical profile labels and
+the reproduction verdict. No file, image, audio, media paths or source
+identities leave the tool. Nothing is saved or published. This is not a
+general HDR editing/grade/export or delivery QC capability; it is a checked
+local pairing of native assets. Cross-version re-encoding equivalence is not
+assumed: otherwise valid but differing bytes are rejected.
+
+Mac QA:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_hdr_proof_browser.cjs`.
+The actual native browser imports and reopens a six-frame HDR10 original
+with companion Rec.709 copy. Independent frame decode checks its original
+10-bit ramp, monotonic limited-range SDR ramp, exact decoded audio and
+presence/removal of high dynamic range metadata as appropriate. Official SDK
+verifies the report and rejects a differently remuxed editing copy even
+when its exact SHA is approved.

@@ -27,7 +27,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-proxy-original-render',
     '--approve-vector-rectangle-bounds-copy',
     '--approve-png-sequence',
-    '--approve-still-icc-proof', '--approve-multicam-timecode-sync', '--approve-multicam-audio-sync','--approve-proxy-batch','--approve-short-proxy','--approve-preview-recovery',
+    '--approve-native-hdr-proof', '--approve-still-icc-proof', '--approve-multicam-timecode-sync', '--approve-multicam-audio-sync','--approve-proxy-batch','--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-native-stabilization','--approve-native-mask-track','--approve-native-polygon-track','--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview', '--approve-cube-diagnostics',
@@ -53,7 +53,7 @@ class CapabilityReportQA(unittest.TestCase):
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for sub in ('projects','media','recovery','fractional-projects-v1','mcp-render-output','mcp-package-output','mcp-media-import'):
+            for sub in ('projects','media','recovery','fractional-projects-v1','mcp-render-output','mcp-package-output','mcp-media-import','hdr10-originals'):
                 (root/sub).mkdir(mode=0o700)
             rev='sha256:'+'0'*64
             # Non-persisted placeholders: constructors validate shape only; no
@@ -207,6 +207,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-multicam-fixed-audio':('project','group','audio',rev),
                 '--approve-multicam-insert-copy':('project','v1','{"startFrame":0,"durationFrames":5,"angles":[{"assetId":"a","offsetFrame":0},{"assetId":"b","offsetFrame":0}],"switches":[{"frame":0,"angle":1},{"frame":2,"angle":2}]}',rev),
                 '--approve-multicam-angle-copy':('project','clip','v1','2',rev),
+                '--approve-native-hdr-proof':('project','asset',rev,'1'*64,'2'*64),
                 '--approve-still-icc-proof':('project','asset',rev,'1'*64),
                 '--approve-multicam-timecode-sync':('project','a','1'*64,'b','2'*64,rev),
                 '--approve-multicam-audio-sync':('project','a','1'*64,'b','2'*64,rev),

@@ -223,6 +223,22 @@ class MulticamAngleCopy(MulticamAnglePreview):
     sourceRevision: Revision
 
 
+class ApprovedNativeHdrProof(TypedDict):
+    kind: Literal['approved_native_hdr_proof']
+    width: Literal[1280]
+    height: Literal[720]
+    fps: Literal[30]
+    frameCount: int
+    sourceProfile: Literal['BT.2020 PQ HDR10 Main10']
+    copyProfile: Literal['Rec.709 SDR 8-bit']
+    masteringPeakNits: int
+    maxContentNits: int
+    maxAverageNits: int
+    referencePeakNits: int
+    hasAudio: bool
+    nativeCopyByteMatch: Literal[True]
+
+
 class ApprovedIccProof(TypedDict):
     kind: Literal['approved_still_icc_proof']
     sourceProfile: Literal['Display P3','sRGB']
@@ -5642,6 +5658,8 @@ class ScopedToolServer(MCPServer):
             MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
         'apply_approved_multicam_angle_copy': (TypeAdapter(MulticamAngleArguments),
             MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
+        'get_approved_native_hdr_proof': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
+            ApprovedMulticamAudioSyncArguments.__required_keys__, 'INVALID_HDR_PROOF_ARGUMENTS'),
         'get_approved_still_icc_proof': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
             ApprovedMulticamAudioSyncArguments.__required_keys__, 'INVALID_ICC_PROOF_ARGUMENTS'),
         'get_approved_multicam_timecode_sync': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
@@ -5728,6 +5746,7 @@ def create_server(
     allow_multicam_insert_copy=False,
     allow_multicam_angle_preview=False,
     allow_multicam_angle_copy=False,
+    allow_hdr_proof=False,
     allow_icc_proof=False,
     allow_multicam_timecode=False,
     allow_multicam_audio_sync=False,
@@ -5995,6 +6014,7 @@ def create_server(
         allow_multicam_insert_copy,
         allow_multicam_angle_preview,
         allow_multicam_angle_copy,
+        allow_hdr_proof,
         allow_icc_proof,
         allow_multicam_timecode,
         allow_multicam_audio_sync,
@@ -9403,6 +9423,16 @@ def create_server(
                 try:return store.apply_approved_multicam_angle_copy(project_id,clip_id,track_id,angle,expected_revision)
                 except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_hdr_proof:
+        from mcp_approved_hdr_proof import ApprovedNativeHdrProofStore
+        if not isinstance(store,ApprovedNativeHdrProofStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def get_approved_native_hdr_proof(project_id:ProjectId,expected_revision:Revision)->ApprovedNativeHdrProof:
+            """Attest one exact approved retained HDR10 original and its native Rec.709 editing copy without returning media."""
+            try:return store.get_approved_native_hdr_proof(project_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_icc_proof:
         from mcp_approved_icc_proof import ApprovedIccProofStore
         if not isinstance(store,ApprovedIccProofStore):raise TypeError('Explicit operator opt-in required')
@@ -10309,6 +10339,9 @@ def main():
     modes.add_argument('--approve-multicam-angle-copy',nargs=5,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','ANGLE','REVISION'),
                        help='Reselect one saved native cut angle only in a new private native project.')
+    modes.add_argument('--approve-native-hdr-proof',nargs=5,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','REVISION','HDR_SHA256','SDR_SHA256'),
+                       help='Verify one exact retained HDR10 original and its short Rec.709 copy, report metadata only.')
     modes.add_argument('--approve-still-icc-proof',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Attest one native sRGB proof of an exact approved registered RGB8 PNG, without image output.')
@@ -10544,6 +10577,11 @@ def main():
         elif args.enable_multicam_angle_preview:
             from mcp_multicam_angle_switch import MulticamAnglePreviewStore
             store=MulticamAnglePreviewStore(args.data_root)
+        elif args.approve_native_hdr_proof is not None:
+            from mcp_approved_hdr_proof import ApprovedNativeHdrProofStore
+            if len(args.approve_native_hdr_proof)!=1:
+                raise ReadFault('INVALID_HDR_PROOF_APPROVAL')
+            store=ApprovedNativeHdrProofStore(args.data_root,tuple(args.approve_native_hdr_proof[0]))
         elif args.approve_still_icc_proof is not None:
             from mcp_approved_icc_proof import ApprovedIccProofStore
             if len(args.approve_still_icc_proof)!=1:
@@ -11571,6 +11609,7 @@ def main():
                       allow_multicam_insert_copy=args.approve_multicam_insert_copy is not None,
                       allow_multicam_angle_preview=args.enable_multicam_angle_preview,
                       allow_multicam_angle_copy=args.approve_multicam_angle_copy is not None,
+                      allow_hdr_proof=args.approve_native_hdr_proof is not None,
                       allow_icc_proof=args.approve_still_icc_proof is not None,
                       allow_multicam_timecode=args.approve_multicam_timecode_sync is not None,
                       allow_multicam_audio_sync=args.approve_multicam_audio_sync is not None,
