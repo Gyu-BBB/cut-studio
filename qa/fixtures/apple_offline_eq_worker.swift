@@ -1,0 +1,107 @@
+// QA only: concrete Apple N-band EQ, no enumeration or supplied plug-in code.
+import AVFoundation
+import AudioToolbox
+import Darwin
+import Foundation
+
+private let frameLimit = 24_000
+private let frameBytes = 8 // two interleaved little-endian Float32 channels
+private let block: AVAudioFrameCount = 512
+
+private enum Failure: Error { case contract, engine }
+
+private func process(_ args: [String]) throws -> (Data, Bool) {
+    guard args.count == 5, args[0] == "--frames", args[2] == "--gain-db",
+          let count = Int(args[1]), (1...frameLimit).contains(count),
+          let gain = Int(args[3]), [-6, 0, 6].contains(gain),
+          args[4] == "--render" || args[4] == "--qa-reject-result"
+    else { throw Failure.contract }
+
+    let byteCount = count * frameBytes
+    var pcm = Data()
+    while pcm.count < byteCount {
+        guard let bytes = try FileHandle.standardInput.read(upToCount: byteCount - pcm.count), !bytes.isEmpty
+        else { throw Failure.contract }
+        pcm.append(bytes)
+    }
+    if let extra = try FileHandle.standardInput.read(upToCount: 1), !extra.isEmpty { throw Failure.contract }
+    guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                     channels: 2, interleaved: false),
+          let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+          let signal = input.floatChannelData,
+          let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: block)
+    else { throw Failure.engine }
+    input.frameLength = AVAudioFrameCount(count)
+    try pcm.withUnsafeBytes { buf in
+        for i in 0..<count {
+            for ch in 0..<2 {
+                let word = buf.loadUnaligned(fromByteOffset: frameBytes * i + ch * 4, as: UInt32.self)
+                let x = Float(bitPattern: UInt32(littleEndian: word))
+                guard x.isFinite, abs(x) <= 0.5 else { throw Failure.contract }
+                signal[ch][i] = x
+            }
+        }
+    }
+
+    // No AudioComponentFindNext or user-supplied component description.
+    let eq = AVAudioUnitEQ(numberOfBands: 1)
+    let identity = eq.auAudioUnit.componentDescription
+    guard identity.componentType == kAudioUnitType_Effect,
+          identity.componentSubType == kAudioUnitSubType_NBandEQ,
+          identity.componentManufacturer == kAudioUnitManufacturer_Apple,
+          let band = eq.bands.first
+    else { throw Failure.engine }
+    band.filterType = .parametric
+    band.frequency = 1000
+    band.bandwidth = 0.5
+    band.gain = Float(gain)
+    band.bypass = gain == 0
+    eq.globalGain = 0
+    guard band.frequency == 1000, band.gain == Float(gain), band.bandwidth == 0.5,
+          band.bypass == (gain == 0)
+    else { throw Failure.engine }
+
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    engine.attach(player)
+    engine.attach(eq)
+    engine.connect(player, to: eq, format: format)
+    engine.connect(eq, to: engine.mainMixerNode, format: format)
+    try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: block)
+    guard engine.isInManualRenderingMode, engine.manualRenderingMode == .offline
+    else { throw Failure.engine }
+    player.scheduleBuffer(input)
+    try engine.start()
+    player.play()
+    defer { player.stop(); engine.stop() }
+
+    var result = Data()
+    result.reserveCapacity(byteCount)
+    var remaining = count
+    while remaining > 0 {
+        let size = AVAudioFrameCount(min(remaining, Int(block)))
+        let status = try engine.renderOffline(size, to: output)
+        guard status == .success, output.frameLength == size, let rendered = output.floatChannelData
+        else { throw Failure.engine }
+        for i in 0..<Int(size) {
+            for ch in 0..<2 {
+                let x = rendered[ch][i]
+                guard x.isFinite else { throw Failure.engine }
+                var word = x.bitPattern.littleEndian
+                withUnsafeBytes(of: &word) { result.append(contentsOf: $0) }
+            }
+        }
+        remaining -= Int(size)
+    }
+    return (result, args[4] == "--qa-reject-result")
+}
+
+do {
+    let (pcm, reject) = try process(Array(CommandLine.arguments.dropFirst()))
+    try FileHandle.standardOutput.write(contentsOf: pcm)
+    exit(reject ? 70 : 0) // test-only nonzero exit after producing the candidate
+} catch Failure.contract {
+    exit(64)
+} catch {
+    exit(74)
+}
