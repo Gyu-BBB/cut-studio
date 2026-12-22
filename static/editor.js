@@ -981,15 +981,30 @@
     }
   }
 
-  function drawSourceDf(session){
-    const result=$('source-df-result');
-    if(!session.clock){result.textContent=session.dfStatus ? tr(session.dfStatus):'';return;}
-    const {nominal,frameCount,start,mode,drop}=session.clock, time=session.presentedTime;
-    const frame=time==null?-1:Math.round(time*nominal*1000/1001);
+  function nativeSourceFrame(session){
+    if(!session.clock||session.presentedTime==null)return null;
+    const {nominal,frameCount}=session.clock,time=session.presentedTime;
+    const count=Math.round(time*nominal*1000/1001);
     // Chromium presents video timestamps in integer microseconds.
-    if(!Number.isFinite(frame)||frame<0||frame>=frameCount||Math.abs(time-frame*1001/(nominal*1000))>.000002){
-      result.textContent=tr('표시된 원본 프레임을 기다리는 중…');return;
+    return Number.isFinite(count)&&count>=0&&count<frameCount&&
+      Math.abs(time-count*1001/(nominal*1000))<=.000002 ? count:null;
+  }
+  function syncSourceStep(session){
+    if(session.dfStep&&nativeSourceFrame(session)===session.dfStep.frame&&!session.node.seeking){
+      clearTimeout(session.dfStep.timer);session.dfStep=null;
     }
+    drawSourceDf(session);
+  }
+  function drawSourceDf(session){
+    const result=$('source-df-result'),frame=nativeSourceFrame(session);
+    $('source-df-step').hidden=!session.clock;
+    $('source-df-prev').disabled=!!session.dfStep||session.node.seeking||frame==null||frame===0;
+    $('source-df-next').disabled=!!session.dfStep||session.node.seeking||frame==null||frame>=session.clock.frameCount-1;
+    if(!session.clock){result.textContent=session.dfStatus ? tr(session.dfStatus):'';return;}
+    if(session.dfStep){result.textContent=tr('원본 프레임을 찾는 중…');return;}
+    if(session.dfStepError){result.textContent=tr('요청한 원본 프레임이 표시되지 않았어요. 다시 탐색해 주세요.');return;}
+    if(frame==null){result.textContent=tr('표시된 원본 프레임을 기다리는 중…');return;}
+    const {nominal,start,mode,drop}=session.clock;
     const tc=window.CutStudioTimecode;
     const frames24h=(nominal*600-drop*9)*144;
     const label=tc.toLabel((tc.toIndex(start,mode)+frame)%frames24h,mode);
@@ -997,21 +1012,43 @@
     const value=tr('{0} · 원본 프레임 {1}',label+' · '+displayRate,frame);
     if(result.textContent!==value)result.textContent=value;
   }
+  function stepNativeSource(delta){
+    const session=sourceSession,frame=session&&nativeSourceFrame(session);
+    if(!session?.clock||session.dfStep||session.node.seeking||frame==null)return;
+    const target=frame+delta,node=session.node;
+    if(target<0||target>=session.clock.frameCount)return;
+    node.pause();
+    session.dfStepError=false;
+    const step={frame:target,timer:setTimeout(()=>{
+      if(sourceSession!==session||session.dfStep!==step)return;
+      session.dfStep=null;session.presentedTime=null;session.dfStepError=true;drawSourceDf(session);
+    },2500)};
+    session.dfStep=step;session.presentedTime=null;
+    // Seek inside the actual original frame, and report only the frame
+    // subsequently presented by Chromium, never a predicted seek result.
+    node.currentTime=(target+.15)*1001/(session.clock.nominal*1000);
+    drawSourceDf(session);
+  }
+  button('source-df-prev',()=>stepNativeSource(-1));
+  button('source-df-next',()=>stepNativeSource(1));
   function watchSourceDf(session){
     const {asset,node}=session;
     const enabled=asset.type==='video'&&node.getAttribute('src')===asset.url&&
       typeof node.requestVideoFrameCallback==='function';
     $('source-df-section').hidden=!enabled;
+    $('source-df-step').hidden=true;
     $('source-df-result').textContent='';
     $('source-df-enable').disabled=false;
     if(!enabled)return;
     node.addEventListener('seeking',()=>{
-      session.presentedTime=null;if(sourceSession===session)drawSourceDf(session);
+      if(!session.dfStep)session.presentedTime=null;
+      session.dfStepError=false;if(sourceSession===session)drawSourceDf(session);
     });
+    node.addEventListener('seeked',()=>{if(sourceSession===session)syncSourceStep(session);});
     function onFrame(_now,metadata){
       if(sourceSession!==session)return;
       session.presentedTime=metadata.mediaTime;
-      if(session.clock&&!node.seeking)drawSourceDf(session);
+      if(session.clock&&!node.seeking)syncSourceStep(session);
       session.dfCallback=node.requestVideoFrameCallback(onFrame);
     }
     session.dfCallback=node.requestVideoFrameCallback(onFrame);
@@ -1052,8 +1089,9 @@
       if(session?.node!==node)return;
       if(useNativeClockPreview&&node.getAttribute('src')===asset.url){
         if(session.dfCallback!=null)node.cancelVideoFrameCallback?.(session.dfCallback);
-        session.clock=null;session.presentedTime=null;session.dfCallback=null;
-        $('source-df-section').hidden=true;$('source-df-result').textContent='';
+        if(session.dfStep)clearTimeout(session.dfStep.timer);
+        session.dfStep=null;session.clock=null;session.presentedTime=null;session.dfCallback=null;
+        $('source-df-section').hidden=true;$('source-df-step').hidden=true;$('source-df-result').textContent='';
         node.src=asset.previewUrl;
       }else err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');
     });
@@ -1079,6 +1117,7 @@
   $('source-overlay')?.addEventListener('close',()=>{
     const session=sourceSession,node=session?.node;sourceSession=null;
     if(session?.dfCallback!=null)node.cancelVideoFrameCallback?.(session.dfCallback);
+    if(session?.dfStep)clearTimeout(session.dfStep.timer);
     if(node instanceof HTMLMediaElement){node.pause();node.removeAttribute('src');node.load();}
     $('source-screen').replaceChildren();
   });

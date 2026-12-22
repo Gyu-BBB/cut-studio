@@ -35,11 +35,15 @@ def original_mov_candidate(ext, info):
         return False
     v,t=videos[0],clocks[0]
     label=t.get('tags',{}).get('timecode')
+    rate=v.get('avg_frame_rate')
+    spec=RATE.get(rate)
+    if not spec:return False
+    nominal,_,drop=spec
     return (v.get('codec_name')=='h264' and v.get('codec_tag_string')=='avc1'
             and v.get('pix_fmt') in {'yuv420p','yuvj420p'}
-            and v.get('r_frame_rate')==v.get('avg_frame_rate')==t.get('avg_frame_rate')=='24000/1001'
+            and v.get('r_frame_rate')==t.get('avg_frame_rate')==rate
             and v.get('start_pts')==t.get('start_pts')==0 and t.get('nb_frames')=='1'
-            and label_ok(label,24,0) and v.get('tags',{}).get('timecode')==label
+            and label_ok(label,nominal,drop) and v.get('tags',{}).get('timecode')==label
             and all(a.get('codec_name')=='aac' and a.get('profile')=='LC' and a.get('channels') in (1,2) for a in audio))
 
 

@@ -10,14 +10,25 @@ continue to use the project’s integer frame grid.
 
 Supported direct source playback uses H.264 MP4/M4V at exact 24000/1001 with
 a colon-label NDF clock, or at 30000/1001 or 60000/1001 with a semicolon-label
-DF clock. Native 23.976 H.264 `avc1` MOV with limited browser-compatible
-video/audio (silent or one mono/stereo AAC-LC track) is also supported in the
+DF clock. Native H.264 `avc1` MOV supports all three clocks with limited
+browser-compatible video/audio (silent or one mono/stereo AAC-LC track) in the
 source monitor; its normal editing compatibility derivative is retained.
 The monitor falls back to that derivative if native decoding fails and does
 not carry native labels over. Proxy/compatibility viewing does not show that
 native MOV clock. Earlier MOV imports without the candidate metadata can be
 reimported. At import, stream shape only identifies an original MOV candidate;
 the clock assertion is never made from that heuristic alone.
+
+After verification, **이전 원본 프레임 / Previous source frame** and
+**다음 원본 프레임 / Next source frame** pause the monitor and step one native
+sample. A step is only acknowledged once Chrome actually presents its rational
+source timestamp; seek timeout is reported rather than inventing a label.
+First/last sample boundaries disable further stepping. This is source inspection,
+not native fractional timeline placement; setup, trim, In/Out, edit, project
+playhead, render cadence and media bytes remain unchanged. Labels never transfer
+to browser proxy assets, and normal playback remains separate from paused
+single-frame steps.
+
 
 A single, matching `tmcd` data track, valid embedded start label and exact
 zero-based PTS origin are required. There is no guessed clock, no decimal-rate
@@ -45,3 +56,10 @@ save of project frames 4→9 on a still-integer 30 fps project. The NDF fixture'
 hour label is independently counted at 86,400 nominal labels with no skipped
 numbers; the 01:00 boundary is an embedded clock offset over a short video,
 not a one-hour-long camera/capture validation.
+
+Additional Mac Chrome checks walk frames 0→3→0 through 23.976/29.97/59.94 labels,
+including the independently decoded red→green boundary, without touching In/Out.
+The 29.97 and 59.94 MOV sources with AAC use original URLs, retain identical
+managed bytes and decoded PCM, and actually decode nonzero audio in Chromium
+when played (Web Audio analyser; test output muted downstream). The final
+native frame disables Next.
