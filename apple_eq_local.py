@@ -14,9 +14,12 @@ import tempfile
 import threading
 import wave
 
-import apple_au_seatbelt
-
 ROOT=Path(__file__).resolve().parent
+# The explicit isolated CLI still needs the reviewed sibling policy module.
+# Keep Python's isolated-mode environment/site protections, not a cwd import.
+if __name__=='__main__' and sys.flags.isolated:
+    sys.path.insert(0,str(ROOT))
+import apple_au_seatbelt
 SOURCE=ROOT/'native/apple_offline_eq_worker.swift'
 INSTALL=ROOT/'.apple-eq-local-v2'
 SCHEMA='cut-studio.fixed-apple-eq-build-v2'
