@@ -183,3 +183,28 @@ undo and source/media immutability.
 An already decoded browser frame is not recalled remotely; new media loads,
 range requests and exports are rechecked. The temporary blob used solely to
 validate initial activation is revoked immediately.
+
+## Real worker-process failure and recovery (disposable QA only)
+
+Optionally run the still-timeline browser test with
+`CUT_STUDIO_QA_DISPOSABLE_FREI0R=1` in a disposable worktree beneath the
+system temp directory. This mode also requires the actual pinned local
+module already present. The test keeps the approved Homebrew module
+unmodified; it stages a test-only revision of the app-owned worker and
+re-registers its receipt using the normal operator workflow. No production
+fault hook is exposed. Never run this mode in a live app checkout.
+
+The test first runs the exact approved module and verifies the complete
+RGBA complement, with unchanged alpha. It then repeats using the real
+module followed by SIGKILL, and verifies the child had emitted the same
+correct native bytes before being killed. Another run deliberately stalls
+the child after valid output and triggers the existing production watchdog.
+In both cases the actual app refuses preview/export without substituting
+the original; its saved active-effect flag, project, prior exports, and
+media inventory and bytes are unchanged. After restoration of the audited
+worker and receipt, the same app process retries and produces the identical
+decoded MP4 frames without losing the active effect.
+
+This demonstrates isolation of a real plugin worker process failure in
+the supported Cut Studio pipeline, not a reproduced vendor defect or an
+OS sandbox.

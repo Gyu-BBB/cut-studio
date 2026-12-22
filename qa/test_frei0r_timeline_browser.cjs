@@ -2,6 +2,7 @@
 const {launch}=require('./test_audio_meter_browser.cjs');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const crashQA=process.env.CUT_STUDIO_QA_DISPOSABLE_FREI0R==='1';
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.PYTHON||'python3',repo=path.resolve(__dirname,'..');
 const reg=path.join(repo,'.frei0r-invert0r-v1'),receipt=path.join(reg,'receipt.json');
 const w=32,h=16,W=1280,H=720,at=2,fps=30;
@@ -106,6 +107,77 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
    assert.match(status.error,/Frei0r.*원본으로 바꾸지 않았어요/u);
    assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),exports);
   }finally{fs.writeFileSync(receipt,savedReceipt);}
+  if(crashQA){
+   const real=fs.realpathSync(repo), root=fs.realpathSync(require('node:os').tmpdir());
+   assert.ok(real.startsWith('/private/tmp/')||real.startsWith(root+'/'));
+   const worker=path.join(repo,'native','frei0r_invert_worker.py');
+   assert.equal(fs.lstatSync(worker).isSymbolicLink(),false);
+   const workerSource=fs.readFileSync(worker,'utf8'), healthyReceipt=fs.readFileSync(receipt);
+   const contract='        apply(w,h,rgba,frames,fps)\n        return 0';
+   assert.equal(workerSource.split(contract).length,2);
+   const states=()=>['media','projects','exports'].flatMap(dir=>fs.readdirSync(path.join(c.store,dir))
+     .sort().map(name=>[dir+'/'+name,fs.readFileSync(path.join(c.store,dir,name))]));
+   const before=states();
+   function registerVariant(str){
+    // No production switch. Only disposable QA source changes and the normal
+    // registration command; the audited Homebrew module remains untouched.
+    fs.writeFileSync(worker,workerSource.replace(contract,str));
+    fs.unlinkSync(receipt);fs.rmdirSync(reg);
+    execFileSync(py,['-B','frei0r_local.py','--register'],{cwd:repo});
+   }
+   const expectedRaw=Buffer.from(raw.map((v,i)=>i%4===3?v:255-v));
+   const independent=execFileSync(py,['-B','-c',[
+     'import json,sys,base64,frei0r_local as m',
+     'p=m.try_worker(32,16,sys.stdin.buffer.read(),sys.argv[1])',
+     'print(json.dumps({"code":p.returncode,"stderr":len(p.stderr),"result":base64.b64encode(p.stdout).decode()}))'
+   ].join(';'),c.store],{cwd:repo,input:raw});
+   assert.deepEqual(JSON.parse(independent),{code:0,stderr:0,result:expectedRaw.toString('base64')});
+   try{
+    for(const [mode,fault] of [['signal','os.kill(os.getpid(), 9)'],['watchdog','__import__("time").sleep(6)']]){
+     registerVariant('        apply(w,h,rgba,frames,fps)\n        '+fault+'\n        return 0');
+     if(mode==='signal'){
+      const realFault=execFileSync(py,['-B','-c',[
+       'import json,sys,base64,frei0r_local as m',
+       'p=m.try_worker(32,16,sys.stdin.buffer.read(),sys.argv[1])',
+       'print(json.dumps({"code":p.returncode,"stderr":len(p.stderr),"result":base64.b64encode(p.stdout).decode()}))'
+      ].join(';'),c.store],{cwd:repo,input:raw});
+      assert.deepEqual(JSON.parse(realFault),{code:-9,stderr:0,result:expectedRaw.toString('base64')});
+     }
+     await open();
+     await p.waitForFunction(()=>document.querySelector('#project-status').dataset.state==='error');
+     assert.equal(get().frei0rStillInvert,true);
+     assert.equal(await p.$eval('#frei0r-still-toggle',node=>node.checked),true);
+     const pixel=await p.evaluate(xy=>Array.from(document.querySelector('#viewer-canvas').getContext('2d').getImageData(...xy,1,1).data),coords[0]);
+     assert.deepEqual(pixel,[0,0,0,255]);
+     const start=performance.now();
+     const [queued]=await Promise.all([
+      p.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/render'),
+      p.click('#project-export'),
+     ]);
+     assert.equal(queued.status(),202);const {id:token}=await queued.json();
+     let status;
+     for(let attempt=0;attempt<100;attempt++){
+      status=await (await fetch(c.info+'api/render/'+token)).json();
+      if(['failed','complete'].includes(status.state))break;
+      await new Promise(r=>setTimeout(r,100));
+     }
+     assert.equal(status.state,'failed',JSON.stringify(status));
+     assert.match(status.error,/Frei0r.*원본으로 바꾸지 않았어요/u);
+     if(mode==='watchdog')assert.ok(performance.now()-start>=1800&&performance.now()-start<6500);
+     assert.deepEqual(states(),before);
+     assert.equal(fs.readdirSync(c.store).some(n=>n.startsWith('.frei0r-')),false);
+    }
+   }finally{
+    fs.writeFileSync(worker,workerSource);
+    fs.writeFileSync(receipt,healthyReceipt);
+   }
+   await open();await viewExpected(expected[0].slice(0,3));
+   const recovered=await exportFile('#project-export');
+   const after=execFileSync(ff,['-v','error','-i',recovered,'-pix_fmt','rgba','-threads','1','-f','rawvideo','-'],{maxBuffer:30*1024**2});
+   assert.deepEqual(after,video);
+   assert.equal(get().frei0rStillInvert,true);
+   console.log('Frei0r real native output followed by SIGKILL or timeout: no mutation or fallback, same app recovers actual identical output.');
+  }
   assert.deepEqual(c.errors,[]);
   console.log('Frei0r still timeline: actual native preview/bypass/undo/reopen, PNG exact alpha & MP4 frame-2 boundary; missing worker never falls through, no derived Media writes.');
  }finally{
