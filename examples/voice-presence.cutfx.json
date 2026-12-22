@@ -1,0 +1,16 @@
+{
+  "schema": "cut-studio.effect-package",
+  "version": 1,
+  "id": "example.voice-presence",
+  "name": "Voice Presence",
+  "contract": "audio-clip",
+  "controls": [
+    {"id": "presence", "label": "Presence Gain (dB)", "type": "integer", "min": -6, "max": 12, "default": 5}
+  ],
+  "filters": [
+    {"type": "eq", "settings": {
+      "lowHz": 120, "lowQ": 1, "lowGain": 0, "midHz": 1000, "midQ": 3,
+      "midGain": {"control": "presence"}, "highHz": 5600, "highQ": 1, "highGain": 0
+    }}
+  ]
+}

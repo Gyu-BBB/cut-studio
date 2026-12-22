@@ -1,4 +1,4 @@
-# Declarative visual effect packages v1
+# Declarative effect packages v1
 
 A package is an editable recipe, not an exported snapshot of a clip. Its JSON
 declares a named panel of integer controls and how those controls bind to an
@@ -9,13 +9,15 @@ choose a different value each time they apply the package.
 
 ## Using a package
 
-1. Select an image/video clip and expand **Effect packages (declarative)**.
+1. Select an image/video clip for visual packages, or an audio clip for audio packages and expand **Effect packages (declarative)**.
 2. Choose **Inspect and install manifest** and select the JSON file. Inspect the
    confirmation showing its name, ID and filters. Confirming installs it
    **disabled**, without editing any clip.
 3. Select the package and click **Enable**. Adjust the controls then click
    **Append effects**. This appends the entire ordered list to the effect stack
-   if it fits (maximum 8 filters); nothing is replaced.
+   if it fits (maximum 8 filters); nothing is replaced. For audio packages,
+   explicitly confirm replacement of the listed complete audio-effect nodes.
+   Other audio nodes, volume and clip timing remain unchanged.
 4. Save normally. The project persists native filter parameters, not a package
    dependency. Disabling or removing a package does not change any applied
    effects. Edit or remove the applied filters in the normal effect stack.
@@ -24,7 +26,7 @@ choose a different value each time they apply the package.
 
 JSON up to 24 KiB. Exact envelope: `schema: "cut-studio.effect-package"`,
 `version: 1`, lowercase dotted/hyphenated `id`, printable plain `name`,
-`contract: "visual-clip"`, `controls`, `filters`. Unknown/duplicate fields
+`contract: "visual-clip"` or `"audio-clip"`, `controls`, `filters`. Unknown/duplicate fields
 and invalid IDs reject the entire manifest. IDs are unique in the local
 catalog (20 max). The catalog is written atomically, and actions against a
 manifest replaced with different contents require reloading the panel.
@@ -41,12 +43,26 @@ integer literal or `{"control":"control-id"}`. Every control must be used.
 | `posterize` | `levels` 2–32 |
 | `sharpen` | `amount` 0–200, `radius` 1–6, `threshold` 0–64 |
 
-This is a **visual-only declarative subset** of the editor's SDK milestone.
-There is no audio contract, arbitrary third-party effect code, shader runtime,
-external plugins, plugin-specific I/O callbacks, VST/UXP compatibility, or MCP
-control. Package data cannot name files, URLs, assets, executable filters or
-commands. The selected local JSON manifest is the only additional file read by
-this UI. Filters use the existing preview/render implementations.
+### Audio contract
+
+Use the [voice presence sample](../examples/voice-presence.cutfx.json) on an
+audio clip, including audio detached to an audio track. Video clips with
+embedded audio retain their usual manual controls. The package may declare
+one of each node, with these complete settings:
+
+| Node | Settings |
+| --- | --- |
+| `eq` | Each of `low`, `mid`, and `high`: suffix `Hz` (30–16000), `Q` (1–10), `Gain` (−18…+18) |
+| `compressor` | `threshold` (−48…0 dBFS), `ratio` (1–20), `attack` (1–100 ms), `release` (20–1000 ms) |
+| `limiter` | `ceiling` (−18…0 dBFS) |
+
+Audio nodes follow the existing native engine order, not declaration order.
+The effect uses each named complete node after confirmation, retaining other
+nodes. There is no arbitrary third-party effect code, shader runtime, external
+plugin, plugin-specific I/O callback, VST/UXP compatibility, or MCP control.
+Package data cannot name files, URLs, assets, executable filters, raw FFmpeg
+syntax or commands. The selected local JSON manifest is the only additional file
+read by this UI. Effects use the existing preview/render implementations.
 
 ## Verification
 
@@ -57,3 +73,12 @@ uninstalling are pixel-identical to renders before uninstall. It rejects
 unknown fields, unsupported contracts, nonnative filter types/fields, invalid
 ranges, duplicate keys/IDs, stale catalog references, oversize data and apply
 while disabled.
+
+Run `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_audio_effect_packages_browser.cjs`
+for the audio contract. The two-tone fixture confirms the applied EQ changes
+1 kHz by +10 dB relative to the existing setting, leaves the 300 Hz control
+tone within 0.2 dB, and preserves an untouched limiter and clip volume. The
+official FFmpeg export path produces PCM in MOV. Canceling replacement
+preserves the original settings; uninstall and reopen produce bit-identical
+decoded PCM. Native compressor/limiter configuration and invalid control,
+wrong contract, duplicate node, path and raw-filter rejection are also checked.

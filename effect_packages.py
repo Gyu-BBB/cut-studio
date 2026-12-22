@@ -1,9 +1,11 @@
-"""Versioned, data-only packages for existing visual filters; no plugin runtime."""
+"""Versioned, data-only packages for existing visual and audio filters; no plugin runtime."""
 import hashlib
 import json
 import re
 import threading
 import unicodedata
+
+import audio_fx
 
 SCHEMA = 'cut-studio.effect-package'
 LIMIT = 24 * 1024
@@ -14,8 +16,15 @@ FILTERS = {
     'posterize': {'levels': (2, 32)},
     'sharpen': {'amount': (0, 200), 'radius': (1, 6), 'threshold': (0, 64)},
 }
+AUDIO_FILTERS = {
+    'eq': {f'{band}{param}': bound for band in ('low','mid','high')
+           for param,bound in {'Hz':(30,16000),'Q':(1,10),'Gain':(-18,18)}.items()},
+    'compressor': {'threshold':(-48,0),'ratio':(1,20),'attack':(1,100),'release':(20,1000)},
+    'limiter': {'ceiling':(-18,0)},
+}
+CONTRACTS = {'visual-clip': FILTERS, 'audio-clip': AUDIO_FILTERS}
 ID = re.compile(r'[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*')
-BAD = '지원하지 않는 효과 패키지 명세예요. 내장 영상 효과와 정수 매개변수만 지원해요.'
+BAD = '지원하지 않는 효과 패키지 명세예요. 내장 영상·오디오 효과와 정수 매개변수만 지원해요.'
 LOCK = threading.Lock()
 
 
@@ -56,28 +65,33 @@ def _manifest(text):
 
 def _verify(doc):
     _keys(doc, {'schema','version','id','name','contract','controls','filters'})
-    if doc['schema'] != SCHEMA or type(doc['version']) is not int or doc['version'] != 1 or doc['contract'] != 'visual-clip':
+    if doc['schema'] != SCHEMA or type(doc['version']) is not int or doc['version'] != 1 or not isinstance(doc['contract'],str) or doc['contract'] not in CONTRACTS:
         raise ValueError(BAD)
     _id(doc['id']); _label(doc['name'])
     if (not isinstance(doc['controls'], list) or not 1 <= len(doc['controls']) <= 6
             or not isinstance(doc['filters'], list) or not 1 <= len(doc['filters']) <= 3):
         raise ValueError(BAD)
+    audio = doc['contract']=='audio-clip'
+    filters = CONTRACTS[doc['contract']]
+    minimum, maximum = (-48,16000) if audio else (0,200)
     specs = {}
     for control in doc['controls']:
         _keys(control, {'id','label','type','min','max','default'})
         key = _id(control['id']); _label(control['label'])
         lo, hi, selected = (control[k] for k in ('min','max','default'))
         if (key in specs or control['type'] != 'integer' or any(type(x) is not int for x in (lo,hi,selected))
-                or not 0 <= lo < hi <= 200 or not lo <= selected <= hi):
+                or not minimum <= lo < hi <= maximum or not lo <= selected <= hi):
             raise ValueError(BAD)
         specs[key] = (lo,hi)
     used = set()
+    types = set()
     for item in doc['filters']:
         _keys(item, {'type','settings'})
         kind = item['type']
-        if not isinstance(kind,str) or kind not in FILTERS:
+        if not isinstance(kind,str) or kind not in filters or (audio and kind in types):
             raise ValueError(BAD)
-        allowed = FILTERS[kind]
+        types.add(kind)
+        allowed = filters[kind]
         _keys(item['settings'], allowed.keys())
         for key,val in item['settings'].items():
             lo,hi = allowed[key]
@@ -175,6 +189,19 @@ def handle(request, data, write_json, normalize_effects):
             v = values[c['id']]
             if type(v) is not int or not c['min'] <= v <= c['max']:
                 raise ValueError(BAD)
+        if doc['contract']=='audio-clip':
+            nodes = {}
+            for f in doc['filters']:
+                params = {k:values[v['control']] if isinstance(v,dict) else v for k,v in f['settings'].items()}
+                if f['type']=='eq':
+                    params={'bands':[{key:params[band+suffix] for key,suffix in
+                                      (('frequency','Hz'),('q','Q'),('gain','Gain'))}
+                                     for band in ('low','mid','high')]}
+                nodes[f['type']]={'enabled':True,**params}
+            normalized=audio_fx.normalize(nodes)
+            if any(normalized[k]!=v for k,v in nodes.items()):
+                raise ValueError(BAD)
+            return {'audioFX':nodes}
         filters = [{"type":f["type"],"enabled":True} |
                    {k:values[v['control']] if isinstance(v,dict) else v for k,v in f['settings'].items()}
                    for f in doc['filters']]
