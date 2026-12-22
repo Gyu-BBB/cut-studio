@@ -18,6 +18,7 @@ from mcp_pcm_placement import MAX_SOURCE_SAMPLES
 from mcp_shot_assembly import MAX_CATALOG_PAGE, MAX_SHOTS, MAX_SOURCE_SLOTS
 from mcp_analysis_window import AnalysisWindow, MAX_ANALYSIS_ROWS
 from mcp_frame_source_address import MAX_FRAMES
+from graphic_blend import MODES as LAYER_BLEND_MODES
 from title_color_edit import TITLE_COLOR_PATTERN
 from title_typography import FONTS as BUILTIN_TITLE_FONTS
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX
@@ -1655,6 +1656,38 @@ class ImageOutlineWidthCopy(ImageOutlineWidthFields):
 
 
 TitleFont=Literal[*BUILTIN_TITLE_FONTS]
+LayerBlendMode=Literal[*LAYER_BLEND_MODES]
+
+
+class LayerBlendModeArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    blend_mode: LayerBlendMode
+    expected_revision: Revision
+
+
+class LayerBlendModeFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeBlendMode: LayerBlendMode
+    targetBlendMode: LayerBlendMode
+    filesVerified: Literal[False]
+
+
+class LayerBlendModePreview(LayerBlendModeFields):
+    kind: Literal['layer_blend_mode_preview']
+
+
+class LayerBlendModeCopy(LayerBlendModeFields):
+    kind: Literal['layer_blend_mode_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 
 
 class TitleFontArguments(TypedDict):
@@ -2840,6 +2873,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_spacing_copy': (TypeAdapter(TitleSpacingArguments),TitleSpacingArguments.__required_keys__, 'INVALID_TITLE_SPACING_COPY_ARGUMENTS'),
         'preview_image_outline_width': (TypeAdapter(ImageOutlineWidthArguments),ImageOutlineWidthArguments.__required_keys__, 'INVALID_IMAGE_OUTLINE_WIDTH_PREVIEW_ARGUMENTS'),
         'apply_approved_image_outline_width_copy': (TypeAdapter(ImageOutlineWidthArguments),ImageOutlineWidthArguments.__required_keys__, 'INVALID_IMAGE_OUTLINE_WIDTH_COPY_ARGUMENTS'),
+        'preview_layer_blend_mode': (TypeAdapter(LayerBlendModeArguments),LayerBlendModeArguments.__required_keys__, 'INVALID_LAYER_BLEND_MODE_PREVIEW_ARGUMENTS'),
+        'apply_approved_layer_blend_mode_copy': (TypeAdapter(LayerBlendModeArguments),LayerBlendModeArguments.__required_keys__, 'INVALID_LAYER_BLEND_MODE_COPY_ARGUMENTS'),
         'preview_title_font': (TypeAdapter(TitleFontArguments),TitleFontArguments.__required_keys__, 'INVALID_TITLE_FONT_PREVIEW_ARGUMENTS'),
         'apply_approved_title_font_copy': (TypeAdapter(TitleFontArguments),TitleFontArguments.__required_keys__, 'INVALID_TITLE_FONT_COPY_ARGUMENTS'),
         'preview_title_color': (TypeAdapter(TitleColorArguments),TitleColorArguments.__required_keys__, 'INVALID_TITLE_COLOR_PREVIEW_ARGUMENTS'),
@@ -3143,6 +3178,8 @@ def create_server(
     allow_audio_crossfade_copy=False,
     allow_image_outline_width_preview=False,
     allow_image_outline_width_copy=False,
+    allow_layer_blend_mode_preview=False,
+    allow_layer_blend_mode_copy=False,
     allow_directional_blur_preview=False,
     allow_directional_blur_copy=False,
     allow_chroma_key_preview=False,
@@ -3268,6 +3305,8 @@ def create_server(
         allow_audio_crossfade_copy,
         allow_image_outline_width_preview,
         allow_image_outline_width_copy,
+        allow_layer_blend_mode_preview,
+        allow_layer_blend_mode_copy,
         allow_directional_blur_preview,
         allow_directional_blur_copy,
         allow_chroma_key_preview,
@@ -3280,6 +3319,7 @@ def create_server(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
         'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
+        'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
         'Cut Studio Approved Image Outline Width Copy' if allow_image_outline_width_copy else
         'Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
@@ -4390,6 +4430,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,width_px,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_layer_blend_mode_preview or allow_layer_blend_mode_copy:
+        from mcp_layer_blend_mode import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_layer_blend_mode(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                    blend_mode:LayerBlendMode,expected_revision:Revision)->LayerBlendModePreview:
+            """Preview an ordinary still-image blend mode; no asset reads."""
+            try:return preview_saved(store,project_id,clip_id,track_id,blend_mode,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_layer_blend_mode_copy:
+        from mcp_layer_blend_mode import ApprovedLayerBlendModeCopyStore
+        if not isinstance(store,ApprovedLayerBlendModeCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_layer_blend_mode_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                    blend_mode:LayerBlendMode,expected_revision:Revision)->LayerBlendModeCopy:
+            """Set one reviewed blend mode in a private copy, without changing any asset."""
+            try:return store.apply(project_id,clip_id,track_id,blend_mode,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_title_font_preview or allow_title_font_copy:
         from mcp_title_font import preview_saved
 
@@ -5141,6 +5204,11 @@ def main():
     modes.add_argument('--approve-image-outline-width-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','WIDTH_PX','REVISION'),
                        help='Allow one exact outline width (integer 1–16 px) in a new project only.')
+    modes.add_argument('--enable-layer-blend-mode-preview',action='store_true',
+                       help='Enable native image layer blend mode preview for the exact revision, without opening assets.')
+    modes.add_argument('--approve-layer-blend-mode-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','BLEND_MODE','REVISION'),
+                       help='Allow one exact blend mode (normal, multiply, screen or overlay) in a new project only.')
     modes.add_argument('--enable-title-font-preview',action='store_true',
                        help='Enable native title font family preview for the exact revision, without title content.')
     modes.add_argument('--approve-title-font-copy',nargs=5,action='append',
@@ -5628,6 +5696,11 @@ def main():
             if raw not in {str(value) for value in range(1,17)}:
                 raise ReadFault('INVALID_IMAGE_OUTLINE_WIDTH_COPY_APPROVAL')
             store=ApprovedImageOutlineWidthCopyStore(args.data_root,(pid,cid,tid,int(raw),rev))
+        elif args.approve_layer_blend_mode_copy is not None:
+            from mcp_layer_blend_mode import ApprovedLayerBlendModeCopyStore
+            if len(args.approve_layer_blend_mode_copy)!=1:
+                raise ReadFault('INVALID_LAYER_BLEND_MODE_COPY_APPROVAL')
+            store=ApprovedLayerBlendModeCopyStore(args.data_root,tuple(args.approve_layer_blend_mode_copy[0]))
         elif args.approve_title_font_copy is not None:
             from mcp_title_font import ApprovedTitleFontCopyStore
             if len(args.approve_title_font_copy)!=1:
@@ -5880,6 +5953,8 @@ def main():
                       allow_title_spacing_copy=args.approve_title_spacing_copy is not None,
                       allow_image_outline_width_preview=args.enable_image_outline_width_preview,
                       allow_image_outline_width_copy=args.approve_image_outline_width_copy is not None,
+                      allow_layer_blend_mode_preview=args.enable_layer_blend_mode_preview,
+                      allow_layer_blend_mode_copy=args.approve_layer_blend_mode_copy is not None,
                       allow_title_font_preview=args.enable_title_font_preview,
                       allow_title_font_copy=args.approve_title_font_copy is not None,
                       allow_title_color_preview=args.enable_title_color_preview,
