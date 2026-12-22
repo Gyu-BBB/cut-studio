@@ -6,7 +6,7 @@
  const allowed=c=>timed(c)||c.kind==='image'||c.kind==='text';
  const nearest=(n,fps)=>Math.floor(Number(n)*fps+.5+1e-8);
  const hasKeys=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'&&Object.values(value).some(a=>Array.isArray(a)&&a.length);
- const dynamic=c=>c.endX!=null||c.endY!=null||hasKeys(c.motionKeys)||hasKeys(c.transformKeys)||hasKeys(c.maskKeys)
+ const dynamic=c=>c.endX!=null||c.endY!=null||hasKeys(c.motionKeys)||hasKeys(c.transformKeys)||hasKeys(c.maskKeys)||hasKeys(c.maskFrameEdits)
    ||['fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>c[k]>0)
    ||c.audioFX?.dehum?.enabled===true||c.audioFX?.deesser?.enabled===true||c.audioFX?.noiseReduction?.enabled===true
    ||c.audioFX?.compressor?.enabled===true

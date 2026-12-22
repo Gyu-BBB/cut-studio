@@ -13,7 +13,7 @@ def spec(clip, kind):
     if freeze is not None and (isinstance(freeze, bool) or not isinstance(freeze, (int, float)) or not 0 <= freeze < 1800):
         raise ValueError(INVALID)
     if (rate != 100 or freeze is not None) and (
-        kind not in ('audio', 'video') or clip.get('avPeerId') or clip.get('audioDetached') or clip.get('maskKeys')
+        kind not in ('audio', 'video') or clip.get('avPeerId') or clip.get('audioDetached') or clip.get('maskKeys') or clip.get('maskFrameEdits')
         or clip.get('audioFromVideo') or (freeze is not None and (kind != 'video' or rate != 100))
     ):
         raise ValueError(INVALID)

@@ -26,7 +26,7 @@
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
-    if(mode!=='100'&&c.maskKeys?.length)return error('mask');
+    if(mode!=='100'&&(c.maskKeys?.length||c.maskFrameEdits?.length))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(mode==='freeze'){
       const delta=frame(playhead,fps)-frame(c.start,fps);

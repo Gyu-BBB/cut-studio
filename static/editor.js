@@ -364,10 +364,13 @@
     const audio=$('inspector').querySelector('[data-clip-field=volume]')?.closest('.ceiSection');
     if(audio&&!audio.hidden)audio.before(box);else root.append(box);
   }
+  const blockFrameMask=c=>c?.maskFrameEdits?.length;
+  const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
     const nextBlend=patch.blendMode??c.blendMode, nextTransition=Object.hasOwn(patch,'transition')?patch.transition:c.transition;
     if(nextBlend&&nextBlend!=='normal'&&nextTransition){notify('혼합 모드가 지정된 이미지와 전환을 함께 내보낼 수 없어요. 혼합을 보통으로 바꾸거나 전환을 제거하세요.',true);return;}
+    if(blockFrameMask(c)&&['sourceIn','duration','maskShape'].some(k=>Object.hasOwn(patch,k))){warnFrameMask();return;}
     if(retimed(c)&&['duration','sourceIn'].some(k=>Object.hasOwn(patch,k))){retimeBlocked();return;}
     if(c.avPeerId&&['start','duration','sourceIn','trackId'].some(k=>Object.hasOwn(patch,k))){
       if(Object.keys(patch).length!==1||!Object.hasOwn(patch,'start')){notify(avError.linked,true);return;}
@@ -513,6 +516,7 @@
     const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
     if(c?.avPeerId){notify(avError.linked,true);return;}
     if(retimed(c)){retimeBlocked();return;}
+    if(blockFrameMask(c)){warnFrameMask();return;}
     const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,frameCount(playhead),fps);
     if(!edit){notify('클립을 고르고 재생 위치를 클립 안에 놓으세요.',true);return;}
     mutate(()=>{
@@ -1109,6 +1113,7 @@
     ev.preventDefault();ev.stopPropagation();stop();select(c.id);
     if(clipLocked(c)){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
+    if(mode!=='move'&&blockFrameMask(c)){warnFrameMask();return;}
     if(mode!=='move'&&retimed(c)){retimeBlocked();return;}
     const mate=peerOf(c), mateStart=mate?.start;
     if(c.avPeerId){
@@ -1214,6 +1219,7 @@
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
+    window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
@@ -1350,7 +1356,8 @@
         const sw=aw-l-r,sh=ah-top-bottom;
         const mask=window.CutStudioMask, tracked=window.CutStudioMotion?.sample(c.maskKeys,fraction);
         const hasMask=(c.maskShape==='polygon'&&c.maskPath?.length>=3)||['ellipse','rectangle'].includes(c.maskShape);
-        const mx=tracked?.x??c.maskX??.5,my=tracked?.y??c.maskY??.5;
+        const corrected=window.CutStudioMaskFrames?.at(c,t,project.fps);
+        const mx=corrected?.x??tracked?.x??c.maskX??.5,my=corrected?.y??tracked?.y??c.maskY??.5;
         const soft=hasMask&&mask?.amount(c.maskFeather)>0;
         if(hasMask&&!soft){
           draw.beginPath();

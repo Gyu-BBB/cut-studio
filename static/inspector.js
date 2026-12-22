@@ -314,6 +314,8 @@ window.CutStudioLocale = (() => {
   "LUT 행 수가 맞지 않아요.": "The LUT row count does not match its size.",
   "LUT 파일은 1.5 MB 이하여야 해요.": "The LUT file must be 1.5 MB or smaller.",
 
+  "프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.": "This exchange format cannot preserve frame mask corrections.",
+  "구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정을 먼저 지우세요.": "Clear the frame mask corrections before changing the clip range or mask shape.",
   "마스크 추적": "Track mask",
   "추적 끄기": "Clear tracking",
   "마스크 추적 중…": "Tracking the mask…",

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
+import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill
@@ -34,7 +34,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -480,6 +480,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('maskFrameEdits') for c in project['clips']):
+        raise ValueError('프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.')
     if any(mosaic_effect.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
         raise ValueError('모자이크는 교환 형식으로 보존할 수 없어요. MP4 또는 다른 합성 출력 형식을 사용하세요.')
     if any(highlight_glow.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
@@ -678,6 +680,9 @@ def validate(d, *, isolated_assets=None):
         if effects and kind in ('image','video'):patch['effects']=effects
         mask_points=normalize_motion(c.get('maskKeys'))
         if mask_points and kind=='video':patch['maskKeys']=mask_points
+        if kind=='video' and patch['maskShape'] in ('rectangle','ellipse') and not retime:
+            corrected=mask_frame_edits.normalize_frames(c.get('maskFrameEdits'),length_f)
+            if corrected:patch['maskFrameEdits']=corrected
         transform_keys=normalize_transform_keys(c.get('transformKeys'))
         if transform_keys and kind!='audio':patch['transformKeys']=transform_keys
         points=normalize_motion(c.get('motionKeys'))
@@ -933,6 +938,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 mx,my=overlay_position(c['maskKeys'],start,d)
                                 mx=re.sub(r'\bt\b','T',mx).replace('main_w','1').replace('overlay_w','0')
                                 my=re.sub(r'\bt\b','T',my).replace('main_h','1').replace('overlay_h','0')
+                            mx,my=mask_frame_edits.expressions(c.get('maskFrameEdits'),start,fps,mx,my)
                             dx=f"((X+.5)/W-{mx})/{c['maskWidth']/2:.6f}"
                             dy=f"((Y+.5)/H-{my})/{c['maskHeight']/2:.6f}"
                             shape=f"lte(pow({dx},2)+pow({dy},2),1)" if c['maskShape']=='ellipse' else f"lte(max(abs({dx}),abs({dy})),1)"
