@@ -6,10 +6,10 @@ from pathlib import Path
 
 from psd_io import HEADER
 from psd_export_layers import label_bytes
-from psb_layers import read
+from psb_layers import read, budget, MAX_DECODED_BYTES
 
 
-def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm'):
+def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm', third=False):
     struct_size=lambda p,n: struct.pack('>I' if n==4 else '>Q',len(p))+p
     rect=lambda l,t,r,b: (t,l,b,r)
     doc=[]
@@ -24,6 +24,8 @@ def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm'):
     doc.append(record(rect(0,0,w,h),(255,0,0,255),'Bottom RGB',255,b'norm'))
     if overlay:
         doc.append(record(rect(80,80,240,240),(0,255,0,128),'위 레이어',191,blend))
+    if third:
+        doc.append(record(rect(120,120,280,280),(0,0,255,128),'Blue upper',255,b'norm'))
     layers=struct.pack('>h',len(doc))+b''.join(rec for rec,_ in doc)+b''.join(data for _,data in doc)
     layers+=bytes(-len(layers)%4)
     layer_mask=struct_size(layers,8)+bytes(4)
@@ -31,6 +33,10 @@ def fixture(w=320,h=320, *, overlay=True, correct=True, blend=b'norm'):
     if overlay and correct:
         for y in range(80,240):
             out[(y*w+80)*3:(y*w+240)*3]=bytes((159,96,0))*160
+    if third and correct:
+        for y in range(120,280):
+            for x in range(120,280):
+                out[(y*w+x)*3:(y*w+x+1)*3]=bytes((79,48,128) if x<240 and y<240 else (127,0,128))
     merged=bytes(2)+b''.join(out[k::3] for k in range(3))
     return HEADER.pack(b'8BPS',2,bytes(6),3,h,w,8,3)+bytes(8)+struct_size(layer_mask,8)+merged
 
@@ -44,6 +50,18 @@ class PsbLayers(unittest.TestCase):
         self.assertEqual(rows[1]['opacity'],191)
         self.assertEqual(bytes(rows[1]['channels'][-1]),bytes([128])*160*160)
         self.assertEqual(len(read(fixture(overlay=False),1)[3]),1)
+
+    def test_three_layers_same_decoded_memory_ceiling(self):
+        rows=read(fixture(third=True),3)[3]
+        self.assertEqual([r['name'] for r in rows],['Bottom RGB','위 레이어','Blue upper'])
+        self.assertEqual(rows[-1]['bounds'],(120,120,160,160))
+        self.assertTrue(budget(2000,1000,2))
+        self.assertFalse(budget(2000,1000,3))
+        self.assertTrue(budget(MAX_DECODED_BYTES//15,1,3))
+        self.assertFalse(budget(MAX_DECODED_BYTES//15+1,1,3))
+        self.assertFalse(budget(720,720,4))
+        with self.assertRaises(ValueError):
+            read(fixture(third=True),2)
 
     def test_incompatible_stack_and_composite_refused(self):
         for config in ({'correct':False},{'blend':b'mul '}):

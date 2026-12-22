@@ -6,7 +6,7 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
  const c=await launch(),p=c.page;
  try{
   const good=path.join(c.store,'synthetic-raw.psb'),bad=path.join(c.store,'unsupported-blend.psb');
-  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(720,720)); Path(sys.argv[2]).write_bytes(fixture(720,720,blend=b"mul "))',good,bad]);
+  cp.execFileSync('python3',['-B','-c','from qa.test_psb_layers import fixture; from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(fixture(720,720,third=True)); Path(sys.argv[2]).write_bytes(fixture(720,720,blend=b"mul "))',good,bad]);
   let id='psb-editable-native';
   const init=async()=>{
    const r=await fetch(c.info+'api/save',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
@@ -57,17 +57,19 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   await upload(good);
   assert.match(await p.$eval(dialog,n=>n.textContent),/문서 설정·잠금은 유지하지/);
   assert.deepEqual(files(),before);await settle('first');assert.deepEqual(files(),before);
-  await upload(good);await settle('last');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  await upload(good);await settle('last');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
   let doc=await save();
-  assert.deepEqual(doc.tracks.map(t=>t.name),['Empty','Bottom RGB','위 레이어']);
-  assert.deepEqual(doc.clips.map(q=>q.opacity),[1,191/255]);
+  assert.deepEqual(doc.tracks.map(t=>t.name),['Empty','Bottom RGB','위 레이어','Blue upper']);
+  assert.deepEqual(doc.clips.map(q=>q.opacity),[1,191/255,1]);
   const source=decode(actualSource(doc.clips[1].assetId));
   assert.deepEqual([...source.subarray(4*(100*720+100),4*(100*720+100)+4)],[0,255,0,128]);
   assert.equal(source[3],0);
-  await reopen(2);let program=await download();
+  await reopen(3);let program=await download();
   const pix=(buf,x,y)=>[...buf.subarray(4*(y*720+x),4*(y*720+x)+4)];
   assert.deepEqual(pix(program,10,10),[255,0,0,255]);
-  assert.deepEqual(pix(program,120,120),[159,96,0,255]);
+  assert.deepEqual(pix(program,100,100),[159,96,0,255]);
+  assert.deepEqual(pix(program,150,150),[79,48,128,255]);
+  assert.deepEqual(pix(program,270,270),[127,0,128,255]);
 
   const sourceDoc=id, original=doc;
   const exportPsb=async()=>{
@@ -88,19 +90,19 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const flat=exported+'.png';
   cp.execFileSync('/usr/bin/sips',['-s','format','png',exported,'--out',flat]);assert.deepEqual(decode(flat),program);
   id='psb-export-roundtrip';await init();await reopen(0);
-  await upload(exported);await settle('last');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  await upload(exported);await settle('last');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
   const roundtrip=await save();
   assert.deepEqual(roundtrip.tracks.map(x=>x.name),original.tracks.map(x=>x.name));
   assert.deepEqual(roundtrip.clips.map(x=>x.opacity),original.clips.map(x=>x.opacity));
   for(const [i,clip] of roundtrip.clips.entries()){
    assert.deepEqual(decode(actualSource(clip.assetId)),decode(actualSource(original.clips[i].assetId)));
   }
-  await reopen(2);assert.deepEqual(await download(),program);assert.deepEqual(fs.readFileSync(exported),nativePsb);
-  id=sourceDoc;await reopen(2);
-  await p.$eval('.tl-clip[data-clip-id="'+doc.clips[1].id+'"]',n=>n.focus());await p.keyboard.press('Enter');
+  await reopen(3);assert.deepEqual(await download(),program);assert.deepEqual(fs.readFileSync(exported),nativePsb);
+  id=sourceDoc;await reopen(3);
+  await p.$eval('.tl-clip[data-clip-id="'+doc.clips[2].id+'"]',n=>n.focus());await p.keyboard.press('Enter');
   await p.$eval('#inspector [data-clip-field=opacity]',n=>{n.value='0';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));});
-  assert.equal((await save()).clips[1].opacity,0);
-  await reopen(2);program=await download();assert.deepEqual(pix(program,120,120),[255,0,0,255]);
+  assert.equal((await save()).clips[2].opacity,0);
+  await reopen(3);program=await download();assert.deepEqual(pix(program,150,150),[159,96,0,255]);
 
   const invalid={...doc,clips:doc.clips.map((r,i)=>i===0?{...r,opacity:.5}:r)};
   const refusal=await fetch(c.info+'api/psb/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify({project:invalid,frame:0})});

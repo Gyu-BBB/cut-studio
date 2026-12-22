@@ -70,8 +70,8 @@
     }
     if(getMatteRequest){
       const psb=document.createElement('button');psb.type='button';psb.id='psb-layered-export';viewer.append(psb);
-      const words=()=>document.documentElement.lang==='en'?['Layered PSB','One or two full-canvas RGBA PNGs, with an opaque lower layer','This frame needs an opaque ordinary PNG base and at most one unmodified PNG overlay for editable PSB export.','Saved editable PSB raster layers.']:
-        ['레이어 PSB','불투명한 아래 레이어와 전체 크기 RGBA PNG 최대 두 장','편집 가능한 PSB는 불투명한 기본 PNG와 효과 없는 PNG 오버레이 한 장까지만 지원해요.','편집 가능한 PSB 픽셀 레이어를 저장했어요.'];
+      const words=()=>document.documentElement.lang==='en'?['Layered PSB','One to three full-canvas RGBA PNGs, with an opaque lower layer','This frame needs an opaque ordinary PNG base and at most two unmodified PNG overlays for editable PSB export.','Saved editable PSB raster layers.']:
+        ['레이어 PSB','불투명한 아래 레이어와 전체 크기 RGBA PNG 최대 세 장','편집 가능한 PSB는 불투명한 기본 PNG와 효과 없는 PNG 오버레이 두 장까지만 지원해요.','편집 가능한 PSB 픽셀 레이어를 저장했어요.'];
       const refreshPsb=()=>{[psb.textContent,psb.title]=words();};refreshPsb();
       new MutationObserver(refreshPsb).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       psb.addEventListener('click',async()=>{

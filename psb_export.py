@@ -1,4 +1,4 @@
-"""Portable RAW PSB v2 writer for one or two ordinary editable RGB8 layers."""
+"""Portable RAW PSB v2 writer for up to three ordinary editable RGB8 layers."""
 import json
 import shutil
 import struct
@@ -12,7 +12,7 @@ from psd_export_layers import label_bytes
 from psd_io import HEADER, PSD_MIME
 from srgb_still import NEUTRAL, UNSUPPORTED
 
-ERROR=('Editable PSB export requires one opaque full-canvas RGBA PNG and optionally one ordinary '
+ERROR=('Editable PSB export requires one opaque full-canvas RGBA PNG and up to two ordinary '
        'full-canvas RGBA PNG overlay, without effects, masks, blends or transforms.')
 LOCK=threading.BoundedSemaphore(1)
 
@@ -27,7 +27,7 @@ def plan(project,frame):
     clips=sorted((c for c in project['clips'] if c['trackId'] in order and
                   round(c['start']*fps)<=frame<round((c['start']+c['duration'])*fps)),
                  key=lambda c:order[c['trackId']])
-    if not 1<=len(clips)<=2 or len({c['trackId'] for c in clips})!=len(clips) or clips[0]['opacity']!=1:
+    if not psb_layers.budget(w,h,len(clips)) or len({c['trackId'] for c in clips})!=len(clips) or clips[0]['opacity']!=1:
         raise ValueError(ERROR)
     result=[]
     for c in clips:
@@ -42,7 +42,7 @@ def plan(project,frame):
 def encode(f,w,h,layers,profile):
     """Rows use their document raster coordinates. No Adobe companion data."""
     pixel=w*h
-    if (not 1<=pixel<=psb_layers.MAX_PIXELS or not 1<=len(layers)<=2 or not profile or profile!=psd_icc.srgb()
+    if (not psb_layers.budget(w,h,len(layers)) or not profile or profile!=psd_icc.srgb()
         or any(len(raw)!=pixel*4 or type(op) is not int or not 0<=op<=255 for _,raw,op in layers)
         or layers[0][2]!=255 or any(x!=255 for x in layers[0][1][3::4])):
         raise ValueError(ERROR)
@@ -67,15 +67,10 @@ def encode(f,w,h,layers,profile):
             f.write(rgba[k::4])
     f.write(bytes(pad+4))
     f.write(bytes(2))
-    base=layers[0][1]
-    if len(layers)==1:
-        for k in range(3):
-            f.write(base[k::4])
-    else:
-        _,above,op=layers[1]
-        alpha=above[3::4]
-        for k in range(3):
-            f.write(bytes((dst*65025+(src-dst)*a*op+32512)//65025 for dst,src,a in zip(base[k::4],above[k::4],alpha)))
+    for row in psb_layers.composite_rows(
+            [{'bounds':(0,0,w,h),'channels':{c:memoryview(raw)[i::4] for i,c in enumerate((0,1,2,-1))},
+              'opacity':op} for _,raw,op in layers],w,h):
+        f.write(row)
 
 
 def dispatch(handler,validate,read_asset,ffmpeg):

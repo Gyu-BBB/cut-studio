@@ -1,4 +1,4 @@
-"""Editable PSB v2 subset: opaque ordinary RGB8 base, optional ordinary raster overlay."""
+"""Editable PSB v2 subset: opaque ordinary RGB8 base and up to two normal overlays."""
 import struct
 import tempfile
 import threading
@@ -12,8 +12,10 @@ from psd_io import HEADER
 
 MAX_BYTES=24*1024**2
 MAX_PIXELS=2_000_000
+MAX_LAYERS=3
+MAX_DECODED_BYTES=22_000_000
 ACTIVE=threading.BoundedSemaphore(1)
-ERROR='This PSB does not match the verified one- or two-layer raster subset.'
+ERROR='This PSB does not match the verified one- to three-layer raster subset.'
 # Known inert layer metadata only; never dispatch a descriptor or read its references.
 ANNOTATION_SIZES={b'lyid':4,b'lnsr':4,b'lclr':8,b'fxrp':16,b'lspf':4,
                   b'clbl':4,b'infx':4,b'knko':4}
@@ -101,30 +103,44 @@ def decode_rle_rows(r,sizes,w):
     return b''.join(packbits(r.take(n),w) for n in lengths)
 
 
-def prove_composite(records,merged):
-    w,h=merged.width,merged.height
+def budget(w,h,layer_count):
+    # Bound full-canvas RGBA equivalents, including cropped layers, and
+    # the RGB merged image. Preserve the previous 2-layer memory ceiling.
+    return (1<=layer_count<=MAX_LAYERS and 1<=w*h<=MAX_PIXELS and
+            w*h*(4*layer_count+3)<=MAX_DECODED_BYTES)
+
+
+def composite_rows(records,w,h):
     base=records[0]['channels']
-    overlay=records[1] if len(records)==2 else None
-    plane=overlay['channels'] if overlay else {}
-    l,t,sw,sh=overlay['bounds'] if overlay else (0,0,0,0)
     for k in range(3):
         for y in range(h):
-            row=k*h+y
-            if merged.compression:
-                expected=packbits(merged.image[merged.offsets[row]:merged.offsets[row+1]],w)
-            else:
-                expected=merged.image[row*w:(row+1)*w]
             start=y*w
-            expected=bytes(expected)
             actual=bytearray(base[k][start:start+w])
-            if t<=y<t+sh:
+            for overlay in records[1:]:
+                l,t,sw,sh=overlay['bounds']
+                if not t<=y<t+sh or not overlay['opacity']:
+                    continue
                 src=(y-t)*sw
+                plane=overlay['channels']
+                layer_alpha=plane.get(-1)
+                op=overlay['opacity']
                 for x in range(sw):
                     p=src+x
-                    a=(plane[-1][p] if -1 in plane else 255)*overlay['opacity']
-                    actual[l+x]=(actual[l+x]*(65025-a)+plane[k][p]*a+32512)//65025
-            if actual!=expected and any(abs(a-b)>1 for a,b in zip(actual,expected)):
-                raise ValueError(ERROR)
+                    a=(layer_alpha[p] if layer_alpha is not None else 255)*op
+                    dst=actual[l+x]
+                    actual[l+x]=(dst*65025+(plane[k][p]-dst)*a+32512)//65025
+            yield actual
+
+
+def prove_composite(records,merged):
+    w,h=merged.width,merged.height
+    for row,actual in enumerate(composite_rows(records,w,h)):
+        if merged.compression:
+            expected=packbits(merged.image[merged.offsets[row]:merged.offsets[row+1]],w)
+        else:
+            expected=merged.image[row*w:(row+1)*w]
+        if actual!=expected and any(abs(a-b)>1 for a,b in zip(actual,expected)):
+            raise ValueError(ERROR)
 
 
 def read(body, capacity):
@@ -143,7 +159,7 @@ def read(body, capacity):
     profile=profile_for(resources)
     layers=section64(r); info=section64(layers)
     n=info.n('h')
-    if not 1<=n<=min(capacity,2) or layers.n('I'):
+    if not n<=capacity or not budget(w,h,n) or layers.n('I'):
         raise ValueError(ERROR)
     seen=set()
     # No alternate layer metadata, real patterns or filter data. These

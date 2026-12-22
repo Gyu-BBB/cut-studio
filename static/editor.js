@@ -3218,7 +3218,7 @@
       mutate(()=>project.assets.push(asset));return true;
     },
     addLayers:(layers,pid,mode)=>{
-      if(mode==='psb-layers'&&(project.clips.length||layers.length>2||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
+      if(mode==='psb-layers'&&(project.clips.length||layers.length>3||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
            l.asset?.width===layers[0].asset.width&&l.asset?.height===layers[0].asset.height)))return false;
       if(mode==='folder-children'&&(project.clips.length||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
