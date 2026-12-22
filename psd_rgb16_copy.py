@@ -1,4 +1,4 @@
-"""Opt-in 16-bit sRGB PSD v1 Lr16 to separate editable eight-bit layers."""
+"""Opt-in trusted RGB16 PSD v1 Lr16 to separate editable sRGB8 layers."""
 
 from pathlib import Path
 import os
@@ -7,6 +7,7 @@ import tempfile
 from threading import Lock
 import uuid
 
+import colorsync_rgb16
 import psd_icc
 import psd_rgb16_source
 from psd_io import HEADER, inspect_psd
@@ -16,13 +17,13 @@ MAX_BYTES = 24 * 1024**2
 MAX_PIXELS = 2_000_000
 MAX_LAYERS = 3
 ACTIVE = Lock()
-DENIED = 'Only matching-canvas RGB16 PSDs with the trusted local sRGB profile and basic raw or PackBits Lr16 layers are supported.'
+DENIED = 'Only matching-canvas RGB16 PSDs with a trusted local sRGB or Display P3 profile and basic raw or PackBits Lr16 layers are supported.'
 # Round independent, unsigned straight RGB and alpha samples, not composited
 # pixels. The ICC is unchanged because there is no change of RGB space.
 U16_TO_U8 = bytes((x + 128) // 257 for x in range(65536))
 
 
-def channel(data, w, h):
+def words(data, w, h):
     r = Reader(data)
     compression = r.n('H')
     if compression == 0:
@@ -36,9 +37,29 @@ def channel(data, w, h):
         raise ValueError(DENIED)
     if r.remaining():
         raise ValueError(DENIED)
-    # Convert 16-bit big endian data; every input is constrained to the layer
-    # rectangle. Independent channels preserve hidden color at alpha zero.
+    return raw
+
+
+def quantize(raw):
     return bytes(U16_TO_U8[p] for p, in struct.iter_unpack('>H', raw))
+
+
+def channel(data,w,h):
+    return quantize(words(data,w,h))
+
+
+def converted_channels(raw_planes,w,h):
+    # ColorSync sees only straight color, never the layer alpha samples.
+    rgb=bytearray(w*h*6)
+    for k in range(3):
+        vals=raw_planes[k]
+        rgb[2*k::6]=vals[::2]
+        rgb[2*k+1::6]=vals[1::2]
+    converted=colorsync_rgb16.to_srgb(rgb,w,h)
+    packed=quantize(converted)
+    result={k:packed[k::3] for k in range(3)}
+    if -1 in raw_planes:result[-1]=quantize(raw_planes[-1])
+    return result
 
 
 def read(body, capacity, canvas):
@@ -54,7 +75,9 @@ def read(body, capacity, canvas):
         raise ValueError(DENIED)
     profile = psd_icc.srgb()
     resources = r.section()
-    if not profile or resources.d != psd_icc.resource_bytes(profile):
+    wide=colorsync_rgb16.p3()
+    is_p3=bool(wide and resources.d==psd_icc.resource_bytes(wide))
+    if not profile or (not is_p3 and resources.d != psd_icc.resource_bytes(profile)):
         raise ValueError(DENIED)
     layer_mask = r.section()
     if layer_mask.section().remaining() or layer_mask.section().remaining():
@@ -88,7 +111,12 @@ def read(body, capacity, canvas):
                        'visible':not flags & 2,'parts':parts})
     for layer in layers:
         _,_,lw,lh = layer['bounds']
-        layer['channels'] = {k:channel(info.take(size),lw,lh) for k,size in layer['parts']}
+        if is_p3:
+            planes={k:words(info.take(size),lw,lh) for k,size in layer['parts']}
+            layer['channels']=converted_channels(planes,lw,lh)
+        else:
+            layer['channels']={k:channel(info.take(size),lw,lh) for k,size in layer['parts']}
+        layer['sourceProfile']='p3_to_srgb' if is_p3 else 'srgb'
     if info.remaining() > 3 or any(info.take(info.remaining())):
         raise ValueError(DENIED)
     return w,h,profile,list(reversed(layers))
@@ -111,7 +139,9 @@ def dispatch(handler,store_media,media_dir):
             return handler.payload(422,{'error':DENIED,'report':{'issues':[{'code':'rgb16_copy_block','level':'block'}]}})
         if handler.headers.get('X-PSD-Confirm-Loss') != '1':
             return handler.payload(409,{'report':{'mode':'RGB','depth':16,'width':w,'height':h,
-                 'layerCount':len(records),'iccProfile':{'state':'srgb'},'issues':[{'code':'rgb16_copy_notice','level':'notice'}]}})
+                 'layerCount':len(records),'iccProfile':{'state':records[0]['sourceProfile']},'issues':[
+                     {'code':'rgb16_copy_notice','level':'notice'},
+                     *([{'code':'rgb16_p3_notice','level':'notice'}] if records[0]['sourceProfile']=='p3_to_srgb' else [])]}})
         with tempfile.TemporaryDirectory(prefix='cut-psd-rgb16-copy-',dir=media_dir.parent) as tmp:
             stage = Path(tmp) / 'stage'
             stage.mkdir()

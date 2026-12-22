@@ -7,11 +7,11 @@ precision loss. The source file is untouched; this is not a 16-bit editing
 mode or Photoshop save round-trip.
 
 The accepted subset is PSD v1, a normal RGB16 document with a single exact
-local Mac sRGB ICC resource and a standard global `Lr16` layer table with no
+local Mac sRGB or Display P3 ICC resource and a standard global `Lr16` layer table with no
 other global layer data. Source pixels can be raw planar or PackBits. Layer
 names, stack order, in-canvas placement, visibility, and independent layer
 opacity are retained. Masks, adjusted or vector layers, blends, unknown
-profiles/metadata, PSB, CMYK, wide gamut, 32-bit data, ZIP channels and
+profiles/metadata, PSB, CMYK, other wide gamut profiles, 32-bit data, ZIP channels and
 out-of-canvas layers are not accepted by this path. Limits: 24 MiB input,
 2 million canvas pixels, three layers. The embedded composite is not used to
 generate these layers.
@@ -19,8 +19,8 @@ generate these layers.
 The [Adobe PSD file specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
 defines the layer table and channel data. The importer rounds unsigned
 big-endian 16-bit straight components independently with `(value + 128) // 257`,
-carries the original sRGB ICC onward unchanged, and does not apply a gamut
-or gamma conversion. Alpha is rounded separately, not premultiplied before
+carries the original sRGB ICC onward unchanged for sRGB inputs, and converts
+verified Display P3 to tagged sRGB as described below. Alpha is rounded separately, not premultiplied before
 quantization. The separate layer opacity is not baked into RGBA.
 
 `qa/test_psd_rgb16_browser.cjs` uses a synthetic source with actual 16-bit
@@ -74,3 +74,25 @@ A ZIP holding another valid synthetic PSD and updated digest is rejected
 because it does not reproduce the declared layer PNGs, and imports only
 apply to the new local project. After reload, its source downloads byte for
 byte; the archived source still cannot stand in for later edits.
+
+## Verified Display P3 conversion
+
+For the exact system Display P3 profile only, the import report explicitly
+states that the original's color is converted to sRGB and out-of-gamut
+values are clipped. The other RGB16 restrictions still apply. ColorSync
+converts a bounded 16-bit RGB buffer using relative colorimetric intent
+into a 16-bit sRGB output buffer before the single final rounding step.
+The straight alpha plane does not enter the color transform. The canonical
+8-bit PNG carries the exact local sRGB profile rather than re-labeling P3
+data. The retained original and explicit v2 package remain full RGB16/P3.
+
+Unlike the image conversion utility, which returned RGB8 prematurely in an
+isolated probe, the [native ColorSync pixel layout](https://developer.apple.com/documentation/colorsync/pixel-format)
+preserves distinguishable color values inside a single 8-bit quantization
+step in the unit test. The Mac Chrome test compares eight actual derived
+layer patches to the [W3C Display P3 and sRGB transfer and matrix reference](https://www.w3.org/TR/css-color-4/#color-conversion-code);
+maximum observed encoded RGB8 difference is 1 per channel, alpha is exact
+after intended 16→8 rounding, including the fully transparent sample.
+The actual program PNG and byte-identical P3 original from a separate
+store after ZIP import were checked. This does not claim gamut preservation
+in editable copies, broad ICC support, or native edited HDR/16-bit output.
