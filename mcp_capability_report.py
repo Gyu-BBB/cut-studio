@@ -55,6 +55,8 @@ MODES=(
     ('--approve-title-size-copy',('preview_title_size','apply_approved_title_size_copy'),'approved_copy_only',True,False,'One exact font size in a new project; no title text acceptance or disclosure.'),
     ('--enable-effect-order-preview',('preview_effect_order',),'read_only',False,False,'Preview a native adjacent swap of one canonical enabled sharpen/posterize pair without opening media.'),
     ('--approve-effect-order-copy',('preview_effect_order','apply_approved_effect_order_copy'),'approved_copy_only',True,False,'Swap one exact supported native effect pair in a new private project, preserving parameters and originals.'),
+    ('--enable-rgb-curve-midpoint-preview',('preview_rgb_curve_midpoint',),'read_only',False,False,'Preview one exact existing native SDR RGB curve channel midpoint without opening media.'),
+    ('--approve-rgb-curve-midpoint-copy',('preview_rgb_curve_midpoint','apply_approved_rgb_curve_midpoint_copy'),'approved_copy_only',True,False,'Change one approved native RGB curve midpoint in a new private project, preserving the other channels and wheels.'),
     ('--enable-sharpen-amount-preview',('preview_sharpen_amount',),'read_only',False,False,'Exact existing native sharpen amount 0–200; no file reads.'),
     ('--enable-lens-amount-preview',('preview_lens_amount',),'read_only',False,False,'Exact existing native signed lens amount −30…+30; no file reads.'),
     ('--enable-mask-feather-preview',('preview_mask_feather',),'read_only',False,False,'Exact existing static rectangular image mask feather 0–120 px; no file reads.'),

@@ -1273,6 +1273,41 @@ class SdrWhiteBalanceCopy(SdrWhiteBalanceFields):
 SharpenAmountValue=Annotated[int,Field(ge=0,le=200,strict=True)]
 
 
+CurveChannel=Literal['red','green','blue']
+CurveMidpoint=Annotated[int,Field(ge=5,le=95,strict=True)]
+
+
+class RgbCurveMidpointArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    channel: CurveChannel
+    midpoint: CurveMidpoint
+    expected_revision: Revision
+
+
+class RgbCurveMidpointFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    channel: CurveChannel
+    beforeMidpoint: CurveMidpoint
+    targetMidpoint: CurveMidpoint
+    filesVerified: Literal[False]
+
+
+class RgbCurveMidpointPreview(RgbCurveMidpointFields):
+    kind: Literal['rgb_curve_midpoint_preview']
+
+
+class RgbCurveMidpointCopy(RgbCurveMidpointFields):
+    kind: Literal['rgb_curve_midpoint_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class SharpenAmountArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3243,6 +3278,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_sdr_white_balance_copy': (TypeAdapter(SdrWhiteBalanceArguments),SdrWhiteBalanceArguments.__required_keys__, 'INVALID_SDR_WHITE_BALANCE_COPY_ARGUMENTS'),
         'preview_effect_order': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_PREVIEW_ARGUMENTS'),
         'apply_approved_effect_order_copy': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_COPY_ARGUMENTS'),
+        'preview_rgb_curve_midpoint': (TypeAdapter(RgbCurveMidpointArguments),RgbCurveMidpointArguments.__required_keys__, 'INVALID_RGB_CURVE_MIDPOINT_PREVIEW_ARGUMENTS'),
+        'apply_approved_rgb_curve_midpoint_copy': (TypeAdapter(RgbCurveMidpointArguments),RgbCurveMidpointArguments.__required_keys__, 'INVALID_RGB_CURVE_MIDPOINT_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
         'apply_approved_sharpen_amount_copy': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_COPY_ARGUMENTS'),
         'preview_lens_amount': (TypeAdapter(LensAmountArguments),LensAmountArguments.__required_keys__, 'INVALID_LENS_AMOUNT_PREVIEW_ARGUMENTS'),
@@ -3599,6 +3636,8 @@ def create_server(
     allow_ripple_delete_copy=False,
     allow_effect_order_preview=False,
     allow_effect_order_copy=False,
+    allow_rgb_curve_midpoint_preview=False,
+    allow_rgb_curve_midpoint_copy=False,
     allow_sharpen_amount_preview=False,
     allow_sharpen_amount_copy=False,
     allow_lens_amount_preview=False,
@@ -3751,6 +3790,8 @@ def create_server(
         allow_ripple_delete_copy,
         allow_effect_order_preview,
         allow_effect_order_copy,
+        allow_rgb_curve_midpoint_preview,
+        allow_rgb_curve_midpoint_copy,
         allow_sharpen_amount_preview,
         allow_sharpen_amount_copy,
         allow_lens_amount_preview,
@@ -3794,6 +3835,7 @@ def create_server(
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Effect Order Copy' if allow_effect_order_copy else
+        'Cut Studio Approved RGB Curve Midpoint Copy' if allow_rgb_curve_midpoint_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
         'Cut Studio Approved Lens Amount Copy' if allow_lens_amount_copy else
         'Cut Studio Approved Mask Feather Copy' if allow_mask_feather_copy else
@@ -4716,6 +4758,29 @@ def create_server(
                                              operation:Literal['swap_adjacent_pair'],expected_revision:Revision)->EffectOrderCopy:
             """Swap the exact operator-approved native effect pair in a private copy without changing parameters."""
             try:return store.apply(project_id,clip_id,track_id,operation,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_rgb_curve_midpoint_preview or allow_rgb_curve_midpoint_copy:
+        from mcp_rgb_curve_midpoint import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_rgb_curve_midpoint(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                       channel:CurveChannel,midpoint:CurveMidpoint,expected_revision:Revision)->RgbCurveMidpointPreview:
+            """Preview an exact existing native SDR channel curve midpoint change without media reads."""
+            try:return preview_saved(store,project_id,clip_id,track_id,channel,midpoint,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_rgb_curve_midpoint_copy:
+        from mcp_rgb_curve_midpoint import ApprovedRgbCurveMidpointCopyStore
+        if not isinstance(store,ApprovedRgbCurveMidpointCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_rgb_curve_midpoint_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                  channel:CurveChannel,midpoint:CurveMidpoint,expected_revision:Revision)->RgbCurveMidpointCopy:
+            """Set one exact approved native channel midpoint in a private new project, preserving other channels and wheels."""
+            try:return store.apply(project_id,clip_id,track_id,channel,midpoint,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_sharpen_amount_preview or allow_sharpen_amount_copy:
@@ -5933,6 +5998,11 @@ def main():
     modes.add_argument('--approve-effect-order-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','SWAP_ADJACENT_PAIR','REVISION'),
                        help='Approve one exact native sharpen/posterize swap in a private new project.')
+    modes.add_argument('--enable-rgb-curve-midpoint-preview',action='store_true',
+                       help='Preview one existing native SDR red, green, or blue curve midpoint at the exact revision.')
+    modes.add_argument('--approve-rgb-curve-midpoint-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','CHANNEL','MIDPOINT','REVISION'),
+                       help='Approve one exact native SDR curve midpoint (5–95%) in a private new project.')
     modes.add_argument('--enable-sharpen-amount-preview',action='store_true',
                        help='Enable read-only exact-revision existing native sharpen amount preview.')
     modes.add_argument('--approve-sharpen-amount-copy',nargs=5,action='append',
@@ -6484,6 +6554,14 @@ def main():
             if len(args.approve_effect_order_copy)!=1:
                 raise ReadFault('INVALID_EFFECT_ORDER_COPY_APPROVAL')
             store=ApprovedEffectOrderCopyStore(args.data_root,tuple(args.approve_effect_order_copy[0]))
+        elif args.approve_rgb_curve_midpoint_copy is not None:
+            from mcp_rgb_curve_midpoint import ApprovedRgbCurveMidpointCopyStore
+            if len(args.approve_rgb_curve_midpoint_copy)!=1:
+                raise ReadFault('INVALID_RGB_CURVE_MIDPOINT_COPY_APPROVAL')
+            pid,cid,tid,channel,raw,rev=args.approve_rgb_curve_midpoint_copy[0]
+            if raw not in {str(value) for value in range(5,96)}:
+                raise ReadFault('INVALID_RGB_CURVE_MIDPOINT_COPY_APPROVAL')
+            store=ApprovedRgbCurveMidpointCopyStore(args.data_root,(pid,cid,tid,channel,int(raw),rev))
         elif args.approve_sharpen_amount_copy is not None:
             from mcp_sharpen_amount import ApprovedSharpenAmountCopyStore
             if len(args.approve_sharpen_amount_copy)!=1:
@@ -6886,6 +6964,8 @@ def main():
                       allow_sdr_white_balance_copy=args.approve_sdr_white_balance_copy is not None,
                       allow_effect_order_preview=args.enable_effect_order_preview,
                       allow_effect_order_copy=args.approve_effect_order_copy is not None,
+                      allow_rgb_curve_midpoint_preview=args.enable_rgb_curve_midpoint_preview,
+                      allow_rgb_curve_midpoint_copy=args.approve_rgb_curve_midpoint_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
                       allow_sharpen_amount_copy=args.approve_sharpen_amount_copy is not None,
                       allow_lens_amount_preview=args.enable_lens_amount_preview,
