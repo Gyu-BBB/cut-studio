@@ -2456,6 +2456,7 @@
       return true;
     }
   });
+  window.CutStudioATN?.mount();
   window.CutStudioPatternImport?.mount({
     notify,
     get:()=>{
