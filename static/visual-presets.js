@@ -1,7 +1,9 @@
 
 window.CutStudioPresets=(()=>{
   'use strict';
-  const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['프리셋 파일 저장','Save preset file'],import:['프리셋 파일 가져오기','Import preset file'],
+  const K={title:['효과 프리셋','Effect presets'],name:['프리셋 이름','Preset name'],export:['컷 스튜디오 JSON 저장','Save Cut Studio JSON'],import:['컷 스튜디오 JSON 가져오기','Import Cut Studio JSON'],
+    nativeOnly:['컷 스튜디오용 .cutpreset.json만 저장해요. Premiere .prfpset은 읽기 전용 검사만 지원해요.','Saves only Cut Studio .cutpreset.json. Premiere .prfpset files can only be inspected.'],
+    adobeOnly:['Premiere 효과 프리셋은 적용할 수 없어요. 타임라인의 PRFPSET 검사에서 내용을 확인하세요.','Premiere effect presets cannot be applied. Use Inspect PRFPSET in the timeline to view them.'],
     library:['이름으로 저장한 효과','Named effect presets'],saveNamed:['라이브러리에 저장','Save to library'],choice:['저장된 프리셋 선택','Choose a saved preset'],
     loadNamed:['저장된 효과 적용','Apply saved preset'],removeNamed:['라이브러리에서 삭제','Remove from library'],
     removeConfirm:['라이브러리에서 이 프리셋을 지울까요? 클립에 이미 적용한 효과는 유지돼요.','Remove this preset from the library? Effects already applied to clips remain.'],
@@ -57,6 +59,8 @@ window.CutStudioPresets=(()=>{
     const h=make('h3',tr('title')), row=make('div');row.className='ceiActions';
     const name=make('input');name.id='preset-title';name.placeholder=tr('pickName');name.maxLength=80;name.setAttribute('aria-label',tr('name'));
     const save=make('button',tr('export')), open=make('button',tr('import')), picker=make('input');
+    const formatHint=make('p',tr('nativeOnly'));formatHint.id='preset-format-hint';
+    for(const btn of [save,open])btn.setAttribute('aria-describedby',formatHint.id);
     save.type=open.type='button';save.id='preset-export';open.id='preset-import';picker.type='file';picker.id='preset-file';picker.accept='.json,application/json';picker.hidden=true;
     const inspect=make('button',tr('inspect')), batch=make('input'), report=make('div'), status=make('p'), results=make('ul');
     inspect.id='preset-inspect';inspect.type='button';batch.id='preset-inspect-files';batch.type='file';batch.multiple=true;batch.hidden=true;batch.accept=picker.accept;
@@ -138,6 +142,7 @@ window.CutStudioPresets=(()=>{
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('stored'));
     }));
     async function readPreset(file){
+      if(file.name.toLowerCase().endsWith('.prfpset'))throw Error(tr('adobeOnly'));
       if(file.size>capacity||!file.name.toLowerCase().endsWith('.json'))throw Error(tr('file'));
       try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));}
       catch{throw Error(tr('file'));}
@@ -204,7 +209,7 @@ window.CutStudioPresets=(()=>{
         await applyPreset(await readPreset(file));
       });
     });
-    row.append(save,open,picker,inspect,batch);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row,report);root.append(section);
+    row.append(save,open,picker,inspect,batch);library.append(select,remember,apply,remove);section.append(h,name,library,make('p',tr('namedHint')),row,formatHint,report);root.append(section);
   }
   return Object.freeze({mount,render});
 })();
