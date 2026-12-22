@@ -3033,7 +3033,21 @@
       const anchor=$('psd-layered-export');if(anchor)anchor.after(png);else viewer.append(png);
       new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       refresh();
-      window.CutStudioStillFormats?.mount({getFrameLayers,notify,pngButton:png,onOpen:stop,
+      const getSrgbFrame=async()=>{
+        stop();
+        const id=project.id, rev=revision, frameIndex=Math.min(frameCount(playhead),frameCount(anim())-1);
+        if(frameIndex<0)throw Error(local('내보낼 프레임이 없어요.','No frame to export.'));
+        const response=await fetch('/api/srgb-frame',{method:'POST',
+          headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
+          body:JSON.stringify({project,frame:frameIndex})});
+        if(!response.ok){
+          const body=await response.json().catch(()=>({}));
+          throw Error(local(body.error||'sRGB 프루프 PNG를 저장하지 못했어요.',
+            'sRGB proof requires opaque tagged stills at their native size and integer positions without effects.'));
+        }
+        return {frame:frameIndex,blob:await response.blob(),isCurrent:()=>project.id===id&&revision===rev};
+      };
+      window.CutStudioStillFormats?.mount({getFrameLayers,getSrgbFrame,notify,pngButton:png,onOpen:stop,
         canOpen:()=>!png.disabled&&!$('psd-layered-export')?.disabled});
       png.addEventListener('click',async()=>{
         if(png.disabled)return;
