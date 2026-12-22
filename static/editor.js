@@ -1215,11 +1215,45 @@
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
   let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null, fillEditor=null, stampEditor=null;
-  const stampRef=(c,id)=>c.stampDocument&&[c.stampDocument.originalId,c.stampDocument.rasterId].includes(id);
+  const storedImageRef=(c,id)=>c.linkedSource?.originalId===id||(c.stampDocument&&[c.stampDocument.originalId,c.stampDocument.rasterId].includes(id));
   const stampClip=c=>c?.kind==='image'&&!c.vectorDocument&&!c.brushDocument&&!c.fillDocument&&!c.regionDocument;
+  function renderLinkedSource(clip){
+    $('linked-source')?.remove();
+    if(!stampClip(clip)||clip.stampDocument)return;
+    const original=clip.linkedSource?project.assets.find(a=>a.id===clip.linkedSource.originalId):sourceOf(clip);
+    if(!original||Math.min(original.width,original.height)<1||Math.max(original.width,original.height)>1920)return;
+    const panel=el('fieldset','source-link-panel');panel.id='linked-source';
+    panel.append(el('legend',null,tr('연결 이미지 소스')));
+    if(!clip.linkedSource){
+      const button=el('button','edit-brush-layer',tr('편집 가능한 소스 연결'));button.type='button';button.id='source-link-enable';
+      button.addEventListener('click',()=>{
+        const current=project.clips.find(c=>c.id===clip.id);
+        if(!stampClip(current)||current.stampDocument||current.linkedSource||current.assetId!==original.id||clipLocked(current))return;
+        mutate(()=>{current.linkedSource={version:1,originalId:original.id};});
+      });
+      panel.append(button);
+    }else{
+      panel.append(el('p',null,tr('원본: {0}',original.name)));
+      const picker=el('select');picker.id='source-link-picker';picker.setAttribute('aria-label',tr('현재 소스'));
+      const matches=project.assets.filter(a=>a.type==='image'&&a.width===original.width&&a.height===original.height);
+      for(const a of matches)picker.append(new Option(a.name,a.id));picker.value=clip.assetId;
+      const setSource=id=>{
+        const current=project.clips.find(c=>c.id===clip.id);
+        if(!current?.linkedSource||current.linkedSource.originalId!==original.id||clipLocked(current)||!matches.some(a=>a.id===id)||current.assetId===id)return;
+        stop();mutate(()=>{current.assetId=id;});
+      };
+      picker.addEventListener('change',()=>setSource(picker.value));panel.append(picker);
+      const reset=el('button','edit-brush-layer',tr('원래 이미지로 복귀'));reset.type='button';reset.id='source-link-reset';
+      reset.disabled=clip.assetId===original.id;reset.addEventListener('click',()=>setSource(original.id));panel.append(reset);
+      panel.append(el('p',null,tr('같은 크기의 프로젝트 이미지만 선택할 수 있어요. 효과와 위치는 그대로 유지돼요.')));
+    }
+    $('inspector').append(panel);
+  }
   function renderInspector(){
+    for(const id of ['region-edit','stamp-edit','stamp-toggle'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
+    renderLinkedSource(clip);
     window.CutStudioMotion?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioCompoundMask?.render($('inspector'),clip,updateClip);
@@ -1230,12 +1264,12 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
-    if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&!clip.fillDocument&&!clip.stampDocument&&regionEditor){
+    if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&!clip.fillDocument&&!clip.stampDocument&&!clip.linkedSource&&regionEditor){
       const button=el('button','edit-brush-layer',regionEditor.label());
       button.id='region-edit';button.type='button';button.addEventListener('click',()=>regionEditor.open(clip.id));
       $('inspector').append(button);
     }
-    if(stampClip(clip)&&stampEditor){
+    if(stampClip(clip)&&!clip.linkedSource&&stampEditor){
       const b=el('button','edit-brush-layer',stampEditor.label());
       b.id='stamp-edit';b.type='button';b.addEventListener('click',()=>stampEditor.open(clip.id));$('inspector').append(b);
       if(clip.stampDocument){
@@ -2147,7 +2181,7 @@
       const c=ctx.clipId&&project.clips.find(x=>x.id===ctx.clipId&&x.trackId===ctx.trackId&&x.fillDocument);
       const unchanged=()=>project.id===ctx.projectId&&track&&!track.locked&&project.tracks.includes(track)&&(!ctx.clipId||c&&project.clips.includes(c));
       if(!unchanged())throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
-      const old=c?.assetId, replace=old&&!project.clips.some(x=>x.id!==c.id&&(x.assetId===old||x.regionDocument?.originalId===old||stampRef(x,old)));
+      const old=c?.assetId, replace=old&&!project.clips.some(x=>x.id!==c.id&&(x.assetId===old||x.regionDocument?.originalId===old||storedImageRef(x,old)));
       if(!replace&&project.assets.length>=500||!c&&project.clips.length>=180)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
       const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('채우기 레이어')+'.png')});
       if(!unchanged())throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
@@ -2171,7 +2205,7 @@
   stampEditor=window.CutStudioStamp?.mount({
     notify,
     get:id=>{
-      const clip=project.clips.find(c=>c.id===id&&stampClip(c));
+      const clip=project.clips.find(c=>c.id===id&&stampClip(c)&&!c.linkedSource);
       if(!clip||clipLocked(clip))return null;
       const doc=clip.stampDocument;
       const source=doc?project.assets.find(a=>a.id===doc.originalId):sourceOf(clip);
@@ -2185,7 +2219,7 @@
       const same=()=>project.id===ctx.projectId&&clip&&project.clips.includes(clip)&&clip.assetId===ctx.assetId&&clip.stampDocument===ctx.doc&&!trackLocked(clip.trackId);
       if(!same())throw Error(tr('편집하는 동안 클립이 변경됐어요.'));
       const old=ctx.doc?.rasterId;
-      const replace=old&&!project.clips.some(c=>c!==clip&&(c.assetId===old||c.regionDocument?.originalId===old||stampRef(c,old)));
+      const replace=old&&!project.clips.some(c=>c!==clip&&(c.assetId===old||c.regionDocument?.originalId===old||storedImageRef(c,old)));
       if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
       const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(doc.version===2?'Healing.png':'Clone stamp.png')});
       if(!same())throw Error(tr('편집하는 동안 클립이 변경됐어요.'));
@@ -2202,7 +2236,7 @@
   regionEditor=window.CutStudioRegion?.mount({
     notify,
     get:id=>{
-      const clip=project.clips.find(c=>c.id===id&&c.kind==='image'&&!c.brushDocument&&!c.vectorDocument&&!c.fillDocument&&!c.stampDocument);
+      const clip=project.clips.find(c=>c.id===id&&c.kind==='image'&&!c.brushDocument&&!c.vectorDocument&&!c.fillDocument&&!c.stampDocument&&!c.linkedSource);
       if(!clip||clipLocked(clip))return null;
       const doc=clip.regionDocument;
       const source=doc?project.assets.find(a=>a.id===doc.originalId):sourceOf(clip);
@@ -2216,7 +2250,7 @@
       const clip=project.clips.find(c=>c.id===ctx.clipId&&c.assetId===ctx.assetId&&c.kind==='image');
       if(project.id!==ctx.projectId||!clip||trackLocked(clip.trackId))throw Error(tr('잠긴 트랙의 클립은 편집할 수 없어요.'));
       const old=clip.assetId;
-      const replace=old!==doc.originalId&&!project.clips.some(c=>c.id!==clip.id&&(c.assetId===old||c.regionDocument?.originalId===old||stampRef(c,old)));
+      const replace=old!==doc.originalId&&!project.clips.some(c=>c.id!==clip.id&&(c.assetId===old||c.regionDocument?.originalId===old||storedImageRef(c,old)));
       if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
       const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('선택 영역 채우기')+'.png')});
       if(project.id!==ctx.projectId||!project.clips.includes(clip)||clip.assetId!==old||trackLocked(clip.trackId))throw Error(tr('잠긴 트랙의 클립은 편집할 수 없어요.'));
@@ -2248,7 +2282,7 @@
       const track=project.tracks.find(t=>t.id===trackId&&!t.locked);
       const item=clipId&&project.clips.find(c=>c.id===clipId&&c.trackId===trackId);
       if(project.id!==projectId||!track||clipId&&!item)throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
-      const old=item?.assetId, replace=old&&!project.clips.some(c=>c.id!==clipId&&(c.assetId===old||stampRef(c,old)));
+      const old=item?.assetId, replace=old&&!project.clips.some(c=>c.id!==clipId&&(c.assetId===old||storedImageRef(c,old)));
       if(!replace&&project.assets.length>=500||!item&&project.clips.length>=180)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
       const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('벡터 도형')+'.png')});
       if(project.id!==projectId||track.locked||!project.tracks.includes(track)||item&&!project.clips.includes(item))throw Error(tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.'));
@@ -2373,7 +2407,7 @@
           [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.muted&&!t.locked)
           ??[...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked);
       const old=editing?.assetId;
-      const match=old&&!project.clips.some(c=>c.id!==editId&&(c.assetId===old||stampRef(c,old)));
+      const match=old&&!project.clips.some(c=>c.id!==editId&&(c.assetId===old||storedImageRef(c,old)));
       if(!track||editId&&!editing){status.textContent=tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.');return;}
       if((!match&&project.assets.length>=500)||(!editing&&project.clips.length>=180)){status.textContent=tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.');return;}
       pending=true;update();

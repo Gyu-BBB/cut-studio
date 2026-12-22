@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, exchange_preflight, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
+import linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 import mask_similarity
@@ -302,6 +302,10 @@ def relink_copy(q):
         selection=c.get('regionDocument')
         if isinstance(selection,dict) and cleanid(selection.get('originalId')) and selection['originalId'] in mapping:
             selection['originalId']=mapping[selection['originalId']]
+        source=c.get('linkedSource')
+        if isinstance(source,dict):
+            val=source.get('originalId')
+            if cleanid(val) and val in mapping:source['originalId']=mapping[val]
         stamp=c.get('stampDocument')
         if isinstance(stamp,dict):
             for key in clone_stamp.REFERENCES:
@@ -486,6 +490,8 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('linkedSource') for c in project['clips']):
+        raise ValueError('편집 가능한 연결 이미지의 원본 참조는 교환 파일로 보낼 수 없어요.')
     if any(c.get('stampDocument') for c in project['clips']):
         raise ValueError('편집 가능한 복제 스탬프는 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
@@ -662,6 +668,10 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'linkedSource' in c:
+            if kind!='image' or any(k in c for k in ('fillDocument','brushDocument','vectorDocument','regionDocument','stampDocument')):
+                raise ValueError(linked_source.INVALID)
+            patch['linkedSource']=linked_source.normalize(c['linkedSource'],c.get('assetId'),assets)
         if 'stampDocument' in c:
             if kind!='image' or any(k in c for k in ('fillDocument','brushDocument','vectorDocument','regionDocument')):raise ValueError(clone_stamp.INVALID)
             patch['stampDocument']=clone_stamp.normalize(c['stampDocument'],c.get('assetId'),assets)
