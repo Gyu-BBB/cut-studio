@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -44,6 +44,7 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-video-import',('apply_approved_video_import',),'approved_video_import_only',True,True,'One operator-staged 16 MiB H.264 MP4 with exact approved SHA256, no caller path, media bytes or preview URL in reply.'),
     ('--approve-project-package',('apply_approved_project_package',),'approved_package_only',True,True,'One exact saved revision and SHA256-approved registered MP4 in an owner-private native v1 archive; no output data or path returned.'),
     ('--approve-new-project',('apply_approved_new_project',),'approved_new_project_only',True,False,'One fixed 720p30 empty native project per explicit local startup in a private store; no overwrite or media use.'),
@@ -212,6 +213,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_png_import','bounded','One private approved transparent RGBA8 PNG; preserves alpha and exact registered bytes, no animation or color conversion.'),
     ('native_video_import','bounded','One approved browser-native SDR H.264 MP4, no path discovery, remote download, or general format import.'),
     ('portable_project_export','bounded','Private native v1 ZIP export of one approved MP4 saved project; no MCP import, optional sidecars, LUT, or media disclosure.'),
     ('native_project_creation','bounded','One explicitly approved fixed 720p30 empty native project, with host-generated identity and default tracks; no arbitrary profiles, names, media or save-in-place.'),

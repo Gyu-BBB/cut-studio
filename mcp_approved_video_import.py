@@ -55,11 +55,28 @@ def _probe(source):
         raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
 
 
-class ApprovedVideoImportStore(ProjectStore):
+class _ApprovedStagedImportStore(ProjectStore):
+    prefix='VIDEO_IMPORT'
+    ext='.mp4'
+    label='승인된 영상.mp4'
+    profile_kw='private_mp4_import'
+    kind='video'
+    marker='mcpApprovedVideoImport'
+    max_bytes=MAX_BYTES
+    receipt_keys=('id','duration','width','height')
+
+    def _probe_source(self,source):
+        with source.open('rb') as stream:
+            if stream.read(8)[4:]!=b'ftyp':raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
+        _probe(source)
+
+    def _matches(self,asset,source_proof):
+        return 0<asset.get('duration',0)<=MAX_DURATION
+
     def __init__(self, root, approval):
         token,digest=approval
         if not TOKEN.fullmatch(token) or not DIGEST.fullmatch(digest):
-            raise ReadFault('INVALID_VIDEO_IMPORT_APPROVAL')
+            raise ReadFault('INVALID_'+self.prefix+'_APPROVAL')
         super().__init__(root,pin_media=True,pin_media_import=True)
         try:self._privacy()
         except ReadFault:
@@ -70,12 +87,12 @@ class ApprovedVideoImportStore(ProjectStore):
 
     def _privacy(self):
         if not all(_private(fd) for fd in (self._fd,self._media_fd,self._media_import_fd)):
-            raise ReadFault('VIDEO_IMPORT_ROOT_NOT_PRIVATE')
+            raise ReadFault(self.prefix+'_ROOT_NOT_PRIVATE')
 
-    def apply_approved_video_import(self, approval_id):
+    def _apply_approved_staged_import(self,approval_id):
         token,digest=self._approval
         if approval_id!=token:
-            raise ReadFault('VIDEO_IMPORT_NOT_APPROVED')
+            raise ReadFault(self.prefix+'_NOT_APPROVED')
         with self._lock:
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._privacy()
@@ -83,43 +100,41 @@ class ApprovedVideoImportStore(ProjectStore):
                 asset_id=uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='cut-mcp-video-import-') as stage:
                     temp=Path(stage)
-                    source=temp/'source.mp4'
+                    source=temp/('source'+self.ext)
                     fd=self._media_import_fd
-                    name=token+'.mp4'
+                    name=token+self.ext
                     before=os.stat(name,dir_fd=fd,follow_symlinks=False)
                     if (not _ordinary(before) or before.st_uid!=os.geteuid()
-                        or stat.S_IMODE(before.st_mode)&0o077 or before.st_size>MAX_BYTES):
-                        raise ReadFault('VIDEO_IMPORT_SOURCE_UNAVAILABLE')
+                        or stat.S_IMODE(before.st_mode)&0o077 or before.st_size>self.max_bytes):
+                        raise ReadFault(self.prefix+'_SOURCE_UNAVAILABLE')
                     with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as origin, source.open('xb') as out:
                         if _signature(os.fstat(origin.fileno()))!=_signature(before):
-                            raise ReadFault('VIDEO_IMPORT_SOURCE_CHANGED')
-                        _copy_bytes(origin,out,before.st_size,MAX_BYTES)
+                            raise ReadFault(self.prefix+'_SOURCE_CHANGED')
+                        _copy_bytes(origin,out,before.st_size,self.max_bytes)
                         if _signature(os.fstat(origin.fileno()))!=_signature(before):
-                            raise ReadFault('VIDEO_IMPORT_SOURCE_CHANGED')
+                            raise ReadFault(self.prefix+'_SOURCE_CHANGED')
                     if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before):
-                        raise ReadFault('VIDEO_IMPORT_SOURCE_CHANGED')
-                    if _fingerprint(source)!=digest:raise ReadFault('VIDEO_IMPORT_DIGEST_MISMATCH')
-                    with source.open('rb') as stream:
-                        if stream.read(8)[4:]!=b'ftyp':raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
-                    _probe(source)
+                        raise ReadFault(self.prefix+'_SOURCE_CHANGED')
+                    if _fingerprint(source)!=digest:raise ReadFault(self.prefix+'_DIGEST_MISMATCH')
+                    proof=self._probe_source(source)
                     from server import store_media, write_json
-                    asset=store_media(source,asset_id,'승인된 영상.mp4',media_dir=temp,source_ext='.mp4',preview_timeout=8,private_mp4_import=True)
-                    payload=temp/(asset_id+'.mp4')
+                    asset=store_media(source,asset_id,self.label,media_dir=temp,source_ext=self.ext,preview_timeout=8,**{self.profile_kw:True})
+                    payload=temp/(asset_id+self.ext)
                     metadata=temp/(asset_id+'.json')
                     doc=json.loads(metadata.read_text(encoding='utf-8'))
                     if (type(doc) is not dict or {'previewFilename','previewUrl'} & doc.keys()
-                        or doc.get('filename')!=asset_id+'.mp4'
+                        or doc.get('filename')!=asset_id+self.ext
                         or any(doc.get(key)!=asset.get(key) for key in ('id','type','duration','width','height'))
-                        or asset.get('id')!=asset_id or asset.get('type')!='video'
-                        or not 0<asset.get('duration',0)<=MAX_DURATION or _fingerprint(payload)!=digest):
-                        raise ReadFault('VIDEO_IMPORT_UNSUPPORTED')
-                    doc['mcpApprovedVideoImport']=True
+                        or asset.get('id')!=asset_id or asset.get('type')!=self.kind
+                        or not self._matches(asset,proof) or _fingerprint(payload)!=digest):
+                        raise ReadFault(self.prefix+'_UNSUPPORTED')
+                    doc[self.marker]=True
                     write_json(metadata,doc)
-                    self._publish(asset_id,((payload,'.mp4',MAX_BYTES),(metadata,'.json',MAX_METADATA)))
+                    self._publish(asset_id,((payload,self.ext,self.max_bytes),(metadata,'.json',MAX_METADATA)))
             except ReadFault:raise
             except (ValueError,KeyError,TypeError,OverflowError,OSError,subprocess.SubprocessError):
-                raise ReadFault('VIDEO_IMPORT_UNSUPPORTED_OR_UNAVAILABLE') from None
-            return {key:asset[key] for key in ('id','duration','width','height')}
+                raise ReadFault(self.prefix+'_UNSUPPORTED_OR_UNAVAILABLE') from None
+            return {key:asset[key] for key in self.receipt_keys}
 
     def _publish(self,asset_id,entries):
         fd=self._media_fd
@@ -151,3 +166,8 @@ class ApprovedVideoImportStore(ProjectStore):
             for name,_ in pending:
                 try:os.unlink(name,dir_fd=fd)
                 except OSError:pass
+
+
+class ApprovedVideoImportStore(_ApprovedStagedImportStore):
+    def apply_approved_video_import(self,approval_id):
+        return self._apply_approved_staged_import(approval_id)

@@ -740,8 +740,13 @@
   const approvedText=(kr,en)=>locale()==='en-US'?en:kr;
   const approvedDialog=$('attach-approved-dialog');
   const approvedLabel=()=>{
-    approvedAttach.textContent=$('attach-approved-heading').textContent=approvedText('등록 영상 연결','Attach registered video');
-    $('attach-approved-label').textContent=approvedText('승인된 영상 ID','Approved video ID');
+    approvedAttach.textContent=$('attach-approved-heading').textContent=approvedText('등록 미디어 연결','Attach registered media');
+    $('attach-approved-label').textContent=approvedText('승인된 미디어 ID','Approved media ID');
+    $('attach-approved-kind-label').textContent=approvedText('미디어 유형','Media type');
+    for(const option of $('attach-approved-kind').options){
+      if(option.value==='video')option.textContent=approvedText('영상','Video');
+      if(option.value==='image')option.textContent=approvedText('이미지','Image');
+    }
     $('attach-approved-submit').textContent=approvedText('연결','Attach');
     $('attach-approved-cancel').textContent=approvedText('취소','Cancel');
   };
@@ -754,21 +759,23 @@
   $('attach-approved-form').addEventListener('submit',async ev=>{
     ev.preventDefault();
     if(importing||approvedAttach.disabled)return;
-    const id=$('attach-approved-id').value.trim();
+    const id=$('attach-approved-id').value.trim(), kind=$('attach-approved-kind').value;
+    const route=kind==='video'?'/api/assets/attach-approved-video':kind==='image'?'/api/assets/attach-approved-image':null;
+    if(!route)return;
     approvedDialog.close();
     if(!/^[0-9a-f]{32}$/.test(id)){
-      notify(approvedText('승인된 영상 ID 형식이 맞지 않아요.','Invalid approved video ID.'),true);return;
+      notify(approvedText('승인된 미디어 ID 형식이 맞지 않아요.','Invalid approved media ID.'),true);return;
     }
     if(project.assets.some(a=>a.id===id))return;
     const target=project, folder=mediaBin?.currentFolder();
     approvedAttach.disabled=true;
     try{
-      const {asset}=await json('/api/assets/attach-approved-video',{assetId:id});
-      if(target!==project || project.assets.some(a=>a.id===id))return;
+      const {asset}=await json(route,{assetId:id});
+      if(target!==project || asset?.id!==id || asset.type!==kind || project.assets.some(a=>a.id===id))return;
       mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
-      notify(approvedText('등록 영상을 프로젝트에 연결했어요.','Registered video attached.'));
+      notify(approvedText('등록 미디어를 프로젝트에 연결했어요.','Registered media attached.'));
     }catch{
-      notify(approvedText('승인된 등록 영상을 찾지 못했어요.','Approved registered video not found.'),true);
+      notify(approvedText('승인된 등록 미디어를 찾지 못했어요.','Approved registered media not found.'),true);
     }finally{approvedAttach.disabled=false;}
   });
   async function upload(files, colorConversion=null) {
