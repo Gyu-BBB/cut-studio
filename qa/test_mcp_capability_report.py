@@ -19,6 +19,7 @@ class CapabilityReportQA(unittest.TestCase):
             # Non-persisted placeholders: constructors validate shape only; no
             # approved tools are called. Every host starts with no media/project.
             args={
+                '--approve-track-insert-copy':('project','audio',rev),
                 '--approve-video-clip-retime-copy':('project','clip','v1',rev,'{"mode":"speed","rate_percent":125}'),
                 '--approve-export-range-marks-copy':('project','1','8',rev),
                 '--approve-av-assembly-copy':('project',rev,'{"video_track_id":"v1","audio_track_id":"a1","destination_start_frame":0,"shots":[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}],"pcm_source_slot":2,"pcm_source_in_sample":0,"pcm_source_out_sample_exclusive":1600}'),
@@ -85,7 +86,7 @@ class CapabilityReportQA(unittest.TestCase):
                         self.assertNotIn(PRIVATE_PATH,msg)
 
                 rows={m['startupFlag']:m for m in report['availableModes']}
-                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-frame-addresses','--enable-source-status',
+                self.assertEqual(set(rows),set(args)|{FLAG,'--enable-analysis-window','--enable-shot-sequence-preview','--enable-pcm-placement-preview','--enable-av-assembly-preview','--enable-export-range-marks-preview','--enable-video-clip-retime-preview','--enable-track-insert-preview','--enable-frame-addresses','--enable-source-status',
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
@@ -105,6 +106,7 @@ class CapabilityReportQA(unittest.TestCase):
                             'full_editor_feature_parity','remote_agent_and_provider_integration'):
                     self.assertEqual(gaps[key],'unavailable')
                 self.assertEqual(gaps['marker_edit'],'bounded')
+                self.assertEqual(gaps['empty_track_insertion'],'bounded')
                 self.assertEqual(gaps['ordinary_video_retime'],'bounded')
                 self.assertEqual(gaps['render_job_control'],'bounded')
                 self.assertEqual(gaps['source_frame_pixels'],'proof_only')
