@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+import frei0r_seatbelt
+
 from native_tone import GATE,MAX_BYTES,ToneError,_compatible,_env,_private_write,_read_owned,decode,encode
 
 ROOT=Path(__file__).resolve().parent
@@ -76,7 +78,9 @@ def checked():
 
 
 def available():
-    try:checked()
+    try:
+        if frei0r_seatbelt.required() and not frei0r_seatbelt.available():return False
+        checked()
     except ToneError:return False
     return True
 
@@ -109,7 +113,9 @@ def try_worker(width,height,rgba,root,*,frames=1,fps=1):
             _private_write(stage/'invert0r.so',body,0o600)
             script=stage/'worker.py';_private_write(script,code,0o600)
             clock=[str(frames),str(fps)] if frames>1 else []
-            return subprocess.run([sys.executable,'-I','-S','-B',str(script),str(width),str(height),*clock],
+            argv=[str(width),str(height),*clock]
+            command=frei0r_seatbelt.command(stage,[sys.executable,'-I','-S','-B',str(script),*argv],argv)
+            return subprocess.run(command,
                 cwd=stage,env=_env(stage),input=rgba,capture_output=True,timeout=2,check=False)
     except (OSError,subprocess.TimeoutExpired) as e:raise ToneError('engine') from e
 

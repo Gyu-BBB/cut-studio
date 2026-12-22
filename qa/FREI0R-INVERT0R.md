@@ -208,3 +208,44 @@ decoded MP4 frames without losing the active effect.
 This demonstrates isolation of a real plugin worker process failure in
 the supported Cut Studio pipeline, not a reproduced vendor defect or an
 OS sandbox.
+
+## Optional macOS Seatbelt isolation for the fixed worker
+
+Set `CUT_STUDIO_FREI0R_REQUIRE_SEATBELT=1` in the local server's launch
+environment to require the optional deny-default OS policy **for this
+one pinned Frei0r worker**. Unset it (or use 0) for the historic process
+boundary only. Other values are refused rather than silently ignoring
+a typo. If the legacy system command, fixed arm64 Homebrew framework
+Python layout, profile or existing registration cannot run, the effect
+fails; Cut Studio does not retry outside the policy. No OS, account,
+service or plugin install settings are changed. This is not applied to
+the separate Apple AU helpers or the Cut Studio server/FFmpeg.
+
+The optional mode denies network and file writes, runs the direct
+framework interpreter instead of its launcher stub and allows data reads
+only for Apple's shared library roots, that interpreter/standard library,
+and the two explicitly staged worker files. Literal root and scratch
+directory reads and selected ancestor metadata support process bootstrap;
+these do not allow reading descendant file data. Input/output still travel
+over the existing bounded pipes and output validation. No arbitrary bundle,
+Mach service or child-process creation is allowed by the profile. This
+uses the deprecated system sandbox-exec command (see its macOS man page
+and [Apple App Sandbox documentation](https://developer.apple.com/documentation/security/app-sandbox));
+it is a bounded opt-in on the tested machine, not a portable capability
+promise or a general isolation guarantee for untrusted code.
+
+On macOS 26.6, actual pinned module output remains exact while the confined
+worker was denied reading a synthetic sibling file, writing to sibling
+and own staging paths, and connecting to a private loopback listener.
+The same test without policy proved those generated targets reachable.
+Actual Mac Chrome still/short-video preview and export also passed with
+policy required; no change to saved source bytes and no extra Media asset.
+
+In disposable local test checkouts only:
+
+    PYTHONPATH=. CUT_STUDIO_QA_DISPOSABLE_FREI0R=1 nice -n 18 python3 -B qa/test_frei0r_seatbelt.py -v
+    CUT_STUDIO_FREI0R_REQUIRE_SEATBELT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 nice -n 18 node qa/test_frei0r_timeline_browser.cjs
+    CUT_STUDIO_FREI0R_REQUIRE_SEATBELT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 nice -n 18 node qa/test_frei0r_video_timeline_browser.cjs
+
+The earlier opt-in after-output SIGKILL/timeout regression is a separate
+process-recovery test, not a permission granted to a confined worker.
