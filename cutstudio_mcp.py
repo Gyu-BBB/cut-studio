@@ -3455,6 +3455,14 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+class ApprovedAudioImportReceipt(TypedDict):
+    id: ProjectId
+    duration: float
+    channels: Literal[1,2]
+    sampleRate: Literal[48000]
+    bitsPerSample: Literal[16,24]
+
+
 class ApprovedVideoImportReceipt(TypedDict):
     id: ProjectId
     duration: float
@@ -3499,6 +3507,8 @@ class ScopedToolServer(MCPServer):
     _contracts = {
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'apply_approved_audio_import': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_AUDIO_IMPORT_ARGUMENTS'),
         'apply_approved_video_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VIDEO_IMPORT_ARGUMENTS'),
         'apply_approved_project_package': (TypeAdapter(ApprovedPackageArguments),
@@ -3900,6 +3910,7 @@ def create_server(
     allow_sdr_white_balance_copy=False,
     allow_new_project=False,
     allow_package=False,
+    allow_audio_import=False,
     allow_video_import=False,
     allow_png_import=False,
     allow_sync_ripple_preview=False,
@@ -4068,6 +4079,7 @@ def create_server(
         allow_sdr_white_balance_copy,
         allow_new_project,
         allow_package,
+        allow_audio_import,
         allow_video_import,
         allow_png_import,
         allow_sync_ripple_preview,
@@ -4137,6 +4149,7 @@ def create_server(
         'Cut Studio Approved Ripple Trim Copy' if allow_ripple_trim_copy else
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Video Import' if allow_video_import else
         'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
@@ -4630,6 +4643,17 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_audio_import:
+        from mcp_approved_audio_import import ApprovedAudioImportStore
+        if not isinstance(store,ApprovedAudioImportStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_audio_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedAudioImportReceipt:
+            """Register one exact approved 48 kHz PCM16/24 WAV without returning audio contents."""
+            try:return store.apply_approved_audio_import(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_video_import:
@@ -6326,6 +6350,9 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-audio-import',nargs=2,action='append',
+                       metavar=('APPROVAL_ID','SOURCE_SHA256'),
+                       help='Register one private operator-staged 48 kHz PCM WAV whose exact SHA256 was approved.')
     modes.add_argument('--approve-video-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged MP4 whose exact SHA256 was approved.')
@@ -6726,6 +6753,11 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_audio_import is not None:
+            from mcp_approved_audio_import import ApprovedAudioImportStore
+            if len(args.approve_audio_import)!=1:
+                raise ReadFault('INVALID_AUDIO_IMPORT_APPROVAL')
+            store=ApprovedAudioImportStore(args.data_root,tuple(args.approve_audio_import[0]))
         elif args.approve_video_import is not None:
             from mcp_approved_video_import import ApprovedVideoImportStore
             if len(args.approve_video_import)!=1:
@@ -7451,6 +7483,7 @@ def main():
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
     try:create_server(store,allow_png_import=args.approve_png_import is not None,
+                      allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,
                       allow_package=args.approve_project_package is not None,
                       allow_new_project=args.approve_new_project is not None,

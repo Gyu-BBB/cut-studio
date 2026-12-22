@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -45,6 +45,7 @@ class CapabilityReport(TypedDict):
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
+    ('--approve-audio-import',('apply_approved_audio_import',),'approved_audio_import_only',True,True,'MED-03: exact operator-staged canonical 48 kHz PCM16/24 mono/stereo WAV, at most 30 seconds. Byte-identical private registration, opaque technical receipt, no source path/data.'),
     ('--approve-video-import',('apply_approved_video_import',),'approved_video_import_only',True,True,'One operator-staged 16 MiB H.264 MP4 with exact approved SHA256, no caller path, media bytes or preview URL in reply.'),
     ('--approve-project-package',('apply_approved_project_package',),'approved_package_only',True,True,'One exact saved revision and SHA256-approved registered MP4 in an owner-private native v1 archive; no output data or path returned.'),
     ('--approve-new-project',('apply_approved_new_project',),'approved_new_project_only',True,False,'One fixed 720p30 empty native project per explicit local startup in a private store; no overwrite or media use.'),

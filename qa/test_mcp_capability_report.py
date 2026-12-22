@@ -34,6 +34,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-png-import':('1'*32,'2'*64),
+                '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-video-import':('1'*32,'2'*64),
                 '--approve-project-package':('project',rev,'asset','1'*64),
                 '--approve-new-project':('720p30',),
@@ -232,7 +233,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertEqual(set(observed),set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
-                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-loudness-range-render-job','--approve-source-thumbnail','--approve-project-package','--approve-video-import','--approve-png-import'},flag)
+                    self.assertEqual(row['opensMedia'],flag in {'--approve-range-render','--approve-range-render-job','--approve-loudness-range-render-job','--approve-source-thumbnail','--approve-project-package','--approve-video-import','--approve-png-import','--approve-audio-import'},flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
                         {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job'}},flag)
                     if flag!=FLAG:

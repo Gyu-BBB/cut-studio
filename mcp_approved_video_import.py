@@ -171,3 +171,8 @@ class _ApprovedStagedImportStore(ProjectStore):
 class ApprovedVideoImportStore(_ApprovedStagedImportStore):
     def apply_approved_video_import(self,approval_id):
         return self._apply_approved_staged_import(approval_id)
+
+
+def publish_private_registration(store,asset_id,entries):
+    """Reuse the exact owner-private no-overwrite registration publisher."""
+    return _ApprovedStagedImportStore._publish(store,asset_id,entries)

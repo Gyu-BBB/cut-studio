@@ -713,13 +713,15 @@ def browser_aac(stream):
     return stream.get('codec_name')=='aac' and stream.get('profile')=='LC' and stream.get('channels') in (1,2)
 
 
-def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None, private_mp4_import=False, private_png_import=False):
+def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout=600,color_conversion=None,private_mp4_import=False,private_png_import=False,private_wav_import=False):
     media_dir=MEDIA if media_dir is None else media_dir
     ext=source_ext or Path(name).suffix.lower()
-    if (
-        private_mp4_import and (media_dir==MEDIA or ext!='.mp4' or private_png_import)
-        or private_png_import and (media_dir==MEDIA or ext!='.png')
-    ):
+    private_count=sum((private_mp4_import,private_png_import,private_wav_import))
+    if (private_count>1
+        or private_count and media_dir==MEDIA
+        or private_mp4_import and ext!='.mp4'
+        or private_png_import and ext!='.png'
+        or private_wav_import and ext!='.wav'):
         raise ValueError('Private media staging required')
     registration_input=private_mp4_input if private_mp4_import else file_input
     input_args=registration_input(ext)
@@ -802,7 +804,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         preview=f'{id_}-preview.m4a'
         output_args=['-map',f"0:{primary_audio['index']}",'-vn','-c:a','aac','-profile:a','aac_low','-ac','2','-b:a','160k','-movflags','+faststart']
     if preview:
-        if private_mp4_import or private_png_import:raise ValueError('Private registration cannot create a preview derivative')
+        if private_mp4_import or private_png_import or private_wav_import:raise ValueError('Private registration cannot create a preview derivative')
         temp_target=media_dir/preview
         try:
             rc=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-nostdin','-y',*(['-copyts'] if native_webm else []),*input_args,'-i',str(target),*output_args,str(temp_target)],capture_output=True,timeout=preview_timeout)
@@ -816,7 +818,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         asset['previewFilename']=preview
         asset['previewUrl']='/preview/'+id_
     write_json(media_dir/(id_+'.json'),asset)
-    if private_mp4_import or private_png_import:
+    if private_mp4_import or private_png_import or private_wav_import:
         return {k:v for k,v in asset.items() if k not in ("filename","previewFilename")}
     return asset_public(asset)
 
@@ -3029,6 +3031,19 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('not approved')
                 except (OSError,ValueError,KeyError,TypeError):
                     return self.payload(404,{'error':'승인된 등록 영상을 찾지 못했어요.'})
+                return self.payload(200,{'asset':asset_public(asset)})
+            if self.path=='/api/assets/attach-approved-audio':
+                request=json.loads(self.data(1000))
+                ident=request.get('assetId') if type(request) is dict and set(request)=={'assetId'} else None
+                if not isinstance(ident,str) or not re.fullmatch(r'[0-9a-f]{32}',ident):
+                    return self.payload(400,{'error':'승인된 오디오 ID 형식이 맞지 않아요.'})
+                try:
+                    asset,source=read_asset(ident)
+                    if (asset.get('mcpApprovedAudioImport') is not True or asset.get('type')!='audio'
+                        or source.suffix!='.wav' or not source.is_file()):
+                        raise ValueError('not approved')
+                except (OSError,ValueError,KeyError,TypeError):
+                    return self.payload(404,{'error':'승인된 등록 오디오를 찾지 못했어요.'})
                 return self.payload(200,{'asset':asset_public(asset)})
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))
