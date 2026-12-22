@@ -392,3 +392,9 @@
 .layer-entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
 .layer-children{margin:6px 0 0 28px}
 .layer-children li{overflow-wrap:anywhere}
+
+#paint-stroke-sheet{margin:8px 14px 0}
+#paint-strokes{max-height:112px;overflow:auto;margin:6px 0;padding-left:26px}
+#paint-strokes li>button{margin-left:12px}
+#paint-sheet.is-stroke-edit{background-color:#303137;background-image:repeating-conic-gradient(#45464b 0 25%,transparent 0 50%);background-size:16px 16px}
+.edit-brush-layer{margin:10px 14px}

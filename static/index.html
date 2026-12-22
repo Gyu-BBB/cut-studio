@@ -178,9 +178,10 @@
     <label>브러시 색<input type="color" id="paint-color" value="#ffffff"></label>
     <label>크기 (px)<input type="range" id="paint-size" min="2" max="180" value="22"></label>
     <label><input type="checkbox" id="paint-eraser">지우개</label>
-    <button id="paint-undo">획 실행 취소</button>
+    <button id="paint-undo" type="button">획 실행 취소</button>
   </div>
   <div id="paint-sheet"><canvas id="paint-backdrop" aria-hidden="true"></canvas><canvas id="paint-ink" aria-label="브러시 그리기 영역"></canvas></div>
+  <details id="paint-stroke-sheet"><summary>저장되는 브러시 획</summary><ol id="paint-strokes" aria-label="브러시 획 목록"></ol></details>
   <div class="paint-actions"><span id="paint-status" role="status"></span><button class="primary" id="paint-add">그래픽 레이어 추가</button></div>
 </dialog>
 <dialog id="poly-dialog" aria-labelledby="poly-heading">

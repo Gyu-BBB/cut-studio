@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import project_package, project_migration
+import project_package, project_migration, brush_strokes
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
@@ -630,6 +630,9 @@ def validate(d, *, isolated_assets=None):
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
                'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),1,0,2),'brightness':number(c.get('brightness'),0,-.5,.5)}
+        if 'brushDocument' in c:
+            if kind!='image':raise ValueError(brush_strokes.INVALID)
+            patch['brushDocument']=brush_strokes.normalize(c['brushDocument'],a)
         if retime:patch.update(retime[1])
         for k in ('cropLeft','cropRight','cropTop','cropBottom'):
             patch[k]=number(c.get(k),0,0,.45)

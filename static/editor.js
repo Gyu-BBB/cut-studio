@@ -1209,6 +1209,7 @@
     };
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
+  let editBrushLayer=()=>{};
   function renderInspector(){
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
@@ -1219,6 +1220,11 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
+    if(clip?.kind==='image'&&clip.brushDocument){
+      const button=el('button','edit-brush-layer',tr('브러시 획 편집'));
+      button.id='paint-edit';button.type='button';button.addEventListener('click',()=>editBrushLayer(clip.id));
+      $('inspector').append(button);
+    }
   }
   function renderAll(){
     audioMeter?.syncTracks(project.tracks);
@@ -2010,9 +2016,15 @@
     const size=$('paint-size'), eraser=$('paint-eraser'), color=$('paint-color');
     window.CutStudioASE?.bind(color);
     window.CutStudioASE?.mount();
-    const add=$('paint-add'), undoStroke=$('paint-undo'), status=$('paint-status');
-    let strokes=[], current=null, pending=false, openedTime=0, openedProject=null;
-    const update=()=>{undoStroke.disabled=pending||!strokes.length;add.disabled=pending||!strokes.some(s=>!s.erase);};
+    const add=$('paint-add'), undoStroke=$('paint-undo'), status=$('paint-status'), list=$('paint-strokes');
+    const MAX_STROKES=100, MAX_POINTS=10000, MAX_STROKE_POINTS=2000;
+    let strokes=[], current=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
+    const update=()=>{
+      undoStroke.disabled=pending||!!current||!strokes.length;
+      add.disabled=pending||!!current||(!editId&&!strokes.some(s=>!s.erase));
+      $('paint-close').disabled=pending;
+      for(const button of list.querySelectorAll('button'))button.disabled=pending||!!current;
+    };
     const brushStroke=(s,a,b)=>{
       brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
       brush.strokeStyle=brush.fillStyle=s.color;
@@ -2021,57 +2033,106 @@
       if(!a){brush.arc(b[0],b[1],s.width/2,0,Math.PI*2);brush.fill();}
       else{brush.moveTo(a[0],a[1]);brush.lineTo(b[0],b[1]);brush.stroke();}
     };
+    function strokeList(){
+      list.replaceChildren();
+      for(const [index,s] of strokes.entries()){
+        const row=el('li'), label=el('span',null,tr(s.erase?'지우개 획 {0}':'브러시 획 {0}',index+1)+' · '+s.color);
+        const remove=el('button','paint-remove-stroke',tr('삭제'));remove.type='button';
+        remove.setAttribute('aria-label',tr('획 {0} 삭제',index+1));
+        remove.addEventListener('click',()=>{
+          if(pending||current)return;
+          strokes.splice(index,1);redraw();strokeList();
+          list.querySelectorAll('button')[Math.min(index,strokes.length-1)]?.focus();
+        });
+        row.append(label,remove);list.append(row);
+      }
+      update();
+    }
     function redraw(){
       brush.clearRect(0,0,ink.width,ink.height);
-      for(const s of strokes)s.points.forEach((pt,i)=>brushStroke(s,s.points[i-1],pt));
+      pointCount=0;
+      for(const s of strokes){
+        pointCount+=s.points.length;
+        s.points.forEach((pt,i)=>brushStroke(s,s.points[i-1],pt));
+      }
       update();
     }
     const point=e=>{
       const r=ink.getBoundingClientRect();
-      return [limit((e.clientX-r.left)*ink.width/r.width,0,ink.width),limit((e.clientY-r.top)*ink.height/r.height,0,ink.height)];
+      return [limit((e.clientX-r.left)*ink.width/r.width,0,ink.width),limit((e.clientY-r.top)*ink.height/r.height,0,ink.height)]
+        .map(v=>Number(v.toFixed(3)));
     };
-    button('paint-layer',()=>{
+    function openBrush(id=null){
       if(dialog.open)return;
-      if(!project.tracks.some(t=>t.type==='visual'&&!t.locked)){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return;}
-      stop(); openedProject=project.id; openedTime=playhead;
+      const clip=id&&project.clips.find(c=>c.id===id);
+      if(id&&(!clip?.brushDocument||clipLocked(clip)))return;
+      if(!id&&!project.tracks.some(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked)){notify('같은 종류의 편집 가능한 트랙을 먼저 만드세요.',true);return;}
+      stop();openedProject=project.id;openedTime=playhead;editId=id;
       const max=1920, factor=Math.min(1,max/Math.max(preview.width,preview.height));
-      ink.width=bg.width=Math.round(preview.width*factor);ink.height=bg.height=Math.round(preview.height*factor);
-      under.drawImage(preview,0,0,bg.width,bg.height);
+      const doc=clip?.brushDocument;
+      ink.width=bg.width=doc?.width??Math.round(preview.width*factor);ink.height=bg.height=doc?.height??Math.round(preview.height*factor);
+      if(!doc)under.drawImage(preview,0,0,bg.width,bg.height);
+      $('paint-sheet').classList.toggle('is-stroke-edit',!!doc);
       $('paint-sheet').style.setProperty('--paint-aspect',ink.width+'/'+ink.height);
       $('paint-sheet').style.setProperty('--paint-ratio',ink.width/ink.height);
-      strokes=[];current=null;pending=false;status.textContent='';update();
-      dialog.showModal();
-    });
+      $('paint-stroke-sheet').open=!!doc;
+      strokes=doc?clone(doc.strokes):[];pointer=null;current=null;pending=false;status.textContent='';
+      add.textContent=tr(doc?'획 변경 적용':'그래픽 레이어 추가');
+      redraw();strokeList();dialog.showModal();
+    }
+    editBrushLayer=openBrush;
+    button('paint-layer',()=>openBrush());
     button('paint-close',()=>{if(!pending)dialog.close();});
     dialog.addEventListener('cancel',ev=>{if(pending)ev.preventDefault();});
     ink.addEventListener('pointerdown',e=>{
-      if(pending||current||e.button!==0||strokes.length>=100)return;
+      if(pending||current||e.button!==0)return;
+      if(strokes.length>=MAX_STROKES||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
       const coord=point(e);
-      current={id:e.pointerId,erase:eraser.checked,width:Number(size.value)*ink.width/preview.width,color:color.value,points:[coord]};
-      strokes.push(current);ink.setPointerCapture(e.pointerId);brushStroke(current,null,coord);update();
+      current={erase:eraser.checked,width:Number(limit(Number(size.value)*ink.width/preview.width,.5,180).toFixed(3)),color:color.value,points:[coord]};
+      pointer=e.pointerId;pointCount++;strokes.push(current);ink.setPointerCapture(pointer);brushStroke(current,null,coord);strokeList();
     });
     ink.addEventListener('pointermove',e=>{
-      if(current?.id!==e.pointerId||current.points.length>=4000)return;
-      const p=point(e);brushStroke(current,current.points.at(-1),p);current.points.push(p);
+      if(!current||pointer!==e.pointerId)return;
+      if(current.points.length>=MAX_STROKE_POINTS||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
+      const p=point(e);brushStroke(current,current.points.at(-1),p);current.points.push(p);pointCount++;
     });
     for(const key of ['pointerup','lostpointercapture','pointercancel'])
-      ink.addEventListener(key,e=>{if(current?.id===e.pointerId)current=null;});
-    undoStroke.addEventListener('click',()=>{if(!pending&&!current){strokes.pop();redraw();}});
+      ink.addEventListener(key,e=>{if(pointer===e.pointerId){pointer=null;current=null;update();}});
+    undoStroke.addEventListener('click',()=>{if(!pending&&!current){strokes.pop();redraw();strokeList();}});
     add.addEventListener('click',async()=>{
-      if(pending||current||!strokes.some(s=>!s.erase)||project.id!==openedProject)return;
+      if(add.disabled||pending||current||project.id!==openedProject)return;
+      const editing=editId&&project.clips.find(c=>c.id===editId);
+      const track=editing?project.tracks.find(t=>t.id===editing.trackId&&!t.locked):
+          [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.muted&&!t.locked)
+          ??[...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.locked);
+      const old=editing?.assetId;
+      const match=old&&!project.clips.some(c=>c.id!==editId&&c.assetId===old);
+      if(!track||editId&&!editing){status.textContent=tr('같은 종류의 편집 가능한 트랙을 먼저 만드세요.');return;}
+      if((!match&&project.assets.length>=500)||(!editing&&project.clips.length>=180)){status.textContent=tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.');return;}
       pending=true;update();
       try{
+        redraw();
+        const documentData={version:1,width:ink.width,height:ink.height,strokes:clone(strokes)};
         const blob=await new Promise(resolve=>ink.toBlob(resolve,'image/png'));
         if(!blob)throw Error(tr('요청을 마치지 못했어요.'));
         const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('브러시 레이어')+'.png')});
-        const track=[...project.tracks].reverse().find(t=>t.type==='visual'&&!t.muted&&!t.locked)??[...project.tracks].reverse().find(t=>t.type==='visual'&&!t.locked);
-        if(!track)throw Error('같은 종류의 편집 가능한 트랙을 먼저 만드세요.');
+        if(project.id!==openedProject||!dialog.open||track.locked||editing&&!project.clips.includes(editing))return;
         mutate(()=>{
           project.assets.push(asset);
-          const item=normaliseClip({...baseClip(),id:uid(),trackId:track.id,assetId:asset.id,kind:'image',start:openedTime,duration:4});
-          project.clips.push(item);selected=item.id;activeTrack=track.id;
+          if(editing){
+            editing.assetId=asset.id;editing.brushDocument=documentData;
+            if(match){
+              project.assets=project.assets.filter(a=>a.id!==old);
+              const folders=project.mediaBin?.assignments;
+              if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
+            }
+            selected=editing.id;activeTrack=editing.trackId;
+          }else{
+            const item=normaliseClip({...baseClip(),id:uid(),trackId:track.id,assetId:asset.id,kind:'image',start:openedTime,duration:4,brushDocument:documentData});
+            project.clips.push(item);selected=item.id;activeTrack=track.id;
+          }
         });
-        notify('브러시 레이어를 추가했어요.');dialog.close();
+        notify(editing?'브러시 획을 수정했어요.':'브러시 레이어를 추가했어요.');dialog.close();
       }catch(e){status.textContent=translateError(e.message);}
       finally{pending=false;update();}
     });

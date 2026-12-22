@@ -1,0 +1,39 @@
+"""Bounded, non-executable brush stroke documents stored on native image clips."""
+import math
+import re
+
+MAX_STROKES=100
+MAX_POINTS=10_000
+MAX_STROKE_POINTS=2_000
+INVALID='브러시 획 데이터가 지원 범위를 벗어났어요.'
+COLOR=re.compile(r'#[0-9a-fA-F]{6}')
+
+def _inside(x, lo, hi):
+    return type(x) in (int,float) and lo<=x<=hi and math.isfinite(x)
+
+def normalize(doc, asset):
+    if (type(doc) is not dict or set(doc)!={'version','width','height','strokes'}
+        or type(doc['version']) is not int or doc['version']!=1
+        or asset is None or asset.get('type')!='image'):
+        raise ValueError(INVALID)
+    w,h=doc['width'],doc['height']
+    if (type(w) is not int or type(h) is not int or not 1<=w<=1920 or not 1<=h<=1920
+        or (w,h)!=(asset.get('width'),asset.get('height'))):
+        raise ValueError(INVALID)
+    source=doc['strokes']
+    if type(source) is not list or len(source)>MAX_STROKES:
+        raise ValueError(INVALID)
+    total=0; strokes=[]
+    for stroke in source:
+        if (type(stroke) is not dict or set(stroke)!={'erase','width','color','points'}
+            or type(stroke['erase']) is not bool or not _inside(stroke['width'],.5,180)
+            or type(stroke['color']) is not str or not COLOR.fullmatch(stroke['color'])):
+            raise ValueError(INVALID)
+        pts=stroke['points']
+        if type(pts) is not list or not 1<=len(pts)<=MAX_STROKE_POINTS:
+            raise ValueError(INVALID)
+        total+=len(pts)
+        if total>MAX_POINTS or any(type(pt) is not list or len(pt)!=2 or not _inside(pt[0],0,w) or not _inside(pt[1],0,h) for pt in pts):
+            raise ValueError(INVALID)
+        strokes.append({'erase':stroke['erase'],'width':stroke['width'],'color':stroke['color'],'points':[p.copy() for p in pts]})
+    return {'version':1,'width':w,'height':h,'strokes':strokes}
