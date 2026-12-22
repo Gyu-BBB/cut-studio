@@ -1852,13 +1852,18 @@ def render_rec709_trim_crop(project,spec,token):
     progress=lambda **values:update_task(token,**values)
     if not progress(state='rendering',percent=0):return
     try:
-        aid,_,count,native,_=spec
-        _,source=read_asset(aid)
-        base=(aid,rec709_trim_crop.FPS,native,rec709_trim_crop.DIMS)
-        audio=rec709_export.verify(source,base,FFPROBE,file_input)
+        paths=[]; sounds=[]; count=0; checked={}
+        for aid,_,length,native,_ in spec:
+            if aid not in checked:
+                _,source=read_asset(aid)
+                base=(aid,rec709_trim_crop.FPS,native,rec709_trim_crop.DIMS)
+                checked[aid]=(source,rec709_export.verify(source,base,FFPROBE,file_input))
+            source,sound=checked[aid]
+            paths.append(source);sounds.append(sound);count+=length
+        audio=rec709_trim_crop.common_audio(sounds)
         with tempfile.TemporaryDirectory(prefix='cut-rec709-trim-',dir=DATA) as work:
             result=Path(work)/'rec709.mp4'
-            args=rec709_trim_crop.command(FFMPEG,source,result,spec,audio,file_input)
+            args=rec709_trim_crop.command(FFMPEG,paths,result,spec,audio,file_input)
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
                 proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -1870,7 +1875,7 @@ def render_rec709_trim_crop(project,spec,token):
             finally:
                 with LOCK:ACTIVE_RENDER.pop(token,None)
             if not progress(percent=75):return
-            check=(aid,rec709_trim_crop.FPS,count,rec709_trim_crop.DIMS)
+            check=(spec[0][0],rec709_trim_crop.FPS,count,rec709_trim_crop.DIMS)
             if rc or rec709_export.verify(result,check,FFPROBE,file_input)!=audio:
                 raise ValueError(rec709_export.OUTPUT)
             title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'Rec.709'
