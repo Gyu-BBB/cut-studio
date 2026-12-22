@@ -178,6 +178,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-title-spacing-copy':('project','clip','v1','34',rev),
                 '--approve-image-outline-width-copy':('project','clip','v1','12',rev),
                 '--approve-layer-blend-mode-copy':('project','clip','v1','multiply',rev),
+                '--approve-title-font-availability':('project','clip','v1',rev),
                 '--approve-title-font-copy':('project','clip','v1','Georgia',rev),
                 '--approve-title-size-copy':('project','clip','v1','112',rev),
                 '--approve-title-color-copy':('project','clip','v1','#0a22ff',rev),

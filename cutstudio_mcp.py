@@ -3269,6 +3269,27 @@ class LayerBlendModeCopy(LayerBlendModeFields):
 
 
 
+class TitleFontAvailabilityArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    expected_revision: Revision
+
+
+class TitleFontAvailability(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_title_font_availability']
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    status: Literal['available','outside_native_catalog','native_font_file_missing']
+    previewWhenVisible: Literal['requested_family','temporary_native_fallback']
+    outputWhenVisible: Literal['available_for_this_title','requires_explicit_replacement']
+    fontFileImported: Literal[False]
+    rendered: Literal[False]
+
+
 class TitleFontArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -5682,6 +5703,7 @@ class ScopedToolServer(MCPServer):
         'apply_approved_image_outline_width_copy': (TypeAdapter(ImageOutlineWidthArguments),ImageOutlineWidthArguments.__required_keys__, 'INVALID_IMAGE_OUTLINE_WIDTH_COPY_ARGUMENTS'),
         'preview_layer_blend_mode': (TypeAdapter(LayerBlendModeArguments),LayerBlendModeArguments.__required_keys__, 'INVALID_LAYER_BLEND_MODE_PREVIEW_ARGUMENTS'),
         'apply_approved_layer_blend_mode_copy': (TypeAdapter(LayerBlendModeArguments),LayerBlendModeArguments.__required_keys__, 'INVALID_LAYER_BLEND_MODE_COPY_ARGUMENTS'),
+        'inspect_approved_title_font_availability': (TypeAdapter(TitleFontAvailabilityArguments),TitleFontAvailabilityArguments.__required_keys__, 'INVALID_TITLE_FONT_AVAILABILITY_ARGUMENTS'),
         'preview_title_font': (TypeAdapter(TitleFontArguments),TitleFontArguments.__required_keys__, 'INVALID_TITLE_FONT_PREVIEW_ARGUMENTS'),
         'apply_approved_title_font_copy': (TypeAdapter(TitleFontArguments),TitleFontArguments.__required_keys__, 'INVALID_TITLE_FONT_COPY_ARGUMENTS'),
         'preview_title_color': (TypeAdapter(TitleColorArguments),TitleColorArguments.__required_keys__, 'INVALID_TITLE_COLOR_PREVIEW_ARGUMENTS'),
@@ -6117,6 +6139,7 @@ def create_server(
     allow_title_spacing_copy=False,
     allow_sdr_exposure_preview=False,
     allow_sdr_exposure_copy=False,
+    allow_title_font_availability=False,
     allow_title_font_preview=False,
     allow_title_font_copy=False,
     allow_sdr_white_balance_preview=False,
@@ -6392,6 +6415,7 @@ def create_server(
         allow_title_spacing_copy,
         allow_sdr_exposure_preview,
         allow_sdr_exposure_copy,
+        allow_title_font_availability,
         allow_title_font_preview,
         allow_title_font_copy,
         allow_sdr_white_balance_preview,
@@ -6571,6 +6595,7 @@ def create_server(
         'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
+        'Cut Studio Approved Title Font Availability' if allow_title_font_availability else
         'Cut Studio Approved Title Font Copy' if allow_title_font_copy else
         'Cut Studio Approved SDR Exposure Copy' if allow_sdr_exposure_copy else
         'Cut Studio Approved SRT Import Copy' if allow_srt_import_copy else
@@ -9114,6 +9139,17 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,blend_mode,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_title_font_availability:
+        from mcp_title_font_availability import ApprovedTitleFontAvailabilityStore
+        if not isinstance(store,ApprovedTitleFontAvailabilityStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_title_font_availability(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                     expected_revision:Revision)->TitleFontAvailability:
+            """Report one exact saved title's native font availability without returning family names or title content."""
+            try:return store.inspect(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_title_font_preview or allow_title_font_copy:
         from mcp_title_font import preview_saved
 
@@ -10543,6 +10579,9 @@ def main():
                        help='Allow one exact blend mode (normal, multiply, screen or overlay) in a new project only.')
     modes.add_argument('--enable-title-font-preview',action='store_true',
                        help='Enable native title font family preview for the exact revision, without title content.')
+    modes.add_argument('--approve-title-font-availability',nargs=4,action='append',
+                       metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Inspect one exact title font dependency in the native catalog without importing fonts.')
     modes.add_argument('--approve-title-font-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','FONT_FAMILY','REVISION'),
                        help='Allow one exact font family in a new project only.')
@@ -11713,6 +11752,10 @@ def main():
             if len(args.approve_layer_blend_mode_copy)!=1:
                 raise ReadFault('INVALID_LAYER_BLEND_MODE_COPY_APPROVAL')
             store=ApprovedLayerBlendModeCopyStore(args.data_root,tuple(args.approve_layer_blend_mode_copy[0]))
+        elif args.approve_title_font_availability is not None:
+            from mcp_title_font_availability import ApprovedTitleFontAvailabilityStore
+            if len(args.approve_title_font_availability)!=1:raise ReadFault('INVALID_TITLE_FONT_AVAILABILITY_APPROVAL')
+            store=ApprovedTitleFontAvailabilityStore(args.data_root,tuple(args.approve_title_font_availability[0]))
         elif args.approve_title_font_copy is not None:
             from mcp_title_font import ApprovedTitleFontCopyStore
             if len(args.approve_title_font_copy)!=1:
@@ -12183,6 +12226,7 @@ def main():
                       allow_image_outline_width_copy=args.approve_image_outline_width_copy is not None,
                       allow_layer_blend_mode_preview=args.enable_layer_blend_mode_preview,
                       allow_layer_blend_mode_copy=args.approve_layer_blend_mode_copy is not None,
+                      allow_title_font_availability=args.approve_title_font_availability is not None,
                       allow_title_font_preview=args.enable_title_font_preview,
                       allow_title_font_copy=args.approve_title_font_copy is not None,
                       allow_title_color_preview=args.enable_title_color_preview,

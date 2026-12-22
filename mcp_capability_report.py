@@ -182,6 +182,7 @@ MODES=(
     ('--enable-layer-blend-mode-preview',('preview_layer_blend_mode',),'read_only',False,False,'Exact native image layer blend mode preview (normal, multiply, screen or overlay), without opening assets.'),
     ('--approve-layer-blend-mode-copy',('preview_layer_blend_mode','apply_approved_layer_blend_mode_copy'),'approved_copy_only',True,False,'One exact image layer blend mode in a new private copy; no asset input or exposure.'),
     ('--enable-title-font-preview',('preview_title_font',),'read_only',False,False,'Exact native title font family preview (built-in system fonts only), without disclosing text.'),
+    ('--approve-title-font-availability',('inspect_approved_title_font_availability',),'read_only',True,False,'XCH-18: report exact saved title native-catalog status without font labels, paths, payloads, imports, or rendering.'),
     ('--approve-title-font-copy',('preview_title_font','apply_approved_title_font_copy'),'approved_copy_only',True,False,'One exact title font family in a new private copy; no text input or exposure.'),
     ('--enable-title-color-preview',('preview_title_color',),'read_only',False,False,'Exact opaque six-digit RGB preview for an ordinary title without label disclosure.'),
     ('--approve-title-color-copy',('preview_title_color','apply_approved_title_color_copy'),'approved_copy_only',True,False,'One exact title RGB color in a new project; no title text acceptance or disclosure.'),
