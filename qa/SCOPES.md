@@ -11,3 +11,20 @@ The RGB histogram uses all 256 full-range RGB display-code bins separately for R
 All modes read 180×100 pixels. The scope renders roughly eight times per second during playback and roughly four while paused to react to edits and seeks. It does not sample while the panel or document is hidden. Histogram/vectors use nearest-neighbor test sampling to avoid inventing mixed code values at a downsampled patch boundary; old waveform/parade sampling remains unchanged.
 
 Mac verification: `PUPPETEER_CORE=/path/to/puppeteer-core node qa/vector_histogram_browser.cjs` opens an isolated Cut Studio in real Chrome, creates a timeline of known RGB patches, and compares Canvas pixels with independently calculated histogram bins and Cb/Cr positions. The checks cover shared histogram heights and an empty bin, all three channel traces, neutral center, the 75% green reference marker, a frame change during actual playback, paused seek, Korean/English labels, waveform/parade accessibility, and closing the panel without JS errors. Color handling beyond the viewer's rendered 8-bit RGB and output-file consistency were not tested.
+
+### Bounded local MCP composed-frame histogram
+
+Enable `--approve-frame-histogram PROJECT FRAME ASSET REVISION SOURCE_SHA256`.
+`get_approved_frame_histogram` checks exact project, frame, saved revision and
+operator-bound source digest. It supports one short opaque silent H.264 720p30
+composite within the private render constraints, with the approved source staged
+and checked before decoding. It uses a temporary one-frame native PNG render.
+Only the 180×100 nearest-neighbor sample's per-channel counts and dominant
+codes leave the tool; no image, local path or export is published. Ties pick
+the lowest code as in the browser. This is not vectorscope, display calibration,
+general viewer/export equivalence, HDR, broadcast range or encoder QC.
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_histogram_browser.cjs`
+compares all 768 counts with the actual Mac Chrome viewer on known black/white
+patches and checks the actual native scope plot. The independent RGB PNG
+math test verifies distinct channel codes, a tied red peak and exact counts.

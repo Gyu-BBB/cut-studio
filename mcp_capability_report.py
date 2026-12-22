@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -232,6 +232,7 @@ MODES=(
     ('--approve-loudness-range-render-job',('start_approved_range_render_job','get_approved_range_render_job','cancel_approved_range_render_job'),'approved_render_proof',True,True,'AUD-06: exact local H.264/AAC MP4 job up to 180 frames with operator-pinned native EBU R128 target and true-peak ceiling; native verification before private publication. No WAV normalization.'),
     ('--approve-range-render-job',('start_approved_range_render_job','get_approved_range_render_job','cancel_approved_range_render_job'),'approved_render_proof',True,True,'One exact 720p30 SDR H.264 MP4 or 48 kHz stereo PCM24 WAV job up to 300 frames, standard ProRes 422 MOV up to 60 frames, alpha ProRes 4444 MOV up to 30 frames, or one RGBA timeline PNG; native progress and cancellation before verified private publication.'),
     ('--approve-range-render',('render_approved_range','get_approved_range_render_status'),'approved_render_proof',True,True,'One short synthetic SDR H.264 MP4 range and in-process publication receipt; no live job progress or cancellation.'),
+    ('--approve-frame-histogram',('get_approved_frame_histogram',),'approved_rgb_histogram_read_only',True,True,'COL-09: one exact approved short native opaque 720p30 composite, 180×100 nearest sampled RGB 8-bit code counts only. No image, paths, vectors, or HDR.'),
     ('--approve-clip-waveform',('get_approved_clip_waveform',),'approved_waveform_read_only',True,True,'AUD-03: one exact saved standalone clip window up to 1 second, SHA-pinned small registered PCM WAV, at most 320 native source min/max bins. No samples, path or output file.'),
     ('--approve-source-thumbnail',('get_approved_source_thumbnail',),'approved_thumbnail_proof',True,True,'One exact approved synthetic source frame decoded as small PNG; no composed timeline image.'),
 )

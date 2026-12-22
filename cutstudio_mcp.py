@@ -115,6 +115,23 @@ class CaptionDiagnostics(TypedDict):
 FrameSamples=Annotated[list[Frame],Field(min_length=1,max_length=MAX_FRAMES,strict=True)]
 
 
+class ApprovedHistogramArguments(TypedDict):
+    project_id: ProjectId
+    timeline_frame: Frame
+    expected_revision: Revision
+
+
+class ApprovedHistogram(TypedDict):
+    kind: Literal['approved_frame_rgb_histogram']
+    timelineFrame: int
+    fps: Literal[30]
+    sampleWidth: Literal[180]
+    sampleHeight: Literal[100]
+    dominantRGB: list[int]
+    rgbCounts: list[list[int]]
+    basis: Literal['native_opaque_sdr_composite_8bit']
+
+
 class ApprovedWaveformArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -4215,6 +4232,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
+        'get_approved_frame_histogram': (TypeAdapter(ApprovedHistogramArguments),
+            ApprovedHistogramArguments.__required_keys__, 'INVALID_HISTOGRAM_ARGUMENTS'),
         'get_approved_clip_waveform': (TypeAdapter(ApprovedWaveformArguments),
             ApprovedWaveformArguments.__required_keys__, 'INVALID_WAVEFORM_ARGUMENTS'),
         'get_approved_source_thumbnail': (TypeAdapter(ApprovedThumbnailArguments),
@@ -4282,6 +4301,7 @@ def create_server(
     allow_copy_approval_preview=False,
     allow_range_compatibility=False,
     allow_frame_addresses=False,
+    allow_histogram=False,
     allow_waveform=False,
     allow_thumbnail=False,
     allow_trim_copy=False,
@@ -4474,6 +4494,7 @@ def create_server(
         allow_copy_approval_preview,
         allow_range_compatibility,
         allow_frame_addresses,
+        allow_histogram,
         allow_waveform,
         allow_thumbnail,
         allow_trim_copy,
@@ -6939,6 +6960,16 @@ def create_server(
             try:return store.apply_approved_marker_copy(project_id,frame,marker_kind,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_histogram:
+        from mcp_approved_histogram import ApprovedHistogramStore
+        if not isinstance(store,ApprovedHistogramStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def get_approved_frame_histogram(project_id:ProjectId,timeline_frame:Frame,expected_revision:Revision)->ApprovedHistogram:
+            """Measure a single approved native 8-bit opaque composite, returning RGB histogram counts only."""
+            try:return store.get_approved_frame_histogram(project_id,timeline_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_waveform:
         from mcp_approved_waveform import ApprovedWaveformStore
         if not isinstance(store,ApprovedWaveformStore):raise TypeError('Explicit operator opt-in required')
@@ -7599,6 +7630,9 @@ def main():
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
+    modes.add_argument('--approve-frame-histogram',nargs=5,action='append',
+                       metavar=('PROJECT_ID','FRAME','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='Measure one approved short native opaque SDR composite, RGB histogram counts only.')
     modes.add_argument('--approve-clip-waveform',nargs=7,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','ASSET_ID','IN','OUT','REVISION','SOURCE_SHA256'),
                        help='Read one native source waveform for a 1-second or shorter standalone clip at an exact saved revision.')
@@ -7708,6 +7742,14 @@ def main():
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
+        elif args.approve_frame_histogram is not None:
+            from mcp_approved_histogram import ApprovedHistogramStore
+            if len(args.approve_frame_histogram)!=1:
+                raise ReadFault('INVALID_HISTOGRAM_APPROVAL')
+            pid,frame,aid,revision,digest=args.approve_frame_histogram[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>2:
+                raise ReadFault('INVALID_HISTOGRAM_APPROVAL')
+            store=ApprovedHistogramStore(args.data_root,(pid,int(frame),aid,revision,digest))
         elif args.approve_clip_waveform is not None:
             from mcp_approved_waveform import ApprovedWaveformStore
             if len(args.approve_clip_waveform)!=1:
@@ -8479,6 +8521,7 @@ def main():
                       allow_range_compatibility=args.enable_range_compatibility,
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
+                      allow_histogram=args.approve_frame_histogram is not None,
                       allow_waveform=args.approve_clip_waveform is not None,
                       allow_thumbnail=args.approve_source_thumbnail is not None,
                       allow_trim_copy=args.approve_trim_copy is not None,
