@@ -42,15 +42,6 @@ window.CutStudioCaptions=(()=>{
     }
     return rows.sort((a,b)=>a.start-b.start);
   }
-  function stamp(n){
-    const p=(x,w=2)=>String(x).padStart(w,'0'), ms=Math.max(0,Math.round(n*1000)), s=Math.floor(ms/1000);
-    return p(Math.floor(s/3600))+':'+p(Math.floor(s/60)%60)+':'+p(s%60)+','+p(ms%1000,3);
-  }
-  function encode(p){
-    const tracks=new Set(p.tracks.filter(t=>t.role==='caption').map(t=>t.id));
-    return p.clips.filter(c=>tracks.has(c.trackId)&&c.kind==='text'&&c.text?.trim())
-      .sort((a,b)=>a.start-b.start).map((c,i)=>(i+1)+'\n'+stamp(c.start)+' --> '+stamp(c.start+c.duration)+'\n'+c.text.trim().replace(/\n[ \t]*\n+/g,'\n')).join('\n\n');
-  }
   function styleDialog(project,applyStyle,notify){
     const ui=make('dialog'), heading=make('h2'), note=make('p'), form=make('form'), fields={};
     ui.id='caption-style-dialog';heading.id='caption-style-title';ui.setAttribute('aria-labelledby',heading.id);
@@ -133,9 +124,9 @@ window.CutStudioCaptions=(()=>{
     });
     save.addEventListener('click',()=>{
       details.open=false;
-      const p=project(), output=encode(p);
+      const p=project(), output=window.CutStudioSrt.encode(p);
       if(!output){notify(tr('none'),true);return;}
-      const uri=URL.createObjectURL(new Blob([output+'\n'],{type:'application/x-subrip;charset=utf-8'}));
+      const uri=URL.createObjectURL(new Blob([output],{type:'application/x-subrip;charset=utf-8'}));
       const a=make('a');a.href=uri;a.download=(p.name.replace(/[\\/:*?"<>|]/g,'_')||'cut-studio')+'.srt';a.click();
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('exported'));
     });

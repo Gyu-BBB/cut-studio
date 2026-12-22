@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -70,6 +70,8 @@ MODES=(
     ('--approve-sdr-exposure-copy',('preview_sdr_exposure','apply_approved_sdr_exposure_copy'),'approved_copy_only',True,False,'One existing SDR grade exposure changed in a new private project; native brightness and other grade values preserved.'),
     ('--enable-title-alignment-preview',('preview_title_alignment',),'read_only',False,False,'Exact native title alignment preview (left, center or right), without disclosing text.'),
     ('--approve-title-alignment-copy',('preview_title_alignment','apply_approved_title_alignment_copy'),'approved_copy_only',True,False,'One exact title alignment in a new private copy; no text input or exposure.'),
+    ('--enable-srt-export-preview',('preview_srt_export',),'read_only',False,False,'Count cues across all caption tracks without revealing text or paths.'),
+    ('--approve-srt-export',('preview_srt_export','apply_approved_srt_export'),'approved_srt_output_only',True,False,'Write one native SRT for every caption track, including muted or locked tracks, in private local output; no returned text or paths.'),
     ('--enable-caption-style-preview',('preview_caption_style',),'read_only',False,False,'Preview native caption track styling and cue counts without revealing the cue text.'),
     ('--approve-caption-style-copy',('preview_caption_style','apply_approved_caption_style_copy'),'approved_copy_only',True,False,'Apply one exact native caption style command in a private copy without changing cue text or timing.'),
     ('--enable-title-text-preview',('preview_title_text',),'read_only',False,False,'Preview literal title replacement eligibility and proposed length, without exposing title text.'),
