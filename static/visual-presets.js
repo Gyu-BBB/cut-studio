@@ -17,6 +17,12 @@ window.CutStudioPresets=(()=>{
     items:['효과 {0}개, 위치 키 {1}개, 변형 키 {2}개','{0} effects, {1} position keys, {2} transform keys'],
     inspect:['여러 프리셋 검사','Inspect preset files'],batchLimit:['최대 10개, 합계 8 MiB 이하로 선택하세요.','Choose up to 10 files totaling at most 8 MiB.'],
     batchOk:['{0}개 사용 가능 / {1}개 검사 실패. 적용하거나 저장하지 않았어요.','{0} valid / {1} failed. Nothing was applied or saved.'],
+    saveBatch:['선택 항목을 라이브러리에 저장','Save selected presets to library'],
+    batchPick:['{0} 선택','Select {0}'],batchNoLut:['LUT 포함 파일은 개별 가져오기를 이용하세요.','Import LUT-containing files individually.'],
+    batchConfirm:['선택한 프리셋 {0}개를 이 브라우저에 저장할까요? 프로젝트에는 적용하지 않아요.','Save these {0} presets in this browser without applying them to a project?'],
+    batchConflict:['이름이 겹쳐 아무것도 저장하지 않았어요: {0}','Nothing was saved because these names conflict: {0}'],
+    batchSaved:['라이브러리에 {0}개를 저장했어요.','Saved {0} presets to the library.'],
+    batchNoLock:['이 브라우저는 안전한 일괄 저장을 지원하지 않아요.','This browser does not support safe batch saving.'],
     version:['형식 버전 {0}','Format version {0}'],unsupported:['지원하지 않는 프리셋 형식 또는 버전이에요.','Unsupported preset format or version.'],
     lut:['LUT 포함','Includes LUT'],replace:['현재 클립의 해당 효과·모션 설정을 이 프리셋으로 교체할까요? 클립 위치와 원본 파일은 바뀌지 않아요.','Replace supported effects and motion on this clip? The original media and timeline timing stay unchanged.']};
   const tr=(k,...p)=>K[k][document.documentElement.lang==='en'?1:0].replace(/\{(\d+)\}/g,(_,i)=>String(p[i]??''));
@@ -40,6 +46,8 @@ window.CutStudioPresets=(()=>{
     if(raw.length>capacity)throw Error(tr('storageError'));
     try{localStorage.setItem(libraryKey,raw);}catch{throw Error(tr('storageError'));}
   }
+  const withLibraryWrite=fn=>navigator.locks?navigator.locks.request(libraryKey,fn):fn();
+  const nameKey=name=>name.normalize('NFC');
   function mount(config){({api,notify,getSelection}=config);}
   function render(root,clip,update){
     if(!root)return;
@@ -53,12 +61,17 @@ window.CutStudioPresets=(()=>{
     const inspect=make('button',tr('inspect')), batch=make('input'), report=make('div'), status=make('p'), results=make('ul');
     inspect.id='preset-inspect';inspect.type='button';batch.id='preset-inspect-files';batch.type='file';batch.multiple=true;batch.hidden=true;batch.accept=picker.accept;
     report.id='preset-inspect-report';report.hidden=true;status.setAttribute('role','status');report.append(status,results);
+    const saveBatch=make('button',tr('saveBatch'));
+    saveBatch.id='preset-save-batch';saveBatch.type='button';saveBatch.hidden=true;report.append(saveBatch);
+    const candidates=[];
+    const batchMode=()=>{saveBatch.disabled=busy||!candidates.some(entry=>entry.check.checked);};
     const library=make('div');library.className='ceiActions';
     const select=make('select');select.id='preset-library';select.setAttribute('aria-label',tr('library'));
     const remember=make('button',tr('saveNamed')), apply=make('button',tr('loadNamed')), remove=make('button',tr('removeNamed'));
     remember.id='preset-save-named';apply.id='preset-load-named';remove.id='preset-remove-named';
     for(const btn of [remember,apply,remove])btn.type='button';
     function mode(){
+      batchMode();
       const hasPreset=select.value!=='';
       for(const btn of [save,open,remember,inspect])btn.disabled=busy;
       for(const btn of [apply,remove])btn.disabled=busy||!hasPreset;
@@ -75,7 +88,7 @@ window.CutStudioPresets=(()=>{
     const pid=getSelection().id;
     const stillSelected=()=>getSelection().id===pid&&getSelection().clip?.id===clip.id&&!getSelection().locked;
     const run=async f=>{if(busy)return;busy=true;mode();try{await f();}catch(e){notify(e.message,true);}finally{
-      busy=false;
+      busy=false;batchMode();
       for(const k of ['preset-export','preset-import','preset-save-named','preset-load-named','preset-remove-named','preset-inspect']){
         const b=document.getElementById(k);
         if(b)b.disabled=(k==='preset-load-named'||k==='preset-remove-named')&&!document.getElementById('preset-library')?.value;
@@ -98,10 +111,14 @@ window.CutStudioPresets=(()=>{
       if(!title)throw Error(tr('requiresName'));
       const {preset}=await api('/api/preset/export',{name:title,clip});
       if(!stillSelected())throw Error(tr('changed'));
-      const old=readLibrary();
-      if(old.some(p=>p.name===preset.name))throw Error(tr('duplicate'));
-      if(old.length>=limit)throw Error(tr('libraryFull'));
-      storeLibrary([...old,preset]);choices(preset.name);notify(tr('namedStored'));
+      await withLibraryWrite(()=>{
+        if(!stillSelected())throw Error(tr('changed'));
+        const old=readLibrary();
+        if(old.some(p=>nameKey(p.name)===nameKey(preset.name)))throw Error(tr('duplicate'));
+        if(old.length>=limit)throw Error(tr('libraryFull'));
+        storeLibrary([...old,preset]);
+      });
+      choices(preset.name);notify(tr('namedStored'));
     }));
     apply.addEventListener('click',()=>run(async()=>{
       const preset=readLibrary().find(p=>p.name===select.value);
@@ -111,7 +128,7 @@ window.CutStudioPresets=(()=>{
     remove.addEventListener('click',()=>run(async()=>{
       const title=select.value;
       if(!title||!confirm(tr('removeConfirm')))return;
-      storeLibrary(readLibrary().filter(p=>p.name!==title));choices();notify(tr('namedRemoved'));
+      await withLibraryWrite(()=>storeLibrary(readLibrary().filter(p=>p.name!==title)));choices();notify(tr('namedRemoved'));
     }));
     save.addEventListener('click',()=>run(async()=>{
       const {preset}=await api('/api/preset/export',{name:name.value.trim()||tr('pickName'),clip});
@@ -129,28 +146,57 @@ window.CutStudioPresets=(()=>{
     batch.addEventListener('change',()=>{
       const files=[...batch.files];batch.value='';if(!files.length)return;
       void run(async()=>{
-        report.hidden=false;results.replaceChildren();status.textContent='';
+        report.hidden=false;results.replaceChildren();status.textContent='';candidates.length=0;saveBatch.hidden=true;
         if(files.length>10||files.reduce((n,file)=>n+file.size,0)>8*1024**2){status.textContent=tr('batchLimit');return;}
         let valid=0;
         for(const file of files){
           if(!report.isConnected)return;
-          const li=make('li');let detail;
+          const li=make('li');let detail,check;
           try{
             const preset=await readPreset(file);
             if(preset?.schema!=='cut-studio.visual-preset')throw Error(tr('unsupported'));
             if(preset.version!==1)throw Error((Number.isSafeInteger(preset.version)?tr('version',preset.version)+' · ':'')+tr('unsupported'));
             const {summary}=await api('/api/preset/check',preset);
             detail=[summary.name,tr('version',preset.version),tr('items',summary.effects,summary.motion,summary.transform),summary.lut?tr('lut'):null].filter(Boolean).join(' · ');
+            if(summary.lut||preset.lut!=null){
+              detail+=' · '+tr('batchNoLut');
+            }else if(preset.name===summary.name){
+              check=make('input');check.type='checkbox';check.setAttribute('aria-label',tr('batchPick',file.name));
+              check.addEventListener('change',batchMode);
+              candidates.push({check,preset});
+            }
             li.dataset.result='valid';valid++;
           }catch(e){
             detail=e.message;li.dataset.result='invalid';
           }
-          li.textContent=file.name+': '+detail;
+          const textNode=make('span',file.name+': '+detail);
+          if(check){const label=make('label');label.append(check,textNode);li.append(label);}else li.append(textNode);
           results.append(li);
         }
-        status.textContent=tr('batchOk',valid,files.length-valid);
+        status.textContent=tr('batchOk',valid,files.length-valid);saveBatch.hidden=!candidates.length;
       });
     });
+    saveBatch.addEventListener('click',()=>run(async()=>{
+      if(!navigator.locks)throw Error(tr('batchNoLock'));
+      const selected=candidates.filter(entry=>entry.check.checked).map(entry=>entry.preset);
+      if(!selected.length||!report.isConnected)return;
+      if(!confirm(selected.map(preset=>preset.name).join('\n')+'\n\n'+tr('batchConfirm',selected.length)))return;
+      await withLibraryWrite(()=>{
+        if(!report.isConnected||!stillSelected())throw Error(tr('changed'));
+        const current=readLibrary(), occupied=new Set(current.map(preset=>nameKey(preset.name))), conflicts=new Set();
+        for(const preset of selected){
+          const key=nameKey(preset.name);
+          if(occupied.has(key))conflicts.add(preset.name);
+          occupied.add(key);
+        }
+        if(conflicts.size)throw Error(tr('batchConflict',[...conflicts].join(', ')));
+        if(current.length+selected.length>limit)throw Error(tr('libraryFull'));
+        storeLibrary([...current,...selected]);
+      });
+      choices(selected[0].name);
+      for(const candidate of candidates)candidate.check.checked=false;
+      status.textContent=tr('batchSaved',selected.length);notify(status.textContent);
+    }));
     open.addEventListener('click',()=>picker.click());
     picker.addEventListener('change',()=>{
       const file=picker.files?.[0];picker.value='';if(!file)return;
