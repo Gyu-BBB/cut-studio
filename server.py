@@ -2672,26 +2672,32 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ('/api/assets/apple-eq','/api/assets/apple-highpass'):
                 highpass=self.path.endswith('highpass')
                 req=json.loads(self.data(2048))
-                fields={'assetId','approve','cutoffHz' if highpass else 'gainDb'}
-                extra=set() if highpass else {'centerHz','previousAssetId'}
+                fields={'assetId','approve'} if highpass else {'assetId','approve','gainDb'}
+                extra={'cutoffHz','previousAssetId'} if highpass else {'centerHz','previousAssetId'}
                 if (type(req) is not dict or not fields<=req.keys() or req.keys()-fields-extra
                         or req['approve'] is not True or not cleanid(req['assetId'])
+                        or (highpass and not {'cutoffHz','previousAssetId'} & req.keys())
                         or ('previousAssetId' in req and not cleanid(req['previousAssetId']))):
                     raise ValueError('원본과 Apple 오디오 필터 설정을 확인한 뒤 사본 생성에 동의하세요.' if highpass else
                                      'Apple EQ 사본의 원본과 설정을 확인한 뒤 동의하세요.')
                 source,source_path=read_asset(req['assetId'])
                 prior_pcm_digest=None
                 center=req.get('centerHz',1000)
+                cutoff=req.get('cutoffHz')
                 if 'previousAssetId' in req:
                     prior,prior_path=read_asset(req['previousAssetId'])
-                    prior_pcm_digest=apple_eq_local.replay_settings(prior,prior_path,source)
-                    center=req.get('centerHz',prior['appleEq']['centerHz'])
+                    if highpass:
+                        prior_pcm_digest=apple_eq_local.highpass_replay_settings(prior,prior_path,source)
+                        cutoff=req.get('cutoffHz',prior['appleHighpass']['cutoffHz'])
+                    else:
+                        prior_pcm_digest=apple_eq_local.replay_settings(prior,prior_path,source)
+                        center=req.get('centerHz',prior['appleEq']['centerHz'])
                 aid=uuid.uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='.apple-eq-media-',dir=MEDIA) as d:
                     temp=Path(d)
                     wave=temp/'derived.wav'
                     if highpass:
-                        proof=apple_eq_local.derive_highpass(source,source_path,req['cutoffHz'],wave)
+                        proof=apple_eq_local.derive_highpass(source,source_path,cutoff,wave,prior_pcm_digest=prior_pcm_digest)
                         label=f"Apple HiPass {proof['cutoffHz']} Hz"
                         key='appleHighpass'
                     else:

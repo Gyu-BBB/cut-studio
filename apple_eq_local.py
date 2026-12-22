@@ -38,6 +38,8 @@ FAILED='Apple EQ 처리를 완료하지 못했어요. 원본을 변경하지 않
 PEAK='처리 후 신호가 WAV 범위를 넘어요. 클리핑을 피하려고 사본을 만들지 않았어요.'
 RECIPE='Apple EQ 사본이 가리키는 등록 원본 또는 저장된 설정이 맞지 않아요.'
 SOURCE_CHANGED='Apple EQ 원본 WAV의 샘플이 이전 사본을 만들 때와 달라요.'
+HIGHPASS_RECIPE='Apple 하이패스 사본이 가리키는 등록 원본 또는 저장된 설정이 맞지 않아요.'
+HIGHPASS_SOURCE_CHANGED='Apple 하이패스 원본 WAV의 샘플이 이전 사본을 만들 때와 달라요.'
 
 
 def _digest(data):
@@ -241,12 +243,29 @@ def derive(asset,path,gain,target,*,center=1000,prior_pcm_digest=None):
             'frames':n,'inputPcmSha256':digest}
 
 
-def derive_highpass(asset,path,cutoff,target):
+def highpass_replay_settings(prior,prior_path,source):
+    info=prior.get('appleHighpass')
+    fields={'sourceId','recipeVersion','cutoffHz','resonanceDb','frames','inputPcmSha256','unit'}
+    try:n,_=_registered_source(source)
+    except ValueError as error:raise ValueError(HIGHPASS_RECIPE) from error
+    if (prior.get('type')!='audio' or prior.get('id')==source.get('id') or prior_path.suffix.lower()!='.wav'
+        or type(info) is not dict or info.keys()!=fields or info['sourceId']!=source.get('id')
+        or type(info['recipeVersion']) is not int or info['recipeVersion']!=1
+        or type(info['cutoffHz']) is not int or info['cutoffHz'] not in CUTOFFS
+        or type(info['resonanceDb']) is not int or info['resonanceDb']!=0
+        or type(info['frames']) is not int or info['frames']!=n or info['unit']!='aufx/hpas/appl'
+        or type(info['inputPcmSha256']) is not str or not re.fullmatch(r'[0-9a-f]{64}',info['inputPcmSha256'])):
+        raise ValueError(HIGHPASS_RECIPE)
+    return info['inputPcmSha256']
+
+
+def derive_highpass(asset,path,cutoff,target,*,prior_pcm_digest=None):
     if type(cutoff) is not int or cutoff not in CUTOFFS:
         raise ValueError('Apple 하이패스 차단 주파수는 80/120/250 Hz만 지원해요.')
-    try:n,digest=_derive(asset,path,('--cutoff-hz',str(cutoff)),target,highpass=True)
+    try:n,digest=_derive(asset,path,('--cutoff-hz',str(cutoff)),target,highpass=True,prior_pcm_digest=prior_pcm_digest)
     except ValueError as error:
         if str(error)==UNAVAILABLE:raise ValueError('선택형 Apple 하이패스 작업기가 없거나 검증되지 않았어요.') from error
+        if str(error)==SOURCE_CHANGED:raise ValueError(HIGHPASS_SOURCE_CHANGED) from error
         if str(error)==FAILED:raise ValueError('Apple 하이패스 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.') from error
         raise
     return {'recipeVersion':1,'cutoffHz':cutoff,'resonanceDb':0,

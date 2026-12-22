@@ -108,27 +108,28 @@
     const h=id=>document.getElementById('apple-highpass-'+id);
     const words=()=>document.documentElement.lang==='en'?{
       title:'Apple high-pass WAV copy',note:'Optional Apple AUHiPass helper on Apple Silicon. Attenuates low frequencies for the selected cutoff; resonance is fixed at 0 dB. Copies registered 48 kHz stereo PCM16 or PCM24 WAV up to 10 seconds to a new PCM24 asset.',
-      close:'Close',source:'Registered WAV original',cutoff:'Cutoff',ack:'Make a new WAV copy without changing the original or timeline.',
+      close:'Close',source:'Registered WAV original',cutoff:'Cutoff',previous:'Earlier high-pass copy',fresh:'New settings',fromRecipe:'Loaded the saved cutoff. The original PCM is checked before running the helper.',ack:'Make a new WAV copy without changing the original or timeline.',
       create:'Add copy',pick:'Choose source',check:'Checking helper…',missing:'The optional Apple high-pass helper is unavailable.',
       work:'Filtering the selected WAV…',done:'Apple high-pass WAV copy added.',changed:'The project changed; the copy was not added to this media list.',
     }:{
       title:'Apple 하이패스 WAV 사본',note:'Apple Silicon용 선택형 AUHiPass 작업기예요. 선택한 차단 주파수에 맞춰 저음을 줄여요. 공명 설정은 0 dB로 고정돼요. 10초 이하 48 kHz 16·24비트 스테레오 WAV 원본에서 새 PCM24 사본을 만들어요.',
-      close:'닫기',source:'등록된 WAV 원본',cutoff:'차단 주파수',ack:'원본 또는 타임라인을 변경하지 않고 WAV 사본을 만드는 데 동의해요.',
+      close:'닫기',source:'등록된 WAV 원본',cutoff:'차단 주파수',previous:'이전 하이패스 사본',fresh:'새 설정',fromRecipe:'이전 차단 주파수를 불러왔어요. 처리 전에 등록 원본 샘플이 같은지 확인해요.',ack:'원본 또는 타임라인을 변경하지 않고 WAV 사본을 만드는 데 동의해요.',
       create:'사본 추가',pick:'원본 선택',check:'작업기 확인 중…',missing:'선택형 Apple 하이패스 작업기를 사용할 수 없어요.',
       work:'선택한 WAV 필터 처리 중…',done:'Apple 하이패스 WAV 사본을 추가했어요.',changed:'프로젝트가 달라져 사본을 현재 미디어 목록에 추가하지 않았어요.',
     };
-    let ticket=0,busy=false,ready=false,pid=null,status='';
+    let ticket=0,busy=false,ready=false,pid=null,status='',previous=new Map();
     function labels(){
       const w=words();
       h('open').textContent=h('heading').textContent=w.title;
       h('close').textContent=w.close;h('source-label').textContent=w.source;h('cutoff-label').textContent=w.cutoff;
       h('note').textContent=w.note;h('ack').textContent=w.ack;h('create').textContent=w.create;
+      h('previous-label').textContent=w.previous;if(h('previous').options[0])h('previous').options[0].textContent=w.fresh;
       if(h('source').options[0])h('source').options[0].textContent=w.pick;
       h('status').textContent=w[status]??status;
     }
     function controls(){
       h('create').disabled=!ready||busy||!h('source').value||!h('approved').checked;
-      for(const key of ['close','source','cutoff','approved'])h(key).disabled=busy&&status==='work';
+      for(const key of ['close','previous','source','cutoff','approved'])h(key).disabled=busy&&status==='work';
       labels();
     }
     h('open').addEventListener('click',async()=>{
@@ -136,7 +137,13 @@
       if(h('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;ready=false;busy=true;status='check';
       h('approved').checked=false;h('cutoff').value='120';
-      h('source').replaceChildren(new Option('',''),...project.assets.filter(eligibleOriginal).map(a=>new Option(a.name,a.id)));
+      const originals=project.assets.filter(eligibleOriginal), ids=new Set(originals.map(a=>a.id));
+      h('source').replaceChildren(new Option('',''),...originals.map(a=>new Option(a.name,a.id)));
+      const prior=project.assets.filter(a=>a.type==='audio'&&a.appleHighpass?.unit==='aufx/hpas/appl'&&
+        ids.has(a.appleHighpass.sourceId)&&a.appleHighpass.recipeVersion===1&&
+        a.appleHighpass.resonanceDb===0&&[80,120,250].includes(a.appleHighpass.cutoffHz));
+      previous=new Map(prior.map(a=>[a.id,a.appleHighpass]));
+      h('previous').replaceChildren(new Option('',''),...prior.map(a=>new Option(a.name,a.id)));
       controls();h('dialog').showModal();
       try{
         const res=await api('/api/assets/apple-highpass');
@@ -147,13 +154,24 @@
     h('close').addEventListener('click',()=>h('dialog').close());
     h('dialog').addEventListener('cancel',ev=>{if(busy&&status==='work')ev.preventDefault();});
     h('dialog').addEventListener('close',()=>{ticket++;busy=false;ready=false;});
-    for(const key of ['source','cutoff'])h(key).addEventListener('change',()=>{h('approved').checked=false;controls();});
+    h('previous').addEventListener('change',()=>{
+      const prior=previous.get(h('previous').value);
+      h('source').value=prior?.sourceId??'';
+      h('cutoff').value=String(prior?.cutoffHz??120);
+      h('approved').checked=false;status=prior?'fromRecipe':'';controls();
+    });
+    h('source').addEventListener('change',()=>{
+      h('previous').value='';h('approved').checked=false;if(ready)status='';controls();
+    });
+    h('cutoff').addEventListener('change',()=>{h('approved').checked=false;controls();});
     h('approved').addEventListener('change',controls);
     h('create').addEventListener('click',async()=>{
       if(h('create').disabled||pid!==getProject().id)return;
       const current=ticket;busy=true;status='work';controls();
       try{
-        const {asset}=await json('/api/assets/apple-highpass',{assetId:h('source').value,cutoffHz:Number(h('cutoff').value),approve:true});
+        const previousAssetId=h('previous').value;
+        const {asset}=await json('/api/assets/apple-highpass',{assetId:h('source').value,cutoffHz:Number(h('cutoff').value),approve:true,
+          ...(previousAssetId?{previousAssetId}:{})});
         if(current!==ticket||pid!==getProject().id||!addAsset(asset,pid)){notify(words().changed);return;}
         h('dialog').close();notify(words().done);
       }catch(e){if(current===ticket)status=e.message;}

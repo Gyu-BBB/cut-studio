@@ -84,8 +84,37 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.asset-card').length===5);
   const reload=JSON.parse(fs.readFileSync(saved));assert.equal(reload.clips[0].assetId,source.id);
   for(const asset of outputs)assert.deepEqual(reload.assets.find(x=>x.id===asset.id).appleHighpass,asset.appleHighpass);
+  const replay={assetId:source.id,previousAssetId:outputs[1].id,approve:true};
+  const inventory=()=>fs.readdirSync(dir).sort(),after=inventory(),afterSave=fs.readFileSync(saved);
+  assert.equal((await send(route,{...replay,assetId:peak.id})).status,400);
+  const registered=path.join(dir,source.id+'.wav');
+  try{
+   // Same container shape, rate, bit depth and sample count, different PCM.
+   fs.writeFileSync(registered,originals[1]);
+   const changed=await send(route,replay);assert.equal(changed.status,400);
+   assert.match((await changed.json()).error,/원본 WAV의 샘플이 이전 사본/);
+   assert.deepEqual(inventory(),after);assert.deepEqual(fs.readFileSync(saved),afterSave);
+  }finally{fs.writeFileSync(registered,originals[0]);}
+  await p.click('#apple-highpass-open');
+  await p.select('#apple-highpass-previous',outputs[1].id);
+  assert.equal(await p.$eval('#apple-highpass-source',n=>n.value),source.id);
+  assert.equal(await p.$eval('#apple-highpass-cutoff',n=>n.value),'120');
+  assert.equal(await p.$eval('#apple-highpass-create',n=>n.disabled),true);
+  await p.click('#apple-highpass-approved');
+  await p.waitForFunction(()=>!document.querySelector('#apple-highpass-create').disabled,{timeout:5000});
+  const same=p.waitForResponse(r=>r.url()===c.info+'api/'+route&&r.request().method()==='POST'&&r.ok());
+  await p.click('#apple-highpass-create');
+  const repeated=(await (await same).json()).asset;
+  await p.waitForFunction(()=>!document.querySelector('#apple-highpass-dialog').open);
+  assert.deepEqual(repeated.appleHighpass,outputs[1].appleHighpass);
+  assert.deepEqual(fs.readFileSync(path.join(dir,repeated.id+'.wav')),fs.readFileSync(path.join(dir,outputs[1].id+'.wav')));
+  const fresh=await send(route,{...replay,cutoffHz:250});assert.equal(fresh.status,201);
+  const renewed=(await fresh.json()).asset;
+  assert.deepEqual(renewed.appleHighpass,outputs[2].appleHighpass);
+  assert.deepEqual(fs.readFileSync(path.join(dir,renewed.id+'.wav')),fs.readFileSync(path.join(dir,outputs[2].id+'.wav')));
+  assert.deepEqual(fs.readFileSync(saved),afterSave);
   assert.deepEqual([file,peakFile].map(x=>fs.readFileSync(x)),originals);
   assert.deepEqual(fs.readFileSync(path.join(dir,source.id+'.wav')),originals[0]);assert.deepEqual(c.errors,[]);
-  console.log('Mac Chromium real Apple AUHiPass 80/120/250 Hz, measured bass attenuation and passband, exact stereo PCM clock and 24-bit rounding, safe no-overwrite and clipping refusal.');
+  console.log('Mac Chromium real Apple AUHiPass 80/120/250 Hz, measured bass attenuation and passband, exact stereo PCM clock and 24-bit rounding, safe no-overwrite, clipping refusal, exact saved-state replay, same-shape changed PCM refusal and recovery.');
  }finally{fs.writeFileSync(receipt,good);await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
