@@ -1,4 +1,4 @@
-"""Bounded, read-only ColorSync proof for known local PNG profiles."""
+"""Bounded, read-only ColorSync proof for known local RGB PNG and CMYK TIFF profiles."""
 import struct
 import subprocess
 import tempfile
@@ -11,6 +11,7 @@ import psd_icc
 MAC=Path('/System/Library/ColorSync/Profiles')
 PROFILES={'sRGB':MAC/'sRGB Profile.icc','Display P3':MAC/'Display P3.icc'}
 SIPS=Path('/usr/bin/sips')
+CMYK_PROFILE=MAC/'Generic CMYK Profile.icc'
 PNG=b'\x89PNG\r\n\x1a\n'
 MAX_BYTES=8*1024**2
 MAX_EDGE=2048
@@ -98,22 +99,108 @@ def source(asset,path):
     return name,w,h,chunks
 
 
+def cmyk_source(data):
+    # A single bounded classic TIFF image, with no arbitrary metadata, multiple
+    # IFDs, tile readers, or ambiguous channel/color semantics.
+    if len(data)>MAX_BYTES:raise ProofError('size')
+    if data[:4] not in (b'II*\0',b'MM\0*'):raise ProofError('tiff')
+    endian='<' if data[:2]==b'II' else '>'
+    def read(fmt,off):
+        try:return struct.unpack_from(endian+fmt,data,off)
+        except struct.error as exc:raise ProofError('malformed') from exc
+    (directory,)=read('I',4)
+    if directory<8:raise ProofError('malformed')
+    (count,)=read('H',directory)
+    end=directory+2+count*12+4
+    if not 11<=count<=16 or end>len(data):raise ProofError('tiff')
+    if read('I',end-4)!=(0,):raise ProofError('tiff')
+    tags={}
+    occupied=[(0,8),(directory,end)]
+    def region(offset,length):
+        tail=offset+length
+        if offset<8 or tail>len(data) or any(offset<b and a<tail for a,b in occupied):
+            raise ProofError('malformed')
+        occupied.append((offset,tail))
+        return memoryview(data)[offset:tail]
+    numeric={256,257,259,262,273,274,277,278,279,284,296,332}
+    for i in range(count):
+        at=directory+2+i*12
+        key,kind,n=read('HHI',at)
+        if key in tags:raise ProofError('malformed')
+        if key in numeric and n==1 and kind in (3,4):
+            tags[key]=read('H' if kind==3 else 'I',at+8)[0]
+        elif key==258 and kind==3 and n==4:
+            offset=read('I',at+8)[0]
+            tags[key]=struct.unpack(endian+'4H',region(offset,8))
+        elif key in (282,283) and kind==5 and n==1:
+            offset=read('I',at+8)[0]
+            tags[key]=struct.unpack(endian+'2I',region(offset,8))
+        elif key==34675 and kind==7 and 132<=n<=psd_icc.MAX_PROFILE:
+            offset=read('I',at+8)[0]
+            tags[key]=bytes(region(offset,n))
+        else:raise ProofError('tiff')
+    w,h=tags.get(256,0),tags.get(257,0)
+    if not 1<=w<=MAX_EDGE or not 1<=h<=MAX_EDGE:raise ProofError('size')
+    required={258:(8,8,8,8),259:1,262:5,277:4,278:h,279:w*h*4}
+    if any(tags.get(k)!=v for k,v in required.items()) or any(tags.get(k,1)!=1 for k in (274,284,332)):
+        raise ProofError('tiff')
+    if 273 not in tags:raise ProofError('malformed')
+    raw=region(tags[273],w*h*4)
+    embedded=tags.get(34675)
+    if embedded is None:raise ProofError('untagged')
+    local=profile_bytes(CMYK_PROFILE)
+    if embedded!=local or psd_icc.header(embedded).get('space')!='CMYK':raise ProofError('unverified')
+    return w,h,bytes(raw),embedded
+
+
+def canonical_cmyk(w,h,pixels,icc):
+    def pack(fmt,*a):return struct.pack('<'+fmt,*a)
+    fields={256:(4,1,w),257:(4,1,h),258:(3,4,pack('4H',8,8,8,8)),259:(3,1,1),
+        262:(3,1,5),273:(4,1,0),274:(3,1,1),277:(3,1,4),278:(4,1,h),
+        279:(4,1,len(pixels)),284:(3,1,1),332:(3,1,1),34675:(7,len(icc),icc)}
+    offset=8+2+12*len(fields)+4
+    payload=[]
+    for key,(kind,count,value) in fields.items():
+        if isinstance(value,bytes):
+            fields[key]=(kind,count,offset)
+            payload.append(value);offset+=len(value)
+    fields[273]=(4,1,offset)
+    return [b'II*\0',pack('I',8),pack('H',len(fields)),
+            *(pack('HHII',k,*v) for k,v in fields.items()),bytes(4),*payload,pixels]
+
+
+def convert(w,h,chunks,suffix):
+    with tempfile.TemporaryDirectory(prefix='cut-colorsync-proof-') as d:
+        original=Path(d)/('source'+suffix); proof=Path(d)/'proof.png'
+        with original.open('xb') as stream:stream.writelines(chunks)
+        job=subprocess.run([str(SIPS),'-M',str(PROFILES['sRGB']),'relative','-s','format','png',
+                            str(original),'--out',str(proof)],capture_output=True,timeout=12)
+        if job.returncode or not proof.is_file():raise ProofError('engine')
+        with proof.open('rb') as stream:data=stream.read(MAX_BYTES+1)
+        dest,dw,dh,proof_chunks=inspect(data,trusted_srgb=True)
+        if dest!=profile_bytes(PROFILES['sRGB']) or (w,h)!=(dw,dh):raise ProofError('engine')
+        return b''.join(proof_chunks)
+
+
 def render(asset,path):
     if not LOCK.acquire(blocking=False):raise ProofError('busy')
     try:
         name,w,h,chunks=source(asset,path)
         if name=='sRGB':
             return b''.join(chunks)  # already in the destination; preserve samples exactly
-        with tempfile.TemporaryDirectory(prefix='cut-colorsync-proof-') as d:
-            original=Path(d)/'source.png'; proof=Path(d)/'proof.png'
-            with original.open('xb') as stream:stream.writelines(chunks)
-            job=subprocess.run([str(SIPS),'-M',str(PROFILES['sRGB']),'relative',str(original),'--out',str(proof)],
-                capture_output=True,timeout=12)
-            if job.returncode or not proof.is_file():raise ProofError('engine')
-            with proof.open('rb') as stream:data=stream.read(MAX_BYTES+1)
-            dest,dw,dh,proof_chunks=inspect(data,trusted_srgb=True)
-            if dest!=profile_bytes(PROFILES['sRGB']) or (w,h)!=(dw,dh):raise ProofError('engine')
-            return b''.join(proof_chunks)
+        return convert(w,h,chunks,'.png')
+    except (OSError,subprocess.TimeoutExpired) as exc:
+        raise ProofError('engine') from exc
+    finally:
+        LOCK.release()
+
+
+def render_cmyk(data):
+    if not LOCK.acquire(blocking=False):raise ProofError('busy')
+    try:
+        w,h,pixels,icc=cmyk_source(data)
+        if not SIPS.is_file() or not profile_bytes(PROFILES['sRGB']):raise ProofError('engine')
+        return convert(w,h,canonical_cmyk(w,h,pixels,icc),'.tif')
     except (OSError,subprocess.TimeoutExpired) as exc:
         raise ProofError('engine') from exc
     finally:

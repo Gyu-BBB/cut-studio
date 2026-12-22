@@ -52,6 +52,7 @@
       <header class="panel-head"><div><svg><use href="#i-media"/></svg><h2 id="media-heading">미디어</h2></div></header>
       <div class="media-toolbar"><label class="import-button" for="media-input"><svg><use href="#i-plus"/></svg>미디어 가져오기</label><input class="sr" type="file" id="media-input" multiple accept="video/*,audio/*,image/*,.mkv,.mxf"></div>
       <div class="media-toolbar"><button id="image-sequence-open" type="button" class="import-button">이미지 시퀀스 가져오기</button><input type="file" id="image-sequence-input" accept=".png,.jpg,.jpeg" multiple hidden></div>
+      <button id="cmyk-proof-open" type="button" aria-haspopup="dialog">CMYK TIFF 색상 프루프</button>
       <button id="open-lut-library" type="button" aria-haspopup="dialog">LUT 라이브러리</button>
       <label class="proxy-setting"><input id="proxy-mode" type="checkbox">프록시 미리보기</label>
       <div class="proxy-batch">
@@ -121,6 +122,14 @@
     <label>프레임 속도<select name="fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
     <div class="form-actions"><button class="primary" type="submit"><svg><use href="#i-plus"/></svg>만들기</button></div>
   </form>
+</dialog>
+<dialog id="cmyk-proof-dialog" aria-labelledby="cmyk-proof-heading" aria-describedby="cmyk-proof-detail">
+  <header class="modal-head"><h2 id="cmyk-proof-heading">CMYK TIFF 색상 프루프</h2><button id="cmyk-proof-close" type="button" aria-label="닫기">×</button></header>
+  <p id="cmyk-proof-detail"></p>
+  <label id="cmyk-proof-label" for="cmyk-proof-input">프루프할 TIFF</label>
+  <input id="cmyk-proof-input" type="file" accept=".tif,.tiff,image/tiff">
+  <p id="cmyk-proof-status" role="status"></p>
+  <img id="cmyk-proof-image" alt="sRGB 프루프" hidden>
 </dialog>
 <dialog id="source-overlay" aria-labelledby="source-heading">
   <header class="modal-head"><div><p>미디어</p><h2 id="source-heading">소스 모니터</h2></div><button id="source-close" title="닫기" aria-label="닫기"><svg><use href="#i-close"/></svg></button></header>

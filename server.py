@@ -1641,6 +1641,20 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path=='/api/color-proof-cmyk':
+                if self.headers.get('Content-Type')!='application/octet-stream':
+                    self.close_connection=True
+                    return self.payload(415,{'reason':'tiff'})
+                if not 0<int(self.headers.get('Content-Length','0'))<=color_proof.MAX_BYTES:
+                    self.close_connection=True
+                    return self.payload(413,{'reason':'size'})
+                try:output=color_proof.render_cmyk(self.data(color_proof.MAX_BYTES))
+                except color_proof.ProofError as exc:return self.payload(422,{'reason':str(exc)})
+                self.send_response(200);self.safety()
+                self.send_header('Content-Type','image/png')
+                self.send_header('Content-Length',str(len(output)))
+                self.end_headers();self.wfile.write(output)
+                return
             if self.path in ('/api/project-migration/check','/api/project-migration/copy'):
                 raw=self.data(project_migration.MAX_BYTES)
                 report,ready=project_migration.review(raw,inspect_project,validate)
