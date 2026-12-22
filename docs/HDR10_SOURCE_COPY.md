@@ -84,3 +84,30 @@ isolated stores, verified exact archive bytes and regenerated derivative,
 and checked exact full and seven-frame keyframe-trim outputs after remap
 and reopen. A different but valid HDR10 source with an updated hash was
 refused because it did not reproduce the SDR copy.
+
+## Join native HDR10 cuts
+
+**Join HDR10 cuts as MP4 (silent sources)** handles two or three contiguous
+unedited clips on one track starting at zero. Sources may differ, but the
+verified video codec configuration bytes, native time base, PQ/BT.2020 color
+and static mastering/CLL must match. As with the one-clip trim, all sources
+must be silent, present packets in decoding order, and start each chosen
+span on a verified keyframe. Per-source limit four seconds, combined
+distinct source duration eight seconds, output at most four seconds,
+1280×720 at 30 fps only. Gaps, overlaps, effects, audio and mixed metadata
+are refused rather than rendered or converted.
+
+The selected packet spans are copied and verified individually. Their
+concatenated timestamps are recomputed exactly on the integer source
+clock, and the application validates all final packet hashes, PTS/DTS,
+durations and static metadata plus a separate decoded 10-bit frame hash
+check against each original clip. The full output is never published if
+any check fails.
+
+Mac Chrome proof: two different actual HEVC Main10 originals with one
+four-frame and one five-frame cut. All nine compressed samples and
+decoded frames matched the source spans; PTS/DTS rebased to zero with
+an exact stride, and metadata stayed unchanged. The incompatible
+4000-nit reference and a one-frame timeline gap were refused. A third cut from
+one of the retained sources was also verified against the decoded frame sequence. The v3
+package still transports at most one distinct retained HDR10 original.

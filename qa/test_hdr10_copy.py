@@ -52,3 +52,19 @@ class Hdr10TrimTest(unittest.TestCase):
             trimmed_info({**original,'audio':('48000',2)},2,5)
         with self.assertRaises(ValueError):
             trimmed_info({**original,'packets':tuple(reversed(frames))},2,5)
+
+
+class Hdr10CutsTest(unittest.TestCase):
+    def test_join_exact_packet_clock_and_reject_mismatch(self):
+        from fractions import Fraction
+        from hdr10_cuts import combined_info
+        def make(label,n,peak):
+            return {'codecHash':'same','scale':15360,'mux':15360,'mastering':{'peakNits':peak},
+               'audio':None,'audioCodecHash':None,'frames':n,'duration':Fraction(n,30),
+               'packets':tuple((label, Fraction(i,30),Fraction(i,30),Fraction(1,30),'K__' if not i else '___')
+                               for i in range(n))}
+        combined=combined_info([make('a',4,1000),make('b',5,1000)])
+        self.assertEqual(combined['duration'],Fraction(9,30))
+        self.assertEqual(combined['packets'][4],('b',Fraction(4,30),Fraction(4,30),Fraction(1,30),'K__'))
+        with self.assertRaises(ValueError):
+            combined_info([make('a',4,1000),make('b',5,4000)])
