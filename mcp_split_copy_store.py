@@ -4,7 +4,7 @@ import os
 import stat
 from uuid import uuid4
 
-from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy
+from edit_split_copy import _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
 
 
@@ -218,15 +218,15 @@ class ApprovedTrimCopyStore(PrivateApprovedCopyPublisher):
             self._publish(payload, result['projectId'], project_id, expected_revision)
             return response
 
-class ApprovedMoveCopyStore(PrivateApprovedCopyPublisher):
-    """Create one exact same-track move copy with a private pinned publisher."""
+class ApprovedPlacementCopyStore(PrivateApprovedCopyPublisher):
+    """Shared exact approval and publisher for single same-track placements."""
 
     def __init__(self, data_root, approval):
         project_id, clip_id, track_id, target_frame, revision = approval
         _id(project_id); _id(clip_id); _id(track_id)
         _int(target_frame, 0, MAX_SECONDS * max(FPS))
         if not isinstance(revision, str) or not REVISION.fullmatch(revision):
-            raise ReadFault('INVALID_MOVE_COPY_APPROVAL')
+            raise ReadFault(self.invalid_approval)
         super().__init__(data_root)
         try:
             self._ensure_publisher_private()
@@ -236,10 +236,10 @@ class ApprovedMoveCopyStore(PrivateApprovedCopyPublisher):
         self._approval = approval
         self._used = False
 
-    def apply_approved_move_copy(self, project_id, clip_id, track_id, target_start_frame, expected_revision):
+    def _apply_approved_placement(self, project_id, clip_id, track_id, target_start_frame, expected_revision):
         if (type(target_start_frame) is not int or
             (project_id, clip_id, track_id, target_start_frame, expected_revision) != self._approval):
-            raise ReadFault('MOVE_NOT_APPROVED')
+            raise ReadFault(self.not_approved)
         with self._lock:
             if self._used:
                 raise ReadFault('APPROVAL_ALREADY_USED')
@@ -247,10 +247,10 @@ class ApprovedMoveCopyStore(PrivateApprovedCopyPublisher):
             summary, _, _, project = self._read(project_id, include_project=True)
             if summary['revision'] != expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
-            result,payload = _validated_result(move_copy(project, {
+            result,payload = _validated_result(self._build(project, {
                 'projectId': project_id, 'clipId': clip_id, 'targetStartFrame': target_start_frame,
                 'expectedRevision': expected_revision,
-            }, approved_track_id=track_id, new_project_id=uuid4().hex))
+            }, track_id))
             public = ('role', 'clipId', 'kind', 'trackId', 'sequenceInFrame', 'sequenceOutFrame',
                       'sourceInFrame', 'sourceOutFrame')
             response = {k:result[k] for k in ('ok','kind','sourceProjectId','sourceRevision',
@@ -259,6 +259,29 @@ class ApprovedMoveCopyStore(PrivateApprovedCopyPublisher):
             response['changes']=[{key:row[key] for key in public} for row in result['changes']]
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return response
+
+
+class ApprovedMoveCopyStore(ApprovedPlacementCopyStore):
+    invalid_approval='INVALID_MOVE_COPY_APPROVAL'
+    not_approved='MOVE_NOT_APPROVED'
+
+    def _build(self,project,params,track_id):
+        return move_copy(project,params,approved_track_id=track_id,new_project_id=uuid4().hex)
+
+    def apply_approved_move_copy(self,project_id,clip_id,track_id,target_start_frame,expected_revision):
+        return self._apply_approved_placement(project_id,clip_id,track_id,target_start_frame,expected_revision)
+
+
+class ApprovedDuplicateCopyStore(ApprovedPlacementCopyStore):
+    invalid_approval='INVALID_DUPLICATE_COPY_APPROVAL'
+    not_approved='DUPLICATE_NOT_APPROVED'
+
+    def _build(self,project,params,track_id):
+        return duplicate_copy(project,params,approved_track_id=track_id,new_project_id=uuid4().hex,new_clip_id=uuid4().hex)
+
+    def apply_approved_duplicate_copy(self,project_id,clip_id,track_id,target_start_frame,expected_revision):
+        return self._apply_approved_placement(project_id,clip_id,track_id,target_start_frame,expected_revision)
+
 
 class ApprovedDeleteCopyStore(PrivateApprovedCopyPublisher):
     """One exact approved clip removal from a new, independent project copy."""

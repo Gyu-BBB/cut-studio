@@ -217,3 +217,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 The separate opt-in adds `apply_approved_delete_copy(project_id, clip_id, track_id, expected_revision)`. It reuses the deletion preview's support checks and the exact track must match. This is non-ripple: the other clips, assets, tracks and markers keep their values. It cannot remove a source asset, modify the original project, execute a process, operate on multiple clips, or accept a file path. One publication succeeds per approval in the owner-only pinned project directory. UUID destinations cannot overwrite existing entries. The response contains redacted preview rows and project IDs/revisions, not a copy of the project contents. The default mode stays read-only.
+
+### Operator-approved clip duplication into a separate native project
+
+Review `preview_duplicate_clip` before launching a separate, exclusive local host:
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-duplicate-copy SOURCE_ID CLIP_ID TRACK_ID TARGET_START sha256:REVIEWED_REVISION
+```
+
+The opt-in adds `apply_approved_duplicate_copy(project_id, clip_id, track_id, target_start_frame, expected_revision)`. It accepts that exact saved-revision tuple only. The shared duplicate planner allows one supported ordinary media clip at a free interval on its same track; overlap with any existing clip (including the source clip), unsupported effects/timing, linked clips and the saved project limits still block it. No original clip moves. Both the new project and duplicate clip receive distinct host-generated UUIDs. The duplicate keeps its source bounds and uses the existing asset reference rather than making a media copy. Only the pinned owner-only projects directory is used; no arbitrary destination, network, decode or media read is available. The response is the redacted preview geometry with the duplicate clip ID filled in. An approval allows a single successful non-overwriting publication. Default remains read-only.

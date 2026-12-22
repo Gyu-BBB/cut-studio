@@ -3,7 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
-from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip, preview_delete_clip
+from edit_preflight import _canonical, _id, preview_split, preview_trim, preview_move_clip, preview_delete_clip, preview_duplicate_clip
 
 _MAX_COPY_JSON = 2 * 1024 * 1024  # Compact UTF-8 payload for the existing app's project limit.
 _COPY_ERRORS = {
@@ -181,3 +181,40 @@ def delete_copy(project, request, *, approved_track_id=None, new_project_id=None
             'sourceRevision': check['revision'], 'projectId': new_project_id,
             'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
             'fps': check['fps'], 'ripple': False, 'before': check['before'], 'changes': [], 'project': copied}
+
+def duplicate_copy(project, request, *, approved_track_id=None, new_project_id=None, new_clip_id=None):
+    """Apply a previewed duplicate into a detached native snapshot only."""
+    try:
+        copied = json.loads(_canonical(project))
+    except (ValueError, RecursionError, OverflowError):
+        return _error('BAD_SNAPSHOT')
+    check = preview_duplicate_clip(copied, request)
+    if not check['ok']:
+        return check
+    row, = check['changes']
+    if (not _id(approved_track_id) or approved_track_id != check['before']['trackId']
+        or approved_track_id != row['trackId']):
+        return _error('TRACK_MISMATCH')
+    if not _id(new_project_id) or not _id(new_clip_id):
+        return _error('BAD_COPY_IDS')
+    reserved = _reserved_ids(copied)
+    if new_project_id == new_clip_id or new_project_id in reserved or new_clip_id in reserved:
+        return _error('ID_COLLISION')
+    fps = check['fps']
+    clips = copied['clips']
+    index = next(i for i,c in enumerate(clips) if c['id'] == check['clipId'])
+    piece = deepcopy(clips[index])
+    piece.update(id=new_clip_id,start=row['sequenceInFrame']/fps)
+    clips.insert(index+1,piece)
+    copied['id'] = new_project_id
+    try:
+        data = _canonical(copied)
+    except (ValueError, RecursionError, OverflowError):
+        return _error('COPY_TOO_LARGE')
+    if len(data) > _MAX_COPY_JSON:
+        return _error('COPY_TOO_LARGE')
+    return {'ok': True, 'kind': 'duplicate_copy', 'sourceProjectId': check['projectId'],
+            'sourceRevision': check['revision'], 'projectId': new_project_id,
+            'revision': 'sha256:' + sha256(data).hexdigest(), 'clipId': check['clipId'],
+            'fps': fps, 'ripple': False, 'before': check['before'],
+            'changes': [row|{'clipId':new_clip_id}], 'project': copied}
