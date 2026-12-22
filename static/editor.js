@@ -1130,7 +1130,7 @@
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
-    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks);
+    window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
   }

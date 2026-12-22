@@ -20,7 +20,13 @@ def normalize_transition(source):
         return None
     if type(dur) not in (int,float) or not .016<=dur<=_MAX_DURATION or not math.isfinite(dur):
         return None
-    return {'kind':kind,'fromId':from_id,'duration':round(dur,8)}
+    result={'kind':kind,'fromId':from_id,'duration':round(dur,8)}
+    if 'overlapDuration' in source:
+        overlap=source['overlapDuration']
+        if type(overlap) not in (int,float) or not math.isfinite(overlap) or not dur<=overlap<=_MAX_DURATION:
+            return None
+        result['overlapDuration']=round(overlap,8)
+    return result
 
 
 def active_transition(clip, enabled):
@@ -37,7 +43,7 @@ def active_transition(clip, enabled):
         return None
     start=clip['start']
     end=old['start']+old['duration']
-    if old['start']>=start-_EPS or end<=start or end>start+clip['duration']+_EPS or abs(end-start-transition['duration'])>_EPS:
+    if old['start']>=start-_EPS or end<=start or end>start+clip['duration']+_EPS or abs(end-start-transition.get('overlapDuration',transition['duration']))>_EPS:
         return None
     if any(other['trackId']==clip['trackId'] and other['id'] not in (clip['id'],old['id'])
            and other['start']<end-_EPS and other['start']+other['duration']>start+_EPS for other in enabled):

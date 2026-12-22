@@ -28,7 +28,8 @@ function active(clip,clips){
  const item=clip?.transition;
  if(!item||!Object.hasOwn(kinds,item.kind)||!Number.isFinite(item.duration))return null;
  const partner=overlap(clip,clips,clips.find(c=>c.id===item.fromId));
- return partner&&Math.abs(partner.duration-item.duration)<eps?item:null;
+ const total=item.overlapDuration??item.duration;
+ return partner&&item.duration>=.016&&item.duration<=total&&Math.abs(partner.duration-total)<eps?item:null;
 }
 const orderOf=tracks=>Object.fromEntries(tracks.map((t,i)=>[t.id,{...t,order:i}]));
 function lowerVisual(clip,transition,clips,tracks){
@@ -89,7 +90,7 @@ function end(draw,state,w,h){
 }
 const el=(tag,s)=>{const n=document.createElement(tag);if(s)n.textContent=s;return n;};
 const btn=(s,f)=>{const n=el('button',s);n.type='button';n.addEventListener('click',f);return n;};
-function render(root,clip,clips,update,allTracks=[]){
+function render(root,clip,clips,update,allTracks=[],fps=30){
  if(!root)return;
  let section=root.querySelector('#cut-transitions');
  if(!visual(clip)){section?.remove();return;}
@@ -105,12 +106,13 @@ function render(root,clip,clips,update,allTracks=[]){
  }
  const choice=clips.map(c=>overlap(clip,clips,c)).find(Boolean);
  const locale=window.CutStudioLocale?.locale?.();
+ const maxFrames=choice?Math.floor((choice.duration+1e-8)*fps):0;
  const blocked=Boolean(choice&&lowerVisual(clip,choice,clips,orderOf(allTracks)));
- const signature=JSON.stringify([clip.id,clip.fadeIn,choice,clip.transition,locale,blocked]);
+ const signature=JSON.stringify([clip.id,clip.fadeIn,choice,clip.transition,locale,blocked,fps]);
  if(section.dataset.signature===signature)return;
  section.dataset.signature=signature;
  const current=active(clip,clips);
- const title=el('h3',word('겹침 전환','Overlap transitions'));
+ const title=el('h3',word('전환 효과 라이브러리','Transition library'));
  const hint=el('p');hint.className='ceiHint';
  hint.textContent=!choice?word('같은 트랙의 앞 클립과 겹치세요. 겹침은 두 사진·영상만, 최대 8초입니다.','Overlap with one earlier clip on the same track, up to eight seconds.')
   :word('겹침 길이: ','Overlap: ')+choice.duration.toFixed(2)+word('초',' s');
@@ -119,22 +121,40 @@ function render(root,clip,clips,update,allTracks=[]){
  const row=el('div');row.className='trs-row';
  const select=el('select');select.id='cut-transition-kind';select.disabled=!choice;
  select.setAttribute('aria-label',word('전환 종류','Transition type'));
- for(const [kind,labels] of Object.entries(kinds)){
-  const option=el('option',word(...labels));option.value=kind;option.disabled=blocked&&spatial(kind);select.append(option);
+ const families={wipe:['와이프','Wipe'],push:['밀기','Push'],slide:['슬라이드','Slide'],dip:['색으로 전환','Dip to color']};
+ for(const [family,labels] of Object.entries(families)){
+  const group=el('optgroup');group.label=word(...labels);
+  for(const [kind,labels] of Object.entries(kinds)){
+   if(!kind.startsWith(family))continue;
+   const option=el('option',word(...labels));option.value=kind;option.disabled=blocked&&spatial(kind);group.append(option);
+  }
+  select.append(group);
  }
+ const durationLabel=el('label',word('전환 길이 (프레임)','Transition duration (frames)'));
+ const frames=el('input');frames.id='cut-transition-frames';frames.type='number';frames.min='1';frames.step='1';frames.max=String(maxFrames);
+ frames.disabled=maxFrames<1;frames.value=maxFrames?String(Math.min(maxFrames,Math.max(1,Math.round((clip.transition?.duration??choice.duration)*fps)))):'';
+ durationLabel.append(frames);
+ const warn=el('p');warn.setAttribute('role','status');warn.className='ceiHint';
  if(current&&!(blocked&&spatial(current.kind)))select.value=current.kind;
  const actions=el('div');actions.className='trs-actions';
  const apply=btn(word('선택한 전환 적용','Apply transition'),()=>{
   if(!choice||!Object.hasOwn(kinds,select.value)||blocked&&spatial(select.value))return;
-  update(clip.id,{transition:{kind:select.value,fromId:choice.id,duration:choice.duration},fadeIn:0});
+  const requested=frames.valueAsNumber;
+  if(!Number.isInteger(requested)||requested<1||requested>maxFrames){
+   warn.textContent=word('전환 길이는 1~'+maxFrames+' 프레임으로 입력하세요.','Enter a transition duration from 1 to '+maxFrames+' frames.');
+   return;
+  }
+  warn.textContent='';
+  const duration=Math.min(choice.duration,Math.round(requested/fps*1e8)/1e8);
+  update(clip.id,{transition:{kind:select.value,fromId:choice.id,duration,...(Math.abs(choice.duration-duration)<eps?{}:{overlapDuration:choice.duration})},fadeIn:0});
  });
- apply.id='cut-transition-apply';apply.disabled=!choice;
+ apply.id='cut-transition-apply';apply.disabled=maxFrames<1;
  actions.append(apply);
  if(clip.transition){
   const remove=btn(word('전환 제거','Remove transition'),()=>update(clip.id,{transition:null}));
   remove.id='cut-transition-remove';actions.append(remove);
  }
- row.append(select,actions);section.replaceChildren(title,hint,row);
+ row.append(select,durationLabel,warn,actions);section.replaceChildren(title,hint,row);
 }
 window.CutStudioTransitions=Object.freeze({active,begin,end,render,spatialAt});
 })();
