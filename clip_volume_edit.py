@@ -15,13 +15,11 @@ def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
-def _preview(project,request):
-    if (type(request) is not dict or set(request)!=_FIELDS
+def _checked_clip(project,request,fields):
+    if (type(request) is not dict or set(request)!=fields
         or not all(_id(request[k]) for k in ('projectId','clipId','trackId'))
-        or type(request['volumePercent']) is not int
-        or not VOLUME_PERCENT_MIN<=request['volumePercent']<=VOLUME_PERCENT_MAX
         or type(request['expectedRevision']) is not str or not _REV.fullmatch(request['expectedRevision'])):
-        return None,_error('BAD_CLIP_VOLUME_REQUEST')
+        return None,_error('BAD_CLIP_METADATA_REQUEST')
     try:
         saved=json.loads(_canonical(project))
         revision=snapshot_revision(saved)
@@ -49,6 +47,18 @@ def _preview(project,request):
         return None,_error('TRACK_MISMATCH')
     if track.get('locked'):
         return None,_error('TRACK_LOCKED')
+    return (saved,revision,clip,track,clips,assets),None
+
+
+def _preview(project,request):
+    if (type(request) is not dict or type(request.get('volumePercent')) is not int
+        or not VOLUME_PERCENT_MIN<=request['volumePercent']<=VOLUME_PERCENT_MAX):
+        return None,_error('BAD_CLIP_VOLUME_REQUEST')
+    state,error=_checked_clip(project,request,_FIELDS)
+    if error:
+        return None,_error('BAD_CLIP_VOLUME_REQUEST') if error['error']['code']=='BAD_CLIP_METADATA_REQUEST' else error
+    saved,revision,clip,track,clips,assets=state
+    tid=track['id']
     kind=clip.get('kind')
     if kind not in ('video','audio') or track.get('role')=='caption':
         return None,_error('UNSUPPORTED_KIND')

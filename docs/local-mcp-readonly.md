@@ -346,3 +346,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
 \`\`\`
 
 This exclusive host also exposes \`apply_approved_clip_volume_copy\` for the exact approved tuple. A wholly new UUID project is published atomically in the pinned owner-only projects directory. Only its project ID and the selected clip's explicit \`volume\` field change. All existing fades, effects, track settings, timing, original files and referenced media are preserved. This is saved metadata only, with no editing of media, rendering, or output claim.
+
+### Ordinary clip opacity in a new project copy
+
+\`--enable-clip-opacity-preview\` exposes \`preview_clip_opacity(project_id, clip_id, track_id, opacity_percent, expected_revision)\`. It accepts one whole-number 0–100 percent value, matching the ordinary inspector control (native scalar 0–1). The clip must be an ordinary image or video on the exact unlocked non-caption visual track. Keyframes, links, retiming, masks, transitions, opacity-affecting fades, effects and special compositor settings are refused; so are other clips overlapping on that track. Neither a resulting composited alpha nor rendered frame is claimed. A no-op or invalid exact value is rejected. The reported old value is the native scalar.
+
+\`\`\`sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \\
+  --approve-clip-opacity-copy SOURCE_ID CLIP_ID TRACK_ID OPACITY_PERCENT sha256:REVIEWED_REVISION
+\`\`\`
+
+This exclusive mode adds \`apply_approved_clip_opacity_copy\` for that exact approved tuple. One new UUID project, with only the selected native \`opacity\` field changed, is published atomically in pinned owner-only storage. This does not remove or reveal content, render pixels, open media, accept a destination, or alter the original project, source assets or other state.

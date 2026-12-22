@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-clip-opacity-preview',('preview_clip_opacity',),'read_only',False,False,'Exact 0–100% stored clip opacity preview for one ordinary image or video clip.'),
+    ('--approve-clip-opacity-copy',('preview_clip_opacity','apply_approved_clip_opacity_copy'),'approved_copy_only',True,False,'One approved opacity scalar change in a new native project, no compositing.'),
     ('--enable-clip-volume-preview',('preview_clip_volume',),'read_only',False,False,'Exact 0–200% stored clip volume preview for one eligible audio-bearing clip.'),
     ('--approve-clip-volume-copy',('preview_clip_volume','apply_approved_clip_volume_copy'),'approved_copy_only',True,False,'One approved volume scalar change in a new native project.'),
     ('--enable-track-mute-preview',('preview_track_mute',),'read_only',False,False,'Exact saved Boolean track mute/visibility preview for audio, visual or caption track.'),

@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
+from clip_opacity_edit import OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT
 from clip_volume_edit import VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT
 from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import premiere_cut_import
@@ -788,7 +789,7 @@ def validate(d, *, isolated_assets=None):
             raise ValueError(clip_retime.CURVE_LIMIT)
         patch={'id':c['id'],'trackId':c['trackId'],'kind':kind,'start':start,'duration':dur,'sourceIn':src,
                'x':number(c.get('x'),.5,0,1),'y':number(c.get('y'),.5,0,1),'scale':number(c.get('scale'),1,.05,4),
-               'opacity':number(c.get('opacity'),1,0,1),'rotation':number(c.get('rotation'),0,-180,180),
+               'opacity':number(c.get('opacity'),OPACITY_DEFAULT,OPACITY_MIN,OPACITY_MAX),'rotation':number(c.get('rotation'),0,-180,180),
                'volume':number(c.get('volume'),VOLUME_DEFAULT,VOLUME_MIN,VOLUME_MAX),'brightness':number(c.get('brightness'),0,-.5,.5)}
         if 'layerGloss' in c:
             if kind!='image':raise ValueError(layer_shadow.GLOSS_INVALID)
