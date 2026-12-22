@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
-import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers
+import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 from mask_refinement import feather_amount, alpha_filter
@@ -34,7 +34,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'adjustment-layer.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -480,6 +480,7 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if adjustment_layers.active(project):raise ValueError(adjustment_layers.EXCHANGE)
     if any(c.get('maskFrameEdits') for c in project['clips']):
         raise ValueError('프레임별 마스크 보정은 교환 형식에서 보존할 수 없어요.')
     if any(mosaic_effect.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
@@ -733,6 +734,8 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if 'trackAdjustment' in d:
+        result['trackAdjustment']=adjustment_layers.normalize(d['trackAdjustment'],tracks)
     bin_=media_bin.normalize(d.get('mediaBin'),assets)
     if bin_:result['mediaBin']=bin_
     return result
@@ -816,7 +819,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if sequence:
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
                 frames=temp/'frames';frames.mkdir(mode=0o700)
-            grade_luts={};curve_luts={}
+            grade_luts={};curve_luts={};routed=adjustment_layers.active(project);adjustment_pixels=0
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); read_source=source if hold is None else hold
@@ -859,10 +862,17 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
+                        adjust=kind=='image' and routed and c['trackId']==routed['targetId'] and adjustment_layers.supported(a)
+                        if adjust:
+                            adjustment_pixels+=srcw*srch
+                            if adjustment_pixels>24_000_000:
+                                raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
                         static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
+                        if adjust:static_effect=True
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
+                        if adjust:chain+=adjustment_layers.filters(routed)
                         fit=min(w/srcw,h/srch)*scale
                         cw=max(2,round(srcw*fit/2)*2);ch=max(2,round(srch*fit/2)*2)
                         chain+=[f'scale={cw}:{ch}:flags=bicubic','setsar=1','format=rgba']

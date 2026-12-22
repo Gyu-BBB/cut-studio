@@ -432,3 +432,9 @@
 .fill-layer-fields label{display:flex;gap:6px;align-items:center}
 .fill-layer-fields label[hidden]{display:none}
 .fill-layer-fields input[type=number]{width:62px}
+
+#adjustment-dialog{width:min(560px,94vw)}
+#adjustment-form{padding:10px 14px}
+.adjustment-fields{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.adjustment-fields label{display:flex;align-items:center;gap:6px}
+.adjustment-fields input[type=number]{width:68px}
