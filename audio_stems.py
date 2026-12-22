@@ -1,5 +1,5 @@
 """Bounded native float WAV stems from the existing pre-master track mixer."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import re
 import zipfile
@@ -11,6 +11,8 @@ MAX_AUDIO_CLIPS=24
 MAX_SECONDS=30
 ZIP_WRITE_CHUNK=256*1024
 LIMIT='트랙 스템은 30초 이내 타임라인, 오디오가 있는 최대 6트랙·24클립을 지원해요.'
+SELECT_TRACK='오디오가 있는 트랙을 선택하세요.'
+TRACK_OPTION='트랙 음량 측정에는 트랙 하나만 선택할 수 있고 마스터 참조를 함께 내보낼 수 없어요.'
 NO_TRACKS='스템으로 내보낼 오디오 포함 트랙이 없어요.'
 OUTPUT='스템의 PCM 길이 또는 형식을 검증하지 못했어요.'
 LOUDNESS='트랙 스템은 마스터 리미터 및 별도 음량 정상화 없이 저장해요.'
@@ -67,6 +69,13 @@ def plan(project,region,end,master_reference=False):
     if not rows:raise ValueError(NO_TRACKS)
     if len(rows)>MAX_TRACKS:raise ValueError(LIMIT)
     return Plan(rows,inside[0]*(RATE//fps),inside[1]*(RATE//fps),fps,master_reference)
+
+
+def selected(plan,track_id):
+    rows=tuple(x for x in plan.stems if x.track_id==track_id)
+    if not rows:raise ValueError(SELECT_TRACK)
+    if plan.master_reference:raise ValueError(TRACK_OPTION)
+    return replace(plan,stems=rows)
 
 
 def append_mix(graph,plan,clip_labels,master_labels=(),master_trim=''):

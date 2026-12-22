@@ -1016,9 +1016,9 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False, measure_track=None):
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None or measure_program)):
+        or isolated_assets is not None and (export_format!='mp4' or not region or encoding_plan is not None or loudness_target is not None or rates is not None or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
@@ -1048,6 +1048,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         selected_ticks=round(duration*fps) if region is None else region[1]-region[0]
         loudness_span=program_loudness.bounds(project,round(duration*fps),region) if measure_program else None
         stems=audio_stems.plan(project,region,round(duration*fps),stems_master_reference) if export_format==audio_stems.PRESET else None
+        if measure_track is not None:stems=audio_stems.selected(stems,measure_track)
         stem_labels={t.track_id:[] for t in stems.stems} if stems else {}
         cadence=output_cadence.video_filters(output_fps,fps,selected_ticks)
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
@@ -1078,7 +1079,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         # Same track: later array item is on top. Later visual track is on top of all preceding tracks.
         ordered=sorted(project['clips'],key=lambda c:ts[c['trackId']])
         matte_tracks,matte_sources=track_matte.sources(project)
-        enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks]
+        enabled=[c for c in ordered if c['trackId'] not in muted|matte_tracks and
+                 (measure_track is None or c['trackId']==measure_track)]
         rgb_video={} if audio_only else rgb_video_adjustment.plan(project,region,matte_tracks)
         styled=layer_style_output.plans(project,region,read_asset,matte_tracks,png_sequence.PRESET if sequence else export_format,output_dimensions) if isolated_assets is None and not audio_only else {}
         blend_count=sum(bool(c.get('blendMode')) and (c['opacity']>0 or 'opacity' in c.get('transformKeys',{})) for c in enabled)
@@ -1677,6 +1679,16 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if sequence:
                     if not progress(percent=94,phase='packaging'):return
                     if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
+                if measure_track is not None:
+                    if not progress(percent=98,phase='programLoudness'):return
+                    track=stems.stems[0]
+                    report=program_loudness.scan(executable,FFPROBE,temp/track.filename,
+                        (stems.start_sample,stems.end_sample),lambda args,seconds,stderr:
+                        run_staged_reader(token,args,seconds,stderr,program_loudness.ERROR),floating=True)
+                    if report is not None:
+                        progress(state='complete',percent=100,
+                                 programLoudness={**report,'trackId':track.track_id,'trackName':track.name,'routing':track.routing})
+                    return
                 if stems:
                     if not progress(percent=90,phase='audioPackaging'):return
                     if not audio_stems.pack(FFPROBE,temp,result,stems,
@@ -2532,6 +2544,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'project':d})
                 export_format=request.get('exportFormat','mp4')
                 measure_program=request.get('measureProgramLoudness',False)
+                measure_track=request.get('measureTrackLoudness')
+                if measure_track is not None and (not cleanid(measure_track) or export_format!=audio_stems.PRESET or
+                                                  measure_program is not False or request.get('stemsMasterReference',False) is not False):
+                    raise ValueError(audio_stems.TRACK_OPTION)
                 if type(measure_program) is not bool or measure_program and export_format!=WAV_EXPORT:
                     raise ValueError(program_loudness.OPTION)
                 audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
@@ -2566,7 +2582,9 @@ class Handler(BaseHTTPRequestHandler):
                 stems_master_reference=request.get('stemsMasterReference',False)
                 if type(stems_master_reference) is not bool or stems_master_reference and export_format!=audio_stems.PRESET:
                     raise ValueError(audio_stems.MASTER_OPTION)
-                if export_format==audio_stems.PRESET:audio_stems.plan(d,region,whole_frames,stems_master_reference)
+                if export_format==audio_stems.PRESET:
+                    stem_plan=audio_stems.plan(d,region,whole_frames,stems_master_reference)
+                    if measure_track is not None:audio_stems.selected(stem_plan,measure_track)
                 output_fps=output_cadence.choice(request.get('outputFps'),export_format,project_fps,length)
                 if not audio_only and any(c.get("frameInterpolation") for c in d["clips"]):
                     clip_retime.validate_interpolation_output(export_format,output_fps,project_fps)
@@ -2595,7 +2613,7 @@ class Handler(BaseHTTPRequestHandler):
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
-                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference,measure_program=measure_program)
+                POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference,measure_program=measure_program,measure_track=measure_track)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

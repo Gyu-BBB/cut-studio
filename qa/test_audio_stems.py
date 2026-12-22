@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 import unittest
 import zipfile
-from audio_stems import plan, append_mix, pack, LIMIT, NO_TRACKS, ZIP_WRITE_CHUNK
+from audio_stems import plan, append_mix, pack, selected, LIMIT, NO_TRACKS, ZIP_WRITE_CHUNK, SELECT_TRACK, TRACK_OPTION
 
 
 def fixture(tracks=3, clips=1):
@@ -37,6 +37,19 @@ class StemsPlan(unittest.TestCase):
         for project,region,end,message in cases:
             with self.subTest(region=region,end=end),self.assertRaisesRegex(ValueError,message):
                 plan(project,region,end)
+
+    def test_selected_preserves_original_output_name_and_route(self):
+        project=fixture()
+        project['tracks'][2]['audioSolo']=True
+        original=plan(project,(1,9),25)
+        track=selected(original,'a-0')
+        self.assertEqual((track.stems[0].filename,track.stems[0].routing,track.extent),
+                         ('track-01.wav','excludedBySolo',15360))
+        self.assertEqual(len(original.stems),3)
+        with self.assertRaisesRegex(ValueError,SELECT_TRACK):
+            selected(original,'unavailable')
+        with self.assertRaisesRegex(ValueError,TRACK_OPTION):
+            selected(plan(project,None,25,True),'a-0')
 
     def test_cancellation_checks_before_each_archive_chunk(self):
         item=plan(fixture(1),None,25)

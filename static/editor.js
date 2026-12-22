@@ -215,7 +215,7 @@
   function trackSettings(){
     stop();
     const d=$('tracks-overlay');
-    renderTrackSettings();
+    renderTrackSettings();renderTrackLoudness();
     if(!d.open)d.showModal();
   }
   function renderTrackSettings(){
@@ -252,6 +252,30 @@
       row.append(type,name,lock,shifts,sync);list.append(row);
     }
   }
+  function trackLoudnessButtons(){
+    const available=$('measure-track-source').value&&!exporting;
+    $('measure-track-full').disabled=!available;
+    $('measure-track-range').disabled=!available||!rangeOk();
+  }
+  function renderTrackLoudness(){
+    const select=$('measure-track-source'),sourceIds=new Set(project.assets.filter(a=>a.hasAudio).map(a=>a.id));
+    const tracks=new Set(project.clips.filter(c=>['video','audio'].includes(c.kind)&&sourceIds.has(c.assetId)).map(c=>c.trackId));
+    const keep=select.value;
+    select.replaceChildren(new Option(tr('트랙 선택'),''),...project.tracks.filter(t=>tracks.has(t.id)).map(t=>new Option(t.name,t.id)));
+    if(tracks.has(keep))select.value=keep;
+    $('measure-track-label').textContent=tr('측정할 오디오 트랙');
+    $('measure-track-full').textContent=tr('이 트랙 전체 음량 측정');
+    $('measure-track-range').textContent=tr('이 트랙 구간 음량 측정');
+    $('measure-track-note').textContent=tr('트랙 게인과 솔로·음소거가 반영된 마스터 리미터 전 스템이에요. 파일을 저장하지 않아요. 전체 30초까지 지원해요.');
+    trackLoudnessButtons();
+  }
+  $('measure-track-source').addEventListener('change',trackLoudnessButtons);
+  for(const [id,range] of [['measure-track-full',false],['measure-track-range',true]])button(id,()=>{
+    const track=$('measure-track-source').value;
+    if(!track||(range&&!rangeOk()))return;
+    $('tracks-overlay').close();void exportProject(range,'wavTrackStems',false,track);
+  });
+  window.addEventListener('cutstudio:language',()=>{if($('tracks-overlay').open)renderTrackLoudness();});
   button('manage-tracks',trackSettings);button('tracks-close',()=>$('tracks-overlay').close());
   function label(c) {return c.kind==='text' ? c.text || tr('텍스트') : sourceOf(c)?.name || c.kind;}
   const retimed=c=>window.CutStudioRetime?.active(c);
@@ -2615,13 +2639,17 @@
   });
   function programLoudnessText(report,range){
     const n=x=>Number.isFinite(x)?x.toFixed(1):'—';
-    const prefix=tr(range?'구간 음량':'전체 음량');
+    const prefix=report.scope==='preMasterFloat32'?
+      (report.trackName+' · '+tr(range?'구간 트랙 음량 (마스터 전)':'전체 트랙 음량 (마스터 전)')):
+      tr(range?'구간 음량':'전체 음량');
     const summary=prefix+' · '+n(report.integratedLufs)+' LUFS · '+n(report.truePeakDbtp)+' dBTP · LRA '+n(report.loudnessRangeLu)+' LU';
     const note={short:'0.4초 미만 구간에서는 트루 피크만 표시해요.',silence:'무음',belowGate:'음량 측정 기준 미만'}[report.status];
-    return summary+(note?' · '+tr(note):'');
+    const routing={muted:'트랙 음소거 적용',excludedBySolo:'솔로 설정으로 제외'}[report.routing];
+    return summary+(routing?' · '+tr(routing):'')+(note?' · '+tr(note):'');
   }
-  async function exportProject(range=false,override=null,measureProgram=false) {
+  async function exportProject(range=false,override=null,measureProgram=false,measureTrack=null) {
     if(exporting)return;
+    const measuring=measureProgram||measureTrack!==null;
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
@@ -2629,13 +2657,14 @@
           fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
-    setExportStatus(measureProgram?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
+    setExportStatus(measuring?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
-    notify(measureProgram?'프로그램 음량 측정 중…':fmt.start);
+    notify(measuring?'프로그램 음량 측정 중…':fmt.start);
     try {
       const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
         ...(measureProgram?{measureProgramLoudness:true}:{}),
-        ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
+        ...(measureTrack!==null?{measureTrackLoudness:measureTrack}:{}),
+        ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
         ...project,exportFormat:selectedFormat,encodeAcceleration:encoderPolicy?.active()??'auto',
         outputSize:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputSize?outputSize:null,
         outputFps:!['pngSequence','tiffSequence'].includes(selectedFormat)&&outputFps?Number(outputFps):null,
@@ -2659,7 +2688,7 @@
         if(r.state==='failed')throw new Error(r.error);
         if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
         if(r.state==='complete'){
-          if(measureProgram){
+          if(measuring){
             if(!r.programLoudness)throw Error(tr('프로그램 음량 측정을 완료하지 못했어요.'));
             const summary=programLoudnessText(r.programLoudness,range);
             setExportStatus(summary);notify(summary);break;

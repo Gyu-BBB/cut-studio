@@ -496,6 +496,15 @@
 <header class="modal-head"><h2 id="tracks-heading">트랙 관리</h2><button id="tracks-close" aria-label="닫기" title="닫기">×</button></header>
 <p class="tracks-note">위에 있는 영상 트랙이 화면 앞에 합성됩니다. 동기 이동을 켠 트랙은 리플 편집을 따라갑니다.</p>
 <div id="tracks-list"></div>
+<div class="marks-body">
+  <label for="measure-track-source" id="measure-track-label">측정할 오디오 트랙</label>
+  <select id="measure-track-source"></select>
+  <div class="marks-actions">
+    <button id="measure-track-full" type="button" disabled>이 트랙 전체 음량 측정</button>
+    <button id="measure-track-range" type="button" disabled>이 트랙 구간 음량 측정</button>
+  </div>
+  <p id="measure-track-note">트랙 게인과 솔로·음소거가 반영된 마스터 리미터 전 스템이에요. 파일을 저장하지 않아요. 전체 30초까지 지원해요.</p>
+</div>
 </dialog>
 <dialog id="marks-dialog" aria-labelledby="marks-heading">
 <header class="modal-head"><h2 id="marks-heading">마커·구간</h2><button id="marks-close" title="닫기" aria-label="닫기">×</button></header>

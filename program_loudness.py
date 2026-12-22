@@ -1,4 +1,4 @@
-"""Read-only EBU R128 measurement of the actual native post-master WAV mix."""
+"""Read-only EBU R128 measurement of the actual native WAV program or float stem."""
 import json
 import re
 
@@ -21,7 +21,7 @@ def bounds(project,frames,region):
     return start*(RATE//fps),end*(RATE//fps)
 
 
-def measurement(log,start,end):
+def measurement(log,start,end,*,floating=False):
     # ebur128 emits periodic frames and one terminal Summary. Keep only the
     # latter and insist on the named units and bounded numeric fields.
     if 'Summary:' not in log:raise ValueError(ERROR)
@@ -33,11 +33,12 @@ def measurement(log,start,end):
     integrated=read(r'^\s*I:\s+(-?[0-9]+\.[0-9]+) LUFS\s*$')
     lra=read(r'^\s*LRA:\s+([0-9]+\.[0-9]+) LU\s*$')
     peak=read(r'^\s*Peak:\s+(-inf|-?[0-9]+\.[0-9]+) dBFS\s*$')
-    if not (-70<=integrated<=10 and 0<=lra<=100 and (peak==float('-inf') or -180<=peak<=10)):
+    ceiling=80 if floating else 10
+    if not (-70<=integrated<=ceiling and 0<=lra<=100 and (peak==float('-inf') or -180<=peak<=ceiling)):
         raise ValueError(ERROR)
     samples=end-start
     measured=integrated>-70 and samples>=19200
-    return {'scope':'postMasterPcm24','sampleRate':RATE,'channels':2,
+    return {'scope':'preMasterFloat32' if floating else 'postMasterPcm24','sampleRate':RATE,'channels':2,
             'startSample':start,'endExclusiveSample':end,
             'integratedLufs':integrated if measured else None,
             'truePeakDbtp':peak if peak!=float('-inf') else None,
@@ -46,7 +47,7 @@ def measurement(log,start,end):
                      'silence' if peak==float('-inf') else 'belowGate'}
 
 
-def scan(executable,ffprobe,source,span,run):
+def scan(executable,ffprobe,source,span,run,*,floating=False):
     start,end=span
     audio=['-protocol_whitelist','file','-f','wav','-i',str(source)]
     meta=run([ffprobe,'-v','error','-show_entries',
@@ -54,7 +55,7 @@ def scan(executable,ffprobe,source,span,run):
     if meta is None:return None
     try:expected=json.loads(meta)['streams']
     except (ValueError,KeyError,TypeError) as exc:raise ValueError(ERROR) from exc
-    if expected!=[{'codec_name':'pcm_s24le','sample_rate':'48000','channels':2,
+    if expected!=[{'codec_name':'pcm_f32le' if floating else 'pcm_s24le','sample_rate':'48000','channels':2,
                   'time_base':'1/48000','duration_ts':end-start}]:
         raise ValueError(ERROR)
     report=run([executable,'-hide_banner','-nostdin','-nostats','-loglevel','info','-xerror',
@@ -63,4 +64,4 @@ def scan(executable,ffprobe,source,span,run):
     # ebur128 is measurement only. The null muxer discards the unchanged signal.
     # ffmpeg labels its true-peak Summary value dBFS; the filter is expressly
     # in intersample true-peak mode, so the UI labels that field dBTP.
-    return None if report is None else measurement(report.decode('utf-8','replace'),start,end)
+    return None if report is None else measurement(report.decode('utf-8','replace'),start,end,floating=floating)
