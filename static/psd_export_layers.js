@@ -34,19 +34,19 @@
         if(!Number.isInteger(width)||!Number.isInteger(height)||Math.min(width,height)<1||Math.max(width,height)>8192||
            width*height>12e6||layers.length>16||(layers.length+1)*width*height*4>96*1024**2)throw known(t().large);
         const names=layers.map((l,i)=>Array.from(String(l.name||'Layer '+(i+1))).slice(0,80).join(''));
-        const manifest=new TextEncoder().encode(JSON.stringify({width,height,names}));
+        const manifest=new TextEncoder().encode(JSON.stringify({width,height,names,...(layers[1]?.blendMode?{upperBlend:layers[1].blendMode}:{})}));
         const header=new ArrayBuffer(4);new DataView(header).setUint32(0,manifest.byteLength,false);
         const sources=[pixels(composite,width,height),...layers.map(l=>pixels(l.canvas,width,height))];
         const resp=await fetch('/api/psd/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/octet-stream'},body:new Blob([header,manifest,...sources])});
         if(!resp.ok){
           const error=await resp.json().catch(()=>null);
-          throw known(document.documentElement.lang==='en'&&error?.error?error.error:t().failed);
+          throw known(document.documentElement.lang==='en'&&error?.error?error.error:error?.error?.startsWith('Editable PSD blending')?'불투명한 배경에서 미리보기와 일치하는 혼합만 보존할 수 있어요. 합성 PNG로 저장하세요.':t().failed);
         }
         const url=URL.createObjectURL(await resp.blob()),a=document.createElement('a');a.href=url;a.download='cut-studio-layers.psd';a.click();
         setTimeout(()=>URL.revokeObjectURL(url),2000);notify(t().saved);
       }catch(e){
         const fallback=t().failed;
-        const allowed=[t().none,t().large,t().failed];
+        const allowed=[t().none,t().large,t().failed,'레이어 PSD에는 이미지 두 장의 곱하기·스크린 혼합만 보존할 수 있어요. 다른 혼합은 합성 PNG로 저장하세요.','불투명한 배경에서 미리보기와 일치하는 혼합만 보존할 수 있어요. 합성 PNG로 저장하세요.'];
         notify(allowed.includes(e?.message)||document.documentElement.lang==='en'&&e?.message?e.message:fallback,true);
       }finally{busy=false;refresh();}
     });

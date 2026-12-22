@@ -1867,8 +1867,18 @@
     const matteApi=window.CutStudioTrackMatte, matteTracks=matteApi.sourceRefs(project);
     const active=project.clips.filter(c=>!matteTracks.has(c.trackId)&&c.kind!=='audio'&&c.start<=time+.00001&&c.start+c.duration>time+.00001&&project.tracks.some(t=>t.id===c.trackId&&!t.muted));
     if(active.some(c=>c.kind==='text'&&!availableTitleFonts.includes(c.fontFamily??titleFonts[0])))throw Error(tr('내보내기 전에 누락 글꼴을 선택해 교체하세요.'));
-    if(!single&&active.some(c=>c.blendMode&&c.blendMode!=='normal'))throw Error(tr('혼합 모드는 레이어 PSD로 보존할 수 없어요. 합성 PNG를 저장하세요.'));
     const tracks=project.tracks.filter(t=>active.some(c=>c.trackId===t.id));
+    let psdBlend;
+    if(!single&&active.some(c=>c.blendMode&&c.blendMode!=='normal')){
+      const lower=active.find(c=>c.trackId===tracks[0]?.id), upper=active.find(c=>c.trackId===tracks[1]?.id);
+      if(width*height>4e6||active.length!==2||tracks.length!==2||!lower||!upper||
+         active.some(c=>c.kind!=='image'||c.transition||c.trackMatte)||
+         (lower.blendMode&&lower.blendMode!=='normal')||!['multiply','screen'].includes(upper.blendMode)){
+        throw Error(locale()==='en-US'?'Layered PSD supports only a simple two-image Multiply or Screen stack. Use composite PNG for other blends.':
+          '레이어 PSD에는 이미지 두 장의 곱하기·스크린 혼합만 보존할 수 있어요. 다른 혼합은 합성 PNG로 저장하세요.');
+      }
+      psdBlend=upper.blendMode;
+    }
     if(!tracks.length)throw Error(message('현재 위치에 보이는 레이어가 없어요.','No visible layers at this frame.'));
     if(active.filter(c=>c.kind!=='text').length>24||(single?1:tracks.length+1)*width*height*4>96*1024**2)
       throw Error(stillCanvas?message('이 프레임은 정지 이미지 내보내기 한도를 넘어요.','This frame exceeds still image export limits.'):png?message('이 프레임은 PNG 내보내기 한도를 넘어요.','This frame exceeds PNG export limits.'):
@@ -1929,7 +1939,7 @@
         if(!blob)throw Error(unreadable());
         return {blob,frame:Math.round(time*fps)};
       }
-      for(const t of tracks)layers.push({name:t.name,canvas:await capture(t.id)});
+      for(const [i,t] of tracks.entries())layers.push({name:t.name,canvas:await capture(t.id), ...(psdBlend&&i===1?{blendMode:psdBlend}:{})});
       if(pid!==project.id||rev!==revision)throw Error(outdated());
       return {width,height,composite,layers};
     }finally{for(const m of cleanup){m.removeAttribute('src');if(m instanceof HTMLVideoElement)m.load();}}

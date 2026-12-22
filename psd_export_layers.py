@@ -15,6 +15,29 @@ MAX_BYTES = 96 * 1024**2
 MAX_META = 8192
 MAX_LAYERS = 16
 SIZE = struct.Struct('>I')
+BLEND_KEYS = {'multiply': b'mul ', 'screen': b'scrn'}
+BLEND_ERROR = 'Editable PSD blending requires a fully opaque lower layer and a matching sRGB preview. Save composite PNG instead.'
+
+
+def check_blend(mode, width, height, composite, layers):
+    if type(mode) is not str or mode not in BLEND_KEYS or len(layers)!=2 or width*height>4_000_000:
+        raise ValueError(BLEND_ERROR)
+    if any(len(x)!=width*height*4 for x in (composite, layers[0][1], layers[1][1])):
+        raise ValueError(BLEND_ERROR)
+    base, upper = (rgba for _,rgba in layers)
+    multiply = mode == 'multiply'
+    for i in range(0, len(composite), 4):
+        if base[i+3]!=255 or composite[i+3]!=255:
+            raise ValueError(BLEND_ERROR)
+        a = upper[i+3]
+        for j in range(i,i+3):
+            b,f = base[j],upper[j]
+            blend = b*f if multiply else 255*(b+f)-b*f
+            expected = (255*(255-a)*b+a*blend+32512)//65025
+            # Canvas may quantize through premultiplied RGBA.
+            if abs(composite[j]-expected)>2:
+                raise ValueError(BLEND_ERROR)
+
 
 
 def snapshot(packet):
@@ -39,9 +62,14 @@ def snapshot(packet):
     if (len(names)+1)*frame>MAX_BYTES or len(packet)!=image+(len(names)+1)*frame:
         raise ValueError('Incomplete PSD frame data or snapshot too large.')
     view=memoryview(packet)
-    return width,height,view[image:image+frame],[
+    result = width,height,view[image:image+frame],[
         (name,view[image+j*frame:image+(j+1)*frame]) for j,name in enumerate(names,1)
     ]
+    if 'upperBlend' not in doc:
+        return result
+    if type(doc['upperBlend']) is not str or doc['upperBlend'] not in BLEND_KEYS:
+        raise ValueError(BLEND_ERROR)
+    return (*result,doc['upperBlend'])
 
 
 def layer_bounds(rgba,width,height):
@@ -79,20 +107,25 @@ def channel_rows(f,rgba,width,box,channel):
         f.write(rgba[start:stop:4].tobytes())
 
 
-def encode(f,width,height,composite,layers,*,profile=None):
+def encode(f,width,height,composite,layers,upper_blend=None,*,profile=None):
     """Layers are supplied bottom-to-top; enumerate and emit Photoshop's top-down order."""
     if not (1 <= len(layers) <= MAX_LAYERS):
         raise ValueError('At least one visual layer is required.')
     if (len(layers)+1)*width*height*4>MAX_BYTES:
         raise ValueError('PSD snapshot exceeds the local limit.')
+    if upper_blend is not None:
+        if profile != psd_icc.srgb() or profile is None:
+            raise ValueError(BLEND_ERROR)
+        check_blend(upper_blend,width,height,composite,layers)
     descriptors=[]
     channel_total=0
-    for name,rgba in reversed(layers):
+    for i,(name,rgba) in enumerate(reversed(layers)):
+        key=BLEND_KEYS[upper_blend] if i==0 and upper_blend is not None else b'norm'
         top,left,bottom,right=box=layer_bounds(rgba,width,height)
         length=(bottom-top)*(right-left)+2
         extra=bytes(8)+label_bytes(name) # no per-layer mask, default blending ranges
         chans=b''.join(struct.pack('>hI',chan,length) for chan in (0,1,2,-1))
-        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIMnorm\xff\0\0\0'+SIZE.pack(len(extra))+extra
+        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIM'+key+b'\xff\0\0\0'+SIZE.pack(len(extra))+extra
         descriptors.append((descriptor,box,rgba))
         channel_total+=length*4
     unpadded=2+sum(len(rec) for rec,_,_ in descriptors)+channel_total
@@ -122,9 +155,9 @@ def encode(f,width,height,composite,layers,*,profile=None):
 
 def dispatch(handler):
     packet=handler.data(MAX_BYTES+MAX_META+4)
-    width,height,composite,layers=snapshot(packet)
+    args=snapshot(packet)
     with tempfile.TemporaryFile(prefix='cut-layered-psd-') as target:
-        encode(target,width,height,composite,layers,profile=psd_icc.srgb())
+        encode(target,*args,profile=psd_icc.srgb())
         out_size=target.tell()
         target.seek(0)
         handler.send_response(200)
