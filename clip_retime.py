@@ -12,6 +12,22 @@ LINEAR_CURVE = 'linear-150-50'
 CURVE_LIMIT = '속도 곡선은 시퀀스와 같은 프레임률의 3초 이하 호환 MP4/M4V 영상만 지원해요.'
 CURVE_CONFLICT = '이 속도 곡선은 기존 사각형·타원형 위치 추적만 지원해요. 다른 추적·마스크·효과나 미디어 연결은 먼저 해제하세요.'
 CURVE_MASK_PIXELS = 90_000_000
+HOLD_LIMIT = '정지 시작은 첫 프레임 이후로 지정하세요. 정지 길이는 2–12프레임이며 뒤에 최소 그 세 배의 프레임이 남아야 해요.'
+HOLD_MASK = '정지 구간을 넣으려면 기존 마스크 추적을 먼저 해제하세요.'
+
+def validate_curve_hold(raw, length):
+    if 'curveHold' not in raw:
+        return None
+    h=raw['curveHold']
+    if (type(h) is not dict or set(h)!={'frame','frames'}
+        or type(h['frame']) is not int or type(h['frames']) is not int
+        or not 1<=h['frame']<length or not 2<=h['frames']<=12
+        or length-h['frame']<3*h['frames']):
+        raise ValueError(HOLD_LIMIT)
+    if raw.get('maskKeys'):
+        raise ValueError(HOLD_MASK)
+    return {'frame':h['frame'],'frames':h['frames']}
+
 
 def curve_mask(clip):
     keys=clip.get('maskKeys')
@@ -47,7 +63,7 @@ def curve_conflict(clip):
         (((clip.get('maskShape') or 'none')!='none' or clip.get('maskKeys')) and not curve_mask(clip)) or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))
 
 def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, length):
-    if raw.get('speedCurve')!=LINEAR_CURVE or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
+    if raw.get('speedCurve')!=LINEAR_CURVE or raw.get('frameInterpolation') or kind!='video' or raw.get('ratePercent',100)!=100 or raw.get('reverseVideo') or raw.get('freezeAt') is not None:
         raise ValueError(INVALID)
     if curve_conflict(raw):
         raise ValueError(CURVE_CONFLICT)
@@ -56,7 +72,8 @@ def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, lengt
         or source+length>min(limit,info.get('frames',0))
         or asset['width']*asset['height']*(length+source%fps)>MAX_REVERSE_PIXELS):
         raise ValueError(CURVE_LIMIT)
-    return length,{'speedCurve':LINEAR_CURVE}
+    hold=validate_curve_hold(raw,length)
+    return length,({'speedCurve':LINEAR_CURVE,'curveHold':hold} if hold is not None else {'speedCurve':LINEAR_CURVE})
 
 def curve_input(clip, fps):
     # Seek to a whole second, then trim exact decoded frames in the bounded filter.
@@ -189,8 +206,19 @@ def video_filters(src, clip, fps):
         # S(j)=(3*L*j-j*j)/(2*L). Map each kth source frame to the
         # earliest j with S(j)>=k. fps selects the newest frame at a repeated
         # timestamp and holds it across gaps, guaranteeing floor(S(j)).
-        inv=f'ceil((3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2-0.00000001)'
-        return [f'{src}trim=start_frame={offset}:end_frame={offset+length}',f'settb=1/{fps}',f'setpts={inv}',
+        root=f'(3*{length}-sqrt(9*{length}*{length}-8*{length}*N))/2'
+        if clip.get('curveHold'):
+            h=clip['curveHold']
+            p,extra=h['frame'],h['frames']
+            tail=length-p
+            # Invert the virtual clock. Timestamp all original frame anchors
+            # through hold start as usual. Move later anchors beyond the
+            # extra hold, then compress them to the unchanged exclusive Out.
+            inv=(f'st(0,{root});ceil(if(lte(ld(0),{p}+0.00000001),ld(0),'
+                 f'{p+extra}+(ld(0)-{p})*{tail-extra}/{tail})-0.00000001)')
+        else:
+            inv=f'ceil({root}-0.00000001)'
+        return [f'{src}trim=start_frame={offset}:end_frame={offset+length}',f'settb=1/{fps}',f"setpts='{inv}'",
                 f'fps={fps}:start_time=0:round=near',f'tpad=stop_mode=clone:stop={length}',
                 f'trim=end_frame={length}',f'settb=1/{fps}',f'setpts=N+{round(start*fps)}']
     if clip.get('freezeAt') is not None:

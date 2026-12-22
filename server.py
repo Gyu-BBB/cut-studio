@@ -684,6 +684,7 @@ def validate(d, *, isolated_assets=None):
             source_f=min(source_end-1,frame_of(c.get('sourceIn'),0,a['duration']))
             max_length=min(max_length,source_end-source_f)
         requested=max(1,frame_of(c.get('duration'),5))
+        if 'curveHold' in c and 'speedCurve' not in c:raise ValueError(clip_retime.INVALID)
         retime=(clip_retime.validate_curve(c,a,fps,start_f,source_f,source_end,kind,max_frame,requested)
                 if 'speedCurve' in c else clip_retime.validate_explicit(c,fps,start_f,source_f,source_end,kind,max_frame,requested))
         if c.get('reverseVideo'):clip_retime.validate_reverse(a,fps,source_f,requested)

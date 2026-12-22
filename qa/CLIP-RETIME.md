@@ -191,3 +191,44 @@ decoded to exactly the same 139,264 PCM bytes as the ordinary 0.5× reference.
 Actual browser check was 30 fps; 15 raw FFmpeg timing/anchor cases separately
 passed at 24/25/30/50/60 fps. This does not certify browser preview parity or
 whole-editor optical flow.
+
+### One genuine held section inside the silent continuous curve
+
+Choose **Continuous speed curve + held section (silent)** in Speed /
+Freeze Frame. The current playhead seeds the clip-relative position (the
+first frame is 0); the position and extra held frames can be entered.
+On an existing hold, the saved values are restored when opening the
+dialog. Choose **Continuous speed curve** to remove just the hold, or
+**1× Normal playback** to remove the curve. Undo/redo is a single edit.
+
+The native clip keeps its source In/Out and its placement and length.
+The original curve runs unchanged through hold start P. For H additional
+frames, the source frame sampled at P is held. The virtual clock then
+covers the remaining original curve in the shortened tail:
+u(j)=j through P, u(j)=P through P+H, and
+u(j)=P+(j-P-H)(N-P)/(N-P-H) afterwards. Browser preview samples the
+rational expression exactly and the video renderer inverts the same
+clock on source timestamps. A source frame may also repeat naturally
+from the underlying speed curve; the specified length is **extra**.
+The 2–12-frame hold requires P≥1 and at least 3H timeline frames
+remaining at P, limiting catch-up so the final sampled source remains
+the original last frame.
+
+Same bounded, silent, matching integer-rate H.264 pipeline and source
+limits as the continuous curve. One hold only; no tracked masks,
+interpolation, custom easing editor, variable-rate audio or newly
+guaranteed uninterrupted playback. Plain continuous speed and its
+separate existing mask support are unchanged.
+
+    PATH=/opt/homebrew/bin:/usr/bin:/bin python3 -B -m unittest qa.test_speed_curve_hold qa.test_linear_speed_curve qa.test_clip_retime
+    PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_speed_curve_hold_browser.cjs
+
+Mac Chrome 30 fps: an edited 61-frame clip at timeline frame 3 still
+uses source In 37 / Out 98 exclusive; decoded first and last IDs are
+37 and 97. Editing a hold at local frame 19 with 5 additional frames
+produced the decoded sequence 61, 62, 62, 62, 62, 62, 62, 63, 65 around
+the plateau. Every output ID matched the independent rational reference,
+15 preview positions matched, and the curved clip's decoded AAC PCM stayed
+silent. Save/reopen, undo/redo and returning to the original curve were
+checked. Raw FFmpeg tests also check exact endpoint IDs and frame counts
+at 24/25/30/50/60 fps for different short hold and clip lengths.

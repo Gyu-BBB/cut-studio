@@ -7,7 +7,7 @@
     ['two-step-midpoint',{rates:[150,50],label:'twoStepMidpoint',invalid:'twoStepMidpointRange'}],
   ]);
   const speeds=pair=>pair.map(percent=>(percent/100)+'×').join(' + ');
-  const CURVE='linear-150-50', INTERPOLATE='half-motion';
+  const CURVE='linear-150-50', INTERPOLATE='half-motion', HOLD='curve-hold';
   const interpolationConflict=c=>curveConflict(c)||!!c.maskKeys?.length||(c.maskShape??'none')!=='none';
 
   const curveMask=c=>{
@@ -32,16 +32,21 @@
     'audioDetached','audioFromVideo','fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>{
       const v=c[k];return v&&v!=='normal'&&(typeof v!=='object'||Object.keys(v).length>0);
     })||(((c.maskShape??'none')!=='none'||c.maskKeys?.length)&&!curveMask(c))||c.endX!=null||c.endY!=null;
-  const curveFrame=(step,length)=>{
+  const curveFrame=(step,length,hold)=>{
     const j=Math.max(0,Math.min(step,length-1));
-    return Math.floor((3*length*j-j*j)/(2*length));
+    if(!hold||j<=hold.frame)return Math.floor((3*length*j-j*j)/(2*length));
+    const p=hold.frame,h=hold.frames,R=length-p,Q=R-h;
+    // Keep the selected source at the plateau; use a rational virtual
+    // clock after it so equality at integer source boundaries stays exact.
+    const u=p*Q+Math.max(0,j-p-h)*R;
+    return Math.floor((3*length*u*Q-u*u)/(2*length*Q*Q));
   };
   const active=c=>!!c&&(!!c.speedCurve||c.ratePercent!=null&&c.ratePercent!==100||c.freezeAt!=null||c.reverseVideo);
   const rate=c=>(c.ratePercent??100)/100;
   const frame=(n,fps)=>Math.floor(n*fps+.5+1e-8);
   const time=(c,t,fps,centerCfr=false)=>{
     const elapsed=Math.max(0,t-c.start);
-    if(c.speedCurve===CURVE)return (frame(c.sourceIn,fps)+curveFrame(frame(elapsed,fps),frame(c.duration,fps))+.5)/fps;
+    if(c.speedCurve===CURVE)return (frame(c.sourceIn,fps)+curveFrame(frame(elapsed,fps),frame(c.duration,fps),c.curveHold)+.5)/fps;
     if(c.reverseVideo)return (frame(c.sourceIn,fps)+Math.max(0,frame(c.duration,fps)-1-frame(elapsed,fps))+.5)/fps;
     if(c.freezeAt!=null)return c.freezeAt;
     if(centerCfr&&rate(c)!==1)return (frame(c.sourceIn,fps)+Math.floor(frame(elapsed,fps)*(c.ratePercent??100)/100)+.5)/fps;
@@ -49,7 +54,7 @@
   };
   const curveMaskFraction=(clip,t,fps)=>{
     const len=frame(clip.duration,fps);
-    return curveFrame(frame(t-clip.start,fps),len)/len;
+    return curveFrame(frame(t-clip.start,fps),len,clip.curveHold)/len;
   };
   const sourceFrames=(length,percent)=>Math.ceil(length*percent/100);
   const ko={name:'속도 · 정지 프레임',selection:'타임라인에서 영상 또는 오디오를 선택하세요.',locked:'잠긴 트랙은 변경할 수 없어요.',
@@ -66,6 +71,11 @@
     halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5× 또는 1×로 바꿔 모션 보간을 해제하세요.',
     halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
     halfMotionChecking:'모션 보간 필터 지원 확인 중…',
+    curveHold:'연속 속도 곡선 + 정지 구간 (무음)',
+    curveHoldNote:'선택한 프레임을 지정한 만큼 더 유지합니다. 뒤의 곡선을 압축해 원본 인·아웃과 타임라인 길이를 유지해요.',
+    curveHoldLimit:'첫 프레임 이후에 정지할 수 있어요. 추가 2–12프레임이며 정지 시작 뒤에 추가 길이의 3배 이상이 남아야 해요.',
+    curveHoldMask:'정지 구간을 넣으려면 마스크 추적을 먼저 해제하세요.',
+    holdStart:'정지 위치 (클립 안, 첫 프레임=0)',holdLength:'추가로 유지할 프레임',holdSource:'유지할 원본 프레임',
     curve:'1.5× → 0.5× 연속 속도 곡선 (무음)',
     curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
     curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 낮춥니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
@@ -90,6 +100,11 @@
     halfMotionConflict:'Choose ordinary 0.5× or 1× to remove interpolation before using another speed.',
     halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',
     halfMotionChecking:'Checking motion interpolation filter support…',
+    curveHold:'Continuous speed curve + held section (silent)',
+    curveHoldNote:'Hold the selected frame for extra frames, then compress the remaining curve to keep source In, Out and timeline duration.',
+    curveHoldLimit:'Choose a frame after the first. Hold for 2–12 extra frames, with at least three times that many frames after the hold start.',
+    curveHoldMask:'Clear mask tracking before adding a held section.',
+    holdStart:'Hold position (clip frame, first = 0)',holdLength:'Extra held frames',holdSource:'Held source frame',
     curve:'1.5× → 0.5× continuous speed curve (silent)',
     curveDone:'Applied a silent speed curve without changing clip duration.',
     curveNote:'Gradually slows playback without changing In, Out, or clip duration. This clip is muted in preview and output.',
@@ -100,12 +115,12 @@
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
     restricted:'Set the clip back to 1× before using this edit.'};
   const words=()=>document.documentElement.lang==='en'?en:ko;
-  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null){
+  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null,holdOptions=null){
     const error=key=>({error:key});
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
     if(c.avPeerId||c.audioDetached||c.audioFromVideo)return error('linked');
-    if(mode!=='100'&&mode!==CURVE&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
+    if(mode!=='100'&&mode!==CURVE&&mode!==HOLD&&(c.maskKeys?.length||c.maskFrameEdits?.length||c.stabilization))return error('mask');
     const src=frame(c.sourceIn,fps), len=frame(c.duration,fps), limit=Math.floor(a.duration*fps+1e-6);
     if(c.frameInterpolation&&!['50','100',INTERPOLATE].includes(mode))return error('halfMotionConflict');
     if(mode===INTERPOLATE){
@@ -117,12 +132,20 @@
          w*h*(len/2+src%fps)>30_000_000)return error('halfMotionLimit');
       return {percent:50,frameInterpolation:'motion',source:[src,src+len/2]};
     }
-    if(mode===CURVE){
-      if(c.speedCurve===CURVE)return error('unchanged');
-      if(active(c)||curveConflict(c))return error('curveConflict');
+    if(mode===CURVE||mode===HOLD){
+      if(mode===CURVE&&c.speedCurve===CURVE&&!c.curveHold)return error('unchanged');
+      if(mode===HOLD&&c.maskKeys?.length)return error('curveHoldMask');
+      if(active(c)&&c.speedCurve!==CURVE||curveConflict(c))return error('curveConflict');
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>3*fps||
          src+len>Math.min(limit,a.reverseSource.frames)||a.width*a.height*(len+src%fps)>90_000_000||
          profile&&!curveMaskFits(c,a,profile.width,profile.height,len))return error('curveLimit');
+      if(mode===HOLD){
+        const hold=holdOptions??{frame:frame(playhead,fps)-frame(c.start,fps),frames:4};
+        const p=hold.frame,h=hold.frames;
+        if(!Number.isInteger(p)||!Number.isInteger(h)||p<1||p>=len||h<2||h>12||len-p<3*h)return error('curveHoldLimit');
+        if(c.curveHold?.frame===p&&c.curveHold.frames===h)return error('unchanged');
+        return {speedCurve:CURVE,curveHold:{frame:p,frames:h},heldSource:src+curveFrame(p,len),source:[src,src+len]};
+      }
       return {speedCurve:CURVE,source:[src,src+len]};
     }
     if(c.speedCurve&&mode!=='100')return error('curveConflict');
@@ -177,6 +200,13 @@
     const options=rates.map(r=>{const o=node('option',select);o.value=String(r);o.textContent=(r/100)+'×';return o;});
     const steps=[...twoSteps].map(([mode,config])=>{const opt=node('option',select);opt.value=mode;return [opt,config];});
     const curve=node('option',select);curve.value=CURVE;
+    const curveHold=node('option',select);curveHold.value=HOLD;
+    const holdRow=node('div',form,'clip-curve-hold-fields');holdRow.className='precision-edit-row';holdRow.hidden=true;
+    const holdPos=node('label',holdRow),holdPosLabel=node('span',holdPos),holdPosition=node('input',holdPos,'clip-curve-hold-position');
+    const holdSize=node('label',holdRow),holdSizeLabel=node('span',holdSize),holdFrames=node('input',holdSize,'clip-curve-hold-frames');
+    for(const input of [holdPosition,holdFrames]){input.type='number';input.step='1';}
+    holdPosition.min='1';holdFrames.min='2';holdFrames.max='12';
+
     const motion=node('option',select);motion.value=INTERPOLATE;
     const reverse=node('option',select);reverse.value='reverse';
     const freeze=node('option',select);freeze.value='freeze';
@@ -187,13 +217,16 @@
     function status(){
       const t=words(),x=get(), valid=x.clip?.id===id&&x.projectId===projectId;
       const out=select.value===INTERPOLATE&&available!==true?{error:available===null?'halfMotionChecking':'halfMotionEngine'}:
-        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile):{error:'selection'};
+        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile,{frame:holdPosition.valueAsNumber,frames:holdFrames.valueAsNumber}):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
-      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:select.value===INTERPOLATE?t.halfMotionNote:t.fixed;
+      holdRow.hidden=select.value!==HOLD;holdRow.style.display=holdRow.hidden?'none':'';
+      for(const input of [holdPosition,holdFrames])input.disabled=holdRow.hidden;
+      note.textContent=twoSteps.has(select.value)?t.twoStepNote:select.value===CURVE?t.curveNote:select.value===HOLD?t.curveHoldNote:select.value===INTERPOLATE?t.halfMotionNote:t.fixed;
       result.textContent=out.error?t[out.error]:out.twoStep?
         (english?'Timeline frames':'타임라인 프레임')+' ('+speeds(out.twoStep.map(part=>part.rate))+'): '+out.twoStep.map(part=>part.length).join(' + ')+
         ' · '+(english?'Source boundaries: ':'원본 경계: ')+out.source.join(' → ')
+        :out.curveHold?t.holdSource+' '+out.heldSource+' · '+t.holdLength+' '+out.curveHold.frames+' · '+out.source.join(' → ')
         :out.hold!=null?(english?'Source frame ':'원본 프레임 ')+out.hold
         :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(out.reverseVideo?(english?' (inclusive; silent)':' (양끝 포함, 무음)'):(english?' (end excluded)':' (끝 제외)'));
       return out;
@@ -203,14 +236,16 @@
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
-      motion.textContent=t.halfMotion;curve.textContent=t.curve;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
+      motion.textContent=t.halfMotion;curve.textContent=t.curve;curveHold.textContent=t.curveHold;holdPosLabel.textContent=t.holdStart;holdSizeLabel.textContent=t.holdLength;reverse.textContent=t.reverse;freeze.textContent=t.position;options[rates.indexOf(100)].textContent=t.reset;
       if(dialog.open)status();
     }
     launch.addEventListener('click',()=>{
       stop();const x=get();id=x.clip?.id;projectId=x.projectId;
-      target.textContent=x.label||'';freeze.disabled=reverse.disabled=curve.disabled=motion.disabled=x.clip?.kind!=='video';
+      target.textContent=x.label||'';freeze.disabled=reverse.disabled=curve.disabled=curveHold.disabled=motion.disabled=x.clip?.kind!=='video';
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
-      select.value=x.clip?.frameInterpolation?INTERPOLATE:x.clip?.speedCurve??(x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
+      holdPosition.value=x.clip?.curveHold?.frame??Math.max(0,frame(x.playhead,x.fps)-frame(x.clip?.start??0,x.fps));
+      holdFrames.value=x.clip?.curveHold?.frames??4;
+      select.value=x.clip?.frameInterpolation?INTERPOLATE:x.clip?.curveHold?HOLD:x.clip?.speedCurve??(x.clip?.reverseVideo?'reverse':x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
       dialog.showModal();localize();select.focus();
       if(available===null&&!checking){
         checking=true;
@@ -219,7 +254,7 @@
           .finally(()=>{checking=false;if(dialog.open)status();});
       }
     });
-    select.addEventListener('change',status);
+    select.addEventListener('change',status);for(const input of [holdPosition,holdFrames])input.addEventListener('input',status);
     close.addEventListener('click',()=>dialog.close());
     form.addEventListener('submit',ev=>{
       ev.preventDefault();const out=status();if(out.error)return;
