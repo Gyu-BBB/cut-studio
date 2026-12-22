@@ -162,3 +162,41 @@ Python 3.13과 독립 설치되어 있던 Kdenlive 번들의 FFmpeg/FFprobe
 PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin nice -n 12 \
   node qa/check_prepared_offline_workflows.cjs /absolute/python3 /absolute/media-tools
 ```
+
+## 소스 전용 로컬 배포 ZIP: 빈 폴더 설치 및 실제 오프라인 실행
+
+새 배포 폴더가 필요하면 기존 체크아웃에서 앱의 **커밋된 소스만** ZIP으로
+묶어 직접 점검·설치할 수 있습니다. 작업 중인 소스, 사용자 프로젝트,
+키, 미디어, Git 기록, 바이너리, Python/FFmpeg/브라우저는 배포에 넣지
+않습니다. 패키지는 로컬 작업용입니다. 다른 제품의 실행 파일이나
+런타임을 복사·공개하지 않습니다.
+
+```sh
+/absolute/python3 -B offline_source_package.py build "$HOME/Desktop/cut-offline-source.zip"
+/absolute/python3 -B offline_source_package.py check "$HOME/Desktop/cut-offline-source.zip"
+/absolute/python3 -B offline_source_package.py install "$HOME/Desktop/cut-offline-source.zip" "$HOME/Desktop/Cut Studio Offline"
+```
+
+설치할 폴더는 미리 만들지 마세요. 기존 폴더에는 설치하지 않으며 원본이나
+기존 프로젝트를 수정하지 않습니다. 파일 종류·크기와 앱 소스 매니페스트를
+검증합니다. 매니페스트는 패키지 내부 일관성을 확인하며 출처를 보증하는
+서명이 아닙니다. 신뢰하는 소스 패키지만 사용하세요. 설치된
+`OFFLINE_START.md`의 명령으로 **이미 준비된** 도구를 명시해야 열리고,
+기본 열기 및 일반 앱·미리보기 포트(8768/18768)는 거절합니다.
+
+0.113 기반의 격리된 Mac M1/Chrome 시험에서 같은 커밋으로 생성한 두 ZIP
+바이트가 같았고, 한글·공백 경로에 소스 252개를 설치했습니다. 변경된
+내용, 기존 목적지, 누락된 지정 도구, 기본 실행과 예약 포트 시도는
+거절했습니다. 설치된 폴더에서 기존 로컬 Python 3.13 및 지정한 FFmpeg/
+FFprobe를 **복사하지 않고** 사용해, 기존 프로세스별 루프백 제한 및
+Chrome 거부 프록시 아래 3개 작업(영상 편집/프리셋/MP4, 투명 PNG와 레이어
+PSD, 원본 포함 ZIP의 새 저장소 복원/실제 AV 출력)을 모두 다시 확인했습니다.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 15   node qa/test_offline_source_bundle.cjs /absolute/python3 /absolute/media-tools
+```
+
+앱 소스의 오프라인 배포/실행 경로가 실제로 확인됐지만, 이 ZIP만으로 모든
+의존성을 신규 Mac에 설치할 수 있는 것은 아닙니다. 전체 머신의 네트워크를
+끄거나 기존 앱을 종료하지 않았고, Adobe 호환 및 모든 선택 기능을
+검증하지도 않았습니다.

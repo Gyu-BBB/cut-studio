@@ -6,6 +6,17 @@ root="$(cd -- "$(dirname -- "$0")" && pwd)"
 data="$root/data"
 port=8768
 url="http://127.0.0.1:$port"
+# A portable source deployment never attaches to the ordinary editor or preview.
+if [[ -f "$root/OFFLINE_SOURCE_MANIFEST.json" ]]; then
+   if [[ "${1:-}" != "--offline-toolchain-check" && "${1:-}" != "--offline-workspace" ]]; then
+      echo '[오프라인 소스 배포] OFFLINE_START.md를 열고 준비한 로컬 도구를 지정하세요.' >&2
+      exit 2
+   fi
+   if [[ "${1:-}" == "--offline-workspace" && "${2:-}" =~ '^0*(8768|18768)$' ]]; then
+      echo '[오프라인 소스 배포] 일반 앱과 미리보기 포트는 사용할 수 없어요.' >&2
+      exit 2
+   fi
+fi
 # Explicit foreground mode for offline-prepared executables; no PATH search,
 # no built-in Python installer stub, and never touch the normal editor port.
 if [[ "${1:-}" == "--offline-toolchain-check" || "${1:-}" == "--offline-workspace" ]]; then
