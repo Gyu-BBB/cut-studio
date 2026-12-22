@@ -1545,6 +1545,41 @@ class GroupBrightnessCopy(GroupBrightnessFields):
     sourceRevision: str
 
 
+GroupRgbValue=Annotated[int,Field(ge=-64,le=64,strict=True)]
+GroupRgbTriplet=Annotated[list[GroupRgbValue],Field(min_length=3,max_length=3,strict=True)]
+
+
+class GroupRgbArguments(TypedDict):
+    project_id: ProjectId
+    owner_track_id: ProjectId
+    first_target_id: ProjectId
+    second_target_id: ProjectId
+    red: GroupRgbValue
+    green: GroupRgbValue
+    blue: GroupRgbValue
+    expected_revision: Revision
+
+
+class GroupRgbFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    ownerTrackId: str
+    targetTrackIds: list[str]
+    rgb: GroupRgbTriplet
+    filesVerified: Literal[False]
+
+
+class GroupRgbPreview(GroupRgbFields):
+    kind: Literal['group_rgb_preview']
+
+
+class GroupRgbCopy(GroupRgbFields):
+    kind: Literal['group_rgb_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class RgbCurveMidpointArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -5269,7 +5304,9 @@ class ScopedToolServer(MCPServer):
         'preview_effect_order': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_PREVIEW_ARGUMENTS'),
         'apply_approved_effect_order_copy': (TypeAdapter(EffectOrderArguments),EffectOrderArguments.__required_keys__, 'INVALID_EFFECT_ORDER_COPY_ARGUMENTS'),
         'preview_group_brightness': (TypeAdapter(GroupBrightnessArguments),GroupBrightnessArguments.__required_keys__, 'INVALID_GROUP_BRIGHTNESS_ARGUMENTS'),
+        'preview_group_rgb': (TypeAdapter(GroupRgbArguments),GroupRgbArguments.__required_keys__, 'INVALID_GROUP_RGB_ARGUMENTS'),
         'apply_approved_group_brightness_copy': (TypeAdapter(GroupBrightnessArguments),GroupBrightnessArguments.__required_keys__, 'INVALID_GROUP_BRIGHTNESS_ARGUMENTS'),
+        'apply_approved_group_rgb_copy': (TypeAdapter(GroupRgbArguments),GroupRgbArguments.__required_keys__, 'INVALID_GROUP_RGB_ARGUMENTS'),
         'preview_rgb_curve_midpoint': (TypeAdapter(RgbCurveMidpointArguments),RgbCurveMidpointArguments.__required_keys__, 'INVALID_RGB_CURVE_MIDPOINT_PREVIEW_ARGUMENTS'),
         'apply_approved_rgb_curve_midpoint_copy': (TypeAdapter(RgbCurveMidpointArguments),RgbCurveMidpointArguments.__required_keys__, 'INVALID_RGB_CURVE_MIDPOINT_COPY_ARGUMENTS'),
         'preview_sharpen_amount': (TypeAdapter(SharpenAmountArguments),SharpenAmountArguments.__required_keys__, 'INVALID_SHARPEN_AMOUNT_PREVIEW_ARGUMENTS'),
@@ -5818,7 +5855,9 @@ def create_server(
     allow_effect_order_preview=False,
     allow_effect_order_copy=False,
     allow_group_brightness_preview=False,
+    allow_group_rgb_preview=False,
     allow_group_brightness_copy=False,
+    allow_group_rgb_copy=False,
     allow_rgb_curve_midpoint_preview=False,
     allow_rgb_curve_midpoint_copy=False,
     allow_sharpen_amount_preview=False,
@@ -6081,7 +6120,9 @@ def create_server(
         allow_effect_order_preview,
         allow_effect_order_copy,
         allow_group_brightness_preview,
+        allow_group_rgb_preview,
         allow_group_brightness_copy,
+        allow_group_rgb_copy,
         allow_rgb_curve_midpoint_preview,
         allow_rgb_curve_midpoint_copy,
         allow_sharpen_amount_preview,
@@ -6168,6 +6209,7 @@ def create_server(
         'Cut Studio Approved Track Lock Copy' if allow_track_lock_copy else
         'Cut Studio Approved Effect Order Copy' if allow_effect_order_copy else
         'Cut Studio Approved Group Brightness Copy' if allow_group_brightness_copy else
+        'Cut Studio Approved Group RGB Copy' if allow_group_rgb_copy else
         'Cut Studio Approved RGB Curve Midpoint Copy' if allow_rgb_curve_midpoint_copy else
         'Cut Studio Approved Sharpen Amount Copy' if allow_sharpen_amount_copy else
         'Cut Studio Approved LUT Detach Copy' if allow_lut_detach_copy else
@@ -7591,6 +7633,33 @@ def create_server(
             """Change only the approved brightness value in a new private native project copy."""
             try:return store.apply(project_id,owner_track_id,first_target_id,second_target_id,
                                    brightness_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_group_rgb_preview or allow_group_rgb_copy:
+        from mcp_group_rgb import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_group_rgb(project_id:ProjectId,owner_track_id:ProjectId,first_target_id:ProjectId,
+                                     second_target_id:ProjectId,red:GroupRgbValue,green:GroupRgbValue,blue:GroupRgbValue,
+                                     expected_revision:Revision)->GroupRgbPreview:
+            """Check an exact saved two-track still group RGB offsets without reading media."""
+            try:return preview_saved(store,project_id,owner_track_id,first_target_id,second_target_id,
+                                     red,green,blue,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_group_rgb_copy:
+        from mcp_group_rgb import ApprovedGroupRgbCopyStore
+        if not isinstance(store,ApprovedGroupRgbCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_group_rgb_copy(project_id:ProjectId,owner_track_id:ProjectId,first_target_id:ProjectId,
+                                                 second_target_id:ProjectId,red:GroupRgbValue,green:GroupRgbValue,blue:GroupRgbValue,
+                                                 expected_revision:Revision)->GroupRgbCopy:
+            """Change only the approved RGB offsets in a new private native project copy."""
+            try:return store.apply(project_id,owner_track_id,first_target_id,second_target_id,
+                                   red,green,blue,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_rgb_curve_midpoint_preview or allow_rgb_curve_midpoint_copy:
@@ -9760,6 +9829,11 @@ def main():
     modes.add_argument('--approve-group-brightness-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','OWNER_TRACK_ID','FIRST_TARGET_ID','SECOND_TARGET_ID','BRIGHTNESS_PERCENT','REVISION'),
                        help='Approve one brightness value on an existing two-track still group in a new private copy.')
+    modes.add_argument('--enable-group-rgb-preview',action='store_true',
+                       help='Preview one exact existing still-image group RGB adjustment.')
+    modes.add_argument('--approve-group-rgb-copy',nargs=8,action='append',
+                       metavar=('SOURCE_ID','OWNER_TRACK_ID','FIRST_TARGET_ID','SECOND_TARGET_ID','RED','GREEN','BLUE','REVISION'),
+                       help='Approve three exact RGB offsets on an existing two-track still group in a new private copy.')
     modes.add_argument('--enable-rgb-curve-midpoint-preview',action='store_true',
                        help='Preview one existing native SDR red, green, or blue curve midpoint at the exact revision.')
     modes.add_argument('--approve-rgb-curve-midpoint-copy',nargs=6,action='append',
@@ -10756,6 +10830,14 @@ def main():
             pid,owner,first,second,amount,rev=args.approve_group_brightness_copy[0]
             if amount not in {str(i) for i in range(-50,51)}:raise ReadFault('INVALID_GROUP_BRIGHTNESS_COPY_APPROVAL')
             store=ApprovedGroupBrightnessCopyStore(args.data_root,(pid,owner,first,second,int(amount),rev))
+        elif args.approve_group_rgb_copy is not None:
+            from mcp_group_rgb import ApprovedGroupRgbCopyStore
+            if len(args.approve_group_rgb_copy)!=1:
+                raise ReadFault('INVALID_GROUP_RGB_APPROVAL')
+            pid,owner,first,second,red,green,blue,rev=args.approve_group_rgb_copy[0]
+            if any(v not in {str(x) for x in range(-64,65)} for v in (red,green,blue)):
+                raise ReadFault('INVALID_GROUP_RGB_APPROVAL')
+            store=ApprovedGroupRgbCopyStore(args.data_root,(pid,owner,first,second,int(red),int(green),int(blue),rev))
         elif args.approve_rgb_curve_midpoint_copy is not None:
             from mcp_rgb_curve_midpoint import ApprovedRgbCurveMidpointCopyStore
             if len(args.approve_rgb_curve_midpoint_copy)!=1:
@@ -11452,7 +11534,9 @@ def main():
                       allow_effect_order_preview=args.enable_effect_order_preview,
                       allow_effect_order_copy=args.approve_effect_order_copy is not None,
                       allow_group_brightness_preview=args.enable_group_brightness_preview,
+                      allow_group_rgb_preview=args.enable_group_rgb_preview,
                       allow_group_brightness_copy=args.approve_group_brightness_copy is not None,
+                      allow_group_rgb_copy=args.approve_group_rgb_copy is not None,
                       allow_rgb_curve_midpoint_preview=args.enable_rgb_curve_midpoint_preview,
                       allow_rgb_curve_midpoint_copy=args.approve_rgb_curve_midpoint_copy is not None,
                       allow_sharpen_amount_preview=args.enable_sharpen_amount_preview,
