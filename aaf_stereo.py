@@ -39,9 +39,10 @@ def write(f,comp,spec,wrap_gain):
         sequence=f.create.Sequence(media_kind='sound')
         sequence['Components'].value=[]
         cursor=0
-        for at,start,length,source_index in spec['cuts']:
+        for at,start,length,source_index,*clip_gain in spec['cuts']:
             if at>cursor:sequence.components.append(f.create.Filler('sound',at-cursor))
-            sequence.components.append(masters[source_index].create_source_clip(lane,start=start,length=length))
+            clip=masters[source_index].create_source_clip(lane,start=start,length=length)
+            sequence.components.append(wrap_gain(f,clip,clip_gain[0]) if clip_gain else clip)
             cursor=at+length
         sequence.length=cursor
         gain=spec.get('trackGainPpm')
@@ -49,7 +50,7 @@ def write(f,comp,spec,wrap_gain):
     return cursor
 
 
-def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain):
+def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack):
     """Require matched left/right structure and no unsupported channel remapping."""
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     unit=CLOCK//fps
@@ -79,6 +80,10 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain):
             if type(item) is c.Filler:
                 check(not gap);gap=True;cursor+=span
                 continue
+            clip_gain=None
+            if type(item) is c.OperationGroup:
+                item,clip_gain=unwrap_gain(item,check)
+                check(gain is None or exact_stack(gain,clip_gain))
             clean_link(item)
             check(len(cuts)<MAX_CUTS and item.slot_id==lane)
             master=item.mob
@@ -118,6 +123,7 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain):
             start=bounded(item.start)
             check(start%unit==0 and start+span<=length and (cursor//unit)*1000%fps==0)
             cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':spec['key']})
+            if clip_gain is not None:cuts[-1]['linearGainPpm']=clip_gain
             cursor+=span;gap=False
         check(cuts and not gap and cursor==seq.length)
         facts=(list(sources.items()),cuts,gain)

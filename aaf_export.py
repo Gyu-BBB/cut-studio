@@ -144,7 +144,7 @@ def ready(raw,validate,paired_stereo=False):
         if start*unit+length*unit>full or min(at,start)<0 or length<1 or at+length>1800*fps:
             raise ExportError('timing')
         gain=aaf_gain.ppm(c['volume'])
-        if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
+        if gain!=aaf_gain.SCALE and (c['kind']!='audio' or not paired_stereo and a.get('aafMonoSource') is not True):
             raise ExportError('unsupported')
         if c['kind']=='audio' and track_gain is not None:
             if ((not paired_stereo and a.get('aafMonoSource') is not True)
@@ -164,7 +164,7 @@ def ready(raw,validate,paired_stereo=False):
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     if paired_stereo:
         audio=answer['tracks']['audio']
-        if (transition is not None or any(len(row)!=4 for row in audio['cuts'])
+        if (transition is not None
             or any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio')):
             raise ExportError('pairedStereo')
         audio['pairedStereo']=True
