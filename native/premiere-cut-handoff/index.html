@@ -3,6 +3,9 @@
   <body>
     <p>활성 시퀀스의 단일 영상 트랙에서 컷 위치만 JSON으로 저장합니다. 효과, 색상, 변형, 오디오, 자막, 마커, 원본 경로는 옮기지 않습니다.</p>
     <button id="save">컷 정보 JSON 저장</button>
+    <p>Premiere 26.5 이상: 활성 시퀀스를 열고 프로젝트 패널에서 해당 원본만 선택한 뒤 JSON을 검사하세요. 검사만 하며 프로젝트를 수정하지 않습니다.</p>
+    <button id="preflight">영상 컷 JSON·선택한 원본 검사</button>
+    <ol id="checked-sources"></ol>
     <p id="status" aria-live="polite"></p>
     <script src="panel.js"></script>
   </body>
