@@ -1845,6 +1845,41 @@ class PrivacyMosaicAddCopy(PrivacyMosaicAddFields):
     sourceRevision: str
 
 
+
+PolygonMaskCoordinate=Annotated[int,Field(ge=1,le=99,strict=True)]
+PolygonMaskPoint=Annotated[list[PolygonMaskCoordinate],Field(min_length=2,max_length=2,strict=True)]
+PolygonMaskPoints=Annotated[list[PolygonMaskPoint],Field(min_length=3,max_length=6,strict=True)]
+
+
+class PolygonMaskAddArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    points: PolygonMaskPoints
+    expected_revision: Revision
+
+
+class PolygonMaskAddFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    operation: Literal['add_static_polygon_mask']
+    pointsPercent: PolygonMaskPoints
+    filesVerified: Literal[False]
+
+
+class PolygonMaskAddPreview(PolygonMaskAddFields):
+    kind: Literal['polygon_mask_add_preview']
+
+
+class PolygonMaskAddCopy(PolygonMaskAddFields):
+    kind: Literal['polygon_mask_add_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 HighlightGlowThreshold=Annotated[int,Field(ge=0,le=100,strict=True)]
 HighlightGlowRadius=Annotated[int,Field(ge=1,le=24,strict=True)]
 HighlightGlowStrength=Annotated[int,Field(ge=0,le=200,strict=True)]
@@ -4107,6 +4142,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_edge_crop_copy': (TypeAdapter(EdgeCropArguments),EdgeCropArguments.__required_keys__, 'INVALID_EDGE_CROP_COPY_ARGUMENTS'),
         'preview_privacy_mosaic_add': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_PREVIEW_ARGUMENTS'),
         'apply_approved_privacy_mosaic_add_copy': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_COPY_ARGUMENTS'),
+        'preview_polygon_mask_add': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_PREVIEW_ARGUMENTS'),
+        'apply_approved_polygon_mask_add_copy': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_COPY_ARGUMENTS'),
         'preview_highlight_glow': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_PREVIEW_ARGUMENTS'),
         'apply_approved_highlight_glow_copy': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
@@ -4558,6 +4595,8 @@ def create_server(
     allow_edge_crop_copy=False,
     allow_privacy_mosaic_add_preview=False,
     allow_privacy_mosaic_add_copy=False,
+    allow_polygon_mask_add_preview=False,
+    allow_polygon_mask_add_copy=False,
     allow_highlight_glow_preview=False,
     allow_highlight_glow_copy=False,
     allow_color_controls_preview=False,
@@ -4755,6 +4794,8 @@ def create_server(
         allow_edge_crop_copy,
         allow_privacy_mosaic_add_preview,
         allow_privacy_mosaic_add_copy,
+        allow_polygon_mask_add_preview,
+        allow_polygon_mask_add_copy,
         allow_highlight_glow_preview,
         allow_highlight_glow_copy,
         allow_color_controls_preview,
@@ -4769,6 +4810,7 @@ def create_server(
         'Cut Studio Approved Mask Geometry Copy' if allow_mask_geometry_copy else
         'Cut Studio Approved Edge Crop Copy' if allow_edge_crop_copy else
         'Cut Studio Approved Privacy Mosaic Add Copy' if allow_privacy_mosaic_add_copy else
+        'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
@@ -6226,6 +6268,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,left,top,width,height,size,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_polygon_mask_add_preview or allow_polygon_mask_add_copy:
+        from mcp_polygon_mask_add import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_polygon_mask_add(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 points:PolygonMaskPoints,expected_revision:Revision)->PolygonMaskAddPreview:
+            """Preview the exact settings for one existing native addition of one native static polygon mask."""
+            try:return preview_saved(store,project_id,clip_id,track_id,points,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_polygon_mask_add_copy:
+        from mcp_polygon_mask_add import ApprovedPolygonMaskAddCopyStore
+        if not isinstance(store,ApprovedPolygonMaskAddCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_polygon_mask_add_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            points:PolygonMaskPoints,expected_revision:Revision)->PolygonMaskAddCopy:
+            """Set one approved native static polygon mask addition in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,points,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_highlight_glow_preview or allow_highlight_glow_copy:
         from mcp_highlight_glow import preview_saved
 
@@ -7574,6 +7639,11 @@ def main():
     modes.add_argument('--approve-privacy-mosaic-add-copy',nargs=9,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','LEFT','TOP','WIDTH','HEIGHT','SIZE','REVISION'),
                        help='Allow one exact native privacy mosaic addition in a new project only.')
+    modes.add_argument('--enable-polygon-mask-add-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native static polygon mask addition preview.')
+    modes.add_argument('--approve-polygon-mask-add-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','POINTS_JSON','REVISION'),
+                       help='Allow one exact native static polygon mask addition in a new project only.')
     modes.add_argument('--enable-highlight-glow-preview',action='store_true',
                        help='Enable read-only exact-revision existing native highlight glow setting preview.')
     modes.add_argument('--approve-highlight-glow-copy',nargs=7,action='append',
@@ -8339,6 +8409,17 @@ def main():
             if any(v not in {str(x) for x in range(101)} for v in (left,top,width,height,size)):
                 raise ReadFault('INVALID_PRIVACY_MOSAIC_ADD_COPY_APPROVAL')
             store=ApprovedPrivacyMosaicAddCopyStore(args.data_root,(pid,cid,tid,int(left),int(top),int(width),int(height),int(size),rev))
+        elif args.approve_polygon_mask_add_copy is not None:
+            from mcp_polygon_mask_add import ApprovedPolygonMaskAddCopyStore
+            if len(args.approve_polygon_mask_add_copy)!=1:
+                raise ReadFault('INVALID_POLYGON_MASK_ADD_COPY_APPROVAL')
+            pid,cid,tid,encoded,rev=args.approve_polygon_mask_add_copy[0]
+            if len(encoded)>128:
+                raise ReadFault('INVALID_POLYGON_MASK_ADD_COPY_APPROVAL')
+            try: points=json.loads(encoded)
+            except (ValueError,RecursionError):
+                raise ReadFault('INVALID_POLYGON_MASK_ADD_COPY_APPROVAL') from None
+            store=ApprovedPolygonMaskAddCopyStore(args.data_root,(pid,cid,tid,points,rev))
         elif args.approve_highlight_glow_copy is not None:
             from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
             if len(args.approve_highlight_glow_copy)!=1:
@@ -8769,6 +8850,8 @@ def main():
                       allow_edge_crop_copy=args.approve_edge_crop_copy is not None,
                       allow_privacy_mosaic_add_preview=args.enable_privacy_mosaic_add_preview,
                       allow_privacy_mosaic_add_copy=args.approve_privacy_mosaic_add_copy is not None,
+                      allow_polygon_mask_add_preview=args.enable_polygon_mask_add_preview,
+                      allow_polygon_mask_add_copy=args.approve_polygon_mask_add_copy is not None,
                       allow_highlight_glow_preview=args.enable_highlight_glow_preview,
                       allow_highlight_glow_copy=args.approve_highlight_glow_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
