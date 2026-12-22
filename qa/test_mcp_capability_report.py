@@ -22,6 +22,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-ripple-delete-copy':('project','clip','v1',rev),
                 '--approve-cross-track-move-copy':('project','clip','v1','v2','30',rev),
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
+                '--approve-new-project':('720p30',),
                 '--approve-track-insert-copy':('project','audio',rev),
                 '--approve-clip-limiter-copy':('project','clip','a1',rev,'{"enabled":true,"ceiling":-12}'),
                 '--approve-clip-compressor-copy':('project','clip','a1',rev,'{"enabled":true,"threshold":-22,"ratio":4,"attack":8,"release":75}'),
@@ -102,6 +103,10 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-range-compatibility','--enable-range-plan','--enable-split-copy-approval-preview',
                     '--enable-marker-placement-preview','--enable-marker-move-preview','--enable-marker-omission-preview','--enable-slip-preview','--enable-roll-preview','--enable-slide-preview','--enable-track-gain-preview','--enable-track-solo-preview','--enable-track-mute-preview','--enable-clip-volume-preview','--enable-clip-opacity-preview','--enable-clip-brightness-preview','--enable-clip-scale-preview','--enable-clip-rotation-preview','--enable-clip-position-preview','--enable-audio-fades-preview','--enable-title-size-preview','--enable-title-alignment-preview','--enable-title-spacing-preview','--enable-title-font-preview','--enable-sdr-exposure-preview','--enable-sdr-white-balance-preview','--enable-sharpen-amount-preview','--enable-title-color-preview','--enable-property-batch-preview','--enable-mixed-transaction-preview'})
                 self.assertEqual(len(rows),len(report['availableModes']))
+                blank_mode=rows['--approve-new-project']
+                self.assertEqual(blank_mode['access'],'approved_new_project_only')
+                self.assertEqual(blank_mode['additionalTools'],['apply_approved_new_project'])
+                self.assertNotIn('apply_approved_new_project',default)
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
@@ -117,6 +122,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for key in ('live_edit_and_history',
                             'full_editor_feature_parity','remote_agent_and_provider_integration'):
                     self.assertEqual(gaps[key],'unavailable')
+                self.assertEqual(gaps['native_project_creation'],'bounded')
                 self.assertEqual(gaps['marker_edit'],'bounded')
                 self.assertEqual(gaps['single_track_ripple_delete'],'bounded')
                 self.assertEqual(gaps['cross_track_clip_move'],'bounded')

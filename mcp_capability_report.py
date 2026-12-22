@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_render_proof','approved_thumbnail_proof']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -44,6 +44,7 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--approve-new-project',('apply_approved_new_project',),'approved_new_project_only',True,False,'One fixed 720p30 empty native project per explicit local startup in a private store; no overwrite or media use.'),
     ('--enable-mixed-transaction-preview',('preview_mixed_transaction',),'read_only',False,False,'Independent cuts and ordinary transform/audio/title alignment and color steps on one revision, up to eight total.'),
     ('--approve-mixed-transaction-copy',('preview_mixed_transaction','apply_approved_mixed_transaction_copy'),'approved_copy_only',True,False,'One exact independent cut/property transaction into one immutable-source private copy.'),
     ('--enable-property-batch-preview',('preview_property_batch',),'read_only',False,False,'Preview up to eight disjoint ordinary transform/audio/title alignment and color changes against one saved revision.'),
@@ -138,6 +139,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_project_creation','bounded','One explicitly approved fixed 720p30 empty native project, with host-generated identity and default tracks; no arbitrary profiles, names, media or save-in-place.'),
     ('saved_timeline_metadata','bounded','Paged saved project/timeline/clip metadata, guides, track state and gaps; not full editor state.'),
     ('nonmutating_edit_plans','bounded','Frame-accurate eligible single-clip previews, two-clip roll, three-clip slide and limited independent batches; not arbitrary edits.'),
     ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate, source-only slip, clip omission or one adjacent two-clip roll or three-clip slide in a new native copy only.'),
