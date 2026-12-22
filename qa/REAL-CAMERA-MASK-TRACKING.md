@@ -280,3 +280,33 @@ c++ -std=c++17 -O2 -I"$OPENCV/include/opencv4" qa/mask_csrt_consensus.cpp \
 nice -n 12 python3 -B qa/check_mask_csrt_consensus.py /tmp/cut-qa-mask-csrt-consensus
 # 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
 ```
+
+## 독립 대조: macOS Vision 물체 추적 (앱에는 반영하지 않음)
+
+별도 모델을 설치하지 않고 시스템의 [Vision VNTrackObjectRequest와
+VNSequenceRequestHandler](https://developer.apple.com/documentation/Vision/tracking-multiple-objects-or-rectangles-in-video)를
+사용했습니다. 작업자가 처음 고른 상자와 익명 회색 프레임만 입력하고,
+macOS가 보고한 신뢰도 0.80, 첫 패치와의 별도 상관도 0.55, 변위·크기 범위를
+모두 충족해야 결과를 남깁니다. 신뢰도 점수를 성공률로 해석하지 않습니다.
+각도를 계산하거나, 가려진 곳을 건너뛰거나, 새 대상을 식별하지 않습니다.
+
+독립적으로 만든 합성 이동·크기 자료에서 최대 중심 오차 1.559px와 최대 배율
+오차 0.0103을 확인했습니다. 완전히 가린 표본 7에서는 신뢰도가 부족해
+결과를 남기지 않았습니다. 이후 같은 기준과 캡을 그대로 사용해 고정된
+10개 원본을 평가했습니다. 큰 시작 상자를 정상적인 거절로 기록하도록
+QA 출력 형식만 정리했으며 추적·신뢰도 조건은 변경하지 않았습니다.
+
+**실촬영 고정 평가:** 완전 통과 0편, 일부 미달 1편, 거절 9편.
+토끼가 유일하게 궤적을 반환했지만 프레임 120이 IoU 기준 미달로,
+IoU 중앙값 0.790 및 최대 중심 오차 5.673px였습니다. 기존 앱에서
+모든 표식을 통과한 오리도 이 후보에서는 두 번째 표본에서 거절했습니다.
+실촬영에서 새로 완전 통과한 사례가 없고 제품 경로를 바꾸지 않았습니다.
+
+```sh
+# 이미 설치된 macOS 도구만 사용. 앱이나 편집 프로젝트는 실행하지 않음.
+mkdir -p /tmp/cut-vision-module-cache
+/usr/bin/swiftc -O -module-cache-path /tmp/cut-vision-module-cache \
+  qa/mask_vision_consensus.swift -o /tmp/cut-qa-mask-vision-consensus
+nice -n 12 python3 -B qa/check_mask_vision_consensus.py /tmp/cut-qa-mask-vision-consensus
+# 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
+```
