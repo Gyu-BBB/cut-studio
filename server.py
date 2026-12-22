@@ -12,7 +12,7 @@ import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_expo
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
 import png_sequence, image_sequence_import
 import project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers
-import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain
+import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
@@ -34,7 +34,7 @@ SAFE_EXT = {'.mp4','.mov','.m4v','.mkv','.mxf','.webm','.avi','.mpg','.mpeg','.m
 IMG_EXT = {'.png','.jpg','.jpeg','.webp','.tiff','.tif','.bmp'}
 PROBE_FMT = {'.mp4':'mov','.mov':'mov','.m4v':'mov','.m4a':'mov','.mkv':'matroska','.mxf':'mxf','.webm':'matroska','.avi':'avi','.mpg':'mpeg','.mpeg':'mpeg','.wav':'wav','.mp3':'mp3','.aac':'aac','.flac':'flac','.ogg':'ogg','.opus':'ogg','.aiff':'aiff','.aif':'aiff'}
 AUD_EXT = {'.mp3','.wav','.m4a','.aac','.flac','.ogg','.opus','.aiff','.aif'}
-UI_ASSETS = {'fill-layer.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'fill-layer.js','photo-filter-gallery.js','title-motion.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     'mp4': ('.mp4', 'yuv420p', (
@@ -145,7 +145,7 @@ def missing_sources(p):
             missing.append({k:asset.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
     return missing
 
-SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE}
+SUPPORTED_EFFECTS={'gaussianBlur','posterize','sharpen','chromaKey','directionalBlur','radialBlur',sdr_grade.TYPE,mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE} | photo_filters.KINDS
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -490,6 +490,8 @@ def exchange_project(raw):
         raise ValueError(lens_warp.INTERCHANGE)
     if any(noise_grain.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
         raise ValueError(noise_grain.INTERCHANGE)
+    if any(photo_filters.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
+        raise ValueError(photo_filters.INTERCHANGE)
     if any(color_curves.active(fx) for c in project['clips'] for fx in c.get('effects',[])):
         raise ValueError(color_curves.INTERCHANGE)
     if any(c.get('blendMode') for c in project['clips']):
@@ -806,7 +808,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if blend_count*w*h*round(duration*fps)>(graphic_blend.MAX_PIXELS if transparent else graphic_blend.MAX_OPAQUE_PIXELS):
             raise ValueError(graphic_blend.BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0
+        visual='0:v'; aud=['1:a']; nxt=2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -857,7 +859,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if kind=='video' and (rate!=100 or hold is not None):
                         chain=clip_retime.video_filters(src,c,fps)
                     if kind!='text':
-                        static_effect=kind=='image' and any(color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type']=='chromaKey' or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert'))
                         if static_effect or static_refined_mask:
                             chain=[f'{src}trim=end_frame=1','setpts=PTS-STARTPTS']
@@ -889,6 +891,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
                                 chain+=noise_grain.filters(fx)
+                            if photo_filters.active(fx):
+                                photo_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
+                                if photo_pixels>photo_filters.MAX_PIXELS:raise ValueError(photo_filters.BUDGET)
+                                chain+=photo_filters.filters(fx['type'])
                             if lens_warp.active(fx):
                                 lens_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if lens_pixels>lens_warp.MAX_PIXELS:raise ValueError(lens_warp.BUDGET)

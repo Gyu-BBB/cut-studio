@@ -1,0 +1,7 @@
+# FX-21: Photo filter gallery
+
+Open **Photo filter gallery** on an image clip. Black and white, posterize, emboss and whole-image pixelate have clickable preview thumbnails and a side-by-side current/candidate image. Selecting a thumbnail never alters the project. **Apply selected filter** adds one ordinary, removable effect to the current stack. Existing effects, original media and timing are unchanged. Up to eight effects are allowed.
+
+Gallery previews compare effects in source-image space: no masks, LUTs, clip positioning, project compositing or size-dependent geometry is represented. Browser previews can be downscaled on large photos. Pixelate uses the existing mosaic effect across the image, not a promise of privacy redaction or a tracker. Grayscale/emboss use SDR color, preserve alpha, and are not exchanged through EDL/XML; native projects store the effect, and PSD stores the raster result, not editable Photoshop filters. No external filter plugins.
+
+Mac Chrome: `PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 10 node qa/test_photo_filter_gallery_browser.cjs`. Five samples per filter compared across gallery preview, the real PNG download, and decoded flattened PSD; all matched on the 720×720 fixture. Explicit checks verify grayscale channel equality and the emboss response on a luminance edge. Preview selection, apply, undo, reopen and English were exercised. The FFmpeg grayscale/emboss render implementation and source alpha have a separate 8×8 test in `qa.test_photo_filters`.

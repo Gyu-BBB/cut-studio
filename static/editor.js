@@ -1222,6 +1222,7 @@
     window.CutStudioMaskFrames?.render($('inspector'),clip,project.fps,()=>playhead,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip);
+    window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
