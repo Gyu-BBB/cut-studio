@@ -14,27 +14,35 @@ _NEUTRAL={'x':.5,'y':.5,'rotation':0,'opacity':1,'brightness':0,'saturation':1,'
           'cropLeft':0,'cropRight':0,'cropTop':0,'cropBottom':0}
 
 
-def _preview(project,request):
-    if (type(request) is not dict or any(type(request.get(k)) is not int
-                                         or not 5<=request[k]<=100 for k in _COORDS)):
-        return None,_error('BAD_SCALE_KEYS_REQUEST')
-    state,error=_checked_clip(project,request,_FIELDS)
-    if error:return None,error
+def short_neutral_still_scope(state,prefix):
+    """Shared guard for adding endpoint-only keys to a short ordinary still."""
     saved,revision,clip,track,clips,assets=state
     if error:=ordinary_visual_error(saved,clip,track,clips,assets,kinds=('image',)):
         return None,error
     asset=assets[clip['assetId']]
     color=asset.get('sourceColor')
     if asset.get('nativeHdr10') or (isinstance(color,dict) and color.get('color_transfer') in ('smpte2084','arib-std-b67')):
-        return None,_error('SCALE_KEYS_SOURCE_UNSUPPORTED')
+        return None,_error(prefix+'_SOURCE_UNSUPPORTED')
     if (track.get('muted') or track.get('hidden') or any(clip.get(k,v)!=v for k,v in _NEUTRAL.items())
         or clip.get('frameInterpolation') or clip.get('sourceIn',0)!=0
         or not _number(clip.get('scale',1)) or not .05<=clip.get('scale',1)<=1
         or any(c is not clip and c.get('kind')!='audio' for c in clips.values())):
-        return None,_error('SCALE_KEYS_SCOPE')
+        return None,_error(prefix+'_SCOPE')
     fps=saved['fps']
     length=_frame(clip.get('duration'),fps)
-    if not 2<=length<=_MAX_FRAMES:return None,_error('SCALE_KEYS_LENGTH')
+    if not 2<=length<=_MAX_FRAMES:return None,_error(prefix+'_LENGTH')
+    return length,None
+
+
+def _preview(project,request):
+    if (type(request) is not dict or any(type(request.get(k)) is not int
+                                         or not 5<=request[k]<=100 for k in _COORDS)):
+        return None,_error('BAD_SCALE_KEYS_REQUEST')
+    state,error=_checked_clip(project,request,_FIELDS)
+    if error:return None,error
+    length,error=short_neutral_still_scope(state,'SCALE_KEYS')
+    if error:return None,error
+    saved,revision,clip,track,_,_=state
     first,last=(request[k] for k in _COORDS)
     if first==last:return None,_error('SCALE_KEYS_NO_MOTION')
     return saved,{'ok':True,'kind':'scale_keys_preview','projectId':saved['id'],'revision':revision,
