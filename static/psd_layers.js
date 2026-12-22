@@ -30,11 +30,17 @@
     const rgb16Input=document.createElement('input');rgb16Input.type='file';rgb16Input.id='psd-rgb16-copy-input';rgb16Input.accept=input.accept;rgb16Input.hidden=true;
     const sourceButton=document.createElement('button');sourceButton.type='button';sourceButton.id='psd-rgb16-source-button';
     const sourceProof=document.createElement('button');sourceProof.type='button';sourceProof.id='psd-rgb16-layer-proof';
+    const floatProof=document.createElement('button');floatProof.type='button';floatProof.id='psd-float-proof';
+    const floatInput=document.createElement('input');floatInput.type='file';floatInput.accept='.psd';floatInput.hidden=true;
+    floatInput.id='psd-float-proof-input';
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=floatProof.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
+      floatProof.textContent=en()?'Inspect original float32 PSD layer':'32비트 PSD 원본 레이어 검사';
+      floatProof.title=en()?'Read supported raster samples as floating-point TIFF, without importing the document.':
+        '지원되는 레이어의 원본 부동소수점 TIFF를 받습니다. 프로젝트에 추가하지 않습니다.';
       sourceProof.textContent=en()?'Download selected original RGB16 layer':'선택한 RGB16 원본 레이어 받기';
       sourceProof.title=en()?'Original cropped RGB16 PNG with source ICC and unbaked alpha. The project edit is not exported.':
         '원본 색상 프로파일과 알파를 유지한 16비트 PNG입니다. 편집 결과가 아닙니다.';
@@ -49,7 +55,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton,sourceProof);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton,sourceProof,floatProof,floatInput);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -84,6 +90,49 @@
         setTimeout(()=>URL.revokeObjectURL(url),1500);
         notify(en()?'Downloaded original layer pixels and ICC. This is not the edited image.':'원본 레이어 픽셀과 색상 프로파일을 받았어요. 편집 결과는 아닙니다.');
       }catch{notify(en()?'Select an unedited layer from its archived RGB16 PSD.':'보관된 RGB16 PSD의 편집하지 않은 레이어를 선택하세요.',true);}
+      finally{busy=false;refresh();}
+    });
+    floatProof.addEventListener('click',()=>floatInput.click());
+    const futureSelection=data=>new Promise(resolve=>{
+      const panel=document.createElement('dialog'),title=document.createElement('h2'),help=document.createElement('p');
+      panel.id='psd-float-proof-report';
+      title.textContent=en()?'PSD float32 source layer proof':'32비트 PSD 원본 레이어 확인';
+      help.textContent=en()?'Original cropped IEEE float32 RGBA TIFF only. Layer opacity is not baked; the project remains unchanged.':
+        '원본 사각 영역을 32비트 부동소수점 RGBA TIFF로 저장해요. 레이어 불투명도는 따로 기록하며 프로젝트는 변경하지 않아요.';
+      const choose=document.createElement('select'),cancel=document.createElement('button'),download=document.createElement('button');
+      choose.id='psd-float-proof-layer';download.id='psd-float-proof-download';
+      choose.setAttribute('aria-label',en()?'Source layer':'원본 레이어');
+      choose.append(new Option(en()?'Select one layer':'레이어 선택',''));
+      for(const [i,row] of data.layers.entries()){
+        choose.append(new Option(row.name+' · '+row.bounds.join(', ')+' · '+(row.visible?'':'('+ (en()?'hidden':'숨김')+') ') + row.opacity+'/255',String(i)));
+      }
+      cancel.textContent=en()?'Cancel':'취소';download.textContent=en()?'Download TIFF':'TIFF 저장';download.disabled=true;
+      choose.addEventListener('change',()=>download.disabled=choose.value==='');
+      cancel.addEventListener('click',()=>panel.close(''));download.addEventListener('click',()=>panel.close(choose.value));
+      panel.append(title,help,choose,cancel,download);document.body.append(panel);
+      panel.addEventListener('close',()=>{const value=panel.returnValue;panel.remove();resolve(value||null);},{once:true});
+      try{panel.showModal();}catch(e){panel.remove();resolve(null);}
+    });
+    floatInput.addEventListener('change',async()=>{
+      const file=floatInput.files?.[0];floatInput.value='';
+      if(!file||busy)return;
+      if(!/\.psd$/i.test(file.name)||file.size>8*1024**2){
+        notify(en()?'Choose a PSD up to 8 MiB.':'8 MiB 이하의 PSD 파일을 선택하세요.',true);return;
+      }
+      busy=true;refresh();
+      const request=headers=>fetch('/api/psd/float-layer-proof',{method:'POST',headers:{
+        'X-Cut-Studio':'local','Content-Type':'application/octet-stream',...headers},body:file});
+      try{
+        const checked=await request({});if(!checked.ok)throw Error();
+        const data=await checked.json(), index=await futureSelection(data);
+        if(index===null)return;
+        const reply=await request({'X-PSD-Float-Layer':index,'X-PSD-Float-Digest':data.digest});
+        if(!reply.ok)throw Error();
+        const url=URL.createObjectURL(await reply.blob()),a=document.createElement('a');
+        a.href=url;a.download='cut-studio-original-float32-layer.tiff';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+        notify(en()?'Saved original float32 layer samples.':'32비트 원본 레이어 값을 저장했어요.');
+      }catch{notify(en()?'Unsupported PSD float32 source proof.':'지원하지 않는 32비트 PSD 원본 형식이에요.',true);}
       finally{busy=false;refresh();}
     });
     folderButton.addEventListener('click',()=>folderInput.click());

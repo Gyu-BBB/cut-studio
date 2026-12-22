@@ -48,3 +48,42 @@ An altered native opacity and unknown clip ID were rejected; restoring the
 portable RGB16 pack in a fresh isolated store produced a byte-identical proof.
 An independent 16-bit sRGB fixture/PNG inflate check in
 `qa.test_psd_rgb16` checks raw source order and exact channels separately.
+
+### Original PSD float32 TIFF proof
+
+The **Inspect original float32 PSD layer** Media action opens a local eligible
+PSD v1/Lr32 file for read-only inspection. Select a supported ordinary normal
+raster layer and download its **cropped, uncompressed IEEE-754 RGBA32 floating
+TIFF**. Original finite RGB words, including negative and above-one samples
+and hidden RGB under zero alpha, are not quantized, clipped, gamma converted
+or premultiplied. Original finite alpha must be within 0–1; absent alpha is
+opaque. Rectangle, canvas, visibility and unbaked native layer opacity are
+stored as TIFF ImageDescription. ICC is copied only when exactly matching the
+known system sRGB profile or the pinned independent Adobe linear-sRGB fixture
+profile. This action cannot import projects, edit an image at float precision,
+or decode/composite layers, masks, effects, color-mode annotations, HDR
+preview, arbitrary ICC, or proprietary runtime data.
+
+Input cap 8 MiB, 1,024 pixels per side / 262,144 pixels, at most four ordinary
+source layers; output only the explicitly selected layer. Channel support:
+Raw, Adobe PackBits, ZIP and ZIP with prediction using exact bounded expansion.
+Document must have RAW RGB composite presence, but that raster is not decoded.
+The inspected and downloaded file bytes must match the displayed check digest;
+no files/paths embedded in the PSD are opened, and no project/media is touched.
+
+References: [Adobe PSD spec](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+for Lr32 and channel containers, [psd-tools 32-bit float interpretation](https://github.com/psd-tools/psd-tools/blob/main/src/psd_tools/api/numpy_io.py)
+and [ZIP predictor](https://github.com/psd-tools/psd-tools/blob/main/src/psd_tools/compression/__init__.py),
+and [TIFF 6](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf)
+for BitsPerSample=32, SampleFormat=3 (IEEEFP), ExtraSamples=2 (unassociated alpha)
+and ICC container behavior.
+
+Pinned independent MIT sample
+[32bit5x5.psd](https://github.com/psd-tools/psd-tools/blob/9ca55aa09f35504ff93eed0057ae882accedd8bb/tests/psd_files/32bit5x5.psd)
+SHA-256 `66a4260e6bb8a60deff94031a66fa502c74870d75a723b4180aef02c35a97d0e`
+(no fixture bundled). Actual Mac Chrome downloaded the 1×3 and 5×5 independent
+ZIP-predicted layers plus a synthetic RAW 2×2 HDR chart. Independent libtiff
+decoded all numeric words exactly, including alpha; an independent Node
+predictor baseline supplied the expected external fixture words. Exact source
+ICC, rectangle, unbaked opacity and no project/media mutation were verified.
+No Adobe host was run.
