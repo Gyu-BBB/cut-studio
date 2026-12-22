@@ -619,6 +619,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         # unusual odd-width or portrait originals. Leave the original untouched.
         output_args += ['-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2'
                          if max(width,height)>1280 else 'scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)',
+                        *source_metadata.browser_preview_timing(d.get('format',{}),v,ext),
                         '-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','4',
                         '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
     elif kind=='audio' and (ext not in {'.wav','.mp3','.m4a'}

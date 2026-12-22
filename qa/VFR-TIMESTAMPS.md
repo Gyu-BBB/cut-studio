@@ -98,3 +98,47 @@ the cyan cue). Exact source boundary 299.600 s and short-gap Source In
 299.700 s also pass against the independently decoded source timestamp
 oracle without using the additional decoder. These are generated tests;
 actual recorder/phone acceptance is still unverified.
+
+### Independent phone capture: 10.3587 s SDR HEVC compatibility preview
+
+An independent original from [Immich's test media collection](https://github.com/immich-app/test-assets)
+(the repository dedicates its assets to the public domain) is an unmodified
+[Pixel 6 Pro camera MP4](https://github.com/immich-app/test-assets/blob/ee92ed3e9e209a07a8a6ed5e7f78e58f73f04034/videos/waterfall.mp4).
+The file's camera provenance is described in the [sample distributor's
+credits](https://wiseapps.com.au/sample-data/#phone-videos). Use the pinned
+Immich original, not the distributor's resized derivative. The original is
+56,464,866 bytes, SHA-256
+`c75ae1775964d2e4844a640aff03246c4c971aed96ecb8970bed222966139ba7`;
+no original, re-encode or location information is saved to the repository.
+
+The clip is 4K SDR HEVC Main with AAC, 309 displayed frames, zero-based
+container/video stream and 1/90000 source clock. Full decoded frame
+spacing ranges from 32.144 to 66.700 ms; it is not assessed from the
+nominal frame-rate header. On 0.71.0 the actual H.264 browser-compatible
+derivative produced 309 frames but rewrote presentation timestamps on a
+1/15360 clock. The maximum source-versus-preview frame timing error was
+13.511 ms.
+
+Supported zero-based H.264/HEVC MOV/MP4/M4V compatibility previews now pass
+through the original presentation timestamps with independent encoder and
+MP4 track timescales derived from the bounded numeric source clock. On the
+Mac test this preserved **all 309 frame timestamps exactly** and Chrome
+decoded and sought to the new derivative. The existing AAC start/duration
+checks (<40 ms from source) and the original's exact byte hash passed. A
+separate two-second generated VFR H.264 MOV matched all 44 timestamps.
+Compatible direct files, optional proxy generation, the final export path,
+HDR policy, nonzero-origin/unknown-clock handling and audio encoding are
+unchanged.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_phone_vfr_preview_browser.cjs
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PIXEL6_VFR=/path/to/waterfall.mp4 \
+  node qa/test_phone_vfr_preview_browser.cjs
+```
+
+This is **not** five-minute phone footage or a measured audiovisual event
+sync claim: the original clip has no independent synchrony cue. A separately
+inspected [native iPhone 12 Pro train sample](https://github.com/immich-app/test-assets/blob/ee92ed3e9e209a07a8a6ed5e7f78e58f73f04034/videos/train.mov)
+(21.738 s, 1,229 VFR frames) is HLG HDR and out of the app's current normal
+ingest profile; no iPhone HLG preview support is claimed. The existing
+five-minute synthetic acceptance evidence remains separate.

@@ -69,3 +69,26 @@ def from_probe(d, video, suffix):
     if audio:
         result['audio'] = audio
     return result
+
+
+def browser_preview_timing(container, video, suffix):
+    """Preserve known zero-based H.264/HEVC MP4/MOV input video presentation clock.
+
+    Do not infer variable cadence from average vs nominal frame rate. Use the
+    stream's reported timescale for passthrough when this local format profile
+    is known. Other sources keep the legacy browser derivative policy.
+    """
+    if suffix not in {'.mov','.mp4','.m4v'} or video.get('codec_name') not in {'h264','hevc'}:
+        return []
+    clock=video.get('time_base')
+    if not isinstance(clock,str) or not re.fullmatch(r'1/[1-9][0-9]{0,6}',clock):
+        return []
+    denominator=int(clock.split('/')[1])
+    if not 24<=denominator<=1_000_000:
+        return []
+    def zero(value):
+        return isinstance(value,str) and re.fullmatch(r'0(?:\.0{1,9})?',value) is not None
+    if not zero(video.get('start_time')) or not zero(container.get('start_time')):
+        return []
+    return ['-fps_mode:v','passthrough','-enc_time_base:v',f'1:{denominator}',
+            '-video_track_timescale',str(denominator)]

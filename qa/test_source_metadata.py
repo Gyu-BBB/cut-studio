@@ -1,6 +1,6 @@
 import unittest
 
-from source_metadata import from_probe
+from source_metadata import browser_preview_timing, from_probe
 
 
 class SourceMetadataTest(unittest.TestCase):
@@ -29,6 +29,19 @@ class SourceMetadataTest(unittest.TestCase):
         d = {'format': {'tags': {'material_package_name': 'PKG', 'company_name': 'FFmpeg'}}}
         self.assertEqual(from_probe(d, {}, '.mxf'), {'materialPackage': 'PKG'})
         self.assertEqual(from_probe(d, {}, '.mov'), {})
+
+
+    def test_browser_preview_uses_only_bounded_zero_based_codec_clock(self):
+        container = {'start_time':'0.000000'}
+        video = {'start_time':'0.000000','codec_name':'hevc','time_base':'1/90000'}
+        self.assertEqual(browser_preview_timing(container,video,'.mp4'),
+                         ['-fps_mode:v','passthrough','-enc_time_base:v','1:90000','-video_track_timescale','90000'])
+        for fields in ({'codec_name':'prores'},{'start_time':'0.02'},{'time_base':'1/99999999999'},
+                       {'time_base':'1/90000-raw'},{'time_base':'0/0'},{'time_base':90000}):
+            self.assertEqual(browser_preview_timing(container,video|fields,'.mp4'),[])
+        self.assertEqual(browser_preview_timing({'start_time':'0.001'},video,'.mov'),[])
+        self.assertEqual(browser_preview_timing({},video,'.mov'),[])
+        self.assertEqual(browser_preview_timing(container,video,'.mkv'),[])
 
 
 if __name__ == '__main__':
