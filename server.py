@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
 from clip_volume_edit import VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT
 from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
+import premiere_cut_import
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import, webm_clock
@@ -2146,6 +2147,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,run_exchange_export('fcpxml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/import':
                 return self.payload(200,fcpxml_import.import_fcpxml(json.loads(self.data(6*1024**2)),read_asset,validate))
+            if self.path=='/api/exchange/premiere-cuts/inspect':
+                request=json.loads(self.data(2*premiere_cut_import.MAX_JSON))
+                if type(request) is not dict or request.keys()!={'manifest'}:raise ValueError(premiere_cut_import.FORMAT)
+                return self.payload(200,premiere_cut_import.summarize(request['manifest']))
+            if self.path=='/api/exchange/premiere-cuts/preview':
+                deadline=time.monotonic()+15
+                return self.payload(200,premiere_cut_import.preview(json.loads(self.data(2*premiere_cut_import.MAX_JSON)),
+                    read_asset,lambda path:premiere_cut_import.stream_probe(path,FFPROBE,deadline),
+                    lambda path:premiere_cut_import.packet_probe(path,FFPROBE,deadline),validate))
             if self.path=='/api/exchange/otio/import-preview':
                 deadline=time.monotonic()+15
                 return self.payload(200,otio_import.preview(json.loads(self.data(5*1024**2)),read_asset,

@@ -133,6 +133,78 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     }catch(e){handleError(e);}
     finally{busy=false;}
   });
+  const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
+  const premierePicker=document.createElement('input');premierePicker.type='file';premierePicker.id='premiere-cut-file';
+  premierePicker.accept='.json,application/json';premierePicker.hidden=true;host.append(premierePicker);
+  const premierePanel=document.createElement('dialog');premierePanel.id='premiere-cut-dialog';premierePanel.setAttribute('aria-labelledby','premiere-cut-heading');
+  premierePanel.style.cssText='width:min(540px,95vw);background:#1e1f27;color:#e9edf3;border:1px solid #494855;padding:16px';
+  const premiereHeading=document.createElement('h2');premiereHeading.id='premiere-cut-heading';
+  const premiereHelp=document.createElement('p'),premiereFields=document.createElement('div'),premiereForm=document.createElement('form');
+  const premiereCancel=document.createElement('button');premiereCancel.type='button';
+  const premiereSubmit=document.createElement('button');premiereSubmit.type='submit';
+  premiereForm.append(premiereFields,premiereCancel,premiereSubmit);
+  premierePanel.append(premiereHeading,premiereHelp,premiereForm);document.body.append(premierePanel);
+  const premiereWords=()=>{
+    premiere.textContent=tr('Premiere UXP 영상 컷 JSON 가져오기','Import Premiere UXP picture-cuts JSON');
+    premiereHeading.textContent=premiere.textContent;
+    premiereCancel.textContent=tr('취소','Cancel');
+    premiereSubmit.textContent=tr('확인 후 새 프로젝트로 가져오기','Verify and import as new project');
+  };
+  premiereWords();window.addEventListener('cutstudio:language',premiereWords);
+  let premierePending=null;
+  premiereCancel.addEventListener('click',()=>premierePanel.close());
+  premierePanel.addEventListener('close',()=>{premierePending=null;});
+  premiere.addEventListener('click',()=>{if(!busy){host.open=false;premierePicker.click();}});
+  premierePicker.addEventListener('change',async()=>{
+    const file=premierePicker.files?.[0];premierePicker.value='';if(!file||busy)return;
+    if(file.size>262144){notify(tr('JSON은 256KB 이하만 지원해요.','JSON must be no larger than 256 KB.'),true);return;}
+    const p=getProject(), videos=p.assets.filter(a=>a.type==='video');
+    if(!videos.length){notify(tr('먼저 원본 영상을 현재 프로젝트에 등록하세요.','Register the original video files in this project first.'),true);return;}
+    busy=true;
+    try{
+      const manifest=await file.text();
+      const result=await json('/api/exchange/premiere-cuts/inspect',{manifest});
+      if(getProject().id!==p.id)return;
+      premiereFields.replaceChildren();
+      premiereHelp.textContent=tr(
+        '각 원본을 직접 연결하세요. 컷 타이밍만 가져옵니다. 오디오, 자막, 마커, 효과, 변형, 색상, 원본 경로는 가져오지 않습니다. 실제 Premiere 호환성은 미검증입니다.',
+        'Assign each source yourself. Only cut timings are imported. Audio, captions, markers, effects, transforms, color and source paths are excluded. Actual Premiere host compatibility is unverified.'
+      )+' '+result.cuts+' / '+result.frames+' @ '+result.fps+' fps';
+      const fields=result.sources.map(source=>{
+        const label=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
+        label.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0';
+        select.required=true;select.name=source.id;name.textContent=source.name;
+        const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=tr('원본 선택','Choose a source');
+        select.append(placeholder);
+        for(const asset of videos){
+          const op=document.createElement('option');op.value=asset.id;op.textContent=(asset.name||asset.filename||asset.id)+' · '+asset.id.slice(0,8);select.append(op);
+        }
+        label.append(name,select);premiereFields.append(label);return select;
+      });
+      premierePending={id:p.id,manifest,fields,assetIds:videos.map(x=>x.id)};
+      premierePanel.showModal();
+    }catch(e){handleError(e);}
+    finally{busy=false;}
+  });
+  premiereForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const job=premierePending;if(!job||busy)return;
+    busy=true;premiereSubmit.disabled=true;
+    const sameProject=()=>{
+      const current=getProject();
+      return current.id===job.id&&JSON.stringify(current.assets.filter(a=>a.type==='video').map(a=>a.id))===JSON.stringify(job.assetIds);
+    };
+    try{
+      if(!sameProject())throw Error(tr('현재 프로젝트의 미디어가 바뀌었어요. 다시 열어 주세요.','Project media changed. Reopen the importer.'));
+      const mapping=Object.fromEntries(job.fields.map(f=>[f.name,f.value]));
+      const reply=await json('/api/exchange/premiere-cuts/preview',{manifest:job.manifest,mapping,assetIds:job.assetIds,acknowledged:true});
+      if(!premierePanel.open||!sameProject()||!safeToChange())return;
+      const saved=await json('/api/save',reply.project);
+      premierePanel.close();loadProject(saved.project);
+      notify(tr('영상 컷을 별도의 무음 프로젝트로 가져왔어요.','Imported picture cuts as a separate silent project.'));
+    }catch(e){handleError(e);}
+    finally{busy=false;premiereSubmit.disabled=false;}
+  });
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
   const edlPicker=document.createElement('input');edlPicker.type='file';edlPicker.accept='.edl,text/plain';edlPicker.hidden=true;
   host.append(edlPicker);
