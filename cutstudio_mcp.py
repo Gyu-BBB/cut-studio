@@ -3091,6 +3091,37 @@ class OpacityKeysCopy(OpacityKeysFields):
     sourceRevision: str
 
 
+class BrightnessKeysArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    start_brightness_percent: BrightnessPercent
+    end_brightness_percent: BrightnessPercent
+    expected_revision: Revision
+
+
+class BrightnessKeysFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    durationFrames: int
+    interpolation: Literal['linear']
+    startBrightnessPercent: int
+    endBrightnessPercent: int
+
+
+class BrightnessKeysPreview(BrightnessKeysFields):
+    kind: Literal['brightness_keys_preview']
+
+
+class BrightnessKeysCopy(BrightnessKeysFields):
+    kind: Literal['brightness_keys_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 PositionEaseMode=Literal['linear','easeIn','easeOut','smooth','hold']
 
 
@@ -4738,11 +4769,13 @@ class ScopedToolServer(MCPServer):
         'preview_clip_position': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_PREVIEW_ARGUMENTS'),
         'preview_position_keys': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_PREVIEW_ARGUMENTS'),
         'preview_opacity_keys': (TypeAdapter(OpacityKeysArguments),OpacityKeysArguments.__required_keys__, 'INVALID_OPACITY_KEYS_PREVIEW_ARGUMENTS'),
+        'preview_brightness_keys': (TypeAdapter(BrightnessKeysArguments),BrightnessKeysArguments.__required_keys__, 'INVALID_BRIGHTNESS_KEYS_PREVIEW_ARGUMENTS'),
         'preview_position_ease': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_PREVIEW_ARGUMENTS'),
         'preview_motion_split': (TypeAdapter(MotionSplitArguments),MotionSplitArguments.__required_keys__, 'INVALID_MOTION_SPLIT_PREVIEW_ARGUMENTS'),
         'apply_approved_clip_position_copy': (TypeAdapter(ClipPositionArguments),ClipPositionArguments.__required_keys__, 'INVALID_CLIP_POSITION_COPY_ARGUMENTS'),
         'apply_approved_position_keys_copy': (TypeAdapter(PositionKeysArguments),PositionKeysArguments.__required_keys__, 'INVALID_POSITION_KEYS_COPY_ARGUMENTS'),
         'apply_approved_opacity_keys_copy': (TypeAdapter(OpacityKeysArguments),OpacityKeysArguments.__required_keys__, 'INVALID_OPACITY_KEYS_COPY_ARGUMENTS'),
+        'apply_approved_brightness_keys_copy': (TypeAdapter(BrightnessKeysArguments),BrightnessKeysArguments.__required_keys__, 'INVALID_BRIGHTNESS_KEYS_COPY_ARGUMENTS'),
         'apply_approved_position_ease_copy': (TypeAdapter(PositionEaseArguments),PositionEaseArguments.__required_keys__, 'INVALID_POSITION_EASE_COPY_ARGUMENTS'),
         'apply_approved_motion_split_copy': (TypeAdapter(MotionSplitArguments),MotionSplitArguments.__required_keys__, 'INVALID_MOTION_SPLIT_COPY_ARGUMENTS'),
         'preview_clip_rotation': (TypeAdapter(ClipRotationArguments),ClipRotationArguments.__required_keys__, 'INVALID_CLIP_ROTATION_PREVIEW_ARGUMENTS'),
@@ -5017,11 +5050,13 @@ def create_server(
     allow_clip_position_preview=False,
     allow_position_keys_preview=False,
     allow_opacity_keys_preview=False,
+    allow_brightness_keys_preview=False,
     allow_position_ease_preview=False,
     allow_motion_split_preview=False,
     allow_clip_position_copy=False,
     allow_position_keys_copy=False,
     allow_opacity_keys_copy=False,
+    allow_brightness_keys_copy=False,
     allow_position_ease_copy=False,
     allow_motion_split_copy=False,
     allow_audio_fades_preview=False,
@@ -5247,11 +5282,13 @@ def create_server(
         allow_clip_position_preview,
         allow_position_keys_preview,
         allow_opacity_keys_preview,
+        allow_brightness_keys_preview,
         allow_position_ease_preview,
         allow_motion_split_preview,
         allow_clip_position_copy,
         allow_position_keys_copy,
         allow_opacity_keys_copy,
+        allow_brightness_keys_copy,
         allow_position_ease_copy,
         allow_motion_split_copy,
         allow_audio_fades_preview,
@@ -5523,6 +5560,7 @@ def create_server(
         'Cut Studio Approved Clip Position Copy' if allow_clip_position_copy else
         'Cut Studio Approved Position Keys Copy' if allow_position_keys_copy else
         'Cut Studio Approved Opacity Keys Copy' if allow_opacity_keys_copy else
+        'Cut Studio Approved Brightness Keys Copy' if allow_brightness_keys_copy else
         'Cut Studio Approved Position Ease Copy' if allow_position_ease_copy else
         'Cut Studio Approved Motion Split Copy' if allow_motion_split_copy else
         'Cut Studio Approved Clip Rotation Copy' if allow_clip_rotation_copy else
@@ -5576,6 +5614,7 @@ def create_server(
           + (' One reviewed paired clip position may change in a new project only.' if allow_clip_position_copy else '')
           + (' One reviewed position endpoint key pair may change in a new project only.' if allow_position_keys_copy else '')
           + (' One reviewed opacity endpoint key pair may change in a new project only.' if allow_opacity_keys_copy else '')
+          + (' One reviewed brightness endpoint key pair may change in a new project only.' if allow_brightness_keys_copy else '')
           + (' One reviewed position easing mode may change in a new project only.' if allow_position_ease_copy else '')
           + (' One reviewed animation split may change in a new project only.' if allow_motion_split_copy else '')
           + (' One reviewed clip rotation may change in a new project only.' if allow_clip_rotation_copy else '')
@@ -7806,6 +7845,29 @@ def create_server(
             try:return store.apply_approved_opacity_keys_copy(project_id,clip_id,track_id,start_opacity_percent,end_opacity_percent,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_brightness_keys_preview or allow_brightness_keys_copy:
+        @server.tool(annotations=safety)
+        def preview_brightness_keys(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                  start_brightness_percent:BrightnessPercent,end_brightness_percent:BrightnessPercent,
+                                  expected_revision:Revision)->BrightnessKeysPreview:
+            """Preview a saved ordinary clip's exact brightness endpoint percentages without processing pixels."""
+            try:return store.preview_brightness_keys(project_id,clip_id,track_id,start_brightness_percent,end_brightness_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_brightness_keys_copy:
+        from mcp_split_copy_store import ApprovedBrightnessKeysCopyStore
+        if not isinstance(store,ApprovedBrightnessKeysCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_brightness_keys_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              start_brightness_percent:BrightnessPercent,end_brightness_percent:BrightnessPercent,
+                                              expected_revision:Revision)->BrightnessKeysCopy:
+            """Set both reviewed brightness keys in a new native project only; never touch media."""
+            try:return store.apply_approved_brightness_keys_copy(project_id,clip_id,track_id,start_brightness_percent,end_brightness_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_position_ease_preview or allow_position_ease_copy:
         @server.tool(annotations=safety)
         def preview_position_ease(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
@@ -8833,6 +8895,11 @@ def main():
     modes.add_argument('--approve-opacity-keys-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_OPACITY_PERCENT','END_OPACITY_PERCENT','REVISION'),
                        help='Allow one reviewed opacity endpoint key pair in a new project only.')
+    modes.add_argument('--enable-brightness-keys-preview',action='store_true',
+                       help='Enable read-only exact-revision brightness endpoint key pair preview.')
+    modes.add_argument('--approve-brightness-keys-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_BRIGHTNESS_PERCENT','END_BRIGHTNESS_PERCENT','REVISION'),
+                       help='Allow one reviewed brightness endpoint key pair in a new project only.')
     modes.add_argument('--enable-position-ease-preview',action='store_true',
                        help='Enable read-only exact-revision position easing mode preview.')
     modes.add_argument('--approve-position-ease-copy',nargs=5,action='append',
@@ -9808,6 +9875,14 @@ def main():
             if any(not value.isascii() or not value.isdecimal() or len(value)>3 for value in (start,end)):
                 raise ReadFault('INVALID_OPACITY_KEYS_COPY_APPROVAL')
             store=ApprovedOpacityKeysCopyStore(args.data_root,(pid,cid,tid,int(start),int(end),rev))
+        elif args.approve_brightness_keys_copy is not None:
+            from mcp_split_copy_store import ApprovedBrightnessKeysCopyStore
+            if len(args.approve_brightness_keys_copy)!=1:
+                raise ReadFault('INVALID_BRIGHTNESS_KEYS_COPY_APPROVAL')
+            pid,cid,tid,start,end,rev=args.approve_brightness_keys_copy[0]
+            if any(not value.isascii() or not value.removeprefix("-").isdecimal() or len(value)>3 for value in (start,end)):
+                raise ReadFault('INVALID_BRIGHTNESS_KEYS_COPY_APPROVAL')
+            store=ApprovedBrightnessKeysCopyStore(args.data_root,(pid,cid,tid,int(start),int(end),rev))
         elif args.approve_position_ease_copy is not None:
             from mcp_split_copy_store import ApprovedPositionEaseCopyStore
             if len(args.approve_position_ease_copy)!=1:
@@ -10035,11 +10110,13 @@ def main():
                       allow_clip_position_preview=args.enable_clip_position_preview,
                       allow_position_keys_preview=args.enable_position_keys_preview,
                       allow_opacity_keys_preview=args.enable_opacity_keys_preview,
+                      allow_brightness_keys_preview=args.enable_brightness_keys_preview,
                       allow_position_ease_preview=args.enable_position_ease_preview,
                       allow_motion_split_preview=args.enable_motion_split_preview,
                       allow_clip_position_copy=args.approve_clip_position_copy is not None,
                       allow_position_keys_copy=args.approve_position_keys_copy is not None,
                       allow_opacity_keys_copy=args.approve_opacity_keys_copy is not None,
+                      allow_brightness_keys_copy=args.approve_brightness_keys_copy is not None,
                       allow_position_ease_copy=args.approve_position_ease_copy is not None,
                       allow_motion_split_copy=args.approve_motion_split_copy is not None,
                       allow_audio_fades_preview=args.enable_audio_fades_preview,

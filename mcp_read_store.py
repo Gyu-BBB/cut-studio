@@ -16,6 +16,7 @@ from video_fade_edit import preview_video_fades
 from dissolve_edit import MAX_DISSOLVE_FRAMES, WIPE_KINDS, SPATIAL_TRANSITION_KINDS, COLOR_DIP_KINDS, preview_dissolve, preview_wipe, preview_spatial_transition, preview_color_dip
 from motion_split_edit import preview_motion_split
 from position_ease_edit import POSITION_EASES, preview_position_ease
+from brightness_keys_edit import preview_brightness_keys
 from opacity_keys_edit import preview_opacity_keys
 from position_keys_edit import preview_position_keys
 from clip_position_edit import POSITION_PERCENT_MIN, POSITION_PERCENT_MAX, preview_clip_position
@@ -645,6 +646,22 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_opacity_keys(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
             'startOpacityPercent':start_opacity_percent,'endOpacityPercent':end_opacity_percent,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_brightness_keys(self,project_id,clip_id,track_id,start_brightness_percent,end_brightness_percent,expected_revision):
+        _id(project_id); _id(clip_id); _id(track_id)
+        for coord in (start_brightness_percent,end_brightness_percent):
+            _int(coord,BRIGHTNESS_PERCENT_MIN,BRIGHTNESS_PERCENT_MAX)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_brightness_keys(project,{'projectId':project_id,'clipId':clip_id,'trackId':track_id,
+            'startBrightnessPercent':start_brightness_percent,'endBrightnessPercent':end_brightness_percent,'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result

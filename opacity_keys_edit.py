@@ -8,13 +8,7 @@ _VALUES=('startOpacityPercent','endOpacityPercent')
 _FIELDS={'projectId','clipId','trackId','expectedRevision',*_VALUES}
 
 
-def _preview(project,request):
-    if (type(request) is not dict or any(type(request.get(k)) is not int
-                                        or not 0<=request[k]<=100 for k in _VALUES)):
-        return None,_error('BAD_OPACITY_KEYS_REQUEST')
-    state,error=_checked_clip(project,request,_FIELDS)
-    if error:return None,error
-    saved,revision,clip,track,clips,assets=state
+def isolated_png_still_length(saved,clip,track,clips,assets,*,scope_error):
     length,error=_neutral_still_length(saved,clip,track,clips,assets)
     if error:return None,error
     asset=assets[clip['assetId']]
@@ -24,7 +18,19 @@ def _preview(project,request):
         or type(asset.get('height')) is not int or not 1<=asset['height']<=720
         or asset.get('previewUrl') or asset.get('hasAudio') is not False
         or clip.get('transition') is not None):
-        return None,_error('OPACITY_KEYS_ISOLATED_STILL_REQUIRED')
+        return None,_error(scope_error)
+    return length,None
+
+
+def _preview(project,request):
+    if (type(request) is not dict or any(type(request.get(k)) is not int
+                                        or not 0<=request[k]<=100 for k in _VALUES)):
+        return None,_error('BAD_OPACITY_KEYS_REQUEST')
+    state,error=_checked_clip(project,request,_FIELDS)
+    if error:return None,error
+    saved,revision,clip,track,clips,assets=state
+    length,error=isolated_png_still_length(saved,clip,track,clips,assets,scope_error='OPACITY_KEYS_ISOLATED_STILL_REQUIRED')
+    if error:return None,error
     if request[_VALUES[0]]==request[_VALUES[1]]:return None,_error('OPACITY_KEYS_NO_CHANGE')
     return saved,{'ok':True,'kind':'opacity_keys_preview','projectId':saved['id'],'revision':revision,
                   'clipId':clip['id'],'trackId':track['id'],'durationFrames':length,
