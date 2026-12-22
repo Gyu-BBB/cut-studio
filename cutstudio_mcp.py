@@ -1278,6 +1278,50 @@ class DirectionalBlurCopy(DirectionalBlurFields):
     sourceRevision: str
 
 
+ColorContrastPercent=Annotated[int,Field(ge=50,le=150,strict=True)]
+ColorSaturationPercent=Annotated[int,Field(ge=0,le=200,strict=True)]
+
+
+class ColorControlPercents(TypedDict):
+    contrast: ColorContrastPercent
+    saturation: ColorSaturationPercent
+
+
+class ColorControlScalars(TypedDict):
+    contrast: float
+    saturation: float
+
+
+class ColorControlsArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    contrast_percent: ColorContrastPercent
+    saturation_percent: ColorSaturationPercent
+    expected_revision: Revision
+
+
+class ColorControlsFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeScalars: ColorControlScalars
+    targetPercent: ColorControlPercents
+    filesVerified: Literal[False]
+
+
+class ColorControlsPreview(ColorControlsFields):
+    kind: Literal['color_controls_preview']
+
+
+class ColorControlsCopy(ColorControlsFields):
+    kind: Literal['color_controls_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 SdrExposureTenths=Annotated[int,Field(ge=-30,le=30,strict=True)]
 
 
@@ -2628,6 +2672,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_directional_blur_copy': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_COPY_ARGUMENTS'),
+        'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
+        'apply_approved_color_controls_copy': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_COPY_ARGUMENTS'),
         'preview_sdr_exposure': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_PREVIEW_ARGUMENTS'),
         'apply_approved_sdr_exposure_copy': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_COPY_ARGUMENTS'),
         'preview_title_alignment': (TypeAdapter(TitleAlignmentArguments),TitleAlignmentArguments.__required_keys__, 'INVALID_TITLE_ALIGNMENT_PREVIEW_ARGUMENTS'),
@@ -2929,6 +2975,8 @@ def create_server(
     allow_image_outline_width_copy=False,
     allow_directional_blur_preview=False,
     allow_directional_blur_copy=False,
+    allow_color_controls_preview=False,
+    allow_color_controls_copy=False,
 ):
     if sum((
         allow_split_copy,
@@ -3044,10 +3092,13 @@ def create_server(
         allow_image_outline_width_copy,
         allow_directional_blur_preview,
         allow_directional_blur_copy,
+        allow_color_controls_preview,
+        allow_color_controls_copy,
     )) > 1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
+        'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Image Outline Width Copy' if allow_image_outline_width_copy else
         'Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else
         'Cut Studio Approved Track Rename Copy' if allow_track_rename_copy else
@@ -3921,6 +3972,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,angle,length,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_color_controls_preview or allow_color_controls_copy:
+        from mcp_color_controls import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_color_controls(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 contrast_percent:ColorContrastPercent,saturation_percent:ColorSaturationPercent,expected_revision:Revision)->ColorControlsPreview:
+            """Preview an exact ordinary native clip contrast and saturation setting."""
+            try:return preview_saved(store,project_id,clip_id,track_id,contrast_percent,saturation_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_color_controls_copy:
+        from mcp_color_controls import ApprovedColorControlsCopyStore
+        if not isinstance(store,ApprovedColorControlsCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_color_controls_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            contrast_percent:ColorContrastPercent,saturation_percent:ColorSaturationPercent,expected_revision:Revision)->ColorControlsCopy:
+            """Set one approved native clip contrast and saturation pair in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,contrast_percent,saturation_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_sdr_exposure_preview or allow_sdr_exposure_copy:
         from mcp_sdr_exposure import preview_saved
 
@@ -4738,6 +4812,11 @@ def main():
     modes.add_argument('--approve-directional-blur-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ANGLE','LENGTH','REVISION'),
                        help='Allow one exact native directional blur angle/length pair in a new project only.')
+    modes.add_argument('--enable-color-controls-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native clip contrast and saturation pair preview.')
+    modes.add_argument('--approve-color-controls-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','CONTRAST_PERCENT','SATURATION_PERCENT','REVISION'),
+                       help='Allow one exact native clip contrast and saturation pair in a new project only.')
     modes.add_argument('--enable-sdr-exposure-preview',action='store_true',
                        help='Enable read-only exact-revision existing SDR grade exposure preview.')
     modes.add_argument('--approve-sdr-exposure-copy',nargs=5,action='append',
@@ -5171,6 +5250,14 @@ def main():
             if angle not in {str(x) for x in range(180)} or length not in {str(x) for x in range(73)}:
                 raise ReadFault('INVALID_DIRECTIONAL_BLUR_COPY_APPROVAL')
             store=ApprovedDirectionalBlurCopyStore(args.data_root,(pid,cid,tid,int(angle),int(length),rev))
+        elif args.approve_color_controls_copy is not None:
+            from mcp_color_controls import ApprovedColorControlsCopyStore
+            if len(args.approve_color_controls_copy)!=1:
+                raise ReadFault('INVALID_COLOR_CONTROLS_COPY_APPROVAL')
+            pid,cid,tid,contrast_percent,saturation_percent,rev=args.approve_color_controls_copy[0]
+            if contrast_percent not in {str(x) for x in range(50,151)} or saturation_percent not in {str(x) for x in range(201)}:
+                raise ReadFault('INVALID_COLOR_CONTROLS_COPY_APPROVAL')
+            store=ApprovedColorControlsCopyStore(args.data_root,(pid,cid,tid,int(contrast_percent),int(saturation_percent),rev))
         elif args.approve_sdr_exposure_copy is not None:
             from mcp_sdr_exposure import ApprovedSdrExposureCopyStore
             if len(args.approve_sdr_exposure_copy)!=1:
@@ -5438,6 +5525,8 @@ def main():
                       allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
                       allow_directional_blur_copy=args.approve_directional_blur_copy is not None,
+                      allow_color_controls_preview=args.enable_color_controls_preview,
+                      allow_color_controls_copy=args.approve_color_controls_copy is not None,
                       allow_sdr_exposure_preview=args.enable_sdr_exposure_preview,
                       allow_sdr_exposure_copy=args.approve_sdr_exposure_copy is not None,
                       allow_title_alignment_preview=args.enable_title_alignment_preview,
