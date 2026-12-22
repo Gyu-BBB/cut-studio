@@ -31,7 +31,7 @@ class ApprovedMulticamAlignmentStore(ProjectStore):
             return result
 
 
-def _alignment(group_id,fps,tracks,clips,project):
+def _alignment(group_id,fps,tracks,clips,project,*,picture_volume=1):
     assets=project.get('assets',[])
     if not isinstance(assets,list) or len(assets)>500:
         raise ReadFault('MULTICAM_ALIGNMENT_SCOPE')
@@ -54,7 +54,7 @@ def _alignment(group_id,fps,tracks,clips,project):
         candidate=raw.get('multicamGroup')
         if not isinstance(candidate,dict) or candidate.get('groupId')!=group_id:
             continue
-        if (len(matched)>=MAX_CUTS or clip['kind']!='video' or raw.get('volume',1)!=1
+        if (len(matched)>=MAX_CUTS or clip['kind']!='video' or raw.get('volume',1)!=picture_volume
             or raw.get('ratePercent',100)!=100 or raw.get('freezeAt') is not None
             or any(raw.get(k) for k in ('speedCurve','reverseVideo','audioDetached','avPeerId','audioFromVideo','avOriginId'))):
             raise ReadFault('MULTICAM_ALIGNMENT_SCOPE')

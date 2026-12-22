@@ -163,6 +163,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-loudness-range-render-job':('project','2','7',rev,'-16','-3'),
                 '--approve-range-render-job':('project','2','7','mp4',rev),
                 '--approve-range-render':('project','2','7','mp4',rev),
+                '--approve-multicam-fixed-audio':('project','group','audio',rev),
                 '--approve-multicam-alignment':('project','group',rev),
                 '--approve-frame-rgb-parade':('project','2','asset',rev,'1'*64),
                 '--approve-frame-luma-waveform':('project','2','asset',rev,'1'*64),

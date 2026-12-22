@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
+const python=process.env.CUT_STUDIO_MCP_QA_PYTHON;
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 function source(store,name,color,hz){
  const dest=path.join(store,name+(color?'.mp4':'.wav'));
@@ -46,6 +47,18 @@ function tone(buffer,hz,a,b){
    await p.click('#project-save');await p.waitForFunction(()=>document.querySelector('#project-status').textContent.includes('저장했어요'));
    return fs.readdirSync(path.join(c.store,'projects')).map(f=>JSON.parse(fs.readFileSync(path.join(c.store,'projects',f)))).find(q=>q.name==='Fixed audio test');
   };
+  function expectMcpRoute(project,kind){
+   if(!python)return;
+   const vid=project.clips.find(q=>q.kind==='video'),audio=project.clips.find(q=>q.kind==='audio');
+   const content=execFileSync(python,['-B','qa/test_mcp_multicam_fixed_audio.py','--browser-bridge',c.store,project.id,vid.multicamGroup.groupId,audio.id],
+     {env:{...process.env,PYTHONPATH:'.:qa'},encoding:'utf8',timeout:15000});
+   const out=JSON.parse(content);
+   assert.deepEqual(out,{kind:'approved_multicam_fixed_audio',fps:30,groupStartFrame:0,groupEndFrameExclusive:36,
+      cutCount:2,sourceInFrame:6,sourceOutFrameExclusive:42,sourceKind:kind,basis:'saved_native_topology',
+      pictureAudioMuted:true,mediaChecked:false});
+   for(const secret of [c.store,audio.id,audio.assetId,vid.multicamGroup.groupId])
+     assert.ok(!content.includes(secret));
+  }
   async function render(hz,excluded){
    await p.click('#project-export');await p.waitForSelector('#export-link:not([hidden])',{timeout:30000});
    const file=path.join(c.store,'exports',await p.$eval('#export-link',e=>e.download));
@@ -58,6 +71,7 @@ function tone(buffer,hz,a,b){
   await cuts(ids['Camera B.mp4']);
   let proj=await save(),audio=proj.clips.find(q=>q.kind==='audio');
   assert.deepEqual([audio.assetId,audio.sourceIn,audio.duration,audio.audioFromVideo],[ids['Camera B.mp4'],.2,1.2,true]);
+  expectMcpRoute(proj,'video_audio');
   await render(550,[350,810]);
   await p.click('#undo');assert.equal(await count(),0);assert.equal(await p.$$eval('.tl-track',ts=>ts.length),originalTracks);
   await p.click('#redo');assert.equal(await count(),3);await p.click('#undo');
@@ -74,6 +88,7 @@ function tone(buffer,hz,a,b){
   await p.reload({waitUntil:'networkidle0'});await p.click('#project-open');await p.waitForSelector('#project-list button');
   await p.$$eval('#project-list button',xs=>xs.find(x=>x.textContent.includes('Fixed audio test')).click());
   await p.waitForFunction(()=>!document.querySelector('#open-overlay').open&&document.querySelectorAll('.tl-clip').length===3);
+  expectMcpRoute(proj,'audio_asset');
   await render(810,[350,550]);assert.deepEqual(c.errors,[]);
   console.log('MC-05 Mac Chrome: camera or recorder tone before/during/after picture cuts, overlap and short-source rejection, undo/redo, save/reopen and decoded MP4.');
  }finally{await c.cleanup();}

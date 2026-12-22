@@ -115,6 +115,27 @@ class CaptionDiagnostics(TypedDict):
 FrameSamples=Annotated[list[Frame],Field(min_length=1,max_length=MAX_FRAMES,strict=True)]
 
 
+class MulticamFixedAudioArguments(TypedDict):
+    project_id: ProjectId
+    group_id: ProjectId
+    audio_clip_id: ProjectId
+    expected_revision: Revision
+
+
+class ApprovedMulticamFixedAudio(TypedDict):
+    kind: Literal['approved_multicam_fixed_audio']
+    fps: int
+    groupStartFrame: int
+    groupEndFrameExclusive: int
+    cutCount: int
+    sourceInFrame: int
+    sourceOutFrameExclusive: int
+    sourceKind: Literal['video_audio','audio_asset']
+    basis: Literal['saved_native_topology']
+    pictureAudioMuted: Literal[True]
+    mediaChecked: Literal[False]
+
+
 class ApprovedMulticamAlignmentArguments(TypedDict):
     project_id: ProjectId
     group_id: ProjectId
@@ -4684,6 +4705,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
+        'get_approved_multicam_fixed_audio': (TypeAdapter(MulticamFixedAudioArguments),
+            MulticamFixedAudioArguments.__required_keys__, 'INVALID_MULTICAM_FIXED_AUDIO_ARGUMENTS'),
         'get_approved_multicam_alignment': (TypeAdapter(ApprovedMulticamAlignmentArguments),
             ApprovedMulticamAlignmentArguments.__required_keys__, 'INVALID_MULTICAM_ALIGNMENT_ARGUMENTS'),
         'get_approved_rgb_parade': (TypeAdapter(ApprovedHistogramArguments),
@@ -4759,6 +4782,7 @@ def create_server(
     allow_copy_approval_preview=False,
     allow_range_compatibility=False,
     allow_frame_addresses=False,
+    allow_multicam_fixed_audio=False,
     allow_multicam_alignment=False,
     allow_rgb_parade=False,
     allow_luma_scope=False,
@@ -4977,6 +5001,7 @@ def create_server(
         allow_copy_approval_preview,
         allow_range_compatibility,
         allow_frame_addresses,
+        allow_multicam_fixed_audio,
         allow_multicam_alignment,
         allow_rgb_parade,
         allow_luma_scope,
@@ -7744,6 +7769,17 @@ def create_server(
             try:return store.apply_approved_marker_copy(project_id,frame,marker_kind,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_multicam_fixed_audio:
+        from mcp_multicam_fixed_audio import ApprovedMulticamFixedAudioStore
+        if not isinstance(store,ApprovedMulticamFixedAudioStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=safety)
+        def get_approved_multicam_fixed_audio(project_id:ProjectId,group_id:ProjectId,audio_clip_id:ProjectId,
+                                              expected_revision:Revision)->ApprovedMulticamFixedAudio:
+            """Check one explicitly approved saved full-span native fixed audio route; no media is read."""
+            try:return store.get_approved_multicam_fixed_audio(project_id,group_id,audio_clip_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_multicam_alignment:
         from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
         if not isinstance(store,ApprovedMulticamAlignmentStore):raise TypeError('Explicit operator opt-in required')
@@ -8503,6 +8539,9 @@ def main():
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
+    modes.add_argument('--approve-multicam-fixed-audio',nargs=4,action='append',
+                       metavar=('PROJECT_ID','GROUP_ID','AUDIO_CLIP_ID','REVISION'),
+                       help='Inspect one exact saved native multicam fixed-audio topology without media or mutation.')
     modes.add_argument('--approve-multicam-alignment',nargs=3,action='append',
                        metavar=('PROJECT_ID','GROUP_ID','REVISION'),
                        help='Read one approved saved native multicam group geometry without media or mutation.')
@@ -8640,6 +8679,10 @@ def main():
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
+        elif args.approve_multicam_fixed_audio is not None:
+            from mcp_multicam_fixed_audio import ApprovedMulticamFixedAudioStore
+            if len(args.approve_multicam_fixed_audio)!=1:raise ReadFault('INVALID_MULTICAM_FIXED_AUDIO_APPROVAL')
+            store=ApprovedMulticamFixedAudioStore(args.data_root,tuple(args.approve_multicam_fixed_audio[0]))
         elif args.approve_multicam_alignment is not None:
             from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
             if len(args.approve_multicam_alignment)!=1:
@@ -9519,6 +9562,7 @@ def main():
                       allow_range_compatibility=args.enable_range_compatibility,
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
+                      allow_multicam_fixed_audio=args.approve_multicam_fixed_audio is not None,
                       allow_multicam_alignment=args.approve_multicam_alignment is not None,
                       allow_rgb_parade=args.approve_frame_rgb_parade is not None,
                       allow_luma_scope=args.approve_frame_luma_waveform is not None,
