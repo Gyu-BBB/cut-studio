@@ -222,3 +222,29 @@ Mac Chrome에서 임계값을 XML로 불러오고 승인한 뒤 다시 열었으
 ```sh
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app   PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_binary_threshold_browser.cjs --import-stock
 ```
+
+### Kdenlive 고정 오디오 볼륨: 실제 PCM 대조
+
+번들의 Kdenlive `volume.xml`에 맞춘 **Save Effect Stack**의
+`type="customAudio"`에서, `volume` 하나의 `level`만 가져옵니다.
+[MLT Volume 정의](https://www.mltframework.org/plugins/FilterVolume/)에
+따라 단위는 dB입니다. −36…+6 dB의 정적 숫자(또는 초기값만 있는
+`0=숫자`)를 기존 클립 볼륨 (10^{dB/20})으로 옮깁니다.
+클립에 자체 볼륨이 있다면 곱하지 않고 교체합니다. 다른 오디오·시각
+효과, 트랙 게인, 소스 범위와 클립 위치는 유지합니다. 소리가 분리된
+영상, 리타임·정지 프레임·멀티캠은 적용하지 않습니다. 애니메이션,
+정규화, 채널별 마스크, 여러 오디오 효과는 전체 거절합니다.
+
+Mac Chrome에서 0, −6, +3 dB의 스택을 실제로 가져오고 미리 확인한 뒤
+저장·재열었습니다. 취소·미지원 값은 그대로 남았습니다. 같은 두 채널
+합성 48 kHz WAV를 공식 번들의 내장 MLT Volume에도 적용해, 마스터
+처리 전 Cut Studio 트랙 스템과 비교했습니다. 각 채널 19,200샘플을
+PCM24로 비교했을 때 두 엔진의 최대 차이는 각각 0·1·2 코드이며,
+측정한 자체 게인은 0, −6.000004, +3.000003 dB입니다. 이는 클립
+게인과 출력 타이밍을 검증한 것으로, 서로 다른 마스터 리미터나 그 외
+효과를 거친 전체 프로젝트 출력이 일치한다는 뜻은 아닙니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/path/to/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 12 node qa/test_kdenlive_volume_stack_browser.cjs
+```

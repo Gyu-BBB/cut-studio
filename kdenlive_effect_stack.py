@@ -4,10 +4,11 @@ import xml.etree.ElementTree as ET
 
 MAX_XML = 48 * 1024
 MAX_BODY = 6*MAX_XML+24  # JSON may escape each input code unit.
-ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전, RGB 채널 매핑, 흑백 임계값만 가져올 수 있어요.'
+ERROR = '지원하지 않는 Kdenlive 효과 스택이에요. 고정 좌우·상하 반전, RGB 채널 매핑, 흑백 임계값이나 단일 볼륨만 가져올 수 있어요.'
 MIRROR = {'avfilter.hflip':'mirrorHorizontal', 'avfilter.vflip':'mirrorVertical'}
 RGB = 'avfilter.colorchannelmixer'
 THRESHOLD = 'threshold'
+DECIBELS = re.compile(r'(?:0=)?-?(?:0|[1-9][0-9]?)(?:\.[0-9]{1,3})?',re.ASCII)
 CUT_CODE = re.compile(r'(?:0=)?(?:0|[1-9][0-9]{0,2})',re.ASCII)
 FIELDS = {'av.'+o+c for o in 'rgb' for c in 'rgb'}
 DECL = re.compile(r"""^<\?xml version=['"]1\.0['"](?: encoding=['"]UTF-8['"])?\s*\?>""", re.I)
@@ -30,21 +31,34 @@ def parse(request):
     require('<!' not in xml and '<?' not in xml)
     try:root=ET.fromstring(xml)
     except (ET.ParseError,ValueError) as exc:raise ValueError(ERROR) from exc
-    require(root.tag=='effectgroup' and set(root.attrib)<={'id','description','parentIn'} and blank(root.text))
+    require(root.tag=='effectgroup' and set(root.attrib)<={'id','description','parentIn','type'} and blank(root.text))
     name=root.get('id','').strip()
     require(0<len(name)<=80 and all(c.isprintable() for c in name))
     require(len(root.get('description',''))<=1024)
     require('parentIn' not in root.attrib or NATURAL.fullmatch(root.get('parentIn','')))
     require(1<=len(root)<=9)
+    is_audio=root.get('type')=='customAudio'
+    require(is_audio or 'type' not in root.attrib)
     effects=[]
+    gain=None
+
     seen_description=False
     for node in root:
         if node.tag=='description':
-            require(not seen_description and not effects and not node.attrib and plain(node) and len(node.text or '')<=1024)
+            require(not seen_description and not effects and gain is None and not node.attrib and plain(node) and len(node.text or '')<=1024)
             seen_description=True
             continue
         require(node.tag=='effect' and set(node.attrib)=={'id'} and blank(node.text) and blank(node.tail))
         effect_id=node.get('id')
+        if is_audio:
+            require(gain is None and effect_id=='volume' and len(node)==1)
+            row=node[0]
+            require(row.tag=='property' and row.attrib=={'name':'level'} and plain(row))
+            text=(row.text or '').strip()
+            require(DECIBELS.fullmatch(text))
+            gain=float(text.removeprefix('0='))
+            require(-36<=gain<=6)
+            continue
         if effect_id in MIRROR:
             require(not len(node))
             effects.append({'type':MIRROR[effect_id], 'enabled':True})
@@ -74,5 +88,8 @@ def parse(request):
                 require(len(indices)==1)
                 output[slot]=indices[0]
             effects.append(output)
+    if is_audio:
+        require(gain is not None)
+        return {'name':name,'decibels':gain,'volume':10**(gain/20)}
     require(1<=len(effects)<=8)
     return {'name':name,'effects':effects}

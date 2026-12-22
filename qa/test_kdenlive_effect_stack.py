@@ -47,3 +47,18 @@ class KdenliveStackTest(TestCase):
                     threshold.replace('name="use_alpha"', 'name="midpoint"')]:
             with self.assertRaisesRegex(ValueError,ERROR):
                 parse({'xml':XML.replace('<effect id="avfilter.vflip"/>',bad)})
+
+    def test_static_stock_volume_has_no_visual_or_timing_patch(self):
+        def stack(level, extra=''):
+            return '<effectgroup id="Volume preset" type="customAudio" parentIn="27"><effect id="volume"><property name="level">'+level+'</property>'+extra+'</effect></effectgroup>'
+        result=parse({'xml':stack('0=-6.25')})
+        self.assertEqual(set(result),{'name','volume','decibels'})
+        self.assertAlmostEqual(result['volume'],10**(-6.25/20))
+        self.assertEqual(result['decibels'],-6.25)
+        for level in ('0=-6;5=-3','27=-6','-36.1','6.001','normalize','3dB','1e-2','NaN'):
+            with self.subTest(level=level),self.assertRaisesRegex(ValueError,ERROR):
+                parse({'xml':stack(level)})
+        for bad in (stack('3').replace(' type="customAudio"',''),stack('-6','<property name="channel_mask">1</property>'),
+                    stack('-6').replace('</effectgroup>','<effect id="volume"/></effectgroup>')):
+            with self.assertRaisesRegex(ValueError,ERROR):
+                parse({'xml':bad})
