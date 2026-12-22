@@ -79,13 +79,13 @@
   document.getElementById('source-overlay').addEventListener('close',()=>setSource(null));
   window.addEventListener('cutstudio:language',translate);
   const cmWords={
-    ko:{title:'CMYK TIFF 색상 프루프',detail:'이 Mac의 Generic CMYK ICC가 포함된 비압축 8비트 CMYK TIFF 한 장을 ColorSync로 sRGB 미리보기합니다. 미리보기만으로는 원본이나 프로젝트가 바뀌지 않아요. 원하는 경우 편집용 sRGB PNG 사본만 추가할 수 있어요. 인쇄 색상 교정이나 종이색 시뮬레이션은 아닙니다.',
-      label:'프루프할 TIFF', loading:'ColorSync로 확인하고 있어요…',ready:'원본 ICC: Generic CMYK · 프루프: sRGB (상대 색도계)',close:'닫기',alt:'CMYK에서 변환한 sRGB 프루프',
-      tiff:'지원하지 않는 TIFF 구조입니다. 단일 스트립·비압축·8비트·4채널 CMYK만 프루프할 수 있어요.',size:'최대 8 MiB, 변당 2048픽셀의 TIFF를 사용하세요.',
+    ko:{title:'CMYK TIFF 색상 프루프',detail:'이 Mac의 Generic CMYK ICC가 포함된 비압축 8·16비트 CMYK TIFF 한 장을 ColorSync로 sRGB 미리보기합니다. 미리보기만으로는 원본이나 프로젝트가 바뀌지 않아요. 8비트는 편집용 사본을 추가하고, 16비트는 별도 프루프 PNG로 저장할 수 있어요. 인쇄 색상 교정이나 종이색 시뮬레이션은 아닙니다.',
+      save16:'16비트 프루프 PNG 저장',ready16:'원본 ICC: Generic CMYK · 16비트 sRGB 프루프 (상대 색도계)',label:'프루프할 TIFF', loading:'ColorSync로 확인하고 있어요…',ready:'원본 ICC: Generic CMYK · 프루프: sRGB (상대 색도계)',close:'닫기',alt:'CMYK에서 변환한 sRGB 프루프',
+      tiff:'지원하지 않는 TIFF 구조입니다. 단일 스트립·비압축·8/16비트·4채널 CMYK만 프루프할 수 있어요.',size:'최대 8 MiB, 변당 2048픽셀의 TIFF를 사용하세요.',
       unverified:'이 Mac의 Generic CMYK ICC와 일치하지 않아요.',add:'편집용 sRGB PNG 추가',saving:'편집용 사본을 가져오는 중…',added:'편집용 sRGB PNG를 미디어에 추가했어요. 원본 TIFF는 그대로예요.',changed:'파일이 미리보기 때와 달라졌어요. 다시 선택하세요.',capacity:'현재 프로젝트에 미디어를 추가할 수 없어요.'},
-    en:{title:'CMYK TIFF color proof',detail:'Preview one uncompressed 8-bit CMYK TIFF carrying this Mac’s Generic CMYK ICC as sRGB via ColorSync. Previewing does not change the original or the project. You can explicitly add an editable sRGB PNG copy. This is not a print or paper-white simulation.',
-      label:'TIFF to proof',loading:'Checking with ColorSync…',ready:'Source ICC: Generic CMYK · Proof: sRGB (relative colorimetric)',close:'Close',alt:'sRGB proof converted from CMYK',
-      tiff:'Unsupported TIFF structure. Proofing requires uncompressed, single-strip 8-bit CMYK with four channels.',size:'Use a TIFF of at most 8 MiB and 2048 pixels per side.',
+    en:{title:'CMYK TIFF color proof',detail:'Preview one uncompressed 8- or 16-bit CMYK TIFF carrying this Mac’s Generic CMYK ICC as sRGB via ColorSync. Previewing does not change the original or the project. Add an editable copy for 8-bit, or download a separate 16-bit proof PNG. This is not a print or paper-white simulation.',
+      save16:'Save 16-bit proof PNG',ready16:'Source ICC: Generic CMYK · 16-bit sRGB proof (relative colorimetric)',label:'TIFF to proof',loading:'Checking with ColorSync…',ready:'Source ICC: Generic CMYK · Proof: sRGB (relative colorimetric)',close:'Close',alt:'sRGB proof converted from CMYK',
+      tiff:'Unsupported TIFF structure. Proofing requires uncompressed, single-strip 8- or 16-bit CMYK with four channels.',size:'Use a TIFF of at most 8 MiB and 2048 pixels per side.',
       unverified:'The embedded ICC does not match this Mac’s Generic CMYK profile.',add:'Add editable sRGB PNG',saving:'Importing editable copy…',added:'Added an editable sRGB PNG to Media. The TIFF is unchanged.',changed:'Source changed since proofing. Select it again.',capacity:'Media cannot be added to the current project.'},
   };
   const cmText=()=>cmWords[document.documentElement.lang==='en'?'en':'ko'];
@@ -94,13 +94,13 @@
   const cmShow=(k)=>{key=k;cm('status').textContent=k?(cmText()[k]??w()[k]??w().engine):'';};
   function cmLabels(){
     const t=cmText();
-    for(const [id,name] of [['open','title'],['heading','title'],['detail','detail'],['label','label'],['import','add']])cm(id).textContent=t[name];
+    for(const [id,name] of [['open','title'],['heading','title'],['detail','detail'],['label','label'],['import','add'],['download','save16']])cm(id).textContent=t[name];
     cm('close').setAttribute('aria-label',t.close);cm('image').alt=t.alt;cmShow(key);
   }
   function cmClear(){
     token++;
     if(cmUrl)URL.revokeObjectURL(cmUrl);
-    approved=null;cm('import').hidden=true;cmUrl=null;cm('image').hidden=true;cm('image').removeAttribute('src');
+    approved=null;cm('import').hidden=true;cm('download').hidden=true;cm('download').removeAttribute('href');cmUrl=null;cm('image').hidden=true;cm('image').removeAttribute('src');
     cm('input').value='';cmShow(null);
   }
   cm('open').addEventListener('click',()=>{cmClear();cm('dialog').showModal();});
@@ -142,7 +142,13 @@
       const bytes=await response.blob();if(current!==token)return;
       cmUrl=URL.createObjectURL(bytes);cm('image').src=cmUrl;await cm('image').decode();
       if(current===token){
-        cm('image').hidden=false;cmShow('ready');
+        cm('image').hidden=false;
+        if(response.headers.get('X-Cut-PNG-Depth')==='16'){
+          const link=cm('download');link.href=cmUrl;
+          link.download=picked.name.replace(/\.tiff?$/i,'')+'-srgb16-proof.png';link.hidden=false;
+          cmShow('ready16');return;
+        }
+        cmShow('ready');
         const revision=response.headers.get('X-Cut-Revision');
         if(canAdd&&/^[a-f0-9]{64}$/.test(revision??'')&&/\.tiff?$/i.test(picked.name)){
           approved={file:picked,revision};cm('import').hidden=false;

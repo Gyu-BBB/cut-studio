@@ -48,8 +48,13 @@ def bindings():
 def to_srgb(raw,w,h):
     # Interleaved big-endian 16-bit RGB. Both profiles are immutable known
     # macOS system profiles; a candidate's bytes are never sent to ColorSync.
-    start,end=p3(),psd_icc.srgb()
-    if not start or not end or not (0<w and 0<h and w*h<=MAX_PIXELS and len(raw)==6*w*h):
+    return convert_to_srgb(raw,w,h,p3(),3)
+
+
+def convert_to_srgb(raw,w,h,start,channels):
+    # A caller must supply a validated local system profile, never an embedded ICC.
+    end=psd_icc.srgb()
+    if not start or not end or not (0<w and 0<h and w*h<=MAX_PIXELS and channels in (3,4) and len(raw)==channels*2*w*h):
         raise ValueError(ERROR)
     objects=[]
     try:
@@ -71,10 +76,10 @@ def to_srgb(raw,w,h):
             tables.append(own(cf.CFDictionaryCreate(None,keys,vals,3,None,None)))
         chain=own(cf.CFArrayCreate(None,(ptr*2)(*tables),2,None))
         t=own(cs.ColorSyncTransformCreate(chain,None))
-        dst=bytearray(len(raw))
+        dst=bytearray(6*w*h)
         arr=c.c_ubyte*len(raw)
-        if not cs.ColorSyncTransformConvert(t,w,h,arr.from_buffer(dst),RGB16,NO_ALPHA_BIG_ENDIAN,w*6,
-                                            arr.from_buffer(raw),RGB16,NO_ALPHA_BIG_ENDIAN,w*6,None):
+        if not cs.ColorSyncTransformConvert(t,w,h,(c.c_ubyte*len(dst)).from_buffer(dst),RGB16,NO_ALPHA_BIG_ENDIAN,w*6,
+                                            arr.from_buffer(raw),RGB16,NO_ALPHA_BIG_ENDIAN,w*channels*2,None):
             raise ValueError(ERROR)
         return dst
     except (AttributeError,OSError) as exc:

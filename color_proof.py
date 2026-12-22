@@ -99,7 +99,7 @@ def source(asset,path):
     return name,w,h,chunks
 
 
-def cmyk_source(data):
+def cmyk_source(data,*,allow16=False):
     # A single bounded classic TIFF image, with no arbitrary metadata, multiple
     # IFDs, tile readers, or ambiguous channel/color semantics.
     if len(data)>MAX_BYTES:raise ProofError('size')
@@ -141,16 +141,18 @@ def cmyk_source(data):
         else:raise ProofError('tiff')
     w,h=tags.get(256,0),tags.get(257,0)
     if not 1<=w<=MAX_EDGE or not 1<=h<=MAX_EDGE:raise ProofError('size')
-    required={258:(8,8,8,8),259:1,262:5,277:4,278:h,279:w*h*4}
+    bits=16 if allow16 and tags.get(258)==(16,)*4 else 8
+    stride=w*h*4*(bits//8)
+    required={258:(bits,)*4,259:1,262:5,277:4,278:h,279:stride}
     if any(tags.get(k)!=v for k,v in required.items()) or any(tags.get(k,1)!=1 for k in (274,284,332)):
         raise ProofError('tiff')
     if 273 not in tags:raise ProofError('malformed')
-    raw=region(tags[273],w*h*4)
+    raw=region(tags[273],stride)
     embedded=tags.get(34675)
     if embedded is None:raise ProofError('untagged')
     local=profile_bytes(CMYK_PROFILE)
     if embedded!=local or psd_icc.header(embedded).get('space')!='CMYK':raise ProofError('unverified')
-    return w,h,bytes(raw),embedded
+    return w,h,bytes(raw),local,bits,endian
 
 
 def canonical_cmyk(w,h,pixels,icc):
@@ -195,10 +197,22 @@ def render(asset,path):
         LOCK.release()
 
 
-def render_cmyk(data):
+def render_cmyk(data,*,allow16=False):
     if not LOCK.acquire(blocking=False):raise ProofError('busy')
     try:
-        w,h,pixels,icc=cmyk_source(data)
+        w,h,pixels,icc,bits,endian=cmyk_source(data,allow16=allow16)
+        if bits==16:
+            import colorsync_rgb16
+            import srgb16_source
+            if w*h>colorsync_rgb16.MAX_PIXELS:raise ProofError('size')
+            words=bytearray(pixels)
+            if endian=='<':
+                words[::2],words[1::2]=words[1::2],words[::2]
+            dest=psd_icc.srgb()
+            if not dest:raise ProofError('engine')
+            try:rgb=colorsync_rgb16.convert_to_srgb(words,w,h,icc,4)
+            except ValueError as exc:raise ProofError('engine') from exc
+            return srgb16_source.encode(rgb,w,h,3,dest)
         if not SIPS.is_file() or not profile_bytes(PROFILES['sRGB']):raise ProofError('engine')
         return convert(w,h,canonical_cmyk(w,h,pixels,icc),'.tif')
     except (OSError,subprocess.TimeoutExpired) as exc:

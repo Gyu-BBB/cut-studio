@@ -2440,7 +2440,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.payload(422,{'reason':'tiff'})
                     if self.headers.get('X-Cut-Revision')!=revision:
                         return self.payload(409,{'reason':'changed'})
-                try:output=color_proof.render_cmyk(data)
+                try:output=color_proof.render_cmyk(data,allow16=not importing)
                 except color_proof.ProofError as exc:return self.payload(422,{'reason':str(exc)})
                 if importing:
                     asset_id=uuid.uuid4().hex
@@ -2459,6 +2459,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200);self.safety()
                 self.send_header('Content-Type','image/png')
                 self.send_header('X-Cut-Revision',revision)
+                self.send_header('X-Cut-PNG-Depth',str(output[24]))
                 self.send_header('Content-Length',str(len(output)))
                 self.end_headers();self.wfile.write(output)
                 return

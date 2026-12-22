@@ -35,3 +35,22 @@ PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_
 ```
 
 Mac Chrome에서 승인 전/취소 시 미디어 불변, 승인 후 PNG와 미디어 메타데이터 한 쌍만 추가, PNG 바이트가 실제 프루프와 일치, 정확한 Apple sRGB ICC, Little CMS의 독립 8-패치 결과 및 원본 TIFF 불변을 확인합니다. 일반 이미지로 배치 위치를 편집하고 저장·재열었으며, 재열린 소스의 Chrome 표본이 실제 디코딩 PNG 표본과 일치합니다.
+
+### CMYK TIFF source-only 16-bit proof
+
+The same CMYK TIFF dialog also accepts bounded, single-strip,
+uncompressed four-channel unsigned CMYK16 classic TIFF with the exact
+local macOS Generic CMYK ICC. It previews and downloads a separate
+RGB16 PNG tagged with the local Apple sRGB ICC (relative colorimetric).
+Native ColorSync consumes 16-bit samples directly, since the prior
+`sips` conversion emits 8-bit PNG for such an input. Neither the
+source nor the project/media store is modified; importing native
+CMYK16 as an editable source remains disabled. This is a source-only sRGB
+display/output proof, not arbitrary ICC support, a document working
+space, commercial print proof or a paper-white simulation.
+
+Both TIFF byte orders are checked. The actual Mac Chrome test compares
+the saved RGB16 samples with ten independently evaluated Little CMS
+patches (per-channel tolerance 225/65535, allowing distinct profile LUT
+interpolation), verifies distinct same-8-bit-band samples, and compares
+the on-screen image with the downloaded proof at screen precision.

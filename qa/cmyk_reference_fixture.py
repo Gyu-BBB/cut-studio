@@ -15,14 +15,17 @@ PATCHES=[
 ]
 
 
-def build_tiff():
-    def pack(fmt,*a):return struct.pack('<'+fmt,*a)
+PATCHES16=[tuple(v*257 for v in p) for p in PATCHES]+[(20000,13000,41000,22000),(20020,13000,41000,22000)]
+
+def build_tiff(bits=8,endian='<'):
+    def pack(fmt,*a):return struct.pack(endian+fmt,*a)
     profile=CMYK.read_bytes()
     assert hashlib.sha256(profile).hexdigest()=='0c8a584b288a306eac9e1d3f1e68bc1b64331c717ceb051420e6257f17b3509a'
-    w,h=len(PATCHES)*12,16
-    pixels=b''.join(bytes(sample)*12 for sample in PATCHES)*h
+    values=PATCHES16 if bits==16 else PATCHES
+    w,h=len(values)*12,16
+    pixels=b''.join(pack('4H' if bits==16 else '4B',*sample)*12 for sample in values)*h
     tags=[
-        (256,4,1,w),(257,4,1,h),(258,3,4,pack('4H',8,8,8,8)),(259,3,1,1),
+        (256,4,1,w),(257,4,1,h),(258,3,4,pack('4H',*(bits,)*4)),(259,3,1,1),
         (262,3,1,5),(273,4,1,0),(274,3,1,1),(277,3,1,4),
         (278,4,1,h),(279,4,1,len(pixels)),(284,3,1,1),(332,3,1,1),(34675,7,len(profile),profile),
     ]
@@ -34,11 +37,11 @@ def build_tiff():
         if isinstance(value,bytes):
             entries.append(pack('HHII',tag,kind,count,offset+len(external)))
             external.extend(value)
-        else:entries.append(pack('HHII',tag,kind,count,value))
-    return b'II*\0'+pack('IH',8,len(tags))+b''.join(entries)+bytes(4)+external+pixels
+        else:entries.append(pack('HHIH',tag,kind,count,value)+bytes(2) if kind==3 else pack('HHII',tag,kind,count,value))
+    return (b'II*\0' if endian=='<' else b'MM\0*')+pack('IH',8,len(tags))+b''.join(entries)+bytes(4)+external+pixels
 
 
-def oracle():
+def oracle(bits=8):
     lcms=ctypes.CDLL('/opt/homebrew/lib/liblcms2.dylib')
     lcms.cmsOpenProfileFromFile.argtypes=[ctypes.c_char_p,ctypes.c_char_p]
     lcms.cmsOpenProfileFromFile.restype=ctypes.c_void_p
@@ -49,19 +52,22 @@ def oracle():
     lcms.cmsCloseProfile.argtypes=[ctypes.c_void_p]
     c,s=[lcms.cmsOpenProfileFromFile(bytes(p),b'r') for p in (CMYK,SRGB)]
     assert c and s
-    # Little CMS TYPE_CMYK_8, TYPE_RGB_8, relative intent, no BPC.
-    tr=lcms.cmsCreateTransform(c,(6<<16)|(4<<3)|1,s,(4<<16)|(3<<3)|1,1,0)
+    # Matching Little CMS CMYK/RGB channel depths, relative intent, no BPC.
+    depth=bits//8
+    tr=lcms.cmsCreateTransform(c,(6<<16)|(4<<3)|depth,s,(4<<16)|(3<<3)|depth,1,0)
     assert tr
-    samples=bytes(v for patch in PATCHES for v in patch)
-    result=ctypes.create_string_buffer(3*len(PATCHES))
+    values=PATCHES16 if bits==16 else PATCHES
+    samples=b''.join(struct.pack('=4H' if bits==16 else '=4B',*p) for p in values)
+    result=ctypes.create_string_buffer(3*depth*len(values))
     try:
-        lcms.cmsDoTransform(tr,samples,result,len(PATCHES))
-        return [list(result.raw[i:i+3]) for i in range(0,len(result.raw),3)]
+        lcms.cmsDoTransform(tr,samples,result,len(values))
+        return list(struct.iter_unpack('=3H' if bits==16 else '=3B',result.raw))
     finally:
         lcms.cmsDeleteTransform(tr)
         lcms.cmsCloseProfile(c);lcms.cmsCloseProfile(s)
 
 
 if __name__=='__main__':
-    Path(sys.argv[1]).write_bytes(build_tiff())
-    print(json.dumps(oracle()))
+    bits=int(sys.argv[2]) if len(sys.argv)>2 else 8
+    Path(sys.argv[1]).write_bytes(build_tiff(bits,'>' if len(sys.argv)>3 else '<'))
+    print(json.dumps(oracle(bits)))
