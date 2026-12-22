@@ -927,9 +927,17 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.DISK_LOW)
                 frames=temp/'frames';frames.mkdir(mode=0o700)
             grade_luts={};curve_luts={};routed=adjustment_layers.active_all(project);adjustment_pixels=0
+            has_transitions=any(c.get('transition') for c in enabled)
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
+                exact_bounds=(kind=='video' and rate==100 and hold is None and not reversed_video and
+                              isolated_assets is None and not transparent and not sequence and not has_transitions and
+                              c['maskShape']=='none' and not any(c.get(k) for k in
+                                  ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
+                                   'stabilization','trackMatte','fadeIn','fadeOut')))
+                first=round(start*fps)
+                count=round(d*fps)
                 if sequence and (kind=='audio' or start>=sequence.end/fps):continue
                 if c['id'] in styled:
                     rgba=temp/f'layer-style-{i}.rgba'
@@ -990,7 +998,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if preroll:
                         # Rebase to requested source-in, not the first decoded frame.
                         # Round future input timestamps up, holding the earlier frame.
-                        chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',f'trim=duration={d:.6f}',f'setpts=PTS+{start:.6f}/TB']
+                        # fps establishes 1/fps as the time base, so use integer
+                        # frame counts rather than rounded seconds in this path.
+                        cutoff=f'trim=end_frame={count}' if exact_bounds else f'trim=duration={d:.6f}'
+                        offset=f'setpts=PTS+{first}' if exact_bounds else f'setpts=PTS+{start:.6f}/TB'
+                        chain=[f'{src}setpts=PTS-{preroll:.6f}/TB',f'fps={fps}:start_time=0:round=up',cutoff,offset]
                     if kind=='video' and (rate!=100 or hold is not None or reversed_video):
                         chain=clip_retime.video_filters(src,c,fps)
                     if c.get('stabilization') and any(x or y for x,y in c['stabilization']['offsets']):
@@ -1185,10 +1197,16 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     x=f'(main_w*({x0:.6f}+({x1-x0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_w/2)'
                     y=f'(main_h*({y0:.6f}+({y1-y0:.6f})*clip((t-{start:.6f})/{d:.6f},0,1))-overlay_h/2)'
                     if c.get('motionKeys'):x,y=overlay_position(c['motionKeys'],start,d)
-                    # Frame-index PTS must not be masked by rounding start up at e.g. 2/30s.
+                    # Eligible overlays all have the CFR canvas as their main
+                    # input. A half-open frame interval includes the first frame
+                    # and cannot accidentally include or exclude a cut boundary
+                    # by rounding its fractional seconds (e.g. frame 2 at 30fps).
                     visible_at=start-1e-7 if reversed_video or rate!=100 else round(start,6)
                     visible_until=start+d-1e-7 if reversed_video or rate!=100 else round(start+d,6)
-                    overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})")}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
+                    visibility=f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})"
+                    if exact_bounds:
+                        visibility=f"gte(n,{first})*lt(n,{first+count})"
+                    overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(visibility)}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
                     if transparent:
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
                         overlay_line=overlay_line.removesuffix(f'[v{i}]')+f':alpha=straight[v{i}]'
