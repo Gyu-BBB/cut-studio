@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-marker-omission-preview',('preview_marker_omission',),'read_only',False,False,'Exact saved marker identity/frame and peer count; no labels.'),
+    ('--approve-marker-omit-copy',('preview_marker_omission','apply_approved_marker_omit_copy'),'approved_copy_only',True,False,'One exact existing marker omitted in a new native project only.'),
     ('--enable-marker-move-preview',('preview_marker_move',),'read_only',False,False,'Exact-revision movement of one existing marker; no labels.'),
     ('--approve-marker-move-copy',('preview_marker_move','apply_approved_marker_move_copy'),'approved_copy_only',True,False,'One approved existing marker moved in a new native project, no name change.'),
     ('--enable-marker-placement-preview',('preview_marker_placement',),'read_only',False,False,'Exact-revision plain marker placement limits and counts, without labels.'),
@@ -68,7 +70,7 @@ COVERAGE=(
     ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate or clip omission in a new native copy only.'),
     ('source_frame_pixels','proof_only','One explicitly approved pinned synthetic source frame; no composite, proxy browse or arbitrary source access.'),
     ('range_render_and_receipt','proof_only','One approved short synthetic MP4 range, synchronous; receipt is not verification of current file contents.'),
-    ('marker_edit','bounded','Plain marker placement and existing marker move preview with exact approved new-copy application; no arbitrary text, rename, or deletion.'),
+    ('marker_edit','bounded','Plain marker placement, move and omission preview with exact approved new-copy application; no arbitrary text, rename, or in-place edits.'),
     ('live_edit_and_history','unavailable','No apply-in-place, undo/redo, general atomic edit transaction or live save-state access.'),
     ('render_job_control','unavailable','No background submission, progress feed, cancel or file download.'),
     ('full_editor_feature_parity','unavailable','No general effects, UI automation, project interchange or complete app command surface.'),

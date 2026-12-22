@@ -148,3 +148,52 @@ def marker_move_copy(project, request, *, new_project_id):
     return check|{'kind':'marker_move_copy','sourceProjectId':check['projectId'],
                   'sourceRevision':check['revision'],'projectId':new_project_id,
                   'revision':revision,'project':saved}
+
+_OMIT_FIELDS={'projectId','expectedRevision','markerId'}
+
+
+def _omit_preview(project,request):
+    state,error=_saved_snapshot(project,request,_OMIT_FIELDS)
+    if error:
+        return None,error
+    saved,revision,markers,fps,frames=state
+    marker_id=request['markerId']
+    if not _id(marker_id):
+        return None,_error('BAD_MARKER_REQUEST')
+    index=next((i for i,m in enumerate(markers) if m['id']==marker_id),None)
+    if index is None:
+        return None,_error('MARKER_UNAVAILABLE')
+    frame=frames[index]
+    return (saved,index),{'ok':True,'kind':'marker_omission_preview','projectId':saved['id'],
+                          'revision':revision,'markerId':marker_id,'fps':fps,'frame':frame,
+                          'markerCountBefore':len(markers),'plannedMarkerCount':len(markers)-1,
+                          'remainingSameFrameMarkerCount':frames.count(frame)-1}
+
+
+def preview_marker_omission(project,request):
+    return _omit_preview(project,request)[1]
+
+
+def marker_omit_copy(project,request,*,approved_frame,new_project_id):
+    state,check=_omit_preview(project,request)
+    if not check['ok']:
+        return check
+    if type(approved_frame) is not int or check['frame']!=approved_frame:
+        return _error('MARKER_FRAME_MISMATCH')
+    if not _id(new_project_id):
+        return _error('BAD_COPY_IDS')
+    saved,index=state
+    if _index(saved.get('clips'),180) is None:
+        return _error('BAD_SNAPSHOT')
+    from edit_split_copy import _reserved_ids
+    if new_project_id in _reserved_ids(saved):
+        return _error('ID_COLLISION')
+    saved['id']=new_project_id
+    del saved['markers'][index]
+    try:
+        revision=snapshot_revision(saved)
+    except (ValueError,RecursionError,OverflowError):
+        return _error('COPY_TOO_LARGE')
+    return check|{'kind':'marker_omit_copy','sourceProjectId':check['projectId'],
+                  'sourceRevision':check['revision'],'projectId':new_project_id,
+                  'revision':revision,'project':saved}

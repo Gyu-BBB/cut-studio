@@ -258,3 +258,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 The exclusive opt-in adds the read-only preview and `apply_approved_marker_move_copy` with the same arguments. The approved tuple must match exactly. The sole edit in the detached native snapshot is that existing marker's time; all labels and IDs stay unchanged. One successful non-overwriting UUID publication under the pinned private project directory spends the approval. There is no source write, asset read, arbitrary label, marker deletion, or rename.
+
+### Omit one existing marker from a separate project copy
+
+`--enable-marker-omission-preview` exposes `preview_marker_omission(project_id, marker_id, expected_revision)`. The result identifies the exact saved marker ID and its integer frame, plus how many other markers will remain at that frame. It does not disclose labels or alter the saved file.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-marker-omit-copy SOURCE_ID MARKER_ID FRAME sha256:REVIEWED_REVISION
+```
+
+This exclusive mode enables the preview and `apply_approved_marker_omit_copy(project_id, marker_id, frame, expected_revision)`. The operator's frame must match the exact saved marker as well as the ID and revision. The new UUID project omits only that ID, including when other authored markers share its frame. Other markers and their labels remain untouched. No originals or files are deleted or overwritten and no media is opened. There is no general marker batch or rename support.

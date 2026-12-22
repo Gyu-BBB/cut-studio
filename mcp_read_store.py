@@ -9,7 +9,7 @@ import re
 import stat
 import threading
 
-from marker_placement import MAX_MARKERS, preview_marker_placement, preview_marker_move
+from marker_placement import MAX_MARKERS, preview_marker_placement, preview_marker_move, preview_marker_omission
 
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
 REVISION=re.compile(r'sha256:[a-f0-9]{64}\Z',re.ASCII)
@@ -401,6 +401,20 @@ class ProjectStore:
             _fault('REVISION_MISMATCH')
         result=preview_marker_move(project,{'projectId':project_id,'markerId':marker_id,
             'targetFrame':target_frame,'expectedRevision':expected_revision})
+        if not result['ok']:
+            _fault(result['error']['code'])
+        return result
+
+    def preview_marker_omission(self,project_id,marker_id,expected_revision):
+        _id(project_id); _id(marker_id)
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            _fault('REVISION_MISMATCH')
+        result=preview_marker_omission(project,{'projectId':project_id,'markerId':marker_id,
+            'expectedRevision':expected_revision})
         if not result['ok']:
             _fault(result['error']['code'])
         return result
