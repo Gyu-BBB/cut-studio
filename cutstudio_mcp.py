@@ -2136,6 +2136,39 @@ class CompoundMaskAddCopy(CompoundMaskAddFields):
 
 
 
+class TrackAlphaAddArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    matte_clip_id: ProjectId
+    matte_track_id: ProjectId
+    expected_revision: Revision
+
+
+class TrackAlphaAddFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    matteClipId: str
+    matteTrackId: str
+    durationFrames: int
+    channel: Literal['alpha']
+    filesVerified: Literal[False]
+
+
+class TrackAlphaAddPreview(TrackAlphaAddFields):
+    kind: Literal['track_alpha_add_preview']
+
+
+class TrackAlphaAddCopy(TrackAlphaAddFields):
+    kind: Literal['track_alpha_add_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
+
 ScaleKeyPercent=Annotated[int,Field(ge=5,le=100,strict=True)]
 
 
@@ -5168,8 +5201,10 @@ class ScopedToolServer(MCPServer):
         'apply_approved_privacy_mosaic_add_copy': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_COPY_ARGUMENTS'),
         'preview_polygon_mask_add': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_PREVIEW_ARGUMENTS'),
         'preview_compound_mask_add': (TypeAdapter(CompoundMaskAddArguments),CompoundMaskAddArguments.__required_keys__, 'INVALID_COMPOUND_MASK_ADD_PREVIEW_ARGUMENTS'),
+        'preview_track_alpha_add': (TypeAdapter(TrackAlphaAddArguments),TrackAlphaAddArguments.__required_keys__, 'INVALID_TRACK_ALPHA_ADD_PREVIEW_ARGUMENTS'),
         'apply_approved_polygon_mask_add_copy': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_COPY_ARGUMENTS'),
         'apply_approved_compound_mask_add_copy': (TypeAdapter(CompoundMaskAddArguments),CompoundMaskAddArguments.__required_keys__, 'INVALID_COMPOUND_MASK_ADD_COPY_ARGUMENTS'),
+        'apply_approved_track_alpha_add_copy': (TypeAdapter(TrackAlphaAddArguments),TrackAlphaAddArguments.__required_keys__, 'INVALID_TRACK_ALPHA_ADD_COPY_ARGUMENTS'),
         'preview_scale_keys': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_PREVIEW_ARGUMENTS'),
         'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
         'apply_approved_native_stabilization': (TypeAdapter(NativeStabilizationArguments),NativeStabilizationArguments.__required_keys__, 'INVALID_NATIVE_STABILIZATION_ARGUMENTS'),
@@ -5718,8 +5753,10 @@ def create_server(
     allow_privacy_mosaic_add_copy=False,
     allow_polygon_mask_add_preview=False,
     allow_compound_mask_add_preview=False,
+    allow_track_alpha_add_preview=False,
     allow_polygon_mask_add_copy=False,
     allow_compound_mask_add_copy=False,
+    allow_track_alpha_add_copy=False,
     allow_scale_keys_preview=False,
     allow_scale_keys_copy=False,
     allow_native_stabilization=False,
@@ -5974,8 +6011,10 @@ def create_server(
         allow_privacy_mosaic_add_copy,
         allow_polygon_mask_add_preview,
         allow_compound_mask_add_preview,
+        allow_track_alpha_add_preview,
         allow_polygon_mask_add_copy,
         allow_compound_mask_add_copy,
+        allow_track_alpha_add_copy,
         allow_scale_keys_preview,
         allow_scale_keys_copy,
         allow_native_stabilization,
@@ -6001,6 +6040,7 @@ def create_server(
         'Cut Studio Approved Privacy Mosaic Add Copy' if allow_privacy_mosaic_add_copy else
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
         'Cut Studio Approved Compound Mask Add Copy' if allow_compound_mask_add_copy else
+        'Cut Studio Approved Track Alpha Add Copy' if allow_track_alpha_add_copy else
         'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
         'Cut Studio Approved Native Stabilization Copy' if allow_native_stabilization else
         'Cut Studio Approved Silent Reverse Copy' if allow_silent_reverse_copy else
@@ -7759,6 +7799,29 @@ def create_server(
                                             paths:CompoundMaskPaths,expected_revision:Revision)->CompoundMaskAddCopy:
             """Set one approved native compound Bézier intersection addition in a new private project copy only."""
             try:return store.apply(project_id,clip_id,track_id,paths,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_track_alpha_add_preview or allow_track_alpha_add_copy:
+        from mcp_track_alpha_add import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_track_alpha_add(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 matte_clip_id:ProjectId,matte_track_id:ProjectId,expected_revision:Revision)->TrackAlphaAddPreview:
+            """Preview an alpha-only matte from a separately registered already muted PNG track."""
+            try:return preview_saved(store,project_id,clip_id,track_id,matte_clip_id,matte_track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_track_alpha_add_copy:
+        from mcp_track_alpha_add import ApprovedTrackAlphaAddCopyStore
+        if not isinstance(store,ApprovedTrackAlphaAddCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_track_alpha_add_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            matte_clip_id:ProjectId,matte_track_id:ProjectId,expected_revision:Revision)->TrackAlphaAddCopy:
+            """Set one approved native track alpha matte addition in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,matte_clip_id,matte_track_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_scale_keys_preview or allow_scale_keys_copy:
@@ -9594,6 +9657,11 @@ def main():
     modes.add_argument('--approve-compound-mask-add-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','PATHS_JSON','REVISION'),
                        help='Allow one exact native compound Bézier intersection addition in a new project only.')
+    modes.add_argument('--enable-track-alpha-add-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native track alpha matte addition preview.')
+    modes.add_argument('--approve-track-alpha-add-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','MATTE_CLIP_ID','MATTE_TRACK_ID','REVISION'),
+                       help='Allow one exact native track alpha matte addition in a new project only.')
     modes.add_argument('--enable-scale-keys-preview',action='store_true',
                        help='Enable read-only exact-revision existing native linear native scale key pair preview.')
     modes.add_argument('--approve-scale-keys-copy',nargs=6,action='append',
@@ -10613,6 +10681,11 @@ def main():
             except (ValueError,RecursionError):
                 raise ReadFault('INVALID_COMPOUND_MASK_ADD_COPY_APPROVAL') from None
             store=ApprovedCompoundMaskAddCopyStore(args.data_root,(pid,cid,tid,paths,rev))
+        elif args.approve_track_alpha_add_copy is not None:
+            from mcp_track_alpha_add import ApprovedTrackAlphaAddCopyStore
+            if len(args.approve_track_alpha_add_copy)!=1:
+                raise ReadFault('INVALID_TRACK_ALPHA_ADD_COPY_APPROVAL')
+            store=ApprovedTrackAlphaAddCopyStore(args.data_root,tuple(args.approve_track_alpha_add_copy[0]))
         elif args.approve_scale_keys_copy is not None:
             from mcp_scale_keys import ApprovedScaleKeysCopyStore
             if len(args.approve_scale_keys_copy)!=1:
@@ -11189,8 +11262,10 @@ def main():
                       allow_privacy_mosaic_add_copy=args.approve_privacy_mosaic_add_copy is not None,
                       allow_polygon_mask_add_preview=args.enable_polygon_mask_add_preview,
                       allow_compound_mask_add_preview=args.enable_compound_mask_add_preview,
+                      allow_track_alpha_add_preview=args.enable_track_alpha_add_preview,
                       allow_polygon_mask_add_copy=args.approve_polygon_mask_add_copy is not None,
                       allow_compound_mask_add_copy=args.approve_compound_mask_add_copy is not None,
+                      allow_track_alpha_add_copy=args.approve_track_alpha_add_copy is not None,
                       allow_scale_keys_preview=args.enable_scale_keys_preview,
                       allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
                       allow_native_stabilization=args.approve_native_stabilization is not None,
