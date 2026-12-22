@@ -336,3 +336,14 @@
 .export-preset-fields p{margin:0;color:var(--muted);font-size:12px}
 .export-preset-fields label{display:grid;gap:4px}
 .export-preset-buttons{display:flex;flex-wrap:wrap;gap:6px}
+
+#shortcut-dialog{width:min(540px,calc(100vw - 22px));max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:0;background:#1e1f27;color:var(--text)}
+#shortcut-dialog::backdrop{background:#08090cbe}
+.shortcut-body{display:grid;gap:10px;padding:14px 18px}
+.shortcut-body label{display:grid;gap:5px}
+#shortcut-search{padding:6px 9px;min-height:30px;color:inherit;background:#15171d;border:1px solid #434654;border-radius:5px}
+#shortcut-list{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+#shortcut-list li{display:grid;grid-template-columns:1fr minmax(5ch,auto) auto;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+#shortcut-reset{justify-self:start}
+#shortcut-status:not(:empty){color:var(--accent)}
+#shortcut-list kbd{padding:3px 5px;border:1px solid #434654;border-radius:4px;overflow-wrap:anywhere}

@@ -1746,6 +1746,8 @@
   });
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
+  const shortcuts=window.CutStudioShortcuts;
+  shortcuts?.mount();
   window.addEventListener('keydown',ev=>{
     const target=ev.target instanceof Element?ev.target:null;
     if(ev.defaultPrevented||ev.isComposing||ev.key==='Process'||ev.keyCode===229||
@@ -1760,18 +1762,20 @@
       else if(k==='z')action=ev.shiftKey?redo:undo;
       else if(k==='y'&&!ev.shiftKey)action=redo;
     }else if(plain){
-      if(ev.code==='Space'){
-        if(target?.closest('button,a[href],summary,[role="checkbox"],[role="switch"],[role="menuitem"],[role="slider"],[role="separator"],[role="button"]:not(.tl-clip)'))return;
-        action=togglePlayback;
-      }else if(k==='j')action=()=>shuttle(-1);
-      else if(k==='k')action=stop;
-      else if(k==='l')action=()=>shuttle(1);
-      else if(k==='arrowleft'||k==='arrowright'){
-        if(target?.closest('[role="slider"],[role="separator"],[role="menu"],[role="listbox"],[role="tablist"]'))return;
-        action=()=>{stop();setTime(frame(playhead+(k==='arrowleft'?-1:1)/project.fps));};
+      // Guard native Space/arrow interactions by physical key, even if reassigned.
+      if((ev.code==='Space'||ev.key===' ')&&target?.closest('button,a[href],summary,[role="checkbox"],[role="switch"],[role="menuitem"],[role="slider"],[role="separator"],[role="button"]:not(.tl-clip)'))return;
+      if((k==='arrowleft'||k==='arrowright')&&target?.closest('[role="slider"],[role="separator"],[role="menu"],[role="listbox"],[role="tablist"]'))return;
+      const op=shortcuts?shortcuts.resolve(ev):
+        ({j:'reverse',k:'stop',l:'forward',arrowleft:'previous',arrowright:'next',d:'split',delete:'remove',backspace:'remove'})[ev.code==='Space'?'space':k]||(ev.code==='Space'?'play':null);
+      if(op==='play')action=togglePlayback;
+      else if(op==='reverse')action=()=>shuttle(-1);
+      else if(op==='stop')action=stop;
+      else if(op==='forward')action=()=>shuttle(1);
+      else if(op==='previous'||op==='next'){
+        action=()=>{stop();setTime(frame(playhead+(op==='previous'?-1:1)/project.fps));};
         allowRepeat=true;
-      }else if(k==='d')action=splitClip;
-      else if((k==='delete'||k==='backspace')&&selected)action=removeClip;
+      }else if(op==='split')action=splitClip;
+      else if(op==='remove'&&selected)action=removeClip;
     }
     if(!action)return;
     ev.preventDefault();

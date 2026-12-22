@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -35,6 +35,7 @@
       <button id="project-export" class="primary" title="MP4 내보내기" aria-label="MP4 내보내기"><svg><use href="#i-up"/></svg><span>MP4 내보내기</span></button>
       <button id="export-format-open" type="button" title="내보내기 형식" aria-label="내보내기 형식" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div>
+    <button id="shortcut-open" type="button" aria-haspopup="dialog" title="키보드 단축키">키보드 단축키</button>
     <select id="ui-language" title="언어" aria-label="언어">
       <option value="ko" lang="ko">한국어</option>
       <option value="en" lang="en">English</option>
@@ -265,6 +266,16 @@
       <button id="lut-library-remember" type="button" hidden>이 클립의 LUT 등록</button>
     </div>
     <div id="lut-library-status" role="status" aria-live="polite"></div>
+  </div>
+</dialog>
+<dialog id="shortcut-dialog" aria-labelledby="shortcut-heading">
+  <header class="modal-head"><h2 id="shortcut-heading">키보드 단축키</h2><button id="shortcut-close" type="button">닫기</button></header>
+  <div class="shortcut-body">
+    <p id="shortcut-hint"></p>
+    <label><span id="shortcut-search-label">동작 또는 키 검색</span><input id="shortcut-search" type="search" maxlength="80" autocomplete="off"></label>
+    <p id="shortcut-status" role="status" aria-live="polite"></p>
+    <ul id="shortcut-list"></ul>
+    <button id="shortcut-reset" type="button">기본값 복원</button>
   </div>
 </dialog>
 </body>
