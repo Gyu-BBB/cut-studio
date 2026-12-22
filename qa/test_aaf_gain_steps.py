@@ -15,6 +15,14 @@ class TrackGain(unittest.TestCase):
         self.assertEqual((min(aaf_gain.TRACK_GAINS),max(aaf_gain.TRACK_GAINS)),(15849,3981072))
         self.assertNotIn(500000,aaf_gain.TRACK_GAINS)
 
+    def test_exact_product_requires_native_and_declared_gain_agreement(self):
+        track=aaf_gain.track_ppm(-20)
+        self.assertTrue(aaf_gain.exact_stack(track,500000))
+        self.assertTrue(aaf_gain.exact_stack(track,1250000))
+        self.assertTrue(aaf_gain.exact_stack(track,0))
+        self.assertFalse(aaf_gain.exact_stack(track,750001))  # sub-ppm product
+        self.assertFalse(aaf_gain.exact_stack(aaf_gain.track_ppm(120),2000000))  # exact rational, different native rounding
+
 
 if __name__=='__main__':
     unittest.main()

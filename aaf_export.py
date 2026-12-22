@@ -117,8 +117,9 @@ def ready(raw,validate):
         gain=aaf_gain.ppm(c['volume'])
         if gain!=aaf_gain.SCALE and (c['kind']!='audio' or a.get('aafMonoSource') is not True):
             raise ExportError('unsupported')
-        if c['kind']=='audio' and track_gain is not None and (gain!=aaf_gain.SCALE or a.get('aafMonoSource') is not True):
-            raise ExportError('unsupported')
+        if c['kind']=='audio' and track_gain is not None:
+            if a.get('aafMonoSource') is not True or not aaf_gain.exact_stack(track_gain,gain):
+                raise ExportError('unsupported')
         group=answer['tracks'].setdefault(c['kind'],[])
         group.append((at*unit,start*unit,length*unit,c['assetId'],full,gain))
     for kind,group in answer['tracks'].items():

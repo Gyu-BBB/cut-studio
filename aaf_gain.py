@@ -1,7 +1,7 @@
 """Narrow AMWA AS-01 §12.17 constant Mono Audio Gain clip operation.
 
 https://static.amwa.tv/as-01-aaf-edit-protocol-spec.pdf#page=45
-Offline mono PCM16. Clip or track, not stacked. Values use native renderer
+Offline mono PCM16. Stacking requires exact native product. Values use native renderer
 six-decimal precision; no keyframes, fades or plug-in state.
 """
 from fractions import Fraction
@@ -27,6 +27,15 @@ def track_ppm(tenths):
 
 TRACK_GAINS={track_ppm(n):n for n in range(-360,121)}
 assert len(TRACK_GAINS)==481
+
+
+def exact_stack(track,clip):
+    # AS-01 §12.17.4 multiplies both declared factors before saturation.
+    # Compare that rational product, not a rounded approximation, with the
+    # native mixer's single six-decimal coefficient calculated from dB.
+    tenths=TRACK_GAINS[track]
+    native=round(float(f'{(clip/SCALE)*10**((tenths/10)/20):.6f}')*SCALE)
+    return track*clip==native*SCALE
 
 
 def wrap(f,clip,value):

@@ -45,7 +45,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    clips:[clip('v2','video','v',videoB,7,8,4),clip('a2','audio','a',audioB,9,5,5),
           clip('a1','audio','a',audio,2,1,2),clip('v1','video','v',video,1,2,2)]};
   if(gain){assert.equal(audio.aafMonoSource,true);project.clips[1].volume=.5;project.clips[2].volume=1.25;}
-  if(trackGain){assert.ok(!gain&&audio.aafMonoSource);project.tracks[1].audioGainDb=-2;}
+  if(trackGain){assert.ok(audio.aafMonoSource);project.tracks[1].audioGainDb=-2;}
   const route='exchange/aaf/export-offline';
   for(const [change,reason] of [
     [d=>{d.tracks.push({type:'visual',id:'v-other'});d.clips[0].trackId='v-other';},'scope'],
@@ -66,10 +66,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     clips:project.clips.map(x=>x.kind==='audio'?{...x,assetId:stereo.id}:x)};
    const refused=await post(route,{project:stereoProject,acknowledgeOffline:true});
    assert.equal(refused.status,422);assert.equal((await refused.json()).reason,'unsupported');
-   const trackProject=structuredClone(project);
-   if(gain)trackProject.tracks[1].audioGainDb=-6;else trackProject.clips[1].volume=1.25;
-   const trackGain=await post(route,{project:trackProject,acknowledgeOffline:true});
-   assert.equal(trackGain.status,422);assert.equal((await trackGain.json()).reason,'unsupported');
+   for(const [db,volume] of [[-2,.750001],[12,2]]){
+    const trackProject=structuredClone(project);
+    trackProject.tracks[1].audioGainDb=db;trackProject.clips[1].volume=volume;
+    const rejected=await post(route,{project:trackProject,acknowledgeOffline:true});
+    assert.equal(rejected.status,422);assert.equal((await rejected.json()).reason,'unsupported');
+   }
   }
   const ok=await post('save',project);assert.ok(ok.ok,await ok.clone().text());
   const projects=path.join(root,'projects'),saved=path.join(projects,id+'.cutstudio.json'),before=fs.readFileSync(saved);
@@ -90,8 +92,8 @@ import aaf2, json, sys
 with aaf2.open(sys.argv[1], 'r') as f:
  c=list(f.content.compositionmobs())[0]
  count=int(sys.argv[2])
- gain=sys.argv[3]=='gain'
- track_gain=sys.argv[3]=='track'
+ gain=sys.argv[3] in ('gain','stack')
+ track_gain=sys.argv[3] in ('track','stack')
  if track_gain:
   k=c.slots[1].segment
   assert type(k).__name__=='OperationGroup' and str(k.operation.auid)=='9d2ea894-0968-11d3-8a38-0050040ef7d2'
@@ -114,6 +116,9 @@ with aaf2.open(sys.argv[1], 'r') as f:
     assert str(p.parameterdef.auid)=='e4962321-2267-11d3-8a4c-0050040ef7d2'
     assert str(p.parameterdef.typedef.auid)=='03010100-0000-0000-060e-2b3401040101'
     assert k.length==k.segments[0].length
+    if track_gain:
+     from fractions import Fraction
+     assert p.value * Fraction(99291,125000) in (Fraction(99291,100000),Fraction(99291,250000))
     rows.append([type(k).__name__,k.length,k.segments[0].start,p.value.numerator,p.value.denominator])
    else: rows.append([type(k).__name__,k.length,getattr(k,'start',None)])
   return rows
@@ -124,7 +129,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
          if type(k).__name__ in ('SourceClip','OperationGroup')]
   assert len({str(k.mob_id) for k in cuts})==count
  print(json.dumps([lane(c.slots[0]),lane(c.slots[1]),c.slots[2].segment.length]))
-`,offline,multi?'2':'1',gain?'gain':trackGain?'track':'flat'],{encoding:'utf8'}));
+`,offline,multi?'2':'1',gain&&trackGain?'stack':gain?'gain':trackGain?'track':'flat'],{encoding:'utf8'}));
   assert.deepEqual(parsed,[
    [['Filler',1,null],['SourceClip',2,2],['Filler',4,null],['SourceClip',4,8]],
    [['Filler',3840,null],(gain?['OperationGroup',3840,1920,5,4]:['SourceClip',3840,1920]),['Filler',9600,null],(gain?['OperationGroup',9600,9600,1,2]:['SourceClip',9600,9600])],14]);
@@ -138,7 +143,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
   ]);
   if(gain){
    assert.match(csv,/linear_gain_ppm/);
-   assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['1250000','500000']);
+   assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(trackGain?-2:-1)),['1250000','500000']);
   }
   if(trackGain){
    assert.match(csv,/track_gain_ppm/);
@@ -207,7 +212,7 @@ with aaf2.open(sys.argv[1], 'r') as f:
    assert.deepEqual(relinked,original);assert.equal(relinked.length,26880*6);
    const unity=structuredClone(project);for(const x of unity.clips)x.volume=1;delete unity.tracks[1].audioGainDb;
    const ref=await pcm(unity);
-   for(const [begin,end,mul] of [[3840,7680,trackGain?.794328:1.25],[17280,26880,trackGain?.794328:.5]]){
+   for(const [begin,end,mul] of [[3840,7680,(trackGain ? .794328 : 1)*(gain?1.25:1)],[17280,26880,(trackGain ? .794328 : 1)*(gain ? .5 : 1)]]){
     assert.ok(relinked.subarray(begin*6,end*6).some(x=>x!==0));
     for(let k=begin*6;k<end*6;k+=3)assert.ok(Math.abs(relinked.readIntLE(k,3)-ref.readIntLE(k,3)*mul)<2);
    }

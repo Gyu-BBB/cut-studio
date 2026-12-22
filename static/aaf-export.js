@@ -4,7 +4,7 @@
     ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
-      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립 또는 트랙 음량을 한 종류만 보존해요. 다른 효과·전환은 허용하지 않아요.',
+      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 다른 효과·전환은 허용하지 않아요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
@@ -19,7 +19,7 @@
     en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
-      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves either constant clip gain or constant track gain for verified mono WAV, not both together. Other effects and transitions are rejected.',
+      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. Other effects and transitions are rejected.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
@@ -47,7 +47,7 @@
     if(hasGain)rows[0].push('linear_gain_ppm');
     const trackGain=tracks?.audio?.trackGainPpm;
     if(trackGain!==undefined){
-      if(!good(trackGain)||trackGain<15849||trackGain>3981072||hasGain)throw Error('structure');
+      if(!good(trackGain)||trackGain<15849||trackGain>3981072)throw Error('structure');
       rows[0].push('track_gain_ppm');
     }
     let max=0;

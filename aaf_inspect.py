@@ -224,8 +224,9 @@ def offline_document(aaf2,p):
                     gap=True;cursor+=span;continue
                 gain=None
                 if type(item) is c.OperationGroup:
-                    check(key=='audio' and track_gain is None)
+                    check(key=='audio')
                     item,gain=aaf_gain.unwrap(item,check)
+                    check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
                 check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<2)
                 ref=uid(item.mob_id)
                 if ref not in sources:sources[ref]=source_record(item,ref)
