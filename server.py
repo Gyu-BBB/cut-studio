@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import exchange, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition
-import png_sequence
+import png_sequence, image_sequence_import
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow
 import hardware_diagnostics, encode_policy, loudness_export
 from mask_refinement import feather_amount, alpha_filter
@@ -1297,6 +1297,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'ok':True})
             if self.path=='/api/relink':
                 return self.payload(200,{'project':relink_copy(json.loads(self.data(128*1024)))})
+            if self.path=='/api/image-sequence':
+                return image_sequence_import.dispatch(self,store_media,FFMPEG,FFPROBE,MEDIA,uuid.uuid4().hex)
             if self.path=='/api/assets':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=MAX_FILE:raise ValueError('한 파일은 최대 4GiB까지 가져올 수 있어요.')

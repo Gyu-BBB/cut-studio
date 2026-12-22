@@ -1,0 +1,85 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {launch}=require('./test_audio_meter_browser.cjs');
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
+const probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
+const script=(file, filter)=>execFileSync(ff,['-v','error','-i',file,'-an','-vf',filter+',format=rgb24','-f','rawvideo','-']);
+const details=(file)=>JSON.parse(execFileSync(probe,['-v','error','-select_streams','v:0','-show_entries','stream=nb_frames,avg_frame_rate,duration,width,height','-of','json',file])).streams[0];
+(async()=>{
+ const c=await launch(),p=c.page;
+ try{
+  const media=path.join(c.store,'media'), fixtures=fs.mkdtempSync(path.join(c.store,'samples-'));
+  const pixels=Buffer.alloc(48*32*32*3);
+  // Nontrivial permutation distinguishes filename order from selection order or frame duplication.
+  const rgb=i=>[[220,30,30],[30,220,30],[30,30,220]][(i*13+Math.floor(i/7))%3];
+  for(let i=0;i<48;i++)for(let j=0;j<1024;j++)pixels.set(rgb(i), (i*1024+j)*3);
+  execFileSync(ff,['-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','32x32','-r','24','-i','pipe:0',
+   '-threads','1','-pix_fmt','rgb24','-start_number','8',path.join(fixtures,'컷_%03d.png')],{input:pixels});
+  const pngs=fs.readdirSync(fixtures).sort().map(n=>path.join(fixtures,n));
+  const imagesBefore=pngs.map(n=>fs.readFileSync(n));
+  const files=async (...items)=>(await p.$('#image-sequence-input')).uploadFile(...items);
+  const list=()=>p.$$eval('.asset-card',a=>a.map(n=>n.dataset.assetId));
+  const waitMessage=text=>p.waitForFunction(text=>document.querySelector('#project-status').textContent.includes(text),{timeout:30000},text);
+  await p.goto(c.info,{waitUntil:'networkidle0'});await p.waitForSelector('.tl-clip');
+  await p.click('#project-new');
+  await p.$eval('#new-project-form [name=name]',e=>e.value='MED-13 test');
+  await p.select('#new-project-form [name=profile]','1280x720');
+  await p.select('#new-project-form [name=fps]','24');
+  await p.click('#new-project-form button[type=submit]');
+  const old=fs.readdirSync(media).sort();
+  await files(pngs[0],pngs[2]);
+  await waitMessage('빠지거나 중복된 프레임');
+  assert.deepEqual(await list(),[]);
+  assert.deepEqual(fs.readdirSync(media).sort(),old,'number gaps leave no media derivatives');
+  await files(...pngs.slice().reverse());
+  await waitMessage('48장 · 24fps');
+  const [id]=await list();
+  assert.ok(id);
+  const item=JSON.parse(fs.readFileSync(path.join(media,id+'.json')));
+  assert.equal(item.duration,2);
+  assert.equal(item.hasAudio,false);
+  const master=path.join(media,item.filename);
+  assert.deepEqual(details(master),{width:32,height:32,avg_frame_rate:'24/1',duration:'2.000000',nb_frames:'48'});
+  const result=script(master,'crop=2:2:16:16');
+  assert.equal(result.length,48*12);
+  for(let i=0;i<48;i++)assert.deepEqual([...result.subarray(i*12,i*12+3)],rgb(i),'master frame '+i);
+  assert.deepEqual(pngs.map(n=>fs.readFileSync(n)),imagesBefore,'selected source files remain byte-exact');
+  await p.click('.asset-card .asset-info');
+  await p.waitForFunction(()=>document.querySelector('#source-screen video')?.readyState>=2);
+  assert.equal(await p.$eval('#source-screen video',v=>v.duration),2);
+  await p.click('#source-close');
+  await p.click('.asset-card .asset-add');
+  await p.waitForSelector('.tl-clip[data-kind=video]');
+  await p.click('#project-save');
+  await waitMessage('저장했어요');
+  await p.reload({waitUntil:'networkidle0'});
+  await p.click('#project-open');
+  await p.waitForSelector('#project-list button');
+  await p.$$eval('#project-list button',els=>els.find(x=>x.textContent.includes('MED-13 test')).click());
+  await p.waitForFunction(()=>!document.querySelector('#open-overlay').open&&document.querySelectorAll('.tl-clip[data-kind=video]').length===1);
+  assert.deepEqual(await list(),[id]);
+  await p.click('#project-export');
+  await p.waitForSelector('#export-link:not([hidden])',{timeout:30000});
+  const dest=path.join(c.store,'exports',await p.$eval('#export-link',a=>a.download)), output=details(dest);
+  assert.equal(output.nb_frames,'48');assert.equal(output.avg_frame_rate,'24/1');assert.equal(output.duration,'2.000000');
+  const rendered=script(dest,'crop=2:2:640:360');
+  assert.equal(rendered.length,48*12);
+  for(let i=0;i<48;i++){
+   const actual=[...rendered.subarray(12*i,12*i+3)];
+   assert.ok(actual.every((v,j)=>Math.abs(v-rgb(i)[j])<=7), 'exported order/color at frame '+i+': '+actual);
+  }
+  await p.select('#ui-language','en');
+  assert.match(await p.$eval('#image-sequence-open',n=>n.textContent),/Import image sequence/);
+  const jpgs=[0,1].map(i=>path.join(fixtures,'jpeg-'+(100+i)+'.jpeg'));
+  for(let i=0;i<2;i++)execFileSync(ff,['-v','error','-i',pngs[i],'-threads','1',jpgs[i]]);
+  await files(...jpgs.reverse());
+  await waitMessage('2 frames at 24 fps');
+  const ids=await list(), jpeg=JSON.parse(fs.readFileSync(path.join(media,ids.find(x=>x!==id)+'.json')));
+  assert.equal(details(path.join(media,jpeg.filename)).nb_frames,'2');
+  await files(pngs[1],pngs[3]);
+  await waitMessage('missing or duplicate frame numbers');
+  assert.equal((await list()).length,2);
+  assert.deepEqual(c.errors,[]);
+  console.log('PASS MED-13 real Mac Chrome: 48/24fps/2s, each master/export frame in order, missing-fragment atomicity, reopen and JPEG import');
+ }finally{await c.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1});

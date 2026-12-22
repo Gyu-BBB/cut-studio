@@ -497,6 +497,31 @@
     } else notify('{0}개 가져왔어요.',false,imported.length);
     importing=false;
   }
+  async function uploadSequence(files) {
+    if(!files.length || importing)return;
+    const pending=project.id, folder=mediaBin?.currentFolder(), fps=project.fps;
+    const limit=96*1024**2, largest=16*1024**2;
+    if(files.length<2||files.length>240||files.some(f=>f.size<1||f.size>largest)||files.reduce((sum,f)=>sum+f.size,0)>limit){
+      notify('이미지 시퀀스는 2~240장, 총 96MiB까지 가져올 수 있어요.',true);return;
+    }
+    const metadata=new TextEncoder().encode(JSON.stringify({fps,frames:files.map(f=>({name:f.name,bytes:f.size}))}));
+    if(metadata.length>64*1024){notify('번호가 붙은 같은 이름의 PNG 또는 JPEG 파일을 선택하세요.',true);return;}
+    const length=new Uint8Array(4);new DataView(length.buffer).setUint32(0,metadata.length);
+    importing=true;$('image-sequence-open').disabled=true;
+    notify('이미지 시퀀스를 만드는 중…');
+    try{
+      const {asset,frames,fps:rate}=await api('/api/image-sequence',new Blob([length,metadata,...files]),{'Content-Type':'application/octet-stream'});
+      if(project.id!==pending){
+        notify('미디어를 가져오는 동안 프로젝트가 바뀌었어요. 다른 프로젝트의 목록에는 추가하지 않았어요.',true);return;
+      }
+      mutate(()=>{
+        project.assets.push(asset);
+        if(folder)mediaBin?.assignImported(project,folder,[asset]);
+      });
+      notify('이미지 시퀀스 {0}장 · {1}fps를 가져왔어요.',false,frames,rate);
+    }catch(e){alertError(e);}
+    finally{importing=false;$('image-sequence-open').disabled=false;}
+  }
   let proxyMode=false;
   try{proxyMode=localStorage.getItem('cutStudioProxy')==='1';}catch{}
   const proxies=new Set();
@@ -1720,6 +1745,8 @@
     finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
   }
   $('media-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files);});
+  button('image-sequence-open',()=>$('image-sequence-input').click());
+  $('image-sequence-input').addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void uploadSequence(files);});
   for(const id of ['media-import','import-media'])button(id,()=>$('media-input')?.click());
   $('asset-list')?.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('Files'))ev.preventDefault();});
   $('asset-list')?.addEventListener('drop',ev=>{if(ev.dataTransfer.files.length){ev.preventDefault();void upload([...ev.dataTransfer.files]);}});

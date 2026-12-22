@@ -1,0 +1,7 @@
+# MED-13: Image-sequence import
+
+Click **미디어 > 이미지 시퀀스 가져오기** (Media > Import image sequence), then select a continuous group such as cut_0008.png through cut_0055.png. Filenames are ordered numerically; a missing or duplicated number causes no asset to be added. The frame rate comes from the project at the time of import (24/25/30/50/60). The resulting silent clip can be placed, trimmed and exported like other videos. Original stills are not modified. The editor stores one lossless RGB MOV generated from the images and a browser playback copy.
+
+Limits: 2–240 opaque 8-bit SDR PNG (RGB or grayscale) **or** JPEG files with one common prefix and matching dimensions. Up to 16 MiB per file, 96 MiB uploaded total, 3,840 pixels per side and 120 million pixels across the sequence. Animated PNG, transparent PNG, mixed format/dimensions, fractional rates, ICC/HDR and gaps filled automatically are not supported. Source frames are not stored separately in the project; re-import to replace frames or change the sequence rate. Export keeps its separately selected video codec/quality.
+
+Tests: PYTHONPATH=. python3 -B -m unittest qa.test_image_sequence_import; node qa/test_image_sequence_import_browser.cjs (Mac Chrome/FFmpeg). The browser test imports 48 frames in reverse selection order, checks their numeric order and rendered colors frame by frame, verifies 24 FPS / 2 seconds on the decoded master and output, checks source-monitor playback and project reopen, imports a JPEG sequence and tests that gaps leave the media list and storage unchanged.
