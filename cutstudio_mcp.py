@@ -2168,6 +2168,47 @@ class LinkedRasterSourceCopy(LinkedRasterSourceFields):
     sourceRevision: str
 
 
+VectorRectGrid=Annotated[int,Field(ge=0,le=10000,strict=True)]
+
+
+class VectorRectBounds(TypedDict):
+    __pydantic_config__=ConfigDict(extra='forbid')
+    x: VectorRectGrid
+    y: VectorRectGrid
+    width: VectorRectGrid
+    height: VectorRectGrid
+
+
+class VectorRectangleArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    bounds: VectorRectBounds
+    expected_revision: Revision
+
+
+class VectorRectangleFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    beforeBounds: VectorRectBounds
+    targetBounds: VectorRectBounds
+    width: int
+    height: int
+
+
+class VectorRectanglePreview(VectorRectangleFields):
+    kind: Literal['vector_rectangle_bounds_preview']
+
+
+class VectorRectangleCopy(VectorRectangleFields):
+    kind: Literal['vector_rectangle_bounds_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 class SolidFillColorArguments(TypedDict):
     project_id: ProjectId
     clip_id: ProjectId
@@ -3948,6 +3989,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_title_motion_recipe_copy': (TypeAdapter(TitleMotionRecipeArguments),TitleMotionRecipeArguments.__required_keys__, 'INVALID_TITLE_MOTION_COPY_ARGUMENTS'),
         'preview_linked_raster_source': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_PREVIEW_ARGUMENTS'),
         'apply_approved_linked_raster_source_copy': (TypeAdapter(LinkedRasterSourceArguments),LinkedRasterSourceArguments.__required_keys__, 'INVALID_LINKED_RASTER_COPY_ARGUMENTS'),
+        'preview_vector_rectangle_bounds': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_PREVIEW_ARGUMENTS'),
+        'apply_approved_vector_rectangle_bounds_copy': (TypeAdapter(VectorRectangleArguments),VectorRectangleArguments.__required_keys__, 'INVALID_VECTOR_RECT_COPY_ARGUMENTS'),
         'preview_solid_fill_color': (TypeAdapter(SolidFillColorArguments),SolidFillColorArguments.__required_keys__, 'INVALID_SOLID_FILL_COLOR_PREVIEW_ARGUMENTS'),
         'apply_approved_solid_fill_color_copy': (TypeAdapter(SolidFillColorArguments),SolidFillColorArguments.__required_keys__, 'INVALID_SOLID_FILL_COLOR_COPY_ARGUMENTS'),
         'preview_title_text': (TypeAdapter(TitleTextArguments),TitleTextArguments.__required_keys__, 'INVALID_TITLE_TEXT_PREVIEW_ARGUMENTS'),
@@ -4295,6 +4338,8 @@ def create_server(
     allow_title_motion_recipe_copy=False,
     allow_linked_raster_source_preview=False,
     allow_linked_raster_source_copy=False,
+    allow_vector_rectangle_bounds_preview=False,
+    allow_vector_rectangle_bounds_copy=False,
     allow_solid_fill_color_preview=False,
     allow_solid_fill_color_copy=False,
     allow_title_text_preview=False,
@@ -4482,6 +4527,8 @@ def create_server(
         allow_title_motion_recipe_copy,
         allow_linked_raster_source_preview,
         allow_linked_raster_source_copy,
+        allow_vector_rectangle_bounds_preview,
+        allow_vector_rectangle_bounds_copy,
         allow_solid_fill_color_preview,
         allow_solid_fill_color_copy,
         allow_title_text_preview,
@@ -4594,6 +4641,7 @@ def create_server(
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
         'Cut Studio Approved Title Motion Recipe Copy' if allow_title_motion_recipe_copy else
         'Cut Studio Approved Linked Raster Source Copy' if allow_linked_raster_source_copy else
+        'Cut Studio Approved Vector Rectangle Bounds Copy' if allow_vector_rectangle_bounds_copy else
         'Cut Studio Approved Solid Fill Color Copy' if allow_solid_fill_color_copy else
         'Cut Studio Approved Title Text Copy' if allow_title_text_copy else
         'Cut Studio Approved Title Spacing Copy' if allow_title_spacing_copy else
@@ -6211,6 +6259,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,target_asset_id,target_sha256,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_vector_rectangle_bounds_preview or allow_vector_rectangle_bounds_copy:
+        from mcp_vector_rectangle_bounds import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_vector_rectangle_bounds(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,bounds:VectorRectBounds,
+                                            expected_revision:Revision)->VectorRectanglePreview:
+            """Preview exact bounded pixel-aligned geometry of one native filled rectangle; no media reads."""
+            try:return preview_saved(store,project_id,clip_id,track_id,bounds,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_vector_rectangle_bounds_copy:
+        from mcp_vector_rectangle_bounds import ApprovedVectorRectangleBoundsCopyStore
+        if not isinstance(store,ApprovedVectorRectangleBoundsCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_vector_rectangle_bounds_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                       bounds:VectorRectBounds,expected_revision:Revision)->VectorRectangleCopy:
+            """Update one exact native rectangle's vector bounds and generated raster only in a private copy."""
+            try:return store.apply(project_id,clip_id,track_id,bounds,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_solid_fill_color_preview or allow_solid_fill_color_copy:
         from mcp_solid_fill_color import preview_saved
 
@@ -7283,6 +7354,11 @@ def main():
     modes.add_argument('--approve-linked-raster-source-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','PNG_ASSET_ID','PNG_SHA256','REVISION'),
                        help='Approve one exact registered compatible PNG as the linked current source in a private copy.')
+    modes.add_argument('--enable-vector-rectangle-bounds-preview',action='store_true',
+                       help='Preview a native filled rectangle move/resize at exact pixel-aligned bounds.')
+    modes.add_argument('--approve-vector-rectangle-bounds-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','BOUNDS_JSON','REVISION'),
+                       help='Approve exact native vector rectangle bounds in hundredths of a percent, private copy only.')
     modes.add_argument('--enable-solid-fill-color-preview',action='store_true',
                        help='Preview an exact opaque native solid fill color change, without opening assets.')
     modes.add_argument('--approve-solid-fill-color-copy',nargs=5,action='append',
@@ -8017,6 +8093,13 @@ def main():
             if len(args.approve_linked_raster_source_copy)!=1:
                 raise ReadFault('INVALID_LINKED_RASTER_COPY_APPROVAL')
             store=ApprovedLinkedRasterSourceCopyStore(args.data_root,tuple(args.approve_linked_raster_source_copy[0]))
+        elif args.approve_vector_rectangle_bounds_copy is not None:
+            from mcp_vector_rectangle_bounds import ApprovedVectorRectangleBoundsCopyStore
+            if len(args.approve_vector_rectangle_bounds_copy)!=1:
+                raise ReadFault('INVALID_VECTOR_RECT_COPY_APPROVAL')
+            pid,cid,tid,raw,rev=args.approve_vector_rectangle_bounds_copy[0]
+            bounds=_approved_edit_list(raw,VectorRectBounds,'INVALID_VECTOR_RECT_COPY_APPROVAL')
+            store=ApprovedVectorRectangleBoundsCopyStore(args.data_root,(pid,cid,tid,bounds,rev))
         elif args.approve_solid_fill_color_copy is not None:
             from mcp_solid_fill_color import ApprovedSolidFillColorCopyStore
             if len(args.approve_solid_fill_color_copy)!=1:
@@ -8375,6 +8458,8 @@ def main():
                       allow_title_motion_recipe_copy=args.approve_title_motion_recipe_copy is not None,
                       allow_linked_raster_source_preview=args.enable_linked_raster_source_preview,
                       allow_linked_raster_source_copy=args.approve_linked_raster_source_copy is not None,
+                      allow_vector_rectangle_bounds_preview=args.enable_vector_rectangle_bounds_preview,
+                      allow_vector_rectangle_bounds_copy=args.approve_vector_rectangle_bounds_copy is not None,
                       allow_solid_fill_color_preview=args.enable_solid_fill_color_preview,
                       allow_solid_fill_color_copy=args.approve_solid_fill_color_copy is not None,
                       allow_title_text_preview=args.enable_title_text_preview,

@@ -97,7 +97,52 @@ def _registered_original(fd,source):
         raise ReadFault('SOLID_FILL_ORIGINAL_UNAVAILABLE')
 
 
-class ApprovedSolidFillColorCopyStore(PrivateApprovedCopyPublisher):
+class GeneratedRasterCopyPublisher(PrivateApprovedCopyPublisher):
+    """Private generated PNG pair; the project is the final visibility checkpoint."""
+    _media_error_tag='SOLID_FILL'
+
+    def _ensure_publisher_private(self):
+        super()._ensure_publisher_private()
+        info=os.fstat(self._media_fd)
+        if info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700:
+            raise ReadFault(self._media_error_tag+'_MEDIA_ROOT_NOT_PRIVATE')
+
+    def _publish_generated(self,png,sidecar,aid,payload,pid,source_id,revision):
+        fd=self._media_fd
+        staged=[];linked=[]
+        try:
+            for ext,raw in (('.png',png),('.json',sidecar)):
+                name='.cut-solid-fill-'+uuid4().hex+'.pending'
+                f=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
+                staged.append((name,aid+ext))
+                with os.fdopen(f,'wb') as stream:
+                    stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            self._ensure_publisher_private()
+            for name,target in staged:
+                os.link(name,target,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
+                linked.append((name,target))
+            os.fsync(fd)
+            # Existing private publisher verifies source revision immediately before
+            # making the new project visible. It alone consumes the approval.
+            self._publish(payload,pid,source_id,revision)
+        except FileExistsError:
+            raise ReadFault(self._media_error_tag+'_MEDIA_NAME_CONFLICT') from None
+        finally:
+            rollback_failed=False
+            if not self._used:
+                for name,target in linked:
+                    try:
+                        a=os.stat(name,dir_fd=fd,follow_symlinks=False);b=os.stat(target,dir_fd=fd,follow_symlinks=False)
+                        if (a.st_dev,a.st_ino)==(b.st_dev,b.st_ino):os.unlink(target,dir_fd=fd)
+                    except FileNotFoundError:pass
+                    except OSError:rollback_failed=True
+            for name,_ in staged:
+                try:os.unlink(name,dir_fd=fd)
+                except OSError:pass
+            if rollback_failed:raise ReadFault(self._media_error_tag+'_ROLLBACK_FAILED') from None
+
+
+class ApprovedSolidFillColorCopyStore(GeneratedRasterCopyPublisher):
     """Stage trusted generated PNG and sidecar; the final private project link commits the edit."""
     def __init__(self,data_root,approval):
         checked_request(*approval)
@@ -108,12 +153,6 @@ class ApprovedSolidFillColorCopyStore(PrivateApprovedCopyPublisher):
             raise
         self._approval=approval
         self._used=False
-
-    def _ensure_publisher_private(self):
-        super()._ensure_publisher_private()
-        info=os.fstat(self._media_fd)
-        if info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700:
-            raise ReadFault('SOLID_FILL_MEDIA_ROOT_NOT_PRIVATE')
 
     def apply(self,project_id,clip_id,track_id,color_hex,expected_revision):
         request=checked_request(project_id,clip_id,track_id,color_hex,expected_revision)
@@ -151,37 +190,3 @@ class ApprovedSolidFillColorCopyStore(PrivateApprovedCopyPublisher):
             except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError):
                 raise ReadFault('SOLID_FILL_GENERATION_FAILED') from None
             return {key:value for key,value in result.items() if key!='project'}
-
-    def _publish_generated(self,png,sidecar,aid,payload,pid,source_id,revision):
-        fd=self._media_fd
-        staged=[];linked=[]
-        try:
-            for ext,raw in (('.png',png),('.json',sidecar)):
-                name='.cut-solid-fill-'+uuid4().hex+'.pending'
-                f=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
-                staged.append((name,aid+ext))
-                with os.fdopen(f,'wb') as stream:
-                    stream.write(raw);stream.flush();os.fsync(stream.fileno())
-            self._ensure_publisher_private()
-            for name,target in staged:
-                os.link(name,target,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
-                linked.append((name,target))
-            os.fsync(fd)
-            # Existing private publisher verifies source revision immediately before
-            # making the new project visible. It alone consumes the approval.
-            self._publish(payload,pid,source_id,revision)
-        except FileExistsError:
-            raise ReadFault('SOLID_FILL_MEDIA_NAME_CONFLICT') from None
-        finally:
-            rollback_failed=False
-            if not self._used:
-                for name,target in linked:
-                    try:
-                        a=os.stat(name,dir_fd=fd,follow_symlinks=False);b=os.stat(target,dir_fd=fd,follow_symlinks=False)
-                        if (a.st_dev,a.st_ino)==(b.st_dev,b.st_ino):os.unlink(target,dir_fd=fd)
-                    except FileNotFoundError:pass
-                    except OSError:rollback_failed=True
-            for name,_ in staged:
-                try:os.unlink(name,dir_fd=fd)
-                except OSError:pass
-            if rollback_failed:raise ReadFault('SOLID_FILL_ROLLBACK_FAILED') from None
