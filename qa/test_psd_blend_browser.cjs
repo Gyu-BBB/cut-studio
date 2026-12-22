@@ -116,6 +116,42 @@ function pixels(src){
       assert.deepEqual(layers.map(l=>l.key),[key,'norm']);
     }
     inspectLayerRecords(data);
+    if(process.env.CUT_STUDIO_QA_PSD_ROUNDTRIP==='1'){
+      const id='blend-roundtrip-'+mode, name='Roundtrip '+mode;
+      assert.ok((await post('api/save',{...doc,id,name,assets:[],clips:[]})).ok);
+      await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
+      await p.reload({waitUntil:'networkidle0'});
+      await p.waitForFunction(n=>document.querySelector('#project-name').value===n,{},name);
+      const before=fs.readdirSync(path.join(c.store,'media')).sort();
+      await (await p.$('#psd-blend-pair-input')).uploadFile(actualPath);
+      await p.waitForSelector('.psd-import-report[open]');
+      assert.equal(await p.$$eval('.psd-report-actions button',buttons=>buttons.length),2);
+      assert.deepEqual(fs.readdirSync(path.join(c.store,'media')).sort(),before);
+      await p.$eval('.psd-report-actions button:last-child',e=>e.focus());
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.psd-import-report[open]',{hidden:true});
+      await p.waitForFunction(()=>document.querySelectorAll('.tl-clip[data-kind=image]').length===2);
+      await preview(mode);
+      const save=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+      await p.click('#project-save');await save;
+      const saved=JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json'),'utf8'));
+      assert.equal(saved.clips[1].blendMode,mode);
+      assert.notEqual(saved.clips[0].trackId,saved.clips[1].trackId);
+      assert.equal(saved.assets.length,2);
+      const sourcePath=a=>path.join(c.store,'media',a.id+'.png');
+      const raw=(file)=>execFileSync(ff,['-v','error','-i',file,'-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],{maxBuffer:8*1024*1024});
+      const original=[base,top].map(a=>raw(sourcePath(a)));
+      for(const [i,a] of saved.assets.entries()){
+        const native=raw(sourcePath(a)); const orig=original[i];
+        for(let j=0;j<native.length;j++)assert.ok(Math.abs(native[j]-orig[j])<=(j%4===3?0:1),'pixel channel '+j);
+      }
+      await p.reload({waitUntil:'networkidle0'});
+      await p.waitForFunction(n=>document.querySelector('#project-name').value===n&&document.querySelectorAll('.tl-clip[data-kind=image]').length===2,{},name);
+      await preview(mode);
+      assert.deepEqual(fs.readFileSync(actualPath),data);
+      await p.evaluate(()=>localStorage.setItem('cutStudioLast','blend-qa'));
+      await reopen();await selectTop();
+    }
     fs.unlinkSync(actualPath);
   }
   let psdPosts=0;

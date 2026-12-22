@@ -3088,7 +3088,10 @@
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
       mutate(()=>project.assets.push(asset));return true;
     },
-    addLayers:(layers,pid)=>{
+    addLayers:(layers,pid,mode)=>{
+      if(mode==='blend-pair'&&(project.clips.length||layers.length!==2||layers[0]?.blendMode!=='normal'||
+         !['multiply','screen'].includes(layers[1]?.blendMode)||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
+          l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       const layerSlots=layers.reduce((n,l)=>n+(l?.matteAsset?2:1),0);
       if(project.id!==pid||layerSlots>Math.min(16-project.tracks.length,180-project.clips.length,500-project.assets.length)
          ||!layers.every(l=>l&&l.asset?.type==='image'&&typeof l.name==='string'&&(!l.matteAsset||
@@ -3105,7 +3108,7 @@
             project.clips.push(normaliseClip({...baseClip(),id:uid(),assetId:l.matteAsset.id,trackId:m.id,kind:'image',start:frame(playhead),duration:4}));
             trackMatte={track:m.id,mode:'alpha'};
           }
-          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(trackMatte?{trackMatte}:{})});
+          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(trackMatte?{trackMatte}:{}),...(mode==='blend-pair'&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
           project.clips.push(c);
           if(!first&&!t.muted)first=c;
         }

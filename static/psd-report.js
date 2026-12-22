@@ -21,6 +21,9 @@
       extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'이 ICC 프로필이나 색상 정책은 유지하지 않아요. 가져온 색이 달라질 수 있어요.',icc_srgb:'이 Mac의 sRGB와 동일한 프로필을 PNG에도 유지해요.',icc_unverified:'확인하지 못한 ICC',icc_invalid:'손상되었거나 읽을 수 없는 ICC',icc_ambiguous:'중복 ICC',icc_untagged:'프로필을 적용하지 않도록 지정된 원본',
       no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
+      blend_pair_unsupported:'같은 크기의 캔버스에서 네이티브 sRGB 곱하기·스크린 쌍만 가져올 수 있어요.',
+      blend_pair_ready:'두 픽셀 레이어와 위 레이어의 혼합 모드를 보존해요.',
+      blend_pair_intro:'레이어를 합치지 않고 가져옵니다. 원본 PSD는 그대로입니다.',
       raster_matte:'레이어 본체와 알파 매트를 따로 가져와요.',one_simple_mask:'전체 캔버스와 같은 단순 래스터 마스크 하나만 지원해요.',
       mask_canvas:'PSD와 프로젝트의 크기가 같아야 해요.',mask_color:'이 ICC 프로파일은 편집할 수 있는 마스크 가져오기에서 지원하지 않아요.',
       layer_mask:'레이어 마스크',vector:'벡터 레이어 또는 획',adjustment:'조정 레이어 또는 채우기',
@@ -52,6 +55,9 @@
       extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'This ICC profile or color policy is not retained. Imported colors may look different.',icc_srgb:'The embedded profile matches the local Mac sRGB profile and is carried into the PNG.',icc_unverified:'Unverified ICC',icc_invalid:'Invalid or unreadable ICC',icc_ambiguous:'Duplicate ICC profiles',icc_untagged:'Source intentionally untagged',
       no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
+      blend_pair_unsupported:'Only the native sRGB Multiply/Screen pair on a matching canvas can be imported.',
+      blend_pair_ready:'Both raster layers and the upper blend mode will be preserved.',
+      blend_pair_intro:'Import as separate layers. The original PSD is unchanged.',
       raster_matte:'Import the layer and alpha matte separately.',one_simple_mask:'One simple full-canvas raster mask is required.',
       mask_canvas:'PSD and project dimensions must match.',mask_color:'This ICC profile is not supported for editable masks.',
       layer_mask:'Layer mask',vector:'Vector layer or stroke',adjustment:'Adjustment or fill layer',
@@ -98,7 +104,7 @@
       const count=Number.isInteger(report.layerRecords)?t.recordCount.replace('{0}',report.layerRecords):
         Number.isInteger(report.layerCount)?t.count.replace('{0}',report.layerCount):t.unknown;
       const stats=el('p',(doc?t.document+': '+doc+' · ':'')+count);
-      const intro=el('p',report.headerOnly?t.header_only:report.compositeDepthBlocked?t.precision_intro:mode==='composite'?t.flat:issue?t.blocked:t.loss);
+      const intro=el('p',report.headerOnly?t.header_only:report.compositeDepthBlocked?t.precision_intro:mode==='composite'?t.flat:issue?t.blocked:mode==='blend-pair'?t.blend_pair_intro:t.loss);
       const profile=report.iccProfile;
       const color=profile?el('p',['ICC: '+(profile.state==='srgb'?'sRGB':(t['icc_'+profile.state]||t.icc_unverified)),
         profile.version?'v'+profile.version:null,profile.space].filter(Boolean).join(' · ')):null;
@@ -111,8 +117,8 @@
       }
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
-      const masked=mode==='masked-layers';
-      const choices=masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
+      const masked=mode==='masked-layers',blend=mode==='blend-pair';
+      const choices=blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
@@ -129,12 +135,12 @@
     let consent=false;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='masked-layers'){
+      if(mode==='masked-layers'||mode==='blend-pair'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
       if(consent)headers['X-PSD-Confirm-Loss']='1';
-      const result=await fetch(mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      const result=await fetch(mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){

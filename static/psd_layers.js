@@ -20,26 +20,33 @@
     const input=document.createElement('input');input.id='psd-layers-input';input.type='file';input.accept='.psd,image/vnd.adobe.photoshop';input.hidden=true;
     const maskButton=document.createElement('button');maskButton.type='button';maskButton.id='psd-raster-matte-button';
     const maskInput=document.createElement('input');maskInput.type='file';maskInput.id='psd-raster-matte-input';maskInput.accept=input.accept;maskInput.hidden=true;
+    const blendButton=document.createElement('button');blendButton.type='button';blendButton.id='psd-blend-pair-button';
+    const blendInput=document.createElement('input');blendInput.type='file';blendInput.id='psd-blend-pair-input';blendInput.accept=input.accept;blendInput.hidden=true;
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=blendButton.disabled=busy;
+      blendButton.textContent=en()?'Import PSD blend pair':'PSD 혼합 레이어 쌍 가져오기';
+      blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple full-canvas alpha matte, kept separately':'전체 캔버스의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput);
+    toolbar.after(b,input,maskButton,maskInput,blendButton,blendInput);
+    blendButton.addEventListener('click',()=>blendInput.click());
     b.addEventListener('click',()=>input.click());
     maskButton.addEventListener('click',()=>maskInput.click());
     async function selected(picker,mode){
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
+      if(mode==='blend-pair'&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
       if(room<1){notify(label().room,true);return;}
       if(file.size>96*1024**2){notify(label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
-          (mode!=='masked-layers'||now.width===ctx.width&&now.height===ctx.height);};
+          (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&
+          (mode!=='blend-pair'||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
@@ -50,12 +57,13 @@
         }
         const {layers}=r;
         if(!Array.isArray(layers)||!layers.length)throw Error(label().fail);
-        if(addLayers(layers,ctx.id)===false){notify(label().room,true);return;}
+        if(addLayers(layers,ctx.id,mode)===false){notify(label().room,true);return;}
         notify(mode==='masked-layers'?(en()?'PSD layer and separate alpha matte imported.':'PSD 레이어와 분리된 알파 매트를 가져왔어요.'):label().done);
       }catch(e){const message=String(e?.message||'');notify(document.documentElement.lang==='en'&&message?message:label().fail,true);}
       finally{busy=false;refresh();}
     }
     input.addEventListener('change',()=>selected(input,'layers'));
+    blendInput.addEventListener('change',()=>selected(blendInput,'blend-pair'));
     maskInput.addEventListener('change',()=>selected(maskInput,'masked-layers'));
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();

@@ -1869,6 +1869,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,multicam_timecode.suggest(json.loads(self.data(4096)),read_asset,FFPROBE,file_input))
             if self.path=='/api/multicam/audio-sync':
                 return self.payload(200,multicam_sync.suggest(json.loads(self.data(16*1024)),read_asset,FFMPEG,file_input))
+            if self.path=='/api/psd/blend-pair':
+                import psd_blend_import
+                return psd_blend_import.dispatch(self,store_media)
             if self.path=='/api/psd/masked-layers':
                 return psd_layers.dispatch(self,store_media,allow_mask=True)
             if self.path=='/api/psd/layers':

@@ -48,9 +48,9 @@ class Reader:
         return Reader(self.take(self.n('I')))
 
 
-def clean_name(s, default):
+def clean_name(s, default, limit=65):
     s = ''.join(c if c.isprintable() else ' ' for c in s).strip()
-    return s[:65] or default
+    return s[:limit] or default
 
 
 def simple_raster_mask(mask, bounds, width, height, ids):
@@ -63,9 +63,9 @@ def simple_raster_mask(mask, bounds, width, height, ids):
             and flags==0 and pad==0 and width*height<=MAX_EDITABLE_MASK_PIXELS)
 
 
-def decode_name(extra, default):
+def decode_name(extra, default, only_name=False):
     ranges = extra.take(extra.n('I'))
-    if len(ranges) and (len(ranges)>40 or bytes(ranges) != DEFAULT_RANGE * (len(ranges)//8)):
+    if len(ranges) and (only_name or len(ranges)>40 or bytes(ranges) != DEFAULT_RANGE * (len(ranges)//8)):
         raise ValueError('Custom Photoshop blending ranges are unsupported in layer import.')
     size = extra.n('B')
     name = bytes(extra.take(size)).decode('mac_roman', 'replace')
@@ -76,7 +76,7 @@ def decode_name(extra, default):
                 raise ValueError('Invalid Photoshop layer metadata.')
             break
         sig, key, payload_len = extra.unpack('4s4sI')
-        if sig != b'8BIM' or key not in META_KEYS:
+        if sig != b'8BIM' or key not in ({b'luni'} if only_name else META_KEYS):
             raise ValueError('Photoshop text, groups, effects and smart objects are unsupported in layer import.')
         payload = extra.take(payload_len)
         extra.take(payload_len%2)
@@ -86,10 +86,10 @@ def decode_name(extra, default):
             if count > 8192:
                 raise ValueError('A Photoshop layer name exceeds the import limit.')
             name = bytes(uni.take(count*2)).decode('utf-16-be','replace').rstrip('\x00')
-    return clean_name(name, default)
+    return clean_name(name, default, 80 if only_name else 65)
 
 
-def metadata(data, max_layers, allow_mask=False):
+def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
     width,height = inspect_psd(data)
     if width*height > MAX_CANVAS_PIXELS:
         raise ValueError('The PSD canvas is too large for pixel-layer import.')
@@ -98,11 +98,19 @@ def metadata(data, max_layers, allow_mask=False):
         raise ValueError('Pixel-layer import supports Photoshop RGB, 8 bits/channel only.')
     root = Reader(data)
     root.take(HEADER.size)
-    root.section() # color-mode data
-    root.section() # image resources; no external paths are used
+    color = root.section()
+    resources = root.section()  # never open references
+    if blend_pair:
+        profile = psd_icc.srgb()
+        if (width*height>4_000_000 or not profile or bytes(resources.d)!=psd_icc.resource_bytes(profile)
+            or color.remaining() or HEADER.unpack_from(data)[3]!=3):
+            raise ValueError('Only the native RGB8 sRGB PSD blend profile is supported.')
+
     layer_mask=root.section()
     info=layer_mask.section()
     count=abs(info.n('h'))
+    if blend_pair and (count!=2 or layer_mask.n('I')!=0 or layer_mask.remaining()):
+        raise ValueError('Only two ordinary raster layers with no global mask are supported.')
     masked_count=0
     if not count:
         raise ValueError('No PSD pixel layers were found. Use composite import for flattened PSDs.')
@@ -124,18 +132,25 @@ def metadata(data, max_layers, allow_mask=False):
         if len(ids)!=nc or ids-({-2} if allow_mask else set()) not in ({0,1,2},{-1,0,1,2}):
             raise ValueError('Only RGB pixel channels with optional transparency are supported.')
         sig, blend, opacity, clipping, flags, pad=info.unpack('4s4sBBBB')
-        if (sig,blend,clipping,pad)!=(b'8BIM',b'norm',0,0) or (flags & 24)==24:
-            raise ValueError('Only normal, unclipped Photoshop pixel layers are supported.')
+        supported = (b'mul ',b'scrn') if blend_pair and i==0 else (b'norm',)
+        if blend_pair and (flags or opacity!=255 or nc!=4 or
+                (top<0 or left<0 or bottom>height or right>width) or
+                (i==1 and (top,left,bottom,right)!=(0,0,height,width))):
+            raise ValueError('Unsupported PSD blend layer geometry, visibility or opacity.')
+        if (sig,clipping,pad)!=(b'8BIM',0,0) or blend not in supported or (flags & 24)==24:
+            raise ValueError('This Photoshop blend mode or clipping configuration is unsupported.')
         extra=info.section();mask=extra.section()
         if mask.remaining() or mask_channel:
             if not allow_mask or not simple_raster_mask(mask,(top,left,bottom,right),width,height,ids):
                 raise ValueError('Unsupported PSD layer mask.')
             masked_count+=1
-        name=decode_name(extra, f'Layer {i+1}')
+        name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair)
         records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':mask_channel})
+        if blend_pair:
+            records[-1]['blendMode'] = {b'mul ':'multiply',b'scrn':'screen',b'norm':'normal'}[blend]
     if allow_mask and (masked_count!=1 or count+1>max_layers or (count+1)*width*height>MAX_RENDERED_PIXELS):
         raise ValueError('This editable PSD import needs exactly one simple mask and room for its matte track.')
-    return (width,height,records,info)
+    return (width,height,records,info,root) if blend_pair else (width,height,records,info)
 
 
 def packbits(data, width):
