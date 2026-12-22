@@ -79,6 +79,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-pat-layout':('1'*32,'2'*64),
                 '--approve-ase-palette':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
+                '--approve-mask-track-report':('project','clip','v1',rev),
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
