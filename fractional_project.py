@@ -14,7 +14,7 @@ import native_aac_clock
 import source_df
 
 PROFILE='30000/1001'
-PROFILES={rate:source_df.RATE[rate] for rate in (PROFILE,'24000/1001')}
+PROFILES={rate:source_df.RATE[rate] for rate in (PROFILE,'24000/1001','60000/1001')}
 
 
 def clock_spec(rate):
@@ -30,9 +30,9 @@ MAX_OUTPUT=12*1024*1024
 MAX_PROJECTS=40
 DIMS={(320,180),(640,360),(1280,720)}
 MODE='CUT_STUDIO_EXPERIMENTAL_FRACTIONAL'
-ERROR='실험 편집기는 23.976/29.97 fps Rec.709 영상의 단일 컷 트랙만 지원해요.'
+ERROR='실험 편집기는 23.976/29.97/59.94 fps Rec.709 영상의 단일 컷 트랙만 지원해요.'
 MEDIA='검증된 프로젝트와 같은 프레임 속도의 Rec.709 정속 H.264 MP4 원본을 사용하세요.'
-AUDIO='소리는 0에서 시작하는 48 kHz 스테레오 AAC만 지원해요. 소리 편집점은 정수 샘플로 맞춰야 해요 (29.97 fps는 5프레임 단위).'
+AUDIO='소리는 0에서 시작하는 48 kHz 스테레오 AAC만 지원해요. 소리 편집점은 정수 샘플로 맞춰야 해요 (29.97/59.94 fps는 5프레임 단위).'
 PCM_RATE=48000
 PCM_BYTES=6
 
@@ -324,5 +324,6 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 raise ValueError('정확한 프레임 속도의 실험 출력을 만들지 못했어요.') from None
             probe(result,ffprobe,file_input,dims,rate,needed=frames,output_audio=audible,output_clock=clock)
             if audible and pcm(ffmpeg,result,file_input,samples(frames,rate))!=expected:raise ValueError(AUDIO)
-            return f'fractional-{23976 if nominal==24 else 2997}{result.suffix}',result.read_bytes()
+            suffix={24:'23976',30:'2997',60:'5994'}[nominal]
+            return f'fractional-{suffix}{result.suffix}',result.read_bytes()
     finally:WORK.release()

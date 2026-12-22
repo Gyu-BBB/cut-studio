@@ -1,12 +1,13 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'23.976 / 29.97 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97 DF. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
+ const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
   edlTitle:'29.97 DF cut exchange (one silent source)',edlHint:'Import the original to link first. In an empty project, check the EDL before adding cuts, then save separately. No names, paths, audio, effects or transitions are exchanged.',
   edlFile:'Check DF EDL',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
  let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null;
  const tc=window.CutStudioTimecode;
  const rates={
+  '60000/1001':{mode:'5994-df',type:'DF',zero:'00:00:00;00',last:'23:59:59;59',ticks:60000,short:'5994',name:'59.94'},
   '30000/1001':{mode:'2997-df',type:'DF',zero:'00:00:00;00',last:'23:59:59;29',ticks:30000,short:'2997',name:'29.97'},
   '24000/1001':{mode:'23976-ndf',type:'NDF',zero:'00:00:00:00',last:'23:59:59:23',ticks:24000,short:'23976',name:'23.976'},
  };

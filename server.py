@@ -806,7 +806,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
 
 def validate(d, *, isolated_assets=None):
     if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:
-        raise ValueError('29.97 fps 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
+        raise ValueError('분수 프레임 속도의 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
     nested_project_store.reject(d)
     if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))

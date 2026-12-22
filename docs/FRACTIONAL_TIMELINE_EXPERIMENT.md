@@ -1,9 +1,8 @@
-# Native 23.976 / 29.97 fps project experiment
+# Native 23.976 / 29.97 / 59.94 fps project experiment
 
 This is a separate experimental editor, not an FPS toggle on an integer
-project. Its rational timebase is selected at creation: `24000/1001` NDF
-or `30000/1001` DF. Existing documents retain their saved rate. Boundaries
-are exact integer frame indices at `frame × 1001 ÷ numerator` seconds,
+project. Choose a rational timebase at creation: `24000/1001` NDF, `30000/1001` or `60000/1001` DF. Existing documents retain their saved rate.
+Boundaries are exact integer frame indices at `frame × 1001 ÷ numerator` seconds,
 never rounded milliseconds or nominal 24/30 fps. Adjacent cuts on one
 track form the timeline. The timecode label does not alter frame sampling.
 Capture, saved revision and export all keep the same clock.
@@ -47,7 +46,7 @@ MOV, the download remains available; it is not replaced by a silent preview.
   files/validators are not reused to interpret this schema. Older revisions
   cannot overwrite a newer edit. No new endpoint exposes arbitrary paths.
 - FFmpeg decodes/trims by exact integer frame, concatenates, then assigns
-  each output frame PTS in 1/24000 or 1/30000 units at steps of 1001. Output is re-probed
+  each output frame PTS in 1/24000, 1/30000 or 1/60000 units at steps of 1001. Output is re-probed
   for exact shape/metadata/PTS/count and held in memory for download.
   Standard production profile selection or fractional multi-track rendering
   is not enabled.
@@ -81,11 +80,12 @@ source In must also be a multiple of five. An off-lattice edit is rejected:
 there is no sample rounding or retiming of either clock. An originally
 silent cut in an audible project contributes the exact expected number of
 zero samples. An audible source cannot silently become a video-only cut. At 23.976 fps,
-each frame is exactly 2,002 samples; no five-frame restriction is needed.
+each frame is exactly 2,002 samples; no five-frame restriction is needed. At 59.94 fps, five frames align to
+exactly 4,004 samples, so it shares the five-frame alignment rule.
 
 The encoder reads each selected AAC stream from sample zero, trims off
 only declared end padding, then slices the PCM24 data using the integer
-bounds and assembles the output. The MOV uses a common movie clock of 240 kHz at 29.97 or 48 kHz at
+bounds and assembles the output. The MOV uses a common movie clock of 240 kHz at 29.97/59.94 or 48 kHz at
 23.976, exact for both the picture and sample clocks. Output is decoded
 again and must exactly match both the expected PCM24 bytes and declared
 audio duration before delivery. This preserves **decoded samples at
@@ -102,7 +102,7 @@ Chrome MOV readiness, and rejection of off-lattice source or timeline edits.
 
 ## Physical source frames and timecode
 
-One native MP4 `tmcd` track is supported if its 29.97 DF or 23.976 NDF start, sample
+One native MP4 `tmcd` track is supported if its 29.97/59.94 DF or 23.976 NDF start, sample
 extent and repeated video metadata agree and every physical picture
 frame is on the exact source clock. A lone label without the track is
 not accepted as proof. The workbench opens the registered original
@@ -147,9 +147,22 @@ exact offset, and the independent NDF timecode in the MOV. A two-frame
 silent cut also exports an exact linked timecode track in MP4. The app
 rejects rounded rates, native source/project mismatches and attempts to
 change an existing project's profile. This remains a single adjacent-cut
-experiment; no rate switching, 59.94 project, mixed rate or interchange
-support is implied.
+experiment; no rate switching or mixed-rate editing is supported.
 
 ```sh
 CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_23976_browser.cjs
+```
+
+
+The 59.94 fixture steps across a DF minute boundary where four timecode
+labels are skipped and exports the five physical frames the user marked.
+It independently verifies the 60,000 Hz video track, zero-start DF
+timecode and 4,004 PCM stereo samples identical to the selected decoded
+source segment at sample offset 4,004. The silent MP4 path is checked too.
+EDL is a separate experiment gated to 29.97 DF, single registered tagged
+silent source; it is not exposed at 23.976 or 59.94. See
+[FRACTIONAL-EDL-EXPERIMENT.md](FRACTIONAL-EDL-EXPERIMENT.md).
+
+```sh
+CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_5994_browser.cjs
 ```

@@ -15,6 +15,11 @@ const {launch}=require('./test_audio_meter_browser.cjs');
    'Content-Type':'application/json','X-Cut-Studio':'local'},
    body:JSON.stringify({name:'disabled',width:320,height:180})});
   assert.equal(r.status,404);
+  for(const action of ['edl-preview','edl-export']){
+   const t=await fetch(c.info+'api/fractional/'+action,{method:'POST',headers:{
+    'Content-Type':'application/json','X-Cut-Studio':'local'},body:'{}'});
+   assert.equal(t.status,404);
+  }
   assert.equal(fs.existsSync(path.join(c.store,'fractional-projects-v1')),false);
   assert.deepEqual(c.errors,[]);
   console.log('Default-off app opens in Chrome; experimental HTML, JS, read and write routes return 404 and create no namespace.');
