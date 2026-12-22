@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {toLabel, toIndex} = require('../static/timecode-calculator.js');
+const {toLabel, toIndex, nativeProjectBoundary} = require('../static/timecode-calculator.js');
 const table = {
   '23976-ndf': [[23,'00:00:00:23'],[24,'00:00:01:00'],[1440,'00:01:00:00'],
     [86400,'01:00:00:00'],[2073599,'23:59:59:23']],
@@ -31,3 +31,16 @@ for (const [mode, bad] of [
 assert.throws(() => toIndex('00:00:00;00', '23-df'), RangeError);
 assert.throws(() => toLabel(0, '__proto__'), RangeError);
 console.log('SMPTE conversions: five modes, minute/ten-minute/hour/day and invalid boundaries passed.');
+
+for (const [mode,fps,hourTick] of [['23976-ndf',24,86487],['2997-df',30,108000],['5994-df',60,216000]]) {
+  const hourLabel=toLabel(toIndex(mode.endsWith('-df')?'01:00:00;00':'01:00:00:00',mode),mode);
+  const hour=toIndex(hourLabel,mode);
+  for (const [native,tick] of [[0,0],[1,2],[999,1000],[1000,1001],[1001,1003],[hour,hourTick]]) {
+    assert.equal(nativeProjectBoundary(native,mode,fps),tick);
+    assert.ok((tick-1)*1000<native*1001&&tick*1000>=native*1001);
+  }
+  for (const bad of [-1,1.5,220000,null,'4'])assert.equal(nativeProjectBoundary(bad,mode,fps),null);
+  assert.equal(nativeProjectBoundary(1,mode,25),null);
+}
+assert.equal(nativeProjectBoundary(0,'2997-ndf',30),null);
+console.log('Native source boundaries match integer project ticks at zero, fractional seams and physical hour labels.');

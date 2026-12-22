@@ -31,11 +31,18 @@
     const minutes = hour * 60 + minute;
     return ((minutes * 60 + second) * nominal + frame) - drop * (minutes - Math.floor(minutes / 10));
   }
+  function nativeProjectBoundary(frame,mode,projectFps) {
+    if (!['23976-ndf','2997-df','5994-df'].includes(mode) ||
+        !Number.isSafeInteger(frame) || frame<0 || frame>=220000 ||
+        format(mode)[0]!==projectFps) return null;
+    // Exact ceil(frame*1001/1000) on matching nominal project clocks.
+    return frame+Math.floor((frame+999)/1000);
+  }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {toLabel, toIndex};
+    module.exports = {toLabel, toIndex, nativeProjectBoundary};
     return;
   }
-  window.CutStudioTimecode=Object.freeze({toLabel,toIndex});
+  window.CutStudioTimecode=Object.freeze({toLabel,toIndex,nativeProjectBoundary});
   const node = id => document.getElementById('tc-calc-' + id);
   const dialog = node('dialog'), mode = node('mode'), frame = node('frame'), label = node('label');
   const language = {

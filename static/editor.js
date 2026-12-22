@@ -1035,6 +1035,8 @@
   function drawSourceDf(session){
     const result=$('source-df-result'),frame=nativeSourceFrame(session);
     $('source-df-step').hidden=!session.clock;
+    const boundary=shownNativeBoundary(session,frame);
+    for(const part of ['in','out'])$('source-df-mark-'+part).disabled=boundary==null;
     $('source-df-prev').disabled=!!session.dfStep||session.node.seeking||frame==null||frame===0;
     $('source-df-next').disabled=!!session.dfStep||session.node.seeking||frame==null||frame>=session.clock.frameCount-1;
     if(!session.clock){result.textContent=session.dfStatus ? tr(session.dfStatus):'';return;}
@@ -1066,6 +1068,20 @@
     node.currentTime=(target+.15)*1001/(session.clock.nominal*1000);
     drawSourceDf(session);
   }
+  function shownNativeBoundary(session,frame) {
+    if(!session.clock||session.node.seeking||session.dfStep||session.dfStepError||
+       session.node.getAttribute('src')!==session.asset.url||session.projectId!==project.id)return null;
+    const tick=window.CutStudioTimecode.nativeProjectBoundary(frame,session.clock.mode,project.fps);
+    return tick!=null&&tick<=unitFrames(session.asset)?tick:null;
+  }
+  for(const part of ['in','out'])button('source-df-mark-'+part,()=>{
+    const session=sourceSession;
+    if(!session)return;
+    const tick=shownNativeBoundary(session,nativeSourceFrame(session));
+    if(tick==null)return;
+    setSourceFrame(part,tick);
+    $('source-error').textContent='';
+  });
   button('source-df-prev',()=>stepNativeSource(-1));
   button('source-df-next',()=>stepNativeSource(1));
   function watchSourceDf(session){
