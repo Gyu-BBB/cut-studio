@@ -49,8 +49,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===5);
   const download=async name=>{
    const f=path.join(dl,name);
-   for(let i=0;i<100&&!fs.existsSync(f);i++)await wait(60);
-   assert.ok(fs.existsSync(f),name);return f;
+   for(let i=0;i<100;i++){if(fs.existsSync(f)&&fs.statSync(f).size>0){const n=fs.statSync(f).size;await wait(100);if(fs.existsSync(f)&&fs.statSync(f).size===n)return f;}await wait(60);}
+   throw Error("Incomplete download: "+name);
   };
   await p.click('#aaf-export-open');await p.click('#aaf-export-approved');await p.click('#aaf-export-save');
   const file=await download('cut-studio-offline-cuts.aaf'),actual=JSON.parse(execFileSync(py,['-I','-B','-c',`
@@ -85,8 +85,12 @@ with aaf2.open(sys.argv[1], 'r') as f:
   const refused=await post('exchange/aaf/relink-plan',raw,null,{'X-AAF-Approve':'1','X-AAF-Revision':report.revision,
    'X-AAF-Size':'1280x720','X-AAF-Sources':JSON.stringify({'video-1':v.id,'audio-1':a.id,'audio-2':stereo.id})});
   assert.equal(refused.status,422);assert.equal((await refused.json()).reason,'audio');
-  await p.click('#aaf-export-close');await p.click('#aaf-relink-open');
+  await p.$eval("#aaf-export-close",n=>n.focus());await p.keyboard.press("Enter");
+  await p.waitForFunction(()=>!document.querySelector("#aaf-export-dialog").open);
+  await p.$eval("#aaf-relink-open",n=>n.focus());await p.keyboard.press("Enter");await p.waitForSelector("#aaf-relink-dialog[open]");
+  const review=p.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/exchange/aaf/relink-check");
   await (await p.$('#aaf-relink-file')).uploadFile(file);
+  assert.equal((await review).status(),200);
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-audio-info').textContent.includes('[4]'));
   assert.equal(await p.$$eval('#aaf-relink-audio-2 option',(xs,id)=>xs.some(o=>o.value===id),stereo.id),false);
   await p.select('#aaf-relink-video',v.id);await p.select('#aaf-relink-audio',a.id);await p.select('#aaf-relink-audio-2',b.id);
