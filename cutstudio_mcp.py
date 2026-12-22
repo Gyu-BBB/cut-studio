@@ -1322,6 +1322,51 @@ class DirectionalBlurCopy(DirectionalBlurFields):
     sourceRevision: str
 
 
+ChromaKeyColor=Annotated[str,Field(pattern=r"^#[0-9a-f]{6}$",min_length=7,max_length=7,strict=True)]
+ChromaKeyTolerance=Annotated[int,Field(ge=1,le=100,strict=True)]
+ChromaKeyPercent=Annotated[int,Field(ge=0,le=100,strict=True)]
+
+
+class ChromaKeySettings(TypedDict):
+    keyColor: ChromaKeyColor
+    tolerance: ChromaKeyTolerance
+    softness: ChromaKeyPercent
+    spill: ChromaKeyPercent
+
+
+class ChromaKeyArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    key_color: ChromaKeyColor
+    tolerance: ChromaKeyTolerance
+    softness: ChromaKeyPercent
+    spill: ChromaKeyPercent
+    expected_revision: Revision
+
+
+class ChromaKeyFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    effectIndex: int
+    before: ChromaKeySettings
+    target: ChromaKeySettings
+    filesVerified: Literal[False]
+
+
+class ChromaKeyPreview(ChromaKeyFields):
+    kind: Literal['chroma_key_preview']
+
+
+class ChromaKeyCopy(ChromaKeyFields):
+    kind: Literal['chroma_key_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 ColorContrastPercent=Annotated[int,Field(ge=50,le=150,strict=True)]
 ColorSaturationPercent=Annotated[int,Field(ge=0,le=200,strict=True)]
 
@@ -2730,6 +2775,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_mask_feather_copy': (TypeAdapter(MaskFeatherArguments),MaskFeatherArguments.__required_keys__, 'INVALID_MASK_FEATHER_COPY_ARGUMENTS'),
         'preview_directional_blur': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_PREVIEW_ARGUMENTS'),
         'apply_approved_directional_blur_copy': (TypeAdapter(DirectionalBlurArguments),DirectionalBlurArguments.__required_keys__, 'INVALID_DIRECTIONAL_BLUR_COPY_ARGUMENTS'),
+        'preview_chroma_key': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_PREVIEW_ARGUMENTS'),
+        'apply_approved_chroma_key_copy': (TypeAdapter(ChromaKeyArguments),ChromaKeyArguments.__required_keys__, 'INVALID_CHROMA_KEY_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
         'apply_approved_color_controls_copy': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_COPY_ARGUMENTS'),
         'preview_sdr_exposure': (TypeAdapter(SdrExposureArguments),SdrExposureArguments.__required_keys__, 'INVALID_SDR_EXPOSURE_PREVIEW_ARGUMENTS'),
@@ -3043,6 +3090,8 @@ def create_server(
     allow_image_outline_width_copy=False,
     allow_directional_blur_preview=False,
     allow_directional_blur_copy=False,
+    allow_chroma_key_preview=False,
+    allow_chroma_key_copy=False,
     allow_color_controls_preview=False,
     allow_color_controls_copy=False,
 ):
@@ -3164,12 +3213,15 @@ def create_server(
         allow_image_outline_width_copy,
         allow_directional_blur_preview,
         allow_directional_blur_copy,
+        allow_chroma_key_preview,
+        allow_chroma_key_copy,
         allow_color_controls_preview,
         allow_color_controls_copy,
     )) > 1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
+        'Cut Studio Approved Chroma Key Copy' if allow_chroma_key_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Image Outline Width Copy' if allow_image_outline_width_copy else
         'Cut Studio Approved Audio Crossfade Copy' if allow_audio_crossfade_copy else
@@ -4073,6 +4125,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,angle,length,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_chroma_key_preview or allow_chroma_key_copy:
+        from mcp_chroma_key import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_chroma_key(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 key_color:ChromaKeyColor,tolerance:ChromaKeyTolerance,softness:ChromaKeyPercent,spill:ChromaKeyPercent,expected_revision:Revision)->ChromaKeyPreview:
+            """Preview the exact settings for one existing native chroma key row."""
+            try:return preview_saved(store,project_id,clip_id,track_id,key_color,tolerance,softness,spill,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_chroma_key_copy:
+        from mcp_chroma_key import ApprovedChromaKeyCopyStore
+        if not isinstance(store,ApprovedChromaKeyCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_chroma_key_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            key_color:ChromaKeyColor,tolerance:ChromaKeyTolerance,softness:ChromaKeyPercent,spill:ChromaKeyPercent,expected_revision:Revision)->ChromaKeyCopy:
+            """Set one approved native chroma key setting in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,key_color,tolerance,softness,spill,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_color_controls_preview or allow_color_controls_copy:
         from mcp_color_controls import preview_saved
 
@@ -4940,6 +5015,11 @@ def main():
     modes.add_argument('--approve-directional-blur-copy',nargs=6,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','ANGLE','LENGTH','REVISION'),
                        help='Allow one exact native directional blur angle/length pair in a new project only.')
+    modes.add_argument('--enable-chroma-key-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native chroma key setting preview.')
+    modes.add_argument('--approve-chroma-key-copy',nargs=8,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','KEY_COLOR','TOLERANCE','SOFTNESS','SPILL','REVISION'),
+                       help='Allow one exact native chroma key setting in a new project only.')
     modes.add_argument('--enable-color-controls-preview',action='store_true',
                        help='Enable read-only exact-revision existing native clip contrast and saturation pair preview.')
     modes.add_argument('--approve-color-controls-copy',nargs=6,action='append',
@@ -5395,6 +5475,14 @@ def main():
             if angle not in {str(x) for x in range(180)} or length not in {str(x) for x in range(73)}:
                 raise ReadFault('INVALID_DIRECTIONAL_BLUR_COPY_APPROVAL')
             store=ApprovedDirectionalBlurCopyStore(args.data_root,(pid,cid,tid,int(angle),int(length),rev))
+        elif args.approve_chroma_key_copy is not None:
+            from mcp_chroma_key import ApprovedChromaKeyCopyStore
+            if len(args.approve_chroma_key_copy)!=1:
+                raise ReadFault('INVALID_CHROMA_KEY_COPY_APPROVAL')
+            pid,cid,tid,key_color,tolerance,softness,spill,rev=args.approve_chroma_key_copy[0]
+            if tolerance not in {str(x) for x in range(1,101)} or any(v not in {str(x) for x in range(101)} for v in (softness,spill)):
+                raise ReadFault('INVALID_CHROMA_KEY_COPY_APPROVAL')
+            store=ApprovedChromaKeyCopyStore(args.data_root,(pid,cid,tid,key_color,int(tolerance),int(softness),int(spill),rev))
         elif args.approve_color_controls_copy is not None:
             from mcp_color_controls import ApprovedColorControlsCopyStore
             if len(args.approve_color_controls_copy)!=1:
@@ -5680,6 +5768,8 @@ def main():
                       allow_mask_feather_copy=args.approve_mask_feather_copy is not None,
                       allow_directional_blur_preview=args.enable_directional_blur_preview,
                       allow_directional_blur_copy=args.approve_directional_blur_copy is not None,
+                      allow_chroma_key_preview=args.enable_chroma_key_preview,
+                      allow_chroma_key_copy=args.approve_chroma_key_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
                       allow_color_controls_copy=args.approve_color_controls_copy is not None,
                       allow_sdr_exposure_preview=args.enable_sdr_exposure_preview,
