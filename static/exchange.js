@@ -11,7 +11,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   host.append(summary,list,picker);toolbar.insertBefore(host,document.querySelector('#ui-language')||null);
   const refresh=()=>{
     summary.textContent='XML';summary.title=tr('프로젝트 교환 (FCP 7 XML)','Project exchange (FCP 7 XML)');
-    buttons[0].textContent=tr('컷·제목 XML 내보내기','Export cuts and titles XML');buttons[1].textContent=tr('컷·제목 XML 가져오기','Import cuts and titles XML');
+    buttons[0].textContent=tr('컷·제목·마커 XML 내보내기','Export cuts, titles and markers XML');buttons[1].textContent=tr('컷·제목·마커 XML 가져오기','Import cuts, titles and markers XML');
   };
   refresh();window.addEventListener('cutstudio:language',refresh);
   const safeFilename=s=>String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'cut-studio';
@@ -33,6 +33,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       'linked-audio':['분리한 원본 오디오 클립','Detached source audio clips'],
       'track-mix':['트랙 믹스·솔로 설정','Track mix or solo settings'],
       'markers':['마커','Markers'],
+      'xml-point-markers':['미지원 범위 또는 위치의 시퀀스 마커','Unsupported range or out-of-bounds sequence markers'],
+      'xml-marker-annotations':['마커 색상·설명','Marker colors or comments'],
+      'xml-clip-markers':['클립·소스에 붙은 마커','Clip or source markers'],
       'export-range':['별도 내보내기 범위','Separate export range'],
       'other-clips':['제외되는 다른 클립','Other clips omitted'],
       'local-media-paths':['이 컴퓨터의 원본 경로 포함','Local source paths included'],
@@ -53,7 +56,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const url=URL.createObjectURL(new Blob([reply.xml],{type:'application/xml;charset=utf-8'}));
       const a=document.createElement('a');a.download=safeFilename(p.name)+'-cuts.xml';a.href=url;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
-      notify(report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목 XML을 내보냈어요.','Cuts and titles XML exported.'));
+      notify(report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목·마커 XML을 내보냈어요.','Cuts, titles and markers XML exported.'));
     }catch(e){handleError(e);}
   });
   buttons[1].addEventListener('click',()=>{host.open=false;picker.click();});
@@ -69,7 +72,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       if(!window.confirm(tr('이 XML을 별도의 새 프로젝트로 열까요? 원래 프로젝트는 덮어쓰지 않아요.','Open this XML as a new project? The original will not be overwritten.')+omission)||!safeToChange())return;
       const saved=await json('/api/save',result.project);
       loadProject(saved.project);
-      notify(tr('XML 컷과 지원하는 제목을 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles as a new project.'));
+      notify(tr('XML 컷과 지원하는 제목·마커를 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles and markers as a new project.'));
     }catch(e){handleError(e);}
   });
   let busy=false;

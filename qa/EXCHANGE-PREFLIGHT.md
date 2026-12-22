@@ -1,6 +1,6 @@
 # QA-05 — Local exchange preflight
 
-Open **Exchange → Project exchange preflight**, choose Final Cut FCPXML, FCP 7 XML, or CMX3600 EDL, then run. The check invokes the same supported-format validator and serializer as the matching regular export, on the current project and authorized local sources. It reports a format-specific blocker or omission counts without returning serialized XML/EDL, source paths, marker names or title contents, and it creates or downloads no file. Inspect the result before choosing the existing export action. Normal FCP 7 XML export and its confirmation now also report omitted markers and custom export ranges.
+Open **Exchange → Project exchange preflight**, choose Final Cut FCPXML, FCP 7 XML, or CMX3600 EDL, then run. The check invokes the same supported-format validator and serializer as the matching regular export, on the current project and authorized local sources. It reports a format-specific blocker or omission counts without returning serialized XML/EDL, source paths, marker names or title contents, and it creates or downloads no file. Inspect the result before choosing the existing export action. Normal FCP 7 XML export preserves supported named sequence point markers; it reports unsupported marker locations and custom export ranges separately.
 
 The result does not certify interoperability in Premiere, Final Cut, or another external editor. It covers the existing supported subset only; broader interchange, third-party validation, and approval of actual user projects are not assumed.
 

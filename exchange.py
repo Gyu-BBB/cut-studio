@@ -3,6 +3,7 @@ from pathlib import PurePath
 from urllib.parse import unquote, urlsplit
 from collections import defaultdict
 import math, re, unicodedata, uuid, xml.etree.ElementTree as ET
+from marker_placement import MAX_MARKERS
 
 PROFILES={(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}
 FPS=(24,25,30,50,60)
@@ -136,12 +137,60 @@ def import_audio_gain(filters):
     except (TypeError,ValueError):return None
     return value if math.isfinite(value) and 0<=value<=2 else None
 
+def marker_name(text):
+    # Native marker names are bounded by save validation; refuse instead of
+    # silently shortening or substituting any of those characters in XML.
+    return (isinstance(text,str) and 1<=len(text)<=80 and text==text.strip()
+            and text==text.strip(' .') and not any(ch in '/\\:' or unicodedata.category(ch)[0]=='C' for ch in text))
+
+
+def export_point_markers(seq,markers,fps,duration,warnings):
+    emitted=0
+    for item in markers:
+        name=item.get('name')
+        time=item.get('time')
+        start=round(time*fps) if type(time) in (int,float) and math.isfinite(time) else -1
+        if emitted>=MAX_MARKERS or not 0<=start<=duration or abs(start-time*fps)>1e-7 or not marker_name(name):
+            export_warning(warnings,'xml-point-markers')
+            continue
+        node=child(seq,'marker')
+        child(node,'name',name);child(node,'in',start);child(node,'out',-1)
+        emitted+=1
+
+
+def import_point_markers(root,seq,fps,duration,warnings):
+    rows=[]
+    markers=seq.findall('marker')
+    nested=sum(1 for _ in root.iter('marker'))-len(markers)
+    if nested:warnings['xml-clip-markers']+=nested
+    for m in markers:
+        fields=defaultdict(list)
+        for item in m:fields[item.tag].append(item)
+        names=('name','in','out')
+        if (root.get('version') not in ('4','5') or len(rows)>=MAX_MARKERS or m.attrib
+            or any(len(fields[k])!=1 for k in names) or any(len(v)>1 for v in fields.values())
+            or not fields.keys()<={'name','in','out','comment','color'}
+            or any(len(fields[k][0]) or fields[k][0].attrib for k in names)):
+            export_warning(warnings,'xml-point-markers')
+            continue
+        title=m.findtext('name')
+        start=_int(m.findtext('in'));end=_int(m.findtext('out'))
+        if start is None or end!=-1 or not 0<=start<=duration or not marker_name(title):
+            export_warning(warnings,'xml-point-markers')
+            continue
+        if (m.findtext('comment','').strip() or any(c.attrib or len(c) for c in fields.get('comment',()))
+                or 'color' in fields):
+            export_warning(warnings,'xml-marker-annotations')
+        rows.append({'id':uuid.uuid4().hex,'name':title,'time':start/fps})
+    return rows
+
 def export_xml(project, read_asset):
     fps=project['fps']; frame=lambda s:round(s*fps)
     root=ET.Element('xmeml',version='5')
     seq=child(root,'sequence',id='cut-studio-sequence')
     child(seq,'name',project['name'])
-    child(seq,'duration',max((frame(c['start']+c['duration']) for c in project['clips']),default=0))
+    duration=max((frame(c['start']+c['duration']) for c in project['clips']),default=0)
+    child(seq,'duration',duration)
     rate(seq,fps)
     tc=child(seq,'timecode');rate(tc,fps);child(tc,'string','00:00:00:00');child(tc,'frame',0);child(tc,'displayformat','NDF')
     media=child(seq,'media');v=child(media,'video');a=child(media,'audio')
@@ -215,7 +264,7 @@ def export_xml(project, read_asset):
                 l=child(descriptors[owner][0],'link')
                 for key,val in [('linkclipref',linked),('mediatype',ml),('trackindex',ti),('clipindex',ci)]:child(l,key,val)
     if not descriptors and not titles_written:raise ValueError('지원하는 XML 컷이나 제목이 없어요.')
-    if project.get('markers'):warnings['markers']=len(project['markers'])
+    export_point_markers(seq,project.get('markers',[]),fps,duration,warnings)
     if project.get('exportRange'):warnings['export-range']=1
     ET.indent(root)
     body='<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'+ET.tostring(root,encoding='unicode')
@@ -334,6 +383,8 @@ def import_xml(payload,read_asset,validate):
         consumed.update({on,off})
     if embedded-consumed:raise ValueError('영상과 독립적으로 잘린 연결 오디오는 아직 가져올 수 없어요.')
     if not clips or len(clips)>180 or len(tracks)>16:raise ValueError('지원하는 컷이 없거나 편집 개수가 범위를 넘었어요.')
+    duration=_int(seq.findtext('duration'),max(round((c['start']+c['duration'])*fps) for c in clips))
+    markers=import_point_markers(root,seq,fps,min(fps*1800,duration),warnings)
     used={c['assetId'] for c in clips if 'assetId' in c}
     return {'project':validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
-        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips)),'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}
+        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers)),'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}

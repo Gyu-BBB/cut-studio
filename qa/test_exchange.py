@@ -37,6 +37,26 @@ class ExchangeTest(unittest.TestCase):
             self.assertEqual(tuple(round(r[k]*30) for k in ('start','duration','sourceIn')),tuple(round(c[k]*30) for k in ('start','duration','sourceIn')))
         self.assertEqual(by_id['cam1']['volume'],1);self.assertEqual(by_id['plain']['volume'],0)
         self.assertTrue(next(x for x in back['tracks'] if x['id']==by_id['photo']['trackId'])['muted'])
+    def test_named_point_markers_exact_and_other_annotations_disclosed(self):
+        given=fixture()
+        given['markers']=[{'id':f'm{frame}','name':name,'time':frame/30}
+                          for frame,name in [(0,'시작'),(19,'색 & 컷'),(113,'마지막'),(999,'밖')]]
+        result=exchange.export_xml(given,read_asset)
+        self.assertEqual(result['omittedItems']['xml-point-markers'],1)
+        seq=ET.fromstring(result['xml']).find('sequence')
+        rows=seq.findall('marker')
+        self.assertEqual([(x.findtext('name'),x.findtext('in'),x.findtext('out')) for x in rows],
+                         [('시작','0','-1'),('색 & 컷','19','-1'),('마지막','113','-1')])
+        ET.SubElement(rows[1],'comment').text='Retain only name and frame'
+        rng=ET.SubElement(seq,'marker')
+        for k,v in [('name','Range'),('in','9'),('out','21')]:ET.SubElement(rng,k).text=v
+        ET.SubElement(seq.find('.//clipitem'),'marker')
+        verified=exchange.import_xml({'xml':'<xmeml version="4">'+ET.tostring(seq,encoding='unicode')+'</xmeml>',
+            'assetIds':['cam1','photo','sound','plain']},read_asset,lambda v:v)
+        self.assertEqual(verified['omittedItems'],{'xml-clip-markers':1,'xml-marker-annotations':1,'xml-point-markers':1})
+        self.assertEqual([(m['name'],round(m['time']*30)) for m in verified['project']['markers']],
+                         [('시작',0),('색 & 컷',19),('마지막',113)])
+
     def test_foreign_paths_are_hints_not_opened(self):
         xml=exchange.export_xml(fixture(),read_asset)['xml'].replace('file:///tmp/cam1.mp4','https://never-contact.invalid/Front%20angle.mp4')
         self.assertEqual(len(reimport(xml)['clips']),4)

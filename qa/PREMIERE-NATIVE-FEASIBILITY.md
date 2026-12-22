@@ -46,3 +46,17 @@ XCH-15의 역방향 저장도 별도 미검증입니다.
 
 호스트 확보 전에는 두 헤더에서 읽은 값으로 가져오기 메뉴, 독립 파서 또는
 라이터를 추가하지 않습니다.
+
+
+## Native project boundary versus the documented XML path
+The two existing pinned native-project samples prove only a versioned
+PremiereData envelope. Adobe's [Project](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/project)
+and [VideoClipTrackItem](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/videocliptrackitem)
+references define the host API's project and timing semantics, not those
+fields' representation inside a standalone project file. Even Adobe Media
+Encoder's documented native sequence access runs in a proprietary host.
+Without authorized host output pairing actual timeline frame offsets and
+source trims to both samples, do not infer a native project parser from
+these headers. Adobe's [FCP 7 XML export](https://helpx.adobe.com/premiere/desktop/render-and-export/export-files/export-a-project-as-a-final-cut-pro-xml-file.html)
+is a separate documented handoff, and the bounded Cut Studio xmeml subset now
+retains named sequence point markers on that route. It does not open .prproj.
