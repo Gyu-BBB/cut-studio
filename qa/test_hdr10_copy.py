@@ -32,3 +32,23 @@ class Hdr10CopyTest(unittest.TestCase):
         self.asset.pop('nativeHdr10')
         with self.assertRaises(ValueError):
             hdr.choose(self.project,{},'/api/render',self.read)
+
+
+class Hdr10TrimTest(unittest.TestCase):
+    def test_only_keyframe_slices_of_presentation_order_video(self):
+        from fractions import Fraction
+        from hdr10_trim import trimmed_info, starts
+        frames=tuple((str(i),Fraction(i,30),Fraction(i,30),Fraction(1,30),'K__' if i%2==0 else '___')
+                     for i in range(8))
+        original={'audio':None,'frames':8,'duration':Fraction(8,30),'packets':frames}
+        self.assertEqual(starts(original),[0,2,4,6])
+        result=trimmed_info(original,2,5)
+        self.assertEqual(result['duration'],Fraction(5,30))
+        self.assertEqual(result['packets'][0][1:3],(Fraction(0),Fraction(0)))
+        self.assertEqual([row[0] for row in result['packets']],list('23456'))
+        with self.assertRaises(ValueError):
+            trimmed_info(original,3,2)
+        with self.assertRaises(ValueError):
+            trimmed_info({**original,'audio':('48000',2)},2,5)
+        with self.assertRaises(ValueError):
+            trimmed_info({**original,'packets':tuple(reversed(frames))},2,5)

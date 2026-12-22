@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
-import hdr10_copy, hdr_color, rec709_export, rec709_hard_cuts, source_df
+import hdr10_copy, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -1788,19 +1788,25 @@ def render_rec709_copy(project, spec, token):
         progress(state='failed',error=str(exc))
 
 
-def render_hdr10_copy(project,spec,token):
+def render_hdr10_copy(project,spec,token,*,trim=False):
     progress=lambda **values:update_task(token,**values)
     if not progress(state='rendering',percent=0):return
     try:
         asset,_=read_asset(spec[0])
         source=hdr10_copy.locate(DATA/hdr10_copy.ROOT,asset)
         info=hdr10_copy.inspect(source,FFPROBE,file_input)
-        if info['frames']!=spec[2] or info['mastering']!=asset['colorConversion']['mastering']:
+        if info['frames']!=(spec[3] if trim else spec[2]) or info['mastering']!=asset['colorConversion']['mastering']:
             raise ValueError(hdr10_copy.SOURCE)
+        if trim:
+            _,start,count,_=spec
+            expected=hdr10_trim.trimmed_info(info,start,count)
+            decoded=hdr10_trim.decoded_hashes(source,FFMPEG,file_input,start,count)
+        else:expected=info
         if not progress(percent=35):return
         with tempfile.TemporaryDirectory(prefix='cut-hdr10-',dir=DATA) as tmp:
             result=Path(tmp)/'proof.mp4'
-            args=hdr10_copy.command(FFMPEG,source,result,info,file_input)
+            args=(hdr10_trim.command(FFMPEG,source,result,info,start,count,file_input) if trim
+                  else hdr10_copy.command(FFMPEG,source,result,info,file_input))
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
                 proc=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -1812,12 +1818,14 @@ def render_hdr10_copy(project,spec,token):
             finally:
                 with LOCK:ACTIVE_RENDER.pop(token,None)
             if not progress(percent=75):return
-            if rc or hdr10_copy.inspect(result,FFPROBE,file_input)!=info:
-                raise ValueError(hdr10_copy.OUTPUT)
+            if rc or hdr10_copy.inspect(result,FFPROBE,file_input)!=expected:
+                raise ValueError(hdr10_trim.OUTPUT if trim else hdr10_copy.OUTPUT)
+            if trim and hdr10_trim.decoded_hashes(result,FFMPEG,file_input,0,count)!=decoded:
+                raise ValueError(hdr10_trim.OUTPUT)
             if hdr10_copy.digest(source)!=asset['nativeHdr10']['digest']:
                 raise ValueError(hdr10_copy.SOURCE)
             title=slug(project['name']).encode('utf-8')[:140].decode('utf-8','ignore').rstrip(' .') or 'HDR10'
-            filename=title+' · HDR10 · '+token[:10]+'.mp4'
+            filename=title+(' · HDR10 trim · ' if trim else ' · HDR10 · ')+token[:10]+'.mp4'
             output=EXPORTS/filename
             with LOCK:
                 if TASKS[token]['state']=='cancelled':return
@@ -2551,7 +2559,7 @@ class Handler(BaseHTTPRequestHandler):
                             stage=Path(d)/'staged';stage.mkdir()
                             asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',media_dir=stage,color_conversion=conversion)
                             metadata=load(stage/(id_+'.json'))
-                            proof={'frameCount':native['frames'],'digest':hdr10_copy.digest(filepath)}
+                            proof={'frameCount':native['frames'],'digest':hdr10_copy.digest(filepath),'trimStartFrames':hdr10_trim.starts(native)}
                             metadata['nativeHdr10']=proof
                             asset={**asset,'nativeHdr10':proof}
                             write_json(stage/(id_+'.json'),metadata)
@@ -2626,14 +2634,17 @@ class Handler(BaseHTTPRequestHandler):
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
-                if export_format in (rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET):
-                    lane={rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy}[export_format]
+                if export_format in (rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET,hdr10_trim.PRESET):
+                    lane={rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy,hdr10_trim.PRESET:hdr10_trim}[export_format]
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:
                         if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                         token=uuid.uuid4().hex
                         TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
-                    POOL.submit({rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy}[lane],d,spec,token)
+                    if lane is hdr10_trim:
+                        POOL.submit(render_hdr10_copy,d,spec,token,trim=True)
+                    else:
+                        POOL.submit({rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy}[lane],d,spec,token)
                     return self.payload(202,{'id':token,'encodingRoute':None})
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format not in png_sequence.PRESETS:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')

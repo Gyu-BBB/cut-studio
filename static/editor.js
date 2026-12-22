@@ -997,6 +997,10 @@
         const {primaries,peakNits,maxContentNits,maxAverageNits}=asset.colorConversion.mastering;
         add('원본 HDR10 표시 정보',tr('{0} · 최대 {1}니트 · MaxCLL {2} · MaxFALL {3}',primaries,peakNits,maxContentNits,maxAverageNits));
       }
+      const trimStarts=asset.nativeHdr10?.trimStartFrames;
+      if(Array.isArray(trimStarts)&&trimStarts.length){
+        add('HDR10 시작 가능 프레임 (0부터)',trimStarts.join(', '));
+      }
       if(['arib-std-b67','smpte2084'].includes(asset.colorConversion.input.color_transfer)){
         const link=el('a',asset.colorConversion.input.color_transfer==='arib-std-b67'?'source-download-hlg-sdr':'source-download-pq-sdr',tr('변환한 Rec.709 MP4 다운로드'));
         link.href='/media/'+encodeURIComponent(asset.id);link.download=asset.name;
@@ -2557,7 +2561,7 @@
     $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
     $('export-wav-note').textContent=en?'48 kHz · 24-bit stereo PCM · Edit mix without video or additional loudness normalization.':
        '48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.';
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:completedFormat==='hdr10SourceCopy'?hdr10Format:renderFormats[completedFormat]).download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:['hdr10SourceCopy','hdr10SourceTrim'].includes(completedFormat)?hdr10Format:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -2606,6 +2610,7 @@
   button('export-stems',()=>{formatDialog.close();void exportProject(false,'wavTrackStems');});
   button('measure-program-loudness',()=>{formatDialog.close();void exportProject(false,'wavPcm24',true);});
   button('export-wav',()=>{formatDialog.close();void exportProject(false,'wavPcm24');});
+  button('export-hdr10-trim',()=>{formatDialog.close();void exportProject(false,'hdr10SourceTrim');});
   button('export-hdr10-source',()=>{formatDialog.close();void exportProject(false,'hdr10SourceCopy');});
   button('export-rec709-copy',()=>{formatDialog.close();void exportProject(false,'rec709Copy');});
   button('export-rec709-cuts',()=>{formatDialog.close();void exportProject(false,'rec709HardCuts');});
@@ -2656,14 +2661,14 @@
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
     const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:selectedFormat==='hdr10SourceCopy'?hdr10Format:renderFormats[selectedFormat];
+          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:['hdr10SourceCopy','hdr10SourceTrim'].includes(selectedFormat)?hdr10Format:renderFormats[selectedFormat];
     exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
     if(link)link.hidden=true;
     setExportStatus(measuring?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
     if(overlay&&!overlay.open)overlay.showModal();
     notify(measuring?'프로그램 음량 측정 중…':fmt.start);
     try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','hdr10SourceCopy','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709Copy','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
         ...(measureProgram?{measureProgramLoudness:true}:{}),
         ...(measureTrack!==null?{measureTrackLoudness:measureTrack}:{}),
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{

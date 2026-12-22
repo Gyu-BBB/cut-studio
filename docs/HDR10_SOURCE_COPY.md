@@ -33,3 +33,27 @@ packet payload/configuration and timestamp equality, six decoded 10-bit frame
 hashes, exact decoded PCM, retained static SEI, and the browser download.
 Normal 8-bit output and the refusal of range, trim, opacity or rate edits
 are checked separately.
+
+## Native keyframe trim (silent sources only)
+
+For a retained, wholly video-only source of at most four seconds, trim
+one clip to the desired window at project time zero, then choose **Export
+HDR10 keyframe trim (silent sources)**. The Source Monitor lists known
+zero-based starting frames for newly imported eligible media. A starting
+keyframe is required. A positive end boundary can fall between keyframes
+because all supported input samples appear in presentation/decoding order
+without reordered frames. The result is rebased to zero and retains exact
+duration at 30fps. No audio track is removed: source audio is an immediate
+refusal for this mode. The untouched full-clip output still supports AAC
+and B-frame reordering under its original rules.
+
+The [FFmpeg packet filter](https://ffmpeg.org/ffmpeg-bitstream-filters.html#noise)
+is explicitly configured not to modify payload bytes. A timestamp-only
+filter rebases timestamps in their exact integer units. In addition to
+verifying the requested packet slice, its configuration and all static
+metadata, the application compares SHA-256 hashes of the 10-bit decoded
+picture frames from the full source against the result decoded independently.
+A candidate is never published if any check fails. Benchmarked in Mac Chrome
+with source frames 4–10 from a 15-frame known PQ chart. Audio, reordered
+B-frames and a non-keyframe start were rejected. This is not general HDR
+editing or audio-preserving HDR trimming.
