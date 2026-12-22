@@ -38,3 +38,13 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_audio_stems_browser.cjs
 1.14 초과가 Float32에서 유지됐고, 과부하 없는 구간의 합을 기존
 WAV의 마스터 이득과 비교하자 오차가 3e−7보다 작았습니다. 외부
 편집기에서의 스템 가져오기나 프로젝트 교환은 시험하지 않았습니다.
+
+ZIP 생성 중 취소도 지원합니다. 검증용 FFprobe를 렌더 작업에 등록해
+취소할 때 함께 종료하고, ZIP 복사에서는 256 KiB 단위로 취소 상태를
+확인합니다. 취소 시 작업용 파일만 정리되며 다운로드 주소를 발행하지
+않습니다. Mac Chrome 회귀 시험은 별도 테스트 서버에서 합성 WAV 한
+건의 검증을 일시적으로 지연해 취소·파일 정리·재시도를 검증합니다.
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_audio_stems_cancel_browser.cjs
+```

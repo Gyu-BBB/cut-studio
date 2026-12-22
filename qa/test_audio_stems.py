@@ -1,5 +1,9 @@
+import json
+import tempfile
+from pathlib import Path
 import unittest
-from audio_stems import plan, append_mix, LIMIT, NO_TRACKS
+import zipfile
+from audio_stems import plan, append_mix, pack, LIMIT, NO_TRACKS, ZIP_WRITE_CHUNK
 
 
 def fixture(tracks=3, clips=1):
@@ -33,6 +37,26 @@ class StemsPlan(unittest.TestCase):
         for project,region,end,message in cases:
             with self.subTest(region=region,end=end),self.assertRaisesRegex(ValueError,message):
                 plan(project,region,end)
+
+    def test_cancellation_checks_before_each_archive_chunk(self):
+        item=plan(fixture(1),None,25)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            samples=b'\x01'* (item.extent*8)
+            (folder/'track-01.wav').write_bytes(samples)
+            result=folder/'staging.zip'
+            def probe(_):
+                return json.dumps({'streams':[{'codec_type':'audio','codec_name':'pcm_f32le',
+                    'sample_rate':'48000','channels':2,'time_base':'1/48000','duration_ts':item.extent}]}).encode()
+            checks=[]
+            def cancel(pct):
+                checks.append(pct)
+                return len(checks)<4
+            self.assertFalse(pack('ffprobe',folder,result,item,cancel,probe))
+            self.assertEqual(checks,[91]*4)
+            with zipfile.ZipFile(result) as archive:
+                self.assertEqual(archive.namelist(),['track-01.wav'])
+                self.assertEqual(archive.read('track-01.wav'),samples[:ZIP_WRITE_CHUNK])
 
 
 if __name__=='__main__':

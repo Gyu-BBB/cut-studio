@@ -1653,7 +1653,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
                 if stems:
                     if not progress(percent=90,phase='audioPackaging'):return
-                    if not audio_stems.pack(FFPROBE,temp,result,stems,lambda pct:progress(percent=pct)):return
+                    if not audio_stems.pack(FFPROBE,temp,result,stems,
+                                            lambda pct:progress(percent=pct),
+                                            lambda args: run_stems_probe(token,args)):return
                 if loudness_target is not None:
                     def loudness_stage(stage,args):
                         status=loudness_export.STAGES[stage]
@@ -1788,6 +1790,27 @@ def update_task(token,**values):
         if TASKS[token]['state']=='cancelled':return False
         TASKS[token].update(values)
         return True
+
+def run_stems_probe(token,args):
+    """Use the same cancellable child slot as the mix or loudness worker."""
+    with LOCK:
+        if TASKS[token]['state']=='cancelled':return None
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL)
+        ACTIVE_RENDER[token]=proc
+    with proc:
+        try:
+            try:output,_=proc.communicate(timeout=4)
+            except subprocess.TimeoutExpired as err:
+                proc.kill()
+                proc.communicate()
+                raise ValueError(audio_stems.OUTPUT) from err
+            with LOCK:
+                if TASKS[token]['state']=='cancelled':return None
+            if proc.returncode:raise ValueError(audio_stems.OUTPUT)
+            return output
+        finally:
+            with LOCK:ACTIVE_RENDER.pop(token,None)
+
 
 def cancel_render(payload):
     if not isinstance(payload,dict) or not cleanid(payload.get('id')):

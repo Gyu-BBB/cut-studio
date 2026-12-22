@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 import json
 import re
-import subprocess
 import zipfile
 
 PRESET='wavTrackStems'
@@ -10,6 +9,7 @@ RATE=48000
 MAX_TRACKS=6
 MAX_AUDIO_CLIPS=24
 MAX_SECONDS=30
+ZIP_WRITE_CHUNK=256*1024
 LIMIT='트랙 스템은 30초 이내 타임라인, 오디오가 있는 최대 6트랙·24클립을 지원해요.'
 NO_TRACKS='스템으로 내보낼 오디오 포함 트랙이 없어요.'
 OUTPUT='스템의 PCM 길이 또는 형식을 검증하지 못했어요.'
@@ -88,7 +88,7 @@ def append_mix(graph,plan,clip_labels,master_labels=(),master_trim=''):
                      f'amix=inputs={len(inputs)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{master_trim}[masterout]')
 
 
-def pack(ffprobe,temp,target,plan,progress):
+def pack(ffprobe,temp,target,plan,progress,probe):
     manifest={'schema':'cut-studio.audio-stems.v1','sampleRate':RATE,'channels':2,'sampleFormat':'float32le',
               'masterLimiterApplied':False,'timelineFps':plan.fps,'timelineStartSample':plan.start_sample,
               'timelineEndExclusiveSample':plan.end_sample,'samplesPerChannel':plan.extent,
@@ -105,15 +105,22 @@ def pack(ffprobe,temp,target,plan,progress):
             if (not path.is_file() or path.is_symlink() or
                     not plan.extent*sample_bytes<=path.stat().st_size<=plan.extent*sample_bytes+65536):
                 raise ValueError(OUTPUT)
-            result=subprocess.run([ffprobe,'-v','error','-protocol_whitelist','file','-f','wav',
+            result=probe([ffprobe,'-v','error','-protocol_whitelist','file','-f','wav',
                 '-show_entries','stream=codec_type,codec_name,sample_rate,channels,time_base,duration_ts',
-                '-of','json',str(path)],capture_output=True,timeout=4,stdin=subprocess.DEVNULL)
+                '-of','json',str(path)])
+            if result is None or not progress(90+i):return False
             try:
-                streams=json.loads(result.stdout)['streams']
+                streams=json.loads(result)['streams']
             except (KeyError,ValueError,TypeError) as error:raise ValueError(OUTPUT) from error
-            if result.returncode or streams!=[{'codec_type':'audio','codec_name':codec,'sample_rate':'48000',
+            if streams!=[{'codec_type':'audio','codec_name':codec,'sample_rate':'48000',
                                                'channels':2,'time_base':'1/48000','duration_ts':plan.extent}]:
                 raise ValueError(OUTPUT)
-            z.write(path,arcname=filename)
+            with path.open('rb') as source,z.open(filename,'w') as entry:
+                while progress(90+i):
+                    chunk=source.read(ZIP_WRITE_CHUNK)
+                    if not chunk:break
+                    entry.write(chunk)
+                else:return False
+        if not progress(98):return False
         z.writestr('manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
     return True
