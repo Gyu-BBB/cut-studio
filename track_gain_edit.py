@@ -1,4 +1,4 @@
-"""Read-only exact saved track mixer preview, and one track gain copy in memory."""
+"""Read-only exact saved track mixer previews and pure track-copy builders."""
 import json
 
 from edit_preflight import _REV, _canonical, _id, _index, _number, snapshot_revision
@@ -21,12 +21,11 @@ def _error(code):
     return {'ok':False,'error':{'code':code}}
 
 
-def _preview(project,request):
-    if (type(request) is not dict or set(request)!=_FIELDS
+def _mixer_snapshot(project,request,fields):
+    if (type(request) is not dict or set(request)!=fields
         or not _id(request['projectId']) or not _id(request['trackId'])
-        or type(request['gainTenthsDb']) is not int or not MIN_GAIN_TENTHS<=request['gainTenthsDb']<=MAX_GAIN_TENTHS
         or type(request['expectedRevision']) is not str or not _REV.fullmatch(request['expectedRevision'])):
-        return None,_error('BAD_TRACK_GAIN_REQUEST')
+        return None,_error('BAD_TRACK_MIX_REQUEST')
     try:
         saved=json.loads(_canonical(project))
         revision=snapshot_revision(saved)
@@ -50,6 +49,17 @@ def _preview(project,request):
         return None,_error('CAPTION_TRACK_UNSUPPORTED')
     if track.get('locked'):
         return None,_error('TRACK_LOCKED')
+    return (saved,revision,track),None
+
+
+def _preview(project,request):
+    if (type(request) is not dict or type(request.get('gainTenthsDb')) is not int
+       or not MIN_GAIN_TENTHS<=request['gainTenthsDb']<=MAX_GAIN_TENTHS):
+        return None,_error('BAD_TRACK_GAIN_REQUEST')
+    state,error=_mixer_snapshot(project,request,_FIELDS)
+    if error:
+        return None,_error('BAD_TRACK_GAIN_REQUEST') if error['error']['code']=='BAD_TRACK_MIX_REQUEST' else error
+    saved,revision,track=state
     current=stored_gain_tenths(track.get('audioGainDb',0))
     if current is None:
         return None,_error('BAD_SNAPSHOT')
@@ -69,6 +79,11 @@ def track_gain_copy(project,request,*,new_project_id):
     saved,check=_preview(project,request)
     if not check['ok']:
         return check
+    target=check['targetGainTenthsDb']
+    return _publishable_copy(saved,check,new_project_id,'audioGainDb',target/10 if target else None,'track_gain_copy')
+
+
+def _publishable_copy(saved,check,new_project_id,field,value,kind):
     if not _id(new_project_id):
         return _error('BAD_COPY_IDS')
     if _index(saved.get('clips'),180) is None:
@@ -78,15 +93,47 @@ def track_gain_copy(project,request,*,new_project_id):
         return _error('ID_COLLISION')
     saved['id']=new_project_id
     track=next(row for row in saved['tracks'] if row['id']==check['trackId'])
-    target=check['targetGainTenthsDb']
-    if target:
-        track['audioGainDb']=target/10
+    if value is None:
+        track.pop(field,None)
     else:
-        track.pop('audioGainDb',None)
+        track[field]=value
     try:
         revision=snapshot_revision(saved)
     except (ValueError,RecursionError,OverflowError):
         return _error('COPY_TOO_LARGE')
-    return check|{'kind':'track_gain_copy','sourceProjectId':check['projectId'],
+    return check|{'kind':kind,'sourceProjectId':check['projectId'],
                   'sourceRevision':check['revision'],'projectId':new_project_id,
                   'revision':revision,'project':saved}
+
+
+_SOLO_FIELDS={'projectId','trackId','audioSolo','expectedRevision'}
+
+
+def _solo_preview(project,request):
+    if type(request) is not dict or type(request.get('audioSolo')) is not bool:
+        return None,_error('BAD_TRACK_SOLO_REQUEST')
+    state,error=_mixer_snapshot(project,request,_SOLO_FIELDS)
+    if error:
+        return None,_error('BAD_TRACK_SOLO_REQUEST') if error['error']['code']=='BAD_TRACK_MIX_REQUEST' else error
+    saved,revision,track=state
+    before=track.get('audioSolo',False)
+    if type(before) is not bool:
+        return None,_error('BAD_SNAPSHOT')
+    target=request['audioSolo']
+    if target==before:
+        return None,_error('TRACK_SOLO_NO_CHANGE')
+    return saved,{'ok':True,'kind':'track_solo_preview','projectId':saved['id'],'revision':revision,
+                  'trackId':track['id'],'trackKind':track['type'],'beforeAudioSolo':before,
+                  'targetAudioSolo':target}
+
+
+def preview_track_solo(project,request):
+    return _solo_preview(project,request)[1]
+
+
+def track_solo_copy(project,request,*,new_project_id):
+    saved,check=_solo_preview(project,request)
+    if not check['ok']:
+        return check
+    return _publishable_copy(saved,check,new_project_id,'audioSolo',
+                             True if check['targetAudioSolo'] else None,'track_solo_copy')

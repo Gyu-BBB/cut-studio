@@ -313,3 +313,14 @@ python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
 ```
 
 This exclusive mode adds `apply_approved_track_gain_copy` with the exact same approved fields. Its one atomic UUID publication changes just the selected track's native gain and the project ID in the new copy; mute, solo, other tracks, clip timing, all assets and the original file are unchanged. Neither preview nor application reads or renders audio. This is a saved metadata operation, not an audio effect, render or loudness tool.
+
+### Track mixer solo in a new project copy
+
+`--enable-track-solo-preview` exposes `preview_track_solo(project_id, track_id, audio_solo, expected_revision)`. It requires an exact JSON boolean on an unlocked non-caption saved track and returns the saved/target solo states without accessing audio. A no-op is rejected. Solo is independent of mute: a muted track may store a solo flag but cannot activate the effective solo gate.
+
+```sh
+python -B cutstudio_mcp.py --data-root "$PRIVATE_LOCAL_FIXTURE" \
+  --approve-track-solo-copy SOURCE_ID TRACK_ID true sha256:REVIEWED_REVISION
+```
+
+Use `true` or `false` exactly as the startup argument. The exclusive host can call `apply_approved_track_solo_copy` with the same exact reviewed project, track, Boolean and revision. It only changes the copied track's native `audioSolo` value: `true` is saved and `false` removes the override. One atomic new project ID is published under owner-only pinned storage; no original write, mute, gain, effect, media or export changes. The browser mixer already uses this storage behavior.

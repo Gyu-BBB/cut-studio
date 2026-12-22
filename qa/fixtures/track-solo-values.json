@@ -1,0 +1,6 @@
+[
+  {"track":"a1","solo":true,"active":true},
+  {"track":"v1","solo":true,"active":true},
+  {"track":"a1","solo":false,"active":false},
+  {"track":"v1","solo":false,"active":false}
+]
