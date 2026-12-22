@@ -1911,6 +1911,41 @@ class PolygonMaskAddCopy(PolygonMaskAddFields):
     sourceRevision: str
 
 
+
+ScaleKeyPercent=Annotated[int,Field(ge=5,le=100,strict=True)]
+
+
+class ScaleKeysArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    start_scale_percent: ScaleKeyPercent
+    end_scale_percent: ScaleKeyPercent
+    expected_revision: Revision
+
+
+class ScaleKeysFields(TypedDict):
+    ok: Literal[True]
+    projectId: str
+    revision: str
+    clipId: str
+    trackId: str
+    startScalePercent: ScaleKeyPercent
+    endScalePercent: ScaleKeyPercent
+    interpolation: Literal['linear']
+    durationFrames: Annotated[int,Field(ge=2,le=60,strict=True)]
+
+
+class ScaleKeysPreview(ScaleKeysFields):
+    kind: Literal['scale_keys_preview']
+
+
+class ScaleKeysCopy(ScaleKeysFields):
+    kind: Literal['scale_keys_copy']
+    sourceProjectId: str
+    sourceRevision: str
+
+
 HighlightGlowThreshold=Annotated[int,Field(ge=0,le=100,strict=True)]
 HighlightGlowRadius=Annotated[int,Field(ge=1,le=24,strict=True)]
 HighlightGlowStrength=Annotated[int,Field(ge=0,le=200,strict=True)]
@@ -4250,6 +4285,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_privacy_mosaic_add_copy': (TypeAdapter(PrivacyMosaicAddArguments),PrivacyMosaicAddArguments.__required_keys__, 'INVALID_PRIVACY_MOSAIC_ADD_COPY_ARGUMENTS'),
         'preview_polygon_mask_add': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_PREVIEW_ARGUMENTS'),
         'apply_approved_polygon_mask_add_copy': (TypeAdapter(PolygonMaskAddArguments),PolygonMaskAddArguments.__required_keys__, 'INVALID_POLYGON_MASK_ADD_COPY_ARGUMENTS'),
+        'preview_scale_keys': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_PREVIEW_ARGUMENTS'),
+        'apply_approved_scale_keys_copy': (TypeAdapter(ScaleKeysArguments),ScaleKeysArguments.__required_keys__, 'INVALID_SCALE_KEYS_COPY_ARGUMENTS'),
         'preview_highlight_glow': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_PREVIEW_ARGUMENTS'),
         'apply_approved_highlight_glow_copy': (TypeAdapter(HighlightGlowArguments),HighlightGlowArguments.__required_keys__, 'INVALID_HIGHLIGHT_GLOW_COPY_ARGUMENTS'),
         'preview_color_controls': (TypeAdapter(ColorControlsArguments),ColorControlsArguments.__required_keys__, 'INVALID_COLOR_CONTROLS_PREVIEW_ARGUMENTS'),
@@ -4714,6 +4751,8 @@ def create_server(
     allow_privacy_mosaic_add_copy=False,
     allow_polygon_mask_add_preview=False,
     allow_polygon_mask_add_copy=False,
+    allow_scale_keys_preview=False,
+    allow_scale_keys_copy=False,
     allow_highlight_glow_preview=False,
     allow_highlight_glow_copy=False,
     allow_color_controls_preview=False,
@@ -4918,6 +4957,8 @@ def create_server(
         allow_privacy_mosaic_add_copy,
         allow_polygon_mask_add_preview,
         allow_polygon_mask_add_copy,
+        allow_scale_keys_preview,
+        allow_scale_keys_copy,
         allow_highlight_glow_preview,
         allow_highlight_glow_copy,
         allow_color_controls_preview,
@@ -4933,6 +4974,7 @@ def create_server(
         'Cut Studio Approved Edge Crop Copy' if allow_edge_crop_copy else
         'Cut Studio Approved Privacy Mosaic Add Copy' if allow_privacy_mosaic_add_copy else
         'Cut Studio Approved Polygon Mask Add Copy' if allow_polygon_mask_add_copy else
+        'Cut Studio Approved Scale Keys Copy' if allow_scale_keys_copy else
         'Cut Studio Approved Highlight Glow Copy' if allow_highlight_glow_copy else
         'Cut Studio Approved Color Controls Copy' if allow_color_controls_copy else
         'Cut Studio Approved Layer Blend Mode Copy' if allow_layer_blend_mode_copy else
@@ -6440,6 +6482,29 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,points,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_scale_keys_preview or allow_scale_keys_copy:
+        from mcp_scale_keys import preview_saved
+
+        @server.tool(annotations=safety)
+        def preview_scale_keys(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                 start_scale_percent:ScaleKeyPercent,end_scale_percent:ScaleKeyPercent,expected_revision:Revision)->ScaleKeysPreview:
+            """Preview the exact settings for one existing native two exact linear native scale keys."""
+            try:return preview_saved(store,project_id,clip_id,track_id,start_scale_percent,end_scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_scale_keys_copy:
+        from mcp_scale_keys import ApprovedScaleKeysCopyStore
+        if not isinstance(store,ApprovedScaleKeysCopyStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_scale_keys_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            start_scale_percent:ScaleKeyPercent,end_scale_percent:ScaleKeyPercent,expected_revision:Revision)->ScaleKeysCopy:
+            """Set one approved native linear native scale key pair in a new private project copy only."""
+            try:return store.apply(project_id,clip_id,track_id,start_scale_percent,end_scale_percent,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_highlight_glow_preview or allow_highlight_glow_copy:
         from mcp_highlight_glow import preview_saved
 
@@ -7833,6 +7898,11 @@ def main():
     modes.add_argument('--approve-polygon-mask-add-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','POINTS_JSON','REVISION'),
                        help='Allow one exact native static polygon mask addition in a new project only.')
+    modes.add_argument('--enable-scale-keys-preview',action='store_true',
+                       help='Enable read-only exact-revision existing native linear native scale key pair preview.')
+    modes.add_argument('--approve-scale-keys-copy',nargs=6,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','TRACK_ID','START_SCALE','END_SCALE','REVISION'),
+                       help='Allow one exact native linear native scale key pair in a new project only.')
     modes.add_argument('--enable-highlight-glow-preview',action='store_true',
                        help='Enable read-only exact-revision existing native highlight glow setting preview.')
     modes.add_argument('--approve-highlight-glow-copy',nargs=7,action='append',
@@ -8635,6 +8705,14 @@ def main():
             except (ValueError,RecursionError):
                 raise ReadFault('INVALID_POLYGON_MASK_ADD_COPY_APPROVAL') from None
             store=ApprovedPolygonMaskAddCopyStore(args.data_root,(pid,cid,tid,points,rev))
+        elif args.approve_scale_keys_copy is not None:
+            from mcp_scale_keys import ApprovedScaleKeysCopyStore
+            if len(args.approve_scale_keys_copy)!=1:
+                raise ReadFault('INVALID_SCALE_KEYS_COPY_APPROVAL')
+            pid,cid,tid,first,last,rev=args.approve_scale_keys_copy[0]
+            if first not in {str(x) for x in range(5,101)} or last not in {str(x) for x in range(5,101)}:
+                raise ReadFault('INVALID_SCALE_KEYS_COPY_APPROVAL')
+            store=ApprovedScaleKeysCopyStore(args.data_root,(pid,cid,tid,int(first),int(last),rev))
         elif args.approve_highlight_glow_copy is not None:
             from mcp_highlight_glow import ApprovedHighlightGlowCopyStore
             if len(args.approve_highlight_glow_copy)!=1:
@@ -9077,6 +9155,8 @@ def main():
                       allow_privacy_mosaic_add_copy=args.approve_privacy_mosaic_add_copy is not None,
                       allow_polygon_mask_add_preview=args.enable_polygon_mask_add_preview,
                       allow_polygon_mask_add_copy=args.approve_polygon_mask_add_copy is not None,
+                      allow_scale_keys_preview=args.enable_scale_keys_preview,
+                      allow_scale_keys_copy=args.approve_scale_keys_copy is not None,
                       allow_highlight_glow_preview=args.enable_highlight_glow_preview,
                       allow_highlight_glow_copy=args.approve_highlight_glow_copy is not None,
                       allow_color_controls_preview=args.enable_color_controls_preview,
