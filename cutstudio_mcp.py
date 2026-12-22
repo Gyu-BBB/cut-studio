@@ -4,13 +4,14 @@ import argparse
 import logging
 import sys
 from typing import Annotated, Literal
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
+from mcp_frame_source_address import MAX_FRAMES
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
@@ -86,6 +87,35 @@ class CaptionDiagnostics(TypedDict):
     windowCrossingCueCount: int
     overlappingCuePairCount: int
     warningCodes: list[CaptionWarning]
+
+
+FrameSamples=Annotated[list[Frame],Field(min_length=1,max_length=MAX_FRAMES,strict=True)]
+
+
+class FrameSourceAddressArguments(TypedDict):
+    project_id: ProjectId
+    track_id: ProjectId
+    frames: FrameSamples
+    expected_revision: Revision
+
+
+class FrameSample(TypedDict):
+    timelineFrame: int
+    state: Literal['gap','muted','overlap','not_video','unsupported_clip','source_metadata_unavailable',
+                   'source_metadata_out_of_range','source_frame']
+    clipId: NotRequired[str]
+    sourceFrame: NotRequired[int]
+
+
+class FrameSourceAddress(TypedDict):
+    schemaVersion: Literal[1]
+    projectId: str
+    revision: str
+    fps: int
+    trackId: str
+    basis: Literal['saved_source_metadata']
+    mediaOpened: Literal[False]
+    frames: list[FrameSample]
 
 
 class TrackGapsArguments(TypedDict):
@@ -616,6 +646,8 @@ class ScopedToolServer(MCPServer):
         'preview_trim': (TypeAdapter(TrimArguments),TrimArguments.__required_keys__, 'INVALID_TRIM_ARGUMENTS'),
         'get_caption_export_diagnostics': (TypeAdapter(CaptionDiagnosticsArguments),
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
+        'get_frame_source_addresses': (TypeAdapter(FrameSourceAddressArguments),
+            FrameSourceAddressArguments.__required_keys__, 'INVALID_FRAME_SOURCE_ADDRESS_ARGUMENTS'),
         'get_track_gaps': (TypeAdapter(TrackGapsArguments),
             TrackGapsArguments.__required_keys__, 'INVALID_TRACK_GAPS_ARGUMENTS'),
         'get_track_states': (TypeAdapter(TimelineGuidesArguments),
@@ -648,8 +680,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False, allow_range_compatibility=False, allow_frame_addresses=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview,allow_range_compatibility,allow_frame_addresses))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -776,6 +808,18 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
         try:return store.preview_reduce_edit_batch(project_id,edits,expected_revision)
         except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_frame_addresses:
+        from mcp_frame_source_address import FrameSourceAddressStore
+        if not isinstance(store,FrameSourceAddressStore):
+            raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=safety)
+        def get_frame_source_addresses(project_id:ProjectId,track_id:ProjectId,frames:FrameSamples,
+                                       expected_revision:Revision)->FrameSourceAddress:
+            """Read up to 16 metadata-only original-frame addresses on one saved visual track. No media is opened."""
+            try:return store.get_frame_source_addresses(project_id,track_id,frames,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_source_status:
         from mcp_source_status import SourceStatusStore
         if not isinstance(store, SourceStatusStore):
@@ -859,6 +903,7 @@ def main():
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
     modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
                        help='Enable read-only private split-copy approval preparedness check.')
+    modes.add_argument('--enable-frame-addresses',action='store_true',help='Enable local metadata-only source-frame addresses.')
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-compatibility',action='store_true',help='Enable local metadata-only range format diagnostics.')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
@@ -880,6 +925,9 @@ def main():
         elif args.enable_split_copy_approval_preview:
             from mcp_split_copy_store import SplitCopyApprovalPreviewStore
             store=SplitCopyApprovalPreviewStore(args.data_root)
+        elif args.enable_frame_addresses:
+            from mcp_frame_source_address import FrameSourceAddressStore
+            store=FrameSourceAddressStore(args.data_root)
         elif args.enable_source_status:
             from mcp_source_status import SourceStatusStore
             store=SourceStatusStore(args.data_root)
@@ -906,7 +954,8 @@ def main():
                       allow_render=args.approve_range_render is not None,
                       allow_source_status=args.enable_source_status,
                       allow_copy_approval_preview=args.enable_split_copy_approval_preview,
-                      allow_range_compatibility=args.enable_range_compatibility).run(transport='stdio')
+                      allow_range_compatibility=args.enable_range_compatibility,
+                      allow_frame_addresses=args.enable_frame_addresses).run(transport='stdio')
     finally:store.close()
     return 0
 
