@@ -21,13 +21,13 @@ SCHEMA='cut-studio.fixed-apple-eq-build-v1'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C'}
 RATE=48000
 LIMIT_FRAMES=10*RATE
-MAX_WAV=LIMIT_FRAMES*4+65536
+MAX_WAV=LIMIT_FRAMES*6+65536
 MAX_BIN=2*1024*1024
 MACH_ARM64=b'\xcf\xfa\xed\xfe\x0c\x00\x00\x01'
 GAINS=(-6,6)  # legacy test worker also permits neutral bypass
 LOCK=threading.Lock()
 UNAVAILABLE='선택형 Apple EQ 작업기가 없거나 검증되지 않았어요. 앱은 자동으로 빌드하거나 설치하지 않아요.'
-INPUT='등록된 10초 이하 48 kHz 16비트 스테레오 PCM WAV만 지원해요.'
+INPUT='등록된 10초 이하 48 kHz 16·24비트 스테레오 PCM WAV 원본만 지원해요.'
 FAILED='Apple EQ 처리를 완료하지 못했어요. 원본을 변경하지 않았어요.'
 PEAK='처리 후 신호가 WAV 범위를 넘어요. 클리핑을 피하려고 사본을 만들지 않았어요.'
 RECIPE='Apple EQ 사본이 가리키는 등록 원본 또는 저장된 설정이 맞지 않아요.'
@@ -105,27 +105,65 @@ def build():
     if not available():raise ValueError(UNAVAILABLE)
 
 
-def _read_pcm(asset,path):
-    if asset.get('type')!='audio' or path.suffix.lower()!='.wav':
+def registration_proof(probe,kind,extension):
+    streams=probe.get('streams',[])
+    if kind!='audio' or extension!='.wav' or len(streams)!=1:return None
+    stream=streams[0]
+    width={'pcm_s16le':16,'pcm_s24le':24}.get(stream.get('codec_name'))
+    n=stream.get('duration_ts')
+    if (stream.get('codec_type')!='audio' or width not in (16,24) or stream.get('bits_per_sample')!=width
+            or stream.get('time_base')!='1/48000' or stream.get('start_pts',0)!=0
+            or stream.get('sample_rate')!='48000' or stream.get('channels')!=2
+            or stream.get('channel_layout') not in (None,'','unknown','stereo')
+            or type(n) is not int or not 1<=n<=LIMIT_FRAMES):
+        return None
+    return {'frames':n,'bits':width}
+
+
+def _registered_source(asset):
+    # Materialized outputs also have PCM proof. They must never become the next
+    # original, irrespective of whether their sample format is supported.
+    if asset.get('type')!='audio' or 'appleEq' in asset:raise ValueError(INPUT)
+    proof=asset.get('appleEqPcmSource')
+    if type(proof) is dict and proof.keys()=={'frames','bits'}:
+        n,bits=proof['frames'],proof['bits']
+    else:
+        old=asset.get('aafPcmSource')
+        n=old.get('samples') if isinstance(old,dict) else None
+        bits=16
+    if type(n) is not int or not 1<=n<=LIMIT_FRAMES or type(bits) is not int or bits not in (16,24):
         raise ValueError(INPUT)
+    return n,bits
+
+
+def _read_pcm(asset,path):
+    expected,bits=_registered_source(asset)
+    if path.suffix.lower()!='.wav':raise ValueError(INPUT)
+    width=bits//8
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     try:
         st=os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or not 44<=st.st_size<=MAX_WAV:raise ValueError(INPUT)
         with os.fdopen(os.dup(fd),'rb') as f, wave.open(f,'rb') as w:
             n=w.getnframes()
-            if (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getcomptype())!=(2,2,RATE,'NONE'):
+            if (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getcomptype())!=(2,width,RATE,'NONE'):
                 raise ValueError(INPUT)
-            if not 1<=n<=LIMIT_FRAMES or asset.get('aafPcmSource')!={'samples':n}:raise ValueError(INPUT)
+            if n!=expected:raise ValueError(INPUT)
             raw=w.readframes(n)
-            if len(raw)!=n*4:raise ValueError(INPUT)
+            if len(raw)!=n*2*width:raise ValueError(INPUT)
     except (wave.Error,EOFError) as error:
         raise ValueError(INPUT) from error
     finally:
         os.close(fd)
-    vals=array.array('h');vals.frombytes(raw)
-    if sys.byteorder!='little':vals.byteswap()
-    pcm=array.array('f',(x/32768 for x in vals))
+    if width==2:
+        vals=array.array('h');vals.frombytes(raw)
+        if sys.byteorder!='little':vals.byteswap()
+        pcm=array.array('f',(x/32768 for x in vals))
+    else:
+        # All signed 24-bit integers are exactly representable as Float32;
+        # power-of-two scaling adds no rounding or downsampling.
+        pcm=array.array('f',(int.from_bytes(raw[i:i+3],'little',signed=True)/(1<<23)
+                             for i in range(0,len(raw),3)))
     if sys.byteorder!='little':pcm.byteswap()
     return n,pcm.tobytes()
 
@@ -133,6 +171,8 @@ def _read_pcm(asset,path):
 def replay_settings(prior,prior_path,source):
     info=prior.get('appleEq')
     fields={'sourceId','gainDb','centerHz','bandwidthOctaves','frames'}
+    try:original_frames,_=_registered_source(source)
+    except ValueError as error:raise ValueError(RECIPE) from error
     if (prior.get('type')!='audio' or prior_path.suffix.lower()!='.wav' or prior.get('id')==source.get('id')
             or type(info) is not dict or not fields<=info.keys()
             or info.keys()-fields-{'inputPcmSha256'}
@@ -140,7 +180,7 @@ def replay_settings(prior,prior_path,source):
             or type(info['centerHz']) is not int or info['centerHz']!=1000
             or type(info['bandwidthOctaves']) is not float or info['bandwidthOctaves']!=.5
             or type(info['frames']) is not int or not 1<=info['frames']<=LIMIT_FRAMES
-            or source.get('aafPcmSource')!={'samples':info['frames']}):
+            or original_frames!=info['frames']):
         raise ValueError(RECIPE)
     digest=info.get('inputPcmSha256')
     if 'inputPcmSha256' in info and (type(digest) is not str or not re.fullmatch(r'[0-9a-f]{64}',digest)):

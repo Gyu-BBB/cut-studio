@@ -622,6 +622,7 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
         eligible_rgb=rgb_video_adjustment.proof(target,v,asset,reverse_info,len(videos),FFPROBE,file_input)
         if eligible_rgb:asset['rgbVideoSource']=eligible_rgb
     if pcm:=aaf_export.pcm_metadata(d,kind,ext):asset['aafPcmSource']=pcm
+    if eqpcm:=apple_eq_local.registration_proof(d,kind,ext):asset['appleEqPcmSource']=eqpcm
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata
     if videos and (color:=hdr_color.tags(v)):

@@ -4,7 +4,7 @@
     ko:{title:'Apple EQ WAV 사본',close:'닫기',source:'등록 원본',gain:'1 kHz 게인',
       previous:'이전 사본의 설정',fresh:'새 설정',fromRecipe:'저장한 설정을 불러왔어요. 가공된 사본이 아닌 등록 원본을 다시 보정해요.',
       fromLegacy:'이전 버전의 설정이에요. 등록 원본은 연결되지만 처음 처리한 샘플과 같은지는 확인할 수 없어요.',
-      note:'옵션 작업기가 준비된 Apple Silicon Mac에서만 사용할 수 있어요. 10초 이하 48 kHz 16비트 스테레오 WAV를 1 kHz에서 보정해 새 24비트 WAV로 복사합니다.',
+      note:'옵션 작업기가 준비된 Apple Silicon Mac에서만 사용할 수 있어요. 10초 이하 48 kHz 16·24비트 스테레오 WAV를 1 kHz에서 보정해 새 24비트 WAV로 복사합니다.',
       ack:'원본이나 타임라인을 바꾸지 않고 새 WAV 사본을 추가하는 데 동의해요.',
       create:'사본 추가',missing:'선택형 Apple EQ 작업기가 준비되지 않았어요. 브라우저에서 설치하지 않아요.',
       none:'조건에 맞는 등록 WAV가 없어요.',pick:'원본을 선택하세요.',checking:'작업기를 확인하고 있어요…',
@@ -13,7 +13,7 @@
     en:{title:'Apple EQ WAV copy',close:'Close',source:'Registered source',gain:'1 kHz gain',
       previous:'Settings from an earlier copy',fresh:'New settings',fromRecipe:'Loaded the saved settings. This processes the registered original, not the derived copy.',
       fromLegacy:'These are older settings. The original is linked, but the previous input samples cannot be verified.',
-      note:'Requires an optional helper on Apple Silicon. Make a 24-bit WAV copy at 1 kHz from a 48 kHz stereo PCM16 WAV no longer than 10 seconds.',
+      note:'Requires an optional helper on Apple Silicon. Make a 24-bit WAV copy at 1 kHz from a 48 kHz stereo PCM16 or PCM24 WAV no longer than 10 seconds.',
       ack:'Make a new WAV copy without changing the original or timeline.',
       create:'Add copy',missing:'The optional Apple EQ helper is not ready. The browser does not install it.',
       none:'No compatible registered WAV.',pick:'Choose the source.',checking:'Checking the helper…',
@@ -44,8 +44,11 @@
       if($('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;enabled=false;busy=true;
       $('approved').checked=false;$('gain').value='-6';
-      const eligible=project.assets.filter(a=>a.type==='audio'&&a.sourceMetadata?.audio?.[0]?.channels===2&&
-            Number.isInteger(a.aafPcmSource?.samples)&&a.aafPcmSource.samples>0&&a.aafPcmSource.samples<=480000);
+      const eligible=project.assets.filter(a=>{
+        const pcm=a.appleEqPcmSource??{bits:16,frames:a.aafPcmSource?.samples};
+        return a.type==='audio'&&!a.appleEq&&a.sourceMetadata?.audio?.[0]?.channels===2&&
+               [16,24].includes(pcm.bits)&&Number.isInteger(pcm.frames)&&pcm.frames>0&&pcm.frames<=480000;
+      });
       $('source').replaceChildren(new Option('', ''),...eligible.map(a=>new Option(a.name,a.id)));
       const originals=new Set(eligible.map(a=>a.id));
       const reuse=project.assets.filter(a=>{

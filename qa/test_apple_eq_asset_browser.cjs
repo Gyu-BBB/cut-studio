@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {execFileSync}=require('node:child_process');
 const {launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',probe=process.env.FFPROBE||'/opt/homebrew/bin/ffprobe';
+const pcm24=process.env.CUT_STUDIO_QA_APPLE_EQ_PCM24==='1';
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{timeout:15000});
 (async()=>{
  const c=await launch(),p=c.page,receipt=path.resolve(__dirname,'../.apple-eq-local-v1/receipt.json');
@@ -12,7 +13,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   function fixture(file,amp){
    const x=`${amp}*sin(2*PI*1000*t)`;
    run(['-f','lavfi','-i',`aevalsrc=${x}+0.025*sin(2*PI*250*t)|${x}+0.020*sin(2*PI*4000*t):s=48000:d=0.5`,
-        '-c:a','pcm_s16le','-threads','1',file]);
+        '-c:a',pcm24?'pcm_s24le':'pcm_s16le','-threads','1',file]);
   }
   fixture(tiny,.1);fixture(loud,.74);
   const send=(route,body,name)=>fetch(c.info+route,{method:'POST',headers:{'X-Cut-Studio':'local',
@@ -24,6 +25,8 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
    assert.equal(r.status,201,await r.clone().text());sources.push((await r.json()).asset);
   }
   const [quiet,peak]=sources,id='qa-apple-fixed-eq',media=path.join(c.store,'media');
+  assert.deepEqual(quiet.appleEqPcmSource,{frames:24000,bits:pcm24?24:16});
+  assert.deepEqual(quiet.aafPcmSource,pcm24?undefined:{samples:24000});
   const original=fs.readFileSync(path.join(media,quiet.id+'.wav'));
   const project={id,name:id,version:1,width:1280,height:720,fps:30,assets:sources,
    tracks:[{id:'a',name:'Audio',type:'audio'}],
@@ -67,6 +70,27 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   const decode=file=>run(['-i',file,'-vn','-c:a','pcm_f32le','-f','f32le','-']);
   const source=decode(path.join(media,quiet.id+'.wav')),processed=decode(eqPath);
   assert.equal(source.length,processed.length);
+  if(pcm24){
+   assert.ok([...Array(256)].some((_,i)=>{
+    const code=Math.round(source.readFloatLE(i*4)*(1<<23));
+    return code%256!==0;
+   }),'source deliberately exercises precision past PCM16');
+   // Independent reference input decoding with FFmpeg, directly to the same fixed AU.
+   // The point is the registered WAV read/quantization and boundary clock, not a new EQ algorithm.
+   const executable=path.resolve(__dirname,'../.apple-eq-local-v1/worker');
+   const ref=execFileSync(executable,['--frames','24000','--gain-db','6','--render'],
+                         {input:source,maxBuffer:300000,timeout:15000});
+   assert.equal(ref.length,processed.length);
+   for(const frame of [0,1,511,512,513,1023,1024,23998,23999]){
+    for(let ch=0;ch<2;ch++){
+     const i=frame*8+ch*4,expected=ref.readFloatLE(i),actual=processed.readFloatLE(i);
+     assert.ok(Math.abs(actual-expected)<=.500001/(1<<23),JSON.stringify({frame,ch,actual,expected}));
+    }
+   }
+  }
+  const noStack=await send('api/assets/apple-eq',{assetId:asset.id,gainDb:6,approve:true});
+  assert.equal(noStack.status,400);
+
   function amp(buf,hz,ch){
    let re=0,im=0;
    for(let i=4800;i<24000;i++){
@@ -97,6 +121,7 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin','-xerror',...args],{tim
   assert.deepEqual(inventory(),inventoryAfter);
   async function reuse(gain){
    await p.click('#apple-eq-open');
+   assert.equal(await p.$eval('#apple-eq-source',(n,id)=>[...n.options].some(o=>o.value===id),asset.id),false);
    await p.select('#apple-eq-previous',asset.id);
    assert.equal(await p.$eval('#apple-eq-source',n=>n.value),quiet.id);
    assert.equal(await p.$eval('#apple-eq-gain',n=>n.value),'6');
