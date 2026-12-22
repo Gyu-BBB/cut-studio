@@ -166,3 +166,24 @@ silent source; it is not exposed at 23.976 or 59.94. See
 ```sh
 CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_5994_browser.cjs
 ```
+
+### Launch beside the ordinary editor
+
+On macOS, run the existing launcher with an explicit opt-in. Pass an
+existing private folder that is separate from ordinary project data:
+
+    "./컷 스튜디오 열기.command" --fractional-workspace "/absolute/path/to/private-test-folder"
+
+The launcher uses an OS-assigned loopback port and a private
+.cut-studio-fractional subdirectory; it does not attach to or restart
+the regular app. It prints the URL, runs in the foreground and stops on
+Ctrl+C. Reuse the same folder to reopen the same saved experiments.
+This is an opt-in test workspace, not a conversion tool or release setting.
+
+At that workspace's main editor URL, click **Fractional FPS editor
+(Experimental)** to open a separate tab. Open one of the saved
+fractional projects from its own picker, or create a blank one.
+Selecting a picker item does not load or mutate a document until you
+choose Open. The ordinary integer project list, storage and current tab
+are separate. Normal launcher sessions keep the feature off and do not
+show the link.

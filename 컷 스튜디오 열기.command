@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+unset CUT_STUDIO_EXPERIMENTAL_FRACTIONAL
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 root="$(cd -- "$(dirname -- "$0")" && pwd)"
 data="$root/data"
@@ -49,6 +50,28 @@ fi
 if [[ "${1:-}" == "--parallel-test" ]]; then
    shift
    exec "$python" -B "$root/parallel_launcher.py" "$@"
+fi
+# Start a separate, foreground session on an OS-assigned loopback port.
+# Never attach to, restart, or write into the ordinary running editor.
+if [[ "${1:-}" == "--fractional-workspace" ]]; then
+   if [[ "$#" -ne 2 || "$2" != /* || ! -d "$2" ]]; then
+      echo '사용법: --fractional-workspace 기존전용폴더절대경로'
+      exit 2
+   fi
+   parent="${2:A}"
+   normal="${data:A}"
+   private="$parent/.cut-studio-fractional"
+   if [[ "$parent" == "$normal" || "$parent" == "$normal/"* || "$private" == "$normal" || -L "$private" ]]; then
+      echo '일반 프로젝트 데이터와 별도의 폴더를 지정하세요.'
+      exit 2
+   fi
+   old_umask="$(umask)"
+   umask 077
+   mkdir -p -- "$private"
+   umask "$old_umask"
+   export CUT_STUDIO_DATA="$private"
+   export CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1
+   exec "$python" -B "$root/server.py" --port 0
 fi
 expected="$(<"$root/VERSION")"
 working() {
