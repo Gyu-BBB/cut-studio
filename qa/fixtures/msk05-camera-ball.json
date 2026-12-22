@@ -1,0 +1,24 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Happy_vs._Sad_Ball.webm&oldid=1292106990",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Happy_vs._Sad_Ball.webm",
+  "author": "13hartc",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "df745dae7622a151218da238b5ce6616f804e855f31786d70f75873d675ef65a",
+  "clip": {"sourceIn":11.6,"duration":3.2,"fps":30,"width":320,"height":180},
+  "target": "visible black rolling ball on wood track, exclude cast shadow",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [222,119,242,139],
+  "annotations": [
+    [0,225,122,239,136],
+    [9,209,110,222,122],
+    [18,188,96,198,107],
+    [27,168,84,178,94],
+    [36,151,73,160,81],
+    [45,139,66,147,74],
+    [54,124,56,132,64],
+    [63,115,51,122,58],
+    [72,105,46,112,53],
+    [81,109,50,116,56],
+    [90,115,54,122,61]
+  ]
+}
