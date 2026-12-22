@@ -25,7 +25,7 @@ UNSUPPORTED=('effects','transition','motionKeys','transformKeys','maskCompound',
              'lutId','blendMode','ratePercent','reverseVideo','speedCurve','frameInterpolation')
 
 
-def plan(project,frame,*,transparent=False):
+def plan(project,frame,*,transparent=False,linear16=False):
     message=ALPHA_MESSAGE if transparent else MESSAGE
     w,h,fps=(project[k] for k in ('width','height','fps'))
     if (type(frame) is not int or not 0<=frame<60*fps or (w,h)!=(1280,720)
@@ -40,16 +40,21 @@ def plan(project,frame,*,transparent=False):
         raise ValueError(message)
     output=[]
     for c in clips:
-        if (c['kind']!='image' or any(c.get(k,v)!=v for k,v in NEUTRAL.items())
+        if (c['kind']!='image' or any(c.get(k,v)!=v for k,v in NEUTRAL.items() if not (linear16 and k=='opacity'))
                 or any(c.get(k) for k in UNSUPPORTED) or c.get('freezeAt') is not None):
             raise ValueError(message)
         dx,dy=(c['x']-.5)*w,(c['y']-.5)*h
         if abs(dx-round(dx))>1e-8 or abs(dy-round(dy))>1e-8:
             raise ValueError(message)
-        output.append((c['assetId'],round(dx),round(dy)))
+        entry=(c['assetId'],round(dx),round(dy))
+        if linear16:
+            opacity=c.get('opacity',1)
+            if type(opacity) not in (int,float) or not 0<=opacity<=1:raise ValueError(message)
+            entry+= (opacity,)
+        output.append(entry)
     # The base proof must actually cover every output pixel, not fill
     # uncovered/unknown values with a newly tagged matte.
-    if (transparent and len(output)>2) or (not transparent and output[0][1:]!=(0,0)):
+    if (transparent and not linear16 and len(output)>2) or (not transparent and output[0][1:]!=(0,0)):
         raise ValueError(message)
     return w,h,output
 

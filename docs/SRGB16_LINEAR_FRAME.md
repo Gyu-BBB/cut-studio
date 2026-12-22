@@ -2,9 +2,9 @@
 
 The Still dialog has a separate **sRGB 16-bit proof PNG · linear-light
 composite** option with a proof preview and download. It runs on the active
-frame of a 1280×720 project with one or two static non-interlaced RGBA16
+frame of a 1280×720 project with one to four static non-interlaced RGBA16
 PNG layers at native size and integer positions. Each input must carry
-the exact local Apple sRGB or Display P3 ICC. Layer positions and normal
+the exact local Apple sRGB or Display P3 ICC. Layer positions, per-layer opacity and normal
 straight alpha are respected; other blends, layer effects, canvas
 transforms or additional color/metadata signals are refused. Existing
 8-bit still exports and the ordinary editing preview are unchanged.
@@ -15,8 +15,10 @@ It decodes the original 16-bit channel words, transforms the RGB values
 into **extended linear-light sRGB**, blends linear RGB with straight
 alpha, clips to the destination sRGB gamut only after the final
 composite, and applies the standard sRGB encoding curve when writing
-the PNG. Alpha is computed on the integer 16-bit grid and not gamma
-encoded. A transparent pixel from just one source keeps its straight
+the PNG. Effective source alpha is the original alpha multiplied by clip opacity.
+The multi-layer path retains extended premultiplied RGB and alpha at full
+working precision through the stack; only the final alpha is written to
+the unsigned 16-bit grid, without gamma encoding. A transparent pixel from just one source keeps its straight
 hidden RGB; coincident zero-alpha overlap is canonical clear.
 No 8-bit renderer or per-source gamut clamp enters this path.
 
@@ -27,11 +29,14 @@ real RGBA16 with the Apple sRGB output ICC, not a 16-bit canvas claim.
 
 Mac Chrome QA combines independently generated Apple sRGB/Display P3
 RGBA16 charts, checks the browser proof and actual saved file, compares
-eight patches against a separate two-matrix D65 implementation, and
+eight patches for both two- and four-layer projects against a separate
+two-matrix D65 implementation and independent source-over weights, and
 verifies exact alpha and unchanged background words. The clipping-order
 patch also distinguishes this output from transforming each source into
 clipped sRGB before compositing. Unknown ICC, fractional placement,
-opacity, rotation and non-normal blend are refused. No source or project
+rotation and non-normal blend are refused. Zero-opacity layers have
+no coverage; support for opacity does not allow opacity keyframes.
+The 8-bit transparent proof remains limited to two layers. No source or project
 writes are made.
 
 This is a bounded project-frame proof, not a project-wide editing space,

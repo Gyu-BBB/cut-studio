@@ -11,8 +11,8 @@ import psd_icc
 import srgb16_source
 import srgb_still
 
-ERROR=('선형광 sRGB 16비트 프루프는 가로 720p에 맞는 sRGB·Display P3 RGBA16 PNG를 두 장까지 지원해요. '
-       '정수 위치와 일반 합성만 지원하며 효과가 있으면 저장하지 않아요.')
+ERROR=('선형광 sRGB 16비트 프루프는 가로 720p에 맞는 sRGB·Display P3 RGBA16 PNG를 네 장까지 지원해요. '
+       '정수 위치, 레이어 불투명도와 일반 합성만 지원하며 효과가 있으면 저장하지 않아요.')
 LOCK=threading.BoundedSemaphore(1)
 MAX=65535
 # W3C CSS Color 4 D65 reference matrices multiplied offline and rounded
@@ -98,23 +98,60 @@ def blend(w,h,layers):
     return from_words(out)
 
 
+def blend_stack(w,h,layers):
+    """Retain extended premultiplied RGB and alpha through the entire stack."""
+    if len(layers)<=2 and all(opacity==1 for _,_,_,_,opacity in layers):
+        return blend(w,h,[entry[:4] for entry in layers])
+    out=array('H',[0])*(w*h*4)
+    lut=linear_lut()
+    for y in range(h):
+        row=[(data,wide,dx,(y-dy)*w*4,opacity)
+             for data,wide,dx,dy,opacity in layers if opacity>0 and 0<=y-dy<h]
+        for x in range(w):
+            pr=pg=pb=alpha=0.0
+            first=None
+            covered=0
+            for data,wide,dx,offset,opacity in row:
+                local=x-dx
+                if not 0<=local<w:continue
+                idx=offset+local*4
+                covered+=1
+                first=(data,wide,idx) if covered==1 else None
+                a=data[idx+3]/MAX*opacity
+                if not a:continue
+                r,g,b=to_linear(data,idx,wide,lut)
+                behind=1-a
+                pr=r*a+pr*behind
+                pg=g*a+pg*behind
+                pb=b*a+pb*behind
+                alpha=a+alpha*behind
+            i=(y*w+x)*4
+            if alpha:
+                out[i:i+4]=array('H',(encode(pr/alpha),encode(pg/alpha),encode(pb/alpha),round(alpha*MAX)))
+            elif first:
+                # Keep straight hidden RGB only where spatially unambiguous.
+                data,wide,idx=first
+                out[i:i+3]=array('H',map(encode,to_linear(data,idx,wide,lut))) if wide else data[idx:idx+3]
+    return from_words(out)
+
+
 def compose(project,frame,read_asset,ffmpeg):
     if not LOCK.acquire(blocking=False):
         raise ValueError('다른 선형광 프루프가 처리 중이에요.')
     try:
-        w,h,selected=srgb_still.plan(project,frame,transparent=True)
+        w,h,selected=srgb_still.plan(project,frame,transparent=True,linear16=True)
         dest=psd_icc.srgb()
         if not dest:raise ValueError(ERROR)
         layers=[]; decoded={}
-        for ident,x,y in selected:
+        for ident,x,y,opacity in selected:
             if ident not in decoded:
                 a,path=read_asset(ident)
                 profile,sw,sh,ch,_,raw=srgb16_source.source_samples(a,path,ffmpeg)
                 if (sw,sh,ch)!=(w,h,4):
                     raise ValueError(ERROR)
                 decoded[ident]=(to_words(raw),profile==colorsync_rgb16.p3())
-            layers.append((*decoded[ident],x,y))
-        return srgb16_source.encode(blend(w,h,layers),w,h,4,dest)
+            layers.append((*decoded[ident],x,y,opacity))
+        return srgb16_source.encode(blend_stack(w,h,layers),w,h,4,dest)
     except (OSError,subprocess.SubprocessError,ValueError,OverflowError) as exc:
         raise ValueError(ERROR) from exc
     finally:

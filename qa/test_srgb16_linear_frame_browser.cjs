@@ -11,6 +11,9 @@ const upper=[
  [65535,0,0,32768],[0,65535,0,26666],[40000,12000,55555,34878],[32000,38000,48000,65535],
  [13800,23000,37800,0],[40000,30000,19000,0],[41000,32000,17000,0],[15000,21000,65535,1]
 ];
+const stacked=process.env.CUT_STUDIO_LINEAR_STACK==='1';
+const middle=lower.map(([r,g,b,a],i)=>[g,b,r,i===4?0:i===7?1:32183]);
+const top=upper.map(([r,g,b,a],i)=>[b,r,g,i===4?0:i===7?5:53921]);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function dot(matrix,x){return matrix.map(r=>r.reduce((s,v,i)=>s+v*x[i],0));}
 function rgb(p,p3){
@@ -30,6 +33,19 @@ function oracle(b,f,early=false){
  const bg=rgb(b,false);
  const encoded=fg.map((x,i)=>clamp((x*a+bg[i]*behind)/total)).map(x=>Math.round(MAX*(x<=.0031308?x*12.92:1.055*x**(1/2.4)-.055)));
  return [...encoded,Math.round(total*MAX)];
+}
+function reference(i,early=false){
+ if(!stacked)return oracle(lower[i],upper[i],early);
+ const samples=[[lower[i],false,1],[upper[i],true,1],[middle[i],false,.37],[top[i],true,.43]];
+ // Independent source-over expansion: each straight sample's weight is
+ // its own effective alpha times every higher layer's transmittance.
+ const alpha=samples.map(([p,,o])=>p[3]/MAX*o);
+ const weights=alpha.map((a,k)=>alpha.slice(k+1).reduce((w,higher)=>w*(1-higher),a));
+ const sum=weights.reduce((a,b)=>a+b,0);
+ if(!sum)return [0,0,0,0];
+ const values=samples.map(([p,p3])=>rgb(p,p3)).map(v=>early?v.map(clamp):v);
+ return [0,1,2].map(c=>clamp(values.reduce((total,v,k)=>total+v[c]*weights[k],0)/sum))
+  .map(x=>Math.round(MAX*(x<=.0031308?x*12.92:1.055*x**(1/2.4)-.055))).concat(Math.round(sum*MAX));
 }
 function png(file,profile,rows){
  execFileSync('python3',['-B','-c',String.raw`
@@ -52,7 +68,8 @@ with open(sys.argv[1],'wb') as f:
   const request=(route,data,isFile)=>fetch(c.info+'api/'+route,{method:'POST',headers:{'X-Cut-Studio':'local',
     'Content-Type':isFile?'application/octet-stream':'application/json',...(isFile?{'X-Filename':isFile}:{})},
     body:isFile?data:JSON.stringify(data)});
-  for(const [name,profile,rows] of [['bottom.png','sRGB Profile.icc',lower],['front.png','Display P3.icc',upper],['untagged.png',null,upper]]){
+  for(const [name,profile,rows] of [['bottom.png','sRGB Profile.icc',lower],['front.png','Display P3.icc',upper],['untagged.png',null,upper],
+     ...(stacked?[['middle.png','sRGB Profile.icc',middle],['top.png','Display P3.icc',top]]:[])] ){
    const f=path.join(c.store,name);png(f,profile?path.join(mac,profile):'',rows);const orig=fs.readFileSync(f);
    originals.push(orig);
    const r=await request('assets',orig,name);assert.equal(r.status,201,await r.clone().text());assets.push((await r.json()).asset);
@@ -61,6 +78,13 @@ with open(sys.argv[1],'wb') as f:
    tracks:[{id:'a',name:'sRGB',type:'visual'},{id:'b',name:'P3',type:'visual'}],
    clips:[{id:'lo',trackId:'a',kind:'image',assetId:assets[0].id,start:0,duration:1},
     {id:'hi',trackId:'b',kind:'image',assetId:assets[1].id,start:0,duration:1,x:.5+edge/w,y:.5+edge/h}]};
+  if(stacked){
+   for(const [name,asset,opacity] of [['middle',assets[3],.37],['top',assets[4],.43]]){
+    spec.tracks.push({id:name,name,type:'visual'});
+    spec.clips.push({id:name,trackId:name,kind:'image',assetId:asset.id,start:0,duration:1,
+      x:.5+edge/w,y:.5+edge/h,opacity});
+   }
+  }
   assert.ok((await request('save',spec)).ok);
   const savedPath=path.join(c.store,'projects',id+'.cutstudio.json'),saved=fs.readFileSync(savedPath);
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
@@ -77,7 +101,7 @@ with open(sys.argv[1],'wb') as f:
    const ctx=canvas.getContext('2d',{colorSpace:'srgb'});ctx.drawImage(image,0,0);
    return [...ctx.getImageData(3*160+80,360,1,1).data];
   });
-  const visual=oracle(lower[3],upper[3]).map(x=>Math.round(x/257));
+  const visual=reference(3).map(x=>Math.round(x/257));
   assert.ok(screen.every((x,i)=>Math.abs(x-visual[i])<=1),JSON.stringify({screen,visual}));
   const visibleProof=await result.buffer();
   await p.click('#save-still-format');
@@ -91,7 +115,7 @@ with open(sys.argv[1],'wb') as f:
   assert.deepEqual(fs.readFileSync(icc),fs.readFileSync(path.join(mac,'sRGB Profile.icc')));
   const bytes=execFileSync(ff,['-v','error','-i',output,'-frames:v','1','-pix_fmt','rgba64be','-f','rawvideo','-'],{maxBuffer:8*1024*1024});
   const pixel=(x,y)=>Array.from({length:4},(_,j)=>bytes.readUInt16BE((y*w+x)*8+j*2));
-  const measured=upper.map((_,i)=>pixel(i*step+80,360)),expected=upper.map((f,i)=>oracle(lower[i],f));
+  const measured=upper.map((_,i)=>pixel(i*step+80,360)),expected=upper.map((_,i)=>reference(i));
   let worst=0;
   for(let j=0;j<8;j++){
    assert.equal(measured[j][3],expected[j][3],'full alpha word');
@@ -99,11 +123,11 @@ with open(sys.argv[1],'wb') as f:
    assert.deepEqual(pixel(j*step+80,4),lower[j],'untouched sRGB-only row');
   }
   assert.ok(worst<=1,JSON.stringify({measured,expected,worst}));
-  assert.ok(Math.abs(measured[0][0]-oracle(lower[0],upper[0],true)[0])>1200,'must clip only after linear blend');
-  assert.equal(measured[5][0]+4,measured[6][0],'sub-8-bit word differences must survive');
+  assert.ok(Math.abs(measured[0][0]-reference(0,true)[0])>(stacked?500:1200),'must clip only after linear blend');
+  if(!stacked)assert.equal(measured[5][0]+4,measured[6][0],'sub-8-bit word differences must survive');
   assert.deepEqual(pixel(0,360),lower[0],'integer placement edge');
   assert.deepEqual(measured[4],[0,0,0,0],'undefined hidden overlap normalized');
-  for(const patch of [{assetId:assets[2].id},{x:.5003},{opacity:.8},{rotation:5},{blendMode:'multiply'}]){
+  for(const patch of [{assetId:assets[2].id},{x:.5003},{rotation:5},{blendMode:'multiply'}]){
    const invalid={...spec,clips:[spec.clips[0],{...spec.clips[1],...patch}]};
    assert.equal((await request('srgb16-linear-frame',{project:invalid,frame:0})).status,400);
   }
@@ -112,6 +136,6 @@ with open(sys.argv[1],'wb') as f:
   for(const [i,asset] of assets.entries())assert.deepEqual(fs.readFileSync(path.join(c.store,'media',asset.id+'.png')),originals[i]);
   assert.deepEqual(c.errors,[]);
   console.log(JSON.stringify({actualMacDownload:true,RGBA16:true,patches:8,worstCodeValue:worst,
-    alphaWordsExact:true,proofClipsOnlyAtEnd:true,untouchedSRGBWords:true,screenMatchesSavedProof:true}));
+    alphaWordsExact:true,proofClipsOnlyAtEnd:true,untouchedSRGBWords:true,screenMatchesSavedProof:true,stackLayers:stacked?4:2}));
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
