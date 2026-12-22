@@ -362,6 +362,23 @@ class ProjectStore:
         return {**_public_edit(result),'durationFramesBefore':summary['durationFrames'],
                 'plannedDurationFrames':max([result['changes'][0]['sequenceOutFrame'],*retained])}
 
+    def preview_duplicate_clip(self, project_id, clip_id, target_start_frame, expected_revision):
+        """Predict a same-track copy into a vacant region; do not allocate an ID."""
+        from edit_preflight import preview_duplicate_clip
+        _id(project_id);_id(clip_id);_int(target_start_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            _fault('INVALID_REVISION')
+        with self._lock:
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if expected_revision!=summary['revision']:
+            _fault('REVISION_MISMATCH')
+        result=preview_duplicate_clip(project,{'projectId':project_id,'clipId':clip_id,
+                               'targetStartFrame':target_start_frame,'expectedRevision':expected_revision})
+        if not result['ok']:return result
+        return {**_public_edit(result),'clipCountBefore':summary['clipCount'],'plannedClipCount':summary['clipCount']+1,
+                'durationFramesBefore':summary['durationFrames'],
+                'plannedDurationFrames':max(summary['durationFrames'],result['changes'][0]['sequenceOutFrame'])}
+
     def preview_delete_clip(self, project_id, clip_id, expected_revision):
         """Predict removing one clip instance, without moving peers or removing media."""
         from edit_preflight import preview_delete_clip

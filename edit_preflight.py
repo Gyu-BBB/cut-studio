@@ -14,6 +14,9 @@ _MOVE_FIELDS = frozenset(('projectId','clipId','targetStartFrame','expectedRevis
 _DELETE_FIELDS = frozenset(('projectId','clipId','expectedRevision'))
 _TRIM_FIELDS = frozenset(('projectId','clipId','startFrame','endFrameExclusive','expectedRevision'))
 _MESSAGES = {
+    'BAD_DUPLICATE_REQUEST': 'Supply exact IDs, an integer destination start and expected revision.',
+    'DUPLICATE_RANGE_INVALID': 'Copy must stay within the timeline limit.',
+    'DUPLICATE_OVERLAP': 'Copy would overlap a clip on the same track.',
     'BAD_MOVE_REQUEST': 'Supply the exact project ID, clip ID, integer destination start and expected revision.',
     'MOVE_RANGE_INVALID': 'Move must change the start and stay within the timeline limit.',
     'MOVE_OVERLAP': 'The destination overlaps another clip on the same track.',
@@ -138,12 +141,18 @@ def preview_move_clip(project, request):
     return _preview_media_edit(project, request, mode='move')
 
 
+def preview_duplicate_clip(project, request):
+    """Preview copying a clip to an empty interval without allocating a new ID."""
+    return _preview_media_edit(project, request, mode='duplicate')
+
+
 def _preview_media_edit(project, request, *, mode):
     fields,bounds,bad = {
         'split':(_FIELDS,('atFrame',),'BAD_REQUEST'),
         'trim':(_TRIM_FIELDS,('startFrame','endFrameExclusive'),'BAD_TRIM_REQUEST'),
         'delete':(_DELETE_FIELDS,(),'BAD_DELETE_REQUEST'),
         'move':(_MOVE_FIELDS,('targetStartFrame',),'BAD_MOVE_REQUEST'),
+        'duplicate':(_MOVE_FIELDS,('targetStartFrame',),'BAD_DUPLICATE_REQUEST'),
     }[mode]
     if (type(request) is not dict or set(request) != fields or not _id(request.get('projectId'))
         or not _id(request.get('clipId'))
@@ -209,20 +218,20 @@ def _preview_media_edit(project, request, *, mode):
         at = request['atFrame']
         if not start < at < end:
             return _error('FRAME_NOT_INTERIOR')
-    if mode=='move':
+    if mode in ('move','duplicate'):
         move_in=request['targetStartFrame']
         move_out=move_in+length
-        if move_in==start or move_out>_MAX_SECONDS*fps:
-            return _error('MOVE_RANGE_INVALID')
+        if (mode=='move' and move_in==start) or move_out>_MAX_SECONDS*fps:
+            return _error('MOVE_RANGE_INVALID' if mode=='move' else 'DUPLICATE_RANGE_INVALID')
         for peer in clips.values():
-            if peer is clip or peer.get('trackId')!=tid:
+            if (mode=='move' and peer is clip) or peer.get('trackId')!=tid:
                 continue
             peer_in=_frame(peer.get('start'),fps)
             peer_len=_frame(peer.get('duration'),fps)
             if peer_in is None or peer_len is None or peer_len<1 or peer_in+peer_len>_MAX_SECONDS*fps:
                 return _error('BAD_SNAPSHOT')
             if move_in < peer_in+peer_len and peer_in < move_out:
-                return _error('MOVE_OVERLAP')
+                return _error('MOVE_OVERLAP' if mode=='move' else 'DUPLICATE_OVERLAP')
     if _uses_transition(clip, clips.values(), fps, start, end):
         return _error('TRANSITION_UNSUPPORTED')
     if (any(clip.get(k) for k in ('motionKeys','transformKeys','maskKeys'))
@@ -234,12 +243,18 @@ def _preview_media_edit(project, request, *, mode):
     if audio_fx and (not isinstance(audio_fx,dict) or
        any(not isinstance(options,dict) or options.get('enabled') is True for options in audio_fx.values())):
         return _error('AUDIO_EFFECT_UNSUPPORTED')
-    if mode=='split' and len(clips)>=180:
+    if mode in ('split','duplicate') and len(clips)>=180:
         return _error('CLIP_LIMIT')
 
     def row(role, identifier, a, b, s):
         return {'role':role,'clipId':identifier,'kind':kind,'trackId':tid,'assetId':aid,
                 'sequenceInFrame':a,'sequenceOutFrame':b,'sourceInFrame':s,'sourceOutFrame':s+b-a}
+
+    if mode=='duplicate':
+        return {'ok':True,'kind':'duplicate_clip_preview','projectId':canonical['id'],'revision':revision,
+                'clipId':clip['id'],'fps':fps,'ripple':False,
+                'before':row('original',clip['id'],start,end,source),
+                'changes':[row('copied',None,move_in,move_out,source)]}
 
     if mode=='move':
         return {'ok':True,'kind':'move_clip_preview','projectId':canonical['id'],'revision':revision,
