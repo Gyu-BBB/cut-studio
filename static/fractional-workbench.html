@@ -1,17 +1,18 @@
 <!doctype html>
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>컷 스튜디오 · 29.97 fps 실험 편집</title>
+<title>컷 스튜디오 · 23.976 / 29.97 fps 실험 편집</title>
 <link rel="stylesheet" href="/nested-workbench.css">
 <script defer src="/timecode-calculator.js"></script>
 <script defer src="/fractional-workbench.js"></script>
 </head>
 <body><main>
-<header><h1 data-i18n="title">29.97 fps 실험 편집</h1><label>언어 / Language <select id="frac-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
-<p data-i18n="scope">30000/1001 · DF · 최대 4컷/120프레임. 같은 해상도의 Rec.709 H.264 MP4만 지원합니다. 소리가 있으면 48 kHz 스테레오 AAC와 5프레임 편집점을 사용하세요. 일반 편집기에서 열 수 없는 별도 실험 프로젝트입니다.</p>
+<header><h1 data-i18n="title">23.976 / 29.97 fps 실험 편집</h1><label>언어 / Language <select id="frac-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-i18n="scope">최대 4컷/120프레임. 같은 해상도·프레임 속도의 Rec.709 H.264 MP4와 48 kHz 스테레오 AAC만 지원합니다. 오디오 편집점은 23.976 NDF에서 매 프레임, 29.97 DF에서 5프레임 단위입니다. 일반 편집기에서 열 수 없는 별도 실험 프로젝트입니다.</p>
 <div class="bar">
 <label><span data-i18n="name">프로젝트 이름</span> <input id="frac-name" value="29.97 fps" maxlength="60"></label>
 <label><span data-i18n="size">해상도</span> <select id="frac-size"><option value="320x180">320×180</option><option value="640x360">640×360</option><option value="1280x720">1280×720</option></select></label>
+<label><span data-i18n="rate">프로젝트 프레임 속도</span> <select id="frac-rate"><option value="30000/1001">29.97 DF (30000/1001)</option><option value="24000/1001">23.976 NDF (24000/1001)</option></select></label>
 <button id="frac-new" type="button" data-i18n="create">빈 프로젝트 만들기</button>
 </div>
 <div class="bar">
@@ -21,8 +22,8 @@
 <section id="frac-project" hidden>
 <h2 id="frac-project-name"></h2>
 <p id="frac-clock"></p>
-<div class="bar"><label><span data-i18n="startTc">시퀀스 시작 타임코드 (DF)</span> <input id="frac-start-tc" maxlength="11" value="00:00:00;00"></label>
-<button id="frac-start-apply" type="button" data-i18n="startApply">표시 시계 적용</button></div>
+<div class="bar"><label><span data-i18n="startTc">시퀀스 시작 타임코드</span> <input id="frac-start-tc" maxlength="11" value="00:00:00;00"></label>
+<button id="frac-start-apply" type="button" data-i18n="startApply">시퀀스 타임코드 적용</button></div>
 <label><span data-i18n="asset">원본 미디어 가져오기</span> <input id="frac-upload" type="file" accept="video/mp4,.mp4"></label>
 <section id="frac-source-panel" hidden>
 <video id="frac-source-preview" width="320" height="180" controls playsinline preload="metadata"></video>
@@ -37,7 +38,7 @@
 <p id="frac-source-marks"></p>
 </section>
 <button id="frac-add" type="button" data-i18n="add">컷 추가</button>
-<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작 (DF)</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
+<table><thead><tr><th data-i18n="source">원본 미디어 ID</th><th data-i18n="time">시퀀스 시작</th><th data-i18n="trim">원본 시작 프레임</th><th data-i18n="length">길이 (프레임)</th><th data-i18n="change">순서/삭제</th></tr></thead>
 <tbody id="frac-cuts"></tbody></table>
 <div class="bar"><button id="frac-save" type="button" data-i18n="save">편집 저장</button>
 <button id="frac-render" type="button" data-i18n="render">저장 버전 미리보기·출력</button></div>

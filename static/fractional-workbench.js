@@ -1,10 +1,16 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'29.97 fps experimental editor',scope:'30000/1001 · drop frame · up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 only. Audio requires 48 kHz stereo AAC and five-frame boundaries. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start (DF)',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode (DF)',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks'};
+ const dict={title:'23.976 / 29.97 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97 DF. This separate project cannot be opened in the ordinary editor.',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks'};
  let project=null,busy=false,dirty=false,media=null,result=null,source=null;
- const tc=window.CutStudioTimecode, mode='2997-df', zero='00:00:00;00';
- const day=tc.toIndex('23:59:59;29',mode)+1;
+ const tc=window.CutStudioTimecode;
+ const rates={
+  '30000/1001':{mode:'2997-df',type:'DF',zero:'00:00:00;00',last:'23:59:59;29',ticks:30000,short:'2997',name:'29.97'},
+  '24000/1001':{mode:'23976-ndf',type:'NDF',zero:'00:00:00:00',last:'23:59:59:23',ticks:24000,short:'23976',name:'23.976'},
+ };
+ const profile=()=>rates[project?.frameRate??'30000/1001'];
+ const timecode=(base,n,{mode,last})=>tc.toLabel((tc.toIndex(base,mode)+n)%(tc.toIndex(last,mode)+1),mode);
+ const frameTime=(n,rate)=>n*1001/rates[rate].ticks;
  const korean=new Map([...document.querySelectorAll('[data-i18n]')].map(n=>[n.dataset.i18n,n.textContent]));
  const en=()=>$('language').value==='en',w=(ko,eng)=>en()?eng:ko;
  function status(ko,eng=ko){$('status').textContent=w(ko,eng);}
@@ -22,17 +28,17 @@
  }
  function changed(){dirty=true;videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');}
  function controls(){
-  for(const key of ['new','open','id','name','size'])$(key).disabled=busy;
+  for(const key of ['new','open','id','name','size','rate'])$(key).disabled=busy;
   $('upload').disabled=busy||!project;$('add').disabled=busy||!project||!media||project.cuts.length>=4||!selectedSourceRange();
   $('start-tc').disabled=$('start-apply').disabled=busy||!project;
   $('save').disabled=busy||!project||!dirty;
   $('render').disabled=busy||!project||dirty||project.cuts.length===0;
   document.querySelectorAll('#frac-cuts input,#frac-cuts button').forEach(e=>{e.disabled=busy;});
  }
- function labels(n){return tc.toLabel((tc.toIndex(project?.startTimecode??zero,mode)+n)%day,mode);}
+ function labels(n){return timecode(project?.startTimecode??profile().zero,n,profile());}
  function originalLabel(n){
   const base=source?.proof?.startTimecode;
-  return base?tc.toLabel((tc.toIndex(base,mode)+n)%day,mode):null;
+  return base?timecode(base,n,rates[source.proof.frameRate]):null;
  }
  function sourceTag(n){const label=originalLabel(n);return label?label+' · '+n:String(n);}
  function selectedSourceRange(){
@@ -44,8 +50,8 @@
  function visibleSourceFrame(){
   const v=$('source-preview');
   if(!source||source.pending!==null||v.seeking||source.pts===null)return null;
-  const frame=Math.round(source.pts*30000/1001);
-  return frame>=0&&frame<source.proof.frameCount&&Math.abs(source.pts-frame*1001/30000)<=.000002?frame:null;
+  const frame=Math.round(source.pts*rates[source.proof.frameRate].ticks/1001);
+  return frame>=0&&frame<source.proof.frameCount&&Math.abs(source.pts-frameTime(frame,source.proof.frameRate))<=.000002?frame:null;
  }
  function drawSource(){
   const n=visibleSourceFrame();
@@ -55,7 +61,7 @@
   $('source-next').disabled=busy||n===null||n>=source.proof.frameCount-1;
   if(!source)return;
   const info=n===null?w('검증된 표시 프레임을 기다리는 중…','Waiting for a verified presented frame…'):
-   sourceTag(n)+w(' · 원본 프레임',' · source frame')+(source.proof.startTimecode?' · DF':w(' · 원본 태그 없음',' · untagged source'));
+   sourceTag(n)+w(' · 원본 프레임',' · source frame')+(source.proof.startTimecode?' · '+rates[source.proof.frameRate].type:w(' · 원본 태그 없음',' · untagged source'));
   $('source-clock').textContent=info;
   $('source-marks').textContent='In: '+(source.in===null?'—':sourceTag(source.in))+' / Out: '+(source.out===null?'—':sourceTag(source.out));
   controls();
@@ -68,7 +74,7 @@
  }
  async function showSource(assetId){
   closeSource();
-  const proof=(await request('source',{assetId,width:project.width,height:project.height})).source;
+  const proof=(await request('source',{assetId,width:project.width,height:project.height,frameRate:project.frameRate})).source;
   const v=$('source-preview');
   const current={proof,in:null,out:null,pending:null,pts:null,timer:null,callback:null};
   source=current;media=assetId;v.src='/media/'+encodeURIComponent(assetId);
@@ -76,7 +82,7 @@
    const observe=(_now,meta)=>{
     if(source!==current)return;
     current.pts=meta.mediaTime;
-    if(current.pending!==null&&Math.abs(meta.mediaTime-current.pending*1001/30000)<=.000002){
+    if(current.pending!==null&&Math.abs(meta.mediaTime-frameTime(current.pending,current.proof.frameRate))<=.000002){
      clearTimeout(current.timer);current.pending=null;
     }
     drawSource();current.callback=v.requestVideoFrameCallback(observe);
@@ -93,7 +99,7 @@
   // Chromium may not present paused frames while the source is scrolled
   // out of view. Bring the source into view before making a labelled step.
   v.scrollIntoView({block:'nearest'});
-  requestAnimationFrame(()=>{if(source===current&&current.pending===n+delta)v.currentTime=(n+delta+.15)*1001/30000;});
+  requestAnimationFrame(()=>{if(source===current&&current.pending===n+delta)v.currentTime=frameTime(n+delta+.15,current.proof.frameRate);});
   drawSource();
  }
  $('source-preview').onerror=()=>{if(source){source.pts=null;drawSource();}};
@@ -113,13 +119,13 @@
    row.cells[1].textContent=labels(point)+' · '+point;
    point+=project.cuts[i].lengthFrames||0;
   });
-  $('clock').textContent='30000/1001 fps · '+point+w('프레임 · 끝점 ',' frames · exclusive Out ')+labels(point);
+  $('clock').textContent=project.frameRate+' fps · '+profile().type+' · '+point+w('프레임 · 끝점 ',' frames · exclusive Out ')+labels(point);
  }
  function draw(){
   $('project').hidden=!project;controls();
   if(!project)return;
   $('project-name').textContent=project.name+' · '+project.width+'×'+project.height+' · r'+project.revision;
-  $('start-tc').value=project.startTimecode??zero;
+  $('start-tc').value=project.startTimecode??profile().zero;
   $('cuts').replaceChildren();
   project.cuts.forEach((clip,index)=>{
    const row=$('cuts').insertRow();
@@ -148,7 +154,7 @@
   return blob?response.blob():response.json();
  }
  function replace(p){
-  videoClear();closeSource();project=p;dirty=false;$('id').value=p.id;
+  videoClear();closeSource();project=p;dirty=false;$('id').value=p.id;$('rate').value=p.frameRate;
   history.replaceState(null,'','?id='+encodeURIComponent(p.id));draw();
  }
  function run(action){return async()=>{
@@ -162,8 +168,8 @@
  $('new').onclick=run(async()=>{
   if(!discard())return;
   const [width,height]=$('size').value.split('x').map(Number);
-  const result=await request('new',{name:$('name').value.trim(),width,height});
-  replace(result.project);status('빈 29.97 fps 프로젝트를 만들었어요.','Created a blank 29.97 fps project.');
+  const result=await request('new',{name:$('name').value.trim(),width,height,frameRate:$('rate').value});
+  replace(result.project);status('빈 '+profile().name+' fps 프로젝트를 만들었어요.','Created a blank '+profile().name+' fps project.');
  });
  $('open').onclick=run(async()=>{
   if(!discard())return;
@@ -173,8 +179,8 @@
  $('start-apply').onclick=()=>{
   if(!project||busy)return;
   const label=$('start-tc').value.trim();
-  try{tc.toIndex(label,mode);}catch{status('올바른 DF 타임코드를 입력하세요.','Enter a valid drop-frame label.');return;}
-  if(label===(project.startTimecode??zero))return;
+  try{tc.toIndex(label,profile().mode);}catch{status('올바른 '+profile().type+' 타임코드를 입력하세요.','Enter a valid '+profile().type+' label.');return;}
+  if(label===(project.startTimecode??profile().zero))return;
   project.startTimecode=label;changed();
  };
  $('upload').onchange=run(async()=>{
@@ -185,7 +191,7 @@
    'Content-Type':'application/octet-stream'},body:file});
   const data=await response.json();if(!response.ok)throw Error(data.error);
   await showSource(data.asset.id);
-  status(w('미디어 등록: ','Media registered: ')+file.name+w(' · 컷 추가 후 저장하면 정속·색상·무음을 검증해요.',' · adding and saving a cut verifies rate, color and no audio.'));
+  status(w('미디어 등록: ','Media registered: ')+file.name+w(' · 컷 추가 후 저장하면 정속·색상·오디오 범위를 검증해요.',' · adding and saving a cut verifies rate, color and audio bounds.'));
  });
  $('add').onclick=()=>{
   if(busy||!media||!project||project.cuts.length>=4)return;
@@ -199,11 +205,11 @@
  });
  $('render').onclick=run(async()=>{
   if(dirty||!project)return;
-  videoClear();status('29.97 fps로 미리보기·출력 중…','Rendering at exact 29.97 fps…');
+  videoClear();status(profile().name+' fps로 미리보기·출력 중…','Rendering at exact '+profile().name+' fps…');
   const file=await request('render',{id:project.id,revision:project.revision},true);
   result=URL.createObjectURL(file);
   const audio=file.type==='video/quicktime';
-  $('download').download='fractional-2997.'+(audio?'mov':'mp4');
+  $('download').download='fractional-'+profile().short+'.'+(audio?'mov':'mp4');
   $('download').href=result;$('download').hidden=false;
   $('preview').onerror=()=>{
    $('preview').hidden=true;
@@ -211,8 +217,8 @@
      'This browser cannot preview the file. Download it to play it locally.');
   };
   $('preview').src=result;$('preview').hidden=false;
-  if(audio)status('검증된 29.97 fps PCM MOV를 만들었어요.','Verified the 29.97 fps PCM MOV.');
-  else status('검증된 29.97 fps MP4를 만들었어요.','Verified the 29.97 fps MP4.');
+  if(audio)status('검증된 '+profile().name+' fps PCM MOV를 만들었어요.','Verified the '+profile().name+' fps PCM MOV.');
+  else status('검증된 '+profile().name+' fps MP4를 만들었어요.','Verified the '+profile().name+' fps MP4.');
  });
  $('id').value=new URLSearchParams(location.search).get('id')||'';language();
 })();

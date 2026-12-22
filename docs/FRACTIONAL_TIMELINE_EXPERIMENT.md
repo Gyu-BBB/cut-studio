@@ -1,12 +1,12 @@
-# Native 29.97 fps project experiment
+# Native 23.976 / 29.97 fps project experiment
 
-This is a separate experimental editor, not a FPS toggle on an integer
-project. It stores a versioned project with the rational timebase
-`30000/1001` and integer frame-index source trims. Boundaries are exact
-fractions `frame * 1001 / 30000` seconds, never rounded milliseconds or
-nominal 30 fps. Adjacent cuts on the one supported video track form the
-timeline. The DF label is display only; it does not alter source frame
-sampling. Capture, saved revision and export all keep the same clock.
+This is a separate experimental editor, not an FPS toggle on an integer
+project. Its rational timebase is selected at creation: `24000/1001` NDF
+or `30000/1001` DF. Existing documents retain their saved rate. Boundaries
+are exact integer frame indices at `frame × 1001 ÷ numerator` seconds,
+never rounded milliseconds or nominal 24/30 fps. Adjacent cuts on one
+track form the timeline. The timecode label does not alter frame sampling.
+Capture, saved revision and export all keep the same clock.
 
 ## Isolated launch
 
@@ -20,7 +20,7 @@ CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_DATA="$scratch" python3 server.p
 
 Append `fractional-workbench.html` to the printed loopback URL. The routes
 and page are disabled unless the opt-in flag is exactly `1`. Select a
-resolution, create the blank project, import a matching original MP4,
+resolution and clock, create the blank project, import a matching original MP4,
 add a cut, set the source In and length in frames, and explicitly save.
 Copy the project ID to reopen. An output is generated only for a verified
 saved revision. Preview and Download use the same local output blob (MP4 for silent cuts,
@@ -34,7 +34,7 @@ MOV, the download remains available; it is not replaced by a silent preview.
   most 240 frames and 24 MiB. The output cap is 12 MiB.
 - Untouched original registered, square-pixel, progressive MP4 with one
   H.264 8-bit 4:2:0 video stream, explicit limited Rec.709 (primaries,
-  transfer and matrix), 30000/1001 constant rate verified across decoded
+  transfer and matrix), same constant rate as the saved project, verified across decoded
   frame timestamps and durations. A single optional AAC-LC audio stream
   is allowed: 48 kHz, stereo, sample zero start, certified priming and
   constant decoded sample continuity. Video and audio are not regenerated
@@ -47,7 +47,7 @@ MOV, the download remains available; it is not replaced by a silent preview.
   files/validators are not reused to interpret this schema. Older revisions
   cannot overwrite a newer edit. No new endpoint exposes arbitrary paths.
 - FFmpeg decodes/trims by exact integer frame, concatenates, then assigns
-  each output frame PTS in 1/30000 units at steps of 1001. Output is re-probed
+  each output frame PTS in 1/24000 or 1/30000 units at steps of 1001. Output is re-probed
   for exact shape/metadata/PTS/count and held in memory for download.
   Standard production profile selection or fractional multi-track rendering
   is not enabled.
@@ -68,24 +68,25 @@ The test creates an empty native document, makes two non-overlapping
 source trims, reopens and renders their 16 frames. It compares the actual
 decoded picture identities, exact duration 16016 ticks at 30000 Hz,
 browser preview and untouched source bytes. It also verifies stale
-revisions, unknown options, out-of-bounds / nonintegral trims, real audio
+revisions, unknown options, out-of-bounds / nonintegral trims, unsupported audio
 and variable-frame-rate sources, and the ordinary edit API's refusal. The
 ordinary project files and output directory remain untouched.
 
 ## Exact stereo audio
 
-At this timebase, one picture frame is **1601.6** 48 kHz sample intervals;
+At 29.97 fps, one picture frame is **1601.6** 48 kHz sample intervals;
 five frames align to exactly **8008** samples. With any audible cut, each
 cut length must be a multiple of five frames, and each audible cut's
 source In must also be a multiple of five. An off-lattice edit is rejected:
 there is no sample rounding or retiming of either clock. An originally
 silent cut in an audible project contributes the exact expected number of
-zero samples. An audible source cannot silently become a video-only cut.
+zero samples. An audible source cannot silently become a video-only cut. At 23.976 fps,
+each frame is exactly 2,002 samples; no five-frame restriction is needed.
 
 The encoder reads each selected AAC stream from sample zero, trims off
 only declared end padding, then slices the PCM24 data using the integer
-bounds and assembles the output. The MOV uses a 240 kHz movie clock
-common to the 30 kHz video and 48 kHz audio clocks. Output is decoded
+bounds and assembles the output. The MOV uses a common movie clock of 240 kHz at 29.97 or 48 kHz at
+23.976, exact for both the picture and sample clocks. Output is decoded
 again and must exactly match both the expected PCM24 bytes and declared
 audio duration before delivery. This preserves **decoded samples at
 24-bit precision**, not the original AAC packets.
@@ -99,9 +100,9 @@ It matches all 25 picture IDs and 40,040 stereo PCM samples against the
 decoded input slices and verifies the exact 8,008-sample silent section,
 Chrome MOV readiness, and rejection of off-lattice source or timeline edits.
 
-## Physical source frames and DF display
+## Physical source frames and timecode
 
-One native MP4 `tmcd` track is supported if its 29.97 DF start, sample
+One native MP4 `tmcd` track is supported if its 29.97 DF or 23.976 NDF start, sample
 extent and repeated video metadata agree and every physical picture
 frame is on the exact source clock. A lone label without the track is
 not accepted as proof. The workbench opens the registered original
@@ -114,15 +115,15 @@ required and Out must be after In. From saved rows, Open Source reopens
 that original without changing the cut. For a bound at the end of media,
 an editable frame count can include the final frame.
 
-A sequence can have a saved starting DF label different from its sources
+A sequence can have a saved starting label different from its sources
 and can wrap at midnight. The saved sequence start is written as a native
-drop-frame timecode track in both the silent MP4 and PCM MOV. The media
+timecode track (DF or NDF) in both the silent MP4 and PCM MOV. The media
 timeline itself still starts at zero and stores exact ticks. The renderer
 checks the track rate, label, extent, zero PTS and single, four-byte timecode
 sample against the saved start before returning any output. Source and
 sequence labels are independent. Ordinary desktop-app interchange is not
 verified. When an audible edit is saved, the original
-five-frame audio lattice restrictions still apply; a source mark is never
+audio lattice restrictions still apply; a source mark is never
 rounded to nearest audio sample.
 
 ```sh
@@ -136,3 +137,19 @@ decoded output frames with exact 1001-tick cadence and an independently
 read drop-frame timecode track sample at the intended start. Skipped DF labels
 are refused rather than normalized. This does not certify real-time source
 scrubbing or export any remote media.
+
+
+The 23.976 Chrome fixture uses actual frame markers across an hour
+boundary on a tagged AAC source and saves an independent sequence origin
+across midnight. Reopening and exporting verifies three selected picture
+IDs at 1001/24000 second spacing, all 6,006 stereo PCM24 samples at the
+exact offset, and the independent NDF timecode in the MOV. A two-frame
+silent cut also exports an exact linked timecode track in MP4. The app
+rejects rounded rates, native source/project mismatches and attempts to
+change an existing project's profile. This remains a single adjacent-cut
+experiment; no rate switching, 59.94 project, mixed rate or interchange
+support is implied.
+
+```sh
+CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_23976_browser.cjs
+```
