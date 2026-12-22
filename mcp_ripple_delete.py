@@ -15,44 +15,52 @@ def _validate(project_id,clip_id,track_id,expected_revision):
         raise ReadFault('INVALID_REVISION')
 
 
+def ordinary_ripple_clip(project,project_id,ident,expected_revision):
+    check=preview_delete_clip(project,{'projectId':project_id,'clipId':ident,
+                                        'expectedRevision':expected_revision})
+    if not check['ok']:raise ReadFault(check['error']['code'])
+    return check['before']
+
+
+def ripple_shifts(project,project_id,clip_id,track_id,expected_revision,fps,removed,left,pivot,delta,*,prefix):
+    if removed['trackId']!=track_id:raise ReadFault(f'{prefix}_TRACK_MISMATCH')
+    for t in project['tracks']:
+        if t['id']==track_id and t.get('role'):raise ReadFault(f'{prefix}_SPECIAL_ROLE')
+        if t['id']!=track_id and t.get('syncRipple'):raise ReadFault(f'{prefix}_SYNC_TRACK')
+    shifted=[]
+    for c in project['clips']:
+        matte=c.get('trackMatte')
+        if matte and (type(matte) is not dict or c['trackId']==track_id or matte.get('track')==track_id):
+            raise ReadFault(f'{prefix}_MATTE')
+        if c['id']==clip_id or c['trackId']!=track_id:continue
+        at,length=(_frame(c.get(k),fps) for k in ('start','duration'))
+        if at is None or length is None or length<1:raise ReadFault('BAD_SNAPSHOT')
+        if at<pivot and at+length>left:raise ReadFault(f'{prefix}_OVERLAP')
+        if at>=pivot:shifted.append((at,at+length,c['id']))
+    if len(shifted)>MAX_SHIFTED_CLIPS:raise ReadFault(f'{prefix}_LIMIT')
+    shifted.sort()
+    for a,b in zip(shifted,shifted[1:]):
+        if b[0]<a[1]:raise ReadFault(f'{prefix}_OVERLAP')
+    changes=[]
+    for at,end,ident in shifted:
+        before=ordinary_ripple_clip(project,project_id,ident,expected_revision)
+        changes.append({'clipId':ident,'fromFrame':at,'toFrame':at-delta,
+            'endFrameExclusive':end-delta,'sourceInFrame':before['sourceInFrame'],
+            'sourceOutFrameExclusive':before['sourceOutFrame']})
+    return changes
+
+
 class RippleDeleteStore(ProjectStore):
     def _plan_ripple_delete(self,project_id,clip_id,track_id,expected_revision):
         _validate(project_id,clip_id,track_id,expected_revision)
         summary,_,_,project=self._read(project_id,include_project=True)
         if summary['revision']!=expected_revision:raise ReadFault('REVISION_MISMATCH')
-        def native(ident):
-            check=preview_delete_clip(project,{'projectId':project_id,'clipId':ident,
-                                                'expectedRevision':expected_revision})
-            if not check['ok']:raise ReadFault(check['error']['code'])
-            return check['before']
-        removed=native(clip_id)
-        if removed['trackId']!=track_id:raise ReadFault('RIPPLE_DELETE_TRACK_MISMATCH')
-        for t in project['tracks']:
-            if t['id']==track_id and t.get('role'):raise ReadFault('RIPPLE_DELETE_SPECIAL_ROLE')
-            if t['id']!=track_id and t.get('syncRipple'):raise ReadFault('RIPPLE_DELETE_SYNC_TRACK')
+        removed=ordinary_ripple_clip(project,project_id,clip_id,expected_revision)
         fps=summary['fps']
         left,pivot=removed['sequenceInFrame'],removed['sequenceOutFrame']
         delta=pivot-left
-        shifted=[]
-        for c in project['clips']:
-            matte=c.get('trackMatte')
-            if matte and (type(matte) is not dict or c['trackId']==track_id or matte.get('track')==track_id):
-                raise ReadFault('RIPPLE_DELETE_MATTE')
-            if c['id']==clip_id or c['trackId']!=track_id:continue
-            at,length=(_frame(c.get(k),fps) for k in ('start','duration'))
-            if at is None or length is None or length<1:raise ReadFault('BAD_SNAPSHOT')
-            if at<pivot and at+length>left:raise ReadFault('RIPPLE_DELETE_OVERLAP')
-            if at>=pivot:shifted.append((at,at+length,c['id']))
-        if len(shifted)>MAX_SHIFTED_CLIPS:raise ReadFault('RIPPLE_DELETE_LIMIT')
-        shifted.sort()
-        for a,b in zip(shifted,shifted[1:]):
-            if b[0]<a[1]:raise ReadFault('RIPPLE_DELETE_OVERLAP')
-        changes=[]
-        for at,end,ident in shifted:
-            before=native(ident)
-            changes.append({'clipId':ident,'fromFrame':at,'toFrame':at-delta,
-                'endFrameExclusive':end-delta,'sourceInFrame':before['sourceInFrame'],
-                'sourceOutFrameExclusive':before['sourceOutFrame']})
+        changes=ripple_shifts(project,project_id,clip_id,track_id,expected_revision,fps,
+                              removed,left,pivot,delta,prefix='RIPPLE_DELETE')
         return {'ok':True,'kind':'ripple_delete_preview','projectId':project_id,'revision':expected_revision,
             'clipId':clip_id,'trackId':track_id,'fps':fps,'removeStartFrame':left,
             'removeEndFrameExclusive':pivot,'shiftByFrames':-delta,'shifted':changes,
