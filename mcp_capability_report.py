@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_package_only','approved_edl_output_only','approved_video_import_only','approved_png_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -53,6 +53,7 @@ MODES=(
     ('--approve-png-import',('apply_approved_png_import',),'approved_png_import_only',True,True,'One exact operator-staged transparent RGBA8 PNG with approved SHA256; no path or pixel data returned.'),
     ('--approve-audio-import',('apply_approved_audio_import',),'approved_audio_import_only',True,True,'MED-03: exact operator-staged canonical 48 kHz PCM16/24 mono/stereo WAV, at most 30 seconds. Byte-identical private registration, opaque technical receipt, no source path/data.'),
     ('--approve-video-import',('apply_approved_video_import',),'approved_video_import_only',True,True,'One operator-staged 16 MiB H.264 MP4 with exact approved SHA256, no caller path, media bytes or preview URL in reply.'),
+    ('--approve-edl-export',('apply_approved_edl_export',),'approved_edl_output_only',True,False,'Exact native single silent video track NDF hard-cut export, redacted and private; no source bytes or paths returned.'),
     ('--approve-project-package',('apply_approved_project_package',),'approved_package_only',True,True,'One exact saved revision and SHA256-approved registered MP4 in an owner-private native v1 archive; no output data or path returned.'),
     ('--approve-new-project',('apply_approved_new_project',),'approved_new_project_only',True,False,'One fixed 720p30 empty native project per explicit local startup in a private store; no overwrite or media use.'),
     ('--enable-mixed-transaction-preview',('preview_mixed_transaction',),'read_only',False,False,'Independent cuts and ordinary transform/audio/title alignment and color steps on one revision, up to eight total.'),
@@ -267,6 +268,7 @@ COVERAGE=(
     ('approved_edit_application','bounded','Exact standalone split, shortening trim, same-track move, duplicate, source-only slip, clip omission or one adjacent two-clip roll or three-clip slide in a new native copy only.'),
     ('native_track_rename','bounded','Exact operator-supplied label in a saved private copy only; no old or new label in tool results.'),
     ('native_track_lock','bounded','Exact native saved per-track lock or unlock in a private copy; never bypasses edit checks or changes rendering.'),
+    ('native_cmx3600_output','bounded','Approved private NDF hard-cut output with anonymous reel/source labels only; must relink manually, no effects, audio or DF.'),
     ('native_fractional_clock','bounded','Native 23.976 NDF and 29.97/59.94 DF program addresses on one exact saved snapshot; no physical source clock, write or output.'),
     ('native_protected_nested_structure','bounded','Exact protected native nested graph diagnostics only, no edit, render, registered media reads or labels.'),
     ('native_autosave_recovery_copy','bounded','One saved and owner-private autosave revision, same registered assets and plain trims only; no overwrite, slot deletion or media opens.'),

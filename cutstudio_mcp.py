@@ -4212,6 +4212,19 @@ class ApprovedVideoImportReceipt(TypedDict):
     height: int
 
 
+class ApprovedEDLResult(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_native_ndf_edl']
+    projectId: ProjectId
+    revision: Revision
+    artifactId: FractionalProjectId
+    sha256: NativeNestedRevision
+    fps: Literal[24,25,30]
+    cutCount: int
+    published: Literal[True]
+    redactedLabels: Literal[True]
+
+
 class ApprovedPackageArguments(TypedDict):
     project_id: ProjectId
     expected_revision: Revision
@@ -4265,6 +4278,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AUDIO_IMPORT_ARGUMENTS'),
         'apply_approved_video_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VIDEO_IMPORT_ARGUMENTS'),
+        'apply_approved_edl_export': (TypeAdapter(ApprovedPackageArguments),
+            ApprovedPackageArguments.__required_keys__, 'INVALID_EDL_ARGUMENTS'),
         'apply_approved_project_package': (TypeAdapter(ApprovedPackageArguments),
             ApprovedPackageArguments.__required_keys__, 'INVALID_PACKAGE_ARGUMENTS'),
         'apply_approved_new_project': (TypeAdapter(NewProjectArguments),
@@ -4732,6 +4747,7 @@ def create_server(
     allow_sdr_white_balance_preview=False,
     allow_sdr_white_balance_copy=False,
     allow_new_project=False,
+    allow_edl=False,
     allow_package=False,
     allow_audio_import=False,
     allow_video_import=False,
@@ -4940,6 +4956,7 @@ def create_server(
         allow_sdr_white_balance_preview,
         allow_sdr_white_balance_copy,
         allow_new_project,
+        allow_edl,
         allow_package,
         allow_audio_import,
         allow_video_import,
@@ -5040,6 +5057,7 @@ def create_server(
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
         'Cut Studio Approved Preview Recovery' if allow_preview_recovery else
         'Cut Studio Approved Video Import' if allow_video_import else
+        'Cut Studio Approved Private EDL' if allow_edl else
         'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
         'Cut Studio Approved SDR White Balance Copy' if allow_sdr_white_balance_copy else
@@ -5644,6 +5662,17 @@ def create_server(
         def apply_approved_video_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedVideoImportReceipt:
             """Register one explicit operator-staged browser-native MP4, without returning contents."""
             try:return store.apply_approved_video_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_edl:
+        from mcp_approved_edl import ApprovedEDLStore
+        if not isinstance(store,ApprovedEDLStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_edl_export(project_id:ProjectId,expected_revision:Revision)->ApprovedEDLResult:
+            """Publish one exact saved cut-only NDF CMX3600 file privately with redacted labels."""
+            try:return store.apply_approved_edl_export(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_package:
@@ -7737,6 +7766,8 @@ def main():
     modes.add_argument('--approve-video-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged MP4 whose exact SHA256 was approved.')
+    modes.add_argument('--approve-edl-export',nargs=2,action='append',metavar=('PROJECT','REVISION'),
+                       help='Approve one private redacted CMX3600 NDF hard-cut export at an exact saved revision.')
     modes.add_argument('--approve-project-package',nargs=4,action='append',
                        metavar=('PROJECT_ID','REVISION','ASSET_ID','SOURCE_SHA256'),
                        help='One exact saved project with one approved private registered MP4 original.')
@@ -8267,6 +8298,10 @@ def main():
             if len(args.approve_video_import)!=1:
                 raise ReadFault('INVALID_VIDEO_IMPORT_APPROVAL')
             store=ApprovedVideoImportStore(args.data_root,tuple(args.approve_video_import[0]))
+        elif args.approve_edl_export is not None:
+            from mcp_approved_edl import ApprovedEDLStore
+            if len(args.approve_edl_export)!=1:raise ReadFault('INVALID_EDL_APPROVAL')
+            store=ApprovedEDLStore(args.data_root,tuple(args.approve_edl_export[0]))
         elif args.approve_project_package is not None:
             from mcp_approved_package import ApprovedPackageStore
             if len(args.approve_project_package)!=1:
@@ -9127,6 +9162,7 @@ def main():
                       allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,
                       allow_video_import=args.approve_video_import is not None,
+                      allow_edl=args.approve_edl_export is not None,
                       allow_package=args.approve_project_package is not None,
                       allow_new_project=args.approve_new_project is not None,
                       allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
