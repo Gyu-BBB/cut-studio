@@ -24,6 +24,17 @@ class WebmTiming(unittest.TestCase):
         doc['streams'][1]['sample_rate']='44100'
         self.assertFalse(clock.eligible(doc,'.webm'))
 
+    def test_stem_sample_grid_and_audio_only_metadata(self):
+        doc=self.fixture()
+        doc['streams']=doc['streams'][1:]
+        self.assertTrue(clock.eligible_audio(doc,'.webm'))
+        self.assertFalse(clock.eligible(doc,'.webm'))
+        self.assertFalse(clock.eligible_audio(doc,'.ogg'))
+        for rate,step in [(24,2000),(25,1920),(30,1600),(50,960),(60,800)]:
+            self.assertEqual(clock.audio_trim(31,9,rate),f'atrim=start_sample={31*step}:end_sample={40*step},asetpts=N/SR/TB,')
+        doc['format']['start_time']='0.058'
+        self.assertFalse(clock.eligible_audio(doc,'.webm'))
+
     def test_decode_audio_clock_checked_before_sample_trims(self):
         frames=[{'best_effort_timestamp':0,'nb_samples':648},{'best_effort_timestamp':14,'nb_samples':960},
                 {'best_effort_timestamp':34,'nb_samples':960}]

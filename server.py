@@ -616,7 +616,10 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     shutil.copyfile(source,target)
     asset={'id':id_,'name':slug(name),'type':kind,'duration':round(duration,6) if kind!='image' else 5.0,
            'width':width,'height':height,'hasAudio':audio,'url':'/media/'+quote(id_),'filename':filename}
-    native_webm=kind=='video' and webm_clock.eligible(d,ext) and (not audio or webm_clock.audio_starts_at_zero(target,FFPROBE,file_input(ext)))
+    clock_shape=kind=='video' and webm_clock.eligible(d,ext)
+    native_audio=(clock_shape or kind=='audio' and webm_clock.eligible_audio(d,ext)) and audio and webm_clock.audio_starts_at_zero(target,FFPROBE,file_input(ext))
+    native_webm=clock_shape and (not audio or native_audio)
+    if kind=='audio' and native_audio:asset['nativeWebmAudioClock']=True
     if kind=='video':
         if native_webm:asset['nativeWebmClock']=True
         if source_df.original_mov_candidate(ext,d):asset['originalClockPreview']=True
@@ -1007,7 +1010,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         predecessor_adjustments=0
-        webm_prefix_cost=0
+        webm_prefix_cost=0; webm_audio_prefix_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence or stems else None) as temp:
             temp=Path(temp)
             result=temp/('result'+extension)
@@ -1068,7 +1071,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 visible=not audio_only and (c['opacity']>0 or 'opacity' in keys)
                 if kind=='text' and not visible:
                     continue
-                preroll=0;video_preroll=0;held_video=None; native_webm_cut=False
+                preroll=0;video_preroll=0;held_video=None; native_webm_cut=False; native_webm_samples=False
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
@@ -1092,15 +1095,22 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         cost=round((read_source+d)*240)*srcw*srch
                         if webm_prefix_cost+cost<=webm_clock.MAX_PREFIX_PIXELS:
                             webm_prefix_cost+=cost;native_webm_cut=True
+                    if (audio_only and isolated_assets is None and path.suffix.lower()=='.webm'
+                            and (a.get('nativeWebmClock') is True or a.get('nativeWebmAudioClock') is True)
+                            and rate==100 and hold is None and not reversed_video and not speed_curve and not c.get('reverseAudio')):
+                        audio_cost=round((source+d)*fps)
+                        if webm_audio_prefix_frames+audio_cost<=120*fps:
+                            webm_audio_prefix_frames+=audio_cost;native_webm_samples=True
                     if not audio_only and (reversed_video or speed_curve):
                         reverse_pixels+=srcw*srch*(round(d*fps)+(round(source*fps)%fps if speed_curve or c.get('reverseAudio') else 0))
                         if reverse_pixels>2*clip_retime.MAX_REVERSE_PIXELS:
                             raise ValueError(clip_retime.CURVE_LIMIT if speed_curve else clip_retime.REVERSE_LIMIT)
                     args+=file_input(path.suffix.lower())
+                    if native_webm_samples:args+=['-vn']
                     if isolated_assets is not None:args+=['-enable_drefs','0','-use_absolute_path','0','-c:v','h264','-c:a','aac']
                     # Keep a bounded prior frame when the requested source-in
                     # falls between VFR timestamps. Apply only to normal video.
-                    if not native_webm_cut and kind=='video' and isolated_assets is None and rate==100 and hold is None and not reversed_video and not speed_curve and read_source>0:
+                    if not (native_webm_cut or native_webm_samples) and kind=='video' and isolated_assets is None and rate==100 and hold is None and not reversed_video and not speed_curve and read_source>0:
                         preroll=min(.25,read_source)
                     if speed_curve:
                         seek,read_len,_=clip_retime.curve_input(c,fps)
@@ -1110,9 +1120,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         if seek:args+=['-ss',str(seek)]
                     else:
                         if kind=='image':args+=['-loop','1','-framerate',str(fps)]
-                        elif read_source>preroll and not native_webm_cut:args+=['-ss',f'{read_source-preroll:.6f}']
+                        elif read_source>preroll and not (native_webm_cut or native_webm_samples):args+=['-ss',f'{read_source-preroll:.6f}']
                         read_len=(max(.25,2/fps) if hold is not None else preroll+d*rate/100+.12)
-                    if native_webm_cut:read_len=read_source+d+.12
+                    if native_webm_cut or native_webm_samples:read_len=read_source+d+.12
                     args+=['-t',f'{read_len:.6f}','-i',str(path)]
                     video_preroll=preroll
                     if preroll and visible and not dynamic_grain:
@@ -1449,11 +1459,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
                     overlap_fades=crossfades.get(c['id'],[])
                     fades+=audio_crossfade.filter_suffix(overlap_fades)
-                    delay=f'{round(start*48000)}S' if overlap_fades or native_webm_cut else str(round(start*1000))
+                    delay=f'{round(start*48000)}S' if overlap_fades or native_webm_cut or native_webm_samples else str(round(start*1000))
                     tempo=(f'atrim=duration={d*rate/100:.6f},asetpts=PTS-STARTPTS,atempo={rate/100:.2f},apad,' if rate!=100 else '')
                     trim_source=(f'atrim=start_sample={round(source*48000)},asetpts=PTS-STARTPTS,' if native_webm_cut else
                                  f'atrim=start={preroll:.6f},asetpts=PTS-STARTPTS,' if preroll else '')
-                    graph.append(f'[{j}:a]{trim_source}{tempo}atrim=duration={d:.6f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
+                    trim_duration=f'atrim=duration={d:.6f},asetpts=PTS-STARTPTS,'
+                    if native_webm_samples:
+                        trim_source=webm_clock.audio_trim(round(source*fps),count,fps)
+                        trim_duration=''
+                    graph.append(f'[{j}:a]{trim_source}{tempo}{trim_duration}aformat=sample_rates=48000:channel_layouts=stereo{fx}{fades},adelay={delay}:all=1,volume={volume:.6f}[a{i}]')
                     if stems and stems.master_reference:
                         graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
                         stem_labels[c['trackId']].append(f'stema{i}')

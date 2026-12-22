@@ -9,6 +9,29 @@ MAX_PREFIX_PIXELS=300_000_000
 TIMEBASE=3_000_000  # divisible by WebM millisecond and every project frame rate
 
 
+def eligible_audio(info,ext):
+    if ext!='.webm':return False
+    try:
+        streams=info['streams'];fmt=info['format']
+        return (set(fmt['format_name'].split(','))=={'matroska','webm'}
+                and 0<Fraction(fmt['duration'])<=MAX_DURATION
+                and [s['codec_type'] for s in streams] in [['audio'],['video','audio']]
+                and _audio_params(streams[-1],Fraction(fmt['start_time'])))
+    except (KeyError,TypeError,ValueError,ZeroDivisionError):return False
+
+
+def _audio_params(a,origin):
+    return (a['codec_name']=='opus' and a['sample_rate']=='48000' and a['channels'] in (1,2)
+            and a['time_base']=='1/1000' and ((a['start_pts'],origin) in ((-7,Fraction(-7,1000)),(0,0))))
+
+
+def audio_trim(source_frame,count,fps):
+    # Current project FPS choices divide the native 48-kHz sample clock.
+    start=round(Fraction(source_frame*48000,fps))
+    end=round(Fraction((source_frame+count)*48000,fps))
+    return f'atrim=start_sample={start}:end_sample={end},asetpts=N/SR/TB,'
+
+
 def eligible(info,ext):
     if ext!='.webm':return False
     try:
@@ -26,9 +49,7 @@ def eligible(info,ext):
             return False
         origin=Fraction(fmt['start_time'])
         if len(streams)==1:return origin==0
-        a=streams[1]
-        return (a['codec_name']=='opus' and a['sample_rate']=='48000' and a['channels'] in (1,2)
-                and a['time_base']=='1/1000' and ((a['start_pts'],origin) in ((-7,Fraction(-7,1000)),(0,0))))
+        return _audio_params(streams[1],origin)
     except (KeyError,TypeError,ValueError,ZeroDivisionError):return False
 
 
