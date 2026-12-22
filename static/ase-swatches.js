@@ -120,6 +120,7 @@
   }
   const words={
     ko:{open:'Adobe 스와치',heading:'Adobe ASE·ACO 스와치',load:'ASE 또는 ACO 파일 열기',close:'닫기',cancel:'취소',use:'지원되는 색상 사용',apply:'팔레트 색상 선택',unnamed:'이름 없는 색상',group:'그룹',
+      export:'적용한 팔레트 ASE 저장',exportLimits:'현재 색상을 고정 RGB로 저장해요. 원래 색상 모델·정밀도, 빈 그룹과 글로벌·스폿 설정은 포함하지 않아요.',exported:'적용한 팔레트를 RGB ASE로 저장했어요.',
       none:'가져올 기존 또는 선택된 팔레트가 없어요.',loaded:'스와치 {0}개를 읽었어요.',saved:'이 브라우저에 팔레트를 저장했어요.',
       mem:'현재 창에만 팔레트를 보관했어요.',limits:'ASE: RGB와 Gray. ACO: RGB와 HSB(고정 sRGB로 변환). 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
       unsupported:'{0}: {1} 색 모델은 제외했어요.',spot:'{0}: 스폿 색은 제외했어요.',unknownType:'{0}: 지원하지 않는 색 유형이어서 제외했어요.',
@@ -129,6 +130,7 @@
       noSupported:'사용 가능한 RGB/Gray/HSB 색상이 없어요. 기존 팔레트는 바뀌지 않았어요.',emptyGroup:'이름 없는 그룹'
     },
     en:{open:'Adobe Swatches',heading:'Adobe ASE / ACO Swatches',load:'Open ASE or ACO file',close:'Close',cancel:'Cancel',use:'Use supported colors',apply:'Choose palette color',unnamed:'Unnamed color',group:'Group',
+      export:'Export applied palette as ASE',exportLimits:'Export current colors as fixed RGB. Original models or precision, empty groups, global links and spot settings are not included.',exported:'Exported the applied palette as RGB ASE.',
       none:'No saved or selected palette.',loaded:'Read {0} swatches.',saved:'Palette saved in this browser.',
       mem:'Palette is available in this window only.',limits:'ASE: RGB and Gray. ACO: RGB and HSB (converted to fixed sRGB). Spot colors are skipped; global colors are imported as fixed colors.',
       unsupported:'{0}: skipped unsupported {1} color model.',spot:'{0}: skipped a spot color.',unknownType:'{0}: skipped an unsupported color type.',
@@ -155,6 +157,54 @@
     const warnings=Array.isArray(value.warnings)?value.warnings.slice(0,128).filter(x=>x&&['unsupported','spot','unknownType','global','block','hsbFixed'].includes(x.code))
                   .map(x=>({code:x.code,name:namesafe(x.name),model:namesafe(x.model)})):[];
     return {groups,items,warnings,source:namesafe(value.source),more:Number.isInteger(value.more)?Math.max(0,Math.min(MAX_BLOCKS,value.more)):0};
+  }
+  function encode(value){
+    const current=safe(value);
+    if(!current?.items.length)throw Error('noSupported');
+    const groups=new Map(current.groups.map(g=>[g.id,g]));
+    const parts=[];
+    const number=(n,size)=>{const b=new Uint8Array(size),d=new DataView(b.buffer);
+      if(size===2)d.setUint16(0,n);else d.setUint32(0,n);return b;};
+    const tag=s=>Uint8Array.from([...s].map(c=>c.charCodeAt(0)));
+    function name(s){
+      const b=new Uint8Array(2+2*(s.length+1)),d=new DataView(b.buffer);
+      d.setUint16(0,s.length+1);
+      for(let i=0;i<s.length;i++)d.setUint16(2+i*2,s.charCodeAt(i));
+      // Avoid emitting a UTF-16 string this same tool would refuse on reimport.
+      try{decoder.decode(b.subarray(2,-2));}catch{throw Error('name');}
+      return b;
+    }
+    let blocks=0;
+    function append(type,...fields){
+      if(++blocks>MAX_BLOCKS)throw Error('limit');
+      parts.push(number(type,2),number(fields.reduce((n,b)=>n+b.length,0),4),...fields);
+    }
+    const open=[],emitted=new Set();
+    for(const item of current.items){
+      const target=[];
+      for(let id=item.group;id;id=groups.get(id).parent){
+        target.unshift(id);
+        if(target.length>MAX_NESTING)throw Error('limit');
+      }
+      let shared=0;
+      while(shared<open.length&&shared<target.length&&open[shared]===target[shared])shared++;
+      while(open.length>shared){append(0xc002);open.pop();}
+      for(const id of target.slice(shared)){
+        if(emitted.has(id))throw Error('groups');
+        append(0xc001,name(groups.get(id).name));
+        emitted.add(id);open.push(id);
+      }
+      const rgb=new Uint8Array(12),d=new DataView(rgb.buffer);
+      for(let i=0;i<3;i++)d.setFloat32(i*4,parseInt(item.hex.slice(1+2*i,3+2*i),16)/255);
+      append(1,name(item.name),tag('RGB '),rgb,number(2,2));
+    }
+    while(open.length){append(0xc002);open.pop();}
+    const header=[tag('ASEF'),number(1,2),number(0,2),number(blocks,4)], all=[...header,...parts];
+    const size=all.reduce((n,b)=>n+b.length,0);
+    if(size>MAX_BYTES)throw Error('limit');
+    const output=new Uint8Array(size);let index=0;
+    for(const b of all){output.set(b,index);index+=b.length;}
+    return output;
   }
   let palette=null, mounted=false;
   function language(){return words[document.documentElement.lang==='en'?'en':'ko'];}
@@ -207,15 +257,17 @@
     const summary=node('p');summary.setAttribute('role','status');
     const limits=node('p'), list=node('ul'), restrictions=node('ul'), actions=node('div');actions.className='ase-swatches-actions';
     const file=node('input');file.id='ase-swatches-file';file.type='file';file.accept='.ase,.aco,application/octet-stream';file.hidden=true;
-    const load=node('button'),close=node('button'),apply=node('button');
+    const load=node('button'),close=node('button'),apply=node('button'),save=node('button');
     load.id='ase-swatches-load';close.id='ase-swatches-close';apply.id='ase-swatches-apply';
-    for(const b of [load,close,apply])b.type='button';
-    actions.append(load,close,apply,file);dialog.append(heading,summary,limits,list,restrictions,actions);document.body.append(dialog);
+    save.id='ase-swatches-export';
+    for(const b of [load,close,apply,save])b.type='button';
+    actions.append(load,close,apply,save,file);dialog.append(heading,summary,limits,list,restrictions,actions);document.body.append(dialog);
     let selected=null,error='',status='',fetchId=0;
     function refresh(){
       button.textContent=text('open');heading.textContent=text('heading');limits.textContent=text('limits');
       load.textContent=text('load');close.textContent=text(selected?'cancel':'close');apply.textContent=text('use');
       apply.hidden=!selected;apply.disabled=!selected?.items.length;
+      save.hidden=!!selected||!!error||!palette?.items.length;save.textContent=text('export');save.title=text('exportLimits');
       const view=selected||palette;
       summary.textContent=error?text(error):status?text(status):view?(view.source?view.source+' · ':'')+text('loaded',view.items.length):text('none');
       list.replaceChildren();restrictions.replaceChildren();
@@ -251,6 +303,16 @@
       }
       refresh();
     });
+    save.addEventListener('click',()=>{
+      if(selected||error||!palette?.items.length||!window.confirm(text('exportLimits')))return;
+      try{
+        const bytes=encode(palette),url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+        const link=node('a');link.href=url;link.download='cut-studio-swatches.ase';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+        status='exported';
+      }catch(e){error=e.message;}
+      refresh();
+    });
     apply.addEventListener('click',()=>{
       if(!selected?.items.length)return;
       palette=selected;selected=null;error='';status='saved';
@@ -260,6 +322,6 @@
     new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     update();
   }
-  const api=Object.freeze({parse,parseAco,bind,mount});
+  const api=Object.freeze({parse,parseAco,encode,bind,mount});
   if(typeof window==='undefined'){if(typeof module!=='undefined')module.exports=api;}else window.CutStudioASE=api;
 })();

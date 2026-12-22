@@ -59,6 +59,27 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert.deepEqual(JSON.parse(await store()).items.map(x=>x.hex),expected);
    color='#f27a2a';swatch=3;
   }
+  if(process.env.CUT_STUDIO_REAL_ASE){
+   const pinned=process.env.CUT_STUDIO_REAL_ASE, input=fs.readFileSync(pinned);
+   assert.equal(crypto.createHash('sha256').update(input).digest('hex'),'42eb41b1dc5cc2fe3280f07cf78a14dddb8ce15fc0032033aac4cbc298eaca1e');
+   await read(pinned,'dc3a3a · #DC3A3A');
+   assert.ok(await p.$eval('#ase-swatches-export',b=>b.hidden));
+   await close('#ase-swatches-apply');
+   const exportDir=fs.mkdtempSync(path.join(c.store,'ase-output-'));
+   await (await p.createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:exportDir});
+   const saved=await store();
+   await p.click('#ase-swatches-export');
+   const ase=path.join(exportDir,'cut-studio-swatches.ase');
+   for(let i=0;i<150&&!fs.existsSync(ase);i++)await sleep(50);
+   assert.ok(fs.existsSync(ase));
+   assert.deepEqual(fs.readFileSync(ase),input);
+   assert.equal(await store(),saved);
+   await read(ase,'dc3a3a · #DC3A3A');
+   await close('#ase-swatches-apply');await close('#ase-swatches-close');
+   const applied=JSON.parse(await store());
+   assert.equal(applied.groups[0].name,'Palette');assert.equal(applied.items.length,14);
+   color='#dc3a3a';swatch=2;
+  }
   assert.deepEqual(requests,[]);record=false;
   await p.click('#add-text');
   const select='select[data-ase-for=color]';await p.waitForSelector(select);
