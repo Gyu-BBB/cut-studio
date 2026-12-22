@@ -54,3 +54,14 @@ Both pinned fixtures passed. This is **inspection-only** PST-03 coverage;
 application would need representative reference exports with single native
 effects, independently measured parameter units, timing-mode encodings and
 evaluated expected keyframe times/pixels at known target clip ranges.
+
+## Native mapping review
+Rechecked the exact pinned inputs before attempting application. Adobe CEP's
+only effect is Spherize with Radius 0 and no explicit unit. Zero radius is
+not a useful editable effect here, and Cut Studio's existing lens warp is
+not the same Spherize implementation. The independently published rotation
+presets omit UnitsString for the inspected rotation parameters, use stored
+nonlinear handles with undocumented editor mapping, and couple Motion with
+Opacity, Replicate, Gaussian Blur or Twirl. A single successful scalar
+readout cannot establish effect output, easing, anchor mapping or stack
+semantics. Both remain inspection-only; do not mark PST-03 complete.

@@ -64,22 +64,67 @@
     if(path.length)throw Error('groups');
     return {groups,items,warnings,more};
   }
+  function parseAco(raw){
+    const bytes=raw instanceof Uint8Array?raw:new Uint8Array(raw);
+    if(bytes.length>MAX_BYTES)throw Error('limit');
+    const r=new Reader(bytes), version=r.u16();
+    if(version!==1&&version!==2)throw Error('acoVersion');
+    const read=(version)=>{
+      const count=r.u16();
+      if(count===0||count>MAX_COLORS)throw Error('limit');
+      const rows=[];
+      for(let i=0;i<count;i++){
+        const fields=Array.from({length:5},()=>r.u16());
+        let name='';
+        if(version===2){
+          const n=r.u32();
+          if(n<1||n>MAX_NAME+1)throw Error('name');
+          const b=r.take(n*2);
+          if(b.at(-1)||b.at(-2))throw Error('name');
+          try{name=clean(decoder.decode(b.subarray(0,-2)));}catch{throw Error('name');}
+        }
+        rows.push({fields,name});
+      }
+      return rows;
+    };
+    let colors=read(version);
+    if(version===1&&r.space()){
+      if(r.u16()!==2)throw Error('acoVersion');
+      const named=read(2);
+      if(colors.length!==named.length||named.some((c,i)=>c.fields.some((n,j)=>n!==colors[i].fields[j])))throw Error('acoSections');
+      colors=named;
+    }
+    if(r.space())throw Error('acoSections');
+    const items=[],warnings=[];
+    let more=0;
+    const models={1:'HSB',2:'CMYK',7:'Lab',8:'Gray',9:'Wide CMYK'};
+    for(const {fields:[space,red,green,blue,reserved],name} of colors){
+      if(space!==0){
+        if(warnings.length<128)warnings.push({code:'unsupported',name,model:models[space]||'ID '+space});else more++;
+        continue;
+      }
+      if(reserved)throw Error('channel');
+      const hex='#'+[red,green,blue].map(n=>Math.round(n/257).toString(16).padStart(2,'0')).join('');
+      items.push({name,hex,group:0});
+    }
+    return {groups:[],items,warnings,more};
+  }
   const words={
-    ko:{open:'ASE 스와치',heading:'Adobe ASE 스와치',load:'ASE 파일 열기',close:'닫기',cancel:'취소',use:'지원되는 색상 사용',apply:'ASE 색상 선택',unnamed:'이름 없는 색상',group:'그룹',
+    ko:{open:'Adobe 스와치',heading:'Adobe ASE·ACO 스와치',load:'ASE 또는 ACO 파일 열기',close:'닫기',cancel:'취소',use:'지원되는 색상 사용',apply:'팔레트 색상 선택',unnamed:'이름 없는 색상',group:'그룹',
       none:'가져올 기존 또는 선택된 팔레트가 없어요.',loaded:'스와치 {0}개를 읽었어요.',saved:'이 브라우저에 팔레트를 저장했어요.',
-      mem:'현재 창에만 팔레트를 보관했어요.',limits:'지원: RGB와 Gray. 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
+      mem:'현재 창에만 팔레트를 보관했어요.',limits:'ASE: RGB와 Gray. ACO: RGB만. 스폿 색은 제외하고, 글로벌 색은 고정 색상으로만 가져옵니다.',
       unsupported:'{0}: {1} 색 모델은 제외했어요.',spot:'{0}: 스폿 색은 제외했어요.',unknownType:'{0}: 지원하지 않는 색 유형이어서 제외했어요.',
       global:'{0}: 글로벌 연결 없이 고정 색상으로 가져옵니다.',block:'알 수 없는 데이터 블록 {1}은 제외했어요.',more:'다른 안내 {0}개',
-      limit:'ASE 파일 또는 색상 수가 앱의 한도를 넘어요.',truncated:'ASE 파일이 잘렸거나 손상됐어요.',signature:'Adobe ASE 파일이 아니에요.',version:'ASE 1.0만 지원해요.',
+      limit:'파일 또는 색상 수가 앱의 한도를 넘어요.',truncated:'스와치 파일이 잘렸거나 손상됐어요.',signature:'Adobe ASE 파일이 아니에요.',version:'ASE 1.0만 지원해요.',acoVersion:'ACO 버전 1과 2만 지원해요.',acoSections:'ACO 색상 섹션이 서로 다르거나 뒷부분 형식을 읽을 수 없어요.',
       name:'일부 색상·그룹 이름의 형식이 올바르지 않아요.',groups:'ASE 그룹의 시작과 끝이 맞지 않아요.',channel:'색상 값이 올바르지 않아요.',blockLength:'ASE 데이터 길이가 맞지 않아요.',
       noSupported:'사용 가능한 RGB/Gray 색상이 없어요. 기존 팔레트는 바뀌지 않았어요.',emptyGroup:'이름 없는 그룹'
     },
-    en:{open:'ASE Swatches',heading:'Adobe ASE Swatches',load:'Open ASE file',close:'Close',cancel:'Cancel',use:'Use supported colors',apply:'Choose ASE color',unnamed:'Unnamed color',group:'Group',
+    en:{open:'Adobe Swatches',heading:'Adobe ASE / ACO Swatches',load:'Open ASE or ACO file',close:'Close',cancel:'Cancel',use:'Use supported colors',apply:'Choose palette color',unnamed:'Unnamed color',group:'Group',
       none:'No saved or selected palette.',loaded:'Read {0} swatches.',saved:'Palette saved in this browser.',
-      mem:'Palette is available in this window only.',limits:'Supported: RGB and Gray. Spot colors are skipped; global colors are imported as fixed colors.',
+      mem:'Palette is available in this window only.',limits:'ASE: RGB and Gray. ACO: RGB only. Spot colors are skipped; global colors are imported as fixed colors.',
       unsupported:'{0}: skipped unsupported {1} color model.',spot:'{0}: skipped a spot color.',unknownType:'{0}: skipped an unsupported color type.',
       global:'{0}: imported as a fixed color without global linking.',block:'Skipped unknown data block {1}.',more:'{0} additional notices',
-      limit:'The ASE file or number of colors is over the limit.',truncated:'The ASE file is incomplete or corrupted.',signature:'The file is not an Adobe ASE swatch file.',version:'Only ASE 1.0 is supported.',
+      limit:'The swatch file or number of colors is over the limit.',truncated:'The swatch file is incomplete or corrupted.',signature:'The file is not an Adobe ASE swatch file.',version:'Only ASE 1.0 is supported.',acoVersion:'Only ACO versions 1 and 2 are supported.',acoSections:'ACO color sections differ or contain unsupported trailing data.',
       name:'A swatch or group name is malformed.',groups:'ASE group boundaries do not match.',channel:'Invalid color channel value.',blockLength:'An ASE block has an invalid length.',
       noSupported:'No supported RGB/Gray swatches. The existing palette was not changed.',emptyGroup:'Unnamed group'
     }
@@ -152,7 +197,7 @@
     const heading=node('h2');heading.id='ase-swatches-title';
     const summary=node('p');summary.setAttribute('role','status');
     const limits=node('p'), list=node('ul'), restrictions=node('ul'), actions=node('div');actions.className='ase-swatches-actions';
-    const file=node('input');file.id='ase-swatches-file';file.type='file';file.accept='.ase,application/octet-stream';file.hidden=true;
+    const file=node('input');file.id='ase-swatches-file';file.type='file';file.accept='.ase,.aco,application/octet-stream';file.hidden=true;
     const load=node('button'),close=node('button'),apply=node('button');
     load.id='ase-swatches-load';close.id='ase-swatches-close';apply.id='ase-swatches-apply';
     for(const b of [load,close,apply])b.type='button';
@@ -186,7 +231,8 @@
       const current=++fetchId;selected=null;error=status='';
       try{
         if(f.size>MAX_BYTES)throw Error('limit');
-        const parsed=parse(await f.arrayBuffer());
+        const buffer=await f.arrayBuffer();
+        const parsed=/\.aco$/i.test(f.name)?parseAco(buffer):parse(buffer);
         if(current!==fetchId)return;
         selected={...parsed,source:namesafe(f.name)};
         if(!selected.items.length)error='noSupported';
@@ -205,6 +251,6 @@
     new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     update();
   }
-  const api=Object.freeze({parse,bind,mount});
+  const api=Object.freeze({parse,parseAco,bind,mount});
   if(typeof window==='undefined'){if(typeof module!=='undefined')module.exports=api;}else window.CutStudioASE=api;
 })();

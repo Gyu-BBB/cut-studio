@@ -5,3 +5,30 @@
 - Node QA: `node qa/ase_swatches_check.cjs` creates bounded synthetic binary fixtures covering nested group and Unicode, RGB/Gray channel values, unsupported color and special swatch notices, group truncation, invalid floats/channel values and oversize.
 - Isolated macOS Chrome tested real file picker, Korean/English dialogs, named grouped swatches, explicit supported-color confirmation, 5,290 true RGBA title pixels with RGB [51,51,153] in the actual transparent PNG export, Gray `#808080` in the brush picker, saved-palette retention after reload and rejected input not overwriting the previous palette. No page errors.
 - Format references: [Adobe's swatch exchange help](https://helpx.adobe.com/photoshop/desktop/adjust-color/choose-colors/share-color-swatches-between-applications.html) and [the swatch parser author's format implementation](https://github.com/nsfmc/swatch).
+
+## ACO RGB extension
+
+**Adobe Swatches** now also accepts Photoshop `.aco`: unnamed version 1,
+named version 2, and paired version 1+2 when all stored color records agree
+and in the same order. Named entries use the version 2 Unicode labels. ACO
+RGB16 uses nearest RGB8 rounding (`round(channel / 257)`). Every non-RGB
+ACO color, including Gray, CMYK and Lab, is explicitly skipped: this is not
+a Photoshop ICC color-space transformation. Extra trailing data or inconsistent
+paired records leave the previous palette intact. One local browser palette
+with explicit confirmation is still used; no file is uploaded.
+
+Source: [Adobe Photoshop File Formats Specification, Color Swatches and
+Color structure](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/).
+The independently distributed [CRAN swatches Tomorrow Night Eighties ACO](https://github.com/cran/swatches/blob/690dca5c3e8e9c58fa0421d8dc76fc7fe269ae19/inst/palettes/tomorrow_night_eighties.aco)
+is pinned to SHA-256
+`8290cf6478545f280a8af76c773598314c796339e5037c73fa5b6ca838bcd820`.
+The file is not checked in and its source code is not used.
+
+`node qa/aco_swatches_check.cjs` verifies documented layouts and fallback.
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_REAL_ACO=/tmp/aco-fixtures/cran.aco node qa/test_aco_swatches_browser.cjs`
+tests the real picker and palette. The external 12-swatch paired file
+imports six-digit red #F2777A; an actual saved/reopened title PNG contains
+5,290 opaque pixels with RGB [242,119,122]. Cancelling or choosing a mixed
+unsupported-only/inconsistent source cannot replace a previous palette.
+No browser request occurs during inspection or palette import. Photoshop
+editing or Premiere effects are not part of this check.
