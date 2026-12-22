@@ -100,5 +100,6 @@ print(json.dumps([[e.get('id'),len(e)] for e in root.findall('effect')]))
   assert.ok(rows.slice(4).every(([, ,control])=>Math.max(...control)-Math.min(...control)>45));
   assert.deepEqual(c.errors,[]);
   console.log('Mac Chrome Kdenlive fixed greyscale UI stock XML import/export/reimport, saved unrelated state unchanged; 12 sampled BT.709 patches, maximum RGB difference '+Math.max(...diffs)+'/255.');
+  if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')console.log('CUT_STOCK_REPORT '+JSON.stringify({case:'greyscale',roundtrip:true,metrics:{crossRGB:Math.max(...diffs)},atomicUnsupported:true}));
  }finally{await c.cleanup();}
 })().then(()=>process.exit(0)).catch(e=>{console.error(e);process.exit(1);});

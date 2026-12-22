@@ -71,6 +71,7 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   const originalPath=path.join(c.store,'projects',id+'.cutstudio.json');
   const original=JSON.parse(fs.readFileSync(originalPath)).clips[0];
   const originalEffects=original.effects||[];
+  const unchanged=fs.readFileSync(originalPath);
   const xml=path.join(__dirname,'fixtures','kdenlive-effect-stack-fixed.xml');
   const invalid=path.join(root,'unknown.xml');
   fs.writeFileSync(invalid,fs.readFileSync(xml,'utf8').replace('avfilter.vflip','avfilter.somethingElse'));
@@ -85,10 +86,10 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   };
   assert.equal((await load(invalid)).status(),400);
   await p.waitForFunction(()=>document.querySelector('#project-status').dataset.state==='error');
-  assert.equal(count,0);
+  assert.equal(count,0);assert.deepEqual(fs.readFileSync(originalPath),unchanged);
   assert.equal((await load(xml)).status(),200);
   await p.waitForFunction(()=>!document.querySelector('#kdenlive-stack-import').disabled);
-  assert.equal(count,1);
+  assert.equal(count,1);assert.deepEqual(fs.readFileSync(originalPath),unchanged);
   assert.equal(await p.$$eval('.fx-row',rows=>rows.length),originalEffects.length);
   const baselineCut=samples(await render()),baselineMlt=native('identity');
   accept=true;
@@ -148,6 +149,9 @@ print(json.dumps([[e.get('id'),{p.get('name'):p.text for p in e}] for e in root.
   assert.equal(await p.$eval('[data-fx-field=fromRed]',e=>e.value),'2');
   assert.ok(fs.readFileSync(path.join(c.store,'media',a.id+'.mp4')).equals(fs.readFileSync(src)));
   assert.deepEqual(c.errors,[]);
+  assert.ok(Math.max(...absolute)<=16,JSON.stringify(absolute));
   console.log(JSON.stringify({source:'serializer-derived Kdenlive effectgroup',ownReferenceErrorCutThenMlt:errors,absoluteEnginesDelta:Math.max(...absolute),cancelAndUnsupportedUnchanged:true,roundtrip}));
+  if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')console.log('CUT_STOCK_REPORT '+JSON.stringify({case:'orderedStack',roundtrip,metrics:{ownNativeRGB:errors[0],ownMltRGB:errors[1],crossRGB:Math.max(...absolute)},atomicUnsupported:true,cancelConfirmed:true}));
  }finally{await c.cleanup();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(0);})
+.catch(e=>{console.error(e);if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(1);process.exitCode=1;});

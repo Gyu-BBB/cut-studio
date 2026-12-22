@@ -146,18 +146,26 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   await p.click('[data-fx-type=binaryThreshold] .fx-enabled');
   const alphaBaseline=samples(await render(),'rgba');
   await p.click('[data-fx-type=binaryThreshold] .fx-enabled');
+  const alphaDeltas={};
   for(const invert of [false,true]){
+   const delta=[];
    if(invert){if(importStock)await stock('alpha-invert',128,true,true);else await p.click('[data-fx-field=binInvert]');}
    const alpha=samples(await render(),'rgba'),other=native('alpha-'+invert,png,128,true,invert);
    for(const [i,[x,y]] of points.entries()){
     const q=pixel(alpha,0,x,y,4),mq=pixel(other,0,x,y,4),expected=(i>=2)!==invert?255:0;
     assert.equal(q[3],pixel(alphaBaseline,0,x,y,4)[3],JSON.stringify({q:[...q],i}));
-    for(let j=0;j<3;j++)assert.ok(Math.abs(q[j]-expected)<=4&&Math.abs(mq[j]-expected)<=4,JSON.stringify({q:[...q],mq:[...mq],i,expected,invert}));
+    for(let j=0;j<3;j++){
+      delta.push(Math.abs(q[j]-mq[j]));
+      assert.ok(Math.abs(q[j]-expected)<=4&&Math.abs(mq[j]-expected)<=4,JSON.stringify({q:[...q],mq:[...mq],i,expected,invert}));
+    }
    }
+   alphaDeltas[invert?'invert':'normal']=Math.max(...delta);
    assert.equal(pixel(alpha,0,600,380,4)[3],0);
   }
   if(importStock)assert.equal(confirms,roundtrip?8:4);
   assert.deepEqual(c.errors,[]);
   console.log(JSON.stringify({importedStockEffectGroups:importStock,roundtrip,neutralThresholdEngineCodeDelta:stats,alpha:'exact classification at 127/128, normal/inverse, browser and decoded ProRes alpha verified'}));
+  if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')console.log('CUT_STOCK_REPORT '+JSON.stringify({case:'threshold',roundtrip,metrics:{luma128RGB:stats[128],luma132RGB:stats[132],alpha128NormalRGB:alphaDeltas.normal,alpha128InvertRGB:alphaDeltas.invert,nativeAlphaPreserve:0},atomicUnsupported:true}));
  }finally{await c.cleanup();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(0);})
+.catch(e=>{console.error(e);if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(1);process.exitCode=1;});

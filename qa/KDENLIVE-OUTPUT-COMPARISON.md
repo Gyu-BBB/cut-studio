@@ -47,3 +47,46 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_KDENLIVE_BUNDLE=/absolute/kdenlive.app 
   node qa/test_kdenlive_greyscale_browser.cjs
 python3 -B -m unittest qa.test_kdenlive_effect_stack
 ```
+
+### QA-02 고정 Kdenlive 프리셋 통합 검증
+
+```sh
+CUT_STUDIO_KDENLIVE_BUNDLE=/absolute/kdenlive.app \
+  PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin \
+  nice -n 12 node qa/check_kdenlive_stock_acceptance.cjs
+```
+
+설치된 별도 Kdenlive의 stock MLT에 알려진 서비스만 재생합니다.
+사용자가 제공한 XML을 서드파티 앱에 실행하지 않습니다. 승인·취소,
+저장·재열기, 실제 XML 다운로드·재가져오기와 영상/PCM 읽기를 짧은
+합성 자료와 격리된 Chrome/앱 저장소에서 순차로 수행합니다. 7개
+파서/직렬화 시험과 5개 브라우저 시험이 모두 성공해야
+`CUT_STOCK_ACCEPTANCE` 영수증을 출력합니다. 영수증에는 허용 최대 편차와
+실제 최대 편차가 각각 기록되며, 누락 항목·시간 초과·허용 편차 초과는
+실패입니다.
+
+| 범위와 독립 비교 | 맥에서 실제 최대 편차 | 허용 최대 |
+|---|---:|---:|
+| 좌우·상하 반전 각각 및 결합, stock과 8비트 휘도 | 0 / 0 / 0 | 각 3 |
+| 결합 반전의 자체 투명도, ProRes 알파와 원본 위치값 | 1 | 1 |
+| RGB 라우팅과 반전 순서, 각 엔진의 **자기 기준** RGB | Cut Studio 3 / MLT 2 | 각 4 |
+| 같은 스택의 두 엔진 **절대** RGB | 14 | 16 |
+| 흑백 임계값 128/132의 중성 휘도, stock과 RGB | 0 / 0 | 각 4 |
+| 알파 임계값 128 정상/반전의 RGB 분류, stock과 비교 | 0 / 0 | 각 8 |
+| 알파 임계값에서 자체 ProRes 알파 보존, 미적용본과 비교 | 0 | 0 |
+| 회색조, stock과 SDR RGB | 1 | 2 |
+| 고정 볼륨 0 / −6 / +3 dB, stock과 스테레오 PCM24 정수 샘플 | 0 / 1 / 2 | 각 3 |
+
+RGB·휘도·알파 값은 0–255 코드 편차입니다. PCM은 채널당 19,200개를
+전수 비교한 마스터 제한 **전** 스템 결과이며, 마스터 출력에 통상
+적용되는 제한기까지 포함한 비교가 아닙니다. 임계값의 stock 상호
+비교는 표시 색의 판정 기준이며, 알파 자체의 일치는 Cut Studio의
+원본 합성과 무효화 대조군 사이에서만 확인했습니다. 고정 볼륨
+두 엔진을 각각 원본×게인과 비교한 관측 편차도 영수증에 있습니다.
+
+지원하지 않는 항목(모르는 효과를 끼운 스택, 애니메이션 임계값, 회색조
+조절값, 애니메이션·정규화 볼륨)는 일부만 적용하지 않고 거부합니다.
+확인 창을 취소해도 기존 프로젝트가 유지되며, 지원하는 효과라도
+꺼진 항목이 들어 있으면 XML을 만들지 않습니다. 지원되는 고정 프리셋의
+정해진 합성 자료 비교 범위이며, 모든 색공간·모든 키프레임·Adobe·
+Kdenlive GUI 프로젝트 왕복·외부 플러그인 동작을 인증하지 않습니다.

@@ -117,5 +117,7 @@ with zipfile.ZipFile(sys.argv[1]) as f:
   assert.equal(asked,roundtrip?7:4);assert.ok(fs.readFileSync(path.join(c.store,'media',asset.id+'.wav')).equals(fs.readFileSync(source)));
   assert.deepEqual(c.errors,[]);
   console.log(JSON.stringify({roundtrip,observations}));
+  if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')console.log('CUT_STOCK_REPORT '+JSON.stringify({case:'volume',roundtrip,metrics:Object.fromEntries([0,-6,3].flatMap(db=>[[db+'dBcrossPCM24',observations[db].maxCross],[db+'dBnativePCM24',observations[db].maxApp],[db+'dBmltPCM24',observations[db].maxMlt]])),samplesPerChannel:count,atomicUnsupported:true}));
  }finally{await c.cleanup();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(0);})
+.catch(e=>{console.error(e);if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(1);process.exitCode=1;});

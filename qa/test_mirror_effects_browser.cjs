@@ -97,11 +97,15 @@ const pixel=(raw,ix,x,y,channels=1)=>raw.slice((ix*frameBytes+y*W+x)*channels,(i
   await p.waitForFunction(()=>document.querySelector('#viewer-canvas').getContext('2d').getImageData(240,180,1,1).data[2]>95);
   await p.click('#export-format-open');await p.click('input[value="prores4444Alpha"]');await p.click('#export-format-form button[type=submit]');
   const alpha=samples(await render(),'rgba');
+  const alphaDeltas=[];
   for(const [i,[x,y]] of points.entries()){
-   assert.ok(Math.abs(pixel(alpha,0,x,y,4)[3]-(50+(3-i)*60))<=1);
+   const delta=Math.abs(pixel(alpha,0,x,y,4)[3]-(50+(3-i)*60));
+   alphaDeltas.push(delta);assert.ok(delta<=1);
   }
   assert.equal(pixel(alpha,0,600,380,4)[3],0);
   assert.deepEqual(c.errors,[]);
   console.log('Cut Studio vs stock bundled Kdenlive MLT maximum luma code differences',stats,'; browser and decoded two-axis alpha verified.');
+  if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')console.log('CUT_STOCK_REPORT '+JSON.stringify({case:'mirror',metrics:{horizontalLuma:stats.horizontal,verticalLuma:stats.vertical,bothLuma:stats.both,nativeAlpha:Math.max(...alphaDeltas)}}));
  }finally{await c.cleanup();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(0);})
+.catch(e=>{console.error(e);if(process.env.CUT_STUDIO_STOCK_SERIAL==='1')process.exit(1);process.exitCode=1;});
