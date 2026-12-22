@@ -51,6 +51,8 @@ MODES=(
     ('--approve-reduce-batch-copy',('apply_approved_reduce_batch_copy',),'approved_copy_only',True,False,'One exact 1–8 step independent trim/omission batch in a new immutable-source project copy.'),
     ('--enable-title-size-preview',('preview_title_size',),'read_only',False,False,'Exact 16–240 px font size preview for an ordinary title without label disclosure.'),
     ('--approve-title-size-copy',('preview_title_size','apply_approved_title_size_copy'),'approved_copy_only',True,False,'One exact font size in a new project; no title text acceptance or disclosure.'),
+    ('--enable-title-alignment-preview',('preview_title_alignment',),'read_only',False,False,'Exact native title alignment preview (left, center or right), without disclosing text.'),
+    ('--approve-title-alignment-copy',('preview_title_alignment','apply_approved_title_alignment_copy'),'approved_copy_only',True,False,'One exact title alignment in a new private copy; no text input or exposure.'),
     ('--enable-title-color-preview',('preview_title_color',),'read_only',False,False,'Exact opaque six-digit RGB preview for an ordinary title without label disclosure.'),
     ('--approve-title-color-copy',('preview_title_color','apply_approved_title_color_copy'),'approved_copy_only',True,False,'One exact title RGB color in a new project; no title text acceptance or disclosure.'),
     ('--enable-audio-fades-preview',('preview_audio_fades',),'read_only',False,False,'Exact whole-frame fade-in/out pair, individually limited to half of an ordinary audio clip.'),
