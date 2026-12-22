@@ -5,6 +5,8 @@
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 원본은 트랙당 두 개까지 연결해요. 영상 컷은 두 개, 48kHz PCM16 WAV는 모노만 사용하면 네 개까지 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
+      stereo:'스테레오 원본 하나의 L/R 채널을 별도 오프라인 트랙으로 기록 (최대 2컷)',
+      pairedStereo:'효과나 게인이 없는 48 kHz PCM16 스테레오 WAV 원본 하나의 최대 2컷을 선택하세요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
@@ -20,6 +22,8 @@
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports two silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
+      stereo:'Write separate offline L/R tracks for one stereo original (up to two cuts)',
+      pairedStereo:'Choose up to two cuts from one registered 48 kHz stereo PCM16 WAV, with no effects or gain.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
@@ -55,6 +59,8 @@
       if(!good(dissolve)||dissolve<768||dissolve>5760000||hasGain||trackGain!==undefined)throw Error('structure');
       rows[0].push('linear_dissolve_samples');
     }
+    const paired=tracks?.audio?.pairedStereo===true;
+    if(paired)rows[0].push('paired_stereo_channels');
     let max=0;
     for(const [kind,unit,rate] of [['video','frame',fps],['audio','sample',48000]]){
       const t=tracks?.[kind],perFrame=rate/fps;
@@ -75,7 +81,7 @@
         if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
         cursor=end;priorSpan=span;index++;max=Math.max(max,end/perFrame);
         rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
-                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[])]);
+                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[]),...(hasGain?[linearGainPpm??'']:[]),...(trackGain!==undefined?[kind==='audio'?trackGain:'']:[]),...(dissolve!==undefined?[overlap?dissolve:'']:[]),...(paired?[kind==='audio'?'L/R':'']:[])]);
       }
     }
     if(max!==length)throw Error('structure');
@@ -93,7 +99,7 @@
     function labels(){
       $('open').textContent=$('heading').textContent=w().title;
       $('note').textContent=w().note;$('ack').textContent=w().ack;
-      $('save').textContent=w().save;
+      $('save').textContent=w().save;$('stereo-label').textContent=w().stereo;
       $('timing').textContent=w().timing;$('timing').title=w().timingHint;$('close').setAttribute('aria-label',w().close);tell(msg);
     }
     function buttons(){
@@ -114,7 +120,7 @@
       try{
         const response=await fetch('/api/exchange/aaf/export-offline',{method:'POST',headers:{
           'X-Cut-Studio':'local','Content-Type':'application/json',
-        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true})});
+        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true,...($('stereo').checked?{pairedStereo:true}:{})})});
         if(!response.ok){const data=await response.json();if(current===ticket)tell(data.reason||'structure');return;}
         const body=await response.blob();if(current!==ticket||!$('dialog').open)return;
         latest=body;saveBlob(body,'cut-studio-offline-cuts.aaf');

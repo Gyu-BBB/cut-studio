@@ -12,6 +12,9 @@ from importlib.util import module_from_spec, spec_from_file_location
 _gain_spec=spec_from_file_location('cut_studio_aaf_gain',Path(__file__).with_name('aaf_gain.py'))
 aaf_gain=module_from_spec(_gain_spec)
 _gain_spec.loader.exec_module(aaf_gain)
+_stereo_spec=spec_from_file_location('cut_studio_aaf_stereo',Path(__file__).with_name('aaf_stereo.py'))
+aaf_stereo=module_from_spec(_stereo_spec)
+_stereo_spec.loader.exec_module(aaf_stereo)
 
 FPS=(24,25,30)
 RATE=48_000
@@ -46,7 +49,7 @@ def pcm_metadata(d,kind,ext):
     return {'samples':n} if type(n) is int and 0<n<=86_400*RATE else None
 
 
-def ready(raw,validate):
+def ready(raw,validate,paired_stereo=False):
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
     fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin'}
@@ -58,6 +61,7 @@ def ready(raw,validate):
         group=[c for c in items if c.get('kind')==kind]
         if not 1<=len(group)<=MAX_CUTS[kind] or any(type(c.get('assetId')) is not str for c in group):
             raise ExportError('scope')
+        if kind=='audio' and paired_stereo and len(group)>2:raise ExportError('pairedStereo')
         if len({c['trackId'] for c in group})!=1:raise ExportError('scope')
     if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
         raise ExportError('scope')
@@ -158,6 +162,13 @@ def ready(raw,validate):
             if full!=old_full or len(sources)>MAX_SOURCES:raise ExportError('scope')
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
+    if paired_stereo:
+        audio=answer['tracks']['audio']
+        if (transition is not None or track_gain is not None or len(audio['sourceTotals'])!=1
+            or len(audio['cuts'])>2 or any(len(row)!=4 for row in audio['cuts'])
+            or any(assets[c['assetId']].get('aafStereoSource') is not True for c in project['clips'] if c['kind']=='audio')):
+            raise ExportError('pairedStereo')
+        audio['pairedStereo']=True
     if transition is not None:answer['tracks']['audio']['linearDissolveSamples']=transition[1]
     if track_gain is not None:answer['tracks']['audio']['trackGainPpm']=track_gain
     return answer
@@ -195,6 +206,9 @@ def write(aaf2,plan,target):
         f.content.mobs.append(comp)
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
             spec=plan['tracks'][kind]
+            if kind=='audio' and spec.get('pairedStereo') is True:
+                last=max(last,aaf_stereo.write(f,comp,spec)*fps//clock)
+                continue
             totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
             masters=[]
             for index,full in enumerate(totals):

@@ -716,6 +716,8 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if pcm:=aaf_export.pcm_metadata(d,kind,ext):
         asset['aafPcmSource']=pcm
         if primary_audio.get('channels')==1:asset['aafMonoSource']=True
+        if primary_audio.get('channels')==2 and primary_audio.get('channel_layout') in (None,'','unknown','stereo'):
+            asset['aafStereoSource']=True
     if eqpcm:=apple_eq_local.registration_proof(d,kind,ext):asset['appleEqPcmSource']=eqpcm
     metadata=source_metadata.from_probe(d,v,ext)
     if metadata:asset['sourceMetadata']=metadata
@@ -2225,9 +2227,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
-                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or set(raw)!={'project','acknowledgeOffline'}:
+                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo'} or type(raw.get('pairedStereo',False)) is not bool:
                     return self.payload(422,{'reason':'consent'})
-                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate))
+                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False)))
                 except aaf_export.ExportError as exc:return self.payload(422,{'reason':str(exc)})
                 self.send_response(200);self.safety();self.send_header('Content-Type','application/octet-stream')
                 self.send_header('Content-Disposition','attachment; filename="cut-studio-offline-cuts.aaf"')

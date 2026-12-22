@@ -14,6 +14,9 @@ from importlib.util import module_from_spec, spec_from_file_location
 _gain_spec=spec_from_file_location('cut_studio_aaf_gain',Path(__file__).with_name('aaf_gain.py'))
 aaf_gain=module_from_spec(_gain_spec)
 _gain_spec.loader.exec_module(aaf_gain)
+_stereo_spec=spec_from_file_location('cut_studio_aaf_stereo',Path(__file__).with_name('aaf_stereo.py'))
+aaf_stereo=module_from_spec(_stereo_spec)
+_stereo_spec.loader.exec_module(aaf_stereo)
 
 MAX_BYTES=4*1024**2
 MAX_MOBS=512
@@ -174,16 +177,20 @@ def offline_document(aaf2,p):
         if len(f.content.mobs) not in (5,7,9) or len(f.content.essencedata):
             raise InspectorError('offline')
         comp=list(f.content.compositionmobs())
-        if len(comp)!=1 or len(comp[0].slots)!=3:raise InspectorError('offline')
+        if len(comp)!=1 or len(comp[0].slots) not in (3,4):raise InspectorError('offline')
         composition=comp[0]
-        picture,sound,tc=composition.slots
+        slots_list=list(composition.slots)
+        picture,sound,tc=slots_list[0],slots_list[1],slots_list[-1]
+        paired_stereo=len(slots_list)==4
         def check(ok):
             if not ok:raise InspectorError('offline')
         fps=rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
         check(fps in (24,25,30))
         metas={}
         seen={uid(composition.mob_id)}
-        for slot,key,kind,clock in [(picture,'video','Picture',fps),(sound,'audio','Sound',48_000)]:
+        lanes=[(picture,'video','Picture',fps)]
+        if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
+        for slot,key,kind,clock in lanes:
             check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
             seq=slot.segment
             track_gain=None
@@ -264,6 +271,10 @@ def offline_document(aaf2,p):
             else:
                 metas[key]={**base,'cuts':cuts,'sources':[{k:v for k,v in x.items() if k in ('key','sourceTotal')}
                                                            for x in sources.values()]}
+        if paired_stereo:
+            check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit')))
+            check(len({s.slot_id for s in slots_list})==4)
+            metas['audio']=aaf_stereo.inspect(slots_list[1:3],fps,seen,check,rate,bounded,uid)
         check(len(seen)==len(f.content.mobs))
         ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']
                    for v in metas.values() for cuts in [v.get('cuts',[v])])

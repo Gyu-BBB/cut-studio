@@ -1,0 +1,141 @@
+'use strict';
+const {launch}=require('./test_audio_meter_browser.cjs'),assert=require('node:assert/strict'),
+ fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.CUT_STUDIO_AAF_PYTHON;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{timeout:15000});
+(async()=>{
+ assert.ok(py);
+ const c=await launch(),p=c.page;
+ await p.setViewport({width:1480,height:1200});
+ try{
+  const files=['picture.mp4','stereo.wav','mono.wav'].map(n=>path.join(c.store,n));
+  run(['-f','lavfi','-i','testsrc2=size=160x90:rate=25','-an','-t','1','-pix_fmt','yuv420p',
+    '-field_order','progressive','-color_range','tv','-colorspace','bt709','-color_primaries','bt709',
+    '-color_trc','bt709','-c:v','libx264','-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0',files[0]]);
+  run(['-f','lavfi','-i','aevalsrc=0.12*sin(2*PI*491*t)|0.27*sin(2*PI*823*t):s=48000:d=1','-c:a','pcm_s16le',files[1]]);
+  run(['-f','lavfi','-i','sine=frequency=613:sample_rate=48000:duration=1','-c:a','pcm_s16le',files[2]]);
+  const originals=files.map(f=>fs.readFileSync(f)),post=(route,body,name,extra={})=>fetch(c.info+'api/'+route,
+   {method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':Buffer.isBuffer(body)?
+    'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{}),...extra},
+    body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
+  const [video,stereo,mono]=await Promise.all(originals.map(async (b,i)=>{
+   const r=await post('assets',b,path.basename(files[i]));assert.equal(r.status,201,await r.clone().text());return (await r.json()).asset;
+  }));
+  assert.ok(stereo.aafStereoSource&&!stereo.aafMonoSource&&mono.aafMonoSource&&!mono.aafStereoSource);
+  const id='paired-stereo-test',project={id,name:id,version:1,width:1280,height:720,fps:25,assets:[video,stereo,mono],
+   tracks:[{id:'v',type:'visual'},{id:'a',type:'audio'}],clips:[
+    {id:'p',kind:'video',trackId:'v',assetId:video.id,start:0,sourceIn:0,duration:10/25},
+    {id:'s1',kind:'audio',trackId:'a',assetId:stereo.id,start:2/25,sourceIn:1/25,duration:2/25},
+    {id:'s2',kind:'audio',trackId:'a',assetId:stereo.id,start:6/25,sourceIn:7/25,duration:4/25}
+   ]};
+  for(const draft of [structuredClone(project),structuredClone(project),structuredClone(project)].map((p,i)=>{
+   if(i===0)p.clips[1].assetId=mono.id;
+   if(i===1)p.clips[1].volume=.5;
+   if(i===2)p.clips.push({...p.clips[1],id:'s3',start:11/25});
+   return p;
+  })){
+   const r=await post('exchange/aaf/export-offline',{project:draft,acknowledgeOffline:true,pairedStereo:true});
+   assert.equal(r.status,422);assert.ok(['pairedStereo','unsupported'].includes((await r.json()).reason));
+  }
+  assert.equal((await post('save',project)).status,200);
+  const saved=path.join(c.store,'projects',id+'.cutstudio.json'),before=fs.readFileSync(saved);
+  const dl=path.join(c.store,'downloads');fs.mkdirSync(dl);
+  const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
+  await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
+  await p.reload({waitUntil:'networkidle0'});await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
+  const download=async name=>{
+   const f=path.join(dl,name);
+   for(let i=0;i<100&&!fs.existsSync(f);i++)await wait(60);
+   assert.ok(fs.existsSync(f),name);return f;
+  };
+  await p.click('#aaf-export-open');
+  await p.waitForSelector('#aaf-export-dialog[open]',{timeout:5000});
+  await p.click('#aaf-export-stereo-label');
+  assert.equal(await p.$eval('#aaf-export-stereo',x=>x.checked),true);
+  await p.click('#aaf-export-approved');await p.click('#aaf-export-save');
+  const file=await download('cut-studio-offline-cuts.aaf');
+  const independent=JSON.parse(execFileSync(py,['-I','-B','-c',`
+import aaf2,json,sys
+with aaf2.open(sys.argv[1],'r') as f:
+ assert len(f.content.mobs)==5 and not list(f.content.essencedata)
+ m=next(f.content.compositionmobs()); assert len(m.slots)==4
+ report=[]
+ for channel in (1,2):
+  t=m.slots[channel]; assert t['PhysicalTrackNumber'].value==channel and t.edit_rate==48000
+  row=[]; pos=0
+  for step in t.segment.components:
+   if type(step).__name__=='Filler':row.append(['gap',pos,step.length])
+   else:
+    assert step.slot_id==channel and step.get('ChannelIDs',allkeys=False) is None
+    slot=step.mob.slots[channel-1]
+    assert slot['PhysicalTrackNumber'].value==channel
+    ref=slot.segment
+    src=ref.mob
+    assert ref.slot_id==channel and src.slots[channel-1]['PhysicalTrackNumber'].value==channel
+    d=src.descriptor
+    assert type(d).__name__=='MultipleDescriptor' and not list(d.locator) and len(d['FileDescriptors'])==2
+    pcm=d['FileDescriptors'][channel-1]
+    assert type(pcm).__name__=='PCMDescriptor' and not list(pcm.locator)
+    assert (pcm['LinkedSlotID'].value,pcm['Channels'].value,pcm['QuantizationBits'].value,pcm.length)==(channel,1,16,48000)
+    row.append(['cut',pos,step.length,step.start,str(src.mob_id)])
+   pos+=step.length
+  assert pos==t.segment.length==19200
+  report.append(row)
+ print(json.dumps(report))
+`,file],{encoding:'utf8'}));
+  assert.deepEqual(independent[0],independent[1]);
+  assert.deepEqual(independent[0].map(x=>x.slice(0,4)),[['gap',0,3840],['cut',3840,3840,1920],['gap',7680,3840],['cut',11520,7680,13440]]);
+  await p.click('#aaf-export-timing');
+  const csv=fs.readFileSync(await download('cut-studio-offline-aaf-timing.csv'),'utf8');
+  assert.deepEqual(csv.trim().split('\r\n').slice(-2).map(row=>row.split(',').at(-1)),['L/R','L/R']);
+  const raw=fs.readFileSync(file),checked=await post('exchange/aaf/relink-check',raw);
+  assert.equal(checked.status,200);const report=await checked.json();assert.equal(report.tracks.audio.pairedStereo,true);
+  const denied=await post('exchange/aaf/relink-plan',raw,null,
+    {'X-AAF-Approve':'1','X-AAF-Revision':report.revision,'X-AAF-Size':'1280x720','X-AAF-Video':video.id,'X-AAF-Audio':mono.id});
+  assert.equal(denied.status,422);assert.equal((await denied.json()).reason,'audio');
+  const asymmetric=path.join(dl,'offline-channel-shift.aaf');fs.copyFileSync(file,asymmetric);
+  execFileSync(py,['-I','-B','-c',`
+import aaf2,sys
+with aaf2.open(sys.argv[1],'rw') as f:
+ t=next(f.content.compositionmobs()).slots[2].segment
+ t.components[1].start+=1920
+`,asymmetric]);
+  const shift=await post('exchange/aaf/relink-check',fs.readFileSync(asymmetric));
+  assert.equal(shift.status,422);assert.equal((await shift.json()).reason,'offline');
+  await p.click('#aaf-export-close');await p.click('#aaf-relink-open');
+  await (await p.$('#aaf-relink-file')).uploadFile(file);
+  await p.waitForFunction(()=>document.querySelector('#aaf-relink-audio-info').textContent.includes('좌·우 채널'));
+  assert.equal(await p.$$eval('#aaf-relink-audio option',(xs,id)=>xs.some(o=>o.value===id),mono.id),false);
+  await p.select('#aaf-relink-video',video.id);await p.select('#aaf-relink-audio',stereo.id);
+  await p.click('#aaf-relink-confirm');await p.click('#aaf-relink-apply');
+  await p.waitForFunction(()=>document.querySelector('#project-name').value==='AAF cuts');
+  const newId=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));assert.notEqual(newId,id);
+  const reopened=JSON.parse(fs.readFileSync(path.join(c.store,'projects',newId+'.cutstudio.json')));
+  assert.equal(reopened.tracks.length,2);
+  assert.deepEqual(reopened.clips.filter(x=>x.kind==='audio').map(x=>[x.assetId,x.start,x.sourceIn,x.duration]),[
+   [stereo.id,2/25,1/25,2/25],[stereo.id,6/25,7/25,4/25]]);
+  await p.reload({waitUntil:'networkidle0'});
+  await p.waitForFunction(()=>document.querySelector('#project-name').value==='AAF cuts'&&document.querySelectorAll('.tl-clip').length===3);
+  async function pcm(draft){
+   const res=await post('render',{...draft,exportFormat:'wavPcm24'});assert.equal(res.status,202,await res.clone().text());
+   const {id}=await res.json();
+   for(let i=0;i<100;i++){
+    const row=await (await fetch(c.info+'api/render/'+id)).json();
+    if(row.state==='complete')return run(['-i',path.join(c.store,'exports',row.filename),'-f','s24le','-']);
+    assert.notEqual(row.state,'failed',JSON.stringify(row));await wait(70);
+   }throw Error('WAV render did not complete.');
+  }
+  const result=await pcm(reopened);assert.deepEqual(result,await pcm(project));assert.equal(result.length,19200*6);
+  const src=run(['-i',files[1],'-f','s16le','-']);
+  for(const [at,first,len] of [[3840,1920,3840],[11520,13440,7680]]){
+   for(let k=0;k<len;k++)for(let ch=0;ch<2;ch++){
+    const original=src.readInt16LE((first+k)*4+ch*2)*256/.97;
+    assert.ok(Math.abs(result.readIntLE((at+k)*6+ch*3,3)-original)<2);
+   }
+  }
+  assert.deepEqual(fs.readFileSync(saved),before);
+  assert.deepEqual(files.map(x=>fs.readFileSync(x)),originals);assert.deepEqual(c.errors,[]);
+  console.log('Mac Chromium stereo AAF: standard dual mono L/R slots and PCM descriptors, matched source/time spans, exact native stereo replay, asymmetric or mono relink refused.');
+ }finally{await c.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
