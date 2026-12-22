@@ -4,8 +4,76 @@ import os
 import stat
 from uuid import uuid4
 
-from edit_split_copy import split_copy
+from edit_split_copy import _reserved_ids, split_copy
 from mcp_read_store import MAX_BYTES, MAX_SECONDS, FPS, REVISION, SUFFIX, ProjectStore, ReadFault, _id, _int, _snapshot
+
+
+def _ensure_private_directory(fd):
+    try:
+        directory=os.fstat(fd)
+        if directory.st_uid==os.geteuid() and not directory.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return
+    except OSError:
+        pass
+    raise ReadFault('COPY_ROOT_NOT_PRIVATE')
+
+
+def _validated_copy(project, request, new_id, right_id):
+    result=split_copy(project,request,new_project_id=new_id,right_clip_id=right_id)
+    if not result['ok']:
+        raise ReadFault(result['error']['code'])
+    payload=json.dumps(result['project'],ensure_ascii=False,sort_keys=True,
+                       separators=(',', ':'),allow_nan=False).encode('utf-8')
+    if len(payload)>MAX_BYTES:
+        raise ReadFault('COPY_TOO_LARGE')
+    summary,_,_=_snapshot(payload,result['projectId'])
+    if summary['revision']!=result['revision']:
+        raise ReadFault('COPY_INVALID')
+    return result,payload
+
+
+class SplitCopyApprovalPreviewStore(ProjectStore):
+    """Use the split-copy validation contract without allocating or publishing a result."""
+
+    def __init__(self, data_root):
+        super().__init__(data_root)
+        try:
+            _ensure_private_directory(self._fd)
+        except ReadFault:
+            self.close()
+            raise
+
+    def preview_split_copy_approval(self, project_id, clip_id, at_frame, expected_revision):
+        _id(project_id);_id(clip_id);_int(at_frame,0,MAX_SECONDS*max(FPS))
+        if not isinstance(expected_revision,str) or not REVISION.fullmatch(expected_revision):
+            raise ReadFault('INVALID_REVISION')
+        with self._lock:
+            _ensure_private_directory(self._fd)
+            summary,_,_,project=self._read(project_id,include_project=True)
+        if summary['revision']!=expected_revision:
+            raise ReadFault('REVISION_MISMATCH')
+        # Two deterministic, nonpersisted placeholders of the writer's UUID length
+        # exercise identity and exact payload-size bounds without creating IDs.
+        reserved=_reserved_ids(project)
+        choices=[]
+        for n in range(len(reserved)+2):
+            candidate=f'{n:032x}'
+            if candidate not in reserved:
+                choices.append(candidate)
+                if len(choices)==2:break
+        params={'projectId':project_id,'clipId':clip_id,'atFrame':at_frame,'expectedRevision':expected_revision}
+        result,_=_validated_copy(project,params,*choices)
+        public_fields=('role','clipId','kind','trackId','sequenceInFrame','sequenceOutFrame',
+                       'sourceInFrame','sourceOutFrame')
+        def public(row):
+            return {key:row[key] for key in public_fields}
+        before,left,right=public(result['before']),*map(public,result['changes'])
+        right['clipId']=None
+        return {'ok':True,'kind':'split_copy_approval_preview','projectId':project_id,
+                'revision':expected_revision,'clipId':clip_id,'atFrame':at_frame,'fps':result['fps'],
+                'before':before,'changes':[left,right],'operatorApprovalRequired':True,
+                'approvalGranted':False,'destination':'new_project_only','overwriteAllowed':False,
+                'sourceMutationAllowed':False,'createdProject':False}
 
 
 class ApprovedSplitCopyStore(ProjectStore):
@@ -20,12 +88,10 @@ class ApprovedSplitCopyStore(ProjectStore):
             raise ReadFault('INVALID_APPROVAL')
         super().__init__(data_root)
         try:
-            directory = os.fstat(self._fd)
-            if directory.st_uid != os.geteuid() or directory.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-                raise ReadFault('COPY_ROOT_NOT_PRIVATE')
-        except (OSError, ReadFault):
+            _ensure_private_directory(self._fd)
+        except ReadFault:
             self.close()
-            raise ReadFault('COPY_ROOT_NOT_PRIVATE') from None
+            raise
         self._approval = project_id, clip_id, at_frame, revision
         self._used = False
 
@@ -39,21 +105,10 @@ class ApprovedSplitCopyStore(ProjectStore):
             summary, _, _, project = self._read(project_id, include_project=True)
             if summary['revision'] != expected_revision:
                 raise ReadFault('REVISION_MISMATCH')
-            result = split_copy(project, {
-                'projectId': project_id, 'clipId': clip_id, 'atFrame': at_frame,
-                'expectedRevision': expected_revision,
-            }, new_project_id=uuid4().hex, right_clip_id=uuid4().hex)
-            if not result['ok']:
-                raise ReadFault(result['error']['code'])
-            native = result['project']
-            payload = json.dumps(native, ensure_ascii=False, sort_keys=True,
-                                 separators=(',', ':'), allow_nan=False).encode('utf-8')
-            if len(payload) > MAX_BYTES:
-                raise ReadFault('COPY_TOO_LARGE')
-            # Enforce saved-project structural bounds, including the new clip count.
-            summary, _, _ = _snapshot(payload, result['projectId'])
-            if summary['revision'] != result['revision']:
-                raise ReadFault('COPY_INVALID')
+            result,payload=_validated_copy(project,{
+                'projectId':project_id,'clipId':clip_id,'atFrame':at_frame,
+                'expectedRevision':expected_revision,
+            },uuid4().hex,uuid4().hex)
             public_fields = ('role', 'clipId', 'kind', 'trackId', 'sequenceInFrame',
                              'sequenceOutFrame', 'sourceInFrame', 'sourceOutFrame')
             response = {key: result[key] for key in ('ok', 'kind', 'sourceProjectId', 'sourceRevision',

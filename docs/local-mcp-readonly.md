@@ -103,3 +103,7 @@ Mac mini의 임시 Python 3.13 가상환경에 공식 SDK 2.4.0을 설치하고,
 ### 자막 내보내기 경고 요약
 
 `get_caption_export_diagnostics`는 프로젝트 ID, 저장 리비전, 정수 프레임 반개구간으로 저장된 자막 트랙을 점검합니다. 일반 제목은 제외합니다. 범위에 걸친 자막 수, 비어 있지 않은 자막 수, 음소거 트랙의 자막 수, 범위 경계에 걸친 자막 수, 서로 겹치는 자막 쌍 수와 고정 경고를 반환합니다. 현재 일반 SRT는 뮤트된 트랙도 포함하고 빈 자막을 제외하므로 이 차이를 표시합니다. 지정 범위는 진단 범위일 뿐 실제 SRT는 전체 자막을 내보내며, 영상 번인 가시성이나 스타일·인코딩 성공은 판정하지 않습니다. 자막 원문·트랙 이름·경로·자산을 반환하지 않으며 미디어 접근이나 파일 생성을 하지 않습니다.
+
+### 분할 사본 승인 경계 사전검증
+
+`--enable-split-copy-approval-preview` 별도 로컬 모드에서만 `preview_split_copy_approval`을 노출합니다. 실제 분할 사본 승인·렌더와 동시에 켤 수 없습니다. 운영자 소유의 비공개 프로젝트 폴더와 정확한 저장 리비전, 분할 경계, 가상 사본의 구조·저장 크기 제한을 실제 승인 실행 경로와 같은 검사로 점검합니다. 생성 ID를 요청하거나 반환하지 않습니다. 성공해도 `operatorApprovalRequired: true`, `approvalGranted: false`, `destination: new_project_only`, `overwriteAllowed: false`, `sourceMutationAllowed: false`, `createdProject: false`입니다. 이 예측은 승인·토큰·새 프로젝트가 아니며, 쓰기 권한이나 미래 파일 충돌을 확인 또는 보장하지 않습니다. 이 모드에는 적용 도구가 없고 호출은 저장 JSON만 읽습니다.

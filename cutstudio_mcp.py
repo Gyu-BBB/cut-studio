@@ -213,6 +213,24 @@ class SplitPreview(TypedDict):
     before: PreviewRow
     changes: list[PreviewRow]
 
+class SplitCopyApprovalPreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['split_copy_approval_preview']
+    projectId: str
+    revision: str
+    clipId: str
+    atFrame: int
+    fps: int
+    before: PreviewRow
+    changes: list[PreviewRow]
+    operatorApprovalRequired: Literal[True]
+    approvalGranted: Literal[False]
+    destination: Literal['new_project_only']
+    overwriteAllowed: Literal[False]
+    sourceMutationAllowed: Literal[False]
+    createdProject: Literal[False]
+
+
 class SplitCopy(TypedDict):
     ok: Literal[True]
     kind: Literal['split_copy']
@@ -575,6 +593,8 @@ class ScopedToolServer(MCPServer):
             TimelineGuidesArguments.__required_keys__, 'INVALID_GUIDES_ARGUMENTS'),
         'preview_split_batch': (TypeAdapter(SplitBatchArguments),
             SplitBatchArguments.__required_keys__, 'INVALID_SPLIT_BATCH_ARGUMENTS'),
+        'preview_split_copy_approval': (TypeAdapter(ApprovedCopyArguments),
+            ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_APPROVAL_PREVIEW_ARGUMENTS'),
         'apply_approved_split_copy': (TypeAdapter(ApprovedCopyArguments),
             ApprovedCopyArguments.__required_keys__, 'INVALID_COPY_ARGUMENTS'),
         'render_approved_range': (TypeAdapter(ApprovedRenderArguments),
@@ -595,8 +615,8 @@ class ScopedToolServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False):
-    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status))>1:
+def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_plan=False, allow_render=False, allow_source_status=False, allow_copy_approval_preview=False):
+    if sum((allow_split_copy,allow_range_plan,allow_render,allow_source_status,allow_copy_approval_preview))>1:
         raise TypeError('Choose one isolated opt-in mode')
     server=ScopedToolServer('Cut Studio Approved Split Copy' if allow_split_copy else 'Cut Studio Approved Render' if allow_render else 'Cut Studio Read Only',
         version='1.0',log_level=None,
@@ -734,6 +754,18 @@ def create_server(store:ProjectStore, *, allow_split_copy=False, allow_range_pla
             try:return store.get_timeline_source_status(project_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_copy_approval_preview:
+        from mcp_split_copy_store import SplitCopyApprovalPreviewStore
+        if not isinstance(store,SplitCopyApprovalPreviewStore):
+            raise TypeError('Explicit split-copy approval preview opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_split_copy_approval(project_id:ProjectId,clip_id:ProjectId,at_frame:Frame,
+                                        expected_revision:Revision)->SplitCopyApprovalPreview:
+            """Validate whether an exact split can be proposed to an operator, without granting approval or writing."""
+            try:return store.preview_split_copy_approval(project_id,clip_id,at_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_split_copy:
         from mcp_split_copy_store import ApprovedSplitCopyStore
         if not isinstance(store, ApprovedSplitCopyStore):
@@ -780,6 +812,8 @@ def main():
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument('--approve-range-render',nargs=5,action='append',metavar=('SOURCE_ID','IN','OUT','PRESET','REVISION'),
                         help='Allow one exact short synthetic MP4 range in a private local fixture root.')
+    modes.add_argument('--enable-split-copy-approval-preview',action='store_true',
+                       help='Enable read-only private split-copy approval preparedness check.')
     modes.add_argument('--enable-source-status',action='store_true',help='Enable local original-source counts (read-only).')
     modes.add_argument('--enable-range-plan',action='store_true',help='Enable metadata-only range plans (read-only).')
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
@@ -797,6 +831,9 @@ def main():
             if any(not v.isascii() or not v.isdecimal() or len(v)>3 for v in (start,end)):
                 raise ReadFault('INVALID_RENDER_APPROVAL')
             store=ApprovedRangeRenderStore(args.data_root,(project_id,int(start),int(end),preset,revision))
+        elif args.enable_split_copy_approval_preview:
+            from mcp_split_copy_store import SplitCopyApprovalPreviewStore
+            store=SplitCopyApprovalPreviewStore(args.data_root)
         elif args.enable_source_status:
             from mcp_source_status import SourceStatusStore
             store=SourceStatusStore(args.data_root)
@@ -818,7 +855,8 @@ def main():
         return 2
     try:create_server(store,allow_split_copy=approvals is not None,allow_range_plan=args.enable_range_plan,
                       allow_render=args.approve_range_render is not None,
-                      allow_source_status=args.enable_source_status).run(transport='stdio')
+                      allow_source_status=args.enable_source_status,
+                      allow_copy_approval_preview=args.enable_split_copy_approval_preview).run(transport='stdio')
     finally:store.close()
     return 0
 
