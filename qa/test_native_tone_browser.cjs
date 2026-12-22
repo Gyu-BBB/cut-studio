@@ -43,7 +43,7 @@ function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='
   // Same app process checks missing installed bytes, then an explicit terminal
   // build enables the feature; there is no build/installer route.
   const query=async()=>await (await fetch(c.info+'api/native-tone-capabilities')).json();
-  assert.deepEqual(await query(),{available:false});
+  assert.equal((await query()).available,false);
   const noWorker=await send('api/native-tone-copy',{assetId:a.id,mode:'mono'});
   assert.equal(noWorker.status,422);assert.equal(noWorker.data.reason,'unavailable');
   assert.deepEqual(media(),originalMedia);
@@ -54,11 +54,11 @@ function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='
   await p.$eval('#source-close',e=>e.click());
   await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&document.querySelector('#native-tone-section').hidden);
   execFileSync(py,['-B','native_tone.py','--build'],{cwd:repo});built=true;
-  assert.deepEqual(await query(),{available:true});
+  assert.equal((await query()).available,true);
   const receipt=path.join(installed,'receipt.json'),good=fs.readFileSync(receipt);
   try{
    fs.writeFileSync(receipt,JSON.stringify({...JSON.parse(good),workerSha256:'0'.repeat(64)}));
-   assert.deepEqual(await query(),{available:false});
+   assert.equal((await query()).available,false);
    const mismatch=await send('api/native-tone-copy',{assetId:a.id,mode:'mono'});
    assert.equal(mismatch.status,422);assert.equal(mismatch.data.reason,'unavailable');
    assert.deepEqual(media(),originalMedia);

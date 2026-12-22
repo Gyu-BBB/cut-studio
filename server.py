@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import marker_placement, apple_eq_local, native_tone
+import marker_placement, apple_eq_local, native_tone, frei0r_local
 from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
@@ -1687,7 +1687,7 @@ class Handler(BaseHTTPRequestHandler):
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
             if route=='/api/native-tone-capabilities':
-                return self.payload(200,{'available':native_tone.available()})
+                return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-93'})
@@ -1852,17 +1852,17 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/native-tone-copy':
                 value=json.loads(self.data(768))
                 if (type(value) is not dict or set(value)!={'assetId','mode'} or not cleanid(value['assetId'])
-                    or type(value['mode']) is not str or value['mode'] not in native_tone.MODES):
+                    or type(value['mode']) is not str or value['mode'] not in native_tone.MODES|{'invert0r'}):
                     return self.payload(422,{'reason':'mode'})
                 original,source=read_asset(value['assetId'])
                 if original.get('type')!='image' or source.suffix.lower()!='.png':
                     return self.payload(422,{'reason':'format'})
                 mode=value['mode']
-                try:encoded=native_tone.derive(source,mode,DATA)
+                try:encoded=(frei0r_local.derive(source,DATA) if mode=='invert0r' else native_tone.derive(source,mode,DATA))
                 except native_tone.ToneError as error:return self.payload(422,{'reason':str(error)})
                 except OSError:return self.payload(422,{'reason':'engine'})
                 asset_id=uuid.uuid4().hex
-                label={'neutral':'Neutral','mono':'Mono','contrast':'Contrast'}[mode]
+                label={'neutral':'Neutral','mono':'Mono','contrast':'Contrast','invert0r':'Frei0r Invert0r'}[mode]
                 with tempfile.TemporaryDirectory(prefix='.tone-copy-',dir=DATA) as t:
                     stage=Path(t);path=stage/'copy.png';path.write_bytes(encoded)
                     published=[]

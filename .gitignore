@@ -22,3 +22,5 @@ node_modules/
 
 /.native-tone-local-v1/
 /.native-tone-stage-*/
+
+/.frei0r-invert0r-v1/
