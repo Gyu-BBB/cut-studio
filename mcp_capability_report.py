@@ -46,6 +46,7 @@ MODES=(
     ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
     ('--approve-fcp7-relink-import',('import_approved_fcp7_relink',),'approved_new_project_only',True,True,'New private native linked project from exact owner-staged canonical FCP 7 XML and operator-selected registered source; no caller paths.'),
     ('--approve-fcp7-relink-export',('export_approved_fcp7_relink',),'approved_fcp7_relink_output_only',True,True,'Private FCP 7 XML for exact short cuts with a synthetic source to relink manually; no paths or XML returned.'),
+    ('--approve-native-output-preset',('render_approved_output_preset',),'approved_render_proof',True,True,'Exact staged native v4 H.264 bitrate settings for one private tiny plain original-source export.'),
     ('--approve-proxy-original-render',('render_approved_proxy_original',),'approved_render_proof',True,True,'One tiny exact native original-only MP4 range with separately SHA-approved proxy available but not decoded.'),
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
@@ -313,6 +314,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('native_v4_output_preset_render','bounded','One exact native v4 JSON and tiny registered H.264 source, same-size/cadence software render with verified bitrate selection; no Adobe EPR.'),
     ('native_psb_composite_import','bounded','One exact small flat PSB v2 raw or PackBits opaque RGB8 into a pixel-verified registered PNG; no layers, metadata, Photoshop host or large-file claim.'),
     ('native_aaf_offline_import','bounded','One tiny locator-free AAF with one 25 fps picture cut and one mono PCM audio cut, locally mapped to exact approved registered sources in a new private project.'),
     ('native_short_proxy_batch','bounded','One approved same-project two-source FIFO batch, held until explicitly started, status and queued-only cancellation, no general media queue.'),

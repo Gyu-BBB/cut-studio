@@ -5009,6 +5009,21 @@ class ApprovedProxyOriginalArguments(TypedDict):
     expected_revision: Revision
 
 
+class ApprovedOutputPresetReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_native_output_preset']
+    outputId: ProjectId
+    sizeBytes: int
+    frameCount: int
+    format: Literal['mp4']
+    width: Literal[1280]
+    height: Literal[720]
+    fps: Literal[30]
+    encoder: Literal['libx264']
+    videoTargetKbps: int
+    audioTargetKbps: int
+
+
 class ApprovedProxyOriginalReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_proxy_original_render']
@@ -5304,6 +5319,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_FCP7_IMPORT_ARGUMENTS'),
         'export_approved_fcp7_relink': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_FCP7_ARGUMENTS'),
+        'render_approved_output_preset': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_OUTPUT_PRESET_ARGUMENTS'),
         'render_approved_proxy_original': (TypeAdapter(ApprovedProxyOriginalArguments),
             ApprovedProxyOriginalArguments.__required_keys__, 'INVALID_PROXY_ORIGINAL_ARGUMENTS'),
         'apply_approved_png_sequence': (TypeAdapter(ApprovedVideoImportArguments),
@@ -5921,6 +5938,7 @@ def create_server(
     allow_aaf_import=False,
     allow_fcp7_import=False,
     allow_fcp7=False,
+    allow_output_preset=False,
     allow_proxy_original=False,
     allow_preview_recovery=False,
     allow_source_technical=False,
@@ -6189,6 +6207,7 @@ def create_server(
         allow_aaf_import,
         allow_fcp7_import,
         allow_fcp7,
+        allow_output_preset,
         allow_proxy_original,
         allow_preview_recovery,
         allow_source_technical,
@@ -6326,6 +6345,7 @@ def create_server(
         'Cut Studio Approved Offline AAF Import' if allow_aaf_import else
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
+        'Cut Studio Approved Native Output Preset' if allow_output_preset else
         'Cut Studio Approved Original Only While Proxy Exists' if allow_proxy_original else
         'Cut Studio Approved Proxy Batch' if allow_proxy_batch else
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
@@ -7055,6 +7075,17 @@ def create_server(
                                         expected_revision:Revision)->ApprovedFcp7Receipt:
             """Write one approved native FCP 7 cut XML with a placeholder source to relink manually."""
             try:return store.apply(project_id,asset_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_output_preset:
+        from mcp_approved_output_preset import ApprovedOutputPresetStore
+        if not isinstance(store,ApprovedOutputPresetStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def render_approved_output_preset(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedOutputPresetReceipt:
+            """Render one approved tiny plain project using exact native v4 H.264 settings."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_proxy_original:
@@ -9744,6 +9775,9 @@ def main():
     modes.add_argument('--approve-fcp7-relink-export',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Approve one private native XML with a placeholder source to relink manually.')
+    modes.add_argument('--approve-native-output-preset',nargs=6,action='append',
+                       metavar=('APPROVAL_ID','PROJECT_ID','ASSET_ID','REVISION','PRESET_SHA256','SOURCE_SHA256'),
+                       help='Approve a tiny exact saved H.264 export with a private staged native v4 JSON.')
     modes.add_argument('--approve-proxy-original-render',nargs=7,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','IN','OUT','REVISION','ORIGINAL_SHA256','PROXY_SHA256'),
                        help='Approve one exact short native original-only range while a pinned proxy exists.')
@@ -10406,6 +10440,10 @@ def main():
             from mcp_approved_fcp7 import ApprovedFcp7Store
             if len(args.approve_fcp7_relink_export)!=1:raise ReadFault('INVALID_FCP7_APPROVAL')
             store=ApprovedFcp7Store(args.data_root,tuple(args.approve_fcp7_relink_export[0]))
+        elif args.approve_native_output_preset is not None:
+            from mcp_approved_output_preset import ApprovedOutputPresetStore
+            if len(args.approve_native_output_preset)!=1:raise ReadFault('INVALID_OUTPUT_PRESET_APPROVAL')
+            store=ApprovedOutputPresetStore(args.data_root,tuple(args.approve_native_output_preset[0]))
         elif args.approve_proxy_original_render is not None:
             from mcp_approved_proxy_original import ApprovedProxyOriginalStore
             if len(args.approve_proxy_original_render)!=1:
@@ -11571,6 +11609,7 @@ def main():
     try:create_server(store,allow_aaf_import=args.approve_aaf_offline_import is not None,
                       allow_fcp7_import=args.approve_fcp7_relink_import is not None,
                       allow_fcp7=args.approve_fcp7_relink_export is not None,
+                      allow_output_preset=args.approve_native_output_preset is not None,
                       allow_proxy_original=args.approve_proxy_original_render is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,

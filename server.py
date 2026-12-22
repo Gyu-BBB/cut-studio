@@ -1136,9 +1136,16 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             and 0<=region[0]<region[1]<=region[0]+180
                             and type(loudness_target) is int and loudness_target in loudness_export.TARGETS
                             and type(loudness_peak) is int and loudness_peak in loudness_export.PEAKS)
+    exact_private_rates=(export_format=='mp4' and private_result is not None and private_result.suffix=='.mp4'
+                         and (project['width'],project['height'],project['fps'])==(1280,720,30)
+                         and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
+                         and region[0]==0 and 1<=region[1]<=30
+                         and type(rates) is tuple and len(rates)==2 and all(type(v) is int for v in rates)
+                         and 500<=rates[0]<=8000 and rates[1] in (96,128,192)
+                         and loudness_target is None and loudness_peak==-1)
     if ((isolated_assets is None)!=(private_result is None)
         or isolated_assets is not None and (export_format not in ('mp4',WAV_EXPORT) and not (exact_private_png or exact_private_prores)
-            or not region or encoding_plan is not None or (loudness_target is not None and not exact_private_loudness) or rates is not None
+            or not region or encoding_plan is not None or (loudness_target is not None and not exact_private_loudness) or (rates is not None and not exact_private_rates)
             or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')
     progress=lambda **data: update_task(token,**data)
@@ -1337,7 +1344,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         audio_cost=round((source+d)*fps)
                         if native_audio_prefix_frames+audio_cost<=120*fps:
                             native_audio_prefix_frames+=audio_cost;native_pcm_input=True
-                    if (isolated_assets is None and not sequence and (audio_only or export_format=='mp4')
+                    if ((isolated_assets is None or exact_private_rates) and not sequence and (audio_only or export_format=='mp4')
                             and path.suffix.lower() in native_aac_clock.EXTENSIONS
                             and type(a.get('nativeAacSamples')) is int and 0<a['nativeAacSamples']<=native_aac_clock.MAX_SECONDS*48000
                             and kind in ('audio','video') and volume>0 and not c.get('audioDetached')
@@ -1757,7 +1764,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if native_aac_end is not None and not native_pcm_input:
                         audio_index=nxt;nxt+=1
                         args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0',
-                            '-vn','-t',f'{source+d+.12:.6f}','-i',str(path)]
+                            *(['-c:a','aac'] if isolated_assets is not None else []),'-vn','-t',f'{source+d+.12:.6f}','-i',str(path)]
                     fx=audio_fx.filter_suffix(c.get('audioFX'))
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"

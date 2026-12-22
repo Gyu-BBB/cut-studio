@@ -16,3 +16,29 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_export_presets_v4_browser.cjs
 ```
 
 Mac Chrome에서 v4 프리셋 10종의 옵션 전체를 저장하고 새로고침 뒤 복원했습니다. v4 JSON 다운로드와 다시 열기, 레거시 v1의 생략값 초기화, 취소, 지원되지 않는 조합 6개와 .epr 거부를 확인했습니다. 가져온 세로 프리셋으로 720×1280/25fps H.264/AAC MP4 20프레임을 출력·전체 디코딩했고, 프로젝트 크기 1280×720/30fps는 유지됐습니다. 10종 모두를 렌더링하거나 Adobe에서 확인했다는 뜻은 아닙니다.
+
+### Exact approved v4 preset via local MCP (OUT-09)
+
+The operator privately stages a native v4 preset JSON (up to 8 KiB, mode 0600)
+as `mcp-media-import/<approval-id>.json`. Start stdio with
+`--approve-native-output-preset APPROVAL_ID PROJECT_ID ASSET_ID REVISION PRESET_SHA256 SOURCE_SHA256`.
+The `render_approved_output_preset` tool takes only that opaque approval ID.
+The native v4 subset is software MP4 H.264/AAC, 1280×720 at 30 fps (unchanged
+size and rate), 500–8000 nominal video kbps and 96/128/192 nominal AAC kbps,
+without loudness processing. The saved project must contain one plain
+video clip from one approved short native H.264/AAC source with independently
+verified 30 fps and 48 kHz AAC sample clocks, and an explicit
+saved range from frame zero through the end of that clip, at most 30 frames.
+Use the equivalent native **range export** for parity. Whole-project
+exports, when requested through the distinct native action, may follow
+different AAC filters and are not claimed as PCM-equivalent.
+
+The project, preset and source are left unchanged. One private 0600 MP4
+is published without overwrite. The receipt reports the opaque output ID,
+verified dimensions/codec/frame count and requested, not measured, target
+rates. No path, settings label or media returned; no preferences modified.
+No .epr, other profiles, other native versions/options or Adobe host claim.
+
+Focused Mac browser and official SDK proof:
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_output_preset_browser.cjs`
+with `CUT_STUDIO_MCP_QA_PYTHON` pointing to the official SDK environment.

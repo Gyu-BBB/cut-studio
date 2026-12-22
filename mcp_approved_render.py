@@ -136,7 +136,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
     limits=SYNC_LIMITS
     allowed_presets=frozenset(('mp4',))
 
-    def __init__(self, data_root, approval):
+    def __init__(self, data_root, approval, *, pin_media_import=False):
         pid,start,end,preset,rev=approval
         from mcp_read_store import _id, REVISION
         _id(pid)
@@ -147,7 +147,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
         if (preset==FRAME_PNG_PRESET and end-start!=1
             or preset in PRIVATE_PRORES_RANGE_FRAMES and end-start>PRIVATE_PRORES_RANGE_FRAMES[preset]):
             raise ReadFault('INVALID_RENDER_APPROVAL')
-        ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True)
+        ProjectStore.__init__(self,data_root,pin_media=True,pin_render_output=True,pin_media_import=pin_media_import)
         if not all(_private(fd) for fd in (self._fd,self._media_fd,self._render_output_fd)):
             self.close()
             raise ReadFault('RENDER_ROOT_NOT_PRIVATE')
