@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/exchange.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/visual-presets.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/av-link.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/region-fill.js"></script><script defer src="/editor.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -172,6 +172,23 @@
     </div>
   </div>
 </dialog>
+<dialog id="region-dialog" aria-labelledby="region-heading">
+<header class="modal-head"><h2 id="region-heading">선택 영역 채우기</h2><button id="region-close" type="button" aria-label="닫기" title="닫기">×</button></header>
+<form id="region-form">
+  <label>선택 방식<select id="region-mode"><option value="rectangle">사각형</option><option value="lasso">다각형 올가미</option></select></label>
+  <canvas id="region-canvas" aria-label="원본 이미지 선택 미리보기"></canvas>
+  <div id="region-bounds" class="region-controls">
+    <label>X (%)<input id="region-x" type="number" min="0" max="100" step=".01"></label><label>Y (%)<input id="region-y" type="number" min="0" max="100" step=".01"></label>
+    <label>너비 (%)<input id="region-width" type="number" min=".4" max="100" step=".01"></label><label>높이 (%)<input id="region-height" type="number" min=".4" max="100" step=".01"></label>
+  </div>
+  <div id="region-lasso-tools" hidden>
+    <p>미리보기에서 점을 클릭해 올가미를 만드세요.</p>
+    <button id="region-back" type="button">마지막 점 지우기</button><button id="region-clear" type="button">모든 점 지우기</button>
+  </div>
+  <div class="region-controls"><label><input id="region-invert" type="checkbox">선택 반전</label><label>채우기 색<input id="region-color" type="color"></label></div>
+  <p id="region-status" role="status"></p>
+  <div class="form-actions"><button class="primary" id="region-save" type="submit">선택 영역 적용</button></div>
+</form></dialog>
 <dialog id="vector-dialog" aria-labelledby="vector-heading">
 <header class="modal-head"><h2 id="vector-heading">벡터 도형</h2><button id="vector-close" type="button" aria-label="닫기" title="닫기">×</button></header>
 <form id="vector-form">

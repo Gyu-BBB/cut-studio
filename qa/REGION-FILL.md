@@ -1,0 +1,7 @@
+# GFX-12 · Editable image-region fill
+
+Select an ordinary image clip and choose **Fill image selection** in Properties. Drag a rectangular selection, edit the rectangle numbers, or click 3–20 points to make a polygon lasso. Choose a fill color and optionally invert the selection. The fill affects only the selected region; the original alpha is preserved. Reopening the tool shows the original image and saved selection; Apply saves a fresh PNG for the clip and leaves the original media unchanged. An ordinary timeline Undo restores the prior version. The native portable project package includes both the original and the new raster.
+
+This acts on still images up to 1920 pixels per side; editable brush/vector clips have their own controls. It is a single, re-editable selection fill per clip, not a visibility mask or a sequence of stacked operations. Freehand masks, feathered selections, automatic subject detection, and editable selection transfer to other editors are not supported. Pixels along the selection border are antialiased. Embedded fully/partly transparent alpha remains unchanged; canvas color handling applies to RGB.
+
+Mac Chrome: `node qa/test_region_fill_browser.cjs`. The browser checks native save/reopen of rectangle geometry, polygon selection and inverse fill, original byte preservation, fully and partly transparent output pixels, and native package reassignment of source and result.

@@ -411,3 +411,10 @@
 #paint-tip-tools{display:flex;flex-wrap:wrap;gap:8px;padding:2px 14px 9px}
 #paint-tip-tools label{display:flex;gap:4px;align-items:center}
 #paint-tip-tools input[type=number]{width:57px}
+
+#region-dialog{width:min(740px,94vw)}
+#region-form{padding:10px 14px}
+#region-canvas{display:block;width:min(100%,520px,calc(47vh * var(--region-ratio,1)));margin:8px auto;touch-action:none;background:repeating-conic-gradient(#45464b 0 25%,#303137 0 50%) 0/16px 16px}
+.region-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#region-bounds[hidden]{display:none}
+#region-form input[type=number]{width:65px}

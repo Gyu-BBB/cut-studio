@@ -127,6 +127,7 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             project['assets']=[{'id':v} for v in replacements.values()]
             for clip in project['clips']:
                 if 'assetId' in clip:clip['assetId']=replacements[clip['assetId']]
+                if 'regionDocument' in clip:clip['regionDocument']['originalId']=replacements[clip['regionDocument']['originalId']]
             if project.get('mediaBin',{}).get('assignments'):
                 old=project['mediaBin']['assignments']
                 project['mediaBin']['assignments']={replacements[k]:v for k,v in old.items()}

@@ -1209,7 +1209,7 @@
     };
     document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
   }
-  let editBrushLayer=()=>{}, vectorEditor=null;
+  let editBrushLayer=()=>{}, vectorEditor=null, regionEditor=null;
   function renderInspector(){
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
     inspector?.render(project,clip?.id);
@@ -1220,6 +1220,11 @@
     window.CutStudioTransitions?.render($('inspector'),clip,project.clips,updateClip,project.tracks,project.fps);
     window.CutStudioAudioCrossfade?.render($('inspector'),clip,project.clips,updateClip);
     renderAVLink(clip);
+    if(clip?.kind==='image'&&!clip.vectorDocument&&!clip.brushDocument&&regionEditor){
+      const button=el('button','edit-brush-layer',regionEditor.label());
+      button.id='region-edit';button.type='button';button.addEventListener('click',()=>regionEditor.open(clip.id));
+      $('inspector').append(button);
+    }
     if(clip?.kind==='image'&&clip.vectorDocument&&vectorEditor){
       const button=el('button','edit-brush-layer',vectorEditor.editLabel());
       button.id='vector-edit';button.type='button';button.addEventListener('click',()=>vectorEditor.open(clip.id));
@@ -2047,6 +2052,38 @@
     if(!action)return;
     ev.preventDefault();
     if(!ev.repeat||allowRepeat)void action();
+  });
+  regionEditor=window.CutStudioRegion?.mount({
+    notify,
+    get:id=>{
+      const clip=project.clips.find(c=>c.id===id&&c.kind==='image'&&!c.brushDocument&&!c.vectorDocument);
+      if(!clip||clipLocked(clip))return null;
+      const doc=clip.regionDocument;
+      const source=doc?project.assets.find(a=>a.id===doc.originalId):sourceOf(clip);
+      if(!source||source.type!=='image'||source.width<1||source.height<1||Math.max(source.width,source.height)>1920){
+        notify('선택 영역 채우기는 가로·세로 1920px까지의 이미지를 지원해요.',true);return null;
+      }
+      stop();
+      return {projectId:project.id,clipId:id,assetId:clip.assetId,source,doc};
+    },
+    commit:async (ctx,doc,blob)=>{
+      const clip=project.clips.find(c=>c.id===ctx.clipId&&c.assetId===ctx.assetId&&c.kind==='image');
+      if(project.id!==ctx.projectId||!clip||trackLocked(clip.trackId))throw Error(tr('잠긴 트랙의 클립은 편집할 수 없어요.'));
+      const old=clip.assetId;
+      const replace=old!==doc.originalId&&!project.clips.some(c=>c.id!==clip.id&&(c.assetId===old||c.regionDocument?.originalId===old));
+      if(!replace&&project.assets.length>=500)throw Error(tr('프로젝트의 미디어 또는 클립 개수 한도에 도달했어요.'));
+      const {asset}=await api('/api/assets',blob,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(tr('선택 영역 채우기')+'.png')});
+      if(project.id!==ctx.projectId||!project.clips.includes(clip)||clip.assetId!==old||trackLocked(clip.trackId))throw Error(tr('잠긴 트랙의 클립은 편집할 수 없어요.'));
+      mutate(()=>{
+        project.assets.push(asset);
+        clip.regionDocument=doc;clip.assetId=asset.id;
+        if(replace){
+          project.assets=project.assets.filter(a=>a.id!==old);
+          const folder=project.mediaBin?.assignments;
+          if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
+        }
+      });
+    }
   });
   vectorEditor=window.CutStudioVector?.mount({
     notify,
