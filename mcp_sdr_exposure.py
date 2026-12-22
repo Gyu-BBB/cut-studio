@@ -16,33 +16,42 @@ _FIELDS={'projectId','clipId','trackId','exposureTenths','expectedRevision'}
 _GRADE_KEYS={'type','enabled','exposure','temperature','tint','highlights'}
 
 
-def _preview(project,request):
-    if type(request) is not dict or not valid(request.get('exposureTenths')):
-        return None,_error('BAD_SDR_EXPOSURE_REQUEST'),None
-    state,error=_checked_clip(project,request,_FIELDS)
+def grade_state(project,request,fields,tag):
+    """Existing single canonical enabled grade, for bounded metadata edits only."""
+    state,error=_checked_clip(project,request,fields)
     if error:
-        return None,_error('BAD_SDR_EXPOSURE_REQUEST') if error['error']['code']=='BAD_CLIP_METADATA_REQUEST' else error,None
+        return None,_error('BAD_'+tag+'_REQUEST') if error['error']['code']=='BAD_CLIP_METADATA_REQUEST' else error
     saved,revision,clip,track,clips,assets=state
     projected={**clip,'effects':[]}
     if error:=ordinary_visual_error(saved,projected,track,{**clips,clip['id']:projected},assets):
         if error['error']['code']=='OPACITY_COMPOSITE_UNSUPPORTED':
-            error=_error('SDR_EXPOSURE_COMPOSITE_UNSUPPORTED')
-        return None,error,None
+            error=_error(tag+'_COMPOSITE_UNSUPPORTED')
+        return None,error
     source=assets[clip['assetId']]
     source_color=source.get('sourceColor')
     if (source.get('nativeHdr10') or (isinstance(source_color,dict) and
             source_color.get('color_transfer') in ('smpte2084','arib-std-b67'))):
-        return None,_error('SDR_EXPOSURE_SOURCE_UNSUPPORTED'),None
+        return None,_error(tag+'_SOURCE_UNSUPPORTED')
     fx=clip.get('effects')
     if type(fx) is not list or len(fx)!=1 or type(fx[0]) is not dict:
-        return None,_error('SDR_EXPOSURE_STACK_UNSUPPORTED'),None
+        return None,_error(tag+'_STACK_UNSUPPORTED')
     grade=fx[0]
     if set(grade)!=_GRADE_KEYS or grade['type']!=TYPE or grade['enabled'] is not True:
-        return None,_error('SDR_EXPOSURE_STACK_UNSUPPORTED'),None
+        return None,_error(tag+'_STACK_UNSUPPORTED')
     before=grade['exposure']
     if (type(before) not in (int,float) or not -3<=before<=3 or before!=round(before,1)
         or any(type(grade[k]) is not int or not -100<=grade[k]<=100 for k in ('temperature','tint','highlights'))):
-        return None,_error('SDR_EXPOSURE_STACK_UNSUPPORTED'),None
+        return None,_error(tag+'_STACK_UNSUPPORTED')
+    return (saved,revision,clip,track,grade),None
+
+
+def _preview(project,request):
+    if type(request) is not dict or not valid(request.get('exposureTenths')):
+        return None,_error('BAD_SDR_EXPOSURE_REQUEST'),None
+    state,error=grade_state(project,request,_FIELDS,'SDR_EXPOSURE')
+    if error:return None,error,None
+    saved,revision,clip,track,grade=state
+    before=grade['exposure']
     old=round(before*10)
     target=request['exposureTenths']
     if old==target:return None,_error('SDR_EXPOSURE_NO_CHANGE'),None

@@ -43,3 +43,36 @@ PYTHONPATH=.:qa "$CUT_STUDIO_MCP_TEST_PYTHON" -B \
   -m unittest qa.test_mcp_sdr_exposure qa.test_mcp_capability_report
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_sdr_exposure_browser.cjs
 ```
+
+### Local MCP: relative SDR white balance pair
+
+`--enable-sdr-white-balance-preview` adds `preview_sdr_white_balance`.
+The arguments are the same saved project/clip/track and revision plus both
+`temperature` and `tint`, integers from −100 through +100. These are the
+native relative SDR controls, not color temperature in kelvin or camera
+metadata. The response shows both saved and planned numbers, and explicitly
+does not claim that media was verified.
+
+The separate operator mode
+`--approve-sdr-white-balance-copy SOURCE_ID CLIP_ID TRACK_ID TEMPERATURE TINT REVISION`
+enables exactly one use of `apply_approved_sdr_white_balance_copy` for the
+confirmed pair. A wrong term, stale source revision, or repeat cannot write a
+file. The saved original and original media don't change. Only the two fields
+of the existing single, enabled, canonical SDR grade change. Exposure,
+highlights, clip brightness/contrast/saturation and every other field are
+preserved. The same ordinary visual/HDR/complex-stack safety checks apply as
+for the exposure mode.
+
+The isolated Mac Chrome check used one synthetic four-patch image and compared
+relative temperature +48/tint −32 from the approved SDK copy to the same
+native inspector edits, after both were saved/reopened. The PNG and ProRes
+4444 decoded RGBA were identical for each pair of outputs; the original
+baseline differed by 9/15/7/22 code values in the selected RGB patches, with
+alpha preserved. This is a tested case, not general color accuracy or
+HDR/camera white-balance support.
+
+```sh
+PYTHONPATH=.:qa "$CUT_STUDIO_MCP_TEST_PYTHON" -B -m unittest \
+  qa.test_mcp_sdr_white_balance qa.test_mcp_sdr_exposure qa.test_mcp_capability_report
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_sdr_white_balance_browser.cjs
+```
