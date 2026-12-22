@@ -6,6 +6,7 @@ import json
 
 from multicam_timecode import contiguous_frames
 import re
+import curve_audio
 
 RATES = (50, 75, 100, 125, 150, 200)
 INVALID = '이 클립의 속도 또는 정지 프레임 설정을 사용할 수 없어요.'
@@ -91,8 +92,15 @@ def validate_curve(raw, asset, fps, start, source, limit, kind, max_frame, lengt
         or asset['width']*asset['height']*(length+source%fps)>MAX_REVERSE_PIXELS):
         raise ValueError(CURVE_LIMIT)
     hold=validate_curve_hold(raw,length)
-    mode=raw['speedCurve']
-    return length,({'speedCurve':mode,'curveHold':hold} if hold is not None else {'speedCurve':mode})
+    patch={'speedCurve':raw['speedCurve']}
+    if hold is not None:patch['curveHold']=hold
+    if 'curveAudio' in raw:
+        samples=(asset or {}).get('reverseAudioSamples')
+        if (raw['curveAudio'] is not True or hold is not None or curve_audio.RATE%fps
+            or type(samples) is not int or not (source+length)*(curve_audio.RATE//fps)<=samples<=curve_audio.RATE*REVERSE_AUDIO_MAX_INPUT_SECONDS):
+            raise ValueError(curve_audio.ERROR)
+        patch['curveAudio']=True
+    return length,patch
 
 TRACKED_STEP_LIMIT = '추적이 있는 두 단계 배속은 같은 프레임률의 3초 이하 영상에서 사각형·타원의 기존 직선 위치 추적만 지원해요.'
 TRACKED_STEP_LOCKED = '이 배속이나 마스크를 바꾸려면 현재 추적을 끄거나 두 단계 배속을 실행 취소하세요.'

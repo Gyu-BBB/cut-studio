@@ -25,7 +25,7 @@ from track_gain_edit import MIN_GAIN_DB, MAX_GAIN_DB
 import premiere_cut_import, premiere_cut_export
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
-import png_sequence, image_sequence_import, webm_clock, native_aac_clock, native_wav_clock
+import curve_audio, png_sequence, image_sequence_import, webm_clock, native_aac_clock, native_wav_clock
 import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
@@ -848,7 +848,7 @@ def validate(d, *, isolated_assets=None):
             source_f=min(source_end-1,frame_of(c.get('sourceIn'),0,a['duration']))
             max_length=min(max_length,source_end-source_f)
         requested=max(1,frame_of(c.get('duration'),5))
-        if 'curveHold' in c and 'speedCurve' not in c:raise ValueError(clip_retime.INVALID)
+        if ('curveHold' in c or 'curveAudio' in c) and 'speedCurve' not in c:raise ValueError(clip_retime.INVALID)
         mask_span=(clip_retime.validate_step_mask(c,a,fps,source_f,source_end,requested)
                    if 'maskSourceSpan' in c else None)
         retime=(clip_retime.validate_curve(c,a,fps,start_f,source_f,source_end,kind,max_frame,requested)
@@ -1141,7 +1141,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             match_pixels+=round(hint['duration']*fps)*w*h
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0
+        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0; curve_audio_samples=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         predecessor_adjustments=0
         webm_prefix_cost=0; native_audio_prefix_frames=0
@@ -1164,7 +1164,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 speed_curve=clip_retime.curve_start(c.get('speedCurve')) is not None
                 if audio_only and (kind not in ('audio','video') or volume<=0
                                    or not assets_by_id[c['assetId']]['hasAudio']
-                                   or (not c.get('reverseAudio') and (c.get('audioDetached') or hold is not None
+                                   or (not (c.get('reverseAudio') or c.get('curveAudio')) and (c.get('audioDetached') or hold is not None
                                                                      or reversed_video or speed_curve))):
                     continue
                 interp=not audio_only and c.get('frameInterpolation')==clip_retime.MOTION_INTERPOLATION
@@ -1613,6 +1613,25 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     else:
                         graph.append(overlay_line)
                         visual=f'v{i}'
+                if not sequence and c.get('curveAudio') and volume>0:
+                    step=curve_audio.RATE//fps
+                    n=count*step
+                    curve_audio_samples+=n
+                    if curve_audio_samples>curve_audio.MAX_RENDER_SAMPLES:
+                        raise ValueError('곡선 소리는 한 번에 총 12초까지 내보낼 수 있어요.')
+                    raw_audio=temp/f'curve-audio-{i}.f32'
+                    if not curve_audio.render(FFMPEG,path,file_input(path.suffix.lower()),raw_audio,
+                            round(source*fps)*step,n,clip_retime.curve_start(c['speedCurve']),lambda:progress(),
+                            lambda cmd:run_staged_reader(token,cmd,6,False,curve_audio.ERROR)):return
+                    index=nxt;nxt+=1
+                    args+=['-f','f32le','-ar','48000','-ac','2','-i',str(raw_audio)]
+                    graph.append(f'[{index}:a]asetpts=N/SR/TB,adelay={first*step}S:all=1,volume={volume:.6f}[a{i}]')
+                    if stems and stems.master_reference:
+                        graph.append(f'[a{i}]asplit=2[stema{i}][mastera{i}]')
+                        stem_labels[c['trackId']].append(f'stema{i}')
+                        aud.append(f'mastera{i}')
+                    else:
+                        (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
                 if (not sequence and c.get('reverseAudio') and volume>0):
                     # Decode from stream zero (no AAC seek/priming guess); cap
                     # the input at the exact source out plus decoder context.

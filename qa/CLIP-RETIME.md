@@ -77,7 +77,7 @@ This feature does not change the ordinary renderer or that boundary case.
 ### Fixed continuous speed curve (silent)
 
 In Speed / Freeze Frame, choose **1.5× → 0.5×** or **0.5× → 1.5×**
-continuous speed curve (silent). Speed decreases or increases linearly,
+continuous speed curve. Speed decreases or increases linearly,
 while clip duration, timeline position, and source In/Out remain unchanged.
 This is one native editable clip (restore **1×** or undo), not a hidden
 series of constant-rate cuts. It uses existing source frames: faster portions
@@ -92,7 +92,8 @@ FFmpeg assigns source-frame timestamps using the inverse of the curve
 after an integer-second input seek and exact decode-frame trim. This
 after-decode sample/hold mapping is independent of the two preset rates.
 
-The chosen clip is intentionally silent both in preview and export.
+By default, the chosen clip is silent both in preview and export. A separate
+opt-in for speed-following export is documented below.
 The existing fixed-rate audio tempo filter cannot implement a continuous
 time curve with verified pitch/sync, and browser preview seeks individual
 frames instead of playing natively at a changing rate; continuous
@@ -129,7 +130,7 @@ speed of **25–175%**, except 100%. For example, 137% eases down linearly
 to 63%; 67% increases to 133%. The end is always 200% minus the start.
 This maintains the selected source extent, timeline start and clip length
 without invisible content or empty frames. Choose 1× for no speed change.
-The clip remains silent in preview and export; no pitch-preserving audio,
+By default the clip stays silent in preview and export. No pitch-preserving audio,
 unrestricted control points or optical flow is implied.
 
 For start percent A and N timeline frames the source index is
@@ -143,6 +144,33 @@ The existing eligible tracked masks follow that exact source clock.
 tests invalid UI values, reopen with the exact setting, pixel-coded preview
 and exported frames, and exact PCM silence. Unit renders cover extremes,
 near-flat curves, both slopes and held custom sections.
+
+### Opt-in speed-following source audio (output only)
+
+Use **Include speed-following source audio when exporting** on an
+ordinary/custom continuous curve to output audio that changes pitch with
+playback speed. The default remains silence. Preview and held sections
+remain silent. Track gain/master handling and frame/sample timing apply
+as usual; this is pitch following, **not** pitch preservation.
+
+The renderer decodes the registered zero-start **48 kHz stereo AAC**
+from time zero (avoiding a guessed AAC seek), selects integer source
+samples for the range, and samples the same integrated speed curve as
+the picture on the 48 kHz output clock. It uses a bounded windowed-sinc
+filter with a conservative cutoff for the highest speed in the curve.
+This deliberately reduces high frequencies; codec and filter output is
+not represented as sample-identical source audio. Each curve is at most
+three seconds and each render at most twelve audible curve seconds. The
+same strict verified-CFR/48 kHz stereo source proof as reverse audio
+is required (at most 30 seconds); unsupported media or media options
+are rejected. You may reimport a verified source if it predates the
+source proof. The original is not written.
+
+Mac Chrome QA: `node qa/test_curve_audio_browser.cjs` creates an isolated
+synthetic source. It checks decoded video identities and WAV sample counts;
+at three points, independent stereo tone frequencies in both WAV and AAC
+match the expected speed-induced pitch within 5 Hz. It also checks full
+and range WAV/stems clocks, output mute on disabling, and no original change.
 
 ### Existing mask tracking under the continuous curve
 

@@ -93,17 +93,21 @@
     halfMotionConflict:'다른 배속을 적용하려면 먼저 일반 0.5×·0.75× 또는 1×로 바꿔 모션 보간을 해제하세요.',
     halfMotionEngine:'현재 FFmpeg에서 모션 보간 필터를 사용할 수 없어요.',
     halfMotionChecking:'모션 보간 필터 지원 확인 중…',
-    curveCustom:'사용자 지정 연속 속도 곡선 (무음)',
+    curveAudio:'출력에 속도를 따르는 원본 소리 포함',
+    curveAudioNote:'출력에서는 속도에 따라 음높이도 변해요. 미리보기는 무음이고 원본은 바뀌지 않아요.',
+    curveAudioLimit:'확인된 48 kHz 스테레오 원본이 필요해요. 정지 구간은 소리를 포함하지 않아요.',
+    curveAudioDone:'피치 연동 원본 소리를 출력에 포함하도록 설정했어요.',
+    curveCustom:'사용자 지정 연속 속도 곡선',
     curveStartRate:'시작 속도 (%)',
     curveCustomInvalid:'시작 속도를 25–175 사이의 정수(100 제외)로 입력하세요.',
     curveCustomNote:'끝 속도를 200에서 시작 속도를 뺀 값으로 맞춰 길이와 원본 범위를 유지해요. 이 클립의 소리는 제외됩니다.',
-    curveAscending:'연속 속도 곡선 0.5× → 1.5× (무음)',
+    curveAscending:'연속 속도 곡선 0.5× → 1.5×',
     curveHold:'연속 속도 곡선 + 정지 구간 (무음)',
     curveHoldNote:'선택한 프레임을 지정한 만큼 더 유지합니다. 뒤의 곡선을 압축해 원본 인·아웃과 타임라인 길이를 유지해요.',
     curveHoldLimit:'첫 프레임 이후에 정지할 수 있어요. 추가 2–12프레임이며 정지 시작 뒤에 추가 길이의 3배 이상이 남아야 해요.',
     curveHoldMask:'정지 구간을 넣으려면 마스크 추적을 먼저 해제하세요.',
     holdStart:'정지 위치 (클립 안, 첫 프레임=0)',holdLength:'추가로 유지할 프레임',holdSource:'유지할 원본 프레임',
-    curve:'1.5× → 0.5× 연속 속도 곡선 (무음)',
+    curve:'1.5× → 0.5× 연속 속도 곡선',
     curveDone:'길이를 유지한 무음 속도 곡선을 적용했어요.',
     curveNote:'원본 인·아웃과 길이는 그대로 유지하고 속도를 연속으로 바꿉니다. 이 클립의 소리는 출력·미리보기에서 제외됩니다.',
     curveLimit:'시퀀스와 같은 프레임률의 호환 MP4/M4V만 사용할 수 있어요. 최소 8프레임, 최대 3초이며 프레임 크기도 제한됩니다.',
@@ -136,17 +140,21 @@
     halfMotionConflict:'Choose ordinary 0.5×, 0.75×, or 1× to remove interpolation before using another speed.',
     halfMotionEngine:'This FFmpeg build does not have the motion interpolation filter.',
     halfMotionChecking:'Checking motion interpolation filter support…',
-    curveCustom:'Custom continuous speed curve (silent)',
+    curveAudio:'Include speed-following source audio when exporting',
+    curveAudioNote:'The exported pitch changes with playback speed. Preview stays silent and the original is unchanged.',
+    curveAudioLimit:'Verified 48 kHz stereo source audio is required. Held sections do not support this option.',
+    curveAudioDone:'Speed-following source audio is enabled for output.',
+    curveCustom:'Custom continuous speed curve',
     curveStartRate:'Starting speed (%)',
     curveCustomInvalid:'Enter a whole starting speed from 25 to 175, excluding 100.',
     curveCustomNote:'The ending speed is 200 minus the start, preserving duration and source range. This clip is muted.',
-    curveAscending:'Continuous speed curve 0.5× → 1.5× (silent)',
+    curveAscending:'Continuous speed curve 0.5× → 1.5×',
     curveHold:'Continuous speed curve + held section (silent)',
     curveHoldNote:'Hold the selected frame for extra frames, then compress the remaining curve to keep source In, Out and timeline duration.',
     curveHoldLimit:'Choose a frame after the first. Hold for 2–12 extra frames, with at least three times that many frames after the hold start.',
     curveHoldMask:'Clear mask tracking before adding a held section.',
     holdStart:'Hold position (clip frame, first = 0)',holdLength:'Extra held frames',holdSource:'Held source frame',
-    curve:'1.5× → 0.5× continuous speed curve (silent)',
+    curve:'1.5× → 0.5× continuous speed curve',
     curveDone:'Applied a silent speed curve without changing clip duration.',
     curveNote:'Changes speed continuously without changing In, Out, or clip duration. This clip is muted in preview and output.',
     curveLimit:'Use compatible MP4/M4V matching the sequence frame rate, at least 8 frames, up to 3 seconds and within the frame-size limit.',
@@ -158,7 +166,7 @@
     setting:'Setting',apply:'Apply',changed:'Applied clip speed or freeze frame.',reset:'1× Normal playback',unchanged:'This setting is already applied.',
     restricted:'Set the clip back to 1× before using this edit.'};
   const words=()=>document.documentElement.lang==='en'?en:ko;
-  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null,holdOptions=null,customRate=null){
+  function plan(c,a,locked,fps,playhead,mode,neighbors=[],profile=null,holdOptions=null,customRate=null,curveAudio=false){
     const error=key=>({error:key});
     if(!c||!a||!['audio','video'].includes(c.kind))return error('selection');
     if(locked)return error('locked');
@@ -184,7 +192,7 @@
     if(curveMode(mode)||mode===HOLD||mode===CUSTOM){
       if(mode===CUSTOM&&!customValue(customRate))return error('curveCustomInvalid');
       const direction=mode===HOLD?(curveMode(c.speedCurve)?c.speedCurve:CURVE):mode===CUSTOM?CUSTOM+'-'+customRate:mode;
-      if(mode!==HOLD&&c.speedCurve===direction&&!c.curveHold)return error('unchanged');
+      if(mode!==HOLD&&c.speedCurve===direction&&!c.curveHold&&!!c.curveAudio===curveAudio)return error('unchanged');
       if(mode===HOLD&&c.maskKeys?.length)return error('curveHoldMask');
       if(active(c)&&!curveMode(c.speedCurve)||curveConflict(c))return error('curveConflict');
       if(c.kind!=='video'||a.reverseSource?.fps!==fps||len<8||len>3*fps||
@@ -197,7 +205,9 @@
         if(c.curveHold?.frame===p&&c.curveHold.frames===h)return error('unchanged');
         return {speedCurve:direction,curveHold:{frame:p,frames:h},heldSource:src+curveFrame(p,len,null,direction),source:[src,src+len]};
       }
-      return {speedCurve:direction,source:[src,src+len]};
+      if(curveAudio&&(48000%fps||!Number.isSafeInteger(a.reverseAudioSamples)||
+          (src+len)*(48000/fps)>a.reverseAudioSamples))return error('curveAudioLimit');
+      return {speedCurve:direction,...(curveAudio?{curveAudio:true}:{}),source:[src,src+len]};
     }
     if(c.speedCurve&&mode!=='100')return error('curveConflict');
     const two=twoSteps.get(mode);
@@ -270,6 +280,10 @@
     const holdSize=node('label',holdRow),holdSizeLabel=node('span',holdSize),holdFrames=node('input',holdSize,'clip-curve-hold-frames');
     for(const input of [holdPosition,holdFrames]){input.type='number';input.step='1';}
     holdPosition.min='1';holdFrames.min='2';holdFrames.max='12';
+    const audioRow=node('label',form);
+    const audioToggle=node('input',audioRow,'clip-curve-audio');
+    audioToggle.type='checkbox';
+    const audioLabel=node('span',audioRow);
 
     const motion=node('option',select);motion.value=INTERPOLATE;
     const motionQuarter=node('option',select);motionQuarter.value=THREE_QUARTER;
@@ -282,8 +296,12 @@
     let id,projectId,available=null,checking=false;
     function status(){
       const t=words(),x=get(), valid=x.clip?.id===id&&x.projectId===projectId;
+      const allowsCurveAudio=curveMode(select.value)||select.value===CUSTOM;
+      audioRow.hidden=!allowsCurveAudio;audioRow.style.display=allowsCurveAudio?'':'none';
+      audioToggle.disabled=!allowsCurveAudio;
+      const enabledAudio=allowsCurveAudio&&audioToggle.checked;
       const out=interpolationMode(select.value)&&available!==true?{error:available===null?'halfMotionChecking':'halfMotionEngine'}:
-        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile,{frame:holdPosition.valueAsNumber,frames:holdFrames.valueAsNumber},customInput.valueAsNumber):{error:'selection'};
+        valid?plan(x.clip,x.asset,x.locked,x.fps,x.playhead,select.value,x.neighbors,x.profile,{frame:holdPosition.valueAsNumber,frames:holdFrames.valueAsNumber},customInput.valueAsNumber,enabledAudio):{error:'selection'};
       result.dataset.error=out.error??'';submit.disabled=!!out.error;
       const english=t===en;
       customRow.hidden=select.value!==CUSTOM;customRow.style.display=customRow.hidden?'none':'';customInput.disabled=customRow.hidden;
@@ -296,11 +314,12 @@
         :out.curveHold?t.holdSource+' '+out.heldSource+' · '+t.holdLength+' '+out.curveHold.frames+' · '+out.source.join(' → ')
         :out.hold!=null?(english?'Source frame ':'원본 프레임 ')+out.hold
         :(english?'Source frames ':'원본 프레임 ')+out.source.join(' → ')+(out.reverseVideo?(out.reverseAudio?(english?' (inclusive; audio export only)':' (양끝 포함, 소리는 내보내기 전용)'):(english?' (inclusive; silent)':' (양끝 포함, 무음)')):(english?' (end excluded)':' (끝 제외)'));
+      if(enabledAudio)note.textContent=t.curveAudioNote;
       if(!out.error&&select.value===CUSTOM)result.textContent+=' · '+customInput.value+'% → '+(200-customInput.valueAsNumber)+'%';
       return out;
     }
     function localize(){
-      const t=words();launch.textContent=heading.textContent=t.name;
+      const t=words();audioLabel.textContent=t.curveAudio;launch.textContent=heading.textContent=t.name;
       launch.title=t.name;close.setAttribute('aria-label',t.close);close.title=t.close;
       note.textContent=t.fixed;name.textContent=t.setting;submit.textContent=t.apply;
       for(const [opt,config] of steps)opt.textContent=t[config.label];
@@ -313,6 +332,7 @@
       for(const [opt] of steps)opt.disabled=x.clip?.kind!=='video';
       holdPosition.value=x.clip?.curveHold?.frame??Math.max(0,frame(x.playhead,x.fps)-frame(x.clip?.start??0,x.fps));
       holdFrames.value=x.clip?.curveHold?.frames??4;
+      audioToggle.checked=x.clip?.curveAudio===true;
       customInput.value=curveStart(x.clip?.speedCurve)??65;
       const initialCurve=x.clip?.speedCurve?.startsWith(CUSTOM+'-')?CUSTOM:x.clip?.speedCurve;
       select.value=x.clip?.frameInterpolation?(x.clip.ratePercent===75?THREE_QUARTER:INTERPOLATE):x.clip?.curveHold?HOLD:initialCurve??(x.clip?.reverseVideo?(x.clip?.reverseAudio?'reverse-audio':'reverse'):x.clip?.freezeAt!=null?'freeze':String(x.clip?.ratePercent??100));
@@ -324,12 +344,13 @@
           .finally(()=>{checking=false;if(dialog.open)status();});
       }
     });
+    audioToggle.addEventListener('change',status);
     customInput.addEventListener('input',status);
     select.addEventListener('change',status);for(const input of [holdPosition,holdFrames])input.addEventListener('input',status);
     close.addEventListener('click',()=>dialog.close());
     form.addEventListener('submit',ev=>{
       ev.preventDefault();const out=status();if(out.error)return;
-      apply(id,out);dialog.close();notify(out.maskSourceSpan?words().trackedStepDone:out.twoStep?words().twoStepDone:out.speedCurve?words().curveDone:words().changed);
+      apply(id,out);dialog.close();notify(out.maskSourceSpan?words().trackedStepDone:out.twoStep?words().twoStepDone:out.curveAudio?words().curveAudioDone:out.speedCurve?words().curveDone:words().changed);
     });
     window.addEventListener('cutstudio:language',localize);localize();
   }
