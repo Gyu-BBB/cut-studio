@@ -223,6 +223,17 @@ class MulticamAngleCopy(MulticamAnglePreview):
     sourceRevision: Revision
 
 
+class ApprovedIccProof(TypedDict):
+    kind: Literal['approved_still_icc_proof']
+    sourceProfile: Literal['Display P3','sRGB']
+    destinationProfile: Literal['sRGB']
+    width: int
+    height: int
+    bitDepth: Literal[8]
+    nativeIntent: Literal['identity','relative_colorimetric']
+    proofSha256: str
+
+
 class ApprovedMulticamTimecodeSync(TypedDict):
     kind: Literal['approved_multicam_timecode_sync']
     fps: int
@@ -5442,6 +5453,8 @@ class ScopedToolServer(MCPServer):
             MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
         'apply_approved_multicam_angle_copy': (TypeAdapter(MulticamAngleArguments),
             MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
+        'get_approved_still_icc_proof': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
+            ApprovedMulticamAudioSyncArguments.__required_keys__, 'INVALID_ICC_PROOF_ARGUMENTS'),
         'get_approved_multicam_timecode_sync': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
             ApprovedMulticamAudioSyncArguments.__required_keys__, 'INVALID_MULTICAM_TIMECODE_ARGUMENTS'),
         'get_approved_multicam_audio_sync': (TypeAdapter(ApprovedMulticamAudioSyncArguments),
@@ -5526,6 +5539,7 @@ def create_server(
     allow_multicam_insert_copy=False,
     allow_multicam_angle_preview=False,
     allow_multicam_angle_copy=False,
+    allow_icc_proof=False,
     allow_multicam_timecode=False,
     allow_multicam_audio_sync=False,
     allow_multicam_alignment=False,
@@ -5784,6 +5798,7 @@ def create_server(
         allow_multicam_insert_copy,
         allow_multicam_angle_preview,
         allow_multicam_angle_copy,
+        allow_icc_proof,
         allow_multicam_timecode,
         allow_multicam_audio_sync,
         allow_multicam_alignment,
@@ -9068,6 +9083,16 @@ def create_server(
                 try:return store.apply_approved_multicam_angle_copy(project_id,clip_id,track_id,angle,expected_revision)
                 except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_icc_proof:
+        from mcp_approved_icc_proof import ApprovedIccProofStore
+        if not isinstance(store,ApprovedIccProofStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def get_approved_still_icc_proof(project_id:ProjectId,expected_revision:Revision)->ApprovedIccProof:
+            """Attest a native local sRGB still proof of one SHA-approved registered PNG, without returning media."""
+            try:return store.get_approved_still_icc_proof(project_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_multicam_timecode:
         from mcp_multicam_timecode_sync import ApprovedMulticamTimecodeStore
         if not isinstance(store,ApprovedMulticamTimecodeStore):raise TypeError('Explicit operator opt-in required')
@@ -9943,6 +9968,9 @@ def main():
     modes.add_argument('--approve-multicam-angle-copy',nargs=5,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','ANGLE','REVISION'),
                        help='Reselect one saved native cut angle only in a new private native project.')
+    modes.add_argument('--approve-still-icc-proof',nargs=4,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='Attest one native sRGB proof of an exact approved registered RGB8 PNG, without image output.')
     modes.add_argument('--approve-multicam-timecode-sync',nargs=6,action='append',
                        metavar=('PROJECT_ID','ASSET_A','SHA_A','ASSET_B','SHA_B','REVISION'),
                        help='Read non-drop native timecode alignment for an exact approved short registered MOV pair.')
@@ -10163,6 +10191,11 @@ def main():
         elif args.enable_multicam_angle_preview:
             from mcp_multicam_angle_switch import MulticamAnglePreviewStore
             store=MulticamAnglePreviewStore(args.data_root)
+        elif args.approve_still_icc_proof is not None:
+            from mcp_approved_icc_proof import ApprovedIccProofStore
+            if len(args.approve_still_icc_proof)!=1:
+                raise ReadFault('INVALID_ICC_PROOF_APPROVAL')
+            store=ApprovedIccProofStore(args.data_root,tuple(args.approve_still_icc_proof[0]))
         elif args.approve_multicam_timecode_sync is not None:
             from mcp_multicam_timecode_sync import ApprovedMulticamTimecodeStore
             if len(args.approve_multicam_timecode_sync)!=1:
@@ -11154,6 +11187,7 @@ def main():
                       allow_multicam_insert_copy=args.approve_multicam_insert_copy is not None,
                       allow_multicam_angle_preview=args.enable_multicam_angle_preview,
                       allow_multicam_angle_copy=args.approve_multicam_angle_copy is not None,
+                      allow_icc_proof=args.approve_still_icc_proof is not None,
                       allow_multicam_timecode=args.approve_multicam_timecode_sync is not None,
                       allow_multicam_audio_sync=args.approve_multicam_audio_sync is not None,
                       allow_multicam_alignment=args.approve_multicam_alignment is not None,

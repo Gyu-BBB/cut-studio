@@ -54,3 +54,26 @@ the saved RGB16 samples with ten independently evaluated Little CMS
 patches (per-channel tolerance 225/65535, allowing distinct profile LUT
 interpolation), verifies distinct same-8-bit-band samples, and compares
 the on-screen image with the downloaded proof at screen precision.
+
+## COL-11: exact approved source-proof report through local MCP
+
+`--approve-still-icc-proof PROJECT ASSET REVISION SOURCE_SHA256` exposes
+one `get_approved_still_icc_proof` report. The host verifies the exact saved
+revision and registered original, copies it privately, verifies the original
+SHA, limits scanline inflation, and invokes the same local native ColorSync
+proof as the source workbench. Only small opaque RGB8 PNGs (640×360 maximum
+dimension pair, up to 2 MiB) with the local Mac's exact Display P3 or sRGB
+ICC are accepted. The response contains profile names, pixel dimensions,
+bit depth, native proof intent and the proof PNG checksum. It returns no
+pixels, ICC bytes, path, new asset or export. Native sRGB identity and relative
+colorimetric Display P3→sRGB are separate results.
+
+This is a read-only source-proof feature, not an editable project working
+space, calibration certification, color-managed timeline or export, CMYK
+support over MCP, or arbitrary/ported ICC conversion. The proof checksum
+refers only to the native workbench proof on this host.
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_icc_proof_browser.cjs`
+checks official SDK and actual Mac Chrome proof checksums for P3 and sRGB,
+extracts the byte-exact destination ICC, compares the decoded outputs with
+independent five-patch values, and verifies rejection and unchanged inputs.
