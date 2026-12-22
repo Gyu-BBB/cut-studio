@@ -114,3 +114,40 @@ identical, and a no-audio copy also passed. The browser reopened the
 newly added copy and inserted it as an editable video. Source/project
 bytes were unchanged before explicit save; missing registration,
 untagged video and arbitrary parameters were refused.
+
+## Optional non-destructive timeline still effect
+
+On an eligible ordinary PNG image clip, open the clip inspector and check
+**Frei0r RGB inversion → Invert this clip**. The editor checks that the
+registered worker can produce a valid PNG before applying the toggle.
+It saves only an on/off clip flag, never writes over the source, and
+does not add another Media asset. Turn it off to compare against the
+normal clip, or use Undo. The saved setting remains attached to the
+clip after reopening.
+
+Same verified local plugin, RGB/RGBA8 PNG and 8–512-pixel limits as the
+native copy operation. This timeline path is for stills only, not live
+video frame processing, and other effect stacks, layer documents,
+transitions and animated transforms are out of scope. The app uses the
+actual PNG produced by the pinned native worker for preview rather
+than a browser-side approximation. Native composition similarly uses
+a privately generated still once per source per export, with up to
+12 distinct effect sources. If registration or processing is invalid,
+the preview never silently shows the original while the effect is
+on, and native export explicitly fails instead of silently flattening
+the original. In this situation switch the effect off or fix the
+local registration. Interchange exports and approved isolated MCP
+rendering refuse this timeline flag.
+
+    PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 \
+      nice -n 12 node qa/test_frei0r_timeline_browser.cjs
+
+Actual Mac browser fixture: add+bypass+undo, project save/reopen,
+actual render at a fractional-second timeline boundary (frame 2 at
+30fps), marked range PNG including opaque, partial and transparent
+alpha samples, decoded MP4 color and exact visual frame count. The
+original and Media file inventory remain unchanged. A wrong registration
+is exercised both before applying and after reopening: no original
+fallback was drawn and the submitted server-render job failed without
+publishing another export. This is a process-bounded fixed native
+effect for stills, not a sandbox, editable plugin chain, or generic host.

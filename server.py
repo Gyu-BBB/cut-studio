@@ -524,6 +524,7 @@ def file_input(ext):
 
 def exchange_project(raw):
     project=validate(raw)
+    if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
     if any(c.get('multicamGroup') for c in project['clips']):
         raise ValueError('편집 가능한 멀티캠 앵글 묶음은 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if any(c.get('linkedSource') for c in project['clips']):
@@ -816,6 +817,13 @@ def validate(d, *, isolated_assets=None):
             if tr:raise ValueError(graphic_blend.TRANSITION)
             patch['blendMode']=blend
         if tr and kind in ('image','video'):patch['transition']=tr
+        if 'frei0rStillInvert' in c:
+            if type(c['frei0rStillInvert']) is not bool:
+                raise ValueError(frei0r_local.STILL_TIMELINE)
+            if c['frei0rStillInvert']:
+                if isolated_assets is not None or not a or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
+                    raise ValueError(frei0r_local.STILL_TIMELINE)
+                patch['frei0rStillInvert']=True
         effects=normalize_effects(c.get('effects'))
         if any(noise_grain.animated(fx) for fx in effects) and not noise_grain.can_animate(c,a,fps):
             raise ValueError(noise_grain.ANIMATION_LIMIT)
@@ -1010,6 +1018,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if shutil.disk_usage(temp).free<sequence.required_disk:raise ValueError(png_sequence.msg(export_format,png_sequence.DISK_LOW))
                 frames=temp/'frames';frames.mkdir(mode=0o700)
             grade_luts={};curve_luts={};routed=[] if audio_only else adjustment_layers.active_all(project);adjustment_pixels=0
+            inverted_stills={}
             has_transitions=any(c.get('transition') for c in enabled)
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
@@ -1025,7 +1034,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                c['maskShape']=='none' and not any(c.get(k) for k in
                                    ('transition','blendMode','effects','maskCompound','motionKeys','transformKeys',
                                     'stabilization','trackMatte','fadeIn','fadeOut')))
-                exact_still=(kind=='image' and simple_bounds and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
+                exact_still=(kind=='image' and (simple_bounds or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
                 dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
                 exact_bounds=exact_still or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
                                              and not speed_curve and simple_bounds)
@@ -1063,6 +1072,18 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
+                    if c.get('frei0rStillInvert'):
+                        if isolated_assets is not None or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
+                            raise ValueError(frei0r_local.STILL_TIMELINE)
+                        derived=inverted_stills.get(a['id'])
+                        if derived is None:
+                            if len(inverted_stills)>=12:raise ValueError(frei0r_local.STILL_TIMELINE)
+                            derived=temp/f'frei0r-invert0r-{i}.png'
+                            try:body=frei0r_local.derive(path,DATA,timeline=True)
+                            except (native_tone.ToneError,OSError) as e:raise ValueError(frei0r_local.STILL_MISSING) from e
+                            derived.write_bytes(body)
+                            inverted_stills[a['id']]=derived
+                        path=derived
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     if (path.suffix.lower()=='.webm' and a.get('nativeWebmClock') is True and simple_bounds
                             and kind=='video' and rate==100 and hold is None and not reversed_video and not speed_curve
@@ -1729,6 +1750,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
+            if route.startswith('/api/frei0r-still/'):
+                aid=route.removeprefix('/api/frei0r-still/')
+                if not cleanid(aid):return self.payload(422,{'reason':'format'})
+                asset,path=read_asset(aid)
+                if not frei0r_local.still_asset(asset) or path.suffix.lower()!='.png':
+                    return self.payload(422,{'reason':'format'})
+                try:body=frei0r_local.derive(path,DATA,timeline=True)
+                except (native_tone.ToneError,OSError):
+                    return self.payload(422,{'reason':'externalUnavailable'})
+                self.send_response(200);self.safety()
+                self.send_header('Cache-Control','no-store')
+                self.send_header('Content-Type','image/png')
+                self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+                return
             if route=='/api/native-tone-capabilities':
                 return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
             if route=='/':return self.file(STATIC/'index.html')

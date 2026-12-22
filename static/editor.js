@@ -401,7 +401,11 @@
   const warnFrameMask=()=>notify('구간이나 마스크 모양을 변경하려면 프레임별 마스크 보정이나 마스크 추적을 먼저 지우세요.',true);
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
-    if(c.frameInterpolation&&window.CutStudioRetime.interpolationConflict({...c,...patch})){
+    const updated={...c,...patch};
+    if(updated.frei0rStillInvert&&!plainFreiStill(updated,sourceOf(updated))){
+      notify(locale()==='en-US'?'Turn off Frei0r before using another effect or a complex layer.':'다른 효과나 레이어 설정을 적용하기 전에 Frei0r 반전을 끄세요.',true);return;
+    }
+    if(c.frameInterpolation&&window.CutStudioRetime.interpolationConflict(updated)){
       notify(window.CutStudioRetime.words().halfMotionLimit,true);return;
     }
     const clearStepMask=c.maskSourceSpan&&Object.hasOwn(patch,'maskKeys')&&patch.maskKeys===null&&
@@ -1539,6 +1543,55 @@
     panel.append(el('p',null,tr('미리보기와 정지 프레임에서 지원합니다. 영상과 PNG 시퀀스는 추가 효과 없이 배치한 일반 PNG 클립에서만 지원합니다.')));
     $('inspector').append(panel);
   }
+  const frei0rPreviewUrl=a=>'/api/frei0r-still/'+encodeURIComponent(a.id);
+  const frei0rProofs=new Map();
+  function frei0rPreview(c,a){return c.frei0rStillInvert?(frei0rProofs.get(a.id)??frei0rPreviewUrl(a)):null;}
+  const plainFreiStill=(c,a)=>c?.kind==='image'&&!!a&&(!c.blendMode||c.blendMode==='normal')&&
+      !['linkedSource','stampDocument','regionDocument','vectorDocument','brushDocument','fillDocument','trackMatte',
+        'layerShadow','layerOutline','layerGloss','transition','stabilization','lutId','maskCompound','maskKeys',
+        'motionKeys','transformKeys'].some(k=>c[k]&&(typeof c[k]!=='object'||Object.keys(c[k]).length))&&
+      !(c.effects?.length)&&[a.width,a.height].every(v=>Number.isInteger(v)&&v>=8&&v<=512&&v%8===0);
+  function renderFrei0rStill(c){
+    $('frei0r-still-panel')?.remove();
+    if(c?.kind!=='image')return;
+    const a=sourceOf(c);
+    if(!a||!c.frei0rStillInvert&&!/\.png$/i.test(a.name??''))return;
+    const simple=plainFreiStill(c,a);
+    const panel=el('section','ceiSection');panel.id='frei0r-still-panel';
+    const text=(ko,en)=>locale()==='en-US'?en:ko;
+    panel.append(el('h3',null,text('Frei0r 색 반전','Frei0r RGB inversion')));
+    const field=el('label',null,text('클립에 반전 적용','Invert this clip')),toggle=el('input');
+    toggle.type='checkbox';toggle.id='frei0r-still-toggle';toggle.checked=c.frei0rStillInvert===true;
+    toggle.disabled=!simple&&!toggle.checked;field.prepend(toggle);
+    const status=el('p');status.id='frei0r-still-status';status.setAttribute('role','status');
+    status.textContent=text('등록된 Invert0r만 사용하며 원본 사진은 그대로예요.','Uses only registered Invert0r; the source remains unchanged.');
+    if(!simple)status.textContent=text('다른 효과가 없는 8픽셀 격자의 작은 PNG에서만 사용할 수 있어요.','Use an eligible small PNG still without other effects.');
+    toggle.addEventListener('change',async()=>{
+      if(!toggle.checked){updateClip(c.id,{frei0rStillInvert:false});return;}
+      const pid=project.id, rev=revision;
+      toggle.checked=false;toggle.disabled=true;
+      status.textContent=text('등록된 효과로 미리보기를 만드는 중…','Preparing native effect preview…');
+      let url=null;
+      try{
+        const response=await fetch(frei0rPreviewUrl(a),{cache:'no-store'});
+        if(!response.ok)throw Error('native preview unavailable');
+        url=URL.createObjectURL(await response.blob());
+        const image=new Image();image.src=url;await image.decode();
+        if(image.naturalWidth!==a.width||image.naturalHeight!==a.height)throw Error('size');
+        if(project.id!==pid||selected!==c.id||revision!==rev)return;
+        if(frei0rProofs.has(a.id))URL.revokeObjectURL(frei0rProofs.get(a.id));
+        frei0rProofs.set(a.id,url);url=null;
+        if(frei0rProofs.size>12){
+          const id=frei0rProofs.keys().next().value;
+          URL.revokeObjectURL(frei0rProofs.get(id));frei0rProofs.delete(id);
+        }
+        updateClip(c.id,{frei0rStillInvert:true});
+      }catch{
+        status.textContent=text('등록된 작업기를 확인하지 못해 적용하지 않았어요.','The registered worker could not apply the effect. No change was made.');
+      }finally{if(url)URL.revokeObjectURL(url);toggle.disabled=false;}
+    });
+    panel.append(field,status);$('inspector').append(panel);
+  }
   function renderInspector(){
     for(const id of ['region-edit','stamp-edit','stamp-toggle','stamp-layer-promote'])$(id)?.remove();
     const clip=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId));
@@ -1555,6 +1608,7 @@
     window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
     window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip?.assetId));
+    renderFrei0rStill(clip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
     window.CutStudioEffectPackages?.render($('inspector'),clip,updateClip);
@@ -1620,17 +1674,22 @@
     const a=sourceOf(c);if(!a)return null;
     let m=mediaByClip.get(c.id);
     const rgbOriginal=window.CutStudioAdjustment?.videoRoute(project,c,a)==='original';
-    if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal){m.used=++mediaUse;return m.el;}
-    if(m)releaseItem(m);
+    const inverted=c.frei0rStillInvert===true;
+    if(m&&m.asset===a.id&&!!m.rgbOriginal===rgbOriginal&&!!m.inverted===inverted){m.used=++mediaUse;return m.el;}
+    if(m){releaseItem(m);failed.delete(c.id);}
     const n=document.createElement(c.kind==='image'?'img':c.kind==='audio'?'audio':'video');
     if(c.kind!=='image'){n.preload='auto';n.playsInline=true;}
-    n.addEventListener('error',()=>{if(mediaByClip.get(c.id)?.el!==n)return;failed.add(c.id);notify('이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);});
+    n.addEventListener('error',()=>{
+      if(mediaByClip.get(c.id)?.el!==n)return;failed.add(c.id);
+      notify(inverted?(locale()==='en-US'?'The registered Frei0r preview could not be loaded. The original was not shown.':
+        '등록된 Frei0r 미리보기를 읽지 못해 원본을 대신 표시하지 않았어요.'):'이 형식은 브라우저 미리보기에서 읽지 못했어요: {0}',true,a.name);
+    });
     for(const event of ['load','loadeddata','seeked'])n.addEventListener(event,()=>{
       if(mediaByClip.get(c.id)?.el!==n)return;
       if(!playing)syncAndDraw(false);
       else if(c.reverseVideo||c.speedCurve||transportRate<0)syncAndDraw(false,null,true);
     });
-    n.src=(c.reverseVideo||c.speedCurve||rgbOriginal)?a.url:previewSource(a);mediaByClip.set(c.id,{el:n,asset:a.id,rgbOriginal,used:++mediaUse});return n;
+    n.src=frei0rPreview(c,a)??((c.reverseVideo||c.speedCurve||rgbOriginal)?a.url:previewSource(a));mediaByClip.set(c.id,{el:n,asset:a.id,rgbOriginal,inverted,used:++mediaUse});return n;
   }
   const fadeLevel=(c,t,head,tail)=>{
     const elapsed=t-c.start, left=c.duration-elapsed;
@@ -1949,7 +2008,7 @@
         if(c.kind==='text')continue;
         const a=sourceOf(c);if(!a)throw Error(unreadable());
         const m=document.createElement(c.kind==='video'?'video':'img');
-        cleanup.push(m);m.src=(c.reverseVideo||c.speedCurve||window.CutStudioAdjustment?.videoRoute(project,c,a)==='original')?a.url:a.previewUrl||a.url;
+        cleanup.push(m);m.src=frei0rPreview(c,a)??((c.reverseVideo||c.speedCurve||window.CutStudioAdjustment?.videoRoute(project,c,a)==='original')?a.url:a.previewUrl||a.url);
         if(c.kind==='video'){
           m.muted=true;
           await wait(m,()=>m.readyState>0,['loadedmetadata']);

@@ -126,8 +126,27 @@ def verified_result(rgba,completed):
     return result
 
 
-def derive(source,root):
-    if not GATE.acquire(blocking=False):raise ToneError('busy')
+STILL_TIMELINE='Frei0r 색 반전은 다른 효과·전환이나 레이어 편집이 없는 일반 PNG 이미지 클립에서만 사용할 수 있어요.'
+STILL_MISSING='Frei0r 색 반전 작업기를 확인할 수 없어 원본으로 바꾸지 않았어요. 작업기를 등록하거나 효과를 끄세요.'
+
+
+def still_asset(a):
+    return (a.get('type')=='image' and str(a.get('filename',a.get('name',''))).lower().endswith('.png')
+            and all(type(a.get(k)) is int and 8<=a[k]<=512 and a[k]%8==0 for k in ('width','height')))
+
+
+def still_clip(c):
+    return (c.get('kind')=='image' and not any(c.get(k) for k in (
+        'linkedSource','stampDocument','regionDocument','vectorDocument','brushDocument',
+        'fillDocument','trackMatte','layerShadow','layerOutline','layerGloss','transition','stabilization',
+        'lutId','effects','maskCompound','maskKeys','motionKeys','transformKeys'))
+        and c.get('blendMode') in (None,'normal'))
+
+
+
+def derive(source,root,*,timeline=False):
+    ready=GATE.acquire(timeout=2) if timeline else GATE.acquire(blocking=False)
+    if not ready:raise ToneError('busy')
     try:
         with source.open('rb') as f:data=f.read(MAX_BYTES+1)
         width,height,profile,rgba=decode(data)
