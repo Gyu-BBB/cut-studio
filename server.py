@@ -804,15 +804,9 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     elif kind=='video' and (ext not in {'.mp4','.m4v'} or v.get('codec_name')!='h264'
                             or v.get('pix_fmt') not in {'yuv420p','yuvj420p'}
                             or (audio and not browser_aac(primary_audio))):
-        preview=f'{id_}-preview.mp4'; output_args=['-map',f"0:{v['index']}"]
-        if audio: output_args+=['-map',f"0:{primary_audio['index']}"]
-        # The chroma-subsampled derivative must have even sides, including
-        # unusual odd-width or portrait originals. Leave the original untouched.
-        output_args += ['-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2'
-                         if max(width,height)>1280 else 'scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)',
-                        *(webm_clock.timing_args() if native_webm else source_metadata.browser_preview_timing(d.get('format',{}),v,ext)),
-                        '-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','4',
-                        '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
+        preview=f'{id_}-preview.mp4'
+        timing_args=webm_clock.timing_args() if native_webm else source_metadata.browser_preview_timing(d.get('format',{}),v,ext)
+        output_args=browser_video_preview_args(v,primary_audio,width,height,timing_args)
     elif kind=='audio' and (ext not in {'.wav','.mp3','.m4a'}
                             or ext=='.wav' and primary_audio.get('codec_name') not in {'pcm_s16le','pcm_s24le','pcm_s32le','pcm_f32le','pcm_u8'}
                             or ext=='.mp3' and primary_audio.get('codec_name')!='mp3'
@@ -837,6 +831,17 @@ def store_media(source,id_,name,*,media_dir=None,source_ext=None,preview_timeout
     if private_mp4_import or private_png_import or private_wav_import or private_sequence_import:
         return {k:v for k,v in asset.items() if k not in ("filename","previewFilename")}
     return asset_public(asset)
+
+def browser_video_preview_args(video, audio, width, height, timing_args, *, threads=4):
+    """Native H.264/AAC browser derivative command (not the proxy command)."""
+    output_args=['-map',f"0:{video['index']}"]
+    if audio:output_args+=['-map',f"0:{audio['index']}"]
+    return output_args + ['-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2'
+                     if max(width,height)>1280 else 'scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)',
+                    *timing_args,
+                    '-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads',str(threads),
+                    '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
+
 
 def validate(d, *, isolated_assets=None):
     if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:

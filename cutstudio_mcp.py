@@ -3859,6 +3859,15 @@ class ApprovedShortProxyReceipt(TypedDict):
     frames: int
     published: Literal[True]
 
+class ApprovedPreviewRecoveryReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_preview_recovery']
+    assetId: ProjectId
+    width: Literal[320]
+    height: Literal[180]
+    frames: int
+    published: Literal[True]
+
 
 class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
@@ -3920,6 +3929,8 @@ class ScopedToolServer(MCPServer):
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'apply_approved_short_proxy': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_SHORT_PROXY_ARGUMENTS'),
+        'apply_approved_preview_recovery': (TypeAdapter(ApprovedShortProxyArguments),
+            ApprovedShortProxyArguments.__required_keys__, 'INVALID_PREVIEW_RECOVERY_ARGUMENTS'),
         'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
             MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
@@ -4367,6 +4378,7 @@ def create_server(
     allow_audio_import=False,
     allow_video_import=False,
     allow_short_proxy=False,
+    allow_preview_recovery=False,
     allow_source_technical=False,
     allow_png_import=False,
     allow_png_sequence=False,
@@ -4557,6 +4569,7 @@ def create_server(
         allow_audio_import,
         allow_video_import,
         allow_short_proxy,
+        allow_preview_recovery,
         allow_source_technical,
         allow_png_import,
         allow_png_sequence,
@@ -4642,6 +4655,7 @@ def create_server(
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Short Proxy' if allow_short_proxy else
+        'Cut Studio Approved Preview Recovery' if allow_preview_recovery else
         'Cut Studio Approved Video Import' if allow_video_import else
         'Cut Studio Approved Native Package' if allow_package else
         'Cut Studio Approved New Project' if allow_new_project else
@@ -5204,6 +5218,18 @@ def create_server(
                                        expected_revision:Revision)->ApprovedShortProxyReceipt:
             """Publish one approved native-only 320x180 short proxy without replacing files."""
             try:return store.apply_approved_short_proxy(project_id,asset_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_preview_recovery:
+        from mcp_approved_preview_recovery import ApprovedPreviewRecoveryStore
+        if not isinstance(store,ApprovedPreviewRecoveryStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_preview_recovery(project_id:ProjectId,asset_id:ProjectId,
+                                       expected_revision:Revision)->ApprovedPreviewRecoveryReceipt:
+            """Restore one missing native browser derivative without replacing any files."""
+            try:return store.apply_approved_preview_recovery(project_id,asset_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_video_import:
@@ -7105,6 +7131,9 @@ def main():
     modes.add_argument('--approve-short-proxy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Generate one exact approved private 320x180 short proxy, no overwrite.')
+    modes.add_argument('--approve-preview-recovery',nargs=4,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='Restore one missing native short ProRes browser preview, no overwrite.')
     modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
                        help='Move one exact saved asset to one existing folder in a private new project.')
@@ -7572,6 +7601,11 @@ def main():
             if len(args.approve_short_proxy)!=1:
                 raise ReadFault('INVALID_SHORT_PROXY_APPROVAL')
             store=ApprovedShortProxyStore(args.data_root,tuple(args.approve_short_proxy[0]))
+        elif args.approve_preview_recovery is not None:
+            from mcp_approved_preview_recovery import ApprovedPreviewRecoveryStore
+            if len(args.approve_preview_recovery)!=1:
+                raise ReadFault('INVALID_PREVIEW_RECOVERY_APPROVAL')
+            store=ApprovedPreviewRecoveryStore(args.data_root,tuple(args.approve_preview_recovery[0]))
         elif args.approve_media_bin_assign_copy is not None:
             from mcp_media_bin_assign import ApprovedMediaBinAssignStore
             if len(args.approve_media_bin_assign_copy)!=1:
@@ -8376,6 +8410,7 @@ def main():
     try:create_server(store,allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_short_proxy=args.approve_short_proxy is not None,
+                      allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_audio_import=args.approve_audio_import is not None,
