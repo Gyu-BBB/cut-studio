@@ -8,6 +8,7 @@ from threading import Lock
 import uuid
 
 import psd_icc
+import psd_rgb16_source
 from psd_io import HEADER, inspect_psd
 from psd_layers import Reader, decode_name, image, packbits
 
@@ -101,6 +102,10 @@ def dispatch(handler,store_media,media_dir):
         try:
             capacity = int(handler.headers.get('X-PSD-Max-Layers','0'))
             canvas = tuple(int(handler.headers.get('X-PSD-Project-'+axis,'0')) for axis in ('Width','Height'))
+            pid = handler.headers.get('X-PSD-Project-Id','')
+            fps = int(handler.headers.get('X-PSD-Project-Fps','0'))
+            if not psd_rgb16_source.PROJECT_ID.fullmatch(pid) or fps not in (24,25,30,50,60):
+                raise ValueError(DENIED)
             w,h,profile,records = read(body,capacity,canvas)
         except ValueError:
             return handler.payload(422,{'error':DENIED,'report':{'issues':[{'code':'rgb16_copy_block','level':'block'}]}})
@@ -120,8 +125,12 @@ def dispatch(handler,store_media,media_dir):
                 layers.append({'name':record['name'],'visible':record['visible'],
                                'opacity':record['opacity']/255,'asset':asset})
                 publish.extend((ident+'.png',ident+'.json'))
+            archive_staged=Path(tmp)/'original.source'
+            archive=psd_rgb16_source.stage(body,archive_staged,media_dir.parent/psd_rgb16_source.DIR,pid,fps,w,h,layers)
             linked=[]
             try:
+                os.link(archive_staged,archive)
+                linked.append(archive)
                 for name in publish:
                     target=media_dir/name
                     os.link(stage/name,target)

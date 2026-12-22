@@ -56,6 +56,7 @@ function profile(file){
   }
   await choose(bad,false);await choose(original,false);
   assert.deepEqual(fs.readdirSync(media).sort(),before);
+  assert.ok(!fs.existsSync(path.join(c.store,'psd-rgb16-sources')));
   await choose(original,true);
   await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===3);
   async function save(){
@@ -86,6 +87,36 @@ function profile(file){
    }
    throw Error('PNG missing');
   }
+  const dir=fs.mkdtempSync(path.join(c.store,'original-download-'));
+  await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+  const response=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/psd/rgb16-source'));
+  await p.click('#psd-rgb16-source-button');
+  const originalResult=await response;
+  if(originalResult.status()!==200)assert.fail(await originalResult.text());
+  assert.match(originalResult.headers()['content-disposition'],/^attachment/);
+  const downloaded=path.join(dir,'cut-studio-original-rgb16.psd');
+  for(let i=0;i<120&&!fs.existsSync(downloaded);i++)await new Promise(r=>setTimeout(r,25));
+  assert.deepEqual(fs.readFileSync(downloaded),input);
+  await open(3);
+  const requestSource=project=>fetch(c.info+'api/psd/rgb16-source',{method:'POST',
+   headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(project)});
+  let result=await requestSource(saved);
+  assert.equal(result.status,200);
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),input);
+  const archiveFile=path.join(c.store,'psd-rgb16-sources',clips[0].assetId+'.source');
+  const intact=fs.readFileSync(archiveFile),damaged=Buffer.from(intact);
+  damaged[damaged.length-1]^=1;
+  fs.writeFileSync(archiveFile,damaged);
+  assert.equal((await requestSource(saved)).status,422);
+  fs.writeFileSync(archiveFile,intact);
+  const other={...saved,id:'another-project'};
+  assert.equal((await requestSource(other)).status,422);
+  const moved={...saved,clips:saved.clips.map(c=>c.id===clips[1].id?{...c,start:1/30}:c)};
+  assert.equal((await requestSource(moved)).status,422);
+  const swapped={...saved,tracks:[saved.tracks[0],tracks[1],tracks[0],tracks[2]]};
+  assert.equal((await requestSource(swapped)).status,422);
+  const hidden={...saved,tracks:saved.tracks.map(t=>t.id===tracks[1].id?{...t,muted:true}:t)};
+  assert.equal((await requestSource(hidden)).status,422);
   approx(await download(),expected(191/255),2);
   approx(await download(),orig.map(q),2);
   await p.$eval('.tl-clip[data-clip-id="'+clips[1].id+'"]',n=>n.focus());await p.keyboard.press('Enter');
@@ -96,8 +127,12 @@ function profile(file){
   assert.equal(revised.clips.find(r=>r.id===clips[1].id).opacity,.25);
   await open(3);
   approx(await download(),expected(.25),2);
+  assert.equal((await requestSource(revised)).status,422);
+  const refused=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/psd/rgb16-source'));
+  await p.click('#psd-rgb16-source-button');
+  assert.equal((await refused).status(),422);
   assert.deepEqual(input,fs.readFileSync(original));
   assert.deepEqual(c.errors,[]);
-  console.log('PSD RGB16 Lr16 raw + PackBits, independent FFmpeg 16-bit composite, exact per-layer RGBA8 and ICC, PNG parity and editable opacity after reopening.');
+  console.log('PSD RGB16 Lr16 raw + PackBits, independent FFmpeg 16-bit composite, exact per-layer RGBA8 and ICC, PNG parity editable opacity after reopening, byte-exact archived source download and changed-state refusals.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

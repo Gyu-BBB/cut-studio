@@ -13,7 +13,7 @@
     fail:'Pixel-layer import failed. Use an 8-bit RGB document with normal raster layers, or import the PSD composite.',
     switched:'The active project changed; the layers were not inserted in this timeline.'
   }};
-  function mount({notify,getContext,addLayers,addComposite}){
+  function mount({notify,getContext,getProject,addLayers,addComposite}){
     const toolbar=document.querySelector('.media-toolbar');
     if(!toolbar||document.getElementById('psd-layers-button'))return;
     const b=document.createElement('button');b.type='button';b.id='psd-layers-button';
@@ -28,11 +28,14 @@
     const psbInput=document.createElement('input');psbInput.type='file';psbInput.id='psb-editable-layers-input';psbInput.accept='.psb,image/vnd.adobe.photoshop';psbInput.hidden=true;
     const rgb16Button=document.createElement('button');rgb16Button.type='button';rgb16Button.id='psd-rgb16-copy-button';
     const rgb16Input=document.createElement('input');rgb16Input.type='file';rgb16Input.id='psd-rgb16-copy-input';rgb16Input.accept=input.accept;rgb16Input.hidden=true;
+    const sourceButton=document.createElement('button');sourceButton.type='button';sourceButton.id='psd-rgb16-source-button';
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
+      sourceButton.textContent=en()?'Download unchanged RGB16 PSD source':'편집 전 RGB16 PSD 원본 받기';
+      sourceButton.title=en()?'Downloads the original bytes, not an edited PSD export':'편집 결과가 아니라 가져온 원본 파일을 그대로 받습니다.';
       rgb16Button.title=en()?'Convert separate eligible sRGB layers without changing the source':'원본을 유지하고 제한된 sRGB 레이어를 각각 변환';
       folderButton.textContent=en()?'Import PSD folder children':'PSD 폴더의 하위 레이어 가져오기';
       folderButton.title=en()?'Imports raster children as separate tracks, not a Photoshop folder':'폴더 구조를 제외하고 픽셀 레이어를 별도 트랙으로 가져오기';
@@ -42,8 +45,26 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,rgb16Button,rgb16Input,sourceButton);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
+    sourceButton.addEventListener('click',async()=>{
+      if(busy)return;
+      busy=true;refresh();
+      const local=(ko,enText)=>en()?enText:ko;
+      try{
+        const snapshot=JSON.stringify(getProject());
+        const response=await fetch('/api/psd/rgb16-source',{method:'POST',headers:{
+          'X-Cut-Studio':'local','Content-Type':'application/json'},body:snapshot});
+        if(!response.ok)throw Error('No untouched local archive');
+        if(JSON.stringify(getProject())!==snapshot)throw Error('Project changed');
+        const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+        a.href=url;a.download='cut-studio-original-rgb16.psd';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+        notify(local('가져온 16비트 PSD 원본을 그대로 받았어요.','Downloaded the unchanged original 16-bit PSD.'));
+      }catch(e){notify(local('아직 편집하지 않은 원본 레이어와 이 맥에 보관된 PSD가 있어야 해요.',
+        'Requires the original unedited layer stack and its locally archived PSD.'),true);}
+      finally{busy=false;refresh();}
+    });
     folderButton.addEventListener('click',()=>folderInput.click());
     blendButton.addEventListener('click',()=>blendInput.click());
     psbButton.addEventListener('click',()=>psbInput.click());

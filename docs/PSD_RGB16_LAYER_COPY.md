@@ -29,3 +29,22 @@ layer, and independently generated 16-bit composite. FFmpeg decodes its
 16-bit original composite as a reference, while benchmark checks use decoded
 individual app PNGs and ICC bytes, visual PNG output, and actual opacity
 edit/save/reopen in Mac Chrome. Adobe Photoshop itself was not exercised.
+
+## Exact original download
+
+For this opt-in path only, a capped private local archive retains the source
+bytes alongside a receipt with their SHA-256 and each derived PNG's SHA-256.
+Declining the import creates neither media nor a receipt. The original is
+retained in the local archive (total cap 512 MiB); no source data is sent to
+a network service. The app does not interpret arbitrary files there or serve
+them by pathname.
+
+**Download unchanged RGB16 PSD source** returns those original PSD bytes
+only for the same project ID, canvas/rate and normalized unedited layer
+stack at the original timeline origin, with intact source and derivative
+digests. It refuses changed order, visibility, opacity, positioning and
+other clip or track edits, as well as additional timeline clips or track
+adjustments. The download is not a rendering of edits. Saves/reopen leave
+the local receipt intact, but the archive is not part of portable project
+packages, and previously imported copies have no receipt (reimport needed).
+The regular edited PNG and PSD exports still use their existing 8-bit paths.

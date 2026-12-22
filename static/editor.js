@@ -3308,7 +3308,8 @@
     return true;
   });
   window.CutStudioPSDLayers?.mount({api,notify,
-    getContext:()=>({id:project.id,width:project.width,height:project.height,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
+    getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length}),
+    getProject:()=>project,
     addComposite:(asset,pid)=>{
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
       mutate(()=>project.assets.push(asset));return true;
@@ -3339,7 +3340,7 @@
             project.clips.push(normaliseClip({...baseClip(),id:uid(),assetId:l.matteAsset.id,trackId:m.id,kind:'image',start:frame(playhead),duration:4}));
             trackMatte={track:m.id,mode:'alpha'};
           }
-          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...(mode==='blend-pair'&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
+          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...(mode==='blend-pair'&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
           project.clips.push(c);
           if(!first&&!t.muted)first=c;
         }
