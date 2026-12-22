@@ -558,9 +558,9 @@ def exchange_project(raw):
 
 def run_exchange_export(kind,raw):
     project=exchange_project(raw)
-    if kind=='fcpxml':
+    if kind in ('fcpxml','fcpxml-with-wav'):
         deadline=time.monotonic()+15
-        return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
+        return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind=='fcpxml-with-wav')
     if kind=='otio':
         deadline=time.monotonic()+15
         return otio_export.export_otio(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
@@ -1886,6 +1886,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,effect_packages.handle(request,DATA,write_effect_registry,normalize_effects))
             if self.path=='/api/exchange/preflight':
                 return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export))
+            if self.path=='/api/exchange/fcpxml/export-with-wav':
+                return self.payload(200,run_exchange_export('fcpxml-with-wav',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export':
                 return self.payload(200,run_exchange_export('fcpxml',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/import':

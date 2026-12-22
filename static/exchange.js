@@ -295,20 +295,27 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     finally{busy=false;}
   });
   const fcpExport=document.createElement('button');fcpExport.type='button';fcpExport.dataset.action='export-fcpxml';list.insertBefore(fcpExport,fcpButton);
+  const fcpExportWav=document.createElement('button');fcpExportWav.type='button';fcpExportWav.dataset.action='export-fcpxml-wav';list.insertBefore(fcpExportWav,fcpButton);
   const refreshFCPExport=()=>{
     fcpExport.textContent=tr('Final Cut 영상 컷 내보내기','Export Final Cut video cuts');
+    fcpExportWav.textContent=tr('Final Cut 영상 + WAV 내보내기','Export Final Cut video + WAV');
+    fcpExportWav.title=tr('FCPXML 1.10: 정확히 보존할 수 있는 연결 WAV만 내보냅니다.','FCPXML 1.10: connected WAV is exported only when it can be preserved.');
+
     fcpExport.title=tr('FCPXML 1.14: 한 트랙의 컷과 빈 구간만, 원본 파일은 포함하지 않아요.',
       'FCPXML 1.14: cuts and gaps from one video track; media files are not bundled.');
   };
   refreshFCPExport();window.addEventListener('cutstudio:language',refreshFCPExport);
-  fcpExport.addEventListener('click',async()=>{
+  async function downloadFcp(includeWav){
     if(busy)return;host.open=false;busy=true;
     try{
-      const p=getProject(), result=await json('/api/exchange/fcpxml/export',p);
+      const p=getProject(), result=await json(includeWav?'/api/exchange/fcpxml/export-with-wav':'/api/exchange/fcpxml/export',p);
       if(getProject().id!==p.id)return;
-      const report=[tr(
+      const report=[includeWav?tr(
+        '영상 컷과 지원되는 연결 WAV를 FCPXML로 내보냅니다. 원본의 로컬 파일 주소만 기록하고 파일은 포함되지 않습니다.',
+        'Export video cuts and supported connected WAV as FCPXML. Local file addresses are recorded; the source files are not included.'):tr(
         '한 영상 트랙의 컷과 간격만 FCPXML로 내보냅니다. 이 맥에 보관된 원본의 로컬 파일 주소가 기록되지만 원본 파일은 포함되지 않습니다.',
         'Export cuts and gaps from one video track. FCPXML records local source file addresses on this Mac, but the media files are not included.')];
+      if(includeWav)report.push(tr('연결 WAV 컷: ','Connected WAV cuts: ')+result.audioCuts);
       if(result.omittedClips)report.push(tr('제외한 다른 트랙·이미지·텍스트·오디오 클립: ','Other track, image, text and audio clips omitted: ')+result.omittedClips);
       if(result.omittedEffects)report.push(tr('영상 효과·전환이 빠진 컷: ','Cuts with visual effects or transitions omitted: ')+result.omittedEffects);
       if(result.omittedAudioCuts||result.omittedAudioEdits)report.push(tr(
@@ -318,12 +325,14 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       if(!window.confirm(report.join('\n')))return;
       const blob=new Blob([result.xml],{type:'application/xml;charset=utf-8'});
       const url=URL.createObjectURL(blob);const a=document.createElement('a');
-      a.download=safeFilename(p.name)+'-cuts.fcpxml';a.href=url;a.click();
+      a.download=safeFilename(p.name)+(includeWav?'-cuts-wav.fcpxml':'-cuts.fcpxml');a.href=url;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
-      notify(tr('Final Cut 영상 컷을 내보냈어요.','Final Cut video cuts exported.'));
+      notify(includeWav?tr('Final Cut 영상과 WAV를 내보냈어요.','Final Cut video and WAV exported.'):tr('Final Cut 영상 컷을 내보냈어요.','Final Cut video cuts exported.'));
     }catch(e){handleError(e);}
     finally{busy=false;}
-  });
+  }
+  fcpExport.addEventListener('click',()=>downloadFcp(false));
+  fcpExportWav.addEventListener('click',()=>downloadFcp(true));
   const checkButton=document.createElement('button');checkButton.type='button';checkButton.id='exchange-preflight-open';
   checkButton.setAttribute('aria-haspopup','dialog');list.prepend(checkButton);
   const checkDialog=document.createElement('dialog');checkDialog.id='exchange-preflight-dialog';

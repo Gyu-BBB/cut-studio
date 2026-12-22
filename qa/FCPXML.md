@@ -42,8 +42,8 @@ Mac Chrome에서 확인창, 별도 프로젝트, 미리보기와 재열기, 없�
 이어 영상이 나오고, 스테레오 PCM은 9,600샘플 무음 후 11,520샘플,
 원본 인점 15,360샘플이었습니다. WAV 양 채널의 내부 샘플은 기존
 앱의 리미터 메이크업 이득(1/0.97)을 반영한 기대와 16비트 단위 1 이내로
-일치했습니다. 이 검증은 다른 편집기에서 연 것이 아니며, 내보내기는
-아래의 영상만 지원하는 기존 동작 그대로입니다.
+일치했습니다. 이 검증은 다른 편집기에서 연 것이 아닙니다. 기본 영상 컷
+내보내기와는 별도로 아래의 영상 + WAV 옵션을 사용할 수 있습니다.
 
 ```sh
 python3 -B -m unittest qa.test_fcpxml qa.test_fcpxml_export qa.test_fcpxml_connected_wav
@@ -61,3 +61,37 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fcpxml_connected_wav_browser.cjs
 - Cut Studio → Cut Studio 다운로드/재가져오기는 Mac Chrome에서 검증했습니다. Final Cut Pro가 이 Mac의 애플리케이션 목록에 없어 외부 앱에서 열기·다른 장치 재연결은 검증하지 않았습니다.
 
 추가 QA: `PYTHONDONTWRITEBYTECODE=1 python3 qa/test_fcpxml_export.py` 5건, 기존 FCPXML 가져오기 9건·FCP 7 XML 5건·EDL 6건. 실제 Chrome: `CUT_EDL_APP="$PWD" node qa/browser_fcpxml_export.cjs`. 취소 시 다운로드 없음, 파일 선택기로 다운로드 XML 재가져오기 시 미디어 ID 및 각 컷의 프레임 시작/길이/소스 인점 일치, 원래 저장 프로젝트의 바이트 유지, 새 프로젝트 재열기와 영어 메뉴 검증.
+
+## 선택식 FCPXML 영상 + WAV 내보내기 (XCH-14 부분)
+
+별도 **Final Cut 영상 + WAV 내보내기**는 Apple 공개 DTD로 검증한
+FCPXML 1.10을 만듭니다. 기존 **Final Cut 영상 컷 내보내기**의
+FCPXML 1.14 및 오디오 제외 경고는 바뀌지 않습니다. 새 옵션을
+선택하면 이 Mac의 영상과 WAV 경로만 XML에 기록하고 미디어 파일은
+포함하지 않는다는 안내가 나타납니다. 공유 전 경로를 확인하세요.
+
+단일 영상 트랙과 오디오 트랙 하나, 영상 컷 하나의 범위 안에
+완전히 들어오는 연결 WAV 하나까지만 처리합니다. 겹치거나 범위를
+벗어난 컷, 트랙 뮤트/솔로/게인, 클립 레벨 변경, 페이드·효과,
+부정확한 WAV 형식·채널·샘플 범위, 밀리초 경계가 아닌 위치는
+거절합니다. 영상 소스에 내장 오디오가 있으면 먼저 음소거해야
+합니다. 거절된 WAV를 영상 전용 다운로드로 자동 대체하지
+않습니다. 영상 효과·마커 등의 기존 제외 항목은 확인창에
+표시합니다. WAV 자산은 부모 영상의 소스 시간 좌표에 대응하는
+lane −1 연결 컷입니다. Cut Studio는 재가져오기 때 XML URI를
+열지 않고 이미 등록한 미디어만 다시 연결합니다.
+
+```sh
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_fcpxml_export_wav
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_APPLE_FCPXML_DTD=/path/to/Apple-FCPXML-1.10.dtd \
+  node qa/test_fcpxml_wav_roundtrip_browser.cjs
+```
+
+실제 Mac Chrome에서 두 파일 다운로드를 확인하고, WAV 포함
+파일은 Apple의 공식 1.10 DTD로 오프라인 검증했습니다. 영상 전용은
+1.14 및 WAV 제외 경고가 유지됐습니다. WAV 포함 파일을 다시 가져와
+시작점·인점·길이·등록 미디어 ID를 비교하고 새 작업을 다시 열었습니다.
+별도 ProRes 출력의 15개 디코딩 영상 프레임과 48 kHz 스테레오 PCM
+28,800샘플은 왕복 전후 바이트가 같았습니다. 이 비교는 오디오 효과
+교환을 뜻하지 않습니다. Final Cut Pro 앱, 다른 기기에서의 재연결,
+원본 라이브러리 보존은 검증하지 않았습니다.
