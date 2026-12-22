@@ -23,7 +23,7 @@
     if(last)say(...last);
   }
   function setSource(a){
-    asset=a;epoch++;if(url)URL.revokeObjectURL(url);url=null;
+    asset=a;nativeSet(a);epoch++;if(url)URL.revokeObjectURL(url);url=null;
     panel.hidden=a?.type!=='image';panel.open=false;result.hidden=true;result.removeAttribute('src');
     button.disabled=false;say(null);
   }
@@ -49,7 +49,6 @@
   button.addEventListener('click',()=>void ask());
   document.getElementById('source-overlay').addEventListener('close',()=>setSource(null));
   window.addEventListener('cutstudio:language',translate);
-  translate();
   const cmWords={
     ko:{title:'CMYK TIFF 색상 프루프',detail:'이 Mac의 Generic CMYK ICC가 포함된 비압축 8비트 CMYK TIFF 한 장을 ColorSync로 sRGB 미리보기합니다. 미리보기만으로는 원본이나 프로젝트가 바뀌지 않아요. 원하는 경우 편집용 sRGB PNG 사본만 추가할 수 있어요. 인쇄 색상 교정이나 종이색 시뮬레이션은 아닙니다.',
       label:'프루프할 TIFF', loading:'ColorSync로 확인하고 있어요…',ready:'원본 ICC: Generic CMYK · 프루프: sRGB (상대 색도계)',close:'닫기',alt:'CMYK에서 변환한 sRGB 프루프',
@@ -123,5 +122,49 @@
     }catch{if(current===token)cmShow('engine');}
   });
   cmLabels();window.addEventListener('cutstudio:language',cmLabels);
+  const nt=id=>document.getElementById('native-tone-'+id);
+  const nWords={
+    ko:{title:'네이티브 이미지 사본',detail:'최대 512×512의 단일 RGB/RGBA 8비트 PNG만 지원해요. macOS의 앱 전용 네이티브 작업기로 원본을 바꾸지 않고 새 미디어를 만들어요.',
+      label:'효과',mono:'흑백',neutral:'색 변화 없는 사본',create:'미디어에 사본 추가',working:'사본을 만드는 중…',added:'새 미디어를 추가했어요. 원본은 그대로예요.',
+      unavailable:'앱 작업기를 빌드할 macOS 명령줄 도구가 없거나 동작하지 않아요.',engine:'작업을 안전하게 완료하지 못해 사본을 추가하지 않았어요.',
+      size:'한 변이 최대 512픽셀인 PNG를 사용하세요.',format:'지원하지 않는 PNG 구조 또는 색상 프로필이에요.',busy:'다른 네이티브 작업이 진행 중이에요.',capacity:'현재 프로젝트에 미디어를 추가할 수 없어요.'},
+    en:{title:'Native image copy',detail:'Use a single RGB/RGBA 8-bit PNG up to 512×512. An app-owned native worker on macOS creates a new media item without modifying the source.',
+      label:'Effect',mono:'Monochrome',neutral:'Copy without color changes',create:'Add a copy to Media',working:'Creating a copy…',added:'Added a new media item. The source is unchanged.',
+      unavailable:'macOS command-line tools are unavailable or unable to build the worker.',engine:'The operation did not complete safely. No copy was added.',
+      size:'Use a PNG up to 512 pixels per side.',format:'Unsupported PNG structure or color profile.',busy:'Another native operation is running.',capacity:'Media cannot be added to the current project.'}
+  };
+  let activeNative=null, nativeBusy=false, nativeStatus='';
+  function nativeText(){
+    const t=nWords[document.documentElement.lang==='en'?'en':'ko'];
+    for(const k of ['title','detail','label','create'])nt(k).textContent=t[k];
+    for(const o of nt('mode').options)o.textContent=t[o.value];
+    nt('status').textContent=nativeStatus?(t[nativeStatus]??t.engine):'';
+  }
+  function nativeSet(a){
+    activeNative=a;
+    nt('section').hidden=a?.type!=='image'||!String(a.filename??a.name??'').toLowerCase().endsWith('.png');
+    nt('section').open=false;nt('mode').value='mono';nativeStatus='';nativeText();
+  }
+  nt('create').addEventListener('click',async()=>{
+    const source=activeNative,context=canAdd?.();
+    if(!source||nativeBusy)return;
+    if(!context){nativeStatus='capacity';nativeText();return;}
+    nativeBusy=true;nt('create').disabled=nt('mode').disabled=true;
+    document.getElementById('source-close').disabled=true;
+    nativeStatus='working';nativeText();
+    try{
+      const response=await fetch('/api/native-tone-copy',{method:'POST',headers:{
+        'X-Cut-Studio':'local','Content-Type':'application/json',
+      },body:JSON.stringify({assetId:source.id,mode:nt('mode').value}),cache:'no-store'});
+      const data=await response.json();
+      nativeStatus=!response.ok?data.reason??'engine':accept?.(data.asset,context)?'added':'capacity';
+    }catch{nativeStatus='engine';}
+    finally{
+      nativeBusy=false;nt('create').disabled=nt('mode').disabled=false;
+      document.getElementById('source-close').disabled=false;nativeText();
+    }
+  });
+  document.getElementById('source-overlay').addEventListener('cancel',event=>{if(nativeBusy)event.preventDefault();});
+  nativeText();translate();window.addEventListener('cutstudio:language',nativeText);
   window.CutStudioColorProof=Object.freeze({setSource,mountCMYK({getContext,addAsset}){canAdd=getContext;accept=addAsset;}});
 })();

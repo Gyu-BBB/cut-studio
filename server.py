@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
-import marker_placement, apple_eq_local
+import marker_placement, apple_eq_local, native_tone
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import png_sequence, image_sequence_import
@@ -1846,6 +1846,32 @@ class Handler(BaseHTTPRequestHandler):
                 try:output=aaf_inspect.inspect(self.data(aaf_inspect.MAX_BYTES))
                 except aaf_inspect.InspectorError as exc:return self.payload(422,{'reason':str(exc)})
                 return self.payload(200,output)
+            if self.path=='/api/native-tone-copy':
+                value=json.loads(self.data(768))
+                if (type(value) is not dict or set(value)!={'assetId','mode'} or not cleanid(value['assetId'])
+                    or type(value['mode']) is not str or value['mode'] not in native_tone.MODES):
+                    return self.payload(422,{'reason':'mode'})
+                original,source=read_asset(value['assetId'])
+                if original.get('type')!='image' or source.suffix.lower()!='.png':
+                    return self.payload(422,{'reason':'format'})
+                mode=value['mode']
+                try:encoded=native_tone.derive(source,mode,DATA)
+                except native_tone.ToneError as error:return self.payload(422,{'reason':str(error)})
+                except OSError:return self.payload(422,{'reason':'engine'})
+                asset_id=uuid.uuid4().hex
+                label='Mono' if mode=='mono' else 'Neutral'
+                with tempfile.TemporaryDirectory(prefix='.tone-copy-',dir=DATA) as t:
+                    stage=Path(t);path=stage/'copy.png';path.write_bytes(encoded)
+                    published=[]
+                    try:
+                        asset=store_media(path,asset_id,slug(Path(original['name']).stem)[:84]+' ['+label+'].png',media_dir=stage)
+                        for ext in ('.png','.json'):
+                            name=asset_id+ext; target=MEDIA/name
+                            os.link(stage/name,target);published.append(target)
+                    except (ValueError,OSError,subprocess.TimeoutExpired):
+                        for saved in published:saved.unlink(missing_ok=True)
+                        return self.payload(422,{'reason':'engine'})
+                return self.payload(201,{'asset':asset})
             if self.path=='/api/srgb-frame':
                 from srgb_still import compose
                 request=json.loads(self.data(2*1024**2))
