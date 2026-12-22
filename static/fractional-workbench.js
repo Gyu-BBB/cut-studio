@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const $=id=>document.getElementById('frac-'+id), prefix='/api/fractional/';
- const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',gapBefore:'Gap before (frames)',tailGap:'End gap (frames)',audioTitle:'Separate audio track (PCM WAV)',audioHint:'48 kHz stereo PCM16/24 WAV. Mixed at unity with embedded sound; output refuses clipping.',audioFile:'Audio original',audioAdd:'Add audio clip',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
+ const dict={title:'23.976 / 29.97 / 59.94 fps experimental editor',scope:'Up to 4 cuts / 120 frames. Matching SDR Rec.709 H.264 MP4 and 48 kHz stereo AAC only. Audio boundaries are every frame at 23.976 NDF, every five frames at 29.97/59.94 DF. This separate project cannot be opened in the ordinary editor.',saved:'Saved experimental projects',refresh:'Refresh list',name:'Project name',size:'Resolution',rate:'Project frame rate',create:'Create blank project',id:'Project ID',open:'Open saved project',asset:'Import original media',add:'Add cut',source:'Media ID',time:'Sequence start',trim:'First source frame',length:'Frame count',gapBefore:'Gap before (frames)',tailGap:'End gap (frames)',audioTitle:'Separate audio track (PCM WAV)',audioHint:'48 kHz stereo PCM16/24 WAV. Gain is applied before mixing with embedded sound; output refuses clipping.',audioFile:'Audio original',audioAdd:'Add audio clip',embeddedGain:'Embedded audio gain (dB)',embeddedMute:'Mute embedded audio',overlayGain:'WAV track gain (dB)',overlayMute:'Mute WAV track',change:'Order/delete',save:'Save edits',render:'Preview/export saved revision',download:'Download file',startTc:'Sequence start timecode',startApply:'Apply sequence timecode',prev:'Previous source frame',next:'Next source frame',markIn:'Mark shown frame as In',markOut:'Mark shown frame as Out (exclusive)',clearMarks:'Clear marks',
   edlTitle:'29.97 DF cut exchange (up to four silent sources)',edlHint:'Import the originals to link first. In an empty project, check the EDL, explicitly select an original per reel, then add cuts and save separately. No names, paths, audio, effects or transitions are exchanged.',
   edlFile:'Check DF EDL',edlCheckReels:'Verify sources and cuts for every reel',edlApply:'Add checked cuts',edlReel:'Export reel',edlExport:'Download saved cuts as EDL'};
  let project=null,busy=false,dirty=false,media=null,result=null,source=null,edlPlan=null,edlScan=null,projects=[],audioSource=null;
@@ -42,6 +42,9 @@
   }
   videoClear();controls();clock();status('저장하지 않은 변경이 있어요.','Unsaved changes.');
  }
+ const trackNames=['embedded','overlay'];
+ const mixerState=()=>project?.audioMixer??Object.fromEntries(trackNames.map(lane=>[lane,{gainDb:0,muted:false}]));
+ function hasAudioMixer(){return Boolean(project?.audioMixer&&Object.values(project.audioMixer).some(s=>s.gainDb!==0||s.muted));}
  function hasAudioClips(){return Boolean(project?.audioClips?.length);}
  function hasGaps(){return Boolean(project?.tailGapFrames||project?.cuts.some(clip=>clip.gapBeforeFrames));}
  function cutSources(){return [...new Set(project?.cuts.map(c=>c.assetId)??[])];}
@@ -76,7 +79,11 @@
   $('edl-check-bindings').disabled=busy||!canImport||!canMapReels();
   for(const e of $('edl-picks').querySelectorAll('select'))e.disabled=busy;
   $('edl-apply').disabled=busy||!canImport||!edlPlan;
-  $('edl-export').disabled=busy||!enabled||dirty||!ids.length||ids.length>1&&!project.edlReels;
+  const audioOrGap=hasGaps()||hasAudioClips()||hasAudioMixer();
+  $('edl-export').disabled=busy||!enabled||dirty||!ids.length||audioOrGap||(ids.length>1&&!project.edlReels);
+  $('edl-export').title=audioOrGap?w('빈 구간이나 오디오 편집이 있으면 EDL로 내보낼 수 없어요.',
+   'EDL does not drop gaps or audio edits.'):'';
+
   $('edl-single-label').hidden=ids.length>1;
   $('edl-reel').disabled=!enabled||busy||ids.length>1;
   $('edl-plan').textContent=edlPlan?
@@ -90,6 +97,10 @@
   $('tail-gap').disabled=busy||!project?.cuts.length;
   $('audio-upload').disabled=busy||!project?.cuts.length;
   $('audio-add').disabled=busy||!newAudioClip();
+  for(const lane of trackNames){
+   $(lane+'-gain').disabled=busy||!project;
+   $(lane+'-mute').disabled=busy||!project;
+  }
   $('save').disabled=busy||!project||!dirty;
   $('render').disabled=busy||!project||dirty||project.cuts.length===0;
   document.querySelectorAll('#frac-cuts input,#frac-cuts button,#frac-audio-clips input,#frac-audio-clips button').forEach(e=>{e.disabled=busy;});
@@ -187,7 +198,30 @@
   }
   return null;
  }
+ function drawMixer(){
+  const state=mixerState();
+  for(const lane of trackNames){
+   $(lane+'-gain').value=state[lane].gainDb??'';
+   $(lane+'-mute').checked=state[lane].muted;
+  }
+ }
+ function editMixer(lane,key,value){
+  if(!project||busy)return;
+  const states=mixerState();
+  states[lane][key]=value;
+  project.audioMixer=states;
+  if(!hasAudioMixer())delete project.audioMixer;
+  changed();
+ }
+ for(const lane of trackNames){
+  $(lane+'-gain').oninput=()=>{
+   const v=$(lane+'-gain').valueAsNumber;
+   editMixer(lane,'gainDb',Number.isInteger(v)&&v>=-24&&v<=12?v:null);
+  };
+  $(lane+'-mute').onchange=()=>editMixer(lane,'muted',$(lane+'-mute').checked);
+ }
  function drawAudio(){
+  drawMixer();
   $('audio-source').textContent=audioSource?audioSource.name+' · '+audioSource.samples+w(' 샘플',' samples'):'';
   const body=$('audio-clips');body.replaceChildren();
   for(const [i,clip] of (project?.audioClips??[]).entries()){
@@ -336,7 +370,7 @@
   changed();draw();status('컷을 추가했어요. 아직 저장하지 않았어요.','Cuts added to draft, not saved.');
  };
  $('edl-export').onclick=run(async()=>{
-  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length||hasGaps()||hasAudioClips())return;
+  if(project?.frameRate!=='30000/1001'||dirty||!project.cuts.length||hasGaps()||hasAudioClips()||hasAudioMixer())return;
   const reel=$('edl-reel').value.trim().toUpperCase();
   const reply=await request('edl-export',{id:project.id,revision:project.revision,...(cutSources().length===1?{reel}:{})});
   const url=URL.createObjectURL(new Blob([reply.edl],{type:'text/plain'}));

@@ -59,7 +59,13 @@
 <tbody id="frac-cuts"></tbody></table>
 <section id="frac-audio" aria-labelledby="frac-audio-heading">
 <h3 id="frac-audio-heading" data-i18n="audioTitle">별도 오디오 트랙 (PCM WAV)</h3>
-<p data-i18n="audioHint">48 kHz 스테레오 PCM16/24 WAV만 지원합니다. 영상 소리와 그대로 더하며, 클리핑이 생기면 출력하지 않습니다.</p>
+<p data-i18n="audioHint">48 kHz 스테레오 PCM16/24 WAV만 지원합니다. 트랙 게인 적용 후 영상 소리와 합산하며, 클리핑이 생기면 출력하지 않습니다.</p>
+<div class="bar" role="group" aria-labelledby="frac-audio-heading">
+<label><span data-i18n="embeddedGain">영상 소리 게인 (dB)</span> <input id="frac-embedded-gain" type="number" min="-24" max="12" step="1" value="0"></label>
+<label><input id="frac-embedded-mute" type="checkbox"> <span data-i18n="embeddedMute">영상 소리 음소거</span></label>
+<label><span data-i18n="overlayGain">WAV 트랙 게인 (dB)</span> <input id="frac-overlay-gain" type="number" min="-24" max="12" step="1" value="0"></label>
+<label><input id="frac-overlay-mute" type="checkbox"> <span data-i18n="overlayMute">WAV 트랙 음소거</span></label>
+</div>
 <div class="bar">
 <label><span data-i18n="audioFile">오디오 원본</span> <input id="frac-audio-upload" type="file" accept=".wav,audio/wav"></label>
 <span id="frac-audio-source"></span>

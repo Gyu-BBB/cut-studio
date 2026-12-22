@@ -3,6 +3,7 @@ import re
 
 import edl
 import fractional_project as frac
+import fractional_audio
 
 ERROR='실험 EDL은 최대 네 개의 원본, 연속 영상 하드 컷 1~4개와 29.97 DF만 지원해요.'
 SOURCE='DF 타임코드 트랙이 있는 검증된 무음 29.97 MP4 원본을 연결하세요.'
@@ -134,7 +135,8 @@ def outgoing(data,raw,read_asset,ffprobe,file_input):
         p=frac.open_project(data,raw['id'])
         if p['revision']!=raw['revision']:raise ValueError(frac.STALE)
         ids=list(dict.fromkeys(c['assetId'] for c in p['cuts']))
-        if frac.has_gaps(p) or p.get('audioClips'):raise ValueError('빈 구간이나 별도 오디오 트랙이 있는 시간축은 EDL로 내보내지 않아요.')
+        if frac.has_gaps(p) or p.get('audioClips') or fractional_audio.has_mixer(p.get('audioMixer')):
+            raise ValueError('빈 구간이나 오디오 편집이 있는 시간축은 EDL로 내보내지 않아요.')
         if p['frameRate']!=frac.PROFILE or not ids:raise ValueError(ERROR)
         if reel and len(ids)!=1:raise ValueError(ERROR)
         by_id=({ids[0]:reel} if reel else p.get('edlReels'))

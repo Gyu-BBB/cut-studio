@@ -222,12 +222,31 @@ and 59.94 audible boundaries use five-frame units. With no embedded
 sound, the video can still contain individual-frame cuts or gaps if
 the complete timeline and the WAV clips align to exact samples.
 
-The renderer keeps source sample order and left/right channels. It sums
-signed PCM24 samples at unity, without gain changes, a limiter or
-resampling. If any exact sum would overflow PCM24, output is refused
+The renderer keeps source sample order and left/right channels. By default it sums signed PCM24 samples at unity. The optional track
+mix settings below apply before the sum. There is no limiter or resampling. If any exact sum would overflow PCM24, output is refused
 without a partial file: use a quieter audio copy. An audible timeline
 uses PCM MOV and is decoded after muxing to check every expected sample.
 EDL export refuses a separate audio track rather than discarding it.
 Existing projects without the optional audio track keep their behavior.
 
     CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_audio_track_browser.cjs
+
+
+### Video/WAV track gain and mute
+
+The embedded video audio and the independent WAV lane each support
+integer −24 to +12 dB and independent mute. Set both on the fractional
+workbench; changes are stored in the saved revision. Projects without
+settings use unity gain and no mute. The picture, clip positions and
+clock do not change. Muting a present audio lane writes exact zeros
+at its affected samples and retains the audio track's sample duration.
+
+The mixer fixes each dB coefficient on the rational 1/2^24 grid, rounds
+each signed scaled PCM24 sample to nearest with ties away from zero,
+and sums in wider integers. Only the final sum is checked for PCM24
+overload. It refuses a clipped master instead of limiting or changing
+gain. Any non-default gain/mute configuration prevents EDL export so
+the mix is never lost silently. There is no per-clip gain, pan, keyframe
+automation or generalized audio mixing graph in this workbench.
+
+    CUT_STUDIO_EXPERIMENTAL_FRACTIONAL=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_fractional_audio_mixer_browser.cjs

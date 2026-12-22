@@ -68,7 +68,7 @@ def gap_bound(value):
 
 def validate(raw):
     keys={'schema','id','name','frameRate','width','height','revision','cuts'}
-    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames','audioClips'}!=keys
+    if (type(raw) is not dict or set(raw)-{'startTimecode','edlReels','tailGapFrames','audioClips','audioMixer'}!=keys
         or raw['schema']!=FORM or not _id(raw['id'],ID)
         or type(raw['name']) is not str or not 1<=len(raw['name'])<=60 or any(ord(c)<32 or ord(c)==127 for c in raw['name'])
         or type(raw['width']) is not int or type(raw['height']) is not int
@@ -89,6 +89,7 @@ def validate(raw):
             raise ValueError(ERROR)
         length+=c.get('gapBeforeFrames',0)+c['lengthFrames']
     if length>MAX_FRAMES:raise ValueError(ERROR)
+    if 'audioMixer' in raw:fractional_audio.checked_mixer(raw['audioMixer'])
     overlay=raw.get('audioClips',[])
     if type(overlay) is not list or len(overlay)>4 or overlay and not raw['cuts']:
         raise ValueError(fractional_audio.ALIGN)
@@ -415,8 +416,10 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                 if tail:blocks.append(bytes(tail*PCM_BYTES))
                 expected=b''.join(blocks)
                 if len(expected)!=samples(frames,rate)*PCM_BYTES:raise ValueError(AUDIO)
+            mixer=project.get('audioMixer')
+            use_mixer=audible and fractional_audio.has_mixer(mixer)
+            track=[]
             if overlay:
-                mixed=bytearray(expected) if embedded else bytearray(samples(frames,rate)*PCM_BYTES)
                 wav={}
                 for c in project['audioClips']:
                     aid=c['assetId'];fp,count=overlay[aid]
@@ -425,7 +428,12 @@ def render(data, raw, read_asset, ffprobe, ffmpeg, file_input):
                     take=samples(c['lengthFrames'],rate)*PCM_BYTES
                     fraction=wav[aid][start:start+take]
                     if len(fraction)!=take:raise ValueError(AUDIO)
-                    fractional_audio.mix(mixed,samples(c['timelineFrame'],rate),fraction)
+                    track.append((samples(c['timelineFrame'],rate),fraction))
+            if use_mixer:
+                expected=fractional_audio.weighted(samples(frames,rate),expected,track,mixer)
+            elif track:
+                mixed=bytearray(expected) if embedded else bytearray(samples(frames,rate)*PCM_BYTES)
+                for at,body in track:fractional_audio.mix(mixed,at,body)
                 expected=bytes(mixed)
             if audible:
                 pcm_input=Path(directory)/'cuts.s24'
