@@ -163,7 +163,7 @@ def document(aaf2,p):
 def offline_document(aaf2,p):
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     with aaf2.open(p,'r') as f:
-        if len(f.content.mobs)!=5 or len(f.content.essencedata):
+        if len(f.content.mobs) not in (5,7,9) or len(f.content.essencedata):
             raise InspectorError('offline')
         comp=list(f.content.compositionmobs())
         if len(comp)!=1 or len(comp[0].slots)!=3:raise InspectorError('offline')
@@ -180,28 +180,29 @@ def offline_document(aaf2,p):
             seq=slot.segment
             check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=4)
             parts=list(seq.components)
-            cut=next((item for item in parts if type(item) is c.SourceClip),None)
-            check(cut is not None)
-            master=cut.mob
-            check(type(master) is m.MasterMob and len(master.slots)==1 and uid(master.mob_id) not in seen)
-            seen.add(uid(master.mob_id))
-            ms=master.slots[0]
-            check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
-            link=ms.segment
-            check(type(link) is c.SourceClip and link.start==0 and link.media_kind==kind)
-            source=link.mob
-            check(type(source) is m.SourceMob and len(source.slots)==1 and uid(source.mob_id) not in seen)
-            seen.add(uid(source.mob_id))
-            ss=source.slots[0]
-            desc=source.descriptor
-            check(type(desc) is e.ImportDescriptor)
-            prop=desc.get('Locator')
-            check(prop is None or len(prop)==0)
-            check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
-            terminal=ss.segment
-            check(type(terminal) is c.Filler and terminal.media_kind==kind)
-            full=bounded(terminal.length,1)
-            check(link.length==full)
+            sources={}
+            def source_record(cut,ref):
+                master=cut.mob
+                check(type(master) is m.MasterMob and len(master.slots)==1 and uid(master.mob_id) not in seen)
+                seen.add(uid(master.mob_id))
+                ms=master.slots[0]
+                check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
+                link=ms.segment
+                check(type(link) is c.SourceClip and link.start==0 and link.media_kind==kind)
+                source=link.mob
+                check(type(source) is m.SourceMob and len(source.slots)==1 and uid(source.mob_id) not in seen)
+                seen.add(uid(source.mob_id))
+                ss=source.slots[0]
+                desc=source.descriptor
+                check(type(desc) is e.ImportDescriptor)
+                prop=desc.get('Locator')
+                check(prop is None or len(prop)==0)
+                check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
+                terminal=ss.segment
+                check(type(terminal) is c.Filler and terminal.media_kind==kind)
+                full=bounded(terminal.length,1)
+                check(link.length==full)
+                return {'key':f'{key}-{len(sources)+1}','sourceTotal':full,'slot':ms.slot_id,'id':ref}
             unit=clock//fps
             check(clock%fps==0)
             cuts=[];cursor=0;gap=False
@@ -211,17 +212,27 @@ def offline_document(aaf2,p):
                 if type(item) is c.Filler:
                     check(not gap and span%unit==0)
                     gap=True;cursor+=span;continue
-                check(type(item) is c.SourceClip and len(cuts)<2 and item.slot_id==ms.slot_id
-                      and uid(item.mob_id)==uid(master.mob_id))
+                check(type(item) is c.SourceClip and len(cuts)<2)
+                ref=uid(item.mob_id)
+                if ref not in sources:sources[ref]=source_record(item,ref)
+                source=sources[ref]
+                check(item.slot_id==source['slot'])
                 start=bounded(item.start)
-                check(start+span<=full and start%unit==0 and span%unit==0)
+                check(start+span<=source['sourceTotal'] and start%unit==0 and span%unit==0)
                 if key=='audio':check((cursor//unit)*1000%fps==0)
-                cuts.append({'offset':cursor,'length':span,'sourceStart':start})
+                cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':source['key']})
                 cursor+=span;gap=False
             check(cuts and not gap and cursor==seq.length)
-            metas[key]={'sourceTotal':full,'editRate':[clock,1],'unit':unit,'sourceId':uid(master.mob_id),
-                        **(cuts[0] if len(cuts)==1 else {'cuts':cuts})}
-        check(len(seen)==5)
+            base={'editRate':[clock,1],'unit':unit}
+            if len(sources)==1:
+                source=next(iter(sources.values()))
+                plain=[{k:v for k,v in x.items() if k!='sourceKey'} for x in cuts]
+                metas[key]={**base,'sourceTotal':source['sourceTotal'],'sourceId':source['id'],
+                            **(plain[0] if len(plain)==1 else {'cuts':plain})}
+            else:
+                metas[key]={**base,'cuts':cuts,'sources':[{k:v for k,v in x.items() if k in ('key','sourceTotal')}
+                                                           for x in sources.values()]}
+        check(len(seen)==len(f.content.mobs))
         ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']
                    for v in metas.values() for cuts in [v.get('cuts',[v])])
         check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])

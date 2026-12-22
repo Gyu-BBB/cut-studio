@@ -4,12 +4,12 @@
     ko:{title:'오프라인 AAF 컷 내보내기',close:'닫기',save:'AAF 받기',timing:'AAF 타이밍 CSV 받기',
       timingHint:'받은 AAF를 다시 읽어 프레임·샘플 범위와 파일 확인값만 저장해요. 원본 이름과 경로는 저장하지 않아요.',
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
-      note:'검증된 무음 영상과 48kHz PCM16 WAV 원본을 각각 하나씩 사용해 트랙마다 최대 두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 효과·전환·음량 조절은 허용하지 않아요.',
+      note:'영상·48kHz PCM16 WAV 트랙마다 검증된 원본 최대 두 개에서 한두 컷을 내보내요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 효과·전환·음량 조절은 허용하지 않아요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
       busy:'로컬에서 AAF를 만들고 있어요…',done:'오프라인 AAF를 저장했어요. 원본 미디어는 자동 연결되지 않아요.',
       consent:'경로 없는 오프라인 파일에 동의해야 내보낼 수 있어요.',
       unsupported:'지원하지 않는 효과·음량·레이어·마커 또는 범위가 있어요. 어떤 내용도 생략하여 저장하지 않았어요.',
-      scope:'24/25/30fps에서 영상·WAV 각각 한 원본과 한 트랙, 트랙당 한두 개의 컷만 지원해요.',
+      scope:'24/25/30fps에서 영상·WAV 각각 한 트랙, 트랙마다 한두 개의 컷만 지원해요.',
       audio:'단일 48kHz PCM16 WAV를 가져온 뒤 별도 오디오 컷을 사용하세요.',
       video:'같은 FPS의 검증된 짧은 BT.709 H.264 무음 영상을 사용하세요.',
       timing:'편집 경계가 원본 범위를 넘거나 프레임과 오디오 샘플의 시각이 정확히 맞지 않아요.',
@@ -19,12 +19,12 @@
     en:{title:'Export offline AAF cuts',close:'Close',save:'Download AAF',timing:'Download AAF timing CSV',
       timingHint:'Re-read the downloaded AAF and save exact frame/sample ranges and file digest, without original names or paths.',
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
-      note:'Supports up to two cuts per track from one verified silent video source and one 48 kHz PCM16 WAV source. At 24/25/30 fps it records cut timing, source extent and available handles only. Effects, transitions, and gain are not accepted.',
+      note:'Supports up to two cuts per track on each silent video and 48 kHz PCM16 WAV track, from up to two verified sources each. At 24/25/30 fps it records cut timing, source extent and available handles only. Effects, transitions, and gain are not accepted.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
       busy:'Writing the AAF locally…',done:'Offline AAF downloaded. The original media is not linked automatically.',
       consent:'Confirm that the offline file will contain no paths.',
       unsupported:'Unsupported effects, gain, layers, markers or range. No settings were silently dropped.',
-      scope:'Supports one silent video source and one WAV source, with one track and one or two cuts for each at 24/25/30 fps.',
+      scope:'Supports one silent video track and one WAV track, with one or two cuts per track at 24/25/30 fps.',
       audio:'Import a single 48 kHz PCM16 WAV and use it as a separate audio cut.',
       video:'Use a verified short silent BT.709 H.264 clip with the same frame rate.',
       timing:'An edit exceeds the source or does not align precisely to the frame and audio sample timing.',
@@ -41,22 +41,26 @@
     const rows=[['track','unit','edit_rate_num','edit_rate_den','timeline_start','timeline_end_exclusive',
                  'source_start','source_end_exclusive','duration','source_total','handle_before',
                  'handle_after','composition_frames','composition_fps','aaf_sha256']];
+    const multi=Object.values(tracks??{}).some(t=>Array.isArray(t?.sources));
+    if(multi)rows[0].push('source_key');
     let max=0;
     for(const [kind,unit,rate] of [['video','frame',fps],['audio','sample',48000]]){
       const t=tracks?.[kind],perFrame=rate/fps;
       if(!t||!Array.isArray(t.editRate)||t.editRate.length!==2||t.editRate[0]!==rate||t.editRate[1]!==1||
          t.unit!==perFrame)throw Error('structure');
-      const cuts=t.cuts??[t],sourceTotal=t.sourceTotal;
-      if(!Array.isArray(cuts)||cuts.length<1||cuts.length>2||!good(sourceTotal))throw Error('structure');
+      const cuts=t.cuts??[t],sources=t.sources??[{key:kind+'-1',sourceTotal:t.sourceTotal}];
+      if(!Array.isArray(cuts)||cuts.length<1||cuts.length>2||!Array.isArray(sources)||sources.length<1||sources.length>2||
+         sources.some((src,i)=>!src||src.key!==kind+'-'+(i+1)||!good(src.sourceTotal)))throw Error('structure');
       let cursor=0;
-      for(const {offset,sourceStart,length:span} of cuts){
-        if(![offset,sourceStart,span].every(good)||!span||offset<cursor||
+      for(const {offset,sourceStart,length:span,sourceKey=kind+'-1'} of cuts){
+        const sourceTotal=sources.find(src=>src.key===sourceKey)?.sourceTotal;
+        if(!good(sourceTotal)||![offset,sourceStart,span].every(good)||!span||offset<cursor||
            [offset,sourceStart,span].some(v=>v%perFrame!==0))throw Error('structure');
         const end=offset+span,sourceEnd=sourceStart+span;
         if(!good(end)||!good(sourceEnd)||sourceEnd>sourceTotal||end>length*perFrame)throw Error('structure');
         cursor=end;max=Math.max(max,end/perFrame);
         rows.push([kind,unit,rate,1,offset,end,sourceStart,sourceEnd,span,sourceTotal,sourceStart,
-                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision]);
+                   sourceTotal-sourceEnd,length,fps,'sha256:'+revision,...(multi?[sourceKey]:[])]);
       }
     }
     if(max!==length)throw Error('structure');

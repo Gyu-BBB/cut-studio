@@ -1776,7 +1776,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.payload(200,aaf_relink.check(data))
                     if self.headers.get('X-AAF-Approve')!='1':return self.payload(422,{'reason':'consent'})
                     draft=aaf_relink.relink(data,self.headers.get('X-AAF-Video',''),self.headers.get('X-AAF-Audio',''),
-                        self.headers.get('X-AAF-Size',''),self.headers.get('X-AAF-Revision',''),read_asset,validate)
+                        self.headers.get('X-AAF-Size',''),self.headers.get('X-AAF-Revision',''),read_asset,validate,
+                        source_map=self.headers.get('X-AAF-Sources'))
                     return self.payload(200,{'project':draft})
                 except aaf_inspect.InspectorError as exc:return self.payload(422,{'reason':str(exc)})
             if self.path=='/api/exchange/mogrt/inspect':

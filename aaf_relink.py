@@ -1,6 +1,7 @@
 """Project planning from explicitly selected local assets and exact offline AAF metadata."""
 import hashlib
 import hmac
+import json
 import re
 import uuid
 
@@ -15,35 +16,53 @@ def check(data):
     return {**report,'revision':hashlib.sha256(data).hexdigest()}
 
 
-def relink(data,video,audio,size,revision,read_asset,validate):
+def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None):
     if not re.fullmatch('[0-9a-f]{64}',revision) or not hmac.compare_digest(revision,hashlib.sha256(data).hexdigest()):
         raise aaf_inspect.InspectorError('revision')
-    if video==audio or not ID.fullmatch(video) or not ID.fullmatch(audio) or size not in SIZES:
-        raise aaf_inspect.InspectorError('selection')
+    if size not in SIZES:raise aaf_inspect.InspectorError('selection')
     report=aaf_inspect.inspect(data,offline=True)
     fps=report['fps'];clips=[]
-    for kind,aid in [('video',video),('audio',audio)]:
-        info=report['tracks'][kind]
-        try:asset,_=read_asset(aid)
-        except (ValueError,OSError) as exc:raise aaf_inspect.InspectorError('selection') from exc
-        if kind=='video':
-            valid=(asset.get('type')=='video' and not asset.get('hasAudio') and
-                   asset.get('rgbVideoSource')=={'fps':fps,'frames':info['sourceTotal']})
-        else:
-            valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':info['sourceTotal']}
-        if not valid:raise aaf_inspect.InspectorError(kind)
+    specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal']}])
+           for kind,info in report['tracks'].items()}
+    expected={entry['key'] for group in specs.values() for entry in group}
+    if source_map is None:
+        mapping={'video-1':video,'audio-1':audio}
+    else:
+        if video or audio or len(source_map)>512:raise aaf_inspect.InspectorError('selection')
+        def unique(pairs):
+            result=dict(pairs)
+            if len(result)!=len(pairs):raise ValueError
+            return result
+        try:mapping=json.loads(source_map,object_pairs_hook=unique)
+        except (ValueError,RecursionError) as exc:raise aaf_inspect.InspectorError('selection') from exc
+    if (type(mapping) is not dict or mapping.keys()!=expected or
+            any(type(v) is not str or not ID.fullmatch(v) for v in mapping.values()) or
+            len(set(mapping.values()))!=len(mapping)):
+        raise aaf_inspect.InspectorError('selection')
+    for kind,info in report['tracks'].items():
+        for spec in specs[kind]:
+            aid=mapping[spec['key']];total=spec['sourceTotal']
+            try:asset,_=read_asset(aid)
+            except (ValueError,OSError) as exc:raise aaf_inspect.InspectorError('selection') from exc
+            if kind=='video':
+                valid=(asset.get('type')=='video' and not asset.get('hasAudio') and
+                       asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
+            else:
+                valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
+            if not valid:raise aaf_inspect.InspectorError(kind)
         unit=info['unit']*fps
         for cut in info.get('cuts',[info]):
+            aid=mapping[cut.get('sourceKey',kind+'-1')]
             clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
                           'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit})
     width,height=map(int,size.split('x'))
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
                       'tracks':[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}],
-                      'assets':[{'id':video},{'id':audio}],'clips':clips})
+                      'assets':[{'id':aid} for aid in mapping.values()],'clips':clips})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
     for original,checked in zip(clips,out['clips'],strict=True):
-        if any(original[k]!=checked[k] for k in ('start','duration','sourceIn')):
+        if any(original[k]!=checked[k] for k in ('start','duration','sourceIn','assetId','trackId','kind')):
             raise aaf_inspect.InspectorError('timing')
     return out

@@ -50,7 +50,7 @@ def ready(raw,validate):
         group=[c for c in items if c.get('kind')==kind]
         if not 1<=len(group)<=2 or any(type(c.get('assetId')) is not str for c in group):
             raise ExportError('scope')
-        if len({(c['assetId'],c['trackId']) for c in group})!=1:raise ExportError('scope')
+        if len({c['trackId'] for c in group})!=1:raise ExportError('scope')
     if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
         raise ExportError('scope')
     if len({c['id'] for c in items})!=len(items):raise ExportError('scope')
@@ -96,15 +96,17 @@ def ready(raw,validate):
             unit,full=RATE//fps,meta['samples']
         if start*unit+length*unit>full or min(at,start)<0 or length<1:
             raise ExportError('timing')
-        track=answer['tracks'].setdefault(c['kind'],{'sourceTotal':full,'cuts':[]})
-        if full!=track['sourceTotal']:raise ExportError('scope')
-        track['cuts'].append([at*unit,start*unit,length*unit])
-    for track in answer['tracks'].values():
-        track['cuts'].sort()
-        cursor=0
-        for at,_,length in track['cuts']:
+        group=answer['tracks'].setdefault(c['kind'],[])
+        group.append((at*unit,start*unit,length*unit,c['assetId'],full))
+    for kind,group in answer['tracks'].items():
+        sources={};cuts=[];cursor=0
+        for at,start,length,aid,full in sorted(group):
             if at<cursor:raise ExportError('timing')
             cursor=at+length
+            index,old_full=sources.setdefault(aid,(len(sources),full))
+            if full!=old_full:raise ExportError('scope')
+            cuts.append([at,start,length,index])
+        answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
     return answer
 
 
@@ -139,20 +141,26 @@ def write(aaf2,plan,target):
         comp=f.create.CompositionMob('Cut Studio offline cuts')
         f.content.mobs.append(comp)
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
-            spec=plan['tracks'][kind];full=spec['sourceTotal']
-            source=f.create.SourceMob(label+' essence offline')
-            source.descriptor=f.create.ImportDescriptor()
-            source_slot=source.create_timeline_slot(clock,1)
-            source_slot.segment=f.create.Filler(medium,full)
-            f.content.mobs.append(source)
-            master=f.create.MasterMob(label)
-            master_slot=master.create_timeline_slot(clock,1)
-            master_slot.segment=source.create_source_clip(1,start=0,length=full)
-            f.content.mobs.append(master)
+            spec=plan['tracks'][kind]
+            totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
+            masters=[]
+            for index,full in enumerate(totals):
+                key=label if len(totals)==1 else f'{label} {index+1}'
+                source=f.create.SourceMob(key+' essence offline')
+                source.descriptor=f.create.ImportDescriptor()
+                source_slot=source.create_timeline_slot(clock,1)
+                source_slot.segment=f.create.Filler(medium,full)
+                f.content.mobs.append(source)
+                master=f.create.MasterMob(key)
+                master_slot=master.create_timeline_slot(clock,1)
+                master_slot.segment=source.create_source_clip(1,start=0,length=full)
+                f.content.mobs.append(master)
+                masters.append(master)
             track=comp.create_empty_sequence_slot(clock,media_kind=medium)
             cursor=0
-            for at,start,length in spec['cuts']:
+            for at,start,length,*ref in spec['cuts']:
                 if at>cursor:track.segment.components.append(f.create.Filler(medium,at-cursor))
+                master=masters[ref[0] if ref else 0]
                 track.segment.components.append(master.create_source_clip(1,start=start,length=length))
                 cursor=at+length
             track.segment.length=cursor

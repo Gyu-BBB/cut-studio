@@ -3,36 +3,48 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), path=require(
 const {execFileSync}=require('node:child_process'), {launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg', python=process.env.CUT_STUDIO_AAF_PYTHON;
 const run=args=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{timeout:15000});
+const multi=process.env.CUT_STUDIO_QA_AAF_DISTINCT_SOURCES==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  assert.ok(python);
  const c=await launch(),p=c.page;
  try{
   const root=c.store,v=path.join(root,'multicut-video.mp4'),a=path.join(root,'multicut-audio.wav');
-  run(['-f','lavfi','-i','testsrc2=size=160x90:rate=25','-an','-vf','setsar=1','-t','1','-pix_fmt','yuv420p',
+  const v2=path.join(root,'multicut-second-video.mp4'),a2=path.join(root,'multicut-second-audio.wav');
+  const makeVideo=(source,target)=>run(['-f','lavfi','-i',source,'-an','-vf','setsar=1','-t','1','-pix_fmt','yuv420p',
     '-field_order','progressive','-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',
-    '-c:v','libx264','-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0','-threads','1',v]);
+    '-c:v','libx264','-bsf:v','h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0','-threads','1',target]);
+  makeVideo('testsrc2=size=160x90:rate=25',v);
   run(['-f','lavfi','-i','sine=f=427:sample_rate=48000','-t','1','-c:a','pcm_s16le',a]);
-  const post=(route,body,name)=>fetch(c.info+'api/'+route,{method:'POST',headers:{'X-Cut-Studio':'local',
-   'Content-Type':Buffer.isBuffer(body)?'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{})},
+  if(multi){
+   makeVideo('color=yellow:size=160x90:rate=25',v2);
+   run(['-f','lavfi','-i','sine=f=703:sample_rate=48000','-t','1','-c:a','pcm_s16le',a2]);
+   assert.ok(!fs.readFileSync(v).equals(fs.readFileSync(v2))&&!fs.readFileSync(a).equals(fs.readFileSync(a2)));
+  }
+  const post=(route,body,name,extra={})=>fetch(c.info+'api/'+route,{method:'POST',headers:{'X-Cut-Studio':'local',
+   'Content-Type':Buffer.isBuffer(body)?'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{}),...extra},
    body:Buffer.isBuffer(body)?body:JSON.stringify(body)});
   async function register(file,name){
    const r=await post('assets',fs.readFileSync(file),name||path.basename(file));assert.ok(r.ok,await r.clone().text());
    return (await r.json()).asset;
   }
-  const video=await register(v),audio=await register(a),alternate=await register(v,'alternate.mp4');
+  const video=await register(v),audio=await register(a),videoB=multi?await register(v2):video,
+        audioB=multi?await register(a2):audio;
   assert.deepEqual(video.rgbVideoSource,{fps:25,frames:25});
   assert.deepEqual(audio.aafPcmSource,{samples:48000});
-  assert.notEqual(alternate.id,video.id);
+  if(multi){
+   assert.deepEqual(videoB.rgbVideoSource,video.rgbVideoSource);assert.deepEqual(audioB.aafPcmSource,audio.aafPcmSource);
+   assert.notEqual(videoB.id,video.id);assert.notEqual(audioB.id,audio.id);
+  }
   const id='aaf-multicut-qa';
   const clip=(id,kind,trackId,asset,start,sourceIn,duration)=>({id,kind,trackId,assetId:asset.id,start:start/25,sourceIn:sourceIn/25,duration:duration/25});
-  const project={id,name:id,version:1,width:1280,height:720,fps:25,assets:[video,audio,alternate],
+  const project={id,name:id,version:1,width:1280,height:720,fps:25,assets:multi?[video,audio,videoB,audioB]:[video,audio],
    tracks:[{type:'visual',id:'v'},{type:'audio',id:'a'}],
-   clips:[clip('v2','video','v',video,7,8,4),clip('a2','audio','a',audio,9,5,5),
+   clips:[clip('v2','video','v',videoB,7,8,4),clip('a2','audio','a',audioB,9,5,5),
           clip('a1','audio','a',audio,2,1,2),clip('v1','video','v',video,1,2,2)]};
   const route='exchange/aaf/export-offline';
   for(const [change,reason] of [
-    [d=>d.clips[0].assetId=alternate.id,'scope'],
+    [d=>{d.tracks.push({type:'visual',id:'v-other'});d.clips[0].trackId='v-other';},'scope'],
     [d=>d.clips[0].start=2/25,'timing'],
     [d=>d.clips[1].volume=.7,'unsupported'],
     [d=>d.clips[0].effects=[{type:'photoGray'}],'unsupported'],
@@ -44,7 +56,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   }
   const ok=await post('save',project);assert.ok(ok.ok,await ok.clone().text());
   const projects=path.join(root,'projects'),saved=path.join(projects,id+'.cutstudio.json'),before=fs.readFileSync(saved);
-  const exports=path.join(root,'exports'),exportsBefore=fs.readdirSync(exports),src=[v,a].map(x=>fs.readFileSync(x));
+  const exports=path.join(root,'exports'),exportsBefore=fs.readdirSync(exports),inputs=multi?[v,a,v2,a2]:[v,a],src=inputs.map(x=>fs.readFileSync(x));
   const dl=path.join(root,'downloads');fs.mkdirSync(dl);
   const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
   await p.goto(c.info,{waitUntil:'networkidle0'});await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),id);
@@ -60,16 +72,17 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 import aaf2, json, sys
 with aaf2.open(sys.argv[1], 'r') as f:
  c=list(f.content.compositionmobs())[0]
+ count=int(sys.argv[2])
  def lane(slot):
   s=slot.segment
   return [[type(k).__name__, k.length, getattr(k, 'start', None)] for k in s.components]
- assert len(f.content.mobs)==5 and not list(f.content.essencedata)
+ assert len(f.content.mobs)==1+4*count and not list(f.content.essencedata)
  assert all(not list(m.descriptor.locator) for m in f.content.sourcemobs())
  for s in list(c.slots)[:2]:
   cuts=[k for k in s.segment.components if type(k).__name__=='SourceClip']
-  assert len({str(k.mob_id) for k in cuts})==1
+  assert len({str(k.mob_id) for k in cuts})==count
  print(json.dumps([lane(c.slots[0]),lane(c.slots[1]),c.slots[2].segment.length]))
-`,offline],{encoding:'utf8'}));
+`,offline,multi?'2':'1'],{encoding:'utf8'}));
   assert.deepEqual(parsed,[
    [['Filler',1,null],['SourceClip',2,2],['Filler',4,null],['SourceClip',4,8]],
    [['Filler',3840,null],['SourceClip',3840,1920],['Filler',9600,null],['SourceClip',9600,9600]],14]);
@@ -81,25 +94,57 @@ with aaf2.open(sys.argv[1], 'r') as f:
     ['audio','sample','48000','1','3840','7680','1920','5760','3840','48000'],
     ['audio','sample','48000','1','17280','26880','9600','19200','9600','48000'],
   ]);
+  if(multi){
+   assert.deepEqual(csv.trim().split('\r\n').map(row=>row.split(',').at(-1)),
+      ['source_key','video-1','video-2','audio-1','audio-2']);
+   const raw=fs.readFileSync(offline);
+   const checked=await post('exchange/aaf/relink-check',raw);
+   assert.ok(checked.ok,await checked.clone().text());const report=await checked.json();
+   assert.deepEqual(report.tracks.video.sources,[{key:'video-1',sourceTotal:25},{key:'video-2',sourceTotal:25}]);
+   assert.deepEqual(report.tracks.audio.cuts.map(c=>c.sourceKey),['audio-1','audio-2']);
+   // Same-length sources may be explicitly swapped, but never auto-matched or reused for both.
+   const sourceMap={'video-1':videoB.id,'video-2':video.id,'audio-1':audio.id,'audio-2':audioB.id};
+   async function plan(mapping){
+    return post('exchange/aaf/relink-plan',raw,null,{'X-AAF-Approve':'1','X-AAF-Revision':report.revision,
+      'X-AAF-Size':'1280x720','X-AAF-Sources':JSON.stringify(mapping)});
+   }
+   const swapped=await plan(sourceMap);assert.ok(swapped.ok,await swapped.clone().text());
+   assert.deepEqual((await swapped.json()).project.clips.slice(0,2).map(x=>x.assetId),[videoB.id,video.id]);
+   const duplicate=await plan({...sourceMap,'video-2':videoB.id});
+   assert.equal(duplicate.status,422);assert.equal((await duplicate.json()).reason,'selection');
+   const wrongKind=await plan({...sourceMap,'video-2':audioB.id,'audio-2':video.id});
+   assert.equal(wrongKind.status,422);assert.equal((await wrongKind.json()).reason,'video');
+  }
   await p.click('#aaf-export-close');await p.click('#aaf-relink-open');
   await (await p.$('#aaf-relink-file')).uploadFile(offline);
   await p.waitForFunction(()=>document.querySelector('#aaf-relink-video-info').textContent.includes('[2]'));
   assert.match(await p.$eval('#aaf-relink-audio-info',n=>n.textContent),/\[2\].*17280.*9600/);
   assert.equal(await p.$eval('#aaf-relink-apply',n=>n.disabled),true);
   await p.select('#aaf-relink-video',video.id);await p.select('#aaf-relink-audio',audio.id);
+  if(multi){
+   await p.select('#aaf-relink-video-2',video.id);
+   await p.select('#aaf-relink-audio-2',audioB.id);
+   await p.click('#aaf-relink-confirm');
+   assert.equal(await p.$eval('#aaf-relink-apply',n=>n.disabled),true);
+   await p.select('#aaf-relink-video-2',videoB.id);
+   assert.equal(await p.$eval('#aaf-relink-confirm',n=>n.checked),false);
+  }
   await p.click('#aaf-relink-confirm');await p.click('#aaf-relink-apply');
   await p.waitForFunction(()=>document.querySelector('#project-name').value==='AAF cuts');
   const outId=await p.evaluate(()=>localStorage.getItem('cutStudioLast'));
   const draft=JSON.parse(fs.readFileSync(path.join(projects,outId+'.cutstudio.json')));
   assert.notEqual(outId,id);assert.equal(draft.fps,25);
   assert.deepEqual(draft.clips.map(x=>[x.assetId,x.start,x.sourceIn,x.duration]),[
-   [video.id,1/25,2/25,2/25],[video.id,7/25,8/25,4/25],
-   [audio.id,2/25,1/25,2/25],[audio.id,9/25,5/25,5/25],
+   [video.id,1/25,2/25,2/25],[videoB.id,7/25,8/25,4/25],
+   [audio.id,2/25,1/25,2/25],[audioB.id,9/25,5/25,5/25],
   ]);
+  await p.reload({waitUntil:'networkidle0'});
+  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===4&&document.querySelector('#project-name').value==='AAF cuts');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('cutStudioLast')),outId);
   assert.deepEqual(fs.readFileSync(saved),before);
-  assert.deepEqual([v,a].map(x=>fs.readFileSync(x)),src);
+  assert.deepEqual(inputs.map(x=>fs.readFileSync(x)),src);
   assert.deepEqual(fs.readdirSync(exports),exportsBefore);
   assert.deepEqual(c.errors,[]);
-  console.log('Offline AAF two cuts per source: verified fillers, frame/sample intervals, CSV, approved relink and safe refusals; no timeline media render run.');
+  console.log('Offline AAF '+(multi?'distinct sources':'same sources')+': verified fillers, frame/sample intervals, CSV, approved relink and safe refusals; no timeline media render run.');
  }finally{await c.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
