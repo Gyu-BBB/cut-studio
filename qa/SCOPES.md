@@ -52,3 +52,22 @@ against Mac Chrome, for correctly tagged Rec.709 test bars. Known dominant
 levels were 13/39/4/63 and the percentiles were P1=7%, P99=99%. The official
 SDK test additionally checks exact scope, source digest, no file output and
 rejection of unauthorized or repeated requests.
+
+### Bounded local MCP RGB parade (COL-05)
+
+`--approve-frame-rgb-parade PROJECT FRAME ASSET REVISION SOURCE_SHA256`
+opens one local read-only `get_approved_rgb_parade` tool. It measures the
+same approved native temporary opaque 720p30 SDR frame as the luma mode,
+with the same source digest and saved-revision bounds. The response contains
+three separate arrays of 58 spatial columns, each with up to 64 sparse
+display-code levels and positive counts. The native browser's 180×100
+input raster is reduced to 58 spatial columns for each separate channel.
+No pixels, path, image, or export are returned or published.
+
+Mac Chrome and the official SDK agree on all 11,136 bins and on the actual
+native traces for the explicitly Rec.709-tagged test bars. Display-preview
+color conversion and resampling can differ from the rendered composite for
+other sources, notably untagged material or detailed edges. This mode is
+not a calibrated monitor, HDR scope, or broadcast legal-range check.
+
+QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=... node qa/test_mcp_rgb_parade_browser.cjs`.

@@ -146,6 +146,20 @@ class ApprovedMulticamAlignment(TypedDict):
     basis: Literal['saved_native_multicam_offsets']
 
 
+class ApprovedRgbParade(TypedDict):
+    kind: Literal['approved_frame_rgb_parade']
+    timelineFrame: int
+    fps: Literal[30]
+    sampleWidth: Literal[180]
+    sampleHeight: Literal[100]
+    columnsPerChannel: Literal[58]
+    levelCount: Literal[64]
+    redColumns: list[list[tuple[int,int]]]
+    greenColumns: list[list[tuple[int,int]]]
+    blueColumns: list[list[tuple[int,int]]]
+    basis: Literal['native_opaque_sdr_composite_8bit']
+
+
 class ApprovedLumaWaveform(TypedDict):
     kind: Literal['approved_frame_luma_waveform']
     timelineFrame: int
@@ -4672,6 +4686,8 @@ class ScopedToolServer(MCPServer):
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_multicam_alignment': (TypeAdapter(ApprovedMulticamAlignmentArguments),
             ApprovedMulticamAlignmentArguments.__required_keys__, 'INVALID_MULTICAM_ALIGNMENT_ARGUMENTS'),
+        'get_approved_rgb_parade': (TypeAdapter(ApprovedHistogramArguments),
+            ApprovedHistogramArguments.__required_keys__, 'INVALID_RGB_PARADE_ARGUMENTS'),
         'get_approved_luma_waveform': (TypeAdapter(ApprovedHistogramArguments),
             ApprovedHistogramArguments.__required_keys__, 'INVALID_LUMA_SCOPE_ARGUMENTS'),
         'get_approved_frame_histogram': (TypeAdapter(ApprovedHistogramArguments),
@@ -4744,6 +4760,7 @@ def create_server(
     allow_range_compatibility=False,
     allow_frame_addresses=False,
     allow_multicam_alignment=False,
+    allow_rgb_parade=False,
     allow_luma_scope=False,
     allow_histogram=False,
     allow_waveform=False,
@@ -4961,6 +4978,7 @@ def create_server(
         allow_range_compatibility,
         allow_frame_addresses,
         allow_multicam_alignment,
+        allow_rgb_parade,
         allow_luma_scope,
         allow_histogram,
         allow_waveform,
@@ -7737,6 +7755,17 @@ def create_server(
             try:return store.get_approved_multicam_alignment(project_id,group_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_rgb_parade:
+        from mcp_approved_rgb_parade import ApprovedRgbParadeStore
+        if not isinstance(store,ApprovedRgbParadeStore):raise TypeError('Explicit operator opt-in required')
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def get_approved_rgb_parade(project_id:ProjectId,timeline_frame:Frame,
+                                   expected_revision:Revision)->ApprovedRgbParade:
+            """Measure one approved native opaque 8-bit composite as aggregate RGB parade density, not raw RGB pixels."""
+            try:return store.get_approved_rgb_parade(project_id,timeline_frame,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_luma_scope:
         from mcp_approved_luma_scope import ApprovedLumaScopeStore
         if not isinstance(store,ApprovedLumaScopeStore):raise TypeError('Explicit operator opt-in required')
@@ -8477,6 +8506,9 @@ def main():
     modes.add_argument('--approve-multicam-alignment',nargs=3,action='append',
                        metavar=('PROJECT_ID','GROUP_ID','REVISION'),
                        help='Read one approved saved native multicam group geometry without media or mutation.')
+    modes.add_argument('--approve-frame-rgb-parade',nargs=5,action='append',
+                       metavar=('PROJECT_ID','FRAME','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='Measure one approved short native opaque SDR composite, RGB parade densities only.')
     modes.add_argument('--approve-frame-luma-waveform',nargs=5,action='append',
                        metavar=('PROJECT_ID','FRAME','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Measure one approved short opaque SDR frame with 64 display luma levels, no image output.')
@@ -8613,6 +8645,14 @@ def main():
             if len(args.approve_multicam_alignment)!=1:
                 raise ReadFault('INVALID_MULTICAM_ALIGNMENT_APPROVAL')
             store=ApprovedMulticamAlignmentStore(args.data_root,tuple(args.approve_multicam_alignment[0]))
+        elif args.approve_frame_rgb_parade is not None:
+            from mcp_approved_rgb_parade import ApprovedRgbParadeStore
+            if len(args.approve_frame_rgb_parade)!=1:
+                raise ReadFault('INVALID_RGB_PARADE_APPROVAL')
+            pid,frame,aid,revision,digest=args.approve_frame_rgb_parade[0]
+            if not frame.isascii() or not frame.isdecimal() or len(frame)>2:
+                raise ReadFault('INVALID_RGB_PARADE_APPROVAL')
+            store=ApprovedRgbParadeStore(args.data_root,(pid,int(frame),aid,revision,digest))
         elif args.approve_frame_luma_waveform is not None:
             from mcp_approved_luma_scope import ApprovedLumaScopeStore
             if len(args.approve_frame_luma_waveform)!=1:
@@ -9480,6 +9520,7 @@ def main():
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
                       allow_multicam_alignment=args.approve_multicam_alignment is not None,
+                      allow_rgb_parade=args.approve_frame_rgb_parade is not None,
                       allow_luma_scope=args.approve_frame_luma_waveform is not None,
                       allow_histogram=args.approve_frame_histogram is not None,
                       allow_waveform=args.approve_clip_waveform is not None,

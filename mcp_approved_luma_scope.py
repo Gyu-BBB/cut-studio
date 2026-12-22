@@ -15,12 +15,10 @@ def _kernel(output,source):
         yield lower,coordinate-lower
 
 
-def _luma_waveform(image):
-    raw=_read_opaque_rgba(image,'LUMA_SCOPE')
+def _smoothed_samples(image,fault_prefix):
+    raw=_read_opaque_rgba(image,fault_prefix)
     xs=list(_kernel(COLS,WIDTH))
     ys=list(_kernel(ROWS,HEIGHT))
-    columns=[[0]*LEVELS for _ in xs]
-    histogram=[0]*256
     for y,dy in ys:
         row0=y*WIDTH*4
         row1=row0+WIDTH*4
@@ -32,12 +30,18 @@ def _luma_waveform(image):
                 top=raw[a+c]*(1-dx)+raw[a+c+4]*dx
                 bottom=raw[b+c]*(1-dx)+raw[b+c+4]*dx
                 channels.append(floor(top*(1-dy)+bottom*dy+.5))
-            r,g,blue=channels
-            # Same display-referred nonlinear Rec.709 Y' convention and
-            # half-up binning as the native Canvas scope (not encoded YUV).
-            luma=floor(.2126*r+.7152*g+.0722*blue+.5)
-            histogram[luma]+=1
-            columns[column][floor(luma*(LEVELS-1)/255+.5)]+=1
+            yield column,channels
+
+
+def _luma_waveform(image):
+    columns=[[0]*LEVELS for _ in range(COLS)]
+    histogram=[0]*256
+    for column,(r,g,blue) in _smoothed_samples(image,'LUMA_SCOPE'):
+        # Same display-referred nonlinear Rec.709 Y' convention and
+        # half-up binning as the native Canvas scope (not encoded YUV).
+        luma=floor(.2126*r+.7152*g+.0722*blue+.5)
+        histogram[luma]+=1
+        columns[column][floor(luma*(LEVELS-1)/255+.5)]+=1
     def percentage_at(target):
         subtotal=0
         for i,count in enumerate(histogram):
