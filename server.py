@@ -2543,6 +2543,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/masked-blend':
                 import psd_masked_blend
                 return psd_masked_blend.dispatch_import(self,store_media,MEDIA)
+            if self.path=='/api/psd/export-invert':
+                import psd_invert_export
+                return psd_invert_export.dispatch(self,validate,read_asset,FFMPEG)
             if self.path=='/api/psd/export-masked-blend':
                 import psd_masked_blend
                 return psd_masked_blend.dispatch_export(self,validate,read_asset,FFMPEG)

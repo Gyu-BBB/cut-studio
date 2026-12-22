@@ -6,6 +6,8 @@ from pathlib import Path
 import adjustment_layers
 from psd_export_layers import label_bytes
 from psd_invert_import import read
+from psd_invert_export import encode
+from psd_icc import srgb
 from psd_io import HEADER, encode_rgb_psd
 
 
@@ -32,8 +34,9 @@ def fixture(w=1280,h=720,*,opacity=255,original_alpha=255,wrong_composite=False)
 
 class InvertTests(unittest.TestCase):
     def test_read_known_source(self):
-        w,h,_,base,adj=read(fixture(12,12),('12','12'))
+        w,h,_,base,adj,enabled=read(fixture(12,12),('12','12'))
         self.assertEqual((w,h,base['name'],adj),(12,12,'Editable base','리버스 Invert'))
+        self.assertTrue(enabled)
         self.assertEqual(base['channels'][1],bytes([75])*144)
 
     def test_refuse_inexact_case(self):
@@ -42,6 +45,22 @@ class InvertTests(unittest.TestCase):
                 read(fixture(12,12,**kw),('12','12'))
         with self.assertRaises(ValueError):
             read(fixture(12,12),('13','12'))
+
+    @unittest.skipUnless(srgb(), 'requires local trusted sRGB')
+    def test_write_real_enabled_and_disabled_adjustment(self):
+        w=h=12
+        rgba=bytes([20,75,120,255])*w*h
+        for status in (True,False):
+            data=encode(w,h,'Base','반전',rgba,status,srgb())
+            self.assertIn(b'8BIMnvrt'+bytes(4),data)
+            _,_,icc,base,label,got=read(data,('12','12'))
+            self.assertEqual((icc,base['name'],label,got),(srgb(),'Base','반전',status))
+            self.assertEqual(bytes(base['channels'][2]),rgba[2::4])
+            self.assertEqual(data[-w*h:],bytes([135 if status else 120])*w*h)
+        with self.assertRaises(ValueError):
+            encode(w,h,'Base','Invert',bytes([20,75,120,0])*w*h,True,srgb())
+        with self.assertRaises(ValueError):
+            encode(w,h,'😺'*45,'Invert',rgba,True,srgb())
 
     def test_backend_edit_recipe(self):
         tracks={k:{'type':'visual','id':k,'muted':False} for k in ('base','invert')}

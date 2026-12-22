@@ -39,7 +39,8 @@ def read(data, geometry):
     channels = [info.unpack('hI') for _ in range(4)]
     if set(channels) != {(0,2),(1,2),(2,2),(-1,2)}:
         raise ValueError(ERROR)
-    if info.unpack('4s4sBBBB') != (b'8BIM',b'norm',255,0,24,0):
+    sig, mode, op, clip, flags, pad = info.unpack('4s4sBBBB')
+    if (sig, mode, op, clip, pad)!=(b'8BIM',b'norm',255,0,0) or flags not in (24,26):
         raise ValueError(ERROR)
     extra = info.section()
     if extra.section().remaining() or extra.section().remaining():
@@ -73,10 +74,11 @@ def read(data, geometry):
         raise ValueError(ERROR)
     if root.n('H') != 0 or root.remaining() != 3*w*h:
         raise ValueError(ERROR)
-    complement = bytes(range(255,-1,-1))
+    enabled = not bool(flags&2)
+    complement = bytes(range(255,-1,-1)) if enabled else bytes(range(256))
     if any(bytes(root.take(w*h)) != bytes(base['channels'][i]).translate(complement) for i in range(3)):
         raise ValueError(ERROR)
-    return w,h,profile,base,name
+    return w,h,profile,base,name,enabled
 
 
 def dispatch(handler, store_media):
@@ -84,7 +86,7 @@ def dispatch(handler, store_media):
     try:
         if int(handler.headers.get('X-PSD-Max-Layers','0'))<2:
             raise ValueError(ERROR)
-        w,h,profile,base,name = read(handler.data(LIMIT),geom)
+        w,h,profile,base,name,enabled = read(handler.data(LIMIT),geom)
     except (ValueError, UnicodeError):
         return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'invert_unsupported','level':'block'}]}})
     if handler.headers.get('X-PSD-Confirm-Loss')!='1':
@@ -94,4 +96,4 @@ def dispatch(handler, store_media):
         png = Path(tmp)/'raster.png'
         image(png,w,h,base,base['channels'],profile)
         asset = store_media(png,uuid.uuid4().hex,base['name']+'.png')
-    return handler.payload(201,{'layers':[{'name':base['name'],'visible':True,'opacity':1,'asset':asset,'adjustmentName':name}]})
+    return handler.payload(201,{'layers':[{'name':base['name'],'visible':True,'opacity':1,'asset':asset,'adjustmentName':name,'adjustmentEnabled':enabled}]})
