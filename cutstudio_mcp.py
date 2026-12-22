@@ -136,6 +136,40 @@ class ApprovedMulticamFixedAudio(TypedDict):
     mediaChecked: Literal[False]
 
 
+MulticamAngleIndex = Annotated[int,Field(ge=1,le=4,strict=True)]
+
+
+class MulticamAngleArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    track_id: ProjectId
+    angle: MulticamAngleIndex
+    expected_revision: Revision
+
+
+class MulticamAnglePreview(TypedDict):
+    ok: Literal[True]
+    kind: Literal['multicam_angle_preview']
+    projectId: ProjectId
+    revision: Revision
+    clipId: ProjectId
+    trackId: ProjectId
+    fps: int
+    previousAngle: int
+    newAngle: int
+    startFrame: int
+    endFrameExclusive: int
+    sourceInFrame: int
+    targetSourceInFrame: int
+    targetSourceOutFrameExclusive: int
+
+
+class MulticamAngleCopy(MulticamAnglePreview):
+    kind: Literal['multicam_angle_copy']
+    sourceProjectId: ProjectId
+    sourceRevision: Revision
+
+
 class ApprovedMulticamAlignmentArguments(TypedDict):
     project_id: ProjectId
     group_id: ProjectId
@@ -4858,6 +4892,10 @@ class ScopedToolServer(MCPServer):
             CaptionDiagnosticsArguments.__required_keys__, 'INVALID_CAPTION_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_multicam_fixed_audio': (TypeAdapter(MulticamFixedAudioArguments),
             MulticamFixedAudioArguments.__required_keys__, 'INVALID_MULTICAM_FIXED_AUDIO_ARGUMENTS'),
+        'preview_multicam_angle': (TypeAdapter(MulticamAngleArguments),
+            MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
+        'apply_approved_multicam_angle_copy': (TypeAdapter(MulticamAngleArguments),
+            MulticamAngleArguments.__required_keys__, 'INVALID_MULTICAM_ANGLE_ARGUMENTS'),
         'get_approved_multicam_alignment': (TypeAdapter(ApprovedMulticamAlignmentArguments),
             ApprovedMulticamAlignmentArguments.__required_keys__, 'INVALID_MULTICAM_ALIGNMENT_ARGUMENTS'),
         'get_approved_rgb_parade': (TypeAdapter(ApprovedHistogramArguments),
@@ -4934,6 +4972,8 @@ def create_server(
     allow_range_compatibility=False,
     allow_frame_addresses=False,
     allow_multicam_fixed_audio=False,
+    allow_multicam_angle_preview=False,
+    allow_multicam_angle_copy=False,
     allow_multicam_alignment=False,
     allow_rgb_parade=False,
     allow_luma_scope=False,
@@ -5162,6 +5202,8 @@ def create_server(
         allow_range_compatibility,
         allow_frame_addresses,
         allow_multicam_fixed_audio,
+        allow_multicam_angle_preview,
+        allow_multicam_angle_copy,
         allow_multicam_alignment,
         allow_rgb_parade,
         allow_luma_scope,
@@ -8062,6 +8104,28 @@ def create_server(
             try:return store.get_approved_multicam_fixed_audio(project_id,group_id,audio_clip_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_multicam_angle_preview or allow_multicam_angle_copy:
+        from mcp_multicam_angle_switch import ApprovedMulticamAngleStore, MulticamAnglePreviewStore
+        if not isinstance(store,MulticamAnglePreviewStore):raise TypeError('Explicit opt-in required')
+
+        @server.tool(annotations=safety)
+        def preview_multicam_angle(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,angle:MulticamAngleIndex,
+                                   expected_revision:Revision)->MulticamAnglePreview:
+            """Preview exact saved multicam angle reselection and half-open source range; no media access."""
+            try:return store.preview_multicam_angle(project_id,clip_id,track_id,angle,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        if allow_multicam_angle_copy:
+            if not isinstance(store,ApprovedMulticamAngleStore):raise TypeError('Explicit operator approval required')
+            writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+            @server.tool(annotations=writes)
+            def apply_approved_multicam_angle_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                                   angle:MulticamAngleIndex,expected_revision:Revision)->MulticamAngleCopy:
+                """Switch one approved saved native multicam angle only in a new private project."""
+                try:return store.apply_approved_multicam_angle_copy(project_id,clip_id,track_id,angle,expected_revision)
+                except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_multicam_alignment:
         from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
         if not isinstance(store,ApprovedMulticamAlignmentStore):raise TypeError('Explicit operator opt-in required')
@@ -8847,6 +8911,11 @@ def main():
     modes.add_argument('--approve-multicam-fixed-audio',nargs=4,action='append',
                        metavar=('PROJECT_ID','GROUP_ID','AUDIO_CLIP_ID','REVISION'),
                        help='Inspect one exact saved native multicam fixed-audio topology without media or mutation.')
+    modes.add_argument('--enable-multicam-angle-preview',action='store_true',
+                       help='Preview one exact saved native angle reselection without reading media.')
+    modes.add_argument('--approve-multicam-angle-copy',nargs=5,action='append',
+                       metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','ANGLE','REVISION'),
+                       help='Reselect one saved native cut angle only in a new private native project.')
     modes.add_argument('--approve-multicam-alignment',nargs=3,action='append',
                        metavar=('PROJECT_ID','GROUP_ID','REVISION'),
                        help='Read one approved saved native multicam group geometry without media or mutation.')
@@ -9000,6 +9069,17 @@ def main():
             from mcp_multicam_fixed_audio import ApprovedMulticamFixedAudioStore
             if len(args.approve_multicam_fixed_audio)!=1:raise ReadFault('INVALID_MULTICAM_FIXED_AUDIO_APPROVAL')
             store=ApprovedMulticamFixedAudioStore(args.data_root,tuple(args.approve_multicam_fixed_audio[0]))
+        elif args.approve_multicam_angle_copy is not None:
+            from mcp_multicam_angle_switch import ApprovedMulticamAngleStore
+            if len(args.approve_multicam_angle_copy)!=1:
+                raise ReadFault('INVALID_MULTICAM_ANGLE_REQUEST')
+            pid,cid,tid,angle,revision=args.approve_multicam_angle_copy[0]
+            if angle not in ('1','2','3','4'):
+                raise ReadFault('INVALID_MULTICAM_ANGLE_REQUEST')
+            store=ApprovedMulticamAngleStore(args.data_root,(pid,cid,tid,int(angle),revision))
+        elif args.enable_multicam_angle_preview:
+            from mcp_multicam_angle_switch import MulticamAnglePreviewStore
+            store=MulticamAnglePreviewStore(args.data_root)
         elif args.approve_multicam_alignment is not None:
             from mcp_multicam_alignment import ApprovedMulticamAlignmentStore
             if len(args.approve_multicam_alignment)!=1:
@@ -9906,6 +9986,8 @@ def main():
                       allow_frame_addresses=args.enable_frame_addresses,
                       allow_analysis_window=args.enable_analysis_window,
                       allow_multicam_fixed_audio=args.approve_multicam_fixed_audio is not None,
+                      allow_multicam_angle_preview=args.enable_multicam_angle_preview,
+                      allow_multicam_angle_copy=args.approve_multicam_angle_copy is not None,
                       allow_multicam_alignment=args.approve_multicam_alignment is not None,
                       allow_rgb_parade=args.approve_frame_rgb_parade is not None,
                       allow_luma_scope=args.approve_frame_luma_waveform is not None,
