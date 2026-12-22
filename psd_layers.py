@@ -146,10 +146,12 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
             raise ValueError('Only RGB pixel channels with optional transparency are supported.')
         sig, blend, opacity, clipping, flags, pad=info.unpack('4s4sBBBB')
         supported = (b'mul ',b'scrn') if blend_pair and i==0 else (b'norm',)
-        if blend_pair and (flags or opacity!=255 or nc!=4 or
-                (top<0 or left<0 or bottom>height or right>width) or
-                (i==1 and (top,left,bottom,right)!=(0,0,height,width))):
-            raise ValueError('Unsupported PSD blend layer geometry, visibility or opacity.')
+        if blend_pair:
+            combo=allow_mask and i==0
+            if (flags or nc!=(5 if combo else 4) or (not combo and opacity!=255)
+                    or (top<0 or left<0 or bottom>height or right>width)
+                    or ((i==1 or combo) and (top,left,bottom,right)!=(0,0,height,width))):
+                raise ValueError('Unsupported PSD blend layer geometry, visibility or opacity.')
         if (sig,clipping,pad)!=(b'8BIM',0,0) or blend not in supported or (flags & 24)==24:
             raise ValueError('This Photoshop blend mode or clipping configuration is unsupported.')
         extra=info.section();mask=extra.section()
@@ -157,6 +159,8 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False):
         if mask.remaining() or mask_channel:
             if not allow_mask or not (placement:=simple_raster_mask(mask,(top,left,bottom,right),width,height,ids)):
                 raise ValueError('Unsupported PSD layer mask.')
+            if blend_pair and (i!=0 or placement!=(0,0,width,height,0)):
+                raise ValueError('A combined blend requires a full-canvas absolute user mask.')
             masked_count+=1
         name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair)
         records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':placement})

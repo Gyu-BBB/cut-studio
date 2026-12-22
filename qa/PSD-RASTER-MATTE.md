@@ -57,3 +57,39 @@ The same Mac Chrome check now downloads the PSD, independently decodes the embed
 
 ### Positioned mask verification
 The Mac suite also imports self-authored PSDs with a rectangle at (310,180) to (970,480) and different 0/128/255 stencil bands. One uses raw data and outside coverage 0, the other uses ZIP and outside coverage 255. It compares the complete imported matte alpha plane against the independently expected placement and default, verifies the complete source RGBA is unchanged, and checks actual PNG export and detachment after save/reopen. A subsequent export stores an equivalent full-canvas mask, not the original rectangular metadata. Relative positions, rectangles crossing the canvas boundary, density, feathering and complex mask structures are still refused.
+
+### Combined full-canvas PSD mask and raster blend pair
+
+**Import masked PSD blend pair** on an empty matching canvas accepts one opaque
+ordinary sRGB RGB8 base layer plus one ordinary full-canvas Multiply or Screen
+layer with an absolute full-canvas user mask (native PSD channel `-2`).
+The file must be uncompressed RAW version-1 PSD with the exact native sRGB
+profile, no folder/clipping/global mask or effect descriptors, and a merged RGB
+preview that agrees with the independent layer formula (per-channel tolerance 1).
+The base, straight upper RGBA and matte alpha are separately registered;
+the upper layer retains separate native byte opacity and blend mode. Import
+inspection and cancellation make no edits. This opt-in route does not broaden
+the legacy normal-mask or unmasked-blend paths.
+
+**Masked blend PSD** exports the corresponding two visual layers and their
+separate full-canvas alpha track at the active frame. It writes raw RGB,
+straight alpha, optional-mask channel and independent layer opacity in PSD
+metadata alongside an opaque merged preview. Existing clip filters,
+transform/resampling, a non-opaque base, arbitrary blend modes, mask feather,
+density, position, inversion and Adobe editing extensions are not represented
+by this route. Refusal is intentional. Limits: one megapixel, 16 MiB import.
+
+[Adobe PSD format specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+and [W3C compositing and blending](https://www.w3.org/TR/compositing-1/)
+describe the channel/descriptor and source-over blend primitives. Actual Mac
+Chrome, using independently authored RGB8 fixtures, verified both Multiply and
+Screen import/edit/save/reopen/native PSD download/reimport. All three
+independent RGBA rasters were exact after reimport. macOS sips decoded the
+exported merged image byte-for-byte against the independent reference; native
+Canvas preview differed by at most one level on measured Multiply pixels
+(and matched Screen). Removing the matte after reopening changed the intended
+overlay while preserving its original alpha. No Photoshop host was run.
+
+Commands: `python3 -B -m unittest qa.test_psd_masked_blend` and
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MASK_BLEND=screen node qa/test_psd_masked_blend_browser.cjs`
+(default browser invocation tests Multiply).

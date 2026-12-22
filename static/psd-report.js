@@ -23,6 +23,8 @@
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
       folder_unsupported:'보이는 통과 혼합 폴더 하나와 일반 픽셀 하위 레이어만 지원해요. 문서와 프로젝트 크기가 같아야 해요.',
       folder_flatten_hierarchy:'하위 픽셀 레이어와 순서는 각각 보존하지만 폴더 이름과 계층은 유지하지 않아요.',
+      masked_blend_block:'불투명 기본 레이어와 전체 래스터 마스크가 있는 곱하기/스크린 레이어 하나만 지원해요.',
+      masked_blend_ready:'레이어 두 장과 알파 매트를 별도로 가져와요. 혼합 모드와 레이어 불투명도도 유지합니다.',
       psb_editable_block:'기본 RGB8 픽셀 레이어 한 장에서 세 장까지, 내장 합성과 일치하는 PSB만 지원해요.',
       psb_editable_memory:'편집 가능한 레이어의 픽셀 예산을 초과했어요. 합성 이미지로 가져오는 방법을 확인하세요.',
       psb_editable_estimate:'레이어·합성 픽셀 추정 {0} MiB / 작업 한도 {1} MiB (실제 메모리와 다를 수 있음).',
@@ -68,6 +70,8 @@
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
       folder_unsupported:'Requires one visible Pass Through folder containing ordinary pixel layers, and matching canvas size.',
       folder_flatten_hierarchy:'Child raster layers and their order are retained. The folder name and hierarchy are not retained.',
+      masked_blend_block:'Requires one opaque base and one Multiply/Screen raster layer with a full-canvas mask.',
+      masked_blend_ready:'Preserve two editable raster layers and a separate alpha matte, with blend and opacity kept independently.',
       psb_editable_block:'Requires one to three basic RGB8 pixel layers whose composition matches the embedded PSB preview.',
       psb_editable_memory:'Editable layer raster budget exceeded. Consider importing the composite image.',
       psb_editable_estimate:'Estimated layer and composite pixels: {0} MiB / {1} MiB budget (not process memory).',
@@ -139,7 +143,7 @@
       }
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
-      const masked=mode==='masked-layers',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
+      const masked=mode==='masked-layers'||mode==='masked-blend',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
       const choices=mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import child layers without folder':'폴더 없이 하위 레이어 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
@@ -161,7 +165,7 @@
     let consent=false;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='masked-layers'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
+      if(mode==='masked-layers'||mode==='masked-blend'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
@@ -170,7 +174,7 @@
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
       if(consent)headers['X-PSD-Confirm-Loss']='1';
-      const result=await fetch(mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      const result=await fetch(mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){

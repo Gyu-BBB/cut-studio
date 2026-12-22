@@ -87,6 +87,27 @@
         finally{psb.disabled=false;}
       });
     }
+    if(getMatteRequest){
+      const button=document.createElement('button');button.type='button';button.id='psd-masked-blend-export';viewer.append(button);
+      const en=()=>document.documentElement.lang==='en';
+      const words=()=>{button.textContent=en()?'Masked blend PSD':'마스크 혼합 PSD';};words();
+      new MutationObserver(words).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      button.addEventListener('click',async()=>{
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-masked-blend',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()), a=document.createElement('a');
+          a.href=url;a.download='cut-studio-masked-blend.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved two PSD layers and the separate raster mask.':'PSD 레이어 두 장과 래스터 마스크를 따로 저장했어요.');
+        }catch{notify(en()?'Requires an opaque base and one ordinary Multiply/Screen PNG with a full-canvas alpha matte.':
+          '불투명한 기본 레이어와 전체 알파 매트가 있는 곱하기·스크린 PNG가 필요해요.',true);}
+        finally{button.disabled=false;}
+      });
+    }
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }
