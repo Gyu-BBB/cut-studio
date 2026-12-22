@@ -1,0 +1,101 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Rabbit_browsing.webm&oldid=824523614",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Rabbit_browsing.webm",
+  "author": "Fowler&fowler",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "e613517078cd5daba125514c20a52addea112cf3867c7cc4d7926947833b69b6",
+  "clip": {
+    "sourceIn": 0.3,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "Rabbit trunk only, excluding head and surrounding leaves",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    151,
+    99,
+    191,
+    130
+  ],
+  "annotations": [
+    [
+      0,
+      151,
+      99,
+      191,
+      130
+    ],
+    [
+      12,
+      152,
+      99,
+      192,
+      131
+    ],
+    [
+      24,
+      150,
+      100,
+      191,
+      131
+    ],
+    [
+      36,
+      149,
+      100,
+      191,
+      131
+    ],
+    [
+      48,
+      146,
+      99,
+      188,
+      130
+    ],
+    [
+      60,
+      145,
+      101,
+      189,
+      132
+    ],
+    [
+      72,
+      144,
+      99,
+      189,
+      131
+    ],
+    [
+      84,
+      145,
+      98,
+      190,
+      130
+    ],
+    [
+      96,
+      145,
+      98,
+      187,
+      129
+    ],
+    [
+      108,
+      144,
+      97,
+      185,
+      129
+    ],
+    [
+      120,
+      143,
+      98,
+      185,
+      129
+    ]
+  ]
+}

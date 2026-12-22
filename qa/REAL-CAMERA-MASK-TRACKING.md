@@ -83,4 +83,35 @@ node qa/test_real_object_mask_browser.cjs /tmp/msk05-snail.webm snail
 
 새 2편에서 추적 판정은 **성공 0편, 거절 2편, 오차로 실패한 출력 궤적 0편**(모드별 총 4회 거절)입니다. 거절된 요청에는 부분 추적 키가 없으며, 실제 앱에서 저장해도 마스크 상태가 그대로인 것을 확인했습니다. 예측 상자가 없으므로 수동 검증점 20개에는 추적 IoU나 이탈률을 매길 수 없습니다. 여기서 실패하지 않았다는 뜻은 아닙니다. 향후 예측이 반환되면 같은 시험에서 IoU <0.65 또는 중심 오차 >10px인 프레임을 구분합니다.
 
-현재 **독립 촬영 원본 6편: 추적을 반환한 원본 1편, 전체를 거절한 원본 5편, 반환된 궤적의 표본 이탈이 확인된 원본 0편**입니다. 원본 하나에서 얻은 좌표나 같은 원본의 파생 영상은 개수에 보태지 않았습니다. 독립 4편과 자연 가림 후 재획득, 각도/스케일 정량 성능, 조명 및 속도 다양성은 아직 남았습니다.
+## 독립 원본 7–10: 저대비·날갯짓·복합 회전·수직 이동
+
+| 사례 | 원본과 라이선스 | 수동 표식 대상 |
+|---|---|---|
+| 토끼 | Fowler&fowler, [Rabbit browsing](https://commons.wikimedia.org/w/index.php?title=File:Rabbit_browsing.webm&oldid=824523614), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 배경과 색이 비슷한 몸통(머리와 주변 잎 제외) |
+| 나비 | Psycho Mato (Chiyo Fushi), [Butterfly taking off in slow motion](https://commons.wikimedia.org/w/index.php?title=File:Butterfly_taking_off_in_slow_motion.webm&oldid=933564194), [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) | 날갯짓과 이륙 중 보이는 날개·몸(잎 제외). 슬로모션 원본이라 실제 속도를 대표하지 않음 |
+| 이중 진자 | Frank Stollmeier·Manuel Schottdorf, [Two double pendula](https://commons.wikimedia.org/w/index.php?title=File:Two_double_pendula.webm&oldid=1191816679), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 서로 겹쳐 움직이는 가동부 전체의 외곽(고정 지지대·눈금·작동 막대 제외). 개별 봉의 정체성·재획득 시험 아님 |
+| 다람쥐 | WizzSilent, [Squirrels running up the wall](https://commons.wikimedia.org/w/index.php?title=File:Squirrels_running_up_the_wall.webm&oldid=1188751346), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 벽을 수직으로 옮겨가는 다람쥐의 실루엣(꼬리 포함). 고정 카메라나 카메라 줌 시험 아님 |
+
+재현: 각 JSON에 고정된 파일을 로컬에 받고, `sha256`이 다른 영상은 시험 전에 거절합니다. 내려받은 원본과 비교 프레임은 저장소에 넣지 않습니다.
+
+```sh
+export CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin
+for name in rabbit butterfly pendula squirrels; do
+  url=$(node -p "require('./qa/fixtures/msk05-camera-$name.json').originalMedia")
+  curl -fL --max-filesize 12500000 --max-time 25 "$url" -o "/tmp/msk05-$name.webm" || exit 1
+  node qa/test_real_object_mask_browser.cjs "/tmp/msk05-$name.webm" "$name" || exit 1
+done
+```
+
+원본 0.3–4.7초만 음성을 제거해 320×180/30fps로 바꿨습니다. 각 사례에서 실행 전에 0~120번 프레임 중 12프레임 간격 11개를 육안으로 지정했습니다(총 44점, 라벨 작성자 1명, 첫째는 초기 상자). 합격 기준은 앞 시험과 같이 IoU ≥0.65 및 중심 오차 ≤10px입니다. 거절한 경우에는 일치율을 계산하지 않았습니다.
+
+| 사례 | 평행이동 | 회전·크기 | 출력 궤적 이탈 |
+|---|---|---|---|
+| 토끼 | 반환, 중앙 IoU 0.797, 최저 0.500, 중앙/최대 중심 오차 2.932/8.994 px | 거절 | 3/11 (프레임 96·108·120, 모두 IoU 미달), 초기 표식 제외 3/10 |
+| 나비 | 거절 | 거절 | 측정 불가 |
+| 이중 진자 | 거절 | 거절 | 측정 불가 |
+| 다람쥐 | 거절 | 거절 | 측정 불가 |
+
+실제 Mac Chrome에서 총 8회 중 1회 궤적 반환(기준 미달 포함), 7회 거절(HTTP 400)이며, 거절된 모든 요청은 부분 키가 없고 저장한 클립을 바꾸지 않았습니다. 토끼의 고정 초기 상자는 중앙/최대 중심 오차 4.000/7.071px입니다. 움직이는 상자가 중앙값에서는 나았지만 최악 오차에서는 불리했고, 전체 통과로 세지 않았습니다. 이번 검증에서 알고리즘을 변경하지 않았습니다.
+
+**독립 촬영 원본 10편:** 한 모드라도 궤적을 반환한 원본 2편(평가 표본을 모두 통과한 1편, 표본 이탈이 나온 1편), 궤적을 반환하지 않은 원본 8편입니다. 10편의 표본 요건을 채웠다는 뜻이지 안정적인 실제 추적을 검증한 것이 아닙니다. 자연스럽게 완전히 가려졌다가 다시 나오는 대상의 성공적 재획득, 카메라 줌, 실측 조명 변화, 프레임 전체 기준 연속 성공률과 각도/스케일 수치 정확도는 미검증입니다.

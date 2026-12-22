@@ -1,0 +1,101 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Squirrels_running_up_the_wall.webm&oldid=1188751346",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Squirrels_running_up_the_wall.webm",
+  "author": "WizzSilent",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "de3695a0ec756e1406e6e9c3bce3fe2bb0a40ebbcef3f630dcd60270ef466ec4",
+  "clip": {
+    "sourceIn": 0.3,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "Visible silhouette of climbing squirrel, including tail, excluding wall foliage",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    98,
+    40,
+    113,
+    68
+  ],
+  "annotations": [
+    [
+      0,
+      98,
+      40,
+      113,
+      68
+    ],
+    [
+      12,
+      111,
+      40,
+      131,
+      68
+    ],
+    [
+      24,
+      118,
+      41,
+      136,
+      68
+    ],
+    [
+      36,
+      119,
+      38,
+      138,
+      67
+    ],
+    [
+      48,
+      122,
+      38,
+      143,
+      66
+    ],
+    [
+      60,
+      121,
+      33,
+      141,
+      62
+    ],
+    [
+      72,
+      120,
+      24,
+      140,
+      54
+    ],
+    [
+      84,
+      128,
+      12,
+      151,
+      37
+    ],
+    [
+      96,
+      134,
+      16,
+      152,
+      42
+    ],
+    [
+      108,
+      123,
+      20,
+      144,
+      48
+    ],
+    [
+      120,
+      132,
+      20,
+      149,
+      46
+    ]
+  ]
+}

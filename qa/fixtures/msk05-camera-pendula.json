@@ -1,0 +1,101 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Two_double_pendula.webm&oldid=1191816679",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/5/57/Two_double_pendula.webm",
+  "author": "Frank Stollmeier and Manuel Schottdorf",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "originalSHA256": "6001a913b735af8d3c7582ac7c78401ef3c4f39adb56d73416b907fed650ef89",
+  "clip": {
+    "sourceIn": 0.3,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "Envelope of visible green moving arms and silver joints only; exclude support/scale and actuator",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    76,
+    35,
+    171,
+    131
+  ],
+  "annotations": [
+    [
+      0,
+      76,
+      35,
+      171,
+      131
+    ],
+    [
+      12,
+      76,
+      35,
+      171,
+      131
+    ],
+    [
+      24,
+      76,
+      49,
+      241,
+      146
+    ],
+    [
+      36,
+      80,
+      50,
+      247,
+      144
+    ],
+    [
+      48,
+      82,
+      43,
+      251,
+      146
+    ],
+    [
+      60,
+      62,
+      47,
+      208,
+      143
+    ],
+    [
+      72,
+      107,
+      52,
+      280,
+      151
+    ],
+    [
+      84,
+      27,
+      48,
+      207,
+      134
+    ],
+    [
+      96,
+      80,
+      48,
+      211,
+      155
+    ],
+    [
+      108,
+      82,
+      38,
+      259,
+      133
+    ],
+    [
+      120,
+      76,
+      48,
+      205,
+      155
+    ]
+  ]
+}

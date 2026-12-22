@@ -1,0 +1,101 @@
+{
+  "sourcePage": "https://commons.wikimedia.org/w/index.php?title=File:Butterfly_taking_off_in_slow_motion.webm&oldid=933564194",
+  "originalMedia": "https://upload.wikimedia.org/wikipedia/commons/4/46/Butterfly_taking_off_in_slow_motion.webm",
+  "author": "Psycho Mato (Chiyo Fushi)",
+  "license": "https://creativecommons.org/licenses/by-sa/2.0/",
+  "originalSHA256": "f2b8abadb8f23d5fe4fb4c9eda6ead60e4f7f2c399ef9fe251526c899804883e",
+  "clip": {
+    "sourceIn": 0.3,
+    "duration": 4.4,
+    "fps": 30,
+    "width": 320,
+    "height": 180
+  },
+  "target": "Visible butterfly wings and body, excluding perch",
+  "boxFormat": "x0,y0,x1,y1; exclusive right/bottom",
+  "trackerSeed": [
+    125,
+    124,
+    170,
+    160
+  ],
+  "annotations": [
+    [
+      0,
+      125,
+      124,
+      170,
+      160
+    ],
+    [
+      12,
+      125,
+      124,
+      169,
+      160
+    ],
+    [
+      24,
+      126,
+      124,
+      170,
+      161
+    ],
+    [
+      36,
+      125,
+      121,
+      174,
+      162
+    ],
+    [
+      48,
+      128,
+      113,
+      175,
+      160
+    ],
+    [
+      60,
+      129,
+      108,
+      175,
+      158
+    ],
+    [
+      72,
+      126,
+      108,
+      174,
+      158
+    ],
+    [
+      84,
+      123,
+      103,
+      172,
+      155
+    ],
+    [
+      96,
+      126,
+      102,
+      169,
+      153
+    ],
+    [
+      108,
+      130,
+      113,
+      174,
+      156
+    ],
+    [
+      120,
+      124,
+      116,
+      181,
+      157
+    ]
+  ]
+}

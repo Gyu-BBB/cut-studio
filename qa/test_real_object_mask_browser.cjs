@@ -1,10 +1,10 @@
-// Mac: CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_real_object_mask_browser.cjs /path/to/original.webm [ball|dive|pivot|caterpillar|snail]
+// Mac: CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_real_object_mask_browser.cjs /path/to/original.webm [ball|dive|pivot|caterpillar|snail|rabbit|butterfly|pendula|squirrels]
 const {launch}=require('./test_audio_meter_browser.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const caseId=process.argv[3]||'ball';
-const fixtures={ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json',caterpillar:'./fixtures/msk05-camera-caterpillar.json',snail:'./fixtures/msk05-camera-snail.json'};
+const fixtures={ball:'./fixtures/msk05-camera-ball.json',dive:'./fixtures/msk05-camera-dive.json',pivot:'./fixtures/msk05-camera-pivot.json',caterpillar:'./fixtures/msk05-camera-caterpillar.json',snail:'./fixtures/msk05-camera-snail.json',rabbit:'./fixtures/msk05-camera-rabbit.json',butterfly:'./fixtures/msk05-camera-butterfly.json',pendula:'./fixtures/msk05-camera-pendula.json',squirrels:'./fixtures/msk05-camera-squirrels.json'};
 assert.ok(Object.hasOwn(fixtures,caseId),'unknown camera case');
 const fixture=require(fixtures[caseId]);
 const visible=fixture.annotations.filter(([,x])=>x!==null);
@@ -83,7 +83,7 @@ function measure(box,ref){
     return {frame:visible[i][0],iou,err};
    });
    results.push({mode,outcome:'accepted',medianIoU:round(med(points.map(x=>x.iou))),
-                 medianCenterPx:round(med(points.map(x=>x.err))),maxCenterPx:round(Math.max(...points.map(x=>x.err))),
+                 minIoU:round(Math.min(...points.map(x=>x.iou))),medianCenterPx:round(med(points.map(x=>x.err))),maxCenterPx:round(Math.max(...points.map(x=>x.err))),
                  missFrames:points.filter(x=>x.err>10||x.iou<0.65).map(x=>x.frame),
                  unsuppressedOccludedFrames:occluded});
   }
