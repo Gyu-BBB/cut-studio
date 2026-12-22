@@ -23,7 +23,8 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const event1='001 REEL V C 00:00:59;29 00:01:00;02 00:01:00;02 00:01:00;03\n* FROM FILE: /private/sensitive-file.mov\n';
   const event2='002 REEL V C 00:09:59;29 00:10:00;00 00:09:59;29 00:10:00;00\n';
   const pathFor=(name,text)=>{const f=path.join(c.store,name);fs.writeFileSync(f,text);return f;};
-  const inspect=pathFor('inspect.edl',headers+event1+event2);
+  const event3='077 BL V C 00:59:59;29 01:00:00;00 00:59:59;29 01:00:00;00\n';
+  const inspect=pathFor('inspect.edl',headers+event1+event2+event3);
   const upload=async f=>{
    await p.click('#exchange-menu summary');await p.click('[data-action=import-edl]');
    await (await p.$('#exchange-menu input[accept=".edl,text/plain"]')).uploadFile(f);
@@ -32,15 +33,30 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
   const before=fs.readFileSync(saved), keys=fs.readdirSync(projects).sort(),calls=[];
   p.on('request',r=>{if(r.method()==='POST')calls.push(new URL(r.url()).pathname);});
   await upload(inspect);await p.waitForSelector('#edl-df-report[open]');
-  await p.waitForFunction(()=>document.querySelectorAll('#edl-df-rows tbody tr').length===2);
+  await p.waitForFunction(()=>document.querySelectorAll('#edl-df-rows tbody tr').length===3);
   assert.match(await p.$eval('#edl-df-report',d=>d.textContent),/읽기 전용.*가져오지 않았어요/);
   assert.doesNotMatch(await p.$eval('#edl-df-report',d=>d.textContent),/sensitive|\/private/);
   const rows=await p.$$eval('#edl-df-rows tbody tr',rs=>rs.map(r=>Array.from(r.cells,x=>x.textContent)));
   assert.deepEqual(rows.map(r=>r.slice(2)),[
    ['00:00:59;29 → 00:01:00;02 (1799 → 1800)','00:01:00;02 → 00:01:00;03 (1800 → 1801)','1'],
-   ['00:09:59;29 → 00:10:00;00 (17981 → 17982)','00:09:59;29 → 00:10:00;00 (17981 → 17982)','1']
+   ['00:09:59;29 → 00:10:00;00 (17981 → 17982)','00:09:59;29 → 00:10:00;00 (17981 → 17982)','1'],
+   ['00:59:59;29 → 01:00:00;00 (107891 → 107892)','00:59:59;29 → 01:00:00;00 (107891 → 107892)','1']
   ]);
-  const close=()=>p.click('#edl-df-report button');
+  const close=()=>p.click('#edl-df-report button:not(#edl-df-save-timing)');
+  const dl=path.join(c.store,'downloads');fs.mkdirSync(dl);
+  const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
+  assert.deepEqual(fs.readdirSync(dl),[]);
+  await p.click('#edl-df-save-timing');
+  const canonical=path.join(dl,'cut-studio-df-timing-only.edl');
+  for(let i=0;i<120&&!fs.existsSync(canonical);i++)await new Promise(r=>setTimeout(r,50));
+  const timing=fs.readFileSync(canonical,'utf8');
+  assert.match(timing,/\* CUT STUDIO FPS: 30000\/1001/);
+  assert.match(timing,/077  BL V +C +00:59:59;29 01:00:00;00/);
+  assert.doesNotMatch(timing,/sensitive|\/private|FROM FILE/);
+  await close();await upload(canonical);
+  await p.waitForFunction(()=>document.querySelectorAll('#edl-df-rows tbody tr').length===3);
+  const copiedRows=await p.$$eval('#edl-df-rows tbody tr',rs=>rs.map(r=>Array.from(r.cells,x=>x.textContent)));
+  assert.deepEqual(copiedRows.map(r=>r.slice(1)),rows.map(r=>r.slice(1)));
   await close();
   for(const [key,text,notice] of [
    ['track',event2.replace(' V C ',' A C '),'단일 영상 V 트랙'],
@@ -52,20 +68,19 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
    await p.waitForFunction(needle=>document.querySelector('#edl-df-status').textContent.includes(needle),{},notice);
    assert.equal(await p.$$eval('#edl-df-rows tbody tr',x=>x.length),0);
    assert.equal(await p.$eval('#edl-df-rows',x=>x.hidden),true);
+   assert.equal(await p.$eval('#edl-df-save-timing',x=>x.disabled),true);
    await close();
   }
   assert.deepEqual(fs.readdirSync(projects).sort(),keys);
   assert.deepEqual(fs.readFileSync(saved),before);
   assert.equal(await p.evaluate(()=>localStorage.getItem('cutStudioLast')),id);
-  assert.deepEqual(calls,Array(5).fill('/api/exchange/edl/inspect-df'));
+  assert.deepEqual(calls,Array(6).fill('/api/exchange/edl/inspect-df'));
 
   // Legacy actual download and import as a new 25 fps project.
-  const dl=path.join(c.store,'downloads');fs.mkdirSync(dl);
-  const cdp=await p.createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dl});
   await p.click('#exchange-menu summary');await p.click('[data-action=export-edl]');
   let exported;
   for(let i=0;i<120&&!exported;i++){
-   exported=fs.readdirSync(dl).find(f=>f.endsWith('.edl'));
+   exported=fs.readdirSync(dl).find(f=>f.endsWith('-cuts.edl'));
    if(!exported)await new Promise(r=>setTimeout(r,50));
   }
   assert.ok(exported);const ndf=path.join(dl,exported);

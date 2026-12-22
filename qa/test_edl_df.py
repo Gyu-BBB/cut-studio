@@ -18,6 +18,28 @@ class DropFrameInspection(unittest.TestCase):
         self.assertFalse('sensitive' in str(got) or 'private source' in str(got))
         self.assertEqual(inspect_drop_frame({'edl':HEADER+ROW.replace(';',':')})['rows'][0]['frames'],1)
 
+    def test_normalized_timing_copy_round_trip_preserves_exact_30000_over_1001(self):
+        orig=(HEADER+'* CUT STUDIO FPS: 29.97\n* CUT STUDIO RECORD ORIGIN: 00:09:59:29\n'
+              '* CUT STUDIO SOURCE ORIGIN: 00:00:59:29\n'
+              +ROW.replace(';', ':').replace('001', '018', 1)+'\n* FROM CLIP NAME: original name\n'
+              + '027 BL V C 00:59:59:29 01:00:00:00 00:59:59:29 01:00:00:00\n')
+        first=inspect_drop_frame({'edl':orig})
+        result=first['timingOnlyEdl']
+        self.assertIn('FCM: DROP FRAME\r\n',result)
+        self.assertIn('* CUT STUDIO FPS: 30000/1001',result)
+        self.assertIn('* CUT STUDIO RECORD ORIGIN: 00:09:59;29',result)
+        self.assertIn('* CUT STUDIO SOURCE ORIGIN: 00:00:59;29',result)
+        self.assertIn('018  REEL V',result)
+        self.assertIn('027  BL V',result)
+        self.assertNotRegex(result,r'private source|original name|(?:FROM FILE|FROM CLIP NAME)')
+        second=inspect_drop_frame({'edl':result})
+        self.assertEqual(second['timingOnlyEdl'],result)
+        self.assertEqual(second['rows'][-1]['recordFrames'],[107891,107892])
+        fields=('reel','sourceFrames','recordFrames','frames')
+        self.assertEqual([[r[f] for f in fields] for r in first['rows']],
+                         [[r[f] for f in fields] for r in second['rows']])
+        self.assertTrue(all(';' in label for r in second['rows'] for label in r['sourceLabels']+r['recordLabels']))
+
     def test_reject_entire_report(self):
         for text in [
             ROW.replace('00:01:00;02','00:01:00;00'),ROW.replace('00:01:00;02','00:01:00:02'),

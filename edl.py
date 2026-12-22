@@ -198,7 +198,7 @@ def _parse(text, *, drop_report=False):
         eid,reel,*times=m.groups();i=int(eid)
         if i==0 or i in ids:raise ValueError(f'EDL {n}행의 편집 번호가 잘못됐어요.')
         ids.add(i);last_id=i
-        cur=(n,(reel.upper(),*times),{})
+        cur=(n,(reel.upper(),*times),{'__event':i} if drop_report else {})
         events.append(cur)
         if len(events)>MAX_EVENTS:raise ValueError('EDL은 최대 180개 컷을 지원해요.')
     if not events or mode is None:
@@ -235,8 +235,15 @@ def inspect_drop_frame(payload):
             if len(value)!=11 or value[8]!=sep:
                 raise ValueError('EDL 시작값의 타임코드 구분자가 컷과 달라요.')
             df_frame(value)
+    canonical=['TITLE: Cut Studio DF timing-only copy','FCM: DROP FRAME','',
+               f'* CUT STUDIO FPS: {DF_RATE}','* TIMING ONLY - SOURCE NAMES AND PATHS OMITTED']
+    def semicolon(value):return value[:8]+';'+value[9:]
+    for key in ('RECORD ORIGIN','SOURCE ORIGIN'):
+        if key in metadata:
+            canonical.append(f'* CUT STUDIO {key}: {semicolon(metadata[key])}')
+    canonical.append('')
     rows=[];last=0
-    for line,(reel,*times),_hints in events:
+    for line,(reel,*times),hints in events:
         try:si,so,ri,ro=(df_frame(tc) for tc in times)
         except ValueError as exc:raise ValueError(f'EDL {line}행: {exc}') from None
         if si>=so or ri>=ro or so-si!=ro-ri:
@@ -248,7 +255,9 @@ def inspect_drop_frame(payload):
         rows.append({'line':line,'reel':reel,
                      'sourceLabels':times[:2],'recordLabels':times[2:],
                      'sourceFrames':[si,so],'recordFrames':[ri,ro],'frames':ro-ri})
-    return {'mode':'dropFrameReadOnly','rate':DF_RATE,'rows':rows}
+        canonical.append(f"{hints['__event']:03}  {reel} V     C        "+' '.join(map(semicolon,times)))
+    return {'mode':'dropFrameReadOnly','rate':DF_RATE,'rows':rows,
+            'timingOnlyEdl':'\r\n'.join(canonical)+'\r\n'}
 
 
 def import_edl(payload,read_asset,validate):

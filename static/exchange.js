@@ -150,13 +150,21 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const dfTable=document.createElement('table');dfTable.id='edl-df-rows';dfTable.style.cssText='width:100%;border-spacing:8px 5px;text-align:left';
   const dfHead=dfTable.createTHead().insertRow(),dfBody=dfTable.createTBody();
   const dfClose=document.createElement('button');dfClose.type='button';dfClose.addEventListener('click',()=>dfPanel.close());
-  dfPanel.append(dfTitle,dfNotice,dfStatus,dfTable,dfClose);document.body.append(dfPanel);
+  const dfSave=document.createElement('button');dfSave.id='edl-df-save-timing';dfSave.type='button';dfSave.disabled=true;
+  let dfTiming=null;
+  function clearDFTiming(){dfTiming=null;dfSave.disabled=true;}
+  dfPanel.addEventListener('close',clearDFTiming);
+  dfSave.addEventListener('click',()=>{if(dfPanel.open&&dfTiming)saveDownload(dfTiming,'cut-studio','-df-timing-only.edl');});
+  dfPanel.append(dfTitle,dfNotice,dfStatus,dfTable,dfClose,dfSave);document.body.append(dfPanel);
   const dfWords=()=>{
     dfTitle.textContent=tr('29.97 드롭 프레임 EDL 검사','Inspect 29.97 drop-frame EDL');
     dfNotice.textContent=tr(
-      '읽기 전용입니다. 프로젝트에 가져오지 않았어요. 소스와 레코드 모두 30000/1001 DF로 보고, 끝을 포함하지 않는 절대 프레임 번호를 표시합니다.',
-      'Read only. Nothing was imported. Source and record are both treated as 30000/1001 DF. Absolute frame indices exclude the end.');
+      '읽기 전용입니다. 프로젝트에 가져오지 않았어요. 소스와 레코드 모두 30000/1001 DF로 보고, 끝을 포함하지 않는 절대 프레임 번호를 표시합니다. 사본에는 컷의 타임코드와 릴만 남으며 원본 이름·경로는 제외돼요.',
+      'Read only. Nothing was imported. Source and record are both treated as 30000/1001 DF. Absolute frame indices exclude the end. The copy keeps cut timing and reel IDs, not source names or paths.');
     dfClose.textContent=tr('닫기','Close');
+    dfSave.textContent=tr('타임코드만 담은 EDL 사본 저장','Save timing-only EDL copy');
+    dfSave.title=tr('릴과 타임코드만 담아요. 원본 이름과 경로는 저장하지 않아요.',
+                    'Keeps reels and timecodes only. Original names and paths are not saved.');
     const labels=[tr('파일 행','File line'),tr('릴','Reel'),tr('소스 (절대 프레임)','Source (absolute frames)'),
                   tr('레코드 (절대 프레임)','Record (absolute frames)'),tr('길이 (프레임)','Length (frames)')];
     dfHead.replaceChildren(...labels.map(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;return th;}));
@@ -164,7 +172,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   let pendingEdl=null;
   async function showDropFrameReport(data){
     busy=true;
-    dfBody.replaceChildren();dfTable.hidden=true;
+    clearDFTiming();dfBody.replaceChildren();dfTable.hidden=true;
     dfStatus.textContent=tr('드롭 프레임 컷을 확인하는 중…','Checking drop-frame cuts…');
     dfWords();dfPanel.showModal();
     try{
@@ -178,6 +186,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
         for(const value of cells)tr.insertCell().textContent=String(value);
       }
       dfTable.hidden=false;
+      if(typeof report.timingOnlyEdl==='string'&&report.rate==='30000/1001'){
+        dfTiming=report.timingOnlyEdl;dfSave.disabled=false;
+      }
       dfStatus.textContent=tr('영상 컷 또는 블랙 구간: ','Video cuts or black gaps: ')+report.rows.length;
     }catch(e){
       dfStatus.textContent=e?.message||String(e);
@@ -196,9 +207,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   };
   refreshEDL();window.addEventListener('cutstudio:language',refreshEDL);
   panel.addEventListener('close',()=>{pendingEdl=null;issue.textContent='';});
-  const saveDownload=(payload,name)=>{
+  const saveDownload=(payload,name,suffix='-cuts.edl')=>{
     const url=URL.createObjectURL(new Blob([payload],{type:'text/plain;charset=utf-8'}));
-    const a=document.createElement('a');a.download=safeFilename(name)+'-cuts.edl';a.href=url;a.click();
+    const a=document.createElement('a');a.download=safeFilename(name)+suffix;a.href=url;a.click();
     setTimeout(()=>URL.revokeObjectURL(url),5000);
   };
   edlButtons[0].addEventListener('click',async()=>{
