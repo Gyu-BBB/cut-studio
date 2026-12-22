@@ -45,6 +45,7 @@
   window.CutStudioTimecode=Object.freeze({toLabel,toIndex,nativeProjectBoundary});
   const node = id => document.getElementById('tc-calc-' + id);
   const dialog = node('dialog'), mode = node('mode'), frame = node('frame'), label = node('label');
+  if(!dialog)return; // The isolated fractional editor only uses the exact conversion helpers.
   const language = {
     ko: ['타임코드 계산기', '원본 비율 · 표시 방식', '프레임 번호 (0부터)', '타임코드', '변환 →', '← 변환',
       '닫기', '프레임 번호와 타임코드만 변환합니다. 타임코드는 경과시간이 아닙니다. 프로젝트 FPS, 타임라인, 편집점, 내보내기는 바뀌지 않습니다.',
