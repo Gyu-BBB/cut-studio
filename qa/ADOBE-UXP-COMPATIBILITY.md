@@ -1,6 +1,6 @@
 # PLG-02 / PLG-03: Adobe UXP compatibility assessment
 
-**Baseline:** Cut Studio 0.68.0, `d744139601d0f8e9285a9c08febb3177b52c93b5`.
+**Baseline (ATN behavior described here is the baseline, not later native mappings):** Cut Studio 0.68.0, `d744139601d0f8e9285a9c08febb3177b52c93b5`.
 **Scope:** Three Adobe-published tutorial/API workflows; official HTML and
 manifest excerpts only. Adobe hosts, Adobe accounts, SDK installation,
 sample plug-in bundles, and user files were not used. This is an assessment
