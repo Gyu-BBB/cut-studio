@@ -81,6 +81,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-duplicate-copy':('project','clip','v1','7',rev),
                 '--approve-color-controls-copy':('project','clip','v1','120','0',rev),
                 '--approve-highlight-glow-copy':('project','clip','v1','58','12','130',rev),
+                '--approve-privacy-mosaic-add-copy':('project','clip','v1','25','25','50','50','15',rev),
                 '--approve-edge-crop-copy':('project','clip','v1','10','20','15','25',rev),
                 '--approve-mask-geometry-copy':('project','clip','v1','60','45','45','55',rev),
                 '--approve-chroma-key-copy':('project','clip','v1','#00ff00','28','16','40',rev),
@@ -238,7 +239,7 @@ class CapabilityReportQA(unittest.TestCase):
                     '--enable-image-outline-width-preview',
                     '--enable-layer-blend-mode-preview',
                     '--enable-directional-blur-preview','--enable-static-grain-preview','--enable-gaussian-blur-preview',
-                    '--enable-chroma-key-preview','--enable-mask-geometry-preview','--enable-edge-crop-preview','--enable-highlight-glow-preview',
+                    '--enable-chroma-key-preview','--enable-mask-geometry-preview','--enable-edge-crop-preview','--enable-privacy-mosaic-add-preview','--enable-highlight-glow-preview',
                     '--enable-color-controls-preview',
                     '--enable-sdr-white-balance-preview',
                     '--enable-effect-order-preview',
@@ -310,6 +311,7 @@ class CapabilityReportQA(unittest.TestCase):
                 self.assertEqual(gaps['ordinary_chroma_key'],'bounded')
                 self.assertEqual(gaps['ordinary_mask_geometry'],'bounded')
                 self.assertEqual(gaps['ordinary_edge_crop'],'bounded')
+                self.assertEqual(gaps['ordinary_privacy_mosaic_add'],'bounded')
                 self.assertEqual(gaps['ordinary_highlight_glow'],'bounded')
                 self.assertEqual(gaps['ordinary_color_controls'],'bounded')
                 self.assertEqual(gaps['ordinary_video_retime'],'bounded')
