@@ -15,6 +15,10 @@
     done:['멀티캠 편집에 클립을 추가했어요.','Added the multicam cuts to the timeline.'],
     failed:['이 영상은 브라우저에서 미리 볼 수 없어요.','This video cannot be previewed in the browser.'],
     cutList:['전환 지점','Camera switches'], offNote:['위 숫자는 각 영상에서 공통 0초에 해당하는 소스 위치입니다. 오디오는 선택한 영상과 함께 전환돼요.','Source In is where shared time zero begins in each video. Audio follows the chosen angle.'],
+    audioSource:['오디오 소스','Audio source'], follow:['선택 앵글을 따라감','Follow selected angle'],
+    audioIn:['고정 오디오 시작 (초)','Fixed audio In (s)'],
+    audioShort:['고정 오디오가 편집 전체를 덮지 않아요. 시작점이나 편집 길이를 조정하세요.','The fixed audio does not cover the whole edit. Adjust its In point or the edit duration.'],
+    fixedNote:['선택한 오디오 한 클립을 새 트랙에 추가하며 앵글 소리는 음량 0으로 설정해요.','Adds one continuous audio clip on a new track and sets angle audio to zero.'],
     play:['공통 구간 재생','Play shared range'], pause:['일시 정지','Pause'],
     auto:['오디오로 동기화','Sync by audio'], scanning:['공통 음성을 찾는 중…','Matching the shared audio…'],
     synced:['오디오를 기준으로 시작점을 맞췄어요. 필요하면 값을 조정하세요.','Aligned the audio. You can fine-tune the source in points.'],
@@ -55,6 +59,7 @@
     function open(){
       const project=getProject(), fps=project.fps||30, step=1/fps;
       const videos=project.assets.filter(a=>a.type==='video'&&a.duration>=step&&validSource(a));
+      const audioSources=project.assets.filter(a=>['audio','video'].includes(a.type)&&a.hasAudio&&a.duration>=step&&validSource(a));
       const tracks=project.tracks.filter(t=>t.type==='visual'&&!t.muted);
       if(!tracks.length||videos.length<2){
         notify?.(tr(!tracks.length?'blocked':'enough'),true);
@@ -85,6 +90,10 @@
       const track=select(tracks.map(t=>[t.id,t.name]),'multicam-track');
       const place=input('number','multicam-start',0,1800,'.000001');place.value=Number((getPlayhead?.()||0).toFixed(6));
       const duration=input('number','multicam-end',step,1800,'.000001');
+      const audioChoice=select([['',tr('follow')],...audioSources.map(a=>[a.id,a.name])],'multicam-audio-source');
+      const audioIn=input('number','multicam-audio-in',0,1800,'.000001');audioIn.value=0;
+      const audioOffset=label('audioIn',audioIn);
+      const note=el('p',null,tr('offNote'));
       const scrub=input('range','multicam-scrub',0,0,1);
       scrub.setAttribute('aria-label',tr('clock'));
       const display=el('output');display.htmlFor='multicam-scrub';
@@ -95,9 +104,10 @@
       if(!syncAudio)sync.hidden=true;
       if(!syncTimecode)syncByTc.hidden=true;
       inputs.append(label('cameras',count),label('track',track),label('start',place),label('length',duration),sync,syncByTc);
+      if(audioSources.length)inputs.append(label('audioSource',audioChoice),audioOffset);
       transport.append(play,scrub,display);
       footer.append(deleteCut,install);
-      body.append(el('p',null,tr('hint')),inputs,grid,transport,list,el('p',null,tr('muted')),el('p',null,tr('offNote')),status,footer);
+      body.append(el('p',null,tr('hint')),inputs,grid,transport,list,el('p',null,tr('muted')),note,status,footer);
       dialog.append(header,body);document.body.append(dialog);
 
       const fmt=f=>(f/fps).toFixed(3)+' s';
@@ -153,6 +163,19 @@
       const sourceEnd=s=>s.endFrame??floor(s.asset.duration);
       const tcDisplay=f=>[Math.floor(f/(fps*3600)),Math.floor(f/(fps*60))%60,
          Math.floor(f/fps)%60,f%fps].map(x=>String(x).padStart(2,'0')).join(':');
+      function fixedAudio(){
+        const asset=audioSources.find(a=>a.id===audioChoice.value);
+        if(!asset)return null;
+        const value=audioIn.valueAsNumber, start=frame(value);
+        const assetFrames=state.find(s=>s.asset.id===asset.id)?.endFrame??floor(asset.duration);
+        return {assetId:asset.id,sourceIn:start/fps,valid:Number.isFinite(start)&&value>=0&&start+end<=assetFrames};
+      }
+      audioChoice.addEventListener('change',()=>{
+        halt();
+        audioIn.value=timeNum(state.find(s=>s.asset.id===audioChoice.value)?.inFrame??0);
+        refresh();
+      });
+      audioIn.addEventListener('change',()=>{halt();refresh();});
       function refresh(){
         max=Math.max(0,Math.min(...state.map(s=>sourceEnd(s)-s.inFrame),frame(1800)));
         end=custom?Math.min(max,end):max;
@@ -160,8 +183,10 @@
         scrub.max=end;at=Math.min(at,end);
         switches=switches.filter(c=>c.frame===0||c.frame<end);
         const distinct=new Set(state.map(s=>s.asset.id)).size===state.length;
-        error(!distinct?'duplicate':!end?'range':null);
-        install.disabled=syncPending||!distinct||end<1;
+        const audio=fixedAudio();
+        audioOffset.style.display=audio?'':'none';audioIn.disabled=!audio;note.textContent=tr(audio?'fixedNote':'offNote');
+        error(!distinct?'duplicate':!end?'range':audio&&!audio.valid?'audioShort':null);
+        install.disabled=syncPending||!distinct||end<1||!!(audio&&!audio.valid);
         sync.disabled=syncByTc.disabled=syncPending||!distinct;
         play.disabled=end<1;
         for(const s of state)s.cut.disabled=end<1;
@@ -260,7 +285,9 @@
           return {assetId:angle.asset.id,sourceIn:source/fps,duration:((switches[i+1]?.frame??end)-c.frame)/fps};
         });
         if(!cuts.length||!end){error('range');return;}
-        if(apply({projectId:project.id,trackId:track.value,start:insertion/fps,cuts})===false){error('blocked');return;}
+        const audio=fixedAudio();
+        if(audio&&!audio.valid){error('audioShort');return;}
+        if(apply({projectId:project.id,trackId:track.value,start:insertion/fps,cuts,audio})===false){error('blocked');return;}
         dialog.close();notify?.(tr('done'));
       });
       dialog.addEventListener('close',()=>{halt();release();dialog.remove();},{once:true});

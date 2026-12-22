@@ -1977,17 +1977,26 @@
     syncAudio:ids=>json('/api/multicam/audio-sync',{assetIds:ids}),
     syncTimecode:(ids,fps)=>json('/api/multicam/timecode-sync',{assetIds:ids,fps}),
     getProject:()=>project,getPlayhead:()=>playhead,onOpen:stop,
-    apply:({projectId,trackId,start,cuts})=>{
-      if(project.id!==projectId||!project.tracks.some(t=>t.id===trackId&&t.type==='visual'&&!t.muted&&!t.locked)||!cuts.length||project.clips.length+cuts.length>180)return false;
-      const end=start+cuts.reduce((n,c)=>n+c.duration,0);
+    apply:({projectId,trackId,start,cuts,audio})=>{
+      if(project.id!==projectId||!project.tracks.some(t=>t.id===trackId&&t.type==='visual'&&!t.muted&&!t.locked)||!cuts.length||project.clips.length+cuts.length+(audio?1:0)>180)return false;
+      const duration=frame(cuts.reduce((n,c)=>n+c.duration,0)),end=frame(start+duration);
+      const source=audio?project.assets.find(a=>a.id===audio.assetId&&a.hasAudio&&['audio','video'].includes(a.type)):null;
+      if(audio&&(!source||project.tracks.length>=16||!Number.isFinite(audio.sourceIn)||audio.sourceIn<0||
+        frameCount(audio.sourceIn)+frameCount(duration)>Math.floor(source.duration*project.fps+1e-7)))return false;
       if(end>UPPER_TIME||project.clips.some(c=>c.trackId===trackId&&c.start<end-.00001&&c.start+c.duration>start+.00001))return false;
       let cursor=start;
       mutate(()=>{
         for(const c of cuts){
-          project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'video',trackId,assetId:c.assetId,start:cursor,sourceIn:c.sourceIn,duration:c.duration}));
+          project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'video',trackId,assetId:c.assetId,start:cursor,sourceIn:c.sourceIn,duration:c.duration,volume:audio?0:1}));
           cursor=frame(cursor+c.duration);
         }
         selected=project.clips.at(-cuts.length).id;activeTrack=trackId;
+        if(source){
+          const audioTrack={id:uid(),name:locale()==='en-US'?'Multicam fixed audio':'멀티캠 고정 오디오',type:'audio',muted:false};
+          project.tracks.splice(Math.max(0,project.tracks.findIndex(t=>t.type==='visual')),0,audioTrack);
+          project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'audio',trackId:audioTrack.id,
+            assetId:source.id,start,sourceIn:audio.sourceIn,duration,...(source.type==='video'?{audioFromVideo:true,avOriginId:source.id}:{})}));
+        }
       });
       setTime(start);return true;
     }
