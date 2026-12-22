@@ -23,3 +23,15 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_cmyk_proof_browser.cjs
 ```
 
 QA는 Mac에서 제공된 실제 Generic CMYK ICC(SHA-256 고정)를 포함하는 CMYK 픽셀 램프를 생성합니다. macOS 또한 이를 4채널 CMYK로 읽으며, Mac Chrome의 별도 파일 프루프가 만든 sRGB의 8가지 패치가 [Little CMS](https://github.com/mm2/Little-CMS)의 독립 상대 색도계 결과와 채널당 최대 2/255 차이였습니다. 프루프에 포함된 ICC는 Mac sRGB ICC 바이트와 동일하고, 브라우저 픽셀도 디코딩 PNG와 동일했습니다. 7가지 미지원/손상 입력은 차단되고 원본·프로젝트·미디어·출력 파일은 그대로였습니다. Little CMS는 이 테스트의 비교 기준이며 제품 실행 의존성이 아닙니다.
+
+### 선택한 프루프를 편집용 sRGB PNG로 사용 (COL-11 부분 지원)
+
+프루프 확인 뒤 **편집용 sRGB PNG 추가**를 누르면 같은 TIFF 바이트를 로컬 서버에서 다시 검증·변환하고, Apple sRGB ICC가 포함된 불투명 RGB8 PNG 사본만 현재 프로젝트의 미디어에 추가합니다. 원본 TIFF는 파일을 고른 위치에 그대로 남으며, 프로젝트 안에 TIFF를 복제하거나 CMYK 편집을 활성화하지 않습니다. 미디어의 일반 이미지로 타임라인에 추가해 자르고 배치할 수 있고, 프로젝트에 저장해 다시 열 수 있습니다. 별도 출력 버튼의 기존 색상 방식은 바뀌지 않습니다.
+
+입력 범위는 위 프루프와 같습니다. 다른 ICC·투명/추가 샘플·색상 관련 추가 태그·압축·다중 페이지는 거부합니다. 미리보기만 열었다 닫으면 프로젝트나 미디어는 바뀌지 않습니다. 미리보기 뒤 파일이 바뀌면 다시 선택해야 합니다. [Apple ColorSync 상대 색도계](https://developer.apple.com/documentation/colorsync/kcolorsyncrenderingintentrelative) 변환만 사용하며, 인쇄 프로필/종이색 교정, 일반 CMYK 작업 색공간, 다른 ICC 해석은 하지 않습니다.
+
+```sh
+PATH=/opt/homebrew/bin:/usr/bin:/bin CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_cmyk_editable_browser.cjs
+```
+
+Mac Chrome에서 승인 전/취소 시 미디어 불변, 승인 후 PNG와 미디어 메타데이터 한 쌍만 추가, PNG 바이트가 실제 프루프와 일치, 정확한 Apple sRGB ICC, Little CMS의 독립 8-패치 결과 및 원본 TIFF 불변을 확인합니다. 일반 이미지로 배치 위치를 편집하고 저장·재열었으며, 재열린 소스의 Chrome 표본이 실제 디코딩 PNG 표본과 일치합니다.

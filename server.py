@@ -2,7 +2,7 @@
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
 import hdr_color, rec709_export, rec709_hard_cuts, source_df
-import argparse, contextlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
+import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, subprocess, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
@@ -1809,17 +1809,41 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header('Content-Length',str(len(payload)));self.end_headers()
                 self.wfile.write(payload)
                 return
-            if self.path=='/api/color-proof-cmyk':
+            if self.path in ('/api/color-proof-cmyk','/api/color-proof-cmyk/import'):
+                importing=self.path.endswith('/import')
                 if self.headers.get('Content-Type')!='application/octet-stream':
                     self.close_connection=True
                     return self.payload(415,{'reason':'tiff'})
                 if not 0<int(self.headers.get('Content-Length','0'))<=color_proof.MAX_BYTES:
                     self.close_connection=True
                     return self.payload(413,{'reason':'size'})
-                try:output=color_proof.render_cmyk(self.data(color_proof.MAX_BYTES))
+                data=self.data(color_proof.MAX_BYTES)
+                revision=hashlib.sha256(data).hexdigest()
+                if importing:
+                    name=Path(unquote(self.headers.get('X-Filename','')))
+                    if name.suffix.lower() not in ('.tiff','.tif'):
+                        return self.payload(422,{'reason':'tiff'})
+                    if self.headers.get('X-Cut-Revision')!=revision:
+                        return self.payload(409,{'reason':'changed'})
+                try:output=color_proof.render_cmyk(data)
                 except color_proof.ProofError as exc:return self.payload(422,{'reason':str(exc)})
+                if importing:
+                    asset_id=uuid.uuid4().hex
+                    # Stage a fresh asset before publishing; never copy the TIFF into the
+                    # editable Media store or mutate its original filesystem entry.
+                    with tempfile.TemporaryDirectory(prefix='.cmyk-edit-',dir=DATA) as t:
+                        stage=Path(t); path=stage/'converted.png'; path.write_bytes(output)
+                        try:
+                            asset=store_media(path,asset_id,slug(name.stem)[:84]+' [sRGB].png',media_dir=stage)
+                            (stage/(asset_id+'.png')).replace(MEDIA/(asset_id+'.png'))
+                            (stage/(asset_id+'.json')).replace(MEDIA/(asset_id+'.json'))
+                        except (ValueError,OSError,subprocess.TimeoutExpired):
+                            (MEDIA/(asset_id+'.png')).unlink(missing_ok=True)
+                            return self.payload(422,{'reason':'engine'})
+                    return self.payload(201,{'asset':asset})
                 self.send_response(200);self.safety()
                 self.send_header('Content-Type','image/png')
+                self.send_header('X-Cut-Revision',revision)
                 self.send_header('Content-Length',str(len(output)))
                 self.end_headers();self.wfile.write(output)
                 return
