@@ -42,3 +42,11 @@ PYTHONPATH=.:qa python3 -B -m unittest qa.test_psd_raster_matte
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSD_MASK_REAL=/path/to/mask-index.psd \
   node qa/test_psd_raster_matte_browser.cjs
 ```
+
+
+## Native raster mask export and round-trip
+The explicit **PSD raster mask export** action writes one ordinary Adobe PSD v1 RGB8 layer with 20-byte full-canvas mask geometry, unchanged RGB and original alpha in channels 0/1/2/-1, and independent PNG coverage in channel -2. The matte asset's RGB colors are not part of the alpha mask. The embedded composite is regular opaque RGB over black and checked separately. This opt-in operation does not alter the older raster-only Layered PSD action.
+
+Limited to one visible untransformed, neutral RGBA8 full-canvas raster and one separate muted full-canvas Alpha matte on the selected frame (≤4 million pixels). Source PNGs are untagged or have the exact local sRGB ICC; Adobe document output is tagged sRGB. Other effects, clip transitions, project adjustments, complex color-marked PNGs and luma mattes are refused. Only explicitly registered PNG data are decoded from bounded stdin; no external paths or document payloads.
+
+The same Mac Chrome check now downloads the PSD, independently decodes the embedded composite with FFmpeg, imports the generated file through the strict native mask dialog, proves exact full-source RGBA and exact full-mask bytes after reimport, then saves/reopens and verifies alpha 0/96/192 while masked and 192/192/192 after detaching. Photoshop-host and hidden/profile variants are not certified.

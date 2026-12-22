@@ -1863,6 +1863,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
+            if self.path=='/api/psd/export-raster-mask':
+                import psd_matte_export
+                return psd_matte_export.dispatch(self,validate,read_asset,FFMPEG)
             if self.path=='/api/psd/export-layers':
                 return psd_export_layers.dispatch(self)
             if self.path=='/api/multicam/timecode-sync':

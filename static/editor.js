@@ -3116,7 +3116,9 @@
       });return true;
     }
   });
-  window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers});
+  window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers,getMatteRequest:()=>{
+    stop();return {project,frame:Math.min(frameCount(playhead),frameCount(anim())-1)};
+  }});
   {
     const viewer=document.querySelector('.viewer-panel .panel-head');
     const png=el('button',null);png.type='button';png.id='export-frame-png';

@@ -4,7 +4,7 @@
     ko:{title:'레이어 PSD',help:'현재 프레임의 영상·이미지·제목 트랙을 각각 픽셀 레이어로 PSD에 저장합니다.',busy:'PSD 레이어를 내보내고 있어요…',saved:'현재 프레임을 레이어 PSD로 저장했어요.',none:'현재 프레임에 저장할 영상·이미지·텍스트 레이어가 없어요.',large:'선택한 레이어와 해상도가 PSD 저장 한도를 넘어요. 트랙을 숨기거나 해상도를 낮춰 주세요.',failed:'레이어 PSD를 저장하지 못했어요. 미리보기가 로드된 다음 다시 시도하세요.'},
     en:{title:'Layered PSD',help:'Save visible video, image, and title tracks at the current frame as raster PSD layers.',busy:'Exporting PSD layers…',saved:'The current frame was saved as a layered PSD.',none:'No visible video, image or title layers at the current frame.',large:'The resolution or layer count exceeds the PSD export limit. Hide tracks or reduce the project resolution.',failed:'Layered PSD export failed. Try again after the preview finishes loading.'}
   };
-  function mount({notify,getFrameLayers}){
+  function mount({notify,getFrameLayers,getMatteRequest}){
     const anchor=document.querySelector('#psd-export-button');
     const viewer=document.querySelector('.viewer-panel .panel-head');
     if(!viewer||document.getElementById('psd-layered-export'))return;
@@ -50,6 +50,24 @@
         notify(allowed.includes(e?.message)||document.documentElement.lang==='en'&&e?.message?e.message:fallback,true);
       }finally{busy=false;refresh();}
     });
+    if(getMatteRequest){
+      const matte=document.createElement('button');matte.type='button';matte.id='psd-matte-export';button.after(matte);
+      const words=()=>document.documentElement.lang==='en'?['PSD raster mask','One full-canvas image and its separate alpha matte','Cannot preserve an editable PSD mask for this frame. Use PNG for the flattened result.','Saved an editable PSD raster mask.']:['PSD 래스터 마스크 저장','전체 캔버스 이미지와 별도 알파 매트만 지원','이 프레임의 PSD 마스크를 편집 가능한 상태로 저장할 수 없어요. 합성 결과만 필요하면 PNG를 선택하세요.','편집 가능한 PSD 래스터 마스크를 저장했어요.'];
+      const text=()=>{[matte.textContent,matte.title]=words();};
+      new MutationObserver(text).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});text();
+      matte.addEventListener('click',async()=>{
+        if(matte.disabled)return;
+        matte.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-raster-mask',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error(words()[2]);
+          const url=URL.createObjectURL(await response.blob()), a=document.createElement('a');
+          a.href=url;a.download='cut-studio-raster-mask.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);notify(words()[3]);
+        }catch{notify(words()[2],true);}
+        finally{matte.disabled=false;}
+      });
+    }
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }
