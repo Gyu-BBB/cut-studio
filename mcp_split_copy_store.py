@@ -4,6 +4,7 @@ import os
 import stat
 from uuid import uuid4
 
+from edit_mixed_transaction import apply_mixed_plans
 from edit_split_copy import apply_reduce_plans, _reserved_ids, split_copy, trim_copy, move_copy, delete_copy, duplicate_copy, slip_copy
 from title_color_edit import is_title_color, title_color_copy
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, title_size_copy
@@ -1032,5 +1033,30 @@ class ApprovedPropertyBatchStore(PrivateApprovedCopyPublisher):
             summary,_,_,project=self._read(project_id,include_project=True)
             if summary['revision']!=expected_revision:raise ReadFault('REVISION_MISMATCH')
             result,payload=_validated_result(property_batch(project,project_id,edits,expected_revision,new_project_id=uuid4().hex))
+            self._publish(payload,result['projectId'],project_id,expected_revision)
+            return {key:value for key,value in result.items() if key!='project'}
+
+class ApprovedMixedTransactionStore(PrivateApprovedCopyPublisher):
+    """Publish independent timing and property changes as one immutable-source copy."""
+
+    def __init__(self,data_root,project_id,plan,revision):
+        super().__init__(data_root)
+        try:
+            self._ensure_publisher_private()
+            self._validate_mixed_transaction(project_id,plan,revision)
+        except ReadFault:
+            self.close()
+            raise
+        self._approval=(project_id,_canonical_edits(plan),revision)
+        self._used=False
+
+    def apply_approved_mixed_transaction_copy(self,project_id,plan,expected_revision):
+        if (project_id,_canonical_edits(plan),expected_revision)!=self._approval:
+            raise ReadFault('MIXED_TRANSACTION_NOT_APPROVED')
+        with self._lock:
+            if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
+            self._ensure_publisher_private()
+            preview,project=self._preflight_mixed_transaction(project_id,plan,expected_revision)
+            result,payload=_validated_result(apply_mixed_plans(project,preview,new_project_id=uuid4().hex))
             self._publish(payload,result['projectId'],project_id,expected_revision)
             return {key:value for key,value in result.items() if key!='project'}

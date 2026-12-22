@@ -877,6 +877,31 @@ class ProjectStore:
                 'plannedDurationFrames':max(retained_ends,default=0)}
 
 
+    def _validate_mixed_transaction(self,project_id,plan,expected_revision):
+        from clip_property_batch import valid_shape
+        if type(plan) is not dict or set(plan)!={'cuts','properties'}:
+            _fault('INVALID_MIXED_TRANSACTION_ARGUMENTS')
+        targets=self._validate_reduce_edit_batch(project_id,plan['cuts'],expected_revision)
+        if not valid_shape(plan['properties']) or len(plan['cuts'])+len(plan['properties'])>8:
+            _fault('INVALID_MIXED_TRANSACTION_ARGUMENTS')
+        if any(edit['clip_id'] in targets for edit in plan['properties']):
+            _fault('MIXED_TRANSACTION_CROSS_FAMILY_TARGET')
+
+    def _preflight_mixed_transaction(self,project_id,plan,expected_revision):
+        from clip_property_batch import property_batch
+        self._validate_mixed_transaction(project_id,plan,expected_revision)
+        cuts,project=self._preflight_reduce_edit_batch(project_id,plan['cuts'],expected_revision)
+        properties=property_batch(project,project_id,plan['properties'],expected_revision)
+        if not properties['ok']:_fault(properties['error']['code'])
+        return {'ok':True,'kind':'mixed_transaction_preview','projectId':project_id,
+                'revision':expected_revision,'stepCount':len(plan['cuts'])+len(plan['properties']),
+                'cutPlan':cuts,'propertyPlan':properties,'sourceUnchanged':True},project
+
+    def preview_mixed_transaction(self,project_id,plan,expected_revision):
+        with self._lock:
+            result,_=self._preflight_mixed_transaction(project_id,plan,expected_revision)
+        return result
+
     def preview_property_batch(self,project_id,edits,expected_revision):
         from clip_property_batch import property_batch
         _id(project_id)

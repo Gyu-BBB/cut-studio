@@ -44,6 +44,8 @@ class CapabilityReport(TypedDict):
 
 MODES=(
     (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    ('--enable-mixed-transaction-preview',('preview_mixed_transaction',),'read_only',False,False,'Independent cuts and ordinary transform/audio steps on one revision, up to eight total.'),
+    ('--approve-mixed-transaction-copy',('preview_mixed_transaction','apply_approved_mixed_transaction_copy'),'approved_copy_only',True,False,'One exact independent cut/property transaction into one immutable-source private copy.'),
     ('--enable-property-batch-preview',('preview_property_batch',),'read_only',False,False,'Preview up to eight disjoint ordinary transform/audio changes against one saved revision.'),
     ('--approve-property-batch-copy',('preview_property_batch','apply_approved_property_batch_copy'),'approved_copy_only',True,False,'One exact ordered native transform/audio batch in a new project copy only.'),
     ('--approve-reduce-batch-copy',('apply_approved_reduce_batch_copy',),'approved_copy_only',True,False,'One exact 1–8 step independent trim/omission batch in a new immutable-source project copy.'),
