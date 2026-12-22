@@ -65,6 +65,12 @@ def snapshot(packet):
     result = width,height,view[image:image+frame],[
         (name,view[image+j*frame:image+(j+1)*frame]) for j,name in enumerate(names,1)
     ]
+    if 'opacities' in doc:
+        opacities=doc['opacities']
+        if ('upperBlend' in doc or not isinstance(opacities,list) or len(opacities)!=len(names)
+            or any(type(n) is not int or not 0<=n<=255 for n in opacities)):
+            raise ValueError('Invalid PSD layer opacity.')
+        return (*result,None,opacities)
     if 'upperBlend' not in doc:
         return result
     if type(doc['upperBlend']) is not str or doc['upperBlend'] not in BLEND_KEYS:
@@ -107,7 +113,7 @@ def channel_rows(f,rgba,width,box,channel):
         f.write(rgba[start:stop:4].tobytes())
 
 
-def encode(f,width,height,composite,layers,upper_blend=None,*,profile=None):
+def encode(f,width,height,composite,layers,upper_blend=None,opacities=None,*,profile=None):
     """Layers are supplied bottom-to-top; enumerate and emit Photoshop's top-down order."""
     if not (1 <= len(layers) <= MAX_LAYERS):
         raise ValueError('At least one visual layer is required.')
@@ -117,6 +123,9 @@ def encode(f,width,height,composite,layers,upper_blend=None,*,profile=None):
         if profile != psd_icc.srgb() or profile is None:
             raise ValueError(BLEND_ERROR)
         check_blend(upper_blend,width,height,composite,layers)
+    if opacities is not None and (upper_blend is not None or len(opacities)!=len(layers)
+            or any(type(v) is not int or not 0<=v<=255 for v in opacities)):
+        raise ValueError('Invalid PSD layer opacity.')
     descriptors=[]
     channel_total=0
     for i,(name,rgba) in enumerate(reversed(layers)):
@@ -125,7 +134,8 @@ def encode(f,width,height,composite,layers,upper_blend=None,*,profile=None):
         length=(bottom-top)*(right-left)+2
         extra=bytes(8)+label_bytes(name) # no per-layer mask, default blending ranges
         chans=b''.join(struct.pack('>hI',chan,length) for chan in (0,1,2,-1))
-        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIM'+key+b'\xff\0\0\0'+SIZE.pack(len(extra))+extra
+        opacity=opacities[-i-1] if opacities is not None else 255
+        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIM'+key+bytes((opacity,0,0,0))+SIZE.pack(len(extra))+extra
         descriptors.append((descriptor,box,rgba))
         channel_total+=length*4
     unpadded=2+sum(len(rec) for rec,_,_ in descriptors)+channel_total

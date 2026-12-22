@@ -1679,7 +1679,7 @@
         if(!mosaicWarned.has(c.id+'-match')){mosaicWarned.add(c.id+'-match');notify(api.warning(),true);}
       }
       if(transitionState?.skip){window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
-      draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut')*(transitionState?.opacityFactor??1);
+      draw.save();draw.translate(x+(transitionState?.offsetX??0),y+(transitionState?.offsetY??0));draw.rotate((viz.rotation??c.rotation)*Math.PI/180);draw.globalAlpha=snap?.rawOpacityClip===c.id?1:(viz.opacity??c.opacity)*fadeLevel(c,t,'fadeIn','fadeOut')*(transitionState?.opacityFactor??1);
       if(c.kind==='image'&&['multiply','screen','overlay'].includes(c.blendMode))draw.globalCompositeOperation=c.blendMode;
       if(c.kind==='text'){
         const px=Math.max(9,Math.round(c.fontSize*(viz.scale??c.scale)));
@@ -1918,8 +1918,8 @@
       if(pid!==project.id||rev!==revision)throw Error(outdated());
       const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      async function capture(trackId){
-        const snap={ctx,media,time,trackId,transparent:single,nativeVector:png,incomplete:false};
+      async function capture(trackId,rawOpacityClip){
+        const snap={ctx,media,time,trackId,rawOpacityClip,transparent:single,nativeVector:png,incomplete:false};
         for(let i=0;i<24;i++){
           snap.incomplete=false;syncAndDraw(true,snap);
           if(!snap.incomplete)return single?null:ctx.getImageData(0,0,width,height).data;
@@ -1939,7 +1939,35 @@
         if(!blob)throw Error(unreadable());
         return {blob,frame:Math.round(time*fps)};
       }
-      for(const [i,t] of tracks.entries())layers.push({name:t.name,canvas:await capture(t.id), ...(psdBlend&&i===1?{blendMode:psdBlend}:{})});
+      const neutral={scale:1,x:.5,y:.5,rotation:0,brightness:0,contrast:1,saturation:1,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,
+        endX:null,endY:null,maskFeather:0,maskInvert:false,maskShape:'none',fadeIn:0,fadeOut:0};
+      const other=['trackMatte','transition','lutId','maskCompound','maskKeys','motionKeys','transformKeys','layerShadow',
+        'layerOutline','layerGloss','fillDocument','vectorDocument','brushDocument','regionDocument','stampDocument',
+        'linkedSource','stabilization','speedCurve','reverseVideo'];
+      // Test layer reconstruction in premultiplied space against the legacy
+      // raster capture. A canvas may quantize straight RGB at low alpha.
+      const compatible=(raw,baked,opacity)=>{
+        for(let i=0;i<raw.length;i+=4){
+          const expectedAlpha=raw[i+3]*opacity/255;
+          if(Math.abs(expectedAlpha-baked[i+3])>1)return false;
+          for(let c=0;c<3;c++)if(Math.abs(raw[i+c]*expectedAlpha-baked[i+c]*baked[i+3])>510)return false;
+        }
+        return true;
+      };
+      for(const [i,t] of tracks.entries()){
+        const row={name:t.name,canvas:await capture(t.id),...(psdBlend&&i===1?{blendMode:psdBlend}:{})};
+        const candidates=active.filter(c=>c.trackId===t.id);
+        const c=candidates[0], a=c&&sourceOf(c), img=c&&media.get(c.id);
+        const adjustment=project.trackAdjustment||project.trackColorAdjustment;
+        if(!psdBlend&&width*height<=4e6&&tracks.length<=4&&candidates.length===1&&c.kind==='image'&&c.opacity<1&&
+           (c.blendMode==null||c.blendMode==='normal')&&a?.name?.toLowerCase().endsWith('.png')&&
+           img?.naturalWidth===width&&img?.naturalHeight===height&&!adjustment&&
+           !(c.effects?.length)&&other.every(k=>!c[k])&&Object.entries(neutral).every(([k,v])=>(c[k]??v)===v)){
+          const opacity=Math.round(c.opacity*255),raw=await capture(t.id,c.id);
+          if(compatible(raw,row.canvas,opacity)){row.canvas=raw;row.opacity=opacity;}
+        }
+        layers.push(row);
+      }
       if(pid!==project.id||rev!==revision)throw Error(outdated());
       return {width,height,composite,layers};
     }finally{for(const m of cleanup){m.removeAttribute('src');if(m instanceof HTMLVideoElement)m.load();}}
@@ -3120,7 +3148,7 @@
             project.clips.push(normaliseClip({...baseClip(),id:uid(),assetId:l.matteAsset.id,trackId:m.id,kind:'image',start:frame(playhead),duration:4}));
             trackMatte={track:m.id,mode:'alpha'};
           }
-          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(trackMatte?{trackMatte}:{}),...(mode==='blend-pair'&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
+          const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:frame(playhead),duration:4,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...(mode==='blend-pair'&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
           project.clips.push(c);
           if(!first&&!t.muted)first=c;
         }

@@ -252,13 +252,13 @@ def image(path, width, height, record, channels, profile=None):
         chunk(file,b'IEND',b'')
 
 
-def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False):
+def rasterize(data, directory, max_layers, profile=None, *, allow_mask=False, preserve_opacity=False):
     w,h,records,reader=metadata(data,max_layers,allow_mask)
     for i,record in enumerate(records):
         _,_,lw,lh=record['bounds']
         channels={k:decode_channel(reader.take(n),lw,lh) for k,n in record['channels']}
         path=directory/f'layer-{i}.png'
-        image(path,w,h,record,channels,profile)
+        image(path,w,h,dict(record,opacity=255) if preserve_opacity else record,channels,profile)
         record['path']=path
         if record['mask']:
             target=directory/f'mask-{i}.png'
@@ -287,7 +287,7 @@ def dispatch(handler, store_media, *, allow_mask=False):
     with tempfile.TemporaryDirectory(prefix='cut-psd-layers-') as tmp:
         try:
             profile=psd_icc.srgb() if report.get('iccProfile',{}).get('state')=='srgb' else None
-            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS),profile,allow_mask=allow_mask)
+            records=rasterize(body,Path(tmp),min(capacity,MAX_LAYERS),profile,allow_mask=allow_mask,preserve_opacity=not allow_mask)
         except ValueError:
             report['issues'].append({'code':'raster_data','level':'block'})
             return handler.payload(422,{'error':'The PSD pixel data could not be decoded.','report':report})
@@ -296,6 +296,8 @@ def dispatch(handler, store_media, *, allow_mask=False):
             name=record['name']
             asset=store_media(record['path'],uuid.uuid4().hex,name+'.png')
             layer={'name':name,'visible':record['visible'],'asset':asset}
+            if not allow_mask and record['opacity']!=255:
+                layer['opacity']=record['opacity']/255
             if record.get('mask_path'):
                 layer['matteAsset']=store_media(record['mask_path'],uuid.uuid4().hex,name+' mask.png')
             layers.append(layer)

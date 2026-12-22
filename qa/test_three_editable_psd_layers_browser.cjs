@@ -9,7 +9,7 @@ const points=[[500,350],[250,200],[920,220],[1050,550],[30,30]];
 const within=([x,y],[l,t,r,b])=>x>=l&&x<r&&y>=t&&y<b;
 const rgba=(i,alpha)=>[i===0?255:0,i===1?255:0,i===2?255:0,alpha];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-function psdRecords(file){
+function psdRecords(file,effectControl=false){
  const d=fs.readFileSync(file);let p=26;
  assert.equal(d.toString('ascii',0,4),'8BPS');
  p+=4+d.readUInt32BE(p);p+=4+d.readUInt32BE(p);
@@ -21,15 +21,17 @@ function psdRecords(file){
   assert.equal(d.readUInt16BE(p+16),4);
   const channels=Array.from({length:4},(_,i)=>[d.readInt16BE(p+18+6*i),d.readUInt32BE(p+20+6*i)]);
   assert.deepEqual(channels.map(c=>c[0]),[0,1,2,-1]);
-  const tag=p+42;assert.equal(d.toString('ascii',tag,tag+8),'8BIMnorm');assert.equal(d[tag+8],255);
+  const tag=p+42;assert.equal(d.toString('ascii',tag,tag+8),'8BIMnorm');assert.equal(d[tag+8],effectControl&&index===0?255:Math.round(originalOpacity[index]*255));
   p=tag+16+d.readUInt32BE(tag+12);
   layers.push({index,channels,l,t,w:r-l,h:b-t});
  }
  for(const layer of layers){
-  const {index,channels,w,h}=layer,expected=rgba(index,Math.round(originalAlpha[index]*originalOpacity[index]));
+  const {index,channels,w,h}=layer,expected=rgba(index,originalAlpha[index]);
   for(const [i,[,n]] of channels.entries()){
    assert.equal(n,w*h+2);assert.equal(d.readUInt16BE(p),0);
-   assert.ok(d.subarray(p+2,p+n).every(v=>v===expected[i]),`Layer ${index} channel ${i}`);
+   if(!effectControl||index!==0||i===3){
+    assert.ok(d.subarray(p+2,p+n).every(v=>v===(effectControl&&index===0?128:expected[i])),`Layer ${index} channel ${i}`);
+   }
    p+=n;
   }
  }
@@ -43,7 +45,7 @@ function reference(activeEdits){
  return points.map(pt=>{
   let rgb=[0,0,0];
   for(let i=0;i<3;i++)if(within(pt,bounds[i])){
-   const a=Math.round(originalAlpha[i]*originalOpacity[i])/255*(activeEdits[i]??1);
+   const a=originalAlpha[i]/255*(activeEdits[i]??originalOpacity[i]);
    rgb=rgb.map((v,c)=>v*(1-a)+(c===i?255*a:0));
   }
   return rgb.map(Math.round).concat(255);
@@ -109,7 +111,14 @@ function check(actual,expected){
   assert.deepEqual(layers.map(t=>t.name),names);
   const clips=layers.map(t=>saved.clips.find(q=>q.trackId===t.id));
   assert.equal(new Set(clips.map(q=>q.assetId)).size,3);
-  assert.deepEqual(clips.map(q=>q.opacity),[1,1,1]); // Source opacity is baked into alpha by this export.
+  const importedOpacity=originalOpacity.map(x=>Math.round(x*255)/255);
+  assert.deepEqual(clips.map(q=>q.opacity),importedOpacity);
+  for(const [i,clip] of clips.entries()){
+   const actual=JSON.parse(fs.readFileSync(path.join(c.store,'media',clip.assetId+'.json')));
+   for(const [j,pixel] of pixels(path.join(c.store,'media',actual.filename)).entries()){
+    assert.deepEqual(pixel,within(points[j],bounds[i])?rgba(i,originalAlpha[i]):[0,0,0,0]);
+   }
+  }
   check(pixels(await download()),reference([]));
   for(const [i,clip] of clips.entries()){
    await p.$eval('.tl-clip[data-clip-id="'+clip.id+'"]',n=>n.focus());await p.keyboard.press('Enter');
@@ -117,11 +126,15 @@ function check(actual,expected){
    await p.waitForSelector(sel);
    await p.$eval(sel,(n,x)=>{n.value=String(x);n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));},edits[i]*100);
    saved=await save();
-   assert.deepEqual(clips.map(q=>saved.clips.find(r=>r.id===q.id).opacity),edits.map((x,j)=>j<=i?x:1));
+   assert.deepEqual(clips.map(q=>saved.clips.find(r=>r.id===q.id).opacity),edits.map((x,j)=>j<=i?x:importedOpacity[j]));
    const actual=pixels(await download());check(actual,reference(edits.slice(0,i+1)));
   }
   await open(importDoc,3);check(pixels(await download()),reference(edits));
   assert.deepEqual(fs.readFileSync(original),originalBytes);
+  const effectDoc={...doc,id:'three-psd-effect-control',name:'Effect fallback control',
+   clips:doc.clips.map((clip,i)=>i?clip:{...clip,opacity:.5,brightness:.15})};
+  assert.ok((await post('api/save',effectDoc)).ok);await open(effectDoc,3);
+  psdRecords(await download(),true);
   assert.deepEqual(c.errors,[]);
   console.log('XCH-09 native editable round-trip: 3 visible distinct layer records, independent RGBA and stack, opacity edits individually exercised and preserved on reopen. macOS and FFmpeg verified PSD composite.');
  }finally{await c.cleanup();}

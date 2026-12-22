@@ -34,7 +34,7 @@
         if(!Number.isInteger(width)||!Number.isInteger(height)||Math.min(width,height)<1||Math.max(width,height)>8192||
            width*height>12e6||layers.length>16||(layers.length+1)*width*height*4>96*1024**2)throw known(t().large);
         const names=layers.map((l,i)=>Array.from(String(l.name||'Layer '+(i+1))).slice(0,80).join(''));
-        const manifest=new TextEncoder().encode(JSON.stringify({width,height,names,...(layers[1]?.blendMode?{upperBlend:layers[1].blendMode}:{})}));
+        const manifest=new TextEncoder().encode(JSON.stringify({width,height,names,...(layers[1]?.blendMode?{upperBlend:layers[1].blendMode}:layers.some(l=>l.opacity!=null)?{opacities:layers.map(l=>l.opacity??255)}:{})}));
         const header=new ArrayBuffer(4);new DataView(header).setUint32(0,manifest.byteLength,false);
         const sources=[pixels(composite,width,height),...layers.map(l=>pixels(l.canvas,width,height))];
         const resp=await fetch('/api/psd/export-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/octet-stream'},body:new Blob([header,manifest,...sources])});
