@@ -118,6 +118,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-three-point-insert-copy':('project','v1','1','{"source_in_frame":null,"source_out_frame_exclusive":12,"sequence_in_frame":24,"sequence_out_frame_exclusive":30}',rev),
                 '--approve-source-insert-copy':('project','v1','12','{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":6}',rev),
                 '--approve-shot-sequence-copy':('project','v1','0',rev,'[{"source_slot":1,"source_in_frame":0,"source_out_frame_exclusive":1}]'),
+                '--approve-split-tail-copy':('project','clip','6','12',rev),
                 '--approve-mixed-transaction-copy':('project',rev,'{"cuts":[{"op":"delete","clip_id":"omit"}],"properties":[{"op":"opacity","clip_id":"clip","track_id":"v1","opacity_percent":24}]}'),
                 '--approve-property-batch-copy':('project',rev,'[{"op":"opacity","clip_id":"clip","track_id":"v1","opacity_percent":24}]'),
                 '--approve-reduce-batch-copy':('project',rev,'[{"op":"delete","clip_id":"clip"}]'),

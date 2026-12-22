@@ -4870,6 +4870,49 @@ class MixedEditPlan(TypedDict):
     properties: PropertySteps
 
 
+class SplitTailArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    split_frame: Frame
+    end_frame_exclusive: Frame
+    expected_revision: Revision
+
+
+class SplitTailSpan(TypedDict):
+    sequenceInFrame: int
+    sequenceOutFrame: int
+    sourceInFrame: int
+    sourceOutFrame: int
+
+
+class SplitTailStep(TypedDict):
+    operation: Literal['split', 'shorten_right']
+    before: SplitTailSpan
+    after: list[SplitTailSpan]
+
+
+class SplitTailFields(TypedDict):
+    ok: Literal[True]
+    sourceProjectId: str
+    sourceRevision: str
+    clipId: str
+    fps: int
+    steps: list[SplitTailStep]
+
+
+class SplitTailPreview(SplitTailFields):
+    kind: Literal['split_tail_preview']
+    createdProject: Literal[False]
+
+
+class SplitTailCopy(SplitTailFields):
+    kind: Literal['split_tail_copy']
+    createdProject: Literal[True]
+    projectId: str
+    revision: str
+    rightClipId: str
+
+
 class MixedTransactionArguments(TypedDict):
     project_id: ProjectId
     plan: MixedEditPlan
@@ -5788,6 +5831,10 @@ class ScopedToolServer(MCPServer):
             ShotPlanArguments.__required_keys__, 'INVALID_SHOT_SEQUENCE_ARGUMENTS'),
         'apply_approved_shot_sequence_copy': (TypeAdapter(ShotPlanArguments),
             ShotPlanArguments.__required_keys__, 'INVALID_SHOT_SEQUENCE_ARGUMENTS'),
+        'preview_split_tail_plan': (TypeAdapter(SplitTailArguments),
+            SplitTailArguments.__required_keys__, 'INVALID_SPLIT_TAIL_ARGUMENTS'),
+        'apply_approved_split_tail_copy': (TypeAdapter(SplitTailArguments),
+            SplitTailArguments.__required_keys__, 'INVALID_SPLIT_TAIL_ARGUMENTS'),
         'preview_mixed_transaction': (TypeAdapter(MixedTransactionArguments),
             MixedTransactionArguments.__required_keys__, 'INVALID_MIXED_TRANSACTION_ARGUMENTS'),
         'apply_approved_mixed_transaction_copy': (TypeAdapter(MixedTransactionArguments),
@@ -5993,6 +6040,7 @@ def create_server(
     allow_render_job=False,
     allow_property_batch_preview=False,
     allow_property_batch_copy=False,
+    allow_split_tail_copy=False,
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
     allow_analysis_window=False,
@@ -6267,6 +6315,7 @@ def create_server(
         allow_render_job,
         allow_property_batch_preview,
         allow_property_batch_copy,
+        allow_split_tail_copy,
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
         allow_analysis_window,
@@ -6562,6 +6611,7 @@ def create_server(
         'Cut Studio Approved Three Point Insert Copy' if allow_three_point_insert_copy else
         'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
         'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else
+        'Cut Studio Approved Split Tail Copy' if allow_split_tail_copy else
         'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else
         'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else
         'Cut Studio Approved Reduce Batch Copy' if allow_reduce_batch_copy else
@@ -7835,6 +7885,26 @@ def create_server(
                                                shots:ShotInputs,expected_revision:Revision)->ShotSequenceCopy:
             """Create one new private project with the exact approved native hard-cut sequence."""
             try:return store.apply_approved_shot_sequence_copy(project_id,track_id,destination_start_frame,shots,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_split_tail_copy:
+        from mcp_split_tail_plan import ApprovedSplitTailPlanStore
+        if not isinstance(store, ApprovedSplitTailPlanStore):
+            raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=safety)
+        def preview_split_tail_plan(project_id:ProjectId,clip_id:ProjectId,split_frame:Frame,
+                                    end_frame_exclusive:Frame,expected_revision:Revision)->SplitTailPreview:
+            """Validate the exact split and then shorten its new right segment; write nothing."""
+            try:return store.preview(project_id,clip_id,split_frame,end_frame_exclusive,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=writes)
+        def apply_approved_split_tail_copy(project_id:ProjectId,clip_id:ProjectId,split_frame:Frame,
+                                           end_frame_exclusive:Frame,expected_revision:Revision)->SplitTailCopy:
+            """Publish both dependent edits together as a new private copy, or publish nothing."""
+            try:return store.apply(project_id,clip_id,split_frame,end_frame_exclusive,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_mixed_transaction_preview or allow_mixed_transaction_copy:
@@ -10209,6 +10279,9 @@ def main():
     modes.add_argument('--approve-shot-sequence-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','TRACK_ID','DESTINATION_FRAME','REVISION','SHOTS_JSON'),
                        help='Allow one exact silent shot sequence in a new project only.')
+    modes.add_argument('--approve-split-tail-copy',nargs=5,action='append',
+                       metavar=('SOURCE_ID','CLIP_ID','SPLIT_FRAME','END_FRAME','REVISION'),
+                       help='Allow an exact dependent split and shortened right segment in one new project.')
     modes.add_argument('--enable-mixed-transaction-preview',action='store_true',
                        help='Read-only preview of one bounded independent cuts plus property plan.')
     modes.add_argument('--approve-mixed-transaction-copy',nargs=3,action='append',
@@ -11239,6 +11312,14 @@ def main():
                 raise ReadFault('INVALID_SHOT_SEQUENCE_APPROVAL')
             shots=_approved_edit_list(raw,ShotInputs,'INVALID_SHOT_SEQUENCE_APPROVAL')
             store=ApprovedShotSequenceStore(args.data_root,pid,tid,int(at),shots,rev)
+        elif args.approve_split_tail_copy is not None:
+            from mcp_split_tail_plan import ApprovedSplitTailPlanStore
+            if len(args.approve_split_tail_copy)!=1:
+                raise ReadFault('INVALID_SPLIT_TAIL_APPROVAL')
+            pid,cid,at,end,rev=args.approve_split_tail_copy[0]
+            if any(not n.isascii() or not n.isdecimal() or len(n)>7 for n in (at,end)):
+                raise ReadFault('INVALID_SPLIT_TAIL_APPROVAL')
+            store=ApprovedSplitTailPlanStore(args.data_root,(pid,cid,int(at),int(end),rev))
         elif args.approve_mixed_transaction_copy is not None:
             from mcp_split_copy_store import ApprovedMixedTransactionStore
             if len(args.approve_mixed_transaction_copy)!=1:
@@ -12109,6 +12190,7 @@ def main():
                       allow_reduce_batch_copy=args.approve_reduce_batch_copy is not None,
                       allow_property_batch_preview=args.enable_property_batch_preview,
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
+                      allow_split_tail_copy=args.approve_split_tail_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
                       allow_fractional_clock=args.scope_native_fractional_clock is not None,
