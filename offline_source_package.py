@@ -12,7 +12,8 @@ import subprocess
 import sys
 import zipfile
 
-FORMAT='cut-studio-offline-source-v1'
+LEGACY_FORMAT='cut-studio-offline-source-v1'
+FORMAT='cut-studio-offline-source-v2'
 MANIFEST='OFFLINE_SOURCE_MANIFEST.json'
 LAUNCHER='컷 스튜디오 열기.command'
 README='OFFLINE_START.md'
@@ -20,6 +21,24 @@ MAX_FILE=2*1024**2
 MAX_TOTAL=24*1024**2
 MAX_ENTRIES=600
 CORE={'VERSION',LAUNCHER,'server.py','media_toolchain.py','parallel_launcher.py','static/index.html',README}
+# Only known app-owned helper sources; never an installed worker, receipt,
+# external plug-in bundle, compiler, or Adobe extension. Keep future data-only
+# MCP adapters paired with their Python entry points.
+NATIVE_SOURCES={
+    'native/tone_copy.c','native/apple_offline_eq_worker.swift',
+    'native/apple_offline_highpass_worker.swift',
+    'native/apple_offline_dynamics_worker.swift','native/frei0r_invert_worker.py',
+}
+NATIVE_ENTRYPOINTS={'native_tone.py','apple_eq_local.py','apple_au_seatbelt.py',
+                    'frei0r_local.py','frei0r_seatbelt.py'}
+NATIVE_ADAPTERS={
+    'mcp_approved_abr_layout.py':'native/abr-layout.cjs',
+    'mcp_approved_atn_posterize.py':'native/atn-posterize-inspect.cjs',
+}
+ADAPTER_BROWSER_SOURCES={
+    'mcp_approved_abr_layout.py':'static/abr-brush.js',
+    'mcp_approved_atn_posterize.py':'static/atn-inspect.js',
+}
 GUARD=b'OFFLINE_SOURCE_MANIFEST.json'
 TEXT=r'''# Cut Studio local offline source deployment
 
@@ -38,13 +57,33 @@ Use an unused private port. This package refuses ordinary launcher mode and
 normal editor/preview ports. Open the printed loopback URL yourself. The
 app's existing local-platform, data-store and available-media-tool limits
 still apply. This source bundle is not a dependency-free fresh-Mac installer.
+
+The fixed app-owned helper sources are included, not prebuilt workers.
+If the already installed Apple Silicon macOS command-line developer tools
+are ready, explicitly build the optional native image worker from this
+folder: /absolute/python3 -B native_tone.py --build
+The launcher does not build it automatically. The optional Apple audio
+helpers, external plug-ins, and any data-only adapters still require their
+own existing local prerequisites. No compiler, binary or external plug-in
+is installed or redistributed by this source bundle.
 '''.encode('utf-8')
 
 
 def safe_name(name):
-    return (name in {LAUNCHER,'VERSION',README,'LICENSE','COPYING'}
+    return (name in NATIVE_SOURCES or name in NATIVE_ADAPTERS.values()
+            or name in {LAUNCHER,'VERSION',README,'LICENSE','COPYING'}
             or re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_]*\.py',name) is not None
             or re.fullmatch(r'static/[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(?:js|css|html|svg)',name) is not None)
+
+
+def required_sources(format_id,names):
+    # v1 archives remain readable but are not presented as helper-ready.
+    if format_id==LEGACY_FORMAT:return CORE
+    required=CORE|NATIVE_SOURCES|NATIVE_ENTRYPOINTS
+    for entry,helper in NATIVE_ADAPTERS.items():
+        if entry in names or helper in names:
+            required=required|{entry,helper,ADAPTER_BROWSER_SOURCES[entry]}
+    return required
 
 
 def run_git(root,*args):
@@ -83,8 +122,8 @@ def build(root,target):
             raise ValueError('Source tree exceeds deployment limits.')
         files[name]=data
     files[README]=TEXT
-    if not CORE<=files.keys() or GUARD not in files[LAUNCHER]:
-        raise ValueError('This committed tree does not include the offline-only launcher guard.')
+    if not required_sources(FORMAT,files)<=files.keys() or GUARD not in files[LAUNCHER]:
+        raise ValueError('This committed tree lacks a required portable source, native helper or offline-only launcher guard.')
     manifest={'format':FORMAT,'revision':revision,'files':{k:sha(v) for k,v in files.items()}}
     files[MANIFEST]=(json.dumps(manifest,ensure_ascii=False,sort_keys=True,indent=2)+'\n').encode('utf-8')
     with target.open('xb') as handle:
@@ -122,7 +161,9 @@ def checked(source):
         raise ValueError('Required portable source or offline guard is missing.')
     manifest=json.loads(files[MANIFEST].decode('utf-8'))
     if (type(manifest) is not dict or set(manifest)!={'format','revision','files'}
-            or manifest['format']!=FORMAT
+            or manifest['format'] not in (LEGACY_FORMAT,FORMAT)
+            or not required_sources(manifest['format'],files)<=files.keys()
+            or manifest['format']==LEGACY_FORMAT and any(n.startswith('native/') for n in files)
             or not re.fullmatch(r'[a-f0-9]{40,64}',str(manifest['revision']))
             or manifest['files']!={name:sha(data) for name,data in files.items() if name!=MANIFEST}):
         raise ValueError('Source and deployment manifest do not match.')
@@ -136,6 +177,8 @@ def install(source,dest):
     dest.mkdir(mode=0o700)
     try:
         (dest/'static').mkdir(mode=0o700)
+        if any(name.startswith('native/') for name in files):
+            (dest/'native').mkdir(mode=0o700)
         for name,data in files.items():
             output=dest/name
             with output.open('xb') as f:f.write(data)
@@ -161,8 +204,9 @@ def main():
             summary,_=checked(args.path)
         else:
             summary=install(args.path,args.destination)
-        print(json.dumps({'format':FORMAT,'revision':summary['revision'],'files':len(summary['files']),
-                          'action':args.op,'bundledRuntime':False},ensure_ascii=False))
+        print(json.dumps({'format':summary['format'],'revision':summary['revision'],'files':len(summary['files']),
+                          'action':args.op,'bundledRuntime':False,
+                          'nativeHelperSources':summary['format']==FORMAT},ensure_ascii=False))
         return 0
     except (ValueError,OSError,subprocess.SubprocessError,zipfile.BadZipFile,RuntimeError) as exc:
         print(str(exc),file=sys.stderr)

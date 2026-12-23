@@ -6,7 +6,18 @@ const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg',py=process.env.PYTHON||'
 const raw=Buffer.from([255,0,0,255,0,255,0,128,0,0,255,0,201,51,99,240]);
 const mono=Buffer.from([54,54,54,255,182,182,182,128,18,18,18,0,86,86,86,240]);
 const contrast=Buffer.from([255,0,0,255,0,255,0,128,0,0,255,0,219,32,92,240]);
-const repo=path.resolve(__dirname,'..'),installed=path.join(repo,'.native-tone-local-v1');
+const alternate=process.env.CUT_STUDIO_QA_RELOCATED_ROOT;
+const relocated=Boolean(alternate);
+const repo=relocated?fs.realpathSync(alternate):path.resolve(__dirname,'..');
+if(relocated){
+ assert.ok(path.isAbsolute(alternate)&&process.env.CUT_STUDIO_QA_PARALLEL_SEATBELT==='1'&&
+  process.env.CUT_STUDIO_QA_LOOPBACK_ONLY==='1'&&
+  path.isAbsolute(process.env.CUT_STUDIO_QA_OFFLINE_PYTHON||'')&&
+  path.isAbsolute(process.env.CUT_STUDIO_QA_OFFLINE_MEDIA_BIN||'')&&
+  fs.existsSync(path.join(repo,'OFFLINE_SOURCE_MANIFEST.json')),
+ 'A relocated native-tone check requires an explicit installed-source workspace and offline launch guard');
+}
+const installed=path.join(repo,'.native-tone-local-v1');
 function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='ENOENT')throw e;return false;}}
 (async()=>{
  assert.ok(!exists(installed),'Run only in a disposable checkout without any existing native tone build');
@@ -15,9 +26,9 @@ function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='
  await p.setViewport({width:1420,height:940});
  try{
   const source=execFileSync(py,['-B','-c','import sys,native_tone as m;sys.stdout.buffer.write(m.encode(2,2,b"\\0",sys.stdin.buffer.read()))'],
-    {cwd:path.resolve(__dirname,'..'),input:raw});
+    {cwd:repo,input:raw});
   const incompatible=execFileSync(py,['-B','-c','import sys,native_tone as m;x=sys.stdin.buffer.read();sys.stdout.buffer.write(x[:33]+m._chunk(b"gAMA",b"\\x00\\x01\\x86\\xa0")+x[33:])'],
-    {cwd:path.resolve(__dirname,'..'),input:source});
+    {cwd:repo,input:source});
   const send=async(route,value,name)=>{
    const r=await fetch(c.info+route,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':name?'application/octet-stream':'application/json',...(name?{'X-Filename':name}:{})},
     body:name?value:JSON.stringify(value)});
@@ -53,7 +64,18 @@ function exists(name){try{fs.lstatSync(name);return true;}catch(e){if(e.code!=='
   assert.ok(await p.$eval('#native-tone-create',e=>e.disabled));
   await p.$eval('#source-close',e=>e.click());
   await p.waitForFunction(()=>!document.querySelector('#source-overlay').open&&document.querySelector('#native-tone-section').hidden);
-  execFileSync(py,['-B','native_tone.py','--build'],{cwd:repo});built=true;
+  if(relocated){
+   const profile=execFileSync(py,['-I','-B',path.join(__dirname,'seatbelt_loopback_child.py'),'--profile'],{encoding:'utf8'});
+   const home=path.join(c.store,'native-compiler-home');
+   fs.mkdirSync(home,{mode:0o700});
+   // A separate explicit operator build in the installed source folder.
+   // The compiler inherits a process-local deny-off-loopback policy. The
+   // harmless reserved-address control must pass before the fixed build.
+   const code='import subprocess,os,sys;subprocess.run([sys.executable,"-I","-B",sys.argv[1],"--child"],check=True,timeout=4);os.execv(sys.executable,[sys.executable,"-E","-B","native_tone.py","--build"])';
+   execFileSync('/usr/bin/sandbox-exec',['-p',profile,py,'-I','-B','-c',code,path.join(__dirname,'seatbelt_loopback_child.py')],
+    {cwd:repo,env:{PATH:'/usr/bin:/bin',HOME:home,CFFIXED_USER_HOME:home,LC_ALL:'C'},timeout:45000});
+  }else execFileSync(py,['-B','native_tone.py','--build'],{cwd:repo});
+  built=true;
   assert.equal((await query()).available,true);
   const receipt=path.join(installed,'receipt.json'),good=fs.readFileSync(receipt);
   try{
