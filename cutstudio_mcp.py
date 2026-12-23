@@ -37,6 +37,8 @@ from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
 from mcp_command_catalog import (CommandSearchArguments,CommandSearchResult,Language as CommandLanguage,
     Query as CommandQuery,Controls as CommandControls,search_native_commands as native_command_search)
+from mcp_effect_browser import (EffectBrowserArguments,EffectBrowserResult,Favorites as EffectFavorites,
+    search_native_effects as native_effect_search)
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
 
 ProjectId=Annotated[str,Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]{1,64}$',strict=True)]
@@ -5745,6 +5747,8 @@ class ScopedToolServer(MCPServer):
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
         'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
+        'search_native_effects': (TypeAdapter(EffectBrowserArguments),
+            EffectBrowserArguments.__required_keys__, 'INVALID_EFFECT_BROWSER_ARGUMENTS'),
         'search_native_commands': (TypeAdapter(CommandSearchArguments),
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6181,6 +6185,7 @@ def create_server(
     allow_transition_catalog=False,
     allow_shortcut_profile=False,
     allow_command_catalog=False,
+    allow_effect_browser=False,
     allow_marker_preview=False,
     allow_marker_copy=False,
     allow_marker_move_preview=False,
@@ -6466,6 +6471,7 @@ def create_server(
         allow_transition_catalog,
         allow_shortcut_profile,
         allow_command_catalog,
+        allow_effect_browser,
         allow_marker_preview,
         allow_marker_copy,
         allow_marker_move_preview,
@@ -7070,6 +7076,14 @@ def create_server(
                                             action:ShortcutAction,proposed_key:ProposedKey,has_modifiers:ExactBoolean)->ShortcutResult:
             """Search fixed bilingual shortcut rows and validate one proposed binding against an explicit profile. No live settings or command execution."""
             try:return inspect_shortcut_profile(language,query,profile,action,proposed_key,has_modifiers)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_effect_browser:
+        @server.tool(annotations=safety)
+        def search_native_effects(language:CommandLanguage,query:CommandQuery,declared_favorites:EffectFavorites,
+                                  favorites_only:ExactBoolean)->EffectBrowserResult:
+            """Search fixed built-in effect panel labels and aliases with supplied favorites, not actual editor settings; no action execution."""
+            try:return native_effect_search(language,query,declared_favorites,favorites_only)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_command_catalog:
@@ -11021,6 +11035,8 @@ def main():
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
+    modes.add_argument('--enable-effect-browser',action='store_true',
+                       help='Enable native read-only effect panel search using explicitly declared favorites.')
     modes.add_argument('--enable-command-catalog',action='store_true',
                        help='Enable read-only native static command and effect label search with declared context.')
     modes.add_argument('--enable-transition-catalog',action='store_true',
@@ -12421,6 +12437,7 @@ def main():
                       allow_transition_catalog=args.enable_transition_catalog,
                       allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_command_catalog=args.enable_command_catalog,
+                      allow_effect_browser=args.enable_effect_browser,
                       allow_marker_preview=args.enable_marker_placement_preview,
                       allow_marker_copy=args.approve_marker_copy is not None,
                       allow_marker_move_preview=args.enable_marker_move_preview,

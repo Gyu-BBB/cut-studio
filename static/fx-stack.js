@@ -118,6 +118,16 @@ window.CutStudioFx=(()=>{
     return !terms||terms.split(' ').every(term=>index.includes(term))||index.replaceAll(' ','').includes(terms.replaceAll(' ',''));
   }
 
+  // One data-only filter shared by the native panel and the opt-in local
+  // MCP adapter. The latter provides its own explicit favorite set.
+  const matchingTypes=(query,favorites,only)=>Object.keys(options)
+    .filter(type=>(!only||favorites.has(type))&&matches(type,query));
+  function searchCatalog(language,query,declaredFavorites,favoritesOnly){
+    const favorites=new Set(declaredFavorites);
+    return matchingTypes(query,favorites,favoritesOnly)
+      .map(type=>({type,label:K[type][language==='en'?1:0],favorite:favorites.has(type)}));
+  }
+
   const canAnimate=(c,a,fps)=>c.kind==='video'&&a?.reverseSource?.fps===fps&&
     (c.ratePercent??100)===100&&c.freezeAt==null&&!c.speedCurve&&!c.frameInterpolation&&!c.reverseVideo&&!c.multicamGroup&&!c.stabilization&&!c.transition;
   function render(root,c,update,projectRate=null,asset=null){
@@ -146,7 +156,7 @@ window.CutStudioFx=(()=>{
     };
     const refresh=()=>{
       const selected=pick.value;
-      const found=Object.keys(options).filter(type=>(!filter.checked||favoriteTypes.has(type))&&matches(type,search.value));
+      const found=matchingTypes(search.value,favoriteTypes,filter.checked);
       const visible=found.includes(selected)?selected:found[0];
       pick.replaceChildren();
       for(const type of found){const o=el('option',tr(type));o.value=type;pick.append(o);}
@@ -382,5 +392,5 @@ window.CutStudioFx=(()=>{
       return canvas;
     }catch{failed=true;return media;}
   }
-  return Object.freeze({render,apply,effective,catalog,create});
+  return Object.freeze({render,apply,effective,catalog,create,searchCatalog});
 })();

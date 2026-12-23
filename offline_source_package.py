@@ -36,12 +36,14 @@ NATIVE_ADAPTERS={
     'mcp_approved_atn_posterize.py':'native/atn-posterize-inspect.cjs',
     'mcp_command_catalog.py':'native/command-catalog.cjs',
     'mcp_shortcut_profile.py':'native/shortcut-profile.cjs',
+    'mcp_effect_browser.py':'native/effect-browser-search.cjs',
 }
 ADAPTER_BROWSER_SOURCES={
     'mcp_approved_abr_layout.py':{'static/abr-brush.js'},
     'mcp_approved_atn_posterize.py':{'static/atn-inspect.js'},
     'mcp_command_catalog.py':{'static/fx-stack.js','static/command-search.js'},
     'mcp_shortcut_profile.py':{'static/keyboard-shortcuts.js'},
+    'mcp_effect_browser.py':{'static/fx-stack.js'},
 }
 GUARD=b'OFFLINE_SOURCE_MANIFEST.json'
 TEXT=r'''# Cut Studio local offline source deployment
