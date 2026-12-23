@@ -10,7 +10,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
-    '--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers',
+    '--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
     '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-premiere-preset-diagnostic',
     '--approve-abr-layout',
@@ -91,6 +91,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-sequence':('1'*32,'24','["'+'2'*64+'","'+'3'*64+'"]'),
+                '--approve-psd-vector-rectangle':('a'*32,'1'*64),
                 '--approve-psd-pixel-layers':('a'*32,'1'*64),
                 '--approve-psd16-source-layer':('a'*32,'1','1'*64),
                 '--approve-psb-composite-import':('a'*32,'1'*64),

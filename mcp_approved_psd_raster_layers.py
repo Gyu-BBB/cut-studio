@@ -104,7 +104,7 @@ class ApprovedPsdRasterLayersStore(_ApprovedStagedImportStore):
                 os.link(pending,dest,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
                 placed.append((fd,pending,dest))
             self._used=True
-        except FileExistsError:raise ReadFault('PSD_RASTER_LAYERS_OUTPUT_CONFLICT') from None
+        except FileExistsError:raise ReadFault(self.prefix+'_OUTPUT_CONFLICT') from None
         finally:
             if not self._used:
                 for fd,pending,dest in reversed(placed):

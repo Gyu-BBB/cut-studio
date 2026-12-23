@@ -64,3 +64,44 @@ synthetic-format subset, not general Photoshop compatibility or full
 XCH-10 completion. The public Type Tool block framing does not specify
 the complete text engine style/run/layout rendering semantics required
 for exact editable text import; that remains a separate host-verified gap.
+
+## Exact operator-approved MCP native project import
+
+The dedicated mode `--approve-psd-vector-rectangle TOKEN SHA256` exposes
+`apply_approved_psd_vector_rectangle(approval_id)` only for the exact
+owner-staged `mcp-media-import/<32-hex-token>.psd`. The owner-private
+ordinary file, exact SHA-256, unchanged source identity, and native
+strict parser are checked; no arbitrary file path or source name is
+accepted, and the existing exterior-zero proof cannot be bypassed.
+The normal native validation routine creates **one new 1280×720 30fps
+project** with a single raster clip and separately editable native
+rectangle geometry. The returned receipt contains only technical
+geometry and new project ID/revision; no source text or file content.
+The two media records and project file are owner-only, published with
+exclusive links, project last. A stale source or conflicting publication
+rolls back newly created items; existing items remain unchanged.
+Approval is single-use in that scoped MCP server. Ordinary projects are
+not scanned or changed. As with other native project imports, the
+explicitly approved new project and media can be opened normally in
+Cut Studio afterward; this is not live editing or general PSD import.
+
+In the actual Mac Chrome comparison, the independently SDK-created
+project and actual native file-picker import both had identical source
+RGBA and native mask geometry. Initial transparent PNGs and the PNGs
+after independently editing each rectangle from 50% to 25% width,
+saving, and reopening were byte-exact when decoded, matching the
+synthetic oracle. Source PSD and original registered PNG remained
+unchanged; no Photoshop host, vector re-export or editable text claim.
+The separate SDK checks reject wrong token/path/digest/link/hidden
+samples, replay within the same server, and publication conflicts/stale
+source before the project commit. The ordinary PSD parser remains
+unchanged.
+
+```sh
+CUT_STUDIO_PSD_VECTOR_NEGATIVE=/path/to/pinned/masks.psd PYTHONPATH=.:qa \
+python -B -m unittest qa.test_mcp_psd_vector_rectangle qa.test_psd_vector_rectangle
+
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSD_VECTOR_NEGATIVE=/path/to/pinned/masks.psd \
+CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
+node qa/test_mcp_psd_vector_rectangle_browser.cjs
+```
