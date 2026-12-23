@@ -278,3 +278,16 @@ An unknown category cannot identify which app contributed. Earlier
 deferred runs recorded only outside totals (e.g. 206% and 233%); they
 cannot be retrospectively attributed from these logs. This addition
 does not authorize a rerun or change the shared cooldown.
+
+### 2026-12-23 optimized whole-program attempt 3
+
+Actual M1 16 GiB 50 generated sources / 600 seconds; import 6.273 s,
+layout and save 2.218 s, reload 128 ms, sampled first/middle/last browser
+playback 0 drops in 90 frames. At render guard stopped on outside CPU
+233% > 200% (isolated tree RSS 2375 MiB; memory free 68%; no final output).
+The previous optimized attempt also deferred on outside CPU. The new
+privacy-preserving resource diagnostic records allowlisted system/media CPU
+categories and aggregate unknown contribution only on deferred samples;
+it keeps the same total CPU guard, threshold, lease and abort. The earlier
+samples cannot establish which process caused the spike. 18,000-frame
+full-program acceptance is not met.
