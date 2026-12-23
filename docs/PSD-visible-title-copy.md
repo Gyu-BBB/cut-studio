@@ -26,3 +26,17 @@ Reference: Adobe Photoshop File Formats Specification,
 https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/ (Type Tool Object
 Setting and Descriptor structures). The visible glyph constraint and native
 copy behavior are Cut Studio's own restrictions.
+
+## Explicit local MCP counterpart
+
+The separately gated `--approve-psd-visible-title-copy TOKEN SHA256`
+startup mode adds only `apply_approved_psd_visible_title_copy`.
+Stage the owner-approved synthetic PSD at private
+`mcp-media-import/TOKEN.psd` (directory 0700, file 0600). The exact digest
+is checked against the same strict native parser and before private
+publication. The operation creates a new native project with visible
+source raster and initially muted native title; no existing project is
+modified or title literal/path/media returned in the MCP receipt. The
+source stays unchanged. The receipt explicitly says original typography
+is not retained. Approval applies to the one exact staged source only.
+Modified bytes, links, hidden data and complex PSDs are refused.

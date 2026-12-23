@@ -5159,6 +5159,18 @@ class ApprovedPngSequenceReceipt(TypedDict):
     height: int
 
 
+class ApprovedPsdVisibleTitleCopyReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_psd_visible_title_copy']
+    projectId: ProjectId
+    revision: Revision
+    layerCount: Literal[2]
+    sourceWidth: Literal[1280]
+    sourceHeight: Literal[720]
+    titleInitiallyMuted: Literal[True]
+    originalTypographyRetained: Literal[False]
+
+
 class ApprovedPsdVectorRectangleReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_psd_vector_rectangle']
@@ -6221,6 +6233,8 @@ class ScopedToolServer(MCPServer):
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_PREVIEW_RECOVERY_ARGUMENTS'),
         'apply_approved_media_bin_assign_copy': (TypeAdapter(MediaBinAssignArguments),
             MediaBinAssignArguments.__required_keys__, 'INVALID_MEDIA_BIN_ASSIGN_ARGUMENTS'),
+        'apply_approved_psd_visible_title_copy': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_VISIBLE_TITLE_COPY_ARGUMENTS'),
         'apply_approved_psd_vector_rectangle': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_VECTOR_RECTANGLE_ARGUMENTS'),
         'import_approved_psd_pixel_layers': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6927,6 +6941,7 @@ def create_server(
     allow_shuttle_plan=False,
     allow_mask_track_report=False,
     allow_snap_placement=False,
+    allow_psd_visible_title_copy=False,
     allow_psd_vector_rectangle=False,
     allow_psd_raster_layers=False,
     allow_psd16_layer=False,
@@ -7240,6 +7255,7 @@ def create_server(
         allow_shuttle_plan,
         allow_mask_track_report,
         allow_snap_placement,
+        allow_psd_visible_title_copy,
         allow_psd_vector_rectangle,
         allow_psd_raster_layers,
         allow_psd16_layer,
@@ -7360,6 +7376,7 @@ def create_server(
         'Cut Studio Approved Ripple Delete Copy' if allow_ripple_delete_copy else
         'Cut Studio Approved Media Bin Assignment' if allow_media_bin_assign else
         'Cut Studio Approved PNG Sequence' if allow_png_sequence else
+        'Cut Studio Approved PSD Visible Title Copy' if allow_psd_visible_title_copy else
         'Cut Studio Approved PSD Vector Rectangle Import' if allow_psd_vector_rectangle else
         'Cut Studio Approved PSD Raster Layer Import' if allow_psd_raster_layers else
         'Cut Studio Approved Original PSD16 Layer' if allow_psd16_layer else
@@ -8045,6 +8062,17 @@ def create_server(
         def apply_approved_png_sequence(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngSequenceReceipt:
             """Register one exact operator-staged native numbered PNG sequence without returning media."""
             try:return store.apply_approved_png_sequence(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_psd_visible_title_copy:
+        from mcp_approved_psd_visible_title_copy import ApprovedPSDVisibleTitleCopyStore
+        if not isinstance(store,ApprovedPSDVisibleTitleCopyStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_psd_visible_title_copy(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPsdVisibleTitleCopyReceipt:
+            """Create a private new project with verified visible synthetic PSD raster and hidden editable native title copy; original typography not carried over."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_psd_vector_rectangle:
@@ -11402,6 +11430,9 @@ def build_argument_parser():
     modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
                        help='Move one exact saved asset to one existing folder in a private new project.')
+    modes.add_argument('--approve-psd-visible-title-copy',nargs=2,action='append',
+                       metavar=('APPROVAL_ID','PSD_SHA256'),
+                       help='Approve exact staged synthetic visible PSD text as a private raster plus hidden native title copy; no typography parity.')
     modes.add_argument('--approve-psd-vector-rectangle',nargs=2,action='append',
                        metavar=('APPROVAL_ID','PSD_SHA256'),
                        help='Approve one exact staged safe PSD vector rectangle as a new private editable project; no concealed samples.')
@@ -12239,6 +12270,10 @@ def main():
             if len(args.approve_media_bin_assign_copy)!=1:
                 raise ReadFault('INVALID_MEDIA_BIN_ASSIGN_APPROVAL')
             store=ApprovedMediaBinAssignStore(args.data_root,tuple(args.approve_media_bin_assign_copy[0]))
+        elif args.approve_psd_visible_title_copy is not None:
+            from mcp_approved_psd_visible_title_copy import ApprovedPSDVisibleTitleCopyStore
+            if len(args.approve_psd_visible_title_copy)!=1:raise ReadFault('INVALID_PSD_VISIBLE_TITLE_COPY_APPROVAL')
+            store=ApprovedPSDVisibleTitleCopyStore(args.data_root,tuple(args.approve_psd_visible_title_copy[0]))
         elif args.approve_psd_vector_rectangle is not None:
             from mcp_approved_psd_vector_rectangle import ApprovedPSDVectorRectangleStore
             if len(args.approve_psd_vector_rectangle)!=1:raise ReadFault('INVALID_PSD_VECTOR_RECTANGLE_APPROVAL')
@@ -13483,6 +13518,7 @@ def main():
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,
                       allow_media_bin_assign=args.approve_media_bin_assign_copy is not None,
+                      allow_psd_visible_title_copy=args.approve_psd_visible_title_copy is not None,
                       allow_psd_vector_rectangle=args.approve_psd_vector_rectangle is not None,
                       allow_psd_raster_layers=args.approve_psd_pixel_layers is not None,
                       allow_psd16_layer=args.approve_psd16_source_layer is not None,
