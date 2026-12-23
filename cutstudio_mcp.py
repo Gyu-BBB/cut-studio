@@ -40,6 +40,7 @@ from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePr
 from mcp_workspace_panel import ResizeArguments,ResizeResult,Preset as WorkspaceResizePreset,Panel as WorkspacePanel,Dimension as WorkspaceDimension,Delta as WorkspaceDelta,inspect_workspace_resize
 from mcp_command_catalog import (CommandSearchArguments,CommandSearchResult,Language as CommandLanguage,
     Query as CommandQuery,Controls as CommandControls,search_native_commands as native_command_search)
+from mcp_locale_catalog import LocaleArguments,LocaleCatalog,Language as LocaleLanguage,get_native_locale as native_locale
 from mcp_effect_browser import (EffectBrowserArguments,EffectBrowserResult,Favorites as EffectFavorites,
     search_native_effects as native_effect_search)
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
@@ -5788,6 +5789,7 @@ class ScopedToolServer(MCPServer):
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
         'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
+        'get_native_locale': (TypeAdapter(LocaleArguments), LocaleArguments.__required_keys__, 'INVALID_LOCALE_ARGUMENTS'),
         'search_native_effects': (TypeAdapter(EffectBrowserArguments),
             EffectBrowserArguments.__required_keys__, 'INVALID_EFFECT_BROWSER_ARGUMENTS'),
         'plan_native_workspace': (TypeAdapter(WorkspacePlanArguments),
@@ -6234,6 +6236,7 @@ def create_server(
     allow_shortcut_profile=False,
     allow_workspace_resize=False,
     allow_command_catalog=False,
+    allow_locale_catalog=False,
     allow_effect_browser=False,
     allow_workspace_plan=False,
     allow_marker_preview=False,
@@ -6523,6 +6526,7 @@ def create_server(
         allow_shortcut_profile,
         allow_workspace_resize,
         allow_command_catalog,
+        allow_locale_catalog,
         allow_effect_browser,
         allow_workspace_plan,
         allow_marker_preview,
@@ -7131,6 +7135,13 @@ def create_server(
                                             action:ShortcutAction,proposed_key:ProposedKey,has_modifiers:ExactBoolean)->ShortcutResult:
             """Search fixed bilingual shortcut rows and validate one proposed binding against an explicit profile. No live settings or command execution."""
             try:return inspect_shortcut_profile(language,query,profile,action,proposed_key,has_modifiers)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_locale_catalog:
+        @server.tool(annotations=safety)
+        def get_native_locale(language:LocaleLanguage)->LocaleCatalog:
+            """Inspect shipped Korean/English UI locale and stable labels; no live browser preference reads or writes."""
+            try:return native_locale(language)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_effect_browser:
@@ -11132,6 +11143,7 @@ def main():
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
+    modes.add_argument('--enable-locale-catalog',action='store_true',help='Enable read-only native Korean/English locale metadata.')
     modes.add_argument('--enable-effect-browser',action='store_true',
                        help='Enable native read-only effect panel search using explicitly declared favorites.')
     modes.add_argument('--enable-workspace-plan',action='store_true',help='Plan static workspace presets from declared geometry only.')
@@ -12541,6 +12553,7 @@ def main():
                       allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_workspace_resize=args.enable_workspace_resize,
                       allow_command_catalog=args.enable_command_catalog,
+                      allow_locale_catalog=args.enable_locale_catalog,
                       allow_effect_browser=args.enable_effect_browser,
                       allow_workspace_plan=args.enable_workspace_plan,
                       allow_marker_preview=args.enable_marker_placement_preview,

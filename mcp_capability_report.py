@@ -199,6 +199,7 @@ MODES=(
     ('--enable-wipe-preview',('preview_wipe',),'read_only',False,False,'One exact directional wipe across an ordinary saved overlap.'),
     ('--enable-spatial-transition-preview',('preview_spatial_transition',),'read_only',False,False,'One exact directional push or slide across an ordinary saved overlap.'),
     ('--enable-shortcut-profile',('inspect_native_shortcut_profile',),'read_only',False,False,'UI-06: bilingual native shortcut search and exact proposed key validation against caller-declared defaults or a complete profile; no live settings or execution.'),
+    ('--enable-locale-catalog',('get_native_locale',),'read_only',False,False,'Inspect Korean default, English selection and native static labels, not live preferences.'),
     ('--enable-effect-browser',('search_native_effects',),'read_only',False,False,'Search native built-in effect panel using bilingual names, compact aliases and explicitly declared favorites, never live editor preferences or effect application.'),
     ('--enable-workspace-plan',('plan_native_workspace',),'read_only',False,False,'Plan the native workspace layout overrides from caller-declared preset and geometry; no current editor state.'),
     ('--enable-workspace-resize',('inspect_native_workspace_resize',),'read_only',False,False,'UI-04: project one native splitter movement from a fresh numeric built-in preset and explicit viewport/content sizes; no live state or settings writes.'),
