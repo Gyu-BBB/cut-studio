@@ -536,3 +536,40 @@ MCP functionality is implied.
 
 Reproduction with the installed official SDK:
 `CUT_STUDIO_MCP_PYTHON=<sdk-python> CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_chunk_checkpoint_browser.cjs`.
+
+
+### Guarded synthetic 4K checkpoint, completed in isolated QA (2026-12-23)
+
+The separate opt-in experimental profile successfully rendered and retained three
+one-second HEVC chunks across three independently invoked quiet windows.
+A fourth explicit verification invocation completed the final mux. The native
+route certified 90 decoded video frame hashes in order against the three
+chunks and checked their color fields. An independent packet probe confirmed
+3840×2160, 30 fps, 90 packets at exact 512-tick intervals (1/15360 time base);
+decoded stereo PCM (144,384 frames) matched the same project's ordinary
+720p native output exactly. Source and saved project hashes remained unchanged.
+The original experiment used three synthetic 320×180 moving pattern/tone
+sources scaled to 4K; this does **not** establish 4K-source, long-duration,
+mixed-rate, ordinary monolithic video pixel identity, or complex effect parity.
+
+The isolated workbench code is copied byte-for-byte into
+`chunk_export_workbench_4k.py`. The existing 720p module remains unchanged
+including its implementation-bound checkpoint fingerprints and exact-state
+MCP approval. The isolated 4K endpoint is disabled by default, requires
+both explicit QA environment flags (`CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT_4K=1`
+and `CUT_STUDIO_QA_LOOPBACK_ONLY=1`), macOS, and the 720p flag off. It is
+not a default UI or MCP feature. Its root and native process lock are separate;
+no guarantee of simultaneous cross-process render safety is made. Native
+status/download recertify existing chunks and may be expensive. Guarded
+large encoder/decoder subprocesses enforce resource gates; small bounded
+source-probe and version-query children are not subject to the same guard.
+The QA-only harness uses a distinct new fixed owner-private root; existing
+historical checkpoint/receipt must remain unchanged. Each harness action
+must be invoked separately: create, one-step ×3, verify; no automatic retries.
+Any guard refusal preserves completed state. No user media or outputs
+are included. Full 600-second QA03 acceptance remains outstanding.
+Eight focused tests passed, including real isolated loopback default refusal,
+conflicting flags, missing QA flag, authority and schema rejection. The 720p
+MCP real browser regression passed (one SDK step, explicit SDK finalize,
+90-frame and PCM parity, reopen and unchanged source). Integrated 4K media
+route acceptance must be established separately before release.

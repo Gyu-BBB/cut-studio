@@ -4,7 +4,7 @@ from __future__ import annotations
 import bounded_cut_mix
 from fractions import Fraction
 import hdr10_copy, hdr10_crop, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
-import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
+import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
@@ -2448,6 +2448,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'available':native_tone.available(),
                                          'externalInvert':status['preflightReady'],
                                          'externalVideoCapability':status})
+            if route=='/api/chunk-export-4k-capability':
+                return self.payload(200,{'enabled':(os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT_4K')=='1' and os.environ.get('CUT_STUDIO_QA_LOOPBACK_ONLY')=='1' and os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1' and sys.platform=='darwin')})
             if route=='/api/chunk-export-capability':
                 return self.payload(200,{'enabled':os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')=='1'})
             if route in ('/chunk-export-workbench.html','/chunk-export-workbench.js','/chunk-export-workbench.css'):
@@ -2615,6 +2617,27 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path.startswith('/api/chunk-export-4k/'):
+                if not (os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT_4K')=='1' and os.environ.get('CUT_STUDIO_QA_LOOPBACK_ONLY')=='1' and os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1' and sys.platform=='darwin'):
+                    self.close_connection=True
+                    return self.payload(404,{'error':'CHUNK_EXPORT_DISABLED'})
+                import chunk_export_workbench as chunk_720
+                import chunk_export_workbench_4k as chunk_4k
+                if not chunk_720.LOCK.acquire(blocking=False):
+                    self.close_connection=True
+                    return self.payload(409,{'error':'CHUNK_4K_RESOURCE_UNAVAILABLE'})
+                try:
+                    raw=chunk_4k.decode(self.data(8192))
+                    result=chunk_4k.dispatch(DATA,PROJECTS,MEDIA,self.path.rsplit('/',1)[-1],raw,FFMPEG,FFPROBE,profile=chunk_4k.PROFILE_4K)
+                    if isinstance(result,bytes):return self.file(Path('experimental-chunk-export-4k.mp4'),downloadable=True,approved_body=result)
+                    return self.payload(200,result)
+                except (ValueError,OSError,KeyError,TypeError,IndexError,subprocess.SubprocessError) as e:
+                    self.close_connection=True
+                    if str(e)=='CHUNK_4K_RESOURCE_UNAVAILABLE':
+                        return self.payload(409,{'error':'CHUNK_4K_RESOURCE_UNAVAILABLE'})
+                    return self.payload(400,{'error':'CHUNK_EXPORT_REFUSED'})
+                finally:
+                    chunk_720.LOCK.release()
             if self.path.startswith('/api/chunk-export/'):
                 if os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1':
                     self.close_connection=True
