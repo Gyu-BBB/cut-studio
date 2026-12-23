@@ -37,3 +37,25 @@ Tests:
   absence of nonlocal requests. Its downloaded bytes are intentionally
   a placeholder, not video. Actual encoder and checkpoint persistence
   require the separate integrated backend acceptance test.
+
+## Real integrated Mac UI acceptance
+
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1 node qa/test_chunk_export_workbench_real_browser.cjs`
+
+This separate actual-server test creates three one-second owned 320×180
+synthetic H.264/AAC sources, assembles and saves a 1280×720 30fps neutral
+native project through the ordinary editor, and uses the real workbench
+page to explicitly preflight, approve create, run exactly one chunk,
+reload without any automatic action, explicitly reopen, run two remaining
+chunks, finalize, download the actual HEVC file, and discard. It verifies
+first part bytes and mtime are unchanged upon reopening and that the
+original project/media inventories remain unchanged throughout.
+
+The downloaded MP4 decodes to 90 frames with frame PTS and color metadata
+exactly matching the ordinary bounded hard-cut export. Decoded stereo PCM
+is exact against the ordinary export. Its decoded video frame hashes equal
+the concatenated independently verified chunk videos; equality to ordinary
+video frame hashes is **not** claimed. The downloaded copy remains after
+the experimental checkpoint is discarded. There are no nonlocal requests.
+This proves the restricted UI and real backend together on the synthetic
+3-second 720p profile only, not long 4K or general export resume.
