@@ -26,6 +26,9 @@
     const folderInput=document.createElement('input');folderInput.type='file';folderInput.id='psd-folder-children-input';folderInput.accept=input.accept;folderInput.hidden=true;
     const invertButton=document.createElement('button');invertButton.type='button';invertButton.id='psd-invert-button';
     const invertInput=document.createElement('input');invertInput.type='file';invertInput.id='psd-invert-input';invertInput.accept=input.accept;invertInput.hidden=true;
+    const vectorMaskButton=document.createElement('button');vectorMaskButton.type='button';vectorMaskButton.id='psd-vector-rectangle-button';
+    const vectorMaskInput=document.createElement('input');vectorMaskInput.type='file';vectorMaskInput.id='psd-vector-rectangle-input';
+    vectorMaskInput.accept=input.accept;vectorMaskInput.hidden=true;
     const smartButton=document.createElement('button');smartButton.type='button';smartButton.id='psd-smart-raster-button';
     const smartInput=document.createElement('input');smartInput.type='file';smartInput.id='psd-smart-raster-input';
     smartInput.accept=input.accept;smartInput.hidden=true;
@@ -48,7 +51,7 @@
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=invertButton.disabled=smartButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       combinedButton.textContent=en()?'Import masked PSD blend pair':'마스크가 있는 PSD 혼합 레이어 가져오기';
       combinedButton.title=en()?'Normal base + Multiply/Screen with independent raster alpha mask':'기본 레이어와 래스터 마스크가 있는 곱하기·스크린 레이어를 각각 가져오기';
@@ -67,6 +70,8 @@
       sourceButton.title=en()?'Downloads the original bytes, not an edited PSD export':'편집 결과가 아니라 가져온 원본 파일을 그대로 받습니다.';
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
       folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
+      vectorMaskButton.textContent=en()?'Import PSD vector rectangle':'PSD 벡터 사각형 가져오기';
+      vectorMaskButton.title=en()?'Single simple vector rectangle on a matching blank canvas; no concealed pixels':'같은 크기의 빈 캔버스, 숨겨진 픽셀이 없는 단순 벡터 사각형만';
       smartButton.textContent=en()?'Import PSD embedded PNG':'PSD 내장 PNG 가져오기';
       smartButton.title=en()?'Verified identity raster only. Keep its original PNG as a restorable linked template.':
         '변형되지 않은 래스터만 가져오고 원본 PNG를 복귀 가능한 이미지 소스로 연결해요.';
@@ -79,7 +84,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput);
     rgb16Button.addEventListener('click',()=>rgb16Input.click());
     sourceButton.addEventListener('click',async()=>{
       if(busy)return;
@@ -238,6 +243,7 @@
     });
     invertButton.addEventListener('click',()=>invertInput.click());
     smartButton.addEventListener('click',()=>smartInput.click());
+    vectorMaskButton.addEventListener('click',()=>vectorMaskInput.click());
     folderButton.addEventListener('click',()=>folderInput.click());
     blendButton.addEventListener('click',()=>blendInput.click());
     psbButton.addEventListener('click',()=>psbInput.click());
@@ -247,17 +253,19 @@
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
-      if(['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment','smart-raster'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
+      if(['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment','smart-raster','vector-rectangle'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
+      if(mode==='vector-rectangle'&&(ctx.width!==1280||ctx.height!==720||ctx.hasAdjustment)){notify(en()?'Use an empty 1280 × 720 canvas without adjustments.':'조정 레이어 없는 빈 1280 × 720 캔버스를 사용하세요.',true);return;}
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
       if(mode==='invert-adjustment'&&(room<2||ctx.hasAdjustment)){notify(en()?'Open a timeline with two free tracks and no existing adjustment.':'트랙 두 개를 추가할 수 있고 기존 조정이 없는 타임라인을 열어 주세요.',true);return;}
       if(room<1){notify(label().room,true);return;}
       const qhd=ctx.width===2560&&ctx.height===1440,psbMiB=qhd?32:24;
-      if(file.size>(['invert-adjustment','smart-raster'].includes(mode)?8:mode==='masked-blend'?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='smart-raster'?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
+      if(file.size>(['invert-adjustment','smart-raster','vector-rectangle'].includes(mode)?8:mode==='masked-blend'?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='smart-raster'?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
           (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&(mode!=='invert-adjustment'||!now.hasAdjustment&&now.tracks<=14)&&
-          (!['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment','smart-raster'].includes(mode)||!now.clips);};
+          (mode!=='vector-rectangle'||!now.hasAdjustment)&&
+          (!['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment','smart-raster','vector-rectangle'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
@@ -269,13 +277,14 @@
         const {layers}=r;
         if(!Array.isArray(layers)||!layers.length)throw Error(label().fail);
         if(addLayers(layers,ctx.id,mode)===false){notify(label().room,true);return;}
-        notify(mode==='masked-layers'?(en()?'PSD layer and separate alpha matte imported.':'PSD 레이어와 분리된 알파 매트를 가져왔어요.'):label().done);
+        notify(mode==='vector-rectangle'?(en()?'Editable vector rectangle imported.':'편집 가능한 벡터 사각형을 가져왔어요.'):mode==='masked-layers'?(en()?'PSD layer and separate alpha matte imported.':'PSD 레이어와 분리된 알파 매트를 가져왔어요.'):label().done);
       }catch(e){const message=String(e?.message||'');notify(document.documentElement.lang==='en'&&message?message:label().fail,true);}
       finally{busy=false;refresh();}
     }
     input.addEventListener('change',()=>selected(input,'layers'));
     rgb16Input.addEventListener('change',()=>selected(rgb16Input,'rgb16-copy'));
     smartInput.addEventListener('change',()=>selected(smartInput,'smart-raster'));
+    vectorMaskInput.addEventListener('change',()=>selected(vectorMaskInput,'vector-rectangle'));
     invertInput.addEventListener('change',()=>selected(invertInput,'invert-adjustment'));
     folderInput.addEventListener('change',()=>selected(folderInput,'folder-children'));
     psbInput.addEventListener('change',()=>selected(psbInput,'psb-layers'));

@@ -2907,6 +2907,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/invert':
                 import psd_invert_import
                 return psd_invert_import.dispatch(self,store_media)
+            if self.path=='/api/psd/vector-rectangle':
+                import psd_vector_rectangle
+                return psd_vector_rectangle.dispatch(self,store_media)
             if self.path=='/api/psd/smart-raster':
                 import psd_smart_raster
                 return psd_smart_raster.dispatch(self,store_media,FFMPEG)
