@@ -105,9 +105,16 @@ def verify(project, read_asset, ffprobe, file_input, reader):
         except (OSError,ValueError,TypeError,KeyError,IndexError):return None
         if current is None or signature is not None and current!=signature:return None
         signature=current
-    return selected
+    # Black overlay discards color primaries/transfer from tagged input.
+    # Only fully untagged color sources may bypass it without changing output
+    # metadata; all tagged/mixed/aspect-mismatched cases keep the proven graph.
+    direct_opaque=untagged_opaque_signature(signature)
+    return (*selected,direct_opaque)
 
-def graph_filters(clips,dims,w,h,inputs,graph):
+def untagged_opaque_signature(signature):
+    return all(v is None for v in signature[1:5])
+
+def graph_filters(clips,dims,w,h,inputs,graph,*,direct_opaque=False):
     """Source-sized concat, then exactly the default opaque compositor."""
     for i,c in enumerate(clips):
         j=inputs[i]
@@ -119,5 +126,9 @@ def graph_filters(clips,dims,w,h,inputs,graph):
     graph.extend([''.join(f'[smallv{i}]' for i in range(n))+f'concat=n={n}:v=1:a=0,settb=1/30,setpts=N[boundedv]',
                   ''.join(f'[smalla{i}]' for i in range(n))+f'concat=n={n}:v=0:a=1,asetpts=N/SR/TB[boundeda]'])
     fit=min(w/dims[0],h/dims[1]);cw=max(2,round(dims[0]*fit/2)*2);ch=max(2,round(dims[1]*fit/2)*2)
+    if direct_opaque and dims[0]*h==dims[1]*w and (cw,ch)==(w,h):
+        graph.append(f'[boundedv]scale={cw}:{ch}:flags=bicubic,setsar=1,format=rgba[boundedcanvas]')
+        return True
     graph.extend([f'[boundedv]scale={cw}:{ch}:flags=bicubic,setsar=1,format=rgba,colorchannelmixer=aa=1.000000[boundedclip]',
                   "[0:v][boundedclip]overlay=x='(main_w*0.5-overlay_w/2)':y='(main_h*0.5-overlay_h/2)':eof_action=pass:repeatlast=0:format=auto[boundedcanvas]"])
+    return False

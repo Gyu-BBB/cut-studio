@@ -1266,14 +1266,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     lambda command:run_staged_reader(token,command,5,False,'Hard-cut source proof unavailable'))
             if not progress():return
             if bounded:
-                clips,dims=bounded
+                clips,dims,direct_opaque=bounded
                 if not progress(renderGraph='boundedHardCutConcat'):return
                 indexes=[]
                 for clip in clips:
                     _,path=read_asset(clip['assetId'])
                     indexes.append(nxt);nxt+=1
                     args+=file_input(path.suffix.lower())+['-threads','1','-t',f'{clip["duration"]+.12:.6f}','-i',str(path)]
-                bounded_cut_mix.graph_filters(clips,dims,w,h,indexes,graph)
+                direct=bounded_cut_mix.graph_filters(clips,dims,w,h,indexes,graph,direct_opaque=direct_opaque)
+                if direct and not progress(renderCompositor='opaqueFullFrame'):return
                 visual='boundedcanvas';aud.append('boundeda')
                 enabled=[]
             for i,c in enumerate(enabled):

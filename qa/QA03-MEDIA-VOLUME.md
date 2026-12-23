@@ -291,3 +291,45 @@ categories and aggregate unknown contribution only on deferred samples;
 it keeps the same total CPU guard, threshold, lease and abort. The earlier
 samples cannot establish which process caused the spike. 18,000-frame
 full-program acceptance is not met.
+
+## Narrow opaque full-frame compositor bypass (small parity proof)
+
+When the existing full native HEVC hard-cut certificate succeeds, all source
+color tags (range, matrix, transfer and primaries) are absent, and the input
+and project dimensions have exactly the same aspect ratio, the concatenated
+opaque decoded image already covers the full canvas. Keep the same bicubic
+scale, RGBA conversion, output cadence, encoder and audio path but omit the
+no-op alpha mixer and black-canvas overlay. Tagged inputs retain the previous
+compositor: an exploratory six-frame BT709 test showed that direct output
+would preserve primaries/transfer that the existing overlay does not retain.
+Aspect mismatch retains letterboxing and the previous bounded compositor.
+All other certification gates and the long-run resource guard are unchanged.
+
+Actual isolated Mac Chrome/native QA with three separate 320×180, 30fps
+one-second sources: 720p hardware HEVC full fast-path output vs old range
+renderer matched all 90 decoded RGB and YUV frame hashes/PTS, decoded stereo
+AAC PCM, and stream/frame color metadata. The 720×720 aspect mismatch, tagged
+BT709 three-source full output, and non-neutral opacity case matched their
+old range renderer without using the opaque shortcut. Cancellation was
+also confirmed. The direct child RSS sampled every 250ms was 94,352 KiB
+versus 240,240 KiB for the original range renderer.
+
+A separate one-off same-graph comparison at 720p (three 1s moving test
+sources, same bounded concatenate and audio path; only mixer/overlay changed)
+recorded FFmpeg maximum RSS 198,737,920 bytes with old bounded compositor
+vs 102,465,536 bytes with shortcut, and wall time 1.15s vs 0.67s; decoded
+YUV frame/timestamp hashes and PCM hash matched. This is a small single-run
+process peak, not 4K or full machine performance, not a bound on outside CPU.
+
+`nice -n 15 python3 -B qa/check_bounded_opaque_benchmark_admission.py` also
+generated three exact benchmark-pattern 12-second 320×180 H.264/AAC
+sources (red/blue solid colors, 250+10*i Hz audio). The existing media
+certificate succeeded, the source color tags were absent, and 3840×2160
+graph construction admitted the shortcut. This creates no 4K output, nor
+does it prove all 50 actual inputs. The same profile uses strict 16:9
+aspect equality at 720p and 4K. Do not relax/loop the existing resource guard.
+The 600s full-output acceptance remains deferred.
+
+Targeted tests only:
+`python3 -B -m unittest qa.test_bounded_cut_mix`;
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 15 node qa/test_bounded_opaque_canvas_browser.cjs`.

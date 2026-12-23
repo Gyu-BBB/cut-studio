@@ -1,7 +1,7 @@
 """Guard tests; no subprocess or user media."""
 import copy
 import unittest
-from bounded_cut_mix import candidate,stream_signature,graph_filters
+from bounded_cut_mix import candidate,stream_signature,graph_filters,untagged_opaque_signature
 from rec709_export import NEUTRAL
 
 
@@ -63,6 +63,27 @@ class BoundedHardCutTest(unittest.TestCase):
         self.assertEqual(text.count('overlay='),1)
         self.assertNotIn('adelay=',text)
         self.assertEqual(text.count('atrim=end_sample=48000'),3)
+
+    def test_opaque_bypass_rejects_any_tagged_color_field(self):
+        signature=('yuv420p',None,None,None,None,'left','1:1')
+        self.assertTrue(untagged_opaque_signature(signature))
+        for i,value in zip(range(1,5),('tv','bt709','bt709','bt709')):
+            tagged=list(signature);tagged[i]=value
+            self.assertFalse(untagged_opaque_signature(tagged))
+
+    def test_opaque_bypass_requires_verified_metadata_and_exact_aspect(self):
+        p=fixture()
+        for permitted,dims,w,h,wanted in (
+            (True,(320,180),1280,720,True),
+            (False,(320,180),1280,720,False),
+            (True,(320,180),720,720,False),
+            (True,(320,180),1282,720,False)):
+            g=[]
+            self.assertEqual(graph_filters(p['clips'],dims,w,h,[2,3,4],g,direct_opaque=permitted),wanted)
+            text=';'.join(g)
+            self.assertEqual('overlay=' in text,not wanted)
+            self.assertEqual('colorchannelmixer=' in text,not wanted)
+            self.assertEqual(text.count('scale='),1)
 
 
 if __name__=='__main__':unittest.main()
