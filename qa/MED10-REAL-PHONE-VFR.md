@@ -80,3 +80,69 @@ The verified comparison is output-to-native-source timestamps and recorded
 audio across separated windows, not a claim of correct physical sensor
 synchrony or continuous full 7-minute output/proxy/playback. Keep MED-10
 partial/revalidation-needed.
+
+## Opt-in continuous 315-second acceptance candidate (not yet executed)
+
+The worksheet's five-minute edited sample and end-of-program one-frame A/V
+limit can be assessed independently of a physical-camera synchronization
+claim. This additional test deliberately creates one **uninterrupted native
+720p30 H.264/AAC export**, not three isolated short exports. It uses the
+same pinned private EA1-0019 file; no new acquisition or source media is
+included. Four hard cuts use source intervals 15–95s,
+218.566667–298.566667s, 120–200s, and 340–415s, in that order, at program
+times 0, 80, 160, and 240s. Total is 315s (9,450 output frames). The
+second cut starts in a previously measured long VFR hold; two additional
+interior video windows sample the source gaps around 54.7 and 382.433s.
+
+```sh
+node --test qa/test_real_phone_vfr_continuous_plan.cjs
+node qa/check_real_phone_vfr_continuous.cjs --plan
+# Only when owner-authorized and the M1/16GiB host is idle:
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin nice -n 19 node \
+  qa/check_real_phone_vfr_continuous.cjs --full /absolute/private/path/EA1-0019.mp4
+```
+
+The first two commands only test/print the fixed plan and arithmetic, do
+not open the real source, and never start a renderer. The full command
+requires explicit file path, original byte length and SHA, and uses an
+isolated Finder/Seatbelt launch, reject-only Chrome network proxy and
+private data store. It streams native bytes to the regular import API,
+verifies the staged copy, saves/reopens the four-cut project in Chrome,
+then requests native full timeline export through the app render API.
+No edits or exports go to the live owner projects.
+
+Quiet launch requires three valid checks, ≥90s idle, ≥65% system memory
+free, no separate FFmpeg/FFprobe process, ≤200% CPU outside the tree,
+nice ≥12, and ≥6GiB free scratch (source copy plus isolated output/scratch
+and browser). While running, use the same shared QA03 exclusivity lease
+and cooldown, ≥15s idle, ≥45% memory free, ≤4500MiB process-tree RSS,
+≤768MiB render scratch/final output bytes, ≥6GiB free storage, and the
+same outside-worker/CPU/nice constraints. Gates are fail-closed and
+checked approximately each second during the native job and bounded
+verification subprocesses. Native export is capped at 20 minutes;
+allow an idle maintenance window of up to about 25 minutes (not a
+measured render estimate). On deferral cancel the isolated native job,
+clean temporary workspace, and do not automatically retry. A failed
+render or cleanup is not a pass.
+
+The independent ISO BMFF parser verifies **all 9450** output presentation
+timestamps on the exact 30fps program grid, and validates duration/end
+and audio track duration/start. A bounded decoded picture comparison
+uses 8 frames before and after each cut (plus program beginning/end and
+two gap interiors: 80 decoded frames total), against the source PTS
+predecessor and ±4 nearby original frames. It requires MSE ≤8 against
+the expected frame and nearest source time within one frame. PCM
+reference/output comparisons use the corresponding one-second windows
+at each cut side and beginning/end (8 windows), 48kHz mono, normalized
+correlation >0.95, best lag within ±1,600 samples, and the relative error
+between audio lag and signed video match within one program frame.
+These are conservative thresholds fixed before execution; ambiguous
+matches or failures must be reported, not tuned to pass.
+
+This driver provides source-clock and output preservation evidence, not
+absolute capture sensor synchronization, physical contact truth, a
+continuous real-time UI playback test, or a decode of every output pixel.
+It has **not yet completed the full native render**. A successful
+source-clock comparison would address the worksheet's specific
+continuous-edited-program criteria only; do not claim an acceptance
+result until the full opt-in run passes.
