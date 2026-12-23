@@ -34,6 +34,7 @@ from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX
 from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
 from transition_catalog import TransitionCatalog, transition_catalog
+from mcp_shortcut_route import ShortcutRouteArguments,ShortcutRouteResult,KeyEvent,KeyContext,preview_native_shortcut_route as preview_native_route
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
 from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
     Geometry as WorkspaceGeometry,workspace_plan)
@@ -5849,6 +5850,7 @@ class ScopedToolServer(MCPServer):
             ApprovedCubeDiagnosticsArguments.__required_keys__, 'INVALID_CUBE_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
+        'preview_native_shortcut_route': (TypeAdapter(ShortcutRouteArguments), ShortcutRouteArguments.__required_keys__, 'INVALID_SHORTCUT_ROUTE_ARGUMENTS'),
         'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
         'get_native_locale': (TypeAdapter(LocaleArguments), LocaleArguments.__required_keys__, 'INVALID_LOCALE_ARGUMENTS'),
         'search_native_effects': (TypeAdapter(EffectBrowserArguments),
@@ -6296,6 +6298,7 @@ def create_server(
     allow_duplicate_copy=False,
     allow_capability_report=False,
     allow_transition_catalog=False,
+    allow_shortcut_route=False,
     allow_shortcut_profile=False,
     allow_workspace_resize=False,
     allow_command_catalog=False,
@@ -6590,6 +6593,7 @@ def create_server(
         allow_duplicate_copy,
         allow_capability_report,
         allow_transition_catalog,
+        allow_shortcut_route,
         allow_shortcut_profile,
         allow_workspace_resize,
         allow_command_catalog,
@@ -7202,6 +7206,13 @@ def create_server(
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+    if allow_shortcut_route:
+        @server.tool(annotations=safety)
+        def preview_native_shortcut_route(event:KeyEvent,context:KeyContext)->ShortcutRouteResult:
+            """Predict the native global keydown route for default bindings and explicitly declared focus; never execute or read live settings."""
+            try:return preview_native_route(event,context)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shortcut_profile:
         @server.tool(annotations=safety)
@@ -11266,6 +11277,7 @@ def main():
     modes.add_argument('--approve-marker-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
+    modes.add_argument('--enable-shortcut-route',action='store_true',help='Enable read-only default keyboard routing preview.')
     modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
     modes.add_argument('--enable-locale-catalog',action='store_true',help='Enable read-only native Korean/English locale metadata.')
     modes.add_argument('--enable-effect-browser',action='store_true',
@@ -12694,6 +12706,7 @@ def main():
                       allow_duplicate_copy=args.approve_duplicate_copy is not None,
                       allow_capability_report=args.enable_capability_report,
                       allow_transition_catalog=args.enable_transition_catalog,
+                      allow_shortcut_route=args.enable_shortcut_route,
                       allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_workspace_resize=args.enable_workspace_resize,
                       allow_command_catalog=args.enable_command_catalog,

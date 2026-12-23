@@ -45,16 +45,32 @@
     const other=editable.find(a=>a!==action&&keys[a]===key);
     return other?{reason:'conflict',conflict:other}:{reason:'accepted',conflict:null,next:{...keys,[action]:key}};
   }
+  // Pure routing shared with the real global keydown path and the read-only MCP preview.
+  function route(keys,event,context){
+    let action=null,allowRepeat=false;
+    if(event.defaultPrevented||event.isComposing||event.key==='Process'||event.keyCode===229||
+       context.textEntry||context.dialogOpen)return {action,preventDefault:false,invoke:false};
+    const command=event.metaKey!==event.ctrlKey,plain=!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
+    const k=event.key.toLowerCase();
+    if(command&&!event.altKey){
+      if(k==='s'&&!event.shiftKey)action='save';
+      else if(k==='z')action=event.shiftKey?'redo':'undo';
+      else if(k==='y'&&!event.shiftKey)action='redo';
+    }else if(plain){
+      if((event.code==='Space'||event.key===' ')&&context.nativeSpace)return {action,preventDefault:false,invoke:false};
+      if((k==='arrowleft'||k==='arrowright')&&context.nativeArrows)return {action,preventDefault:false,invoke:false};
+      const key=normalize(event);
+      const op=key?editable.find(a=>keys[a]===key):event.key==='Backspace'?'remove':null;
+      if(op&&!(op==='remove'&&!context.selected))action=op;
+      allowRepeat=action==='previous'||action==='next';
+    }
+    return {action,preventDefault:action!==null,invoke:action!==null&&(!event.repeat||allowRepeat)};
+  }
   if(typeof module==='object'&&module.exports){
-    module.exports=Object.freeze({defaults,editable,allowed,fromStorage,rowsFor,validate});return;
+    module.exports=Object.freeze({defaults,editable,allowed,fromStorage,rowsFor,validate,route});return;
   }
   let keys={...defaults};
   try{keys=fromStorage(JSON.parse(localStorage.getItem(storageKey)));}catch{}
-  function resolve(event){
-    const k=normalize(event);
-    if(!k)return event.key==='Backspace'&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey?'remove':null;
-    return editable.find(action=>keys[action]===k)||null;
-  }
   function syncARIA(){
     for(const [action,id] of Object.entries(toolbar)){
       const el=document.getElementById(id);
@@ -149,5 +165,5 @@
     });
     syncARIA();translate();
   }
-  window.CutStudioShortcuts=Object.freeze({mount,resolve});
+  window.CutStudioShortcuts=Object.freeze({mount,route:(event,context)=>route(keys,event,context)});
 })();
