@@ -482,3 +482,20 @@
 .media-pane-scroll .media-toolbar{position:relative}
 .media-panel>.media-foot{flex:none}
 .still-linear-proof-image:not([hidden]) { display: block; max-width: 100%; max-height: 32vh; object-fit: contain; }
+
+/* Keep the growing native command bar in its own grid cell. At narrower
+   desktop widths it wraps instead of overlaying the project-name hit target.
+   Do not clip its absolute-positioned XML/caption menus. */
+@media(min-width:541px){
+  body{grid-template-columns:minmax(0,1fr)}
+  .topbar{min-width:0;min-height:60px;grid-template-columns:minmax(100px,.55fr) minmax(92px,.85fr) minmax(0,2.6fr);padding-block:5px}
+  .top-actions{min-width:0;flex-wrap:wrap;justify-content:flex-end;overflow:visible}
+  .top-actions>*{flex:none}
+  .top-actions #command-search-open,.top-actions #shortcut-open{width:auto;padding-inline:6px}
+}
+@media(min-width:591px){
+  body{grid-template-rows:auto minmax(0,1fr) 29px}
+}
+@media(min-width:541px) and (max-width:590px){
+  body{grid-template-rows:auto 1fr 30px}
+}
