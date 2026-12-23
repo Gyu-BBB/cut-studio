@@ -13,7 +13,7 @@
   let project = createProject(), playhead = 0, zoom = 64, selected = null, activeTrack = null;
   let past = [], future = [], dirty = false, playing = false, clockStart = 0, clockOffset = 0, lastRender = 0, exporting = false, importing = false;
   let transportRate=1, transportFrame=0;
-  const MAX_SHUTTLE_RATE=8, REVERSE_PREVIEW_FPS=24;
+  const REVERSE_PREVIEW_FPS=24;
   let drag = null, marker = null, suppressClick = false;
   let snapEnabled=true;
   try{snapEnabled=localStorage.getItem('cutStudioTimelineSnap')!=='0';}catch{}
@@ -2392,10 +2392,9 @@
     transportFrame=0;
     if(!playing)return;
     const end=anim(), next=positionAt(now);
-    if(next>=end||next<=0&&transportRate<0){
-      playhead=limit(next,0,end);stop();return;
-    }
-    playhead=limit(next,0,end);
+    const projected=window.CutStudioTimelineShuttle.advance(next,end,transportRate);
+    playhead=projected.position;
+    if(!projected.playing){stop();return;}
     syncCurveAudition(now);
     const cadence=transportRate<0?Math.min(REVERSE_PREVIEW_FPS,project.fps):project.fps;
     if(now-lastRender>=1000/cadence-2){syncAndDraw(false);moveMarker();lastRender=now;}
@@ -2432,15 +2431,9 @@
     const end=anim();
     if(!end){if(playing)stop();notify('타임라인에 클립을 먼저 추가하세요.',true);return;}
     const now=performance.now(), at=playing?positionAt(now):playhead;
-    playhead=limit(at,0,end);
-    if(rate>0&&playhead>=end-.00001){
-      if(replayFromEnd)playhead=0;
-      else{playhead=end;stop();return;}
-    }
-    if(rate<0){
-      if(playhead<=.00001){playhead=0;stop();return;}
-      if(playhead>=end-.00001)playhead=Math.max(0,end-1/project.fps);
-    }
+    const started=window.CutStudioTimelineShuttle.start(at,end,rate,project.fps,replayFromEnd);
+    playhead=started.position;
+    if(!started.playing){stop();return;}
     if(rate===1){
       try{audioContext??=new AudioContext();void audioContext.resume();}catch{}
       audioMeter?.start(audioContext);
@@ -2452,9 +2445,7 @@
     if(!transportFrame)transportFrame=requestAnimationFrame(tick);
   }
   function shuttle(direction){
-    const rate=playing&&Math.sign(transportRate)===direction
-      ? Math.min(MAX_SHUTTLE_RATE,Math.abs(transportRate)*2):1;
-    startTransport(direction*rate);
+    startTransport(window.CutStudioTimelineShuttle.nextRate(playing,transportRate,direction));
   }
   function togglePlayback(){
     if(playing){stop();return;}

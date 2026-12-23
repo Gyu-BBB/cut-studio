@@ -5189,6 +5189,38 @@ class SnapPlacementReceipt(TypedDict):
     plannedStartFrame: int
     match: SnapPlacementMatch | None
     basis: Literal['saved_timeline_explicit_view_inputs']
+
+
+ShuttleFrame=Annotated[int,Field(strict=True,ge=0,le=108000)]
+ShuttleElapsed=Annotated[int,Field(strict=True,ge=0,le=300000)]
+ShuttleRate=Annotated[Literal[-8,-4,-2,-1,0,1,2,4,8],BeforeValidator(_strict_integer_rate)]
+ShuttleKey=Literal['j','k','l']
+
+
+class ShuttlePlanArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+    current_frame: ShuttleFrame
+    previous_rate: ShuttleRate
+    key: ShuttleKey
+    elapsed_millis: ShuttleElapsed
+
+
+class ShuttlePlanReceipt(TypedDict):
+    projectId: ProjectId
+    revision: Revision
+    fps: int
+    endFrameExclusive: ShuttleFrame
+    inputFrame: ShuttleFrame
+    previousRate: ShuttleRate
+    key: ShuttleKey
+    elapsedMillis: ShuttleElapsed
+    startFrame: ShuttleFrame
+    keyRate: ShuttleRate
+    projectedFrame: ShuttleFrame
+    projectedRate: ShuttleRate
+    stoppedAtBoundary: bool
+    basis: Literal['saved_timeline_explicit_clock']
     filesVerified: Literal[False]
 
 
@@ -5665,6 +5697,8 @@ class ScopedToolServer(MCPServer):
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
             SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
+        'inspect_approved_shuttle_plan': (TypeAdapter(ShuttlePlanArguments),
+            ShuttlePlanArguments.__required_keys__, 'INVALID_SHUTTLE_PLAN_ARGUMENTS'),
         'inspect_approved_mask_track_report': (TypeAdapter(MaskTrackReportArguments),
             MaskTrackReportArguments.__required_keys__, 'INVALID_MASK_TRACK_REPORT_ARGUMENTS'),
         'inspect_approved_snap_placement': (TypeAdapter(SnapPlacementArguments),
@@ -6317,6 +6351,7 @@ def create_server(
     allow_preview_recovery=False,
     allow_source_technical=False,
     allow_speed_curve_map=False,
+    allow_shuttle_plan=False,
     allow_mask_track_report=False,
     allow_snap_placement=False,
     allow_psd_raster_layers=False,
@@ -6600,6 +6635,7 @@ def create_server(
         allow_preview_recovery,
         allow_source_technical,
         allow_speed_curve_map,
+        allow_shuttle_plan,
         allow_mask_track_report,
         allow_snap_placement,
         allow_psd_raster_layers,
@@ -6741,6 +6777,7 @@ def create_server(
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
+        'Cut Studio Approved Shuttle Plan' if allow_shuttle_plan else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
         'Cut Studio Approved Offline AAF Import' if allow_aaf_import else
@@ -7513,6 +7550,19 @@ def create_server(
                                               expected_revision:Revision)->SpeedCurveMapReceipt:
             """Read one approved saved native speed curve frame map without opening media."""
             try:return store.inspect_approved_speed_curve_map(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_shuttle_plan:
+        from mcp_shuttle_plan import ApprovedShuttlePlanStore
+        if not isinstance(store,ApprovedShuttlePlanStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_shuttle_plan(project_id:ProjectId,expected_revision:Revision,current_frame:ShuttleFrame,
+                                          previous_rate:ShuttleRate,key:ShuttleKey,
+                                          elapsed_millis:ShuttleElapsed)->ShuttlePlanReceipt:
+            """Project one J/K/L action and elapsed clock interval on an approved saved timeline; no playback."""
+            try:return store.inspect_approved_shuttle_plan(project_id,expected_revision,current_frame,
+                                                            previous_rate,key,elapsed_millis)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_mask_track_report:
@@ -10366,6 +10416,8 @@ def main():
     modes.add_argument('--approve-speed-curve-map',nargs=4,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native speed curve frame map.')
+    modes.add_argument('--approve-shuttle-plan',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
+                       help='Read only one approved saved timeline and explicit J/K/L clock projection.')
     modes.add_argument('--approve-mask-track-report',nargs=4,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native rectangle track path and manual corrections.')
@@ -11088,6 +11140,10 @@ def main():
             if len(args.approve_speed_curve_map)!=1:
                 raise ReadFault('INVALID_SPEED_CURVE_MAP_APPROVAL')
             store=ApprovedSpeedCurveMapStore(args.data_root,tuple(args.approve_speed_curve_map[0]))
+        elif args.approve_shuttle_plan is not None:
+            from mcp_shuttle_plan import ApprovedShuttlePlanStore
+            if len(args.approve_shuttle_plan)!=1:raise ReadFault('INVALID_SHUTTLE_PLAN_APPROVAL')
+            store=ApprovedShuttlePlanStore(args.data_root,tuple(args.approve_shuttle_plan[0]))
         elif args.approve_mask_track_report is not None:
             from mcp_mask_track_report import ApprovedMaskTrackReportStore
             if len(args.approve_mask_track_report)!=1:
@@ -12291,6 +12347,7 @@ def main():
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
+                      allow_shuttle_plan=args.approve_shuttle_plan is not None,
                       allow_mask_track_report=args.approve_mask_track_report is not None,
                       allow_snap_placement=args.approve_snap_placement is not None,
                       allow_proxy_batch=args.approve_proxy_batch is not None,
