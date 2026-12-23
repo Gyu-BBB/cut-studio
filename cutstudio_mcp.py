@@ -5815,6 +5815,41 @@ class NativeMigrationCounts(TypedDict):
     otherIssues:int
 
 
+MigrationAcceptanceLossCode=Literal['other-clips','video-effects','source-audio','audio-edits','markers','export-range']
+MigrationAcceptanceCount=Annotated[int,Field(strict=True,ge=0,le=8)]
+
+
+class MigrationAcceptanceCounts(TypedDict):
+    originalCuts: MigrationAcceptanceCount
+    reopenedCuts: MigrationAcceptanceCount
+    originalSources: MigrationAcceptanceCount
+    reopenedSources: MigrationAcceptanceCount
+    originalEffectCuts: MigrationAcceptanceCount
+    reopenedEffectCuts: MigrationAcceptanceCount
+
+
+class MigrationAcceptanceLoss(TypedDict):
+    code: MigrationAcceptanceLossCode
+    count: Annotated[int,Field(strict=True,ge=1,le=100)]
+
+
+class ApprovedMigrationAcceptance(TypedDict):
+    kind: Literal['approved_native_migration_acceptance_preflight']
+    format: Literal['edl']
+    counts: MigrationAcceptanceCounts
+    nativePreflightStatus: Literal['ready','review','blocked']
+    unsupportedLosses: Annotated[list[MigrationAcceptanceLoss],Field(max_length=6)]
+    cutTimingAndSourceBindingMatch: ExactBoolean
+    registeredSourceMetadataMatch: ExactBoolean
+    missingRequirements: Annotated[list[Literal['native_preflight','cut_count','source_count','effect_cut_count',
+        'cut_timing_source_binding','registered_source_metadata','required_loss_absence']],Field(max_length=7)]
+    decision: Literal['requirements_missing','needs_user_approval']
+    userAcceptanceRecorded: Literal[False]
+    externalHostVerified: Literal[False]
+    mediaOpened: Literal[False]
+    exported: Literal[False]
+
+
 class ApprovedProjectMigrationSummary(TypedDict):
     kind:Literal['cut-studio-native-migration-summary']
     version:Literal[1]
@@ -6129,6 +6164,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_migration_acceptance_preflight': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_MIGRATION_ACCEPTANCE_ARGUMENTS'),
         'get_approved_project_migration_summary': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PROJECT_MIGRATION_ARGUMENTS'),
         'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6775,6 +6812,7 @@ def create_server(
     allow_premiere_uxp_manifest=False,
     allow_mogrt_declarations=False,
     allow_psd_structure=False,
+    allow_migration_acceptance=False,
     allow_project_migration_summary=False,
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
@@ -7085,6 +7123,7 @@ def create_server(
         allow_premiere_uxp_manifest,
         allow_mogrt_declarations,
         allow_psd_structure,
+        allow_migration_acceptance,
         allow_project_migration_summary,
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
@@ -7248,6 +7287,7 @@ def create_server(
         'Cut Studio Approved PSB Composite Import' if allow_psb_composite else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved Migration Acceptance Preflight' if allow_migration_acceptance else
         'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
         'Cut Studio Approved MOGRT Declarations' if allow_mogrt_declarations else
         'Cut Studio Approved PSD Structure' if allow_psd_structure else
@@ -7957,6 +7997,16 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_migration_acceptance:
+        from mcp_migration_acceptance import ApprovedMigrationAcceptanceStore
+        if not isinstance(store,ApprovedMigrationAcceptanceStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_migration_acceptance_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedMigrationAcceptance:
+            """Compare approved operator requirements, native EDL omission flags and two saved snapshots; never accept a migration or open media."""
+            try:return store.get_approved_migration_acceptance_preflight(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_project_migration_summary:
@@ -11236,6 +11286,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-migration-acceptance',nargs=4,action='append',metavar=('STAGED_TOKEN','CHECKLIST_SHA256','ORIGINAL_SHA256','REOPENED_SHA256'),
+                       help='Compare exact staged native NDF EDL migration requirements and snapshots; no acceptance or host proof.')
     modes.add_argument('--approve-project-migration-summary',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Native migration summary for an exact private old title-only snapshot, no copy.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12043,6 +12095,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_migration_acceptance is not None:
+            from mcp_migration_acceptance import ApprovedMigrationAcceptanceStore
+            if len(args.approve_migration_acceptance)!=1:raise ReadFault('INVALID_MIGRATION_ACCEPTANCE_APPROVAL')
+            store=ApprovedMigrationAcceptanceStore(args.data_root,tuple(args.approve_migration_acceptance[0]))
         elif args.approve_project_migration_summary is not None:
             from mcp_approved_project_migration import ApprovedProjectMigrationStore
             if len(args.approve_project_migration_summary)!=1:raise ReadFault('INVALID_PROJECT_MIGRATION_APPROVAL')
@@ -13260,6 +13316,7 @@ def main():
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
                       allow_mogrt_declarations=args.approve_mogrt_declarations is not None,
                       allow_psd_structure=args.approve_psd_structure is not None,
+                      allow_migration_acceptance=args.approve_migration_acceptance is not None,
                       allow_project_migration_summary=args.approve_project_migration_summary is not None,
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,

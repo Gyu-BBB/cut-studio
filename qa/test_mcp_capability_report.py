@@ -36,7 +36,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-native-stabilization','--approve-native-mask-track','--approve-native-similarity-track','--approve-native-polygon-track','--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-effect-package-policy',
-    '--approve-project-migration-summary',
+    '--approve-project-migration-summary','--approve-migration-acceptance',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview', '--approve-cube-diagnostics','--approve-visual-preset-batch','--approve-premiere-uxp-manifest','--approve-photoshop-uxp-manifest','--approve-mogrt-declarations','--approve-psd-structure',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
@@ -97,6 +97,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-psd-composite-import':('a'*32,'1'*64),
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-project-migration-summary':('1'*32,'2'*64),
+                '--approve-migration-acceptance':('1'*32,'2'*64,'3'*64,'4'*64),
                 '--approve-premiere-uxp-manifest':('1'*32,'2'*64),
                 '--approve-mogrt-declarations':('1'*32,'2'*64),
                 '--approve-psd-structure':('1'*32,'2'*64),
