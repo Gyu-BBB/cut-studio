@@ -12,7 +12,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-psd-pixel-layers',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
-    '--approve-atn-posterize',
+    '--approve-atn-posterize', '--approve-offline-source-readiness',
     '--approve-abr-layout',
     '--approve-psd16-source-layer',
     '--approve-psb-composite-import',
@@ -102,6 +102,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-cube-diagnostics':('1'*32,'2'*64),
                 '--approve-grd-preview':('1'*32,'2'*64),
                 '--approve-atn-posterize':('1'*32,'2'*64),
+                '--approve-offline-source-readiness':('1'*32,'2'*64),
                 '--approve-abr-layout':('1'*32,'2'*64),
                 '--approve-pat-layout':('1'*32,'2'*64),
                 '--approve-ase-palette':('1'*32,'2'*64),

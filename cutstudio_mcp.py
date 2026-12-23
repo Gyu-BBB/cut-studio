@@ -5588,6 +5588,24 @@ class ApprovedGRDPreview(TypedDict):
     registeredInEditor: Literal[False]
 
 
+class ApprovedOfflineSourceReadiness(TypedDict):
+    kind: Literal['approved_offline_source_readiness']
+    sourceFormat: Literal[2]
+    sourceFiles: Annotated[int,Field(strict=True,ge=1,le=599)]
+    fixedWorkerSources: Annotated[int,Field(strict=True,ge=1,le=50)]
+    nativeDataAdapters: Annotated[int,Field(strict=True,ge=0,le=50)]
+    archiveIntegrityVerified: Literal[True]
+    currentCommittedTreeMatched: Literal[True]
+    publisherSignatureVerified: Literal[False]
+    bundledRuntime: Literal[False]
+    installed: Literal[False]
+    runtimeTested: Literal[False]
+    requiresPython310Plus: Literal[True]
+    requiresPreparedFFmpegFFprobe: Literal[True]
+    optionalNodeForDataAdapters: Annotated[bool,Field(strict=True)]
+    optionalCompilerForNativeImageWorker: Literal[True]
+
+
 class ApprovedATNPosterize(TypedDict):
     kind: Literal['approved_atn_posterize_preflight']
     version: Literal[16]
@@ -5799,6 +5817,8 @@ class ScopedToolServer(MCPServer):
         'inspect_native_workspace_resize': (TypeAdapter(ResizeArguments),ResizeArguments.__required_keys__, 'INVALID_WORKSPACE_RESIZE_ARGUMENTS'),
         'search_native_commands': (TypeAdapter(CommandSearchArguments),
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
+        'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_ATN_POSTERIZE_ARGUMENTS'),
         'get_approved_abr_layout': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6398,6 +6418,7 @@ def create_server(
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
+    allow_offline_source_readiness=False,
     allow_atn_posterize=False,
     allow_abr_layout=False,
     allow_pat_layout=False,
@@ -6689,6 +6710,7 @@ def create_server(
         allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
+        allow_offline_source_readiness,
         allow_atn_posterize,
         allow_abr_layout,
         allow_pat_layout,
@@ -6842,6 +6864,7 @@ def create_server(
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
+        'Cut Studio Approved Offline Source Readiness' if allow_offline_source_readiness else
         'Cut Studio Approved ATN Posterize' if allow_atn_posterize else
         'Cut Studio Approved ABR Layout' if allow_abr_layout else
         'Cut Studio Approved PAT Layout' if allow_pat_layout else
@@ -7591,6 +7614,16 @@ def create_server(
                                      opacity_percent:GRDOpacity)->ApprovedGRDPreview:
             """Inspect exact staged linear GRD endpoints and native application geometry without registering a layer."""
             try:return store.get_approved_grd_preview(approval_id,width,height,angle,opacity_percent)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_offline_source_readiness:
+        from mcp_approved_offline_source import ApprovedOfflineSourceStore
+        if not isinstance(store,ApprovedOfflineSourceStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_offline_source_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineSourceReadiness:
+            """Check one approved native v2 source ZIP against current committed source; never install, launch or disclose contents."""
+            try:return store.get_approved_offline_source_readiness(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_atn_posterize:
@@ -10615,6 +10648,8 @@ def main():
                        help='Inspect one exact staged normalized 3D LUT (up to 4^3 / 4 KiB) and a single RGB8 sample.')
     modes.add_argument('--approve-grd-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect exact staged simple linear two-endpoint RGB and alpha GRD (up to 4 KiB).')
+    modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
     modes.add_argument('--approve-atn-posterize',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only one exact private staged tiny native ATN posterize translation.')
     modes.add_argument('--approve-abr-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11385,6 +11420,10 @@ def main():
             from mcp_grd_preview import ApprovedGRDPreviewStore
             if len(args.approve_grd_preview)!=1:raise ReadFault('INVALID_GRD_PREVIEW_APPROVAL')
             store=ApprovedGRDPreviewStore(args.data_root,tuple(args.approve_grd_preview[0]))
+        elif args.approve_offline_source_readiness is not None:
+            from mcp_approved_offline_source import ApprovedOfflineSourceStore
+            if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
+            store=ApprovedOfflineSourceStore(args.data_root,tuple(args.approve_offline_source_readiness[0]))
         elif args.approve_atn_posterize is not None:
             from mcp_approved_atn_posterize import ApprovedATNPosterizeStore
             if len(args.approve_atn_posterize)!=1:raise ReadFault('INVALID_ATN_POSTERIZE_APPROVAL')
@@ -12533,6 +12572,7 @@ def main():
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
+                      allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
