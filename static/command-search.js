@@ -15,6 +15,22 @@
     ['export-format-open',['내보내기 설정','Export settings'],'출력 포맷 output format'],
   ];
   const normalized=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  // Shared data-only search. Live media and actual control availability remain
+  // in mount(); the opt-in local catalog accepts only a declared static scope.
+  const choice=(id,labels,extra)=>({id,labels,search:normalized([...labels,extra].join(' '))});
+  const controlRows=available=>general.filter(([id])=>available(id))
+    .map(([id,labels,extra])=>choice('control:'+id,labels,extra));
+  const effectRows=effects=>effects.map(({type,labels,aliases})=>
+    choice('effect:'+type,[copy.ko.effect+': '+labels[0],copy.en.effect+': '+labels[1]],aliases));
+  function matching(rows,rawQuery){
+    const query=normalized(rawQuery);
+    return rows.filter(item=>!query||query.split(' ').every(word=>item.search.includes(word))).slice(0,40);
+  }
+  function searchStatic(language,query,availableControls,effects){
+    const ids=new Set(availableControls);
+    return matching([...controlRows(id=>ids.has(id)),...effectRows(effects)],query)
+      .map(({id,labels})=>({id,label:labels[language==='en'?1:0]}));
+  }
   function mount({getAssets,openAsset,addAsset,getEffects,addEffect}){
     const button=document.getElementById('command-search-open');
     const dialog=document.getElementById('command-search-dialog');
@@ -26,18 +42,17 @@
     const translated=labels=>labels[language()==='en'?1:0];
     let previous=null,rows=[],active=0;
     function getChoices(){
-      const choices=[];
-      const add=(id,labels,extra,run)=>choices.push({id,name:translated(labels),search:normalized([...labels,extra].join(' ')),run});
-      for(const [id,labels,extra] of general){
+      const choices=controlRows(id=>{
         const control=document.getElementById(id);
-        if(control&&!control.disabled&&!control.hidden)add('control:'+id,labels,extra,()=>control.click());
-      }
+        return control&&!control.disabled&&!control.hidden;
+      }).map(row=>({...row,run:()=>document.getElementById(row.id.slice(8))?.click()}));
+      const add=(id,labels,extra,run)=>choices.push({...choice(id,labels,extra),run});
       for(const {id,name} of getAssets()){
         add('source:'+id,[copy.ko.assetOpen+': '+name,copy.en.assetOpen+': '+name],'소스 열기 open source select asset',()=>openAsset(id));
         add('asset:'+id,[copy.ko.assetAdd+': '+name,copy.en.assetAdd+': '+name],'배치 insert asset place',()=>addAsset(id));
       }
-      for(const {type,labels,aliases} of getEffects()){
-        add('effect:'+type,[copy.ko.effect+': '+labels[0],copy.en.effect+': '+labels[1]],aliases,()=>addEffect(type));
+      for(const row of effectRows(getEffects())){
+        choices.push({...row,run:()=>addEffect(row.id.slice(7))});
       }
       return choices;
     }
@@ -55,12 +70,11 @@
       else list.querySelector('button[aria-current]')?.scrollIntoView({block:'nearest'});
     }
     function refresh(){
-      const query=normalized(input.value);
-      rows=getChoices().filter(item=>!query||query.split(' ').every(word=>item.search.includes(word))).slice(0,40);
+      rows=matching(getChoices(),input.value);
       list.replaceChildren();
       for(const [i,item] of rows.entries()){
         const li=document.createElement('li'),result=document.createElement('button');
-        result.type='button';result.dataset.commandId=item.id;result.textContent=item.name;
+        result.type='button';result.dataset.commandId=item.id;result.textContent=translated(item.labels);
         result.addEventListener('focus',()=>setActive(i));
         result.addEventListener('click',()=>execute(item.id));
         li.append(result);list.append(li);
@@ -104,5 +118,5 @@
     window.addEventListener('cutstudio:language',()=>{translate();if(dialog.open)refresh();});
     translate();
   }
-  window.CutStudioCommands=Object.freeze({mount});
+  window.CutStudioCommands=Object.freeze({mount,searchStatic});
 })();
