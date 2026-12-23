@@ -34,6 +34,7 @@ NATIVE_ENTRYPOINTS={'native_tone.py','apple_eq_local.py','apple_au_seatbelt.py',
 NATIVE_ADAPTERS={
     'mcp_approved_abr_layout.py':'native/abr-layout.cjs',
     'mcp_approved_atn_posterize.py':'native/atn-posterize-inspect.cjs',
+    'mcp_approved_premiere_preset.py':'native/premiere-preset-diagnostic.cjs',
     'mcp_command_catalog.py':'native/command-catalog.cjs',
     'mcp_brush_pressure.py':'native/brush-pressure.cjs',
     'mcp_shortcut_route.py':'native/shortcut-route.cjs',
@@ -46,6 +47,7 @@ NATIVE_ADAPTERS={
 ADAPTER_BROWSER_SOURCES={
     'mcp_approved_abr_layout.py':{'static/abr-brush.js'},
     'mcp_approved_atn_posterize.py':{'static/atn-inspect.js'},
+    'mcp_approved_premiere_preset.py':{'static/premiere-preset-inspect.js'},
     'mcp_command_catalog.py':{'static/fx-stack.js','static/command-search.js'},
     'mcp_brush_pressure.py':{'static/brush-tip.js'},
     'mcp_shortcut_route.py':{'static/keyboard-shortcuts.js'},

@@ -5673,6 +5673,21 @@ class ApprovedOfflineSourceReadiness(TypedDict):
     optionalCompilerForNativeImageWorker: Literal[True]
 
 
+class ApprovedPremierePresetDiagnostic(TypedDict):
+    kind:Literal['approved_premiere_preset_diagnostic']
+    presetCount:int
+    knownMotionCount:int
+    knownSpherizeCount:int
+    otherVideoEffectCount:int
+    unsupportedEffectCount:int
+    parameterCount:int
+    animatedParameterCount:int
+    unsupportedParameterCount:int
+    opaqueEffectCount:int
+    rawUnitsUnverified:Literal[True]
+    applied:Literal[False]
+
+
 class ApprovedATNPosterize(TypedDict):
     kind: Literal['approved_atn_posterize_preflight']
     version: Literal[16]
@@ -5895,6 +5910,8 @@ class ScopedToolServer(MCPServer):
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
         'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
+        'get_approved_premiere_preset_diagnostic': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_ATN_POSTERIZE_ARGUMENTS'),
         'get_approved_abr_layout': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6499,6 +6516,7 @@ def create_server(
     allow_grd_preview=False,
     allow_offline_source_readiness=False,
     allow_atn_posterize=False,
+    allow_premiere_preset_diagnostic=False,
     allow_abr_layout=False,
     allow_pat_layout=False,
     allow_ase_palette=False,
@@ -6796,6 +6814,7 @@ def create_server(
         allow_grd_preview,
         allow_offline_source_readiness,
         allow_atn_posterize,
+        allow_premiere_preset_diagnostic,
         allow_abr_layout,
         allow_pat_layout,
         allow_ase_palette,
@@ -7740,6 +7759,16 @@ def create_server(
         def get_approved_offline_source_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineSourceReadiness:
             """Check one approved native v2 source ZIP against current committed source; never install, launch or disclose contents."""
             try:return store.get_approved_offline_source_readiness(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_preset_diagnostic:
+        from mcp_approved_premiere_preset import ApprovedPremierePresetStore
+        if not isinstance(store,ApprovedPremierePresetStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_preset_diagnostic(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremierePresetDiagnostic:
+            """Count known identifiers and unsupported kinds in one exact tiny staged preset, never apply or infer units."""
+            try:return store.get_approved_premiere_preset_diagnostic(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_atn_posterize:
@@ -10797,6 +10826,8 @@ def main():
                        help='Inspect exact staged simple linear two-endpoint RGB and alpha GRD (up to 4 KiB).')
     modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
+    modes.add_argument('--approve-premiere-preset-diagnostic',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect counts only from one exact private tiny .prfpset file.')
     modes.add_argument('--approve-atn-posterize',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only one exact private staged tiny native ATN posterize translation.')
     modes.add_argument('--approve-abr-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11588,6 +11619,10 @@ def main():
             from mcp_approved_offline_source import ApprovedOfflineSourceStore
             if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
             store=ApprovedOfflineSourceStore(args.data_root,tuple(args.approve_offline_source_readiness[0]))
+        elif args.approve_premiere_preset_diagnostic is not None:
+            from mcp_approved_premiere_preset import ApprovedPremierePresetStore
+            if len(args.approve_premiere_preset_diagnostic)!=1:raise ReadFault('INVALID_PREMIERE_PRESET_APPROVAL')
+            store=ApprovedPremierePresetStore(args.data_root,tuple(args.approve_premiere_preset_diagnostic[0]))
         elif args.approve_atn_posterize is not None:
             from mcp_approved_atn_posterize import ApprovedATNPosterizeStore
             if len(args.approve_atn_posterize)!=1:raise ReadFault('INVALID_ATN_POSTERIZE_APPROVAL')
@@ -12742,6 +12777,7 @@ def main():
                       allow_grd_preview=args.approve_grd_preview is not None,
                       allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
+                      allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,

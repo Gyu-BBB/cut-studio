@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PremiereData Version="3">
+ <Tree ObjectRef="1"/>
+ <Tree ObjectID="1" ClassID="177f2841-dd5b-43bd-9d9a-79e231bd47dd" Version="1"><RootBin ObjectRef="2"/></Tree>
+ <BinTreeItem ObjectID="2" ClassID="5e0f46fa-384f-4c09-bc53-0b8e2b7005b5" Version="4">
+  <TreeItemBase><Name>Root</Name></TreeItemBase><Items><Item Index="0" ObjectRef="3"/></Items>
+ </BinTreeItem>
+ <TreeItem ObjectID="3" ClassID="025f59ac-1f29-42c0-9897-ada1059bd547" Version="3">
+  <TreeItemBase><Name>Synthetic clip effect</Name><Data ObjectRef="4"/></TreeItemBase>
+ </TreeItem>
+ <FilterPresetItem ObjectID="4" ClassID="e56c9ba0-91cb-4f21-9174-c1b52448c6c9" Version="2">
+  <FilterPresets><FilterPreset Index="0" ObjectRef="5"/></FilterPresets>
+ </FilterPresetItem>
+ <FilterPreset ObjectID="5" ClassID="ee52a7d2-069e-47f7-aa30-e3e3286b65a3" Version="3">
+  <Component ObjectRef="6"/><FilterMatchName>AE.ADBE Motion</FilterMatchName><Type>2</Type><AnchorInPoint>0</AnchorInPoint>
+  <AnchorOutPoint>254016000000</AnchorOutPoint>
+ </FilterPreset>
+ <VideoFilterComponent ObjectID="6" ClassID="d10da199-beea-4dd1-b941-ed3a78766d50" Version="7">
+  <MatchName>AE.ADBE Motion</MatchName><PremiereFilterPrivateData>PRIVATE_OPAQUE</PremiereFilterPrivateData>
+  <Component><Params><Param Index="0" ObjectRef="7"/></Params><DisplayName>Motion</DisplayName><Bypass>false</Bypass></Component>
+ </VideoFilterComponent>
+ <VideoComponentParam Version="9" ObjectID="7">
+  <Name>Rotation</Name><UnitsString>°</UnitsString><CurrentValue>30.</CurrentValue><IsTimeVarying>true</IsTimeVarying>
+  <Keyframes>0,0.,5,0,0,1,0,1;254016000000,30.,5,0,0,1,0,1;</Keyframes>
+ </VideoComponentParam>
+ <Unused ObjectID="8"><Label>IGNORED_LABEL</Label></Unused>
+</PremiereData>

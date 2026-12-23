@@ -60,7 +60,10 @@ window.CutStudioPremierePreset=(()=>{
     const body=input.replace(/^\uFEFF?/,'').replace(/^<\?xml\s+version=["']1\.0["']\s+encoding=["']UTF-8["']\s*\?>/i,'');
     // Reject instructions and declarations before XML decode. Comments/CDATA are not needed for this subset.
     if(/<\?|<!|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body))fail('UNSUPPORTED');
-    const doc=new DOMParser().parseFromString(body,'application/xml'),root=doc.documentElement;
+    const doc=new DOMParser().parseFromString(body,'application/xml');
+    return parseTree(doc.documentElement);
+  }
+  function parseTree(root){
     if(root?.tagName!=='PremiereData'||root.getAttribute('Version')!=='3')fail('UNSUPPORTED');
     let count=0;
     function guard(node,d){
@@ -150,6 +153,28 @@ window.CutStudioPremierePreset=(()=>{
     return {version:3,presets};
   }
 
+  // Exact recognized match identifiers from the existing native inspector
+  // fixtures only; recognition does NOT assert parameter unit or Adobe parity.
+  function summarize(plan){
+    const row={kind:'approved_premiere_preset_diagnostic',presetCount:plan.presets.length,knownMotionCount:0,
+      knownSpherizeCount:0,otherVideoEffectCount:0,unsupportedEffectCount:0,
+      parameterCount:0,animatedParameterCount:0,unsupportedParameterCount:0,opaqueEffectCount:0,
+      rawUnitsUnverified:true,applied:false};
+    for(const preset of plan.presets)for(const fx of preset.effects){
+      if(fx.kind!=='video'){row.unsupportedEffectCount++;continue;}
+      if(fx.matchName==='AE.ADBE Motion')row.knownMotionCount++;
+      else if(fx.matchName==='AE.ADBE Spherize')row.knownSpherizeCount++;
+      else row.otherVideoEffectCount++;
+      if(fx.hasOpaqueData)row.opaqueEffectCount++;
+      for(const parameter of fx.parameters){
+        row.parameterCount++;
+        if(parameter.animated)row.animatedParameterCount++;
+        if(parameter.kind==='unsupported'||parameter.value===null||parameter.keyframes===null)row.unsupportedParameterCount++;
+      }
+    }
+    return row;
+  }
+
   function mount(){
     const $=name=>document.getElementById('prfpset-'+name);
     const panel=$('dialog'),picker=$('file'),status=$('status'),report=$('report');
@@ -171,6 +196,12 @@ window.CutStudioPremierePreset=(()=>{
         if(ticket!==generation||!panel.open)return;
         status.textContent=tr('읽기 전용. 프리셋 '+plan.presets.length+'개. 적용하지 않았어요.',
           'Read-only. '+plan.presets.length+' presets. Nothing applied.');
+        const counts=summarize(plan),known=counts.knownMotionCount+counts.knownSpherizeCount,
+          other=counts.otherVideoEffectCount+counts.unsupportedEffectCount;
+        const summary=el('p',tr('알려진 효과 '+known+'개 · 기타 또는 미지원 '+other+'개 · 단위 미검증',
+          'Recognized effects: '+known+' · Other or unsupported: '+other+' · Units unverified'));
+        summary.className='prfpset-diagnostic';summary.dataset.diagnostic=JSON.stringify(counts);
+        report.append(summary);
         for(const preset of plan.presets){
           const section=el('details');section.append(el('summary',preset.name||tr('이름 없는 프리셋','Unnamed preset')));
           for(const fx of preset.effects){
@@ -208,5 +239,5 @@ window.CutStudioPremierePreset=(()=>{
       }
     });
   }
-  return Object.freeze({parse,mount});
+  return Object.freeze({parse,parseTree,summarize,mount});
 })();
