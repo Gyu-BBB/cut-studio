@@ -91,3 +91,32 @@ definition.json member and does not open project.aegraphic or thumbnails.
 Run the official sample regression with
 `CUT_STUDIO_ADOBE_MOGRT_COLOR=/path/to/miami_moon_intromogrt.zip
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mogrt_color_browser.cjs`.
+
+## Exact staged MCP declaration assessment (PST-05 partial)
+
+A private owner-staged synthetic or otherwise authorized tiny archive (16 KiB
+maximum) at `mcp-media-import/<32-hex-token>.mogrt` can be assessed using
+`--approve-mogrt-declarations TOKEN SHA256` and the single
+`get_approved_mogrt_declarations(approval_id)` tool. It calls the existing native
+definition-only parser and reports declaration counts, plain-title eligibility,
+selectable opaque swatch count, and counts of unsupported controls and declared
+dependencies. Text, labels, fonts, values, media paths, and archive contents are
+not returned. No extraction, AE-project opening, code execution, dependency
+installation, project mutation, or Adobe-host rendering occurs. Exact digest and
+private ordinary-file checks are mandatory.
+
+A native Mac Chrome synthetic test compares the real picker's title and swatch
+option counts with the official SDK assessment, then manually chooses the swatch,
+creates a native title, saves/reopens, edits its text, and decodes the native PNG.
+The MCP operation itself does not create a title: native title creation currently
+chooses the first installed browser font and available visual track at the
+current live playhead, not a shared saved-project planner with an approved font,
+placement and revision. Arbitrary template names or text are never taken from
+the assessment tool output as edit instructions. Adobe MOGRT editing/rendering
+and general MCP creation of a native title from a template remain unverified.
+
+```sh
+PYTHONPATH=.:qa python -B -m unittest qa.test_mcp_mogrt_declarations qa.test_mogrt_inspect
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
+  node qa/test_mcp_mogrt_declarations_browser.cjs
+```

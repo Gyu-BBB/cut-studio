@@ -26,7 +26,7 @@
     picker.value='';notice.textContent='';report.replaceChildren();dialog.showModal();
   });
   by('mogrt-close').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('close',abort);
+  dialog.addEventListener('close',()=>{if(!dialog.open)abort();});
   picker.addEventListener('change',async()=>{
     abort();report.replaceChildren();const file=picker.files[0];picker.value='';
     if(!file)return;

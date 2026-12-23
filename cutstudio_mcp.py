@@ -5431,6 +5431,23 @@ class PremiereUXPManifestAssessment(TypedDict):
     permissionsGranted: Literal[False]
 
 
+class MogrtDeclarationAssessment(TypedDict):
+    kind: Literal['mogrt_declaration_assessment']
+    apiVersion: Literal['1.5','1.7']
+    controlCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    nativePlainTitleCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    opaqueSwatchCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    unsupportedControlCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    sliderCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    declaredFontCount: int
+    declaredEffectCount: int
+    declaredFileTypeCount: int
+    declaredRendererCount: int
+    directCompatibility: Literal['unsupported']
+    executionAttempted: Literal[False]
+    projectWritten: Literal[False]
+
+
 class PhotoshopUXPManifestAssessment(TypedDict):
     kind: Literal['photoshop_uxp_manifest_assessment']
     host: Literal['PS']
@@ -5816,6 +5833,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
         'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
+        'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_MOGRT_DECLARATIONS_ARGUMENTS'),
         'get_approved_photoshop_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6433,6 +6452,7 @@ def create_server(
     allow_edl=False,
     allow_package=False,
     allow_premiere_uxp_manifest=False,
+    allow_mogrt_declarations=False,
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
@@ -6726,6 +6746,7 @@ def create_server(
         allow_edl,
         allow_package,
         allow_premiere_uxp_manifest,
+        allow_mogrt_declarations,
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
@@ -6881,6 +6902,7 @@ def create_server(
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
+        'Cut Studio Approved MOGRT Declarations' if allow_mogrt_declarations else
         'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
@@ -7565,6 +7587,16 @@ def create_server(
         def get_approved_premiere_uxp_manifest(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->PremiereUXPManifestAssessment:
             """Inspect one exact staged Premiere v5 manifest declaration without granting permissions or running UXP."""
             try:return store.get_approved_premiere_uxp_manifest(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_mogrt_declarations:
+        from mcp_mogrt_declarations import ApprovedMogrtDeclarationStore
+        if not isinstance(store,ApprovedMogrtDeclarationStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_mogrt_declarations(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->MogrtDeclarationAssessment:
+            """Inspect one approved tiny MOGRT definition; return native plain-title and swatch eligibility counts, never text or code."""
+            try:return store.get_approved_mogrt_declarations(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_photoshop_uxp_manifest:
@@ -10672,6 +10704,8 @@ def main():
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
+    modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged tiny MOGRT definition; no AE project open or project write.')
     modes.add_argument('--approve-photoshop-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11438,6 +11472,10 @@ def main():
             from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
             if len(args.approve_premiere_uxp_manifest)!=1:raise ReadFault('INVALID_PREMIERE_UXP_MANIFEST_APPROVAL')
             store=ApprovedPremiereUXPManifestStore(args.data_root,tuple(args.approve_premiere_uxp_manifest[0]))
+        elif args.approve_mogrt_declarations is not None:
+            from mcp_mogrt_declarations import ApprovedMogrtDeclarationStore
+            if len(args.approve_mogrt_declarations)!=1:raise ReadFault('INVALID_MOGRT_DECLARATIONS_APPROVAL')
+            store=ApprovedMogrtDeclarationStore(args.data_root,tuple(args.approve_mogrt_declarations[0]))
         elif args.approve_photoshop_uxp_manifest is not None:
             from mcp_photoshop_uxp_manifest import ApprovedPhotoshopUXPManifestStore
             if len(args.approve_photoshop_uxp_manifest)!=1:raise ReadFault('INVALID_PHOTOSHOP_UXP_MANIFEST_APPROVAL')
@@ -12608,6 +12646,7 @@ def main():
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
+                      allow_mogrt_declarations=args.approve_mogrt_declarations is not None,
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
