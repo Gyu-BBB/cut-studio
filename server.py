@@ -2471,7 +2471,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'project':fractional_project.open_project(DATA,match[1])})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-149'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-150'})
             if route in ('/api/assets/apple-eq','/api/assets/apple-highpass','/api/assets/apple-dynamics'):
                 import apple_au_capability
                 return self.payload(200,apple_au_capability.report(route.rsplit('apple-',1)[-1]))
