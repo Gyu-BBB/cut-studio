@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from offline_runtime_manifest import verify
 
 
-def check():
+def check(on_valid=None):
     with tempfile.TemporaryDirectory(prefix='cut-runtime-static-') as tmp:
         scratch = Path(tmp).resolve()
         bundle = scratch / 'bundle'
@@ -69,6 +69,8 @@ def check():
         assert receipt['status']=='static_manifest_and_closure_verified',receipt
         assert receipt['pinned_files']==10 and receipt['mach_o_files']==5 and receipt['static_edges']==4, receipt
         assert not receipt['independent_runtime_verified'] and not receipt['redistribution_rights_verified']
+        if on_valid is not None:
+            on_valid(scratch,bundle,valid)
         blocked = {}
 
         def reject(name, doc, expected):
