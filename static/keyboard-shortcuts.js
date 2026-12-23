@@ -31,6 +31,23 @@
     if(keys.some(k=>!allowed(k))||new Set(keys).size!==keys.length)return {...defaults};
     return Object.fromEntries(editable.map((action,i)=>[action,keys[i]]));
   }
+  function rowsFor(keys,language,query){
+    const w=copy[language],q=query.trim().toLowerCase();
+    return [...editable.map(action=>[action,printable(keys[action]),true]),...fixed.map(([a,k])=>[a,k,false])]
+      .filter(([action,display])=>!q||[action,copy.ko[action],copy.en[action],display,display.replace('ArrowLeft','←').replace('ArrowRight','→')].join(' ').toLowerCase().includes(q))
+      .map(([action,display,editable])=>({action,display,editable,label:w[action]}));
+  }
+  function validate(keys,action,event){
+    if(!editable.includes(action))return {reason:'fixed',conflict:null};
+    if(['Tab','Escape','Enter'].includes(event.key))return {reason:'reserved',conflict:null};
+    const key=normalize(event);
+    if(!key)return {reason:'invalid',conflict:null};
+    const other=editable.find(a=>a!==action&&keys[a]===key);
+    return other?{reason:'conflict',conflict:other}:{reason:'accepted',conflict:null,next:{...keys,[action]:key}};
+  }
+  if(typeof module==='object'&&module.exports){
+    module.exports=Object.freeze({defaults,editable,allowed,fromStorage,rowsFor,validate});return;
+  }
   let keys={...defaults};
   try{keys=fromStorage(JSON.parse(localStorage.getItem(storageKey)));}catch{}
   function resolve(event){
@@ -59,13 +76,11 @@
       status.textContent=type?words()[type]+(action?words()[action]:''):'';
     }
     function render(focusAction){
-      const w=words(),query=search.value.trim().toLowerCase();
-      const rows=[...editable.map(action=>[action,printable(keys[action]),true]),...fixed.map(([a,k])=>[a,k,false])];
+      const w=words();
+      const rows=rowsFor(keys,document.documentElement.lang==='en'?'en':'ko',search.value);
       items.replaceChildren();
       let focus;
-      for(const [action,display,editable] of rows){
-        const keyTerms=display.replace('ArrowLeft','←').replace('ArrowRight','→');
-        if(query&&![action,copy.ko[action],copy.en[action],display,keyTerms].join(' ').toLowerCase().includes(query))continue;
+      for(const {action,display,editable} of rows){
         const row=document.createElement('li'),name=document.createElement('span'),kbd=document.createElement('kbd'),edit=document.createElement(editable?'button':'span');
         name.textContent=w[action];kbd.textContent=display;
         kbd.dataset.action=action;
@@ -122,11 +137,9 @@
       if(['Shift','Control','Meta','Alt'].includes(event.key))return;
       event.preventDefault();
       if(event.repeat)return;
-      const key=normalize(event);
-      if(!key){say('invalid');return;}
-      const other=editable.find(a=>a!==capturing&&keys[a]===key);
-      if(other){say('conflict',other);return;}
-      apply({...keys,[capturing]:key},'saved',capturing);
+      const result=validate(keys,capturing,event);
+      if(result.reason!=='accepted'){say(result.reason,result.conflict);return;}
+      apply(result.next,'saved',capturing);
     });
     window.addEventListener('cutstudio:language',translate);
     window.addEventListener('storage',e=>{

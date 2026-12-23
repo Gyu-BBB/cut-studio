@@ -197,6 +197,7 @@ MODES=(
     ('--enable-dissolve-preview',('preview_dissolve',),'read_only',False,False,'One exact whole-frame opaque dissolve across an ordinary saved overlap.'),
     ('--enable-wipe-preview',('preview_wipe',),'read_only',False,False,'One exact directional wipe across an ordinary saved overlap.'),
     ('--enable-spatial-transition-preview',('preview_spatial_transition',),'read_only',False,False,'One exact directional push or slide across an ordinary saved overlap.'),
+    ('--enable-shortcut-profile',('inspect_native_shortcut_profile',),'read_only',False,False,'UI-06: bilingual native shortcut search and exact proposed key validation against caller-declared defaults or a complete profile; no live settings or execution.'),
     ('--enable-command-catalog',('search_native_commands',),'read_only',False,False,'Search fixed native bilingual control and effect labels and aliases using declared availability; excludes all project media and live UI state or commands.'),
     ('--enable-transition-catalog',('list_native_transitions',),'read_only',False,False,'Discover native transition types, bilingual labels and frame/format constraints without project or media reads.'),
     ('--enable-color-dip-preview',('preview_color_dip',),'read_only',False,False,'One exact dip to black or white across an ordinary saved overlap.'),

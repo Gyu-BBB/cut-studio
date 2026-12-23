@@ -34,6 +34,7 @@ from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX
 from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
 from transition_catalog import TransitionCatalog, transition_catalog
+from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
 from mcp_command_catalog import (CommandSearchArguments,CommandSearchResult,Language as CommandLanguage,
     Query as CommandQuery,Controls as CommandControls,search_native_commands as native_command_search)
 from mcp_read_store import MAX_SPLIT_BATCH, MAX_TRIM_BATCH, MAX_REDUCE_BATCH, ProjectStore, ReadFault
@@ -5743,6 +5744,7 @@ class ScopedToolServer(MCPServer):
             ApprovedCubeDiagnosticsArguments.__required_keys__, 'INVALID_CUBE_DIAGNOSTICS_ARGUMENTS'),
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
+        'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
         'search_native_commands': (TypeAdapter(CommandSearchArguments),
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6177,6 +6179,7 @@ def create_server(
     allow_duplicate_copy=False,
     allow_capability_report=False,
     allow_transition_catalog=False,
+    allow_shortcut_profile=False,
     allow_command_catalog=False,
     allow_marker_preview=False,
     allow_marker_copy=False,
@@ -6461,6 +6464,7 @@ def create_server(
         allow_duplicate_copy,
         allow_capability_report,
         allow_transition_catalog,
+        allow_shortcut_profile,
         allow_command_catalog,
         allow_marker_preview,
         allow_marker_copy,
@@ -7059,6 +7063,14 @@ def create_server(
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+    if allow_shortcut_profile:
+        @server.tool(annotations=safety)
+        def inspect_native_shortcut_profile(language:CommandLanguage,query:CommandQuery,profile:ProfileInput,
+                                            action:ShortcutAction,proposed_key:ProposedKey,has_modifiers:ExactBoolean)->ShortcutResult:
+            """Search fixed bilingual shortcut rows and validate one proposed binding against an explicit profile. No live settings or command execution."""
+            try:return inspect_shortcut_profile(language,query,profile,action,proposed_key,has_modifiers)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_command_catalog:
         @server.tool(annotations=safety)
@@ -11008,6 +11020,7 @@ def main():
     modes.add_argument('--approve-marker-copy',nargs=4,action='append',
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
+    modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
     modes.add_argument('--enable-command-catalog',action='store_true',
                        help='Enable read-only native static command and effect label search with declared context.')
     modes.add_argument('--enable-transition-catalog',action='store_true',
@@ -12406,6 +12419,7 @@ def main():
                       allow_duplicate_copy=args.approve_duplicate_copy is not None,
                       allow_capability_report=args.enable_capability_report,
                       allow_transition_catalog=args.enable_transition_catalog,
+                      allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_command_catalog=args.enable_command_catalog,
                       allow_marker_preview=args.enable_marker_placement_preview,
                       allow_marker_copy=args.approve_marker_copy is not None,
