@@ -37,3 +37,59 @@ The same uninstalled panel has a separate JSON/preselected-media check on Premie
 4. Any subsequent edit adapter needs a separate trial on a disposable blank sequence: verify duration and half-open edges against independent counts, verify no source ProjectItem duration/state or original media changes, with and without audio, verify no overwrite of an existing sequence, and verify undo and rendered comparison. The current check has no editing command.
 
 Offline only: `node --test qa/test_premiere_uxp_preflight.cjs qa/test_premiere_uxp_handoff.cjs`. Mock success shows metadata mapping, not actual Adobe interoperability.
+
+### Independent synthetic Save As / reopen evidence kit (host testing still blocked)
+
+The original checklist is now executable as a local, offline **evidence
+comparator**. It does not run Premiere, create/edit a .prproj, open project
+content, generate a plugin, or claim compatibility. Prepare a new directory
+and follow the generated instructions on an explicitly authorized disposable
+host when one is available:
+
+```sh
+python -m qa.premiere_host_acceptance prepare /path/to/new-synthetic-fixture
+# Follow README.txt to make only the two synthetic 1280x720 / 30 fps sources.
+# Capture real original-before.json via the existing read-only UXP panel.
+python -m qa.premiere_host_acceptance record-original /path/to/new-synthetic-fixture 26.5.0+123
+# Actual Save As, edited copy reopen, and original reopen in Premiere manually.
+python -m qa.premiere_host_acceptance verify /path/to/new-synthetic-fixture
+```
+
+Use the actual observed Premiere build instead of the sample build number.
+The utility creates four independent expected manifests for a nonzero record
+offset, nonzero source trim, repeated source and gap, plus a fixed three-frame
+right trim of the middle cut. It compares actual captures by synthetic
+basenames rather than by assigned source IDs, rejects extra/unknown schema
+fields, invalid ticks and substituted trim values, witnesses the original
+project and source bytes **before** authoring a copy, and checks distinct
+files and unchanged hashes after reopening both projects. All evidence names
+are fixed, files are bounded ordinary files, witnesses are never overwritten,
+and evidence file names/contents are not included in error output.
+
+The [official Project.saveAs API](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/project#saveas)
+now explicitly describes the active project/object rebinding to the new copy.
+The checklist therefore requires reopening the original explicitly before
+any independent verification; reusing an existing Project handle is not proof
+of original identity. The [VideoClipTrackItem API](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/videocliptrackitem)
+defines sequence start/end versus source-relative In/Out; frame comparison
+does not rely on ambiguous display timecodes. [SequenceSettings.getVideoFrameRate](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/sequencesettings#getvideoframerate)
+requires 26.2; the kit requires 26.5+ to include the existing selected-media
+preflight prerequisite.
+
+A matching report is **only** matching operator-provided evidence, not
+authenticated host provenance, actual Adobe runtime verification, native
+project format support, effects, markers, audio/PCM, or rendered equivalence.
+The verifier hashes opaque original/copy bytes but never parses their
+contents. Actual replay, import/export of supported media, speed semantics,
+render parity, Adobe effects preset and .prproj roundtrip need licensed host
+availability and separate tests. Do not promote spec rows on this kit alone.
+
+Pure synthetic checker tests use deliberately inert placeholder project
+bytes, verify no overwrite, exact source and record timing, stale original
+or source hashes, changed evidence, old/invalid version, and link rejection.
+Existing adapter mock tests also pass:
+
+```sh
+python -B -m unittest qa.test_premiere_host_acceptance
+node --test qa/test_premiere_uxp_handoff.cjs qa/test_premiere_uxp_preflight.cjs
+```
