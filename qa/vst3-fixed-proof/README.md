@@ -79,3 +79,16 @@ native timeline WAV output, source/receipt tamper refusal, and actual native
 HTTP worker nonzero exit/timeout after valid PCM without publishing anything.
 It does not establish host compatibility of any other plug-in or realtime
 VST3 rendering.
+
+
+MCP: start a dedicated stdio server with `--approve-fixed-vst3-copy ASSET_ID WAV_SHA256 - -`
+only for an operator-owned synthetic registered canonical 48 kHz stereo PCM16 WAV
+with 24,000 frames. Replay requires the prior registered derived asset ID and its
+whole WAV SHA-256 instead of the two dashes; its stored exact native recipe and
+PCM digest must agree. Call `apply_approved_fixed_vst3_copy` with the exact
+source ID and `previous_id: null` (or the approved prior ID). This one-use mode
+returns bounded technical metadata and a new registration ID, not PCM, paths or
+project contents. The same pinned native strict worker and native media
+registration run on private staging; no timeline/project is changed. The prior
+recipe is not applied twice. Requires the separately certified local fixed worker
+and explicit environment opt-in; not a generic VST3 host.

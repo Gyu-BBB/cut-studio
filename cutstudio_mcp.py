@@ -5785,6 +5785,24 @@ class NativeEffectPackagePolicy(TypedDict):
 NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
 
 
+FixedVst3AssetId=Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+
+class ApprovedFixedVst3CopyArguments(TypedDict):
+    source_id:FixedVst3AssetId
+    previous_id:FixedVst3AssetId|None
+
+class ApprovedFixedVst3CopyReceipt(TypedDict):
+    id:FixedVst3AssetId
+    sourceId:FixedVst3AssetId
+    frames:Literal[24000]
+    channels:Literal[2]
+    sampleRate:Literal[48000]
+    bitsPerSample:Literal[24]
+    strictSeatbeltRequired:Literal[True]
+    stateVerified:Literal[True]
+    replay:bool
+
+
 class ApprovedFrei0rVideoCopyReceipt(TypedDict):
     ok:Literal[True]
     kind:Literal['approved_strict_frei0r_video_copy']
@@ -6226,6 +6244,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
+        'apply_approved_fixed_vst3_copy': (TypeAdapter(ApprovedFixedVst3CopyArguments),
+            ApprovedFixedVst3CopyArguments.__required_keys__, 'INVALID_FIXED_VST3_ARGUMENTS'),
         'apply_approved_strict_frei0r_video_copy': (TypeAdapter(ApprovedFrei0rVideoCopyArguments),
             ApprovedFrei0rVideoCopyArguments.__required_keys__, 'INVALID_FREI0R_COPY_ARGUMENTS'),
         'get_frei0r_video_capability': (TypeAdapter(Frei0rVideoCapabilityArguments),
@@ -6865,6 +6885,7 @@ def create_server(
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
+    allow_fixed_vst3_copy=False,
     allow_strict_frei0r_video_copy=False,
     allow_effect_package_policy=False,
     allow_effect_package_manifest=False,
@@ -7177,6 +7198,7 @@ def create_server(
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
+        allow_fixed_vst3_copy,
         allow_strict_frei0r_video_copy,
         allow_effect_package_policy,
         allow_effect_package_manifest,
@@ -7344,6 +7366,7 @@ def create_server(
         'Cut Studio Approved PSD Structure' if allow_psd_structure else
         'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
+        'Cut Studio Approved Fixed VST3 Copy' if allow_fixed_vst3_copy else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
         'Cut Studio Approved Effect Package Policy Preflight' if allow_effect_package_policy else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
@@ -7526,6 +7549,18 @@ def create_server(
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+
+    if allow_fixed_vst3_copy:
+        from mcp_fixed_vst3_copy import ApprovedFixedVst3CopyStore
+        if not isinstance(store,ApprovedFixedVst3CopyStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_fixed_vst3_copy(source_id:FixedVst3AssetId,previous_id:FixedVst3AssetId|None)->ApprovedFixedVst3CopyReceipt:
+            """Create one exact approved synthetic PCM24 copy from fixed certified isolated VST3 gain; optional exact previous recipe replay."""
+            try:return store.apply(source_id,previous_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+        return server
 
     @server.tool(annotations=safety)
     def list_projects(limit:ListLimit=10,after_project_id:ProjectId|None=None)->ProjectPage:
@@ -11382,6 +11417,9 @@ def main():
                        help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
+    modes.add_argument('--approve-fixed-vst3-copy',nargs=4,action='append',
+                       metavar=('ASSET_ID','WAV_SHA256','PREVIOUS_ID_OR_DASH','PREVIOUS_WAV_SHA256_OR_DASH'),
+                       help='One exact owner-approved synthetic PCM16 asset, fixed certified VST3 gain copy only; use two dashes for initial copy.')
     modes.add_argument('--approve-strict-frei0r-video-copy',nargs=6,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='One approved short strict Seatbelt Invert0r native video copy only.')
@@ -12201,6 +12239,10 @@ def main():
             from mcp_approved_project_migration import ApprovedProjectMigrationStore
             if len(args.approve_project_migration_summary)!=1:raise ReadFault('INVALID_PROJECT_MIGRATION_APPROVAL')
             store=ApprovedProjectMigrationStore(args.data_root,tuple(args.approve_project_migration_summary[0]))
+        elif args.approve_fixed_vst3_copy is not None:
+            from mcp_fixed_vst3_copy import ApprovedFixedVst3CopyStore
+            if len(args.approve_fixed_vst3_copy)!=1:raise ReadFault('INVALID_FIXED_VST3_APPROVAL')
+            store=ApprovedFixedVst3CopyStore(args.data_root,tuple(args.approve_fixed_vst3_copy[0]))
         elif args.approve_strict_frei0r_video_copy is not None:
             from mcp_approved_frei0r_video_copy import ApprovedFrei0rVideoCopyStore
             if len(args.approve_strict_frei0r_video_copy)!=1:raise ReadFault('INVALID_FREI0R_COPY_APPROVAL')
@@ -13420,6 +13462,7 @@ def main():
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
+                      allow_fixed_vst3_copy=args.approve_fixed_vst3_copy is not None,
                       allow_strict_frei0r_video_copy=args.approve_strict_frei0r_video_copy is not None,
                       allow_effect_package_policy=args.approve_effect_package_policy is not None,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
