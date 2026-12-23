@@ -5305,6 +5305,22 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+class PremiereUXPManifestAssessment(TypedDict):
+    kind: Literal['premiere_uxp_manifest_assessment']
+    host: Literal['premierepro']
+    manifestVersion: Literal[5]
+    directCompatibility: Literal['unsupported']
+    minimumHostVersion: Annotated[str,Field(strict=True,pattern=r'^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')]
+    panelCount: Annotated[int,Field(strict=True,ge=0,le=4)]
+    commandCount: Annotated[int,Field(strict=True,ge=0,le=4)]
+    localFilesDeclared: Literal['not_declared','plugin','request','fullAccess']
+    networkDeclared: Literal['not_declared','all','listed']
+    listedDomainCount: Annotated[int,Field(strict=True,ge=0,le=8)]
+    alternative: Literal['saved_native_timeline_read_only']
+    executionAttempted: Literal[False]
+    permissionsGranted: Literal[False]
+
+
 class ValidVisualPresetBatchRow(TypedDict):
     slot: Annotated[int,Field(strict=True,ge=1,le=6)]
     status: Literal['valid']
@@ -5601,6 +5617,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
         'get_approved_effect_package_manifest': (TypeAdapter(EffectPackageManifestArguments),
@@ -6189,6 +6207,7 @@ def create_server(
     allow_offline_fcpxml=False,
     allow_edl=False,
     allow_package=False,
+    allow_premiere_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
@@ -6466,6 +6485,7 @@ def create_server(
         allow_offline_fcpxml,
         allow_edl,
         allow_package,
+        allow_premiere_uxp_manifest,
         allow_visual_preset_batch,
         allow_effect_package_manifest,
         allow_cube_diagnostics,
@@ -6612,6 +6632,7 @@ def create_server(
         'Cut Studio Approved PSB Composite Import' if allow_psb_composite else
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
+        'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
@@ -7229,6 +7250,16 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_uxp_manifest:
+        from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
+        if not isinstance(store,ApprovedPremiereUXPManifestStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_uxp_manifest(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->PremiereUXPManifestAssessment:
+            """Inspect one exact staged Premiere v5 manifest declaration without granting permissions or running UXP."""
+            try:return store.get_approved_premiere_uxp_manifest(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_visual_preset_batch:
@@ -10219,6 +10250,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
     modes.add_argument('--approve-effect-package-manifest',nargs=2,action='append',metavar=('PACKAGE_ID','NATIVE_REVISION'),
@@ -10946,6 +10979,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_premiere_uxp_manifest is not None:
+            from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
+            if len(args.approve_premiere_uxp_manifest)!=1:raise ReadFault('INVALID_PREMIERE_UXP_MANIFEST_APPROVAL')
+            store=ApprovedPremiereUXPManifestStore(args.data_root,tuple(args.approve_premiere_uxp_manifest[0]))
         elif args.approve_visual_preset_batch is not None:
             from mcp_visual_preset_batch import ApprovedVisualPresetBatchStore
             if len(args.approve_visual_preset_batch)!=1:raise ReadFault('INVALID_VISUAL_PRESET_BATCH_APPROVAL')
@@ -12095,6 +12132,7 @@ def main():
                       allow_psb_composite=args.approve_psb_composite_import is not None,
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
+                      allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,

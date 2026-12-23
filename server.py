@@ -2885,6 +2885,9 @@ class Handler(BaseHTTPRequestHandler):
                     lambda path:inspect_fcpxml_asset(path,deadline),validate))
             if self.path=='/api/exchange/otio/export':
                 return self.payload(200,run_exchange_export('otio',json.loads(self.data(2*1024**2))))
+            if self.path=='/api/exchange/premiere-uxp/assess':
+                import premiere_uxp_manifest as uxp
+                return self.payload(200,uxp.assess(self.data(uxp.MAX_BYTES)))
             if self.path=='/api/exchange/edl/export':
                 return self.payload(200,run_exchange_export('edl',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/edl/inspect-df':

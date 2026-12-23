@@ -81,3 +81,7 @@ primitives and synthetic data. Direct Adobe execution is unsupported.
 Do not count the assessed native substitutes as a Photoshop/Premiere
 runtime, or expand these three cases to CEP, ExtendScript, native binary
 effects, or all third-party UXP packages.
+
+## Premiere manifest-only checker
+
+The Exchange menu's **Inspect Premiere UXP manifest** accepts one small JSON declaration using the simple Premiere v5 shape in the [Adobe manifest reference](https://developer.adobe.com/premiere/uxp/plugins/concepts/manifest/). It counts panels and commands and describes the declared local-file/network permission categories without exposing names, entry files or domains. It does not validate installability, availability of Adobe APIs or safety. The displayed saved Cut Studio timeline reader is a separate partial alternative for reading timeline data, not a plugin replacement. Multi-host, Photoshop, addon, archive, and extended manifest shapes are not inspected by this checker. No Adobe host is used.

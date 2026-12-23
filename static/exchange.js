@@ -135,6 +135,62 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   });
   const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
   const premiereOut=document.createElement('button');premiereOut.type='button';premiereOut.id='premiere-cut-export';list.append(premiereOut);
+  const uxpButton=document.createElement('button');uxpButton.type='button';uxpButton.id='premiere-uxp-assess';list.append(uxpButton);
+  const uxpPicker=document.createElement('input');uxpPicker.type='file';uxpPicker.id='premiere-uxp-manifest-file';
+  uxpPicker.accept='.json,application/json';uxpPicker.hidden=true;host.append(uxpPicker);
+  const uxpDialog=document.createElement('dialog');uxpDialog.id='premiere-uxp-dialog';
+  uxpDialog.setAttribute('aria-labelledby','premiere-uxp-title');
+  uxpDialog.style.cssText='width:min(540px,95vw);background:#1e1f27;color:#e9edf3;border:1px solid #494855;padding:16px';
+  const uxpTitle=document.createElement('h2');uxpTitle.id='premiere-uxp-title';
+  const uxpStatus=document.createElement('p');uxpStatus.id='premiere-uxp-status';uxpStatus.setAttribute('role','status');
+  const uxpReport=document.createElement('ul');uxpReport.id='premiere-uxp-report';
+  const uxpClose=document.createElement('button');uxpClose.type='button';uxpClose.id='premiere-uxp-close';
+  uxpDialog.append(uxpTitle,uxpStatus,uxpReport,uxpClose);document.body.append(uxpDialog);
+  let uxpSerial=0,uxpResult=null;
+  function showUxp(result){
+    uxpReport.replaceChildren();
+    for(const [key,label,value] of [
+      ['minimumHostVersion',tr('최소 Premiere 버전','Minimum Premiere version'),result.minimumHostVersion],
+      ['panelCount',tr('패널','Panels'),result.panelCount],['commandCount',tr('명령','Commands'),result.commandCount],
+      ['localFilesDeclared',tr('선언한 로컬 파일 범위','Declared local file scope'),result.localFilesDeclared],
+      ['networkDeclared',tr('선언한 네트워크 범위','Declared network scope'),result.networkDeclared],
+      ['listedDomainCount',tr('선언한 도메인 수','Declared domain count'),result.listedDomainCount],
+      ['alternative',tr('별도 대안','Separate alternative'),tr('저장된 컷 스튜디오 타임라인 읽기','Read a saved Cut Studio timeline')]
+    ]){
+      const li=document.createElement('li');li.dataset.key=key;li.dataset.value=key==='alternative'?result.alternative:String(value);
+      li.textContent=label+': '+value;uxpReport.append(li);
+    }
+    uxpStatus.dataset.result=result.directCompatibility;
+    uxpStatus.textContent=tr('직접 실행은 지원하지 않아요. 선언만 읽었으며 권한을 허용하지 않았어요.',
+      'Direct execution is unsupported. Only declarations were read; no permissions were granted.');
+  }
+  function uxpWords(){
+    uxpButton.textContent=uxpTitle.textContent=tr('Premiere UXP 매니페스트 검사','Inspect Premiere UXP manifest');
+    uxpClose.textContent=tr('닫기','Close');if(uxpResult)showUxp(uxpResult);
+  }
+  uxpWords();window.addEventListener('cutstudio:language',uxpWords);
+  uxpButton.addEventListener('click',()=>{if(!document.querySelector('dialog[open]'))uxpPicker.click();});
+  uxpClose.addEventListener('click',()=>uxpDialog.close());
+  // A dialog close event is queued; a fast reopen may already be checking a new file.
+  uxpDialog.addEventListener('close',()=>{if(!uxpDialog.open){uxpSerial++;uxpResult=null;}});
+  uxpPicker.addEventListener('change',async()=>{
+    const file=uxpPicker.files?.[0];uxpPicker.value='';if(!file||document.querySelector('dialog[open]'))return;
+    const request=++uxpSerial;uxpResult=null;host.open=false;uxpReport.replaceChildren();
+    uxpStatus.dataset.result='checking';uxpStatus.textContent=tr('검사 중…','Checking…');uxpDialog.showModal();
+    const current=()=>request===uxpSerial&&uxpDialog.open;
+    try{
+      if(!file.name.toLowerCase().endsWith('.json')||!file.size||file.size>4096)throw Error();
+      const body=await file.arrayBuffer();if(!current())return;
+      const result=await api('/api/exchange/premiere-uxp/assess',body,{'Content-Type':'application/json'});
+      if(current()){uxpResult=result;showUxp(result);}
+    }catch{
+      if(current()){
+        uxpStatus.dataset.result='rejected';
+        uxpStatus.textContent=tr('지원하는 Premiere UXP v5 매니페스트 JSON만 검사할 수 있어요.',
+          'This checker only inspects the supported Premiere UXP v5 manifest JSON subset.');
+      }
+    }
+  });
   const premierePicker=document.createElement('input');premierePicker.type='file';premierePicker.id='premiere-cut-file';
   premierePicker.accept='.json,application/json';premierePicker.hidden=true;host.append(premierePicker);
   const premierePanel=document.createElement('dialog');premierePanel.id='premiere-cut-dialog';premierePanel.setAttribute('aria-labelledby','premiere-cut-heading');
