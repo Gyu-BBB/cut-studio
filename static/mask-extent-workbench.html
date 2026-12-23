@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>컷 스튜디오 · 마스크 크기 키프레임 (실험)</title>
+<link rel="stylesheet" href="/nested-workbench.css">
+<script defer src="/mask-extent-workbench.js"></script>
+</head>
+<body><main>
+<header><h1 data-i18n="title">마스크 크기 키프레임 (실험)</h1>
+<label>언어 / Language <select id="extent-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-i18n="scope">일반 프로젝트와 별도로 보관하는 시험 작업입니다. 검증된 합성 PNG 또는 무음 MP4의 한 구간에서 사각형·타원 마스크의 중심과 너비·높이를 독립적으로 편집합니다. 원본과 일반 프로젝트를 변경하지 않습니다.</p>
+<div class="bar">
+<label><span data-i18n="id">보호 작업 ID</span> <input id="extent-id" maxlength="64" autocomplete="off"></label>
+<button id="extent-open" type="button" data-i18n="open">저장 작업 열기</button>
+</div>
+<section id="extent-new">
+<h2 data-i18n="createTitle">새 보호 작업</h2>
+<div class="bar">
+<label><span data-i18n="asset">검증된 원본 ID</span> <input id="extent-asset" maxlength="64" autocomplete="off"></label>
+<button id="extent-source-check" type="button" data-i18n="sourceCheck">선택 원본 확인 및 승인</button>
+<output id="extent-source-info"></output>
+<label><span data-i18n="width">원본 너비</span> <input id="extent-width" readonly type="number" min="16" max="640" step="2" value="320"></label>
+<label><span data-i18n="height">원본 높이</span> <input id="extent-height" readonly type="number" min="16" max="360" step="2" value="180"></label>
+<label><span data-i18n="sourceIn">원본 시작 프레임</span> <input id="extent-source-in" type="number" min="0" max="119" step="1" value="0"></label>
+<label><span data-i18n="duration">구간 길이 (프레임)</span> <input id="extent-duration" type="number" min="2" max="60" step="1" value="30"></label>
+<button id="extent-create" type="button" data-i18n="create">새 보호 작업 저장</button>
+</div>
+</section>
+<p id="extent-status" role="status" aria-live="polite"></p>
+<section id="extent-editor" hidden>
+<div class="bar">
+<label><span data-i18n="shape">마스크 모양</span> <select id="extent-shape"><option value="rectangle" data-i18n="rectangle">사각형</option><option value="ellipse" data-i18n="ellipse">타원</option></select></label>
+<button id="extent-add" type="button" data-i18n="add">중간 키 추가</button>
+<button id="extent-save" type="button" data-i18n="save">보호 작업 저장</button>
+</div>
+<p id="extent-info"></p>
+<p data-i18n="hint">중심 X/Y 및 너비·높이는 0–1 정규화 좌표입니다. 서로 독립적으로 편집하며, 마스크 경계가 화면 밖으로 나갈 수 없습니다. 시작·끝 키는 제거하거나 위치를 변경할 수 없습니다.</p>
+<table><thead><tr><th data-i18n="keyFrame">구간 프레임</th><th data-i18n="centerX">중심 X</th><th data-i18n="centerY">중심 Y</th><th data-i18n="maskWidth">너비</th><th data-i18n="maskHeight">높이</th><th data-i18n="actions">작업</th></tr></thead><tbody id="extent-keys"></tbody></table>
+<div class="bar">
+<label><span data-i18n="previewFrame">미리보기 프레임</span> <input id="extent-frame" type="number" min="0" max="59" value="0" step="1"></label>
+<button id="extent-preview" type="button" data-i18n="preview">저장본 실제 마스크 미리보기</button>
+</div>
+<p id="extent-interpolated" aria-live="polite"></p>
+<canvas id="extent-canvas" width="320" height="180" aria-label="마스크 결과"></canvas>
+<p id="extent-witness" aria-live="polite"></p>
+</section>
+</main></body>
+</html>
