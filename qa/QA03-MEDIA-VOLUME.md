@@ -401,3 +401,46 @@ No product algorithm or options were changed in this QA experiment. No long
 pixel parity with the normal native output is still required for a transparent
 default optimization; a non-identical checkpoint encoder would need an
 explicit alternative profile with broader independent quality testing.
+
+### QA-only private checkpoint state and explicit reopen
+
+A second independent small experiment is available:
+`nice -n 15 python3 -B qa/check_private_chunk_checkpoint.py`.
+It accepts no media/project paths, uses freshly generated synthetic inputs
+and an owner-private temporary directory, and uses the separate profile
+`qa.experimental.chunked-hevc-v1`. It does not expose an app/MCP/CLI
+product mode. Manifest state binds exact project bytes (canonical JSON),
+SHA-256 source bytes, encoder/filter/audio profile, FFmpeg version and OS
+version. Only fixed ordered chunk names are used. Before each resume/advance
+a private, regular, single-link file is checked, and each committed chunk is
+revalidated for hash, header, full standalone decode, frame clock, packet
+clock, leading keyframe and color/stream metadata. The candidate writes a
+pending chunk first, certifies and atomically renames it, then atomically
+records it. An unrecorded pending/renamed orphan is not a checkpoint. File
+and directory fsync calls accompany record/publish operations.
+
+Proof: encoded chunk 0; discarded the in-memory session object; wrote an
+uncommitted truncated chunk 1 to model interruption between stages; explicitly
+opened a new Checkpoint with the exact binding. The 3 individual project,
+source and codec/config modifications each refused reopening. A corrupted
+committed chunk also refused. Finalization before all three certified chunks
+refused with no continuous audio or final output. The reopened session
+reused chunk 0 (byte SHA and file modification time unchanged), discarded
+the uncommitted candidate, generated chunks 1 and 2, then encoded continuous
+AAC once and atomically published final output after verification. Actual
+native hardware 720p output verified 90 video frames, exact timestamps and
+stream/frame metadata vs monolithic, exact decoded stereo PCM (144,384
+sample frames including matching padding; 144,000 declared). As above,
+decoded video pixel identity is not claimed.
+
+This experiment simulates a controlled interruption/reopen within one
+trusted QA process; no forced power loss, hostile concurrent process, real
+guard failure/resume, persistent crash recovery, file-lock coordination,
+or OS-specific durable-rename guarantee was tested. It refuses existing
+final/audio/intermediate state during finalize. A production implementation
+would require a durable single-writer private lease, safe directory-fd file
+operations under adversarial changes, bounded staging/disk and explicit
+cleanup/retention/recovery semantics, exact application-version binding and
+broader independent content quality proof. It must never resume automatically
+or bypass any current resource check. No real user data, 4K/long run, product
+fallback, or automatic retry occurs here.
