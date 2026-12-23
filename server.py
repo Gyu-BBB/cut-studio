@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
+import bounded_cut_mix
 from fractions import Fraction
 import hdr10_copy, hdr10_crop, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, uuid
@@ -1246,6 +1247,23 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             inverted_stills={}
             inverted_video={}
             has_transitions=any(c.get('transition') for c in enabled)
+            bounded=None
+            if (export_format=='hevc' and region is None and isolated_assets is None
+                and not any((output_fps,output_dimensions,loudness_target,measure_program,measure_track))):
+                bounded=bounded_cut_mix.verify(project,read_asset,FFPROBE,file_input,
+                    lambda command:run_staged_reader(token,command,5,False,'Hard-cut source proof unavailable'))
+            if not progress():return
+            if bounded:
+                clips,dims=bounded
+                if not progress(renderGraph='boundedHardCutConcat'):return
+                indexes=[]
+                for clip in clips:
+                    _,path=read_asset(clip['assetId'])
+                    indexes.append(nxt);nxt+=1
+                    args+=file_input(path.suffix.lower())+['-threads','1','-t',f'{clip["duration"]+.12:.6f}','-i',str(path)]
+                bounded_cut_mix.graph_filters(clips,dims,w,h,indexes,graph)
+                visual='boundedcanvas';aud.append('boundeda')
+                enabled=[]
             for i,c in enumerate(enabled):
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
