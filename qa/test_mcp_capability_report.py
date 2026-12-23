@@ -22,6 +22,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-still-psd-export',
     '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
+    '--approve-aaf-offline-export',
     '--approve-aaf-offline-import',
     '--approve-fcp7-relink-import',
     '--approve-fcp7-title-gain',
@@ -115,6 +116,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
+                '--approve-aaf-offline-export':('a'*32,'fixture','sha256:'+'1'*64,'video','2'*64,'audio','3'*64),
                 '--approve-aaf-offline-import':('a'*32,'1'*64,'video','2'*64,'audio','3'*64),
                 '--approve-fcp7-relink-import':('a'*32,'asset','1'*64,'2'*64),
                 '--approve-fcp7-title-gain':('a'*32,'project','asset',rev,'1'*64,__import__('mcp_approved_fcp7_title_audio').TITLE_SHA),
@@ -398,7 +400,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
-                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain'}},flag)
+                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','export_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain'}},flag)
                     if flag!=FLAG:
                         self.assertNotIn(TOOL,observed)
                 gaps={r['area']:r['coverage'] for r in report['coreCoverage']}

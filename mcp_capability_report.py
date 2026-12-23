@@ -16,7 +16,7 @@ DEFAULT_TOOLS=(
 class CapabilityMode(TypedDict):
     startupFlag: str
     additionalTools: list[str]
-    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_psd16_layer_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_psb_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_proxy_batch_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
+    access: Literal['read_only','approved_copy_only','approved_new_project_only','approved_render_proof','approved_thumbnail_proof','approved_srt_output_only','approved_still_psd_output_only','approved_psd16_layer_output_only','approved_package_only','approved_edl_output_only','approved_offline_fcpxml_output_only','approved_fcp7_relink_output_only','approved_aaf_offline_output_only','approved_video_import_only','approved_png_import_only','approved_psd_composite_import_only','approved_psb_composite_import_only','approved_audio_import_only','approved_native_preset_output_only','approved_short_proxy_only','approved_proxy_batch_only','approved_waveform_read_only','approved_png_sequence_only','approved_preview_recovery_only','approved_rgb_histogram_read_only','approved_luma_waveform_read_only','approved_rgb_parade_read_only']
     requiresExactOperatorApproval: bool
     opensMedia: bool
     scope: str
@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-aaf-offline-export',('export_approved_aaf_offline',),'approved_aaf_offline_output_only',True,True,'Native locator-free private AAF, exact saved one 25 fps picture cut and one mono PCM cut, with source hash proof; no media or labels returned.'),
     ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
     ('--approve-fcp7-relink-import',('import_approved_fcp7_relink',),'approved_new_project_only',True,True,'New private native linked project from exact owner-staged canonical FCP 7 XML and operator-selected registered source; no caller paths.'),
     ('--approve-fcp7-title-gain',('export_approved_fcp7_title_gain',),'approved_fcp7_relink_output_only',True,True,'Private native xmeml for only the built-in fixture title and one verified short PCM gain cut with synthetic relink URI.'),
@@ -345,6 +346,7 @@ COVERAGE=(
     ('original_psd16_layer_proof','bounded','One exact approved ordinary PSD RGB16 source layer with original samples, known sRGB/Display P3 profile and crop metadata in a private PNG16.'),
     ('native_v4_output_preset_render','bounded','One exact native v4 JSON and tiny registered H.264 source, same-size/cadence software render with verified bitrate selection; no Adobe EPR.'),
     ('native_psb_composite_import','bounded','One exact small flat PSB v2 raw or PackBits opaque RGB8 into a pixel-verified registered PNG; no layers, metadata, Photoshop host or large-file claim.'),
+    ('native_aaf_offline_export','bounded','Exact approved saved short plain 25 fps picture and mono PCM sound cut, anonymous offline AAF with native worker and private file; no locators or essence.'),
     ('native_aaf_offline_import','bounded','One tiny locator-free AAF with one 25 fps picture cut and one mono PCM audio cut, locally mapped to exact approved registered sources in a new private project.'),
     ('native_short_proxy_batch','bounded','One approved same-project two-source FIFO batch, held until explicitly started, status and queued-only cancellation, no general media queue.'),
     ('native_psd_pixel_layer_import','bounded','Private raw RGB8 PSD on a small 16:9 canvas becomes one or two editable ordered raster layers preserving layout, visibility and opacity; no other structures or Photoshop host verification.'),

@@ -176,3 +176,16 @@ slots 11 and 7. With the above Mac browser invocation and
 IDs and slot references only for the approved export, fresh IDs for ordinary
 export, exact handles on both, refusal of same-shape substitute media, and
 actual decoded native edit length and audio timing.
+
+### Local MCP exact approved offline export
+
+`--approve-aaf-offline-export APPROVAL_ID PROJECT_ID REVISION VIDEO_ID VIDEO_SHA256 AUDIO_ID AUDIO_SHA256`
+enables only `export_approved_aaf_offline` for the exact saved project revision,
+operator-selected media digests and one private 25fps picture cut plus one short
+mono PCM16 WAV cut. The source clocks, anonymous native AAF output and timing
+are checked by the existing pinned local worker. No essence, locator, original
+source ID/UMID, user label, path, raw document or digest appears in the receipt.
+The file is stored as an opaque, owner-only AAF in the private MCP output root.
+Manual relink remains necessary; actual Avid/Adobe host interoperability is not
+claimed. The official SDK/browser test compares both exports, reimports, all 13
+full decoded video hashes and 24,960 stereo PCM sample frames on synthetic data.

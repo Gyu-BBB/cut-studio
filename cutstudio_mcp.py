@@ -5281,6 +5281,16 @@ class ApprovedAafImportReceipt(TypedDict):
     fps: Literal[25]
 
 
+class ApprovedAafExportReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_aaf_offline_export']
+    outputId: ProjectId
+    pictureCuts: Literal[1]
+    audioCuts: Literal[1]
+    fps: Literal[25]
+    manualRelink: Literal[True]
+
+
 class ApprovedFcp7ImportReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_fcp7_relink_import']
@@ -5781,6 +5791,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'export_approved_aaf_offline': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_AAF_EXPORT_ARGUMENTS'),
         'import_approved_aaf_offline': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AAF_IMPORT_ARGUMENTS'),
         'import_approved_fcp7_relink': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6473,6 +6485,7 @@ def create_server(
     allow_proxy_batch=False,
     allow_short_proxy=False,
     allow_aaf_import=False,
+    allow_aaf_export=False,
     allow_fcp7_import=False,
     allow_fcp7_title_gain=False,
     allow_fcp7=False,
@@ -6768,6 +6781,7 @@ def create_server(
         allow_proxy_batch,
         allow_short_proxy,
         allow_aaf_import,
+        allow_aaf_export,
         allow_fcp7_import,
         allow_fcp7_title_gain,
         allow_fcp7,
@@ -6926,6 +6940,7 @@ def create_server(
         'Cut Studio Approved Shuttle Plan' if allow_shuttle_plan else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
+        'Cut Studio Approved Offline AAF Export' if allow_aaf_export else
         'Cut Studio Approved Offline AAF Import' if allow_aaf_import else
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Title/Gain Export' if allow_fcp7_title_gain else
@@ -7815,6 +7830,16 @@ def create_server(
             try:return store.inspect_approved_snap_placement(project_id,clip_id,track_id,expected_revision,candidate_milli_frame,
                                                                  zoom_pixels_per_second=zoom_pixels_per_second,playhead_milli_frame=playhead_milli_frame,
                                                                  snap_enabled=snap_enabled,shift_bypass=shift_bypass)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_aaf_export:
+        from mcp_approved_aaf_export import ApprovedAafExportStore
+        if not isinstance(store,ApprovedAafExportStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+        @server.tool(annotations=writes)
+        def export_approved_aaf_offline(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedAafExportReceipt:
+            """Write one exact approved offline AAF with anonymous source references, never media or paths."""
+            try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_aaf_import:
@@ -10647,6 +10672,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-aaf-offline-export',nargs=7,action='append',
+                       metavar=('APPROVAL_ID','PROJECT_ID','REVISION','VIDEO_ID','VIDEO_SHA256','AUDIO_ID','AUDIO_SHA256'),
+                       help='Approve one exact saved private short 25fps picture and PCM cut for locator-free AAF output.')
     modes.add_argument('--approve-aaf-offline-import',nargs=6,action='append',
                        metavar=('APPROVAL_ID','AAF_SHA256','VIDEO_ID','VIDEO_SHA256','AUDIO_ID','AUDIO_SHA256'),
                        help='Approve one exact tiny offline AAF and exact video/audio sources for private relink.')
@@ -11368,7 +11396,11 @@ def main():
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     try:
-        if args.approve_aaf_offline_import is not None:
+        if args.approve_aaf_offline_export is not None:
+            from mcp_approved_aaf_export import ApprovedAafExportStore
+            if len(args.approve_aaf_offline_export)!=1:raise ReadFault('INVALID_AAF_EXPORT_APPROVAL')
+            store=ApprovedAafExportStore(args.data_root,tuple(args.approve_aaf_offline_export[0]))
+        elif args.approve_aaf_offline_import is not None:
             from mcp_approved_aaf_import import ApprovedAafImportStore
             if len(args.approve_aaf_offline_import)!=1:raise ReadFault('INVALID_AAF_IMPORT_APPROVAL')
             store=ApprovedAafImportStore(args.data_root,tuple(args.approve_aaf_offline_import[0]))
@@ -12634,7 +12666,8 @@ def main():
     except ReadFault as exc:
         print('Cut Studio MCP: '+str(exc),file=sys.stderr)
         return 2
-    try:create_server(store,allow_aaf_import=args.approve_aaf_offline_import is not None,
+    try:create_server(store,allow_aaf_export=args.approve_aaf_offline_export is not None,
+                      allow_aaf_import=args.approve_aaf_offline_import is not None,
                       allow_fcp7_import=args.approve_fcp7_relink_import is not None,
                       allow_fcp7_title_gain=args.approve_fcp7_title_gain is not None,
                       allow_fcp7=args.approve_fcp7_relink_export is not None,
