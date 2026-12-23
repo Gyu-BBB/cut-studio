@@ -347,3 +347,57 @@ decode 1.8%, system launch 0.9%, VideoToolbox encode 0.7%, system indexing
 ownership; no unverified exclusion, higher threshold or repeated automatic
 retry. The 4K full criterion remains unverified. The exact same-input small
 720p proof in the preceding optimization commit is valid independently.
+## QA-only video checkpoint strategy: three seconds, no 4K attempt
+
+The latest deferred full run was stopped by outside-CPU 205%, not isolated
+RSS (1669 MiB). The basename diagnostic reports unknown 194% and known
+VideoToolbox encoder 0.7%; it does not identify ownership or prove the cause.
+A segmented strategy does not remove that guard or establish an improvement
+in outside CPU. It may eventually prevent losing accepted work when the guard
+stops a long export.
+
+`nice -n 15 python3 -B qa/check_chunked_native_hevc.py` generates three
+one-second moving 320×180 sources and renders at 1280×720/30fps with the
+existing hardware HEVC settings (main/q65/hvc1, no software fallback).
+The reference is the current certified bounded full-frame graph. A separate
+candidate encodes one silent video chunk per whole-source hard cut, encodes
+AAC once from the same continuous stereo sample clock/mix/limiter, then
+stream-copies video via the FFmpeg concat demuxer and muxes the continuous
+AAC. No independent AAC reset or approximation of limiter boundaries.
+
+Observed:
+
+- 90 decoded video timestamps and packet PTS/durations exactly equal.
+- Declared 144,000 audio samples per channel, decoded 144,384 stereo sample
+  frames (same encoder padding in both), decoded stereo PCM byte-identical.
+- HEVC chunk header hashes equal to each other; final stream metadata
+  including extradata hash and per-frame color metadata equal to monolithic.
+- **Decoded video hashes DIFFER**, so this is not a transparent optimization
+  or appropriate for an exact-image-contract route.
+- Reference-relative YUV PSNR, monolithic vs segmented: mean 20.4973 vs
+  20.4975 dB, minimum frame 13.8672 vs 13.8672 dB; worst individual frame
+  delta −0.0062 dB, no frame degraded >1 dB. These are relative comparisons
+  on this small artificial source only, not an absolute quality endorsement
+  or proof about real footage, codec resets, or long export.
+
+Prospective architecture only: freeze exact approved project revision,
+source certificates/bytes, output profile, encoder implementation/flags and
+chunk boundaries. Each independently encoded video chunk requires a valid
+closed decodable start, exact expected frame count/PTS/durations, matching
+codec headers/color/format and digest before private checkpoint publication.
+Keep the audio path continuous, with one AAC encoder and limiter state,
+verify program sample clock before mux. On final mux recheck whole program
+timestamps, duration, decode, audio, metadata and source/project binding.
+Any mismatch discards the candidate result rather than silently switching
+quality. Versioned private staging would also need capped bytes, cancel
+cleanup/retention and explicit user-visible resume semantics; no unpublished
+chunks may appear as complete outputs. Do not resume automatically after a
+guard denial or treat a gap in sampling as quiet. All existing admission,
+cooldown, outside-CPU, RSS, idle, disk and cancellation requirements still
+apply to any future separately approved evaluation.
+
+No product algorithm or options were changed in this QA experiment. No long
+4K render/retry was submitted and no guard threshold was changed. Exact
+pixel parity with the normal native output is still required for a transparent
+default optimization; a non-identical checkpoint encoder would need an
+explicit alternative profile with broader independent quality testing.
