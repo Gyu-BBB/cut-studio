@@ -56,7 +56,7 @@ def _run(args,timeout=12):
 
 def _probe_video(source,asset,ffprobe):
     frames=asset['reverseSource']['frames'];width,height=asset['width'],asset['height']
-    report=_run([ffprobe,'-v','error',*INPUT,'-max_streams','1','-read_intervals','%+#121','-show_streams','-show_frames',
+    report=_run([ffprobe,'-v','error',*INPUT,'-max_streams','1','-max_pixels','262144','-threads','1','-read_intervals','%+#121','-show_streams','-show_frames',
         '-show_entries','stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,time_base,start_pts,duration_ts,nb_frames,color_transfer:stream_side_data=rotation:frame=best_effort_timestamp,width,height,pix_fmt',
         '-of','json',str(source)])
     if not 0<len(report)<=262144:raise ValueError(ERROR)
@@ -75,6 +75,41 @@ def _probe_video(source,asset,ffprobe):
                 raise ValueError(ERROR)
     except (ValueError,KeyError,TypeError,ZeroDivisionError,OverflowError):raise ValueError(ERROR) from None
 
+def inspect_source(source,*,ffmpeg=FFMPEG,ffprobe=FFPROBE,source_sha256=None):
+    """Inspect only a freshly approved private upload, never ordinary media.
+
+    PNG uses the same exact bounded decoder as rendering. MP4 first proves a
+    single bounded H.264 stream, then checks every frame's exact 30fps clock
+    and decodes the first frame through the same renderer path.
+    """
+    from mask_extent_workbench import MAX_WIDTH,MAX_HEIGHT,MIN_DIMENSION,MAX_SOURCE_FRAMES
+    with _snapshot(source,source_sha256) as snapshot:
+        if snapshot.suffix=='.png':
+            w,h,_,_=decode(snapshot.read_bytes(),max_edge=MAX_WIDTH,max_pixels=MAX_WIDTH*MAX_HEIGHT)
+            asset=dict(type='image',width=w,height=h,hasAudio=False,duration=2.0)
+        elif snapshot.suffix=='.mp4':
+            report=_run([ffprobe,'-v','error',*INPUT,'-max_streams','1','-max_pixels','262144','-threads','1',
+                         '-show_streams','-show_entries','stream=codec_type,codec_name,width,height,pix_fmt,nb_frames',
+                         '-of','json',str(snapshot)])
+            if not 0<len(report)<=65536:raise ValueError(ERROR)
+            try:
+                rows=json.loads(report)['streams']
+                if len(rows)!=1:raise ValueError(ERROR)
+                row=rows[0];w=row['width'];h=row['height'];frames=int(row['nb_frames'])
+                if not (row['codec_type']=='video' and row['codec_name']=='h264' and row['pix_fmt']=='yuv420p'
+                    and 2<=frames<=MAX_SOURCE_FRAMES):raise ValueError(ERROR)
+            except (KeyError,ValueError,TypeError,OverflowError):raise ValueError(ERROR) from None
+            asset=dict(type='video',width=w,height=h,hasAudio=False,duration=frames/30,
+                       reverseSource=dict(fps=30,frames=frames))
+        else:raise ValueError(ERROR)
+        if not(type(w) is int and type(h) is int and MIN_DIMENSION<=w<=MAX_WIDTH and
+               MIN_DIMENSION<=h<=MAX_HEIGHT and w%2==0 and h%2==0):raise ValueError(ERROR)
+        if asset['type']=='video':
+            # _selected validates all frame times/dimensions before decoding.
+            _selected(snapshot,asset,0,1,ffmpeg,ffprobe)
+        return asset
+
+
 def _selected(source,asset,first,count,ffmpeg,ffprobe):
     if asset['type']=='image':
         if source.suffix!='.png':raise ValueError(ERROR)
@@ -84,7 +119,7 @@ def _selected(source,asset,first,count,ffmpeg,ffprobe):
     if source.suffix not in ('.mp4','.mov'):raise ValueError(ERROR)
     _probe_video(source,asset,ffprobe)
     w,h=asset['width'],asset['height'];stride=w*h*4
-    raw=_run([ffmpeg,'-v','error','-nostdin','-threads','1','-noautorotate',*INPUT,'-max_streams','1','-i',str(source),
+    raw=_run([ffmpeg,'-v','error','-nostdin','-threads','1','-noautorotate',*INPUT,'-max_streams','1','-max_pixels','262144','-i',str(source),
            '-map','0:v:0','-an','-sn','-dn','-filter_threads','1',
            '-vf',f'select=between(n\\,{first}\\,{first+count-1})',
            '-fps_mode','passthrough','-frames:v',str(count),'-threads','1','-pix_fmt','rgba','-f','rawvideo','pipe:1'])
