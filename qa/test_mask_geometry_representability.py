@@ -30,11 +30,14 @@ def similarity_aabb_upper_bound(w,h,a,b,min_scale=.65,max_scale=1.65):
 
 
 def examine(name):
-    fixture=json.loads((FIXTURES/f'msk05-camera-{name}.json').read_text())
-    x,y,z,v=fixture['trackerSeed'];w,h=z-x,v-y
+    file='msk05-real-camera.json' if name=='duck' else f'msk05-camera-{name}.json'
+    fixture=json.loads((FIXTURES/file).read_text())
+    x,y,z,v=fixture.get('trackerSeed',fixture['annotations'][0][1:])
+    w=max(.05*fixture['clip']['width'],z-x);h=max(.05*fixture['clip']['height'],v-y)
     rows=[]
-    for frame,x,y,z,v in fixture['annotations']:
-        a,b=z-x,v-y
+    for frame,*box in fixture['annotations']:
+        if box[0] is None:continue
+        x,y,z,v=box;a,b=z-x,v-y
         rows.append((frame,translation_bound(w,h,a,b),similarity_aabb_upper_bound(w,h,a,b)))
     return rows
 
@@ -51,6 +54,15 @@ class MaskRepresentabilityQA(unittest.TestCase):
         rows=examine('pendula')
         self.assertEqual([f for f,t,s in rows if s<.65],[24,36,48,72,84,108])
         self.assertLess(rows[7][2],.54)
+
+    def test_frozen_all_ten_annotation_geometry_counts(self):
+        expected={'duck':(10,0,0),'ball':(11,11,8),'dive':(6,1,0),'pivot':(11,0,0),
+                  'caterpillar':(11,11,5),'snail':(9,1,0),'rabbit':(11,0,0),
+                  'butterfly':(11,1,0),'pendula':(11,6,6),'squirrels':(11,1,0)}
+        for name,counts in expected.items():
+            rows=examine(name)
+            actual=(len(rows),sum(t<.65 for _,t,s in rows),sum(s<.65 for _,t,s in rows))
+            self.assertEqual(actual,counts,name)
 
     def test_pivot_is_not_proven_impossible(self):
         rows=examine('pivot')

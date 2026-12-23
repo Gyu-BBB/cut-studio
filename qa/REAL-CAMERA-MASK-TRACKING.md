@@ -362,3 +362,69 @@ a fully passing case. No new tracker or unsupported automatic reacquisition
 behavior is enabled by this audit.
 
 `python3 -B -m unittest qa.test_mask_geometry_representability`
+
+### Full ten-fixture geometry-only audit and next implementation gate
+
+The same arithmetic was run on the saved **box dimensions only** for all ten
+licensed fixtures, including non-geometric animal motion as anonymous numeric
+rectangles. No source footage was accessed, no threshold was fitted, and no
+case is scored as a new tracker success. Use the existing native base width/
+height minimum 0.05 of the source extent. Only annotated visible samples
+are counted; the five wholly submerged samples are not geometrically scored.
+
+| Fixture | Visible annotations | Fixed translation impossible | Uniform similarity impossible |
+|---|---:|---:|---:|
+| Duck | 10 | 0 | 0 |
+| Ball | 11 | 11 | 8 |
+| Diving duck | 6 | 1 | 0 |
+| Pivoting blades | 11 | 0 | 0 |
+| Caterpillar | 11 | 11 | 5 |
+| Snail | 9 | 1 | 0 |
+| Rabbit | 11 | 0 | 0 |
+| Butterfly | 11 | 1 | 0 |
+| Double pendula | 11 | 6 | 6 |
+| Squirrels | 11 | 1 | 0 |
+
+The three similarity-impossible cases are the ball, caterpillar (shape
+elongation) and pendula. In the seven others the upper bound does not rule out
+a successful result; it is not proof that a pose or algorithm can achieve it.
+Existing measured camera success remains one fully passing original.
+
+A safe independent-extent implementation requires the following separate
+gates rather than adding a field to just the inspector or tracker:
+
+1. Native canonical `maskExtentKeys` (2–15 keys, normalized source-plane width
+   and height independently in [0.01, 1], exact ascending normalized frame
+   offsets including zero, source-frame clock). Pair keys with existing
+   center keys by identical times; reject inconsistent or unknown schema,
+   and initially reject similarity rotation/scale, polygon/compound masks,
+   source-retiming, resize/crop, feather, inverted masks and per-frame edits
+   in this new mode. Existing masks without extent keys remain untouched.
+2. Native validator and browser normalizer preserve the exact field; preview
+   interpolates the two extents, export uses same linear clock in alpha
+   coverage (including preview/alpha and range output). Set explicit output
+   resource budget as for similarity. Add synthetic independently known
+   horizontal expansion and vertical contraction, fractional cut-boundary
+   and save/reopen/actual output parity.
+3. Audit the editor's split/trim/move/duplicate/ripple and history paths
+   before allowing this mode: refuse incompatible operations explicitly
+   rather than quietly dropping or retiming keys. Add exact-approval MCP
+   validation; extend project ZIP and unsupported XML/EDL/external exchange
+   warnings. Existing native similarity fields are checked in 23 Python
+   modules and additional JavaScript edit/export gates, so a one-field
+   renderer/inspector patch would not satisfy the lossless editing contract.
+4. Only after the representation is verified, add an opt-in detector that
+   estimates actual independent visible bounds (not a uniform-scale
+   tracking variant). Freeze parameters using generated geometric textures;
+   require independent rights-cleared camera footage of a marked object
+   changing its apparent width and height, known non-identity ground-truth
+   boxes from independent annotators and negatives (nearby similar marks,
+   occlusion, disappearance, and normal unchanged frames). Compare every
+   annotated frame and publish no partial keys on low confidence. Do not
+   count a fit to the existing ten fixtures, or interpolation over missing
+   observations, as success.
+
+The prerequisite native representation has not been implemented by this
+audit; no tracking feature completion is claimed. Existing camera footage
+cannot establish independent holdout behavior of a new detector; a fresh
+rights-cleared geometric camera recording and independent labels are needed.
