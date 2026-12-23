@@ -76,7 +76,7 @@ ROUTE_GROUPS={
   'enable-frei0r-video-capability','approve-effect-package-policy'),
  'QA':(
   'approve-package-roundtrip-audit','approve-kdenlive-stock-stack-copy','approve-bounded-cut-preflight',
-  'approve-offline-source-readiness','approve-migration-acceptance'),
+  'approve-offline-source-readiness approve-offline-assembly-readiness','approve-migration-acceptance'),
 }
 ROUTES={f'{prefix}-{n:02d}':tuple(entry.split()) for prefix,records in ROUTE_GROUPS.items() for n,entry in enumerate(records,1)}
 # Static feature labels and partial-coverage brief follow the checked-in 1.0
@@ -241,7 +241,7 @@ FEATURES={
     'QA-01': ('대표 작업 왕복 검수','정확 승인 native portable ZIP manifest/원본 및 복원 saved project 구조 검사. Mac 실제 2source 2track 3clip roundtrip 12프레임·PCM 정확. MCP는 미디어 추출/디코딩 안 함.'),
     'QA-02': ('효과 프리셋 재현성 검증','승인된 데이터 전용 Kdenlive stock XML의 고정 좌우 반전/RGB 교환/상하 반전 스택을 일반 정지 사본에 적용. Mac 전체 RGBA 일치; 외부 플러그인/엔진 미실행.'),
     'QA-03': ('대량 미디어·장시간 성능 회귀','승인 저장 하드컷 타임라인의 정확한 native HEVC 출력 구조 적격성 preflight. Mac eligible/noneligible 90프레임 출력 경로 확인. 미디어 인증/자원/전체 4K 실행 없음.'),
-    'QA-04': ('의존성 없는 오프라인 실사용','승인된 native v2 오프라인 ZIP digest/무결성 및 현 커밋 소스 동일성 읽기. Native CLI 빌드·SDK 검사, 위조/변조 거부. 설치/독립 런타임 미지원.'),
+    'QA-04': ('의존성 없는 오프라인 실사용','승인된 native v2 오프라인 ZIP digest/무결성 및 현 커밋 소스 동일성 읽기. Native CLI 빌드·SDK 검사, 비공개 조립 폴더 digest/전체 파일 동일성 및 정적 검증 영수증 일치. 실행/독립 런타임·라이선스 미검증.'),
     'QA-05': ('이관 승인과 예외 처리','명시 승인 native EDL 이전 수락 항목 보존·손실 경고 확인. 실제 Mac 화면 3경고와 일치. 사용자 승인/외부 호스트 없음.'),
     'UI-01': ('미디어·모니터·타임라인·속성 한 화면','실제 native 4패널 topology/ARIA와 시각 순서를 명시 viewport/profile에서 확인. Mac 7배치와 일치. 실제 현재 UI/사용자 상태 접근 없음.'),
     'UI-02': ('최초 실행 한국어','공유 native 한국어 기본 로케일·고정 UI 16개 라벨 읽기. Mac 새 browser 한국어 기본·잘못된 저장값 복구 일치, 현재 설정 읽기/쓰기 없음.'),

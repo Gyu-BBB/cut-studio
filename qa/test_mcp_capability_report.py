@@ -12,7 +12,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-fixed-vst3-copy','--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle','--approve-psd-visible-title-copy',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
-    '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-premiere-preset-diagnostic',
+    '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-offline-assembly-readiness','--approve-premiere-preset-diagnostic',
     '--approve-abr-layout',
     '--approve-psd16-source-layer',
     '--approve-psb-composite-import',
@@ -114,6 +114,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-grd-preview':('1'*32,'2'*64),
                 '--approve-premiere-preset-diagnostic':('1'*32,'2'*64),
                 '--approve-atn-posterize':('1'*32,'2'*64),
+                '--approve-offline-assembly-readiness':('1'*32,'2'*64),
                 '--approve-offline-source-readiness':('1'*32,'2'*64),
                 '--approve-abr-layout':('1'*32,'2'*64),
                 '--approve-pat-layout':('1'*32,'2'*64),
@@ -414,7 +415,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),extra if flag in {'--approve-mask-extent-plan','--approve-fixed-vst3-copy'} else set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag in {'--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-offline-assembly-readiness'} else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)

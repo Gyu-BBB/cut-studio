@@ -6011,6 +6011,23 @@ class ApprovedGRDPreview(TypedDict):
     registeredInEditor: Literal[False]
 
 
+class ApprovedOfflineAssemblyReadiness(TypedDict):
+    kind: Literal['approved_offline_assembly_readiness']
+    sourceFiles: Annotated[int,Field(strict=True,ge=1,le=599)]
+    runtimeFiles: Annotated[int,Field(strict=True,ge=1,le=1200)]
+    machOFiles: Annotated[int,Field(strict=True,ge=1,le=1200)]
+    receiptStaticEdges: Annotated[int,Field(strict=True,ge=0,le=1440000)]
+    components: Annotated[int,Field(strict=True,ge=1,le=50)]
+    fileInventoryVerified: Literal[True]
+    currentCommittedTreeMatched: Literal[True]
+    nativeStaticReceiptMatched: Literal[True]
+    staticClosureReverified: Literal[False]
+    runtimeExecuted: Literal[False]
+    independentRuntimeVerified: Literal[False]
+    redistributionRightsVerified: Literal[False]
+    publisherSignatureVerified: Literal[False]
+
+
 class ApprovedOfflineSourceReadiness(TypedDict):
     kind: Literal['approved_offline_source_readiness']
     sourceFormat: Literal[2]
@@ -6287,6 +6304,7 @@ class ScopedToolServer(MCPServer):
         'inspect_native_workspace_resize': (TypeAdapter(ResizeArguments),ResizeArguments.__required_keys__, 'INVALID_WORKSPACE_RESIZE_ARGUMENTS'),
         'search_native_commands': (TypeAdapter(CommandSearchArguments),
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
+        'get_approved_offline_assembly_readiness': (TypeAdapter(ApprovedVideoImportArguments), ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_ASSEMBLY_ARGUMENTS'),
         'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
         'get_approved_premiere_preset_diagnostic': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6911,6 +6929,7 @@ def create_server(
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
+    allow_offline_assembly_readiness=False,
     allow_offline_source_readiness=False,
     allow_atn_posterize=False,
     allow_premiere_preset_diagnostic=False,
@@ -7225,6 +7244,7 @@ def create_server(
         allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
+        allow_offline_assembly_readiness,
         allow_offline_source_readiness,
         allow_atn_posterize,
         allow_premiere_preset_diagnostic,
@@ -7395,6 +7415,7 @@ def create_server(
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
+        'Cut Studio Approved Offline Assembly Readiness' if allow_offline_assembly_readiness else
         'Cut Studio Approved Offline Source Readiness' if allow_offline_source_readiness else
         'Cut Studio Approved ATN Posterize' if allow_atn_posterize else
         'Cut Studio Approved ABR Layout' if allow_abr_layout else
@@ -7582,6 +7603,17 @@ def create_server(
         def apply_approved_fixed_vst3_copy(source_id:FixedVst3AssetId,previous_id:FixedVst3AssetId|None)->ApprovedFixedVst3CopyReceipt:
             """Create one exact approved synthetic PCM24 copy from fixed certified isolated VST3 gain; optional exact previous recipe replay."""
             try:return store.apply(source_id,previous_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+        return server
+
+    if allow_offline_assembly_readiness:
+        from mcp_approved_offline_assembly import ApprovedOfflineAssemblyStore
+        if not isinstance(store,ApprovedOfflineAssemblyStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_offline_assembly_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineAssemblyReadiness:
+            """Verify one private owner-pinned assembled package inventory and prior static receipt; never execute or disclose contents."""
+            try:return store.get_approved_offline_assembly_readiness(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
         return server
 
@@ -11481,6 +11513,8 @@ def build_argument_parser():
                        help='Inspect one exact staged normalized 3D LUT (up to 4^3 / 4 KiB) and a single RGB8 sample.')
     modes.add_argument('--approve-grd-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect exact staged simple linear two-endpoint RGB and alpha GRD (up to 4 KiB).')
+    modes.add_argument('--approve-offline-assembly-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','RECEIPT_SHA256'),
+                       help='Read one exact private assembled package inventory and prior native static receipt; no execution.')
     modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
     modes.add_argument('--approve-premiere-preset-diagnostic',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12353,6 +12387,10 @@ def main():
             from mcp_grd_preview import ApprovedGRDPreviewStore
             if len(args.approve_grd_preview)!=1:raise ReadFault('INVALID_GRD_PREVIEW_APPROVAL')
             store=ApprovedGRDPreviewStore(args.data_root,tuple(args.approve_grd_preview[0]))
+        elif args.approve_offline_assembly_readiness is not None:
+            from mcp_approved_offline_assembly import ApprovedOfflineAssemblyStore
+            if len(args.approve_offline_assembly_readiness)!=1:raise ReadFault('INVALID_OFFLINE_ASSEMBLY_APPROVAL')
+            store=ApprovedOfflineAssemblyStore(args.data_root,tuple(args.approve_offline_assembly_readiness[0]))
         elif args.approve_offline_source_readiness is not None:
             from mcp_approved_offline_source import ApprovedOfflineSourceStore
             if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
@@ -13539,6 +13577,7 @@ def main():
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
+                      allow_offline_assembly_readiness=args.approve_offline_assembly_readiness is not None,
                       allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
