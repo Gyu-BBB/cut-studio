@@ -35,7 +35,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-native-stabilization','--approve-native-mask-track','--approve-native-similarity-track','--approve-native-polygon-track','--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
     '--approve-effect-package-policy',
-    '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview', '--approve-cube-diagnostics','--approve-visual-preset-batch','--approve-premiere-uxp-manifest','--approve-photoshop-uxp-manifest','--approve-mogrt-declarations',
+    '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview', '--approve-cube-diagnostics','--approve-visual-preset-batch','--approve-premiere-uxp-manifest','--approve-photoshop-uxp-manifest','--approve-mogrt-declarations','--approve-psd-structure',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
 
@@ -96,6 +96,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-premiere-uxp-manifest':('1'*32,'2'*64),
                 '--approve-mogrt-declarations':('1'*32,'2'*64),
+                '--approve-psd-structure':('1'*32,'2'*64),
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),

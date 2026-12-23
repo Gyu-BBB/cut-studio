@@ -64,3 +64,33 @@ resources. Adobe also was not involved in these tests.
 **Verdict:** structural preflight improvement only. Editable text,
 editable masks, smart-object layer preservation and Adobe application
 round trips are not implemented/verified by this change.
+
+## Exact approved MCP structural assessment
+
+`--approve-psd-structure TOKEN SHA256` exposes
+`get_approved_psd_structure(approval_id)` for one owner-staged private ordinary
+`mcp-media-import/<32-hex-token>.psd` file. The exact digest is checked before
+assessment. The scoped subset is <=64 KiB, primary PSD v1 RGB8, 3/4 channels,
+1–256 pixels on each axis, <=16 layer records, no color-mode/resource
+sections, and no alternate-layer or malformed/omitted report. The native
+inspection routine returns recognized header-marker counts and whether its
+ordinary editable import would be blocked. No descriptor, layer names,
+text content, colors, links, or other source identifiers are returned.
+No external object access, image decode, project write or Adobe host runs.
+`compositePotentiallyAvailable` is the native report's indication, not
+a promise that a particular composite decodes. Partial structure reports
+may undercount; zero markers are not proof of general Photoshop parity.
+
+The synthetic fixture deliberately uses inert marker headers rather than a
+real editable Photoshop descriptor. Mac Chrome picker checks exact structural
+counts against the official SDK, cancels without mutations, and explicitly
+chooses *only* the merged raster. Its four RGBA pixels are checked, then native
+opacity is edited to 50%, saved/reopened, and PNG output alpha is verified.
+This is **not** smart object/text reconstruction or Photoshop round-trip.
+Original bytes remain unchanged. Tests:
+
+```sh
+PYTHONPATH=.:qa python -B -m unittest qa.test_mcp_psd_structure qa.test_psd_structure_inventory
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
+  node qa/test_mcp_psd_structure_browser.cjs
+```

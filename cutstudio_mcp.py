@@ -5459,6 +5459,25 @@ class MogrtDeclarationAssessment(TypedDict):
     projectWritten: Literal[False]
 
 
+class PsdStructureCounts(TypedDict):
+    text: Annotated[int,Field(strict=True,ge=0,le=16)]
+    smartObject: Annotated[int,Field(strict=True,ge=0,le=16)]
+    rasterMask: Annotated[int,Field(strict=True,ge=0,le=16)]
+    vectorMask: Annotated[int,Field(strict=True,ge=0,le=16)]
+
+
+class PsdStructureAssessment(TypedDict):
+    kind: Literal['psd_structure_assessment']
+    scope: Literal['primary_checked','partial']
+    layersChecked: Annotated[int,Field(strict=True,ge=0,le=16)]
+    counts: PsdStructureCounts
+    editableImportBlocked: bool
+    compositePotentiallyAvailable: bool
+    projectWritten: Literal[False]
+    externalDereferenceAttempted: Literal[False]
+    adobeHostVerified: Literal[False]
+
+
 class PhotoshopUXPManifestAssessment(TypedDict):
     kind: Literal['photoshop_uxp_manifest_assessment']
     host: Literal['PS']
@@ -5848,6 +5867,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MOGRT_DECLARATIONS_ARGUMENTS'),
+        'get_approved_psd_structure': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_STRUCTURE_ARGUMENTS'),
         'get_approved_photoshop_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6468,6 +6489,7 @@ def create_server(
     allow_package=False,
     allow_premiere_uxp_manifest=False,
     allow_mogrt_declarations=False,
+    allow_psd_structure=False,
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
@@ -6764,6 +6786,7 @@ def create_server(
         allow_package,
         allow_premiere_uxp_manifest,
         allow_mogrt_declarations,
+        allow_psd_structure,
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
@@ -6921,6 +6944,7 @@ def create_server(
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
         'Cut Studio Approved MOGRT Declarations' if allow_mogrt_declarations else
+        'Cut Studio Approved PSD Structure' if allow_psd_structure else
         'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
@@ -7623,6 +7647,16 @@ def create_server(
         def get_approved_mogrt_declarations(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->MogrtDeclarationAssessment:
             """Inspect one approved tiny MOGRT definition; return native plain-title and swatch eligibility counts, never text or code."""
             try:return store.get_approved_mogrt_declarations(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_psd_structure:
+        from mcp_psd_structure import ApprovedPsdStructureStore
+        if not isinstance(store,ApprovedPsdStructureStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_psd_structure(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->PsdStructureAssessment:
+            """Inspect exact staged tiny PSD layer-header structure; no names, text, linked media, or project changes."""
+            try:return store.get_approved_psd_structure(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_photoshop_uxp_manifest:
@@ -10745,6 +10779,8 @@ def main():
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged tiny MOGRT definition; no AE project open or project write.')
+    modes.add_argument('--approve-psd-structure',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged tiny RGB8 PSD structural markers without external links, pixel decode or project writes.')
     modes.add_argument('--approve-photoshop-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11520,6 +11556,10 @@ def main():
             from mcp_mogrt_declarations import ApprovedMogrtDeclarationStore
             if len(args.approve_mogrt_declarations)!=1:raise ReadFault('INVALID_MOGRT_DECLARATIONS_APPROVAL')
             store=ApprovedMogrtDeclarationStore(args.data_root,tuple(args.approve_mogrt_declarations[0]))
+        elif args.approve_psd_structure is not None:
+            from mcp_psd_structure import ApprovedPsdStructureStore
+            if len(args.approve_psd_structure)!=1:raise ReadFault('INVALID_PSD_STRUCTURE_APPROVAL')
+            store=ApprovedPsdStructureStore(args.data_root,tuple(args.approve_psd_structure[0]))
         elif args.approve_photoshop_uxp_manifest is not None:
             from mcp_photoshop_uxp_manifest import ApprovedPhotoshopUXPManifestStore
             if len(args.approve_photoshop_uxp_manifest)!=1:raise ReadFault('INVALID_PHOTOSHOP_UXP_MANIFEST_APPROVAL')
@@ -12692,6 +12732,7 @@ def main():
                       allow_png_import=args.approve_png_import is not None,
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
                       allow_mogrt_declarations=args.approve_mogrt_declarations is not None,
+                      allow_psd_structure=args.approve_psd_structure is not None,
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
