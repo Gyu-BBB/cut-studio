@@ -37,7 +37,7 @@
  if(typeof module==='object'&&module.exports){module.exports=model;return;}
  const $=id=>document.getElementById('extent-'+id),en=()=>$('language').value==='en',tr=(ko,enText)=>en()?enText:ko;
  const words={
-  title:'Mask extent keyframes (Experimental)',scope:'Separate protected test work, never changing ordinary projects. Edit independent center, width and height of rectangular or elliptical masks in a short, verified synthetic PNG or silent MP4 source range.',id:'Protected work ID',open:'Open saved work',createTitle:'New protected work',asset:'Protected registered source ID',file:'Synthetic test source PNG/MP4 file',register:'Approve selected file and register privately',width:'Source width',height:'Source height',sourceIn:'Source start frame',duration:'Range length (frames)',create:'Save new protected work',sourceCheck:'Check and explicitly approve selected source',shape:'Mask shape',rectangle:'Rectangle',ellipse:'Ellipse',add:'Add intermediate key',save:'Save protected work',hint:'Center X/Y and width/height are normalized 0–1 coordinates. Edit independently; the mask must stay within the frame. The first and last keys cannot move or be removed.',keyFrame:'Range frame',centerX:'Center X',centerY:'Center Y',maskWidth:'Width',maskHeight:'Height',actions:'Actions',previewFrame:'Preview frame',preview:'Preview actual saved masked source'
+  title:'Mask extent keyframes (Experimental)',scope:'Separate protected test work, never changing ordinary projects. Edit independent center, width and height of rectangular or elliptical masks in a short, verified synthetic PNG or silent MP4 source range.',id:'Protected work ID',open:'Open saved work',createTitle:'New protected work',asset:'Protected registered source ID',file:'Synthetic test source PNG/MP4 file',register:'Approve selected file and register privately',width:'Source width',height:'Source height',sourceIn:'Source start frame',duration:'Range length (frames)',create:'Save new protected work',sourceCheck:'Check and explicitly approve selected source',shape:'Mask shape',rectangle:'Rectangle',ellipse:'Ellipse',add:'Add intermediate key',save:'Save protected work',hint:'Center X/Y and width/height are normalized 0–1 coordinates. Edit independently; the mask must stay within the frame. The first and last keys cannot move or be removed.',keyFrame:'Range frame',centerX:'Center X',centerY:'Center Y',maskWidth:'Width',maskHeight:'Height',actions:'Actions',previewFrame:'Preview frame',preview:'Preview actual saved masked source',export:'Export saved transparent PNG sequence ZIP'
  };
  let doc=null,busy=false,lastWitness=null,source=null,revision=null,dirty=false;
  const status=(ko,enText)=>$('status').textContent=tr(ko,enText);
@@ -56,8 +56,8 @@
    $('register').disabled=busy||!$('file').files.length;
    for(const id of ['create','source-in','duration'])$(id).disabled=busy||!source;
    if(source&&['png','image'].includes(source.type))$('source-in').disabled=true;
-   for(const id of ['shape','save','frame','preview','add'])$(id).disabled=busy||!doc;
-   if(doc){$('preview').disabled=busy||dirty;$('save').disabled=busy||!dirty;$('add').disabled=busy||doc.keys.length>=15||doc.keys.length>=doc.durationFrames;
+   for(const id of ['shape','save','frame','preview','export','add'])$(id).disabled=busy||!doc;
+   if(doc){$('preview').disabled=$('export').disabled=busy||dirty;$('save').disabled=busy||!dirty;$('add').disabled=busy||doc.keys.length>=15||doc.keys.length>=doc.durationFrames;
      for(const input of $('keys').querySelectorAll('input,button'))input.disabled=busy||input.dataset.fixed==='1';}
  }
  function showWitness(){if(lastWitness)$('witness').textContent=tr('알파 검사 (투명/불투명/부분): ','Alpha witness (transparent/opaque/partial): ')+lastWitness.join(' / ');}
@@ -196,6 +196,14 @@
      lastWitness=[transparent,opaque,partial];showWitness();c.dataset.frame=frame;
      status('실제 보호 원본의 마스크 결과예요.','Masked result from the protected source.');
    }finally{bitmap.close();}
+ });
+ $('export').onclick=()=>action(async()=>{
+   if(!validate(doc)||dirty)throw Error();
+   const blob=await request('/api/mask-extent/export-sequence',{projectId:doc.id,expectedRevision:revision,approve:true},true);
+   if(blob.type!=='application/zip'||blob.size<22||blob.size>64*1024*1024)throw Error();
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='mask-extent-sequence.zip';a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),2000);
+   status('저장본 PNG 시퀀스 ZIP을 다운로드했어요.','Saved PNG sequence ZIP downloaded.');
  });
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
  sync();

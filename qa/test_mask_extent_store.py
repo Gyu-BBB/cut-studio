@@ -99,6 +99,28 @@ class StoreTests(unittest.TestCase):
             self.save(p)
             with self.assertRaisesRegex(ValueError,'REVISION_CHANGED'):store.render_frame(self.data,req,'ffmpeg','ffprobe')
             self.assertEqual(len(calls),2)
+    def test_sequence_rejects_stale_source_and_path_and_busy(self):
+        from native_tone import encode
+        import mask_extent_render as renderer
+        raw=encode(32,32,None,b'\xff\x00\x00\xff'*(32*32))
+        self.source.write_bytes(raw)
+        p=self.new();req={'projectId':p['id'],'expectedRevision':1,'approve':True}
+        for bad in (req|{'approve':False},req|{'path':'/arbitrary'},req|{'frame':0}):
+            with self.assertRaises(ValueError):store.render_sequence(self.data,bad,'ffmpeg','ffprobe')
+        with store.RENDER:
+            with self.assertRaisesRegex(ValueError,'RENDER_BUSY'):store.render_sequence(self.data,req,'ffmpeg','ffprobe')
+        real=renderer.render
+        def changing(*args,**kwargs):
+            result=real(*args,**kwargs)
+            self.source.write_bytes(raw+b'changed')
+            return result
+        with patch.object(renderer,'render',changing):
+            with self.assertRaisesRegex(ValueError,'SOURCE_CHANGED'):store.render_sequence(self.data,req,'ffmpeg','ffprobe')
+        self.source.write_bytes(raw)
+        self.save(p)
+        with self.assertRaisesRegex(ValueError,'REVISION_CHANGED'):store.render_sequence(self.data,req,'ffmpeg','ffprobe')
+        self.assertFalse(list(self.data.glob('cut-mask-extent-*')))
+        self.assertEqual(list(self.projects.iterdir()),[])
     def test_render_changed_inputs_before_return_refused(self):
         p=self.new()
         req={'projectId':p['id'],'expectedRevision':p['revision'],'frame':2,'approve':True}
@@ -128,6 +150,7 @@ class ProtectedHTTPTests(unittest.TestCase):
                     self.assertEqual(request('GET','/api/mask-extent/projects')[0],404)
                     self.assertEqual(request('GET','/mask-extent-workbench.html')[0],404)
                     self.assertEqual(request('POST','/api/mask-extent/new','{}',{'X-Cut-Studio':'local'})[0],404)
+                    self.assertEqual(request('POST','/api/mask-extent/export-sequence','{}',{'X-Cut-Studio':'local'})[0],404)
                 with patch.object(server,'DATA',data),patch.dict(os.environ,{store.MODE:'1'}):
                     self.assertEqual(request('GET','/api/mask-extent-capability'),(200,{'enabled':True}))
                     self.assertEqual(request('GET','/api/mask-extent/projects'),(200,{'projects':[]}))
@@ -137,6 +160,8 @@ class ProtectedHTTPTests(unittest.TestCase):
                     self.assertEqual(request('POST','/api/mask-extent/register-source',b'x',{'X-Cut-Studio':'local','X-Mask-Extent-Type':'png'})[0],400)
                     self.assertEqual(request('POST','/api/mask-extent/register-source',b'x',{'X-Cut-Studio':'local','X-Mask-Extent-Approve':'1','X-Mask-Extent-Type':'zip'})[0],400)
                     self.assertEqual(request('POST','/api/mask-extent/render','{"approve":false}',{'X-Cut-Studio':'local'})[0],400)
+                    self.assertEqual(request('POST','/api/mask-extent/export-sequence','{"approve":false}',{'X-Cut-Studio':'local'})[0],400)
+                    self.assertEqual(request('POST','/api/mask-extent/export-sequence','{}')[0],403)
                     self.assertEqual(request('POST','/api/mask-extent/new','{"approve":true,"approve":false}',{'X-Cut-Studio':'local'})[0],400)
                     self.assertEqual(list(data.iterdir()),[])
             finally:local.shutdown();thread.join(5)

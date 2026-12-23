@@ -273,7 +273,14 @@ def save_project(data,raw):
 
 
 def render_frame(data,raw,ffmpeg,ffprobe,*,preview=False):
-    _source_request(raw,'projectId expectedRevision frame approve')
+    return _render_saved(data,raw,ffmpeg,ffprobe,preview=preview)
+
+def render_sequence(data,raw,ffmpeg,ffprobe):
+    """New ephemeral protected PNG ZIP, guarded by the same revision/source lock."""
+    return _render_saved(data,raw,ffmpeg,ffprobe,sequence=True)
+
+def _render_saved(data,raw,ffmpeg,ffprobe,*,preview=False,sequence=False):
+    _source_request(raw,'projectId expectedRevision approve' if sequence else 'projectId expectedRevision frame approve')
     _need(_id(raw['projectId']) and _revision(raw['expectedRevision']))
     if not RENDER.acquire(blocking=False):raise ValueError('MASK_EXTENT_RENDER_BUSY')
     try:
@@ -284,7 +291,7 @@ def render_frame(data,raw,ffmpeg,ffprobe,*,preview=False):
             finally:os.close(fd)
             _need(record['revision']==raw['expectedRevision'],'MASK_EXTENT_REVISION_CHANGED')
             doc=record['document']
-            core.sample(doc,raw['frame'])
+            if not sequence:core.sample(doc,raw['frame'])
             asset,ext,body,token=_metadata_and_bytes(data,doc['assetId'])
             _need(token==record['sourceToken'],'MASK_EXTENT_SOURCE_CHANGED')
             core.validate(doc,asset)
@@ -293,14 +300,37 @@ def render_frame(data,raw,ffmpeg,ffprobe,*,preview=False):
             source=Path(scratch)/('source'+ext)
             with source.open('xb') as dst:dst.write(body)
             source.chmod(0o600)
-            render=mask_extent_render.preview_frame if preview else mask_extent_render.render_frame
-            png=render(doc,asset,source,raw['frame'],ffmpeg=ffmpeg,ffprobe=ffprobe,source_sha256=hashlib.sha256(body).hexdigest())
-        _need(type(png) is bytes and png.startswith(b'\x89PNG\r\n\x1a\n') and len(png)<=4*1024*1024,'MASK_EXTENT_RENDER_FAILED')
+            options=dict(ffmpeg=ffmpeg,ffprobe=ffprobe,source_sha256=hashlib.sha256(body).hexdigest())
+            if sequence:
+                output=Path(scratch)/'sequence.zip'
+                receipt=mask_extent_render.render(doc,asset,source,output,**options)
+                fd=_dir(Path(scratch),True)
+                try:result=_read(fd,output.name,mask_extent_render.MAX_ARCHIVE_BYTES,True)
+                finally:os.close(fd)
+                _need(receipt==dict(width=doc['width'],height=doc['height'],frameCount=doc['durationFrames'],fps=30,
+                    sourceInFrame=doc['sourceInFrame'],format='pngSequence',sizeBytes=len(result)),'MASK_EXTENT_RENDER_FAILED')
+                from io import BytesIO
+                from zipfile import ZIP_STORED,ZipFile,BadZipFile
+                try:
+                    with ZipFile(BytesIO(result)) as archive:
+                        entries=archive.infolist()
+                        _need([r.filename for r in entries]==[f'frame_{i:08d}.png' for i in range(doc['durationFrames'])],
+                            'MASK_EXTENT_RENDER_FAILED')
+                        for row in entries:
+                            _need(row.compress_type==ZIP_STORED and not row.flag_bits&1
+                                and row.compress_size==row.file_size and 0<row.file_size<=mask_extent_render.MAX_PNG_BYTES,
+                                'MASK_EXTENT_RENDER_FAILED')
+                            _need(archive.read(row).startswith(b'\x89PNG\r\n\x1a\n'),'MASK_EXTENT_RENDER_FAILED')
+                except (BadZipFile,RuntimeError,NotImplementedError):raise ValueError('MASK_EXTENT_RENDER_FAILED') from None
+            else:
+                render=mask_extent_render.preview_frame if preview else mask_extent_render.render_frame
+                result=render(doc,asset,source,raw['frame'],**options)
+                _need(type(result) is bytes and result.startswith(b'\x89PNG\r\n\x1a\n') and len(result)<=4*1024*1024,'MASK_EXTENT_RENDER_FAILED')
         with LOCK:
             fd=_root(data)
             _need(fd is not None,'MASK_EXTENT_PROJECT_NOT_FOUND')
             try:_need(_latest(fd,record['id'])==record,'MASK_EXTENT_REVISION_CHANGED')
             finally:os.close(fd)
             _need(_metadata_and_bytes(data,doc['assetId'])[3]==token,'MASK_EXTENT_SOURCE_CHANGED')
-        return png
+        return result
     finally:RENDER.release()

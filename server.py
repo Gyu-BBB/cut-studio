@@ -2626,6 +2626,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self.payload(201,{'project':mask_extent_store.new_project(DATA,raw)})
                     if self.path=='/api/mask-extent/save':
                         return self.payload(200,{'project':mask_extent_store.save_project(DATA,raw)})
+                    if self.path=='/api/mask-extent/export-sequence':
+                        body=mask_extent_store.render_sequence(DATA,raw,FFMPEG,FFPROBE)
+                        return self.file(Path('mask-extent-sequence.zip'),downloadable=True,approved_body=body)
                     if self.path in ('/api/mask-extent/render','/api/mask-extent/preview'):
                         body=mask_extent_store.render_frame(DATA,raw,FFMPEG,FFPROBE,preview=self.path.endswith('/preview'))
                         return self.file(Path('mask-extent.png'),approved_body=body)
