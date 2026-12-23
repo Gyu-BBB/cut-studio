@@ -2446,6 +2446,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'available':native_tone.available(),
                                          'externalInvert':status['preflightReady'],
                                          'externalVideoCapability':status})
+            if route=='/api/mask-extent-capability':
+                return self.payload(200,{'enabled':os.environ.get('CUT_STUDIO_EXPERIMENTAL_MASK_EXTENT')=='1'})
+            if route.startswith('/api/mask-extent/') or route in ('/mask-extent-workbench.html','/mask-extent-workbench.js','/mask-extent-workbench.css'):
+                if os.environ.get('CUT_STUDIO_EXPERIMENTAL_MASK_EXTENT')!='1':
+                    return self.payload(404,{'error':'MASK_EXTENT_DISABLED'})
+                import mask_extent_store
+                if route in ('/mask-extent-workbench.html','/mask-extent-workbench.js','/mask-extent-workbench.css'):
+                    return self.file(STATIC/route[1:])
+                try:
+                    if route=='/api/mask-extent/projects':
+                        return self.payload(200,{'projects':mask_extent_store.list_projects(DATA)})
+                    if match:=re.fullmatch(r'/api/mask-extent/projects/([a-f0-9]{32})',route):
+                        return self.payload(200,{'project':mask_extent_store.open_project(DATA,match[1])})
+                except (ValueError,OSError):
+                    return self.payload(400,{'error':'MASK_EXTENT_PROJECT_UNAVAILABLE'})
+                return self.payload(404,{'error':'MASK_EXTENT_ROUTE_UNKNOWN'})
             if route=='/api/fractional-capability':
                 return self.payload(200,{'enabled':os.environ.get(fractional_project.MODE)=='1'})
             if os.environ.get(fractional_project.MODE)=='1':
@@ -2588,6 +2604,36 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path.startswith('/api/mask-extent/'):
+                if os.environ.get('CUT_STUDIO_EXPERIMENTAL_MASK_EXTENT')!='1':
+                    self.close_connection=True
+                    return self.payload(404,{'error':'MASK_EXTENT_DISABLED'})
+                import mask_extent_store
+                try:
+                    if self.path=='/api/mask-extent/register-source':
+                        if self.headers.get('X-Mask-Extent-Approve')!='1':
+                            self.close_connection=True
+                            return self.payload(400,{'error':'MASK_EXTENT_APPROVAL_REQUIRED'})
+                        kind=self.headers.get('X-Mask-Extent-Type')
+                        if kind not in ('png','mp4'):
+                            self.close_connection=True
+                            return self.payload(400,{'error':'MASK_EXTENT_SOURCE_SCOPE'})
+                        return self.payload(201,{'source':mask_extent_store.register_source(DATA,self.data(mask_extent_store.MAX_MEDIA),kind,FFMPEG,FFPROBE)})
+                    raw=mask_extent_store.decode(self.data(16384))
+                    if self.path=='/api/mask-extent/source':
+                        return self.payload(200,{'source':mask_extent_store.inspect_source(DATA,raw)})
+                    if self.path=='/api/mask-extent/new':
+                        return self.payload(201,{'project':mask_extent_store.new_project(DATA,raw)})
+                    if self.path=='/api/mask-extent/save':
+                        return self.payload(200,{'project':mask_extent_store.save_project(DATA,raw)})
+                    if self.path in ('/api/mask-extent/render','/api/mask-extent/preview'):
+                        body=mask_extent_store.render_frame(DATA,raw,FFMPEG,FFPROBE,preview=self.path.endswith('/preview'))
+                        return self.file(Path('mask-extent.png'),approved_body=body)
+                except (ValueError,OSError) as error:
+                    self.close_connection=True
+                    code=str(error)
+                    return self.payload(400,{'error':code if re.fullmatch(r'(?:MASK_EXTENT|EXTENT|INVALID_EXTENT)_[A-Z0-9_]+',code) else 'MASK_EXTENT_REQUEST_FAILED'})
+                return self.payload(404,{'error':'MASK_EXTENT_ROUTE_UNKNOWN'})
             if os.environ.get(fractional_project.MODE)=='1' and self.path.startswith('/api/fractional/'):
                 raw=json.loads(self.data(8192))
                 if self.path=='/api/fractional/source':
