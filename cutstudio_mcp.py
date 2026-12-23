@@ -35,6 +35,8 @@ from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
 from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
+from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
+    Geometry as WorkspaceGeometry,workspace_plan)
 from mcp_command_catalog import (CommandSearchArguments,CommandSearchResult,Language as CommandLanguage,
     Query as CommandQuery,Controls as CommandControls,search_native_commands as native_command_search)
 from mcp_effect_browser import (EffectBrowserArguments,EffectBrowserResult,Favorites as EffectFavorites,
@@ -5787,6 +5789,8 @@ class ScopedToolServer(MCPServer):
         'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
         'search_native_effects': (TypeAdapter(EffectBrowserArguments),
             EffectBrowserArguments.__required_keys__, 'INVALID_EFFECT_BROWSER_ARGUMENTS'),
+        'plan_native_workspace': (TypeAdapter(WorkspacePlanArguments),
+            WorkspacePlanArguments.__required_keys__, 'INVALID_WORKSPACE_PLAN_ARGUMENTS'),
         'search_native_commands': (TypeAdapter(CommandSearchArguments),
             CommandSearchArguments.__required_keys__, 'INVALID_COMMAND_SEARCH_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6228,6 +6232,7 @@ def create_server(
     allow_shortcut_profile=False,
     allow_command_catalog=False,
     allow_effect_browser=False,
+    allow_workspace_plan=False,
     allow_marker_preview=False,
     allow_marker_copy=False,
     allow_marker_move_preview=False,
@@ -6515,6 +6520,7 @@ def create_server(
         allow_shortcut_profile,
         allow_command_catalog,
         allow_effect_browser,
+        allow_workspace_plan,
         allow_marker_preview,
         allow_marker_copy,
         allow_marker_move_preview,
@@ -7129,6 +7135,16 @@ def create_server(
                                   favorites_only:ExactBoolean)->EffectBrowserResult:
             """Search fixed built-in effect panel labels and aliases with supplied favorites, not actual editor settings; no action execution."""
             try:return native_effect_search(language,query,declared_favorites,favorites_only)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_workspace_plan:
+        @server.tool(annotations=safety)
+        def plan_native_workspace(preset:WorkspacePreset,custom:WorkspacePreferences|None,
+                                  viewport_width:WorkspaceGeometry,viewport_height:WorkspaceGeometry,
+                                  deck_width:WorkspaceGeometry,workspace_height:WorkspaceGeometry)->WorkspacePlan:
+            """Calculate read-only layout overrides for declared preset and geometry; no live layout or settings access."""
+            try:return workspace_plan(preset=preset,custom=custom,viewport_width=viewport_width,
+                                      viewport_height=viewport_height,deck_width=deck_width,workspace_height=workspace_height)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_command_catalog:
@@ -11106,6 +11122,7 @@ def main():
     modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
     modes.add_argument('--enable-effect-browser',action='store_true',
                        help='Enable native read-only effect panel search using explicitly declared favorites.')
+    modes.add_argument('--enable-workspace-plan',action='store_true',help='Plan static workspace presets from declared geometry only.')
     modes.add_argument('--enable-command-catalog',action='store_true',
                        help='Enable read-only native static command and effect label search with declared context.')
     modes.add_argument('--enable-transition-catalog',action='store_true',
@@ -12511,6 +12528,7 @@ def main():
                       allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_command_catalog=args.enable_command_catalog,
                       allow_effect_browser=args.enable_effect_browser,
+                      allow_workspace_plan=args.enable_workspace_plan,
                       allow_marker_preview=args.enable_marker_placement_preview,
                       allow_marker_copy=args.approve_marker_copy is not None,
                       allow_marker_move_preview=args.enable_marker_move_preview,

@@ -11,14 +11,7 @@
   };
   const wording=()=>text[document.documentElement.lang==='en'?'en':'ko'];
   const prefs={media:null,properties:null,timeline:null};
-  const defaults={
-    edit:{flipped:false,media:null,properties:null,timeline:null},
-    color:{flipped:true,media:165,properties:420,timeline:230},
-    audio:{flipped:false,media:180,properties:250,timeline:405},
-    graphics:{flipped:true,media:245,properties:475,timeline:245}
-  };
-  const validSize=x=>x===null||(Number.isInteger(x)&&x>=0&&x<=3072);
-  const validCustom=x=>x&&typeof x.flipped==='boolean'&&keys.every(k=>validSize(x[k]));
+  const {defaults,validCustom,plan}=window.CutStudioWorkspacePlan;
   let active='edit',custom=null;
   try{
     const p=JSON.parse(localStorage.getItem(presetsStorage)||'null');
@@ -69,41 +62,16 @@
   });
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n)), round=Math.round;
   let layout=null, drag=null, frame=0, pointerWork=null;
-  function preset(width,height){
-    const narrow=matchMedia('(max-width:845px)').matches, mid=matchMedia('(max-width:1100px)').matches;
-    const short=matchMedia('(max-height:690px)').matches;
-    const center=narrow?215:mid?295:345;
-    const minMedia=narrow?136:mid?152:160, minProperties=narrow?181:mid?185:190;
-    const minUpper=short?275:290, minTimeline=short?186:209;
-    return {
-      width,height,center,minUpper,minTimeline,minMedia,minProperties,
-      media:narrow?136:mid?178:Math.max(184, width*.2),
-      properties:narrow?181:mid?215:Math.max(215,width*.24),
-      timeline:Math.max(minTimeline,innerHeight*.33)
-    };
-  }
   function draw(){
-    const d=preset(deck.clientWidth,workspace.clientHeight);
-    const compact=matchMedia('(max-width:819px)').matches;
-    const columns=!compact&&d.width>=d.center+d.minMedia+d.minProperties+2;
-    const rows=!compact&&innerHeight>=580&&d.height>=d.minUpper+d.minTimeline+12;
+    const d=plan({...prefs,flipped:flipped()},{viewportWidth:innerWidth,viewportHeight:innerHeight,width:deck.clientWidth,height:workspace.clientHeight});
+    const {columns,rows}=d;
     if(drag&&(drag.key==='timeline'?!rows:!columns)){prefs[drag.key]=drag.ori;finish(drag.id,true);return;}
     handles.media.hidden=handles.properties.hidden=!columns;
     handles.timeline.hidden=!rows;
     group.hidden=!columns&&!rows;
-    const space=d.width-d.center-2, capMedia=Math.max(620,round(d.media)), capProperties=Math.max(650,round(d.properties));
-    const maxMedia=Math.min(capMedia,space-d.minProperties);
-    const widths={
-      media:columns?round(clamp(prefs.media??d.media,d.minMedia,maxMedia)):0,
-      properties:0
-    };
-    widths.properties=columns?round(clamp(prefs.properties??d.properties,d.minProperties,Math.min(capProperties,space-widths.media))):0;
-    const maxTimeline=Math.min(Math.max(720,round(d.timeline)),d.height-d.minUpper-1);
-    const time=rows?round(clamp(prefs.timeline??d.timeline,d.minTimeline,maxTimeline)):0;
-    const swap=columns&&flipped();
+    const {space,capMedia,capProperties,maxTimeline,time,swap,useColumns,useRows}=d;
+    const widths={media:d.media,properties:d.properties};
     deck.toggleAttribute('data-workspace-flipped',swap);
-    const useColumns=columns&&(swap||prefs.media!=null||prefs.properties!=null);
-    const useRows=rows&&prefs.timeline!=null;
     deck.toggleAttribute('data-workspace-sized',useColumns);
     workspace.toggleAttribute('data-workspace-sized',useRows);
     if(useColumns){

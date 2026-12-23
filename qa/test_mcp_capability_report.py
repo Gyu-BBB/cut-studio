@@ -79,6 +79,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),
+                '--enable-workspace-plan':(),
                 '--approve-effect-package-policy':('1'*32,'2'*64),
                 '--approve-effect-package-manifest':('demo.effect','2'*64),
                 '--approve-cube-diagnostics':('1'*32,'2'*64),
