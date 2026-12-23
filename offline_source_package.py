@@ -103,6 +103,9 @@ def required_sources(format_id,names):
     for entry,helper in NATIVE_ADAPTERS.items():
         if entry in names or helper in names:
             required=required|{entry,helper}|ADAPTER_BROWSER_SOURCES[entry]
+    if "mcp_workspace_topology.py" in names:
+        required=required|{"static/styles.css","mcp_workspace_plan.py","native/workspace-plan.cjs","static/workspace-plan.js",
+                           "mcp_locale_catalog.py","native/locale-catalog.cjs","static/locale.js"}
     return required
 
 

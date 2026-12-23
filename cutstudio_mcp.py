@@ -37,6 +37,7 @@ from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_shortcut_route import ShortcutRouteArguments,ShortcutRouteResult,KeyEvent,KeyContext,preview_native_shortcut_route as preview_native_route
 from mcp_dirty_guard import DirtyGuardArguments,DirtyGuardResult,Events as DirtyEvents,preview_dirty_guard
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
+from mcp_workspace_topology import TopologyArguments,Topology,Language as TopologyLanguage,inspect_workspace_topology
 from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
     Geometry as WorkspaceGeometry,workspace_plan)
 from mcp_workspace_panel import ResizeArguments,ResizeResult,Preset as WorkspaceResizePreset,Panel as WorkspacePanel,Dimension as WorkspaceDimension,Delta as WorkspaceDelta,inspect_workspace_resize
@@ -5958,6 +5959,7 @@ class ScopedToolServer(MCPServer):
         'get_native_locale': (TypeAdapter(LocaleArguments), LocaleArguments.__required_keys__, 'INVALID_LOCALE_ARGUMENTS'),
         'search_native_effects': (TypeAdapter(EffectBrowserArguments),
             EffectBrowserArguments.__required_keys__, 'INVALID_EFFECT_BROWSER_ARGUMENTS'),
+        'inspect_native_workspace_topology': (TypeAdapter(TopologyArguments),TopologyArguments.__required_keys__, 'INVALID_WORKSPACE_TOPOLOGY_ARGUMENTS'),
         'plan_native_workspace': (TypeAdapter(WorkspacePlanArguments),
             WorkspacePlanArguments.__required_keys__, 'INVALID_WORKSPACE_PLAN_ARGUMENTS'),
         'inspect_native_workspace_resize': (TypeAdapter(ResizeArguments),ResizeArguments.__required_keys__, 'INVALID_WORKSPACE_RESIZE_ARGUMENTS'),
@@ -6412,6 +6414,7 @@ def create_server(
     allow_command_catalog=False,
     allow_locale_catalog=False,
     allow_effect_browser=False,
+    allow_workspace_topology=False,
     allow_workspace_plan=False,
     allow_marker_preview=False,
     allow_marker_copy=False,
@@ -6713,6 +6716,7 @@ def create_server(
         allow_command_catalog,
         allow_locale_catalog,
         allow_effect_browser,
+        allow_workspace_topology,
         allow_workspace_plan,
         allow_marker_preview,
         allow_marker_copy,
@@ -7365,6 +7369,16 @@ def create_server(
                                   favorites_only:ExactBoolean)->EffectBrowserResult:
             """Search fixed built-in effect panel labels and aliases with supplied favorites, not actual editor settings; no action execution."""
             try:return native_effect_search(language,query,declared_favorites,favorites_only)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_workspace_topology:
+        @server.tool(annotations=safety)
+        def inspect_native_workspace_topology(preset:WorkspacePreset,custom:WorkspacePreferences|None,
+              viewport_width:WorkspaceGeometry,viewport_height:WorkspaceGeometry,deck_width:WorkspaceGeometry,
+              workspace_height:WorkspaceGeometry,language:TopologyLanguage)->Topology:
+            """Return fixed native workspace panel roles, DOM/visual rows and splitter exposure from explicit geometry; no live state."""
+            try:return inspect_workspace_topology(preset=preset,custom=custom,viewport_width=viewport_width,viewport_height=viewport_height,
+                deck_width=deck_width,workspace_height=workspace_height,language=language)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_workspace_plan:
@@ -11481,6 +11495,7 @@ def main():
     modes.add_argument('--enable-locale-catalog',action='store_true',help='Enable read-only native Korean/English locale metadata.')
     modes.add_argument('--enable-effect-browser',action='store_true',
                        help='Enable native read-only effect panel search using explicitly declared favorites.')
+    modes.add_argument('--enable-workspace-topology',action='store_true',help='Inspect static native panel topology using declared geometry.')
     modes.add_argument('--enable-workspace-plan',action='store_true',help='Plan static workspace presets from declared geometry only.')
     modes.add_argument('--enable-workspace-resize',action='store_true',help='Enable read-only explicit native workspace preset resize projection.')
     modes.add_argument('--enable-command-catalog',action='store_true',
@@ -12939,6 +12954,7 @@ def main():
                       allow_command_catalog=args.enable_command_catalog,
                       allow_locale_catalog=args.enable_locale_catalog,
                       allow_effect_browser=args.enable_effect_browser,
+                      allow_workspace_topology=args.enable_workspace_topology,
                       allow_workspace_plan=args.enable_workspace_plan,
                       allow_marker_preview=args.enable_marker_placement_preview,
                       allow_marker_copy=args.approve_marker_copy is not None,
