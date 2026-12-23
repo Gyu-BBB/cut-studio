@@ -178,8 +178,11 @@ def create(data,projects,media,raw,ffmpeg,ffprobe):
         if fd is not None:os.close(fd)
         os.close(root)
 
-def state_read(fd,ident,binding):
-    state=decode(_read(fd,'state.json',MAX_STATE,True))
+def state_read(fd,ident,binding,*,expected_state_sha=None):
+    body=_read(fd,'state.json',MAX_STATE,True)
+    if expected_state_sha is not None:
+        need(matches(SHA,expected_state_sha) and digest(body)==expected_state_sha,'CHUNK_APPROVED_STATE_CHANGED')
+    state=decode(body)
     need(type(state) is dict and set(state)=={'jobId','profile','projectId','revision','binding','parts','final'}
         and state['jobId']==ident and state['profile']==PROFILE and state['binding']==binding
         and matches(SHA,binding) and matches(SHA,state['revision']) and matches(ID,state['projectId'])
@@ -244,11 +247,11 @@ def stage_final(directory,paths,parts,state,ffmpeg,ffprobe):
     body=out.read_bytes();need(0<len(body)<=MAX_OUTPUT)
     return body
 
-def apply(data,projects,media,action,raw,ffmpeg,ffprobe):
+def apply(data,projects,media,action,raw,ffmpeg,ffprobe,*,expected_state_sha=None):
     exact(raw,'jobId binding' if action=='status' else 'jobId binding approve',action!='status')
     root=root_fd(data);fd=None
     try:
-        fd=job_fd(root,raw['jobId']);state=state_read(fd,raw['jobId'],raw['binding'])
+        fd=job_fd(root,raw['jobId']);state=state_read(fd,raw['jobId'],raw['binding'],expected_state_sha=expected_state_sha)
         if action=='discard':
             # Explicit discard only fixed files; unknown entries are refused.
             with os.scandir(fd) as entries:names=[e.name for e in entries]
@@ -291,11 +294,12 @@ def apply(data,projects,media,action,raw,ffmpeg,ffprobe):
         if fd is not None:os.close(fd)
         os.close(root)
 
-def dispatch(data,projects,media,action,raw,ffmpeg,ffprobe):
+def dispatch(data,projects,media,action,raw,ffmpeg,ffprobe,*,expected_state_sha=None):
     need(LOCK.acquire(blocking=False),'CHUNK_BUSY')
     try:
+        if expected_state_sha is not None:need(action in ('status','step','finalize'))
         if action=='preflight':return preflight(data,projects,media,raw,ffmpeg,ffprobe)
         if action=='create':return create(data,projects,media,raw,ffmpeg,ffprobe)
         need(action in ('status','step','finalize','discard','download'))
-        return apply(data,projects,media,action,raw,ffmpeg,ffprobe)
+        return apply(data,projects,media,action,raw,ffmpeg,ffprobe,expected_state_sha=expected_state_sha)
     finally:LOCK.release()

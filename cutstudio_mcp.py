@@ -5301,6 +5301,21 @@ class ExtentPlanKey(TypedDict):
     height: float
 
 
+class ChunkCheckpointReceipt(TypedDict):
+    kind: Literal['native_chunk_checkpoint_receipt']
+    profile: Literal['experimental-chunked-hevc-v1']
+    action: Literal['status','step','finalize']
+    completedSegments: int
+    segmentCount: Literal[3]
+    state: Literal['paused','ready','complete']
+    downloadReady: bool
+    sourceBindingRechecked: Literal[True]
+    stateHashChecked: Literal[True]
+    pixelIdentical: Literal[False]
+    rawOutputReturned: Literal[False]
+    automaticRetry: Literal[False]
+
+
 class ExtentPlanReceipt(TypedDict):
     kind: Literal['mask_extent_workbench_plan']
     schema: Literal['cut-studio.mask-extent.v1']
@@ -6222,6 +6237,8 @@ class ScopedToolServer(MCPServer):
             VFRFrameMapArguments.__required_keys__, 'INVALID_VFR_FRAME_MAP_ARGUMENTS'),
         'inspect_approved_long_output_plan': (TypeAdapter(LongOutputArguments),LongOutputArguments.__required_keys__, 'INVALID_LONG_OUTPUT_ARGUMENTS'),
         'inspect_approved_mask_extent_plan': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_EXTENT_PLAN_ARGUMENTS'),
+        'inspect_approved_chunk_checkpoint': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_CHUNK_CHECKPOINT_ARGUMENTS'),
+        'apply_approved_chunk_checkpoint_action': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_CHUNK_CHECKPOINT_ARGUMENTS'),
         'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
@@ -11392,6 +11409,26 @@ def create_extent_plan_server(store):
     return server
 
 
+def create_chunk_checkpoint_server(store):
+    from mcp_approved_chunk_checkpoint import ApprovedChunkCheckpoint
+    if not isinstance(store,ApprovedChunkCheckpoint):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio 720p Checkpoint Approval',
+        instructions='Exactly one operator-approved saved checkpoint status or single step/finalize, never 4K, no automatic retry/download or ordinary tools.')
+    if store.action=='status':
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+        def inspect_approved_chunk_checkpoint(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ChunkCheckpointReceipt:
+            """Verify the exact approved native 720p checkpoint state, no persistent writes or output bytes."""
+            try:return store.execute(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+    else:
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def apply_approved_chunk_checkpoint_action(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ChunkCheckpointReceipt:
+            """Run the one preapproved step or finalize action on the exact native checkpoint, no output bytes or automatic continuation."""
+            try:return store.execute(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+    return server
+
+
 def build_argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
@@ -11430,6 +11467,10 @@ def build_argument_parser():
                        help='Read one exact approved tiny original VFR MP4 timing map; no decoding or render.')
     modes.add_argument('--approve-long-output-plan',nargs=5,action='append',
                        metavar=('PROJECT_ID','REVISION','FORMAT','SIZE','RATE'),help='Inspect one exact whole native program output profile; native means project size/rate. No render.')
+    modes.add_argument('--approve-chunk-checkpoint-status',nargs=4,action='append',
+                       metavar=('APPROVAL_ID','JOB_ID','BINDING','STATE_SHA256'),help='One exact approved 720p native checkpoint status only; exclusive local mode.')
+    modes.add_argument('--approve-chunk-checkpoint-action',nargs=5,action='append',
+                       metavar=('APPROVAL_ID','JOB_ID','BINDING','STATE_SHA256','ACTION'),help='One exact approved 720p native checkpoint step or finalize; no download or retry.')
     modes.add_argument('--approve-mask-extent-plan',nargs=4,action='append',
                        metavar=('APPROVAL_ID','PROJECT_ID','REVISION','RECORD_SHA256'),help='Inspect only one exact approved protected extent geometry record; excludes all ordinary project and media tools.')
     modes.add_argument('--approve-source-technical',nargs=3,action='append',
@@ -12178,6 +12219,21 @@ def main():
     args=build_argument_parser().parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
+    if args.approve_chunk_checkpoint_status is not None or args.approve_chunk_checkpoint_action is not None:
+        from mcp_approved_chunk_checkpoint import ApprovedChunkCheckpoint
+        try:
+            rows=args.approve_chunk_checkpoint_status if args.approve_chunk_checkpoint_status is not None else args.approve_chunk_checkpoint_action
+            if len(rows)!=1:raise ReadFault('INVALID_CHUNK_CHECKPOINT_APPROVAL')
+            if args.approve_chunk_checkpoint_status is not None:approval=rows[0];action='status'
+            else:
+                approval=rows[0][:4];action=rows[0][4]
+                if action not in ('step','finalize'):raise ReadFault('INVALID_CHUNK_CHECKPOINT_APPROVAL')
+            store=ApprovedChunkCheckpoint(args.data_root,tuple(approval),action)
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_chunk_checkpoint_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
     if args.approve_mask_extent_plan is not None:
         from mcp_mask_extent_plan import ApprovedExtentPlanStore
         try:

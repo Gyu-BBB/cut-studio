@@ -492,3 +492,47 @@ Run:
 `CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 15 node qa/test_chunk_export_route_browser.cjs`.
 No real user media, full-suite, long render, actual crash/power-loss guarantee,
 or normal export change. The QA03 full 600-second acceptance remains open.
+
+### Exact approved local MCP counterpart (720p only)
+
+The verified bounded experimental native checkpoint lane also supports two
+exclusive stdio MCP server modes, not exposed in the ordinary tool list:
+- `--approve-chunk-checkpoint-status APPROVAL_ID JOB_ID BINDING STATE_SHA256`
+  registers only `inspect_approved_chunk_checkpoint` (read-only).
+- `--approve-chunk-checkpoint-action APPROVAL_ID JOB_ID BINDING STATE_SHA256 step|finalize`
+  registers only `apply_approved_chunk_checkpoint_action` (single explicit
+  mutation, no creation, discard, download or background retry).
+
+The exact private checkpoint state file SHA-256 and binding are supplied
+by the local operator, not discovered through MCP enumeration. The tool
+accepts only the approval ID. A matching token is consumed once, even on
+failure; an incorrect token or extra argument does not execute anything.
+The native backend verifies raw state SHA while holding the same private
+root file lock as native UI operations, then rechecks saved project/source
+binding, certificates and bounded 720p scope. A completed mutation changes
+the state digest so the prior approval is stale even in a new stdio
+session. Persistent writes are only the normal native checkpoint step or
+finalize transaction. Receipt contains profile, action, state and count,
+download readiness and proof flags; never raw bytes, job ID, project,
+binding, source identifiers, filenames, paths or approval token. No 4K
+mode and no implicit continuation. Normal HTTP routes/default MCP tools
+are unchanged. Private jobs remain implementation-version bound; a job
+created under another code hash is intentionally stale.
+
+Actual Mac Chrome + official pinned SDK test
+`qa/test_mcp_chunk_checkpoint_browser.cjs` created a native synthetic
+three-source saved 720p program and native checkpoint; exact SDK status
+read-only, one explicitly approved SDK segment and native status/reopen
+agreed. Wrong token, extra action, wrong binding, stale digest, corrupt
+committed part and second use refused. Native finished two other segments,
+then a **separate exact SDK approval** finalized. Native download returned
+90 frames, selected color/PTS metadata and decoded stereo PCM byte-exact
+against normal native output; joined decoded hashes matched the certified
+chunks, and first committed part hash/mtime was retained. Saved project
+unchanged, native discard and post-discard download refusal passed.
+Monolithic pixel identity is not claimed. Only this 3-second 720p
+synthetic scope was verified; no 4K/long acceptance, live app or broad
+MCP functionality is implied.
+
+Reproduction with the installed official SDK:
+`CUT_STUDIO_MCP_PYTHON=<sdk-python> CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_chunk_checkpoint_browser.cjs`.

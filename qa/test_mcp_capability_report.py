@@ -10,6 +10,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
+    '--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action',
     '--approve-fixed-vst3-copy','--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle','--approve-psd-visible-title-copy',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
     '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-offline-assembly-readiness','--approve-premiere-preset-diagnostic',
@@ -129,6 +130,8 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-vfr-frame-map':('project','clip','asset',rev,'1'*64),
                 '--approve-long-output-plan':('project',rev,'hevc','native','native'),
+                '--approve-chunk-checkpoint-status':('a'*32,'b'*32,'1'*64,'2'*64),
+                '--approve-chunk-checkpoint-action':('a'*32,'b'*32,'1'*64,'2'*64,'step'),
                 '--approve-mask-extent-plan':('a'*32,'b'*32,'1','2'*64),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
@@ -415,7 +418,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),extra if flag in {'--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-offline-assembly-readiness'} else set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag in {'--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
