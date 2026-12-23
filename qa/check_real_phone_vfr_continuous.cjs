@@ -37,10 +37,11 @@ function gate(stage,starting=false){
  let r;
  try{
   const rows=processes(),ids=tree(rows),df=fs.statfsSync(os.tmpdir()),hid=cmd('/usr/sbin/ioreg',['-r','-c','IOHIDSystem','-d','1']);
+  const otherCpu=Math.round(rows.reduce((n,p)=>n+(!ids.has(p.pid)?p.pcpu:0),0));
   r={freePercent:+cmd('/usr/bin/memory_pressure',['-Q']).match(/System-wide memory free percentage: (\d+)%/)?.[1],
    treeRssMiB:Math.ceil(rows.reduce((n,p)=>n+(ids.has(p.pid)?p.rss:0),0)/1024),
-   otherCpu:Math.round(rows.reduce((n,p)=>n+(!ids.has(p.pid)?p.pcpu:0),0)),
-   otherFfmpeg:rows.filter(p=>!ids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(p=>p.pid),
+   otherCpu,otherCpuBreakdown:guard.outsideCpuBreakdown(rows,ids,otherCpu),
+   otherFfmpeg:rows.filter(p=>!ids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(()=> 'media-worker'),
    idleSeconds:Number(hid.match(/"HIDIdleTime"\s*=\s*(\d+)/)?.[1])/1e9,
    diskFreeGiB:Math.floor(df.bsize*df.bavail/(1024**3)),nice:+cmd('/bin/ps',['-o','nice=','-p',String(process.pid)]).trim(),
    bytes:app?bytesAt(path.join(app.store,'tmp'))+bytesAt(path.join(app.store,'exports')):0};

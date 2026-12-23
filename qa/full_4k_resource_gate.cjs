@@ -13,6 +13,45 @@ class Deferred extends Error{
   ...(this.sample?{sample:this.sample}:{}),retryScheduled:false};}
 }
 
+// Static basename categories only. Never serialize process identifiers,
+// command lines, paths, or unknown basenames. A label is not authenticated
+// process ownership or proof that an XPC worker belongs to this rendering job.
+const CPU_CATEGORIES=Object.freeze({
+  VTDecoderXPCService:'videotoolbox_decode',VTEncoderXPCService:'videotoolbox_encode',
+  videotoolboxd:'videotoolbox_service',VTCompressionSession:'videotoolbox_service',
+  mediaanalysisd:'system_media',mediaremoted:'system_media',mediaserverd:'system_media',
+  photoanalysisd:'system_media',coreaudiod:'system_audio',audiomxd:'system_audio',
+  WindowServer:'system_display',kernel_task:'system_kernel',launchd:'system_launch',
+  mds:'system_indexing',mds_stores:'system_indexing',mdworker:'system_indexing',
+  mdworker_shared:'system_indexing',
+  ffmpeg:'outside_media_tool',ffprobe:'outside_media_tool',
+});
+
+function outsideCpuBreakdown(rows,inside,reportedRounded){
+  const fail=reason=>({status:'unavailable',reason});
+  if(!Array.isArray(rows)||!(inside instanceof Set)||!Number.isFinite(reportedRounded))
+    return fail('missing_sample');
+  const seen=new Set(),groups=new Map();
+  let total=0;
+  for(const row of rows){
+    if(!row||!Number.isSafeInteger(row.pid)||row.pid<0||seen.has(row.pid)||
+       !Number.isFinite(row.pcpu)||row.pcpu<0||typeof row.name!=='string'||!row.name)
+      return fail('malformed_process_row');
+    seen.add(row.pid);
+    if(inside.has(row.pid))continue;
+    total+=row.pcpu;
+    const category=Object.hasOwn(CPU_CATEGORIES,row.name)?CPU_CATEGORIES[row.name]:'unknown';
+    groups.set(category,(groups.get(category)||0)+row.pcpu);
+  }
+  if(!Number.isFinite(total)||Math.round(total)!==reportedRounded)
+    return fail('outside_total_discrepancy');
+  return {status:'classified',totalRounded:reportedRounded,
+    categories:[...groups].filter(([,cpu])=>cpu>0)
+      .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+      .map(([category,cpu])=>({category,cpuPercent:Math.round(cpu*10)/10})),
+    attribution:'basename_only_not_ownership'};
+}
+
 function checkFull(stage,r,bounds,starting=false){
  const reasons=[];
  const threshold=(key,ok,code)=>{
@@ -29,7 +68,8 @@ function checkFull(stage,r,bounds,starting=false){
  if(!Array.isArray(r.otherFfmpeg))reasons.push('unavailable-media-workers');
  else if(r.otherFfmpeg.length)reasons.push('outside-media-worker');
  if(reasons.length)throw new Deferred(stage,reasons,r);
- return r;
+ const {otherCpuBreakdown:unused,...ready}=r;
+ return ready;
 }
 async function onlyWhenQuiet({sample,wait,work,count=3}){
  // Stop on the first failed sample rather than wait or retry on a busy Mac.
@@ -87,4 +127,4 @@ function acquire(location=root(),now=Date.now()){
   fs.rmdirSync(state.lock);closed=true;
  }};
 }
-module.exports={LIMITS,Deferred,checkFull,onlyWhenQuiet,readReadiness,acquire,COOLDOWN_MS};
+module.exports={LIMITS,Deferred,checkFull,onlyWhenQuiet,readReadiness,acquire,COOLDOWN_MS,outsideCpuBreakdown};

@@ -49,3 +49,39 @@ test('one full session, interrupted sessions defer until cooldown; check-only cr
   gate.readReadiness(location,now+gate.COOLDOWN_MS);
  }finally{fs.rmSync(base,{recursive:true,force:true});}
 });
+
+test('outside CPU classification uses same total, fixed labels and unknown aggregate',()=>{
+ const rows=[
+  {pid:101,name:'secret-owner-project',pcpu:999}, // inside, excluded as before
+  {pid:102,name:'VTEncoderXPCService',pcpu:118.6},
+  {pid:103,name:'VTDecoderXPCService',pcpu:27.4},
+  {pid:104,name:'private-other-app',pcpu:65.1},
+  {pid:105,name:'/private/never-log/WindowServer',pcpu:12.3}, // not an exact safe basename
+  {pid:106,name:'WindowServer',pcpu:9.7},
+  {pid:0,name:'kernel_task',pcpu:0}, // Darwin kernel process uses PID zero
+ ];
+ const out=gate.outsideCpuBreakdown(rows,new Set([101]),233);
+ assert.deepEqual(out,{status:'classified',totalRounded:233,categories:[
+  {category:'videotoolbox_encode',cpuPercent:118.6},
+  {category:'unknown',cpuPercent:77.4},
+  {category:'videotoolbox_decode',cpuPercent:27.4},
+  {category:'system_display',cpuPercent:9.7},
+ ],attribution:'basename_only_not_ownership'});
+ const text=JSON.stringify(out);
+ for(const name of ['secret-owner-project','private-other-app','never-log','VTEncoderXPCService','WindowServer','pid'])assert.ok(!text.includes(name));
+ assert.throws(()=>gate.checkFull('render',{...ready,otherCpu:233,otherCpuBreakdown:out},bounds),
+  error=>error.reasonCodes.includes('outside-cpu')&&error.report().sample.otherCpuBreakdown===out);
+ assert.ok(!('otherCpuBreakdown' in gate.checkFull('quiet',{...ready,otherCpuBreakdown:out},bounds)));
+});
+
+test('malformed and discrepant categorization never changes the existing gate',()=>{
+ const inside=new Set([1]),good={pid:2,name:'VTEncoderXPCService',pcpu:206.4};
+ assert.deepEqual(gate.outsideCpuBreakdown([good],inside,207),{status:'unavailable',reason:'outside_total_discrepancy'});
+ for(const row of [{...good,pcpu:NaN},{...good,pcpu:-1},{...good,name:null},{...good,pid:1.5}]){
+  const d=gate.outsideCpuBreakdown([row],inside,206);assert.equal(d.reason,'malformed_process_row');
+  assert.throws(()=>gate.checkFull('render',{...ready,otherCpu:206,otherCpuBreakdown:d},bounds),
+   e=>e.reasonCodes.includes('outside-cpu'));
+ }
+ assert.equal(gate.outsideCpuBreakdown([good,good],inside,413).reason,'malformed_process_row');
+ assert.equal(gate.outsideCpuBreakdown([],inside,NaN).reason,'missing_sample');
+});

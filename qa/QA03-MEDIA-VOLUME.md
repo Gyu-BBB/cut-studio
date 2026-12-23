@@ -254,3 +254,27 @@ On M1/16 GiB, 0.140.0, two successive quiet checks allowed the isolated full 50-
 ### 2026-12-23: source-sized hard-cut graph optimization and new quiet attempt
 
 Narrow certified contiguous full-source neutral 30fps HEVC path concatenates small pre-scale video and exact sample-length audio before one shared compositor and limiter. Other shapes use prior path. A 6-source 720p comparison against old full-range route had identical 180 full decoded RGB/PTS and stereo PCM; sampled direct child FFmpeg peaks 202080 vs 365968 KiB (250ms; not whole-machine memory). Exact fixture preflight separately checked three 12s 320x180 H.264/AAC sources and 50×12s static geometry. Optimized 600s full quiet run imported 50 sources in 6.336s, layout/save 2.200s, reload 126ms, sampled playback 0 drops/91. At render start outside CPU spiked to206% above unchanged 200% guard; isolated RSS2257MiB, free67%, exit75. This is not a completed output or worst-case memory measurement. No thresholds changed or immediate retry; 120s verified evidence alone remains.
+
+### Deferred outside CPU attribution
+
+The quiet/full QA03 and MED10 guards still count **all** CPU outside
+their process trees, using the same rounded `otherCpu` total and
+200% maximum. No system process or hardware-assisted worker receives an
+exemption. For a deferred sample only, `otherCpuBreakdown` groups the
+same process observation into fixed allowlisted basename categories
+(VideoToolbox decode/encode/service, system media/audio/display/kernel/
+launch/indexing, outside media tool) and an aggregate unknown category,
+ordered by contribution. Values are percent-CPU rounded to one decimal;
+the total gate and original reason codes are unchanged. Unknown process
+names, executable paths, command arguments and raw PIDs are never
+included in the breakdown; outside media-worker presence is logged
+without raw PIDs. A malformed row or mismatch against the gate's
+original total marks classification unavailable, not passing.
+
+An encoder-service category can show that CPU was attributed to a
+process bearing a familiar executable basename, but does not prove the
+process belonged to this export, nor authenticate a hardware XPC worker.
+An unknown category cannot identify which app contributed. Earlier
+deferred runs recorded only outside totals (e.g. 206% and 233%); they
+cannot be retrospectively attributed from these logs. This addition
+does not authorize a rerun or change the shared cooldown.

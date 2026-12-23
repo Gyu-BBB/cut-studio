@@ -51,9 +51,10 @@ function tree(rows) {
 }
 function resources() {
  const rows=processTable(), pids=tree(rows);
+ const otherCpu=Math.round(rows.reduce((n,p)=>n+(!pids.has(p.pid)?p.pcpu:0),0));
  return {freePercent:pressure(),treeRssMiB:Math.ceil(rows.reduce((n,p)=>n+(pids.has(p.pid)?p.rss:0),0)/1024),
-  otherCpu:Math.round(rows.reduce((n,p)=>n+(!pids.has(p.pid)?p.pcpu:0),0)),
-  otherFfmpeg:rows.filter(p=>!pids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(p=>p.pid)};
+  otherCpu,otherCpuBreakdown:guard.outsideCpuBreakdown(rows,pids,otherCpu),
+  otherFfmpeg:rows.filter(p=>!pids.has(p.pid)&&['ffmpeg','ffprobe'].includes(p.name)).map(()=> 'media-worker')};
 }
 function temporaryOutputBytes(dir){
  let size=0;
