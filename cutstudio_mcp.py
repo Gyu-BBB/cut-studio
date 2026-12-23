@@ -5244,6 +5244,32 @@ ShuttleRate=Annotated[Literal[-8,-4,-2,-1,0,1,2,4,8],BeforeValidator(_strict_int
 ShuttleKey=Literal['j','k','l']
 
 
+BoundedCutProfile=Literal['hevc_full_native','hevc_range','hevc_custom_output','other']
+
+
+class BoundedCutPreflightArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+    output_profile: BoundedCutProfile
+
+
+class BoundedCutPreflightReceipt(TypedDict):
+    kind: Literal['approved_bounded_cut_preflight']
+    outputProfile: BoundedCutProfile
+    structuralCandidate: Annotated[bool,Field(strict=True)]
+    reason: Literal['none','output_profile','saved_structure']
+    candidateSourceCount: Annotated[int,Field(strict=True,ge=0,le=60)]
+    candidateDurationFrames: Annotated[int,Field(strict=True,ge=0,le=27000)]
+    candidateScaledVideoBranches: Literal[0,1]
+    candidateContiguousAudioBranches: Literal[0,1]
+    unoptimizedClipBranches: Annotated[int,Field(strict=True,ge=0,le=60)]
+    requiresMediaCertification: Annotated[bool,Field(strict=True)]
+    mediaFilesOpened: Literal[False]
+    mediaCertified: Literal[False]
+    resourceGuardEvaluated: Literal[False]
+    renderSubmitted: Literal[False]
+
+
 class ShuttlePlanArguments(TypedDict):
     project_id: ProjectId
     expected_revision: Revision
@@ -5848,6 +5874,8 @@ class ScopedToolServer(MCPServer):
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
             SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
         'inspect_approved_brush_pressure': (TypeAdapter(BrushPressureArguments),BrushPressureArguments.__required_keys__, 'INVALID_BRUSH_PRESSURE_ARGUMENTS'),
+        'inspect_approved_bounded_cut_preflight': (TypeAdapter(BoundedCutPreflightArguments),
+            BoundedCutPreflightArguments.__required_keys__, 'INVALID_BOUNDED_CUT_ARGUMENTS'),
         'inspect_approved_shuttle_plan': (TypeAdapter(ShuttlePlanArguments),
             ShuttlePlanArguments.__required_keys__, 'INVALID_SHUTTLE_PLAN_ARGUMENTS'),
         'inspect_approved_mask_track_report': (TypeAdapter(MaskTrackReportArguments),
@@ -6536,6 +6564,7 @@ def create_server(
     allow_source_technical=False,
     allow_speed_curve_map=False,
     allow_brush_pressure=False,
+    allow_bounded_cut_preflight=False,
     allow_shuttle_plan=False,
     allow_mask_track_report=False,
     allow_snap_placement=False,
@@ -6834,6 +6863,7 @@ def create_server(
         allow_source_technical,
         allow_speed_curve_map,
         allow_brush_pressure,
+        allow_bounded_cut_preflight,
         allow_shuttle_plan,
         allow_mask_track_report,
         allow_snap_placement,
@@ -6980,6 +7010,7 @@ def create_server(
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved Brush Pressure' if allow_brush_pressure else
+        'Cut Studio Approved Bounded Cut Preflight' if allow_bounded_cut_preflight else
         'Cut Studio Approved Shuttle Plan' if allow_shuttle_plan else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
@@ -7854,6 +7885,17 @@ def create_server(
                                             stroke_number:BrushPressureNumber,expected_revision:Revision)->BrushPressureResult:
             """Inspect aggregate native geometry of one explicitly approved saved pressure stroke. No media reads, rendering or changes."""
             try:return store.inspect(project_id,clip_id,track_id,stroke_number,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_bounded_cut_preflight:
+        from mcp_bounded_cut_preflight import ApprovedBoundedCutPreflightStore
+        if not isinstance(store,ApprovedBoundedCutPreflightStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_bounded_cut_preflight(project_id:ProjectId,expected_revision:Revision,
+                                                   output_profile:BoundedCutProfile)->BoundedCutPreflightReceipt:
+            """Check only approved saved hard-cut structure and explicit output profile; no media certification, resource check or render."""
+            try:return store.inspect_approved_bounded_cut_preflight(project_id,expected_revision,output_profile)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shuttle_plan:
@@ -10769,6 +10811,8 @@ def main():
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native speed curve frame map.')
     modes.add_argument('--approve-brush-pressure',nargs=5,action='append',metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','STROKE_NUMBER','REVISION'),help='Enable exact saved native built-in brush stroke geometry; no media reads.')
+    modes.add_argument('--approve-bounded-cut-preflight',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
+                       help='Check exact saved native hard-cut structure only; no media reads or render.')
     modes.add_argument('--approve-shuttle-plan',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
                        help='Read only one approved saved timeline and explicit J/K/L clock projection.')
     modes.add_argument('--approve-mask-track-report',nargs=4,action='append',
@@ -11523,6 +11567,10 @@ def main():
             from mcp_brush_pressure import ApprovedBrushPressureStore
             if len(args.approve_brush_pressure)!=1:raise ReadFault('INVALID_BRUSH_PRESSURE_APPROVAL')
             store=ApprovedBrushPressureStore(args.data_root,tuple(args.approve_brush_pressure[0]))
+        elif args.approve_bounded_cut_preflight is not None:
+            from mcp_bounded_cut_preflight import ApprovedBoundedCutPreflightStore
+            if len(args.approve_bounded_cut_preflight)!=1:raise ReadFault('INVALID_BOUNDED_CUT_APPROVAL')
+            store=ApprovedBoundedCutPreflightStore(args.data_root,tuple(args.approve_bounded_cut_preflight[0]))
         elif args.approve_shuttle_plan is not None:
             from mcp_shuttle_plan import ApprovedShuttlePlanStore
             if len(args.approve_shuttle_plan)!=1:raise ReadFault('INVALID_SHUTTLE_PLAN_APPROVAL')
@@ -12753,6 +12801,7 @@ def main():
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_brush_pressure=args.approve_brush_pressure is not None,
+                      allow_bounded_cut_preflight=args.approve_bounded_cut_preflight is not None,
                       allow_shuttle_plan=args.approve_shuttle_plan is not None,
                       allow_mask_track_report=args.approve_mask_track_report is not None,
                       allow_snap_placement=args.approve_snap_placement is not None,

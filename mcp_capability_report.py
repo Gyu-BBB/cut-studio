@@ -54,6 +54,7 @@ MODES=(
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
     ('--approve-speed-curve-map',('inspect_approved_speed_curve_map',),'read_only',True,False,'One approved saved native speed curve frame map; no media reads or rendering.'),
+    ('--approve-bounded-cut-preflight',('inspect_approved_bounded_cut_preflight',),'read_only',True,False,'QA-03: exact saved native hard-cut structural eligibility for an explicit full native HEVC output profile; no media certification, resource check or render.'),
     ('--approve-shuttle-plan',('inspect_approved_shuttle_plan',),'read_only',True,False,'Project exact approved saved J/K/L transport geometry from explicit clock inputs; no media, playback or settings.'),
     ('--approve-mask-track-report',('inspect_approved_mask_track_report',),'read_only',True,False,'Report one exact saved rectangle tracking path with manual overrides and per-frame effective positions; no file or content reads.'),
     ('--approve-snap-placement',('inspect_approved_snap_placement',),'read_only',True,False,'Plan one saved same-track title/still move against native boundaries and explicit zoom/playhead/snap/Shift inputs; no media or settings changes.'),
