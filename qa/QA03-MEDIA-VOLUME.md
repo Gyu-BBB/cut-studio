@@ -246,3 +246,7 @@ A whole-run report demands hardware-required HEVC, 18,000 exact video
 ticks, 49 checked cut boundaries, 150 audio windows across 50 known tones,
 the bounded PCM count and a final successful marker. It never upgrades the
 120s artifact or a partial run to the 600s acceptance.
+
+### 2026-12-23: Full quiet run reached rendering, safely deferred
+
+On M1/16 GiB, 0.140.0, two successive quiet checks allowed the isolated full 50-source 600s timeline. Import 6.280s, placement/save 2.250s, reload 127ms; sampled playback 0 drops / 91 decoded frames. Native entire-project 4K hardware HEVC export actually started: 10% sampled process-tree RSS 4869 MiB; then 5515 MiB exceeded unchanged 5500 MiB cap (free memory 63%, outside CPU 25%). Guard exited 75 at render stage with isolated-rss. No complete output, decode or full acceptance; 120s proof remains. No immediate retry; optimize renderer memory without increasing limits. Synthetic 320x180 source media only.
