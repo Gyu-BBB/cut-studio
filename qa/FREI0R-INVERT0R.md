@@ -289,9 +289,12 @@ track and revision. It verifies the original private registered short MP4
 bytes and runs the existing fixed worker under required Seatbelt, verifies
 its pixel/timing/PCM contract and discards the derivative. Only a new
 private project copy is published; no source or media file is replaced.
-The copy persists the required source SHA in `frei0rSeatbeltSourceSha256`;
-native preview and render require that exact source and the strict
-isolation policy, including after save/reopen. No implicit fallback to
+The copy persists the isolation policy and exact source SHA together in
+`frei0rVideoInvert:{enabled,requiredSourceSha256}`, not a standalone boolean.
+Older editors accept only a boolean and therefore refuse the record rather
+than run it unconfined. Native preview and render require that exact source
+and strict isolation, including after save/reopen and explicit disable/enable.
+Guarded clips cannot use portable package/exchange or asset relinking. No implicit fallback to
 the process-only worker or original image is permitted. This is not an
 arbitrary plugin host, sandbox-enforcement proof, or support beyond the
 fixed tiny approved SDR MP4 subset.

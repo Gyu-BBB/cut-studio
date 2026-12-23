@@ -109,7 +109,7 @@ class ApprovedFrei0rVideoCopyStore(PrivateApprovedCopyPublisher):
                          'sourceFrameCount':clock.frames,'strictSeatbeltRequired':True,'sourceDigestPinned':True,
                          'workerVerified':True,'createsDerivedMedia':False}
                 result,payload=_validated_result(clip_fields_copy(saved,receipt,uuid4().hex,
-                    {'frei0rVideoInvert':True,'frei0rSeatbeltSourceSha256':digest},'approved_strict_frei0r_video_copy'))
+                    {'frei0rVideoInvert':{'enabled':True,'requiredSourceSha256':digest}},'approved_strict_frei0r_video_copy'))
                 self._publish(payload,result['projectId'],pid,rev)
                 return {k:v for k,v in result.items() if k!='project'}
             except ReadFault:raise

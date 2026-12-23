@@ -128,6 +128,33 @@ def timeline_asset(a):
             str(a.get('filename',a.get('name',''))).lower().endswith(('.mp4','.m4v'))
             and all(type(a.get(k)) is int and 8<=a[k]<=512 and a[k]%8==0 for k in ('width','height')))
 
+def normalize_inversion(clip):
+    """A strict effect is an indivisible record, never a legacy true flag."""
+    value=clip.get('frei0rVideoInvert',False)
+    old=clip.get('frei0rSeatbeltSourceSha256')
+    has_old='frei0rSeatbeltSourceSha256' in clip
+    if type(value) is bool and not has_old:
+        return True if value else None
+    if type(value) is bool and has_old:
+        value={'enabled':value,'requiredSourceSha256':old}
+    if (type(value) is not dict or set(value)!={'enabled','requiredSourceSha256'}
+        or type(value['enabled']) is not bool or not isinstance(value['requiredSourceSha256'],str)
+        or not re.fullmatch(r'[a-f0-9]{64}',value['requiredSourceSha256'])
+        or has_old and old!=value['requiredSourceSha256']):
+        raise ValueError(TIMELINE_LIMIT)
+    return dict(value)
+
+
+def inversion_active(clip):
+    value=normalize_inversion(clip)
+    return value is True or type(value) is dict and value['enabled']
+
+
+def strict_source_digest(clip):
+    value=normalize_inversion(clip)
+    return value['requiredSourceSha256'] if type(value) is dict else None
+
+
 def require_strict():
     if not frei0r_seatbelt.required() or not frei0r_seatbelt.available():
         raise ToneError('externalUnavailable')

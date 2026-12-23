@@ -349,6 +349,8 @@ def relink_copy(q):
     mapping=q['mapping']
     if not missing or set(mapping)!=set(missing) or not all(cleanid(v) for v in mapping.values()):
         raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
+    if any(c.get('assetId') in mapping and frei0r_video.strict_source_digest(c) is not None for c in p['clips']):
+        raise ValueError(frei0r_video.TIMELINE_LIMIT)
     for aid,replacement in mapping.items():
         old=missing[aid]
         new,_=read_asset(replacement)
@@ -585,7 +587,7 @@ def private_mp4_input(ext):
 def exchange_project(raw, *, linked_xml=False):
     project=validate(raw)
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
-    if any(c.get('frei0rVideoInvert') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
+    if any(c.get('frei0rVideoInvert') or c.get('frei0rSeatbeltSourceSha256') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
     if any(c.get('multicamGroup') for c in project['clips']):
         raise ValueError('편집 가능한 멀티캠 앵글 묶음은 교환 파일로 보낼 수 없어요. 컷 스튜디오 프로젝트로 저장하세요.')
     if any(c.get('linkedSource') for c in project['clips']):
@@ -1002,18 +1004,14 @@ def validate(d, *, isolated_assets=None):
                 if isolated_assets is not None or not a or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
                     raise ValueError(frei0r_local.STILL_TIMELINE)
                 patch['frei0rStillInvert']=True
-        if 'frei0rSeatbeltSourceSha256' in c:
-            digest=c['frei0rSeatbeltSourceSha256']
-            if kind!='video' or not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
-                raise ValueError(frei0r_video.TIMELINE_LIMIT)
-            patch['frei0rSeatbeltSourceSha256']=digest
-        if 'frei0rVideoInvert' in c:
-            if type(c['frei0rVideoInvert']) is not bool:
-                raise ValueError(frei0r_video.TIMELINE_LIMIT)
-            if c['frei0rVideoInvert']:
-                if isolated_assets is not None or not a or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
-                    raise ValueError(frei0r_video.TIMELINE_LIMIT)
-                patch['frei0rVideoInvert']=True
+        if 'frei0rVideoInvert' in c or 'frei0rSeatbeltSourceSha256' in c:
+            inversion=frei0r_video.normalize_inversion(c)
+            if inversion is not None:
+                if kind!='video':raise ValueError(frei0r_video.TIMELINE_LIMIT)
+                if frei0r_video.inversion_active(c):
+                    if isolated_assets is not None or not a or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
+                        raise ValueError(frei0r_video.TIMELINE_LIMIT)
+                patch['frei0rVideoInvert']=inversion
         effects=normalize_effects(c.get('effects'))
         if any(noise_grain.animated(fx) for fx in effects) and not noise_grain.can_animate(c,a,fps):
             raise ValueError(noise_grain.ANIMATION_LIMIT)
@@ -1356,10 +1354,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             derived.write_bytes(body)
                             inverted_stills[a['id']]=derived
                         path=derived
-                    if c.get('frei0rVideoInvert') and not audio_only:
+                    if frei0r_video.inversion_active(c) and not audio_only:
                         if isolated_assets is not None or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
                             raise ValueError(frei0r_video.TIMELINE_LIMIT)
-                        required_digest=c.get('frei0rSeatbeltSourceSha256')
+                        required_digest=frei0r_video.strict_source_digest(c)
                         cache_key=(a['id'],required_digest)
                         derived=inverted_video.get(cache_key)
                         if derived is None:

@@ -17,6 +17,7 @@ MAX_PACKAGE=MAX_MEDIA+MAX_PROJECT+64*1024
 BAD='지원하지 않거나 손상된 프로젝트 패키지예요.'
 MISSING_MEDIA='패키지에 원본 미디어가 빠져 있어요. 원본이 포함된 패키지를 다시 저장해 주세요.'
 LIMIT='패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.'
+FREI0R_DEPEND='Frei0r 고정 효과가 있는 프로젝트는 패키지로 이동할 수 없어요.'
 DEPEND='LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.'
 RGB16_PATH='source/original-rgb16.psd'
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -30,6 +31,8 @@ def dependencies(project, default_font, fonts, effects):
     clips=project.get('clips')
     if not isinstance(clips,list) or any(not isinstance(c,dict) for c in clips):raise ValueError(BAD)
     for c in clips:
+        if c.get('frei0rStillInvert') or c.get('frei0rVideoInvert') or c.get('frei0rSeatbeltSourceSha256'):
+            raise ValueError(FREI0R_DEPEND)
         if c.get('lutId') or c.get('pluginId'):
             raise ValueError(DEPEND)
         if c.get('kind')=='text' and (c.get('fontFamily',default_font)!=default_font or default_font not in fonts):
@@ -228,7 +231,7 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
     except (zipfile.BadZipFile,KeyError,TypeError,ValueError,OSError,RecursionError,RuntimeError) as exc:
         for destination in reversed(installed):
             with contextlib.suppress(OSError):destination.unlink()
-        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,MISSING_MEDIA,LIMIT,DEPEND,psd_rgb16_source.DENIED,hdr10_package.DENIED,hdr10_package.COMPARISON) else BAD) from exc
+        raise ValueError(str(exc) if type(exc) is ValueError and str(exc) in (BAD,MISSING_MEDIA,LIMIT,DEPEND,FREI0R_DEPEND,psd_rgb16_source.DENIED,hdr10_package.DENIED,hdr10_package.COMPARISON) else BAD) from exc
     finally:
         if archive_lock:archive_lock.release()
 

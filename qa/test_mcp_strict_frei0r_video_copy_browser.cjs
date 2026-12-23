@@ -118,8 +118,9 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
   const sdkDisk=path.join(c.store,'projects',sdk.projectId+'.cutstudio.json');
   const pinned=require('node:crypto').createHash('sha256').update(original).digest('hex');
   const getSdk=()=>JSON.parse(fs.readFileSync(sdkDisk)).clips[0];
-  assert.equal(getSdk().frei0rSeatbeltSourceSha256,pinned);
-  assert.equal(getSdk().frei0rVideoInvert,true);
+  const record={enabled:true,requiredSourceSha256:pinned};
+  assert.deepEqual(getSdk().frei0rVideoInvert,record);
+  assert.ok(!Object.hasOwn(getSdk(),'frei0rSeatbeltSourceSha256'));
   await p.evaluate(id=>localStorage.setItem('cutStudioLast',id),sdk.projectId);
   const strictRequest=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/frei0r-video-strict/30/'+asset.id+'/'+pinned);
   await p.reload({waitUntil:'networkidle0'});await select();await seek(at);
@@ -127,7 +128,7 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
   await viewExpected(expected[0].slice(0,3));
   const sdkSave=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
   await p.click('#project-save');await sdkSave;
-  assert.equal(getSdk().frei0rSeatbeltSourceSha256,pinned);
+  assert.deepEqual(getSdk().frei0rVideoInvert,record);
   const sdkMP4=await exportFile('#project-export');
   assert.deepEqual(pcm(sdkMP4),pcm(mp4));
   const sdkVideo=execFileSync(ff,['-v','error','-i',sdkMP4,'-pix_fmt','rgba','-threads','1','-f','rawvideo','-'],{maxBuffer:30*1024**2});
@@ -137,10 +138,65 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
   assert.equal((await fetch(c.info+'api/frei0r-video-strict/30/'+asset.id+'/'+('0'.repeat(64)))).status,422);
   const beforeGuardExports=fs.readdirSync(path.join(c.store,'exports')).sort();
   const guarded=JSON.parse(fs.readFileSync(sdkDisk));
-  guarded.clips[0].frei0rSeatbeltSourceSha256='0'.repeat(64);
+  guarded.clips[0].frei0rVideoInvert.requiredSourceSha256='0'.repeat(64);
   const deniedRender=await send('api/render',guarded);assert.equal(deniedRender.status,202);
   await assert.rejects(()=>readResult(deniedRender.data.id),/Frei0r/u);
   assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')).sort(),beforeGuardExports);
+  const saveSdk=async()=>{
+   const response=p.waitForResponse(r=>r.ok()&&r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/save');
+   await p.click('#project-save');await response;
+   return JSON.parse(fs.readFileSync(sdkDisk));
+  };
+  const persisted=doc=>{for(const c of doc.clips)assert.deepEqual(c.frei0rVideoInvert,record);};
+  await select();await seek(at);
+  // Disable then save: policy and exact source hash stay in one disabled record.
+  await p.click('#frei0r-still-toggle');await viewExpected(rawColors[0].slice(0,3));
+  const disabled=await saveSdk();
+  assert.deepEqual(disabled.clips[0].frei0rVideoInvert,{...record,enabled:false});
+  // Neither active nor disabled guarded records may be exported in lossy interchangeable form.
+  for(const payload of [disabled,{...disabled,clips:[{...disabled.clips[0],frei0rVideoInvert:record}]}]){
+   assert.equal((await send('api/package/export',payload)).status,400);
+   assert.equal((await send('api/exchange/export',payload)).status,400);
+  }
+  await select();await p.click('#frei0r-still-toggle');await viewExpected(expected[0].slice(0,3));
+  persisted(await saveSdk());
+  await select();
+  await p.evaluate(()=>{
+   const b=[...document.querySelectorAll('#inspector button')].find(e=>e.textContent==='클립 복제');
+   if(!b)throw Error('duplicate action missing');b.click();
+  });
+  await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  persisted(await saveSdk());
+  await p.click('#undo');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===1);
+  persisted(await saveSdk());
+  await p.click('#redo');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  persisted(await saveSdk());
+  await p.click('#undo');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===1);
+  persisted(await saveSdk());await select();await seek(at+2);
+  await p.click('#split-clip');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===2);
+  persisted(await saveSdk());
+  await p.click('#undo');await p.waitForFunction(()=>document.querySelectorAll('.tl-clip').length===1);
+  persisted(await saveSdk());await select();
+  await p.$eval('#inspector [data-clip-field=scale]',n=>{n.value='15';n.dispatchEvent(new Event('change',{bubbles:true}));});
+  const edited=await saveSdk();persisted(edited);assert.equal(edited.clips[0].scale,.15);
+  await p.click('#undo');persisted(await saveSdk());await select();await seek(at);
+  await viewExpected(expected[0].slice(0,3));
+  const malformed=JSON.parse(fs.readFileSync(sdkDisk));malformed.clips[0].frei0rVideoInvert={enabled:true};
+  assert.equal((await send('api/save',malformed)).status,400);persisted(JSON.parse(fs.readFileSync(sdkDisk)));
+  // A handcrafted portable archive with the guarded record must be refused before extraction.
+  const archive=path.join(c.store,'guarded-portable.zip');
+  execFileSync(py,['-B','-c',"import sys,json,zipfile; p=json.load(open(sys.argv[1])); a=p['assets'][0]; p['assets']=[{'id':a['id']}]; z=zipfile.ZipFile(sys.argv[2],'w'); z.writestr('manifest.json',json.dumps({'kind':'cut-studio-project-package','version':1,'project':p,'media':[{'id':a['id'],'name':a['name'],'file':'media/000.mp4'}]})); z.write(sys.argv[3],'media/000.mp4'); z.close()",sdkDisk,archive,fixture]);
+  const inventory=()=>['projects','media'].map(d=>fs.readdirSync(path.join(c.store,d)).sort());
+  const beforeImport=inventory();
+  const deniedImport=await fetch(c.info+'api/package/import',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/zip'},body:fs.readFileSync(archive)});
+  assert.equal(deniedImport.status,400);assert.deepEqual(inventory(),beforeImport);
+  // Native migration copy uses native validation and may retain the whole record.
+  const savedBytes=fs.readFileSync(sdkDisk);
+  const reviewed=await send('api/project-migration/check',JSON.parse(savedBytes));assert.equal(reviewed.data.canCopy,true);
+  // Hash approval refers to exact serialized bytes used above.
+  const migrationBody=JSON.stringify(JSON.parse(savedBytes));
+  const migrated=await fetch(c.info+'api/project-migration/copy',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json','X-Cut-Revision':reviewed.data.revision},body:migrationBody});
+  assert.equal(migrated.status,201);persisted((await migrated.json()).project);
   await open();await viewExpected(expected[0].slice(0,3));
   const mediaFolder=path.join(c.store,'media');
   const entry=JSON.parse(fs.readFileSync(path.join(mediaFolder,asset.id+'.json')));
@@ -188,8 +244,21 @@ const NEAR=(actual,ref,t)=>assert.ok(Math.abs(actual-ref)<=t,JSON.stringify({act
    assert.match(status.error,/Frei0r.*원본으로 바꾸지 않았어요/u);
    assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')),exports);
   }finally{fs.writeFileSync(receipt,savedReceipt);}
+  // Actual relink endpoint: even a valid registered replacement with identical
+  // bytes must not silently substitute the asset of a pinned strict record.
+  const replacement=(await send('api/assets',original,'replacement.mp4')).data.asset;
+  assert.notEqual(replacement.id,asset.id);
+  const stash=path.join(c.store,'original-temporarily-moved.mp4');
+  fs.renameSync(bytesPath,stash);
+  try{
+   const files=fs.readdirSync(path.join(c.store,'projects')).sort(),saved=fs.readFileSync(sdkDisk);
+   const denied=await send('api/relink',{id:sdk.projectId,mapping:{[asset.id]:replacement.id}});
+   assert.equal(denied.status,400);assert.match(denied.data.error,/Frei0r/);
+   assert.deepEqual(fs.readdirSync(path.join(c.store,'projects')).sort(),files);
+   assert.deepEqual(fs.readFileSync(sdkDisk),saved);
+  }finally{fs.renameSync(stash,bytesPath);}
   assert.deepEqual(c.errors,[]);
-  console.log('FX-05 strict native/SDK fixed Invert0r copy preview/save/reopen, exact decoded output and PCM, pinned source/strict guard; no process-only MCP, no stale fallback, no derived Media files.');
+  console.log('FX-05 strict native/SDK fixed Invert0r copy preview/save/reopen, exact decoded output and PCM, indivisible guard preserved across UI duplicate/split/undo/redo/edit/bypass and migration; portable export/import refused; no process-only MCP, no stale fallback, no derived Media files.');
  }finally{
   try{await c.cleanup();}
   finally{if(built){fs.unlinkSync(receipt);fs.rmdirSync(reg);}}

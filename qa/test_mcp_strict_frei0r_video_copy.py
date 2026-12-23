@@ -62,6 +62,30 @@ async def sdk(root,pid,cid,tid,aid):
 
 
 class StrictFreiGuard(unittest.TestCase):
+    def test_indivisible_guard_and_relink_refusal(self):
+        import server
+        import project_package
+        record={'enabled':True,'requiredSourceSha256':'a'*64}
+        clip={'kind':'video','assetId':'asset','frei0rVideoInvert':record}
+        self.assertEqual(frei0r_video.normalize_inversion(clip),record)
+        self.assertTrue(frei0r_video.inversion_active(clip))
+        self.assertEqual(frei0r_video.strict_source_digest(clip),'a'*64)
+        self.assertFalse(frei0r_video.inversion_active({'frei0rVideoInvert':record|{'enabled':False}}))
+        self.assertEqual(frei0r_video.normalize_inversion({'frei0rVideoInvert':True,'frei0rSeatbeltSourceSha256':'a'*64}),record)
+        self.assertIs(frei0r_video.normalize_inversion({'frei0rVideoInvert':True}),True)
+        for invalid in ({'enabled':True},{'enabled':True,'requiredSourceSha256':'invalid'}):
+            with self.assertRaises(ValueError):frei0r_video.normalize_inversion({'frei0rVideoInvert':invalid})
+        for enabled in (True,False):
+            guarded=clip|{'frei0rVideoInvert':record|{'enabled':enabled}}
+            with self.assertRaisesRegex(ValueError,'Frei0r'):
+                project_package.dependencies({'clips':[guarded]},'unused',[],[])
+            p={'id':'project','assets':[{'id':'asset'}],'clips':[guarded]}
+            with patch.object(server,'project_for_relink',return_value=p), \
+                 patch.object(server,'inspect_project',return_value={'missing':[{'id':'asset'}],'issues':[]}), \
+                 patch.object(server,'read_asset',side_effect=AssertionError('replacement not read')):
+                with self.assertRaisesRegex(ValueError,'Frei0r'):
+                    server.relink_copy({'id':'project','mapping':{'asset':'replacement'}})
+
     def test_persisted_guard_cannot_call_worker_without_required_policy(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);src=root/'source.mp4'
