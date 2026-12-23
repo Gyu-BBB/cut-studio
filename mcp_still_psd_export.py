@@ -93,8 +93,16 @@ def _prepare(store,plan,source_sha256):
 
 
 class ApprovedStillPsdExportStore(ProjectStore):
+    check=staticmethod(checked)
+    plan=staticmethod(_plan)
+    prepare=staticmethod(_prepare)
+    receipt_kind='still_psd_export_receipt'
+
+    def encode(self,target,composite,layers,profile):
+        psd_export_layers.encode(target,W,H,composite,layers,profile=profile)
+
     def __init__(self,data_root,approval):
-        checked(*approval)
+        self.check(*approval)
         super().__init__(data_root,pin_media=True,pin_render_output=True)
         try:self._private()
         except ReadFault:
@@ -110,25 +118,25 @@ class ApprovedStillPsdExportStore(ProjectStore):
             raise ReadFault('STILL_PSD_ROOT_NOT_PRIVATE')
 
     def apply(self,project_id,frame,source_sha256,expected_revision):
-        checked(project_id,frame,source_sha256,expected_revision)
+        self.check(project_id,frame,source_sha256,expected_revision)
         if (project_id,frame,tuple(source_sha256),expected_revision)!=self._approval:
             raise ReadFault('STILL_PSD_NOT_APPROVED')
         with self._lock:
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             self._private()
-            receipt,plan=_plan(self,project_id,frame,source_sha256,expected_revision)
+            receipt,plan=self.plan(self,project_id,frame,source_sha256,expected_revision)
             fd=self._render_output_fd
             temp='.'+uuid4().hex+'.pending'
             ident=uuid4().hex
             staged=False
             try:
-                composite,layers,signatures=_prepare(self,plan,source_sha256)
+                composite,layers,signatures=self.prepare(self,plan,source_sha256)
                 profile=psd_icc.srgb()
                 if profile is None:raise ReadFault('STILL_PSD_PROFILE_UNAVAILABLE')
                 f=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd)
                 staged=True
                 with os.fdopen(f,'wb') as target:
-                    psd_export_layers.encode(target,W,H,composite,layers,profile=profile)
+                    self.encode(target,composite,layers,profile)
                     target.flush()
                     os.fsync(target.fileno())
                 self._private()
@@ -144,4 +152,4 @@ class ApprovedStillPsdExportStore(ProjectStore):
                 if staged:
                     try:os.unlink(temp,dir_fd=fd)
                     except OSError:pass
-            return receipt|{'kind':'still_psd_export_receipt','exportId':ident,'format':'psd'}
+            return receipt|{'kind':self.receipt_kind,'exportId':ident,'format':'psd'}

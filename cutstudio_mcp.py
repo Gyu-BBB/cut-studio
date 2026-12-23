@@ -2788,6 +2788,31 @@ StillPsdDigest = Annotated[str, Field(min_length=64,max_length=64,pattern='^[0-9
 StillPsdDigests = Annotated[list[StillPsdDigest], Field(min_length=1,max_length=2)]
 
 
+ThreePsdDigests=Annotated[list[StillPsdDigest],Field(min_length=3,max_length=3)]
+class ThreePsdArguments(TypedDict):
+    project_id:ProjectId
+    frame:StillPsdFrame
+    source_sha256:ThreePsdDigests
+    expected_revision:Revision
+
+class ThreePsdFields(TypedDict):
+    ok:Literal[True]
+    projectId:str
+    revision:str
+    frame:StillPsdFrame
+    layerCount:int
+    width:int
+    height:int
+    hiddenOmitted:int
+
+class ThreePsdPreview(ThreePsdFields):
+    kind:Literal['three_psd_export_preview']
+
+class ThreePsdReceipt(ThreePsdFields):
+    kind:Literal['three_psd_export_receipt']
+    exportId:str
+    format:Literal['psd']
+
 class StillPsdExportArguments(TypedDict):
     project_id: ProjectId
     frame: StillPsdFrame
@@ -6045,6 +6070,8 @@ class ScopedToolServer(MCPServer):
         'apply_approved_native_visual_preset_import_copy': (TypeAdapter(NativeVisualPresetImportArguments),NativeVisualPresetImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_IMPORT_ARGUMENTS'),
         'preview_native_visual_preset': (TypeAdapter(NativeVisualPresetArguments),NativeVisualPresetArguments.__required_keys__, 'INVALID_VISUAL_PRESET_PREVIEW_ARGUMENTS'),
         'apply_approved_native_visual_preset': (TypeAdapter(NativeVisualPresetArguments),NativeVisualPresetArguments.__required_keys__, 'INVALID_VISUAL_PRESET_EXPORT_ARGUMENTS'),
+        'preview_approved_three_layer_psd': (TypeAdapter(ThreePsdArguments),ThreePsdArguments.__required_keys__, 'INVALID_THREE_PSD_ARGUMENTS'),
+        'export_approved_three_layer_psd': (TypeAdapter(ThreePsdArguments),ThreePsdArguments.__required_keys__, 'INVALID_THREE_PSD_ARGUMENTS'),
         'preview_still_psd_export': (TypeAdapter(StillPsdExportArguments),StillPsdExportArguments.__required_keys__, 'INVALID_STILL_PSD_ARGUMENTS'),
         'apply_approved_still_psd_export': (TypeAdapter(StillPsdExportArguments),StillPsdExportArguments.__required_keys__, 'INVALID_STILL_PSD_ARGUMENTS'),
         'preview_srt_export': (TypeAdapter(SrtExportArguments),SrtExportArguments.__required_keys__, 'INVALID_SRT_EXPORT_PREVIEW_ARGUMENTS'),
@@ -6496,6 +6523,7 @@ def create_server(
     allow_native_visual_preset_preview=False,
     allow_native_visual_preset=False,
     allow_still_psd_export_preview=False,
+    allow_three_psd=False,
     allow_still_psd_export=False,
     allow_srt_export_preview=False,
     allow_srt_export=False,
@@ -6795,6 +6823,7 @@ def create_server(
         allow_native_visual_preset_preview,
         allow_native_visual_preset,
         allow_still_psd_export_preview,
+        allow_three_psd,
         allow_still_psd_export,
         allow_srt_export_preview,
         allow_srt_export,
@@ -7036,6 +7065,7 @@ def create_server(
         'Cut Studio Approved SRT Import Copy' if allow_srt_import_copy else
         'Cut Studio Approved Native Visual Preset Import Copy' if allow_native_visual_preset_import_copy else
         'Cut Studio Approved Native Visual Preset' if allow_native_visual_preset else
+        'Cut Studio Approved Three Layer PSD' if allow_three_psd else
         'Cut Studio Approved Still PSD Export' if allow_still_psd_export else
         'Cut Studio Approved SRT Export' if allow_srt_export else
         'Cut Studio Approved Caption Style Copy' if allow_caption_style_copy else
@@ -9455,6 +9485,23 @@ def create_server(
             try:return store.apply(project_id,clip_id,track_id,expected_revision,release)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
+    if allow_three_psd:
+        from mcp_three_layer_psd import ApprovedThreeLayerPsdStore
+        if not isinstance(store,ApprovedThreeLayerPsdStore):raise TypeError('Explicit operator approval required')
+        @server.tool(annotations=safety)
+        def preview_approved_three_layer_psd(project_id:ProjectId,frame:StillPsdFrame,source_sha256:ThreePsdDigests,
+                                             expected_revision:Revision)->ThreePsdPreview:
+            """Preview exact approved three-image PSD metadata and count omitted muted tracks; no PNG reads."""
+            try:return store.preview(project_id,frame,source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+        @server.tool(annotations=writes)
+        def export_approved_three_layer_psd(project_id:ProjectId,frame:StillPsdFrame,source_sha256:ThreePsdDigests,
+                                            expected_revision:Revision)->ThreePsdReceipt:
+            """Export one exact native three-source binary-alpha PSD snapshot; muted layers omitted, private output only."""
+            try:return store.apply(project_id,frame,source_sha256,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
     if allow_still_psd_export_preview or allow_still_psd_export:
         from mcp_still_psd_export import preview_saved
 
@@ -11214,6 +11261,7 @@ def main():
                        help='Approve one exact saved ordinary clip as a private native visual preset.')
     modes.add_argument('--enable-still-psd-export-preview',action='store_true',
                        help='Preview metadata eligibility for one bounded native layered still PSD.')
+    modes.add_argument('--approve-three-layer-psd',nargs=4,action='append',metavar=('PROJECT_ID','FRAME','SOURCE_SHA256_JSON','REVISION'),help='Approve three registered PNG PSD snapshot with native opacity and muted omission.')
     modes.add_argument('--approve-still-psd-export',nargs=4,action='append',
                        metavar=('PROJECT_ID','FRAME','SOURCE_SHA256_JSON','REVISION'),
                        help='Approve one native layered still PSD to private local output.')
@@ -12429,6 +12477,13 @@ def main():
             if len(args.approve_native_visual_preset)!=1:
                 raise ReadFault('INVALID_VISUAL_PRESET_EXPORT_APPROVAL')
             store=ApprovedNativeVisualPresetStore(args.data_root,tuple(args.approve_native_visual_preset[0]))
+        elif args.approve_three_layer_psd is not None:
+            from mcp_three_layer_psd import ApprovedThreeLayerPsdStore
+            if len(args.approve_three_layer_psd)!=1:raise ReadFault('INVALID_THREE_PSD_APPROVAL')
+            pid,frame,raw,rev=args.approve_three_layer_psd[0]
+            if not (1<=len(frame)<=4 and frame.isascii() and frame.isdigit()):raise ReadFault('INVALID_THREE_PSD_APPROVAL')
+            hashes=_approved_edit_list(raw,ThreePsdDigests,'INVALID_THREE_PSD_APPROVAL')
+            store=ApprovedThreeLayerPsdStore(args.data_root,(pid,int(frame),hashes,rev))
         elif args.approve_still_psd_export is not None:
             from mcp_still_psd_export import ApprovedStillPsdExportStore,MAX_FRAME as PSD_MAX_FRAME
             if len(args.approve_still_psd_export)!=1:
@@ -12999,6 +13054,7 @@ def main():
                       allow_native_visual_preset_preview=args.enable_native_visual_preset_preview,
                       allow_native_visual_preset=(args.approve_native_visual_preset is not None or args.approve_native_visual_preset_release is not None),
                       allow_still_psd_export_preview=args.enable_still_psd_export_preview,
+                      allow_three_psd=args.approve_three_layer_psd is not None,
                       allow_still_psd_export=args.approve_still_psd_export is not None,
                       allow_srt_export_preview=args.enable_srt_export_preview,
                       allow_srt_export=args.approve_srt_export is not None,
