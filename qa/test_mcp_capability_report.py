@@ -107,6 +107,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-ase-palette':('1'*32,'2'*64),
                 '--approve-audio-import':('1'*32,'2'*64),
                 '--approve-snap-placement':('project','clip','v1',rev),
+                '--approve-brush-pressure':('project','clip','v1','1',rev),
                 '--approve-shuttle-plan':('project',rev),
                 '--approve-mask-track-report':('project','clip','v1',rev),
                 '--approve-speed-curve-map':('project','clip','v1',rev),

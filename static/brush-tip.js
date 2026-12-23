@@ -9,6 +9,41 @@
     const curved=s.tip.curve==='soft'?Math.sqrt(p):s.tip.curve==='firm'?p*p:p;
     return s.width*.5*(.15+.85*curved);
   }
+  function strokeState(s){
+    const spacing=Math.max(1.5,s.width*s.tip.spacing);
+    const limit=Math.min(MAX_DABS,Math.max(512,Math.floor(24000000/(s.width*s.width))));
+    return {spacing,left:spacing,count:0,limit};
+  }
+  function walk(s,a,b,state,dab){
+    const d=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(d<1e-8)return true;
+    if(state.count>=state.limit)return false;
+    let i=state.left;
+    while(i<=d){
+      const f=i/d;
+      if(!dab(s,[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f],state))return false;
+      i+=state.spacing;
+    }
+    state.left=i-d;
+    return true;
+  }
+  function inspect(s){
+    const state=strokeState(s);
+    let minRadius=Infinity,maxRadius=0,minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,truncated=false;
+    function dab(s,p,state){
+      if(state.count>=state.limit)return false;
+      const r=radiusFor(s,p[2]);minRadius=Math.min(minRadius,r);maxRadius=Math.max(maxRadius,r);
+      minX=Math.min(minX,p[0]-r);minY=Math.min(minY,p[1]-r);maxX=Math.max(maxX,p[0]+r);maxY=Math.max(maxY,p[1]+r);
+      state.count++;return true;
+    }
+    dab(s,s.points[0],state);
+    s.points.slice(1).forEach((p,i)=>{if(!walk(s,s.points[i],p,state,dab))truncated=true;});
+    const rnd=v=>Math.round(v*1000)/1000;
+    return {pointCount:s.points.length,dabCount:state.count,spacingPx:rnd(state.spacing),minRadiusPx:rnd(minRadius),maxRadiusPx:rnd(maxRadius),
+      boundsPx:[minX,minY,maxX,maxY].map(rnd),minPressure:Math.min(...s.points.map(p=>p[2])),maxPressure:Math.max(...s.points.map(p=>p[2])),
+      widthPx:s.width,curve:s.tip.curve,hardness:s.tip.hardness,texture:s.tip.texture,spacing:s.tip.spacing,truncated};
+  }
+  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect});return;}
   function mount(ctx){
     const cache=new Map();
     function mask(s){
@@ -52,24 +87,8 @@
       state.count++;
       return true;
     }
-    function start(s,pt){
-      const spacing=Math.max(1.5,s.width*s.tip.spacing);
-      const limit=Math.min(MAX_DABS,Math.max(512,Math.floor(24000000/(s.width*s.width))));
-      const state={spacing,left:spacing,count:0,limit};dab(s,pt,state);return state;
-    }
-    function line(s,a,b,state){
-      const d=Math.hypot(b[0]-a[0],b[1]-a[1]);
-      if(d<1e-8)return true;
-      if(state.count>=state.limit)return false;
-      let i=state.left;
-      while(i<=d){
-        const f=i/d;
-        if(!dab(s,[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f],state))return false;
-        i+=state.spacing;
-      }
-      state.left=i-d;
-      return true;
-    }
+    function start(s,pt){const state=strokeState(s);dab(s,pt,state);return state;}
+    function line(s,a,b,state){return walk(s,a,b,state,dab);}
     return {start,line};
   }
   window.CutStudioBrushTip={mount,pressure};

@@ -174,6 +174,7 @@ MODES=(
     ('--enable-stamp-clone-preview',('preview_stamp_clone',),'read_only',False,False,'Check one native clone geometry request without opening media.'),
     ('--approve-stamp-clone-copy',('preview_stamp_clone','apply_approved_stamp_clone_copy'),'approved_copy_only',True,True,'Clone one exact isolated circle to a visible native retouch layer on verified opaque two-color artwork in a private copy.'),
     ('--enable-brush-dab-add-preview',('preview_brush_dab_add',),'read_only',False,False,'Check eligibility of one new isolated native brush dab without media reads.'),
+    ('--approve-brush-pressure',('inspect_approved_brush_pressure',),'read_only',True,False,'GFX-16: aggregate saved native built-in brush stroke pressure, spacing, radii and dab geometry; exact approval, no media reads, rendering or changes.'),
     ('--approve-brush-dab-add-copy',('preview_brush_dab_add','apply_approved_brush_dab_add_copy'),'approved_copy_only',True,True,'Paint one fixed native mouse dab into an approved empty area of transparent artwork in a private copy.'),
     ('--enable-brush-dab-remove-preview',('preview_brush_dab_remove',),'read_only',False,False,'Check eligibility of one isolated editable native brush dab without media reads.'),
     ('--approve-brush-dab-remove-copy',('preview_brush_dab_remove','apply_approved_brush_dab_remove_copy'),'approved_copy_only',True,True,'Clear only one isolated dab from approved transparent native artwork into a private copy.'),

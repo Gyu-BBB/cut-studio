@@ -38,6 +38,7 @@ from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,A
 from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
     Geometry as WorkspaceGeometry,workspace_plan)
 from mcp_workspace_panel import ResizeArguments,ResizeResult,Preset as WorkspaceResizePreset,Panel as WorkspacePanel,Dimension as WorkspaceDimension,Delta as WorkspaceDelta,inspect_workspace_resize
+from mcp_brush_pressure import BrushArguments as BrushPressureArguments,BrushResult as BrushPressureResult,Number as BrushPressureNumber
 from mcp_command_catalog import (CommandSearchArguments,CommandSearchResult,Language as CommandLanguage,
     Query as CommandQuery,Controls as CommandControls,search_native_commands as native_command_search)
 from mcp_locale_catalog import LocaleArguments,LocaleCatalog,Language as LocaleLanguage,get_native_locale as native_locale
@@ -5742,6 +5743,7 @@ class ScopedToolServer(MCPServer):
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
             SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
+        'inspect_approved_brush_pressure': (TypeAdapter(BrushPressureArguments),BrushPressureArguments.__required_keys__, 'INVALID_BRUSH_PRESSURE_ARGUMENTS'),
         'inspect_approved_shuttle_plan': (TypeAdapter(ShuttlePlanArguments),
             ShuttlePlanArguments.__required_keys__, 'INVALID_SHUTTLE_PLAN_ARGUMENTS'),
         'inspect_approved_mask_track_report': (TypeAdapter(MaskTrackReportArguments),
@@ -6413,6 +6415,7 @@ def create_server(
     allow_preview_recovery=False,
     allow_source_technical=False,
     allow_speed_curve_map=False,
+    allow_brush_pressure=False,
     allow_shuttle_plan=False,
     allow_mask_track_report=False,
     allow_snap_placement=False,
@@ -6703,6 +6706,7 @@ def create_server(
         allow_preview_recovery,
         allow_source_technical,
         allow_speed_curve_map,
+        allow_brush_pressure,
         allow_shuttle_plan,
         allow_mask_track_report,
         allow_snap_placement,
@@ -6845,6 +6849,7 @@ def create_server(
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
+        'Cut Studio Approved Brush Pressure' if allow_brush_pressure else
         'Cut Studio Approved Shuttle Plan' if allow_shuttle_plan else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
@@ -7660,6 +7665,17 @@ def create_server(
                                               expected_revision:Revision)->SpeedCurveMapReceipt:
             """Read one approved saved native speed curve frame map without opening media."""
             try:return store.inspect_approved_speed_curve_map(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_brush_pressure:
+        from mcp_brush_pressure import ApprovedBrushPressureStore
+        if not isinstance(store,ApprovedBrushPressureStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_brush_pressure(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                            stroke_number:BrushPressureNumber,expected_revision:Revision)->BrushPressureResult:
+            """Inspect aggregate native geometry of one explicitly approved saved pressure stroke. No media reads, rendering or changes."""
+            try:return store.inspect(project_id,clip_id,track_id,stroke_number,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shuttle_plan:
@@ -10547,6 +10563,7 @@ def main():
     modes.add_argument('--approve-speed-curve-map',nargs=4,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native speed curve frame map.')
+    modes.add_argument('--approve-brush-pressure',nargs=5,action='append',metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','STROKE_NUMBER','REVISION'),help='Enable exact saved native built-in brush stroke geometry; no media reads.')
     modes.add_argument('--approve-shuttle-plan',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
                        help='Read only one approved saved timeline and explicit J/K/L clock projection.')
     modes.add_argument('--approve-mask-track-report',nargs=4,action='append',
@@ -11280,6 +11297,10 @@ def main():
             if len(args.approve_speed_curve_map)!=1:
                 raise ReadFault('INVALID_SPEED_CURVE_MAP_APPROVAL')
             store=ApprovedSpeedCurveMapStore(args.data_root,tuple(args.approve_speed_curve_map[0]))
+        elif args.approve_brush_pressure is not None:
+            from mcp_brush_pressure import ApprovedBrushPressureStore
+            if len(args.approve_brush_pressure)!=1:raise ReadFault('INVALID_BRUSH_PRESSURE_APPROVAL')
+            store=ApprovedBrushPressureStore(args.data_root,tuple(args.approve_brush_pressure[0]))
         elif args.approve_shuttle_plan is not None:
             from mcp_shuttle_plan import ApprovedShuttlePlanStore
             if len(args.approve_shuttle_plan)!=1:raise ReadFault('INVALID_SHUTTLE_PLAN_APPROVAL')
@@ -12491,6 +12512,7 @@ def main():
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
+                      allow_brush_pressure=args.approve_brush_pressure is not None,
                       allow_shuttle_plan=args.approve_shuttle_plan is not None,
                       allow_mask_track_report=args.approve_mask_track_report is not None,
                       allow_snap_placement=args.approve_snap_placement is not None,
