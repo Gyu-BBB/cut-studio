@@ -5636,6 +5636,25 @@ class EffectPackageIntegerControl(TypedDict):
     default: int
 
 
+class NativeMigrationCounts(TypedDict):
+    missingSources:int
+    reportedBlockingIssues:int
+    omittedFields:int
+    changedFields:int
+    otherIssues:int
+
+
+class ApprovedProjectMigrationSummary(TypedDict):
+    kind:Literal['cut-studio-native-migration-summary']
+    version:Literal[1]
+    sourceFormat:int|None
+    targetFormat:Literal[1]
+    canCopy:ExactBoolean
+    authoredComparison:Literal['not-run','complete','limited']
+    counts:NativeMigrationCounts
+    addedDefaults:list[Literal['markers','exportRange']]
+
+
 class ApprovedEffectPackageManifest(TypedDict):
     kind: Literal['approved_native_effect_package_manifest']
     schemaVersion: Literal[1]
@@ -5933,6 +5952,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_COMPOSITE_ARGUMENTS'),
         'apply_approved_png_import': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
+        'get_approved_project_migration_summary': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PROJECT_MIGRATION_ARGUMENTS'),
         'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6569,6 +6590,7 @@ def create_server(
     allow_premiere_uxp_manifest=False,
     allow_mogrt_declarations=False,
     allow_psd_structure=False,
+    allow_project_migration_summary=False,
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
@@ -6871,6 +6893,7 @@ def create_server(
         allow_premiere_uxp_manifest,
         allow_mogrt_declarations,
         allow_psd_structure,
+        allow_project_migration_summary,
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
@@ -7732,6 +7755,16 @@ def create_server(
         def apply_approved_png_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedPngImportReceipt:
             """Register one explicit operator-staged translucent PNG without returning contents."""
             try:return store.apply_approved_png_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_project_migration_summary:
+        from mcp_approved_project_migration import ApprovedProjectMigrationStore
+        if not isinstance(store,ApprovedProjectMigrationStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_project_migration_summary(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedProjectMigrationSummary:
+            """Native count-only migration review for an exact staged old asset-free title snapshot; never creates a copy."""
+            try:return store.get_approved_project_migration_summary(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_premiere_uxp_manifest:
@@ -10920,6 +10953,8 @@ def main():
     modes.add_argument('--approve-png-import',nargs=2,action='append',
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
+    modes.add_argument('--approve-project-migration-summary',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Native migration summary for an exact private old title-only snapshot, no copy.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11702,6 +11737,10 @@ def main():
             if len(args.approve_png_import)!=1:
                 raise ReadFault('INVALID_PNG_IMPORT_APPROVAL')
             store=ApprovedPngImportStore(args.data_root,tuple(args.approve_png_import[0]))
+        elif args.approve_project_migration_summary is not None:
+            from mcp_approved_project_migration import ApprovedProjectMigrationStore
+            if len(args.approve_project_migration_summary)!=1:raise ReadFault('INVALID_PROJECT_MIGRATION_APPROVAL')
+            store=ApprovedProjectMigrationStore(args.data_root,tuple(args.approve_project_migration_summary[0]))
         elif args.approve_premiere_uxp_manifest is not None:
             from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
             if len(args.approve_premiere_uxp_manifest)!=1:raise ReadFault('INVALID_PREMIERE_UXP_MANIFEST_APPROVAL')
@@ -12899,6 +12938,7 @@ def main():
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
                       allow_mogrt_declarations=args.approve_mogrt_declarations is not None,
                       allow_psd_structure=args.approve_psd_structure is not None,
+                      allow_project_migration_summary=args.approve_project_migration_summary is not None,
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
