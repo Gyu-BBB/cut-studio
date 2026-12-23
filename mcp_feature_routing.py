@@ -64,7 +64,7 @@ ROUTE_GROUPS={
   'approve-range-render-job','approve-native-output-preset','approve-range-render-job'),
  'XCH':(
   'approve-fcp7-relink-export','approve-fcp7-relink-import','','','approve-fcp7-title-gain','approve-psd-composite-import',
-  'approve-still-psd-export','approve-psd-pixel-layers','approve-three-layer-psd','approve-psd-structure approve-psd-vector-rectangle',
+  'approve-still-psd-export','approve-psd-pixel-layers','approve-three-layer-psd','approve-psd-structure approve-psd-vector-rectangle approve-psd-visible-title-copy',
   'approve-aaf-offline-import','approve-aaf-offline-export','approve-edl-export','approve-offline-fcpxml-export','',
   'approve-psb-composite-import','approve-psd16-source-layer','approve-title-font-availability'),
  'PST':(
@@ -261,7 +261,7 @@ FEATURES={
     'XCH-07': ('현재 프레임 PSD 저장','승인된 1~2개 등록 정지 PNG의 현재 프레임을 비공개 레이어 PSD로 저장. 실제 Mac PSD 바이트 일치 및 레이어 좌표/픽셀 독립 확인. Photoshop 호스트 미검증.'),
     'XCH-08': ('개별 PSD 픽셀 레이어 가져오기','승인된 작은 PSD1 RGB8 일반 픽셀 레이어 1~2개를 새 편집 가능 트랙으로 불러오기. Mac 재열기 PNG·개별 위치·숨김 일치. Photoshop/3개 이상/MP4 미검증.'),
     'XCH-09': ('레이어드 PSD 내보내기','승인된 3개 합성 PNG 레이어 위치·불투명도·활성 상태 반영 private PSD 출력. Mac 레이어 픽셀 정확·합성 최대 1코드 차이. Photoshop host 미검증.'),
-    'XCH-10': ('PSD 텍스트·마스크·스마트 오브젝트','승인된 작은 RGB8 PSD 구조의 text/smartObject/raster/vector mask marker 개수 진단. Mac native 보고 일치, 평면 합성·불투명도 편집 검증. 안전한 고정 사각형 벡터 마스크의 별도 네이티브 편집 가능 복사 지원; 실제 editable Photoshop 미지원.'),
+    'XCH-10': ('PSD 텍스트·마스크·스마트 오브젝트','승인된 작은 RGB8 PSD 구조의 text/smartObject/raster/vector mask marker 개수 진단. Mac native 보고 일치, 평면 합성·불투명도 편집 검증. 안전한 고정 사각형 벡터 마스크 복사 및 독립 검증된 visible synthetic plain text의 별도 native 제목 사본(기존 typography 보존 안 됨)을 정확 승인. 실제 editable Photoshop 미지원.'),
     'XCH-11': ('AAF 가져오기','승인된 오프라인 AAF 25fps 그림 및 음성 한 컷을 등록 원본에 재연결해 새 프로젝트 저장. Mac 13프레임+PCM 일치. 외부 호스트 미검증.'),
     'XCH-12': ('AAF 내보내기','승인된 25fps 짧은 그림/PCM 컷을 locator/essence 없는 비공개 AAF 출력. Mac 원본/native/SDK 재가져오기 13프레임+PCM 일치. 외부 Avid/Adobe 미검증.'),
     'XCH-13': ('EDL CMX3600 읽기·쓰기','승인된 단일 무음 하드컷 NDF 프로젝트의 CMX3600 EDL 비공개 출력. 원본 경로/이름 비공개, native 25fps 두 컷/빈 구간 일치.'),
