@@ -308,7 +308,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{
                     FLAG,
-                    '--enable-workspace-plan','--enable-workspace-resize','--enable-command-catalog','--enable-effect-browser','--enable-locale-catalog','--enable-shortcut-profile','--enable-shortcut-route','--enable-dirty-guard',
+                    '--enable-workspace-plan','--enable-workspace-resize','--enable-command-catalog','--enable-effect-browser','--enable-locale-catalog','--enable-shortcut-profile','--enable-shortcut-route','--enable-dirty-guard','--enable-workspace-topology',
                     '--enable-transition-catalog',
                     '--enable-analysis-window',
                     '--enable-av-detach-preview',
