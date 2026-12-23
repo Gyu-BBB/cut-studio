@@ -33,6 +33,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-native-hdr-proof', '--approve-still-icc-proof', '--approve-multicam-timecode-sync', '--approve-multicam-audio-sync','--approve-proxy-batch','--approve-short-proxy','--approve-preview-recovery',
     '--approve-range-render', '--approve-range-render-job', '--approve-loudness-range-render-job',
     '--approve-native-stabilization','--approve-native-mask-track','--approve-native-similarity-track','--approve-native-polygon-track','--approve-frame-rgb-parade', '--approve-frame-luma-waveform', '--approve-frame-histogram', '--approve-clip-waveform', '--approve-source-thumbnail', '--approve-project-package',
+    '--approve-effect-package-policy',
     '--approve-video-import', '--approve-png-import', '--approve-audio-import', '--approve-ase-palette', '--approve-pat-layout', '--approve-grd-preview', '--approve-cube-diagnostics','--approve-visual-preset-batch','--approve-premiere-uxp-manifest','--approve-photoshop-uxp-manifest',
     '--approve-solid-fill-color-copy','--approve-linked-raster-source-copy',
 }
@@ -78,6 +79,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),
+                '--approve-effect-package-policy':('1'*32,'2'*64),
                 '--approve-effect-package-manifest':('demo.effect','2'*64),
                 '--approve-cube-diagnostics':('1'*32,'2'*64),
                 '--approve-grd-preview':('1'*32,'2'*64),

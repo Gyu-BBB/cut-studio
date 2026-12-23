@@ -176,3 +176,31 @@ confirmation, checked together with the inspected source/destination revisions.
 An invalid entry does not prevent unrelated explicitly selected valid entries
 from proceeding. Updates and rollbacks still leave applied project effects and
 saved clips untouched. The manifest does not auto-fetch resources or run code.
+
+## Permission and execution-declaration preflight (PLG-05, bounded)
+
+Before showing an install confirmation, the native single-manifest picker
+runs the same data-only policy preflight exposed by the local MCP mode
+`--approve-effect-package-policy STAGED_TOKEN SOURCE_SHA256`.
+Stage the one explicitly approved, private, at-most-24-KiB
+`<token>.cutfx.json` in the owner-private MCP staging directory. Call
+`get_approved_effect_package_policy` with its approval token. There is no
+file selector, permissive fallback, batch installation, or update by MCP.
+
+The typed report accepts only the current native declarative recipe
+validator. Known top-level permission, execution and external-reference
+claims receive distinct rejection categories; missing built-in filters
+and other invalid recipes also fail closed. The report does **not** echo
+field values, package identity, script text, paths or network endpoints.
+A malformed or unknown claim is not an assurance that the manifest is
+safe. A corrected valid data-only recipe can be inspected anew; native
+installation still requires separate confirmation.
+
+Neither this preflight nor the MCP tool reads or changes the installed
+registry, grants permissions, invokes plugin binaries or executes any code
+from the manifest. It does not certify OS sandbox enforcement, actual
+plugin-process crash recovery, or Adobe/native executable plugin support.
+Disposable QA compares six official SDK reports with actual Mac Chrome
+picker and native endpoint responses (five refused, one corrected valid
+recipe whose install confirmation is dismissed), preserving source media,
+project and registry.

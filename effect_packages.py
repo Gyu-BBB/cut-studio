@@ -138,6 +138,36 @@ def _verify(doc):
     return doc
 
 
+def permission_preflight(text):
+    """Classify a data-only recipe before installation; no registry or runtime access."""
+    reason = 'invalid-manifest'
+    if type(text) is str and len(text) <= LIMIT:
+        try:
+            if len(text.encode('utf-8')) > LIMIT:raise ValueError(BAD)
+            doc = json.loads(text, object_pairs_hook=_unique)
+            if type(doc) is dict:
+                # Only classify the presence of known top-level claims. Values,
+                # identities, endpoints and script bodies are never returned.
+                if doc.keys() & {'permission', 'permissions', 'capabilities', 'entitlements'}:
+                    reason = 'permission-declaration'
+                elif doc.keys() & {'script', 'scripts', 'code', 'main', 'entrypoint', 'binary', 'runtime'}:
+                    reason = 'execution-declaration'
+                elif doc.keys() & {'file', 'path', 'url', 'resources', 'dependencies'}:
+                    reason = 'external-reference-declaration'
+                else:
+                    _verify(doc)
+                    reason = 'accepted'
+        except MissingBuiltinFilters:
+            reason = 'missing-builtin'
+        except (ValueError, TypeError, RecursionError, OverflowError, UnicodeError):
+            pass
+    return {'kind': 'native_effect_package_permission_preflight', 'schemaVersion': 1,
+            'accepted': reason == 'accepted', 'reason': reason,
+            'grantsPermissions': False, 'supportsExecutablePlugins': False,
+            'requiresExplicitInstallApproval': True, 'installsPackage': False, 'executesCode': False,
+            'checksSandboxEnforcement': False}
+
+
 def _registry(path):
     if path.is_symlink():
         raise ValueError(BAD)
@@ -170,11 +200,13 @@ def handle(request, data, write_json, normalize_effects):
     if not isinstance(request,dict):
         raise ValueError(BAD)
     op = request.get('action')
-    fields = {'check':{'manifest'}, 'install':{'manifest'}, 'list':set(),
+    fields = {'preflight':{'manifest'}, 'check':{'manifest'}, 'install':{'manifest'}, 'list':set(),
               'export':{'id','revision'}, 'set-enabled':{'id','revision','enabled'}, 'remove':{'id','revision'}, 'apply':{'id','revision','values'}}
     if not isinstance(op,str) or op not in fields:
         raise ValueError(BAD)
     _keys(request, fields[op]|{'action'})
+    if op=='preflight':
+        return {'report':permission_preflight(request['manifest'])}
     if op in ('check','install'):
         doc = _manifest(request['manifest'])
         item = {'manifest':doc,'enabled':False}

@@ -5378,6 +5378,19 @@ class ApprovedVisualPresetBatch(TypedDict):
     libraryChecked: Literal[False]
 
 
+class NativeEffectPackagePolicy(TypedDict):
+    kind: Literal['native_effect_package_permission_preflight']
+    schemaVersion: Literal[1]
+    accepted: bool
+    reason: Literal['accepted','invalid-manifest','permission-declaration','execution-declaration','external-reference-declaration','missing-builtin']
+    grantsPermissions: Literal[False]
+    supportsExecutablePlugins: Literal[False]
+    requiresExplicitInstallApproval: Literal[True]
+    installsPackage: Literal[False]
+    executesCode: Literal[False]
+    checksSandboxEnforcement: Literal[False]
+
+
 NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
 
 
@@ -5688,6 +5701,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
         'get_frei0r_video_capability': (TypeAdapter(Frei0rVideoCapabilityArguments),
             Frei0rVideoCapabilityArguments.__required_keys__, 'INVALID_FREI0R_CAPABILITY_ARGUMENTS'),
+        'get_approved_effect_package_policy': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_EFFECT_PACKAGE_POLICY_ARGUMENTS'),
         'get_approved_effect_package_manifest': (TypeAdapter(EffectPackageManifestArguments),
             EffectPackageManifestArguments.__required_keys__, 'INVALID_EFFECT_PACKAGE_MANIFEST_ARGUMENTS'),
         'get_approved_cube_diagnostics': (TypeAdapter(ApprovedCubeDiagnosticsArguments),
@@ -6281,6 +6296,7 @@ def create_server(
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
+    allow_effect_package_policy=False,
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
@@ -6563,6 +6579,7 @@ def create_server(
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
+        allow_effect_package_policy,
         allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
@@ -6713,6 +6730,7 @@ def create_server(
         'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
+        'Cut Studio Approved Effect Package Policy Preflight' if allow_effect_package_policy else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
@@ -7378,6 +7396,16 @@ def create_server(
             """Inspect the one fixed video-effect registration and this process's policy; does not run the worker."""
             if effect_id!='frei0r-invert0r':raise ToolError('INVALID_FREI0R_CAPABILITY_ARGUMENTS')
             return report()
+
+    if allow_effect_package_policy:
+        from mcp_effect_package_policy import ApprovedEffectPackagePolicyStore
+        if not isinstance(store,ApprovedEffectPackagePolicyStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_effect_package_policy(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->NativeEffectPackagePolicy:
+            """Inspect exact staged native data-only effect recipe permissions or code declarations."""
+            try:return store.get_approved_effect_package_policy(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_effect_package_manifest:
         from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
@@ -10379,6 +10407,8 @@ def main():
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
     modes.add_argument('--enable-frei0r-video-capability',action='store_true',
                        help='Allow read-only preflight for the single pinned Frei0r video effect; no worker or media execution.')
+    modes.add_argument('--approve-effect-package-policy',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged native effect recipe before installation; no execution or registry changes.')
     modes.add_argument('--approve-effect-package-manifest',nargs=2,action='append',metavar=('PACKAGE_ID','NATIVE_REVISION'),
                        help='Inspect one exact installed native declarative effect package without installing or running anything.')
     modes.add_argument('--approve-cube-diagnostics',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -11122,6 +11152,10 @@ def main():
             from mcp_visual_preset_batch import ApprovedVisualPresetBatchStore
             if len(args.approve_visual_preset_batch)!=1:raise ReadFault('INVALID_VISUAL_PRESET_BATCH_APPROVAL')
             store=ApprovedVisualPresetBatchStore(args.data_root,tuple(args.approve_visual_preset_batch[0]))
+        elif args.approve_effect_package_policy is not None:
+            from mcp_effect_package_policy import ApprovedEffectPackagePolicyStore
+            if len(args.approve_effect_package_policy)!=1:raise ReadFault('INVALID_EFFECT_PACKAGE_POLICY_APPROVAL')
+            store=ApprovedEffectPackagePolicyStore(args.data_root,tuple(args.approve_effect_package_policy[0]))
         elif args.approve_effect_package_manifest is not None:
             from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
             if len(args.approve_effect_package_manifest)!=1:raise ReadFault('INVALID_EFFECT_PACKAGE_SCOPE')
@@ -12272,6 +12306,7 @@ def main():
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
+                      allow_effect_package_policy=args.approve_effect_package_policy is not None,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,

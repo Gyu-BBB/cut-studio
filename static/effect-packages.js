@@ -17,6 +17,7 @@ window.CutStudioEffectPackages=(()=>{
     const title=make('summary',tr('효과 패키지 (선언형)','Effect packages (declarative)'));
     const pick=make('input',null,'fxpkg-file');pick.type='file';pick.hidden=true;pick.accept='.json,application/json';
     const install=make('button',tr('명세 검사 및 설치','Inspect and install manifest'));
+    const preflight=make('p',null,'fxpkg-preflight');preflight.hidden=true;preflight.setAttribute('role','status');
     const batchPicker=make('input',null,'fxpkg-batch-files');
     batchPicker.type='file';batchPicker.accept=pick.accept;batchPicker.hidden=true;batchPicker.multiple=true;
     const batchOpen=make('button',tr('패키지 여러 개 검사','Inspect multiple packages'),'fxpkg-batch-open');
@@ -83,8 +84,20 @@ window.CutStudioEffectPackages=(()=>{
     pick.addEventListener('change',()=>{
       const file=pick.files?.[0];pick.value='';if(!file)return;
       void perform(async()=>{
+        preflight.hidden=true;preflight.textContent='';delete preflight.dataset.reason;
         if(file.size>limit)throw Error(tr('효과 패키지는 24 KiB 이하여야 해요.','The effect package must be at most 24 KiB.'));
         const manifest=await file.text();
+        const {report}=await ask({action:'preflight',manifest});
+        const messages={
+          accepted:tr('내장 데이터 전용 명세를 확인했어요. 설치에는 별도 확인이 필요하며 실행 권한을 부여하지 않아요.','Built-in data-only manifest verified. Installation requires separate confirmation and grants no execution permission.'),
+          'permission-declaration':tr('권한 요청을 선언한 패키지는 지원하지 않아요. 설치하지 않았어요.','Packages declaring permissions are unsupported. Nothing was installed.'),
+          'execution-declaration':tr('실행 코드를 선언한 패키지는 지원하지 않아요. 설치하지 않았어요.','Packages declaring executable code are unsupported. Nothing was installed.'),
+          'external-reference-declaration':tr('외부 참조를 선언한 패키지는 지원하지 않아요. 설치하지 않았어요.','Packages declaring external references are unsupported. Nothing was installed.'),
+          'missing-builtin':tr('현재 앱에 없는 내장 효과가 필요해요. 설치하지 않았어요.','A built-in filter is unavailable. Nothing was installed.'),
+          'invalid-manifest':tr('지원하지 않는 효과 패키지 명세예요. 설치하지 않았어요.','The manifest is unsupported. Nothing was installed.')
+        };
+        preflight.dataset.reason=report.reason;preflight.textContent=messages[report.reason]||messages['invalid-manifest'];preflight.hidden=false;
+        if(report.accepted!==true)throw Error(preflight.textContent);
         const {item}=await ask({action:'check',manifest});
         if(item.contract!==contract)throw Error(tr('선택한 클립과 패키지 종류가 달라요.','Package and selected clip types differ.'));
         const message=tr('효과 패키지를 비활성 상태로 설치할까요? 클립은 바뀌지 않아요.',
@@ -208,7 +221,7 @@ window.CutStudioEffectPackages=(()=>{
         notify(tr('내장 효과를 추가했어요.','Built-in effects appended.'));
       }
     }));
-    box.append(title,local,install,pick,batchOpen,batchPicker,batchReport,select,toggle,backup,remove,controls,apply);root.append(box);
+    box.append(title,local,install,pick,preflight,batchOpen,batchPicker,batchReport,select,toggle,backup,remove,controls,apply);root.append(box);
     status();if(hasOpened)void perform(reload);
   }
   return Object.freeze({mount,render});
