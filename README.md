@@ -1,4 +1,4 @@
-# 컷 스튜디오 0.146.0 · 통합 편집기
+# 컷 스튜디오 0.147.0 · 통합 편집기
 
 macOS Apple Silicon용 로컬 편집기 소스입니다. Python 3.10 이상과 Homebrew FFmpeg, 미리보기용 Chrome이 필요합니다. 설치된 Python/FFmpeg를 사용하며 사용자 미디어를 외부로 보내지 않습니다. 저장소에는 시작 데모에 쓰이는 합성 영상·음악·그래픽만 들어 있습니다.
 
@@ -25,7 +25,7 @@ macOS Apple Silicon용 로컬 편집기 소스입니다. Python 3.10 이상과 H
 ## 파일 위치와 범위
 
 - 프로젝트: `data/projects/*.cutstudio.json`, 가져온 원본과 호환 미리보기: `data/media/`, 결과: `data/exports/`. 모두 로컬입니다. 일괄 백업하려면 이 폴더의 `data/`를 함께 보관하세요. 프로젝트 파일 하나만 떼면 미디어 파일은 포장되지 않습니다.
-- 0.146.0은 **프리미어/포토샵 전체 대체품이 아닙니다.** 배열한 트랙의 컷 편집·합성·오디오 믹스·제목과 기본 속성을 다룹니다. Premiere 네이티브 .prproj, 편집 가능한 Photoshop 레이어 스타일·텍스트·스마트 오브젝트, Adobe 플러그인, HDR 전문 색관리와 전체 속성 키프레임은 지원하지 않습니다. 아래 호환 범위에 포함된 항목만 사용하세요. 일부 미디어는 호환 미리보기로 변환할 수 있고 내보내기는 보관한 원본을 사용합니다. 글꼴의 줄 높이·픽셀 렌더링은 브라우저와 FFmpeg에서 약간 다를 수 있습니다.
+- 0.147.0은 **프리미어/포토샵 전체 대체품이 아닙니다.** 배열한 트랙의 컷 편집·합성·오디오 믹스·제목과 기본 속성을 다룹니다. Premiere 네이티브 .prproj, 편집 가능한 Photoshop 레이어 스타일·텍스트·스마트 오브젝트, Adobe 플러그인, HDR 전문 색관리와 전체 속성 키프레임은 지원하지 않습니다. 아래 호환 범위에 포함된 항목만 사용하세요. 일부 미디어는 호환 미리보기로 변환할 수 있고 내보내기는 보관한 원본을 사용합니다. 글꼴의 줄 높이·픽셀 렌더링은 브라우저와 FFmpeg에서 약간 다를 수 있습니다.
 - 코드: `static/editor.js`는 편집 상태와 타임라인, `static/inspector.js`는 속성, `server.py`는 프로젝트와 렌더러입니다. [FFmpeg](https://ffmpeg.org/)는 맥에 기존 설치된 실행 파일을 사용합니다. 합성 데모 원본은 저장소의 `examples/demo/`에 있습니다.
 - 네트워크: 루프백 `127.0.0.1:8768`에만 바인딩합니다. 이 앱을 인터넷으로 포워딩하지 마세요.
 
@@ -117,7 +117,13 @@ macOS Apple Silicon용 로컬 편집기 소스입니다. Python 3.10 이상과 H
 
 공식 ABI 출처·정확한 해시 및 선택적 자체 플러그인 빌드·검증 방법은 [고정 VST3 proof 및 native WAV copy](qa/vst3-fixed-proof/README.md)를 참고하세요. 일반 VST3 호스팅 또는 실시간 플러그인 삽입이 아니며 소스 ZIP은 optional builder/SDK/binary를 포함하지 않습니다. 인증된 별도 local opt-in 없이는 실행하지 않습니다.
 
+## 실험: 명시적 체크포인트 HEVC 내보내기
+
+별도 테스트 저장소에서 `CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1`로 시작한 뒤 `/chunk-export-workbench.html`을 열면 정확한 제한의 3×1초 720p30 neutral 프로젝트에서 조각별 실행·저장·재개·최종 검증·다운로드가 가능합니다. 기존 기본 내보내기 및 실제 장시간 4K 지원과는 별개입니다. [UI 및 제한](qa/CHUNK-EXPORT-WORKBENCH-UI.md).
+
 ## 선택 설치: 로컬 MCP
+
+별도 capability-report 모드의 `list_feature_mcp_routes` 및 `get_feature_mcp_route`로 188개 기능 ID에 연결된 실제 MCP 실행 모드, 승인 조건과 지원 제한을 조회할 수 있습니다. 이 카탈로그는 권한을 부여하거나 기능을 실행하지 않습니다.
 
 [기본 로컬 MCP](docs/local-mcp-readonly.md)는 저장 프로젝트 목록·프레임 단위 타임라인·컷 분할 미리보기를 읽기 전용으로 제공합니다. 기본 편집기 실행에는 설치되지 않습니다. 별도 운영자 실행 모드로 [정확히 승인한 컷 한 건을 새 프로젝트로 저장](docs/local-mcp-approved-split-copy.md)하거나, [파일을 만들지 않고 구간 출력을 미리 확인](docs/local-mcp-range-plan.md)할 수 있습니다. 신뢰할 수 있는 합성 테스트 자료에 한해 [승인한 짧은 720p 구간을 MP4로 내보내는 실험 모드](docs/local-mcp-approved-render.md)도 제공합니다. 일반 사용자 미디어의 MCP 렌더, 원본 변경, 외부 모델 연동은 지원하지 않습니다.
 
