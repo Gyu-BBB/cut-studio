@@ -10,8 +10,6 @@ const model=require('../static/mask-extent-workbench.js');
  try{
    const fixture=path.join(c.store,'extent-ui-fixture.png'),width=320,height=180;
    execFileSync(ffmpeg,['-v','error','-f','lavfi','-i','color=red:size=320x180','-frames:v','1','-threads','1',fixture]);
-   const r=await fetch(c.info+'api/assets',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Cut-Studio':'local','X-Filename':'extent-ui-fixture.png'},body:fs.readFileSync(fixture)});
-   assert.ok(r.ok,await r.clone().text());const {asset}=await r.json();
    const before=await fetch(c.info+'api/projects').then(r=>r.json()),assetBytes=fs.readFileSync(fixture);
    await p.goto(c.info+'mask-extent-workbench.html',{waitUntil:'networkidle0'});
    const set=async(id,val)=>p.$eval('#extent-'+id,(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));},String(val));
@@ -20,7 +18,10 @@ const model=require('../static/mask-extent-workbench.js');
    await p.waitForSelector('#extent-source-check');
    assert.equal(await p.$eval('#extent-language',n=>n.value),'ko');
    assert.equal(await p.$eval('#extent-create',n=>n.disabled),true);
-   await set('asset',asset.id);await click('source-check');await ready('create');
+   const file=await p.$('#extent-file');await file.uploadFile(fixture);
+   await ready('register');await click('register');await ready('create');
+   const assetId=await p.$eval('#extent-asset',n=>n.value);assert.ok(assetId);
+   await click('source-check');await ready('create');
    await set('duration',11);await click('create');await p.waitForSelector('#extent-editor:not([hidden])');await ready('preview');
    const id=await p.$eval('#extent-id',n=>n.value);assert.match(id,/^[a-f0-9]{32}$/);
    const edit=async(frame,field,val)=>{

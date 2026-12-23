@@ -17,7 +17,9 @@
 <section id="extent-new">
 <h2 data-i18n="createTitle">새 보호 작업</h2>
 <div class="bar">
-<label><span data-i18n="asset">검증된 원본 ID</span> <input id="extent-asset" maxlength="64" autocomplete="off"></label>
+<label><span data-i18n="file">합성 시험 원본 PNG/MP4 파일</span> <input type="file" id="extent-file" accept=".png,.mp4"></label>
+<button id="extent-register" type="button" data-i18n="register">선택 파일 승인 및 보호 등록</button>
+<label><span data-i18n="asset">보호 등록 원본 ID</span> <input id="extent-asset" maxlength="64" autocomplete="off"></label>
 <button id="extent-source-check" type="button" data-i18n="sourceCheck">선택 원본 확인 및 승인</button>
 <output id="extent-source-info"></output>
 <label><span data-i18n="width">원본 너비</span> <input id="extent-width" readonly type="number" min="16" max="640" step="2" value="320"></label>

@@ -37,7 +37,7 @@
  if(typeof module==='object'&&module.exports){module.exports=model;return;}
  const $=id=>document.getElementById('extent-'+id),en=()=>$('language').value==='en',tr=(ko,enText)=>en()?enText:ko;
  const words={
-  title:'Mask extent keyframes (Experimental)',scope:'Separate protected test work, never changing ordinary projects. Edit independent center, width and height of rectangular or elliptical masks in a short, verified synthetic PNG or silent MP4 source range.',id:'Protected work ID',open:'Open saved work',createTitle:'New protected work',asset:'Verified source ID',width:'Source width',height:'Source height',sourceIn:'Source start frame',duration:'Range length (frames)',create:'Save new protected work',sourceCheck:'Check and explicitly approve selected source',shape:'Mask shape',rectangle:'Rectangle',ellipse:'Ellipse',add:'Add intermediate key',save:'Save protected work',hint:'Center X/Y and width/height are normalized 0–1 coordinates. Edit independently; the mask must stay within the frame. The first and last keys cannot move or be removed.',keyFrame:'Range frame',centerX:'Center X',centerY:'Center Y',maskWidth:'Width',maskHeight:'Height',actions:'Actions',previewFrame:'Preview frame',preview:'Preview actual saved masked source'
+  title:'Mask extent keyframes (Experimental)',scope:'Separate protected test work, never changing ordinary projects. Edit independent center, width and height of rectangular or elliptical masks in a short, verified synthetic PNG or silent MP4 source range.',id:'Protected work ID',open:'Open saved work',createTitle:'New protected work',asset:'Protected registered source ID',file:'Synthetic test source PNG/MP4 file',register:'Approve selected file and register privately',width:'Source width',height:'Source height',sourceIn:'Source start frame',duration:'Range length (frames)',create:'Save new protected work',sourceCheck:'Check and explicitly approve selected source',shape:'Mask shape',rectangle:'Rectangle',ellipse:'Ellipse',add:'Add intermediate key',save:'Save protected work',hint:'Center X/Y and width/height are normalized 0–1 coordinates. Edit independently; the mask must stay within the frame. The first and last keys cannot move or be removed.',keyFrame:'Range frame',centerX:'Center X',centerY:'Center Y',maskWidth:'Width',maskHeight:'Height',actions:'Actions',previewFrame:'Preview frame',preview:'Preview actual saved masked source'
  };
  let doc=null,busy=false,lastWitness=null,source=null,revision=null,dirty=false;
  const status=(ko,enText)=>$('status').textContent=tr(ko,enText);
@@ -52,7 +52,8 @@
  }
  $('language').onchange=()=>language();language();
  function sync(){
-   for(const id of ['open','id','asset','source-check'])$(id).disabled=busy;
+   for(const id of ['open','id','asset','source-check','file'])$(id).disabled=busy;
+   $('register').disabled=busy||!$('file').files.length;
    for(const id of ['create','source-in','duration'])$(id).disabled=busy||!source;
    for(const id of ['shape','save','frame','preview','add'])$(id).disabled=busy||!doc;
    if(doc){$('preview').disabled=busy||dirty;$('save').disabled=busy||!dirty;$('add').disabled=busy||doc.keys.length>=15||doc.keys.length>=doc.durationFrames;
@@ -117,23 +118,33 @@
  function allowDiscard(){
    return !dirty||window.confirm(tr('저장되지 않은 마스크 수정이 있어요. 다른 작업으로 이동할까요?','Unsaved mask edits. Switch work?'));
  }
- $('asset').oninput=()=>{source=null;$('source-info').textContent='';sync();};
- $('source-check').onclick=()=>action(async()=>{
-   source=null;$('source-info').textContent='';
-   const id=$('asset').value.trim();if(!idOk(id))throw Error();
-   const r=await request('/api/mask-extent/source',{assetId:id,approve:true});
-   const checked=r.source;
-   if(!checked||checked.assetId!==id||!Number.isInteger(checked.width)||!Number.isInteger(checked.height)||
+ function clearSource(){source=null;$('source-info').textContent='';sync();}
+ $('asset').oninput=()=>clearSource();
+ $('file').onchange=()=>{clearSource();};
+ function bindChecked(checked,id){
+   if(!checked||!idOk(checked.assetId)||(id&&checked.assetId!==id)||!Number.isInteger(checked.width)||!Number.isInteger(checked.height)||
       checked.fps!==30||!Number.isInteger(checked.frames)||checked.frames<2||checked.frames>120||
-      typeof checked.sourceToken!=='string'&&!r.sourceToken)throw Error();
-   const token=checked.sourceToken||r.sourceToken;
-   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw Error();
-   source={...checked,sourceToken:token};
+      typeof checked.sourceToken!=='string'||!/^[a-f0-9]{64}$/.test(checked.sourceToken))throw Error();
+   source=checked;$('asset').value=source.assetId;
    $('width').value=source.width;$('height').value=source.height;
    $('source-in').value=0;$('source-in').max=source.frames-2;
    $('duration').max=Math.min(60,source.frames);$('duration').value=Math.min(30,source.frames);
    $('source-info').textContent=source.width+'×'+source.height+' · '+source.frames+' '+tr('프레임','frames');
-   status('선택 원본이 확인됐어요. 새 보호 작업을 저장할 수 있어요.','Selected source verified. You can save a new protected work.');
+   status('보호 원본이 확인됐어요. 새 작업을 저장할 수 있어요.','Protected source verified. You can save a new work.');
+ }
+ $('register').onclick=()=>action(async()=>{
+   clearSource();
+   const file=$('file').files[0],type=file?.name?.split('.').pop().toLowerCase();
+   if(!file||!['png','mp4'].includes(type))throw Error();
+   const response=await fetch('/api/mask-extent/register-source',{method:'POST',headers:{
+     'X-Cut-Studio':'local','X-Mask-Extent-Approve':'1','X-Mask-Extent-Type':type,'Content-Type':'application/octet-stream'
+   },body:file});
+   if(!response.ok)throw Error();
+   const r=await response.json();bindChecked(r.source);
+ });
+ $('source-check').onclick=()=>action(async()=>{
+   clearSource();const id=$('asset').value.trim();if(!idOk(id))throw Error();
+   const r=await request('/api/mask-extent/source',{assetId:id,approve:true});bindChecked(r.source,id);
  });
  $('create').onclick=()=>{if(!allowDiscard())return;action(async()=>{
    if(!source)throw Error();
