@@ -30,7 +30,7 @@ class ApprovedWavJobQA(unittest.TestCase):
                     await client.initialize()
                     tools={t.name:t for t in (await client.list_tools()).tools}
                     self.assertNotIn('render_approved_range',tools)
-                    self.assertEqual(set(tools[START].input_schema['properties']['preset']['enum']),{'mp4','wavPcm24','framePng','prores422','prores4444Alpha'})
+                    self.assertEqual(set(tools[START].input_schema['properties']['preset']['enum']),{'mp4','wavPcm24','framePng','prores422','prores4444Alpha','mp4Hd1080'})
                     for altered,expected in [
                         ({'preset':'mp4'},'RENDER_NOT_APPROVED'),
                         ({'preset':'wav'},'INVALID_RENDER_JOB_ARGUMENTS'),

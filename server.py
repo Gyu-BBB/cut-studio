@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import program_loudness
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
-from render_preflight import PRIVATE_PRORES_RANGE_FRAMES, WAV_PCM24_PRESET as WAV_EXPORT
+from render_preflight import PRIVATE_MP4_1080_FRAMES, PRIVATE_PRORES_RANGE_FRAMES, WAV_PCM24_PRESET as WAV_EXPORT
 from title_color_edit import is_title_color, TITLE_COLOR_DEFAULT
 from title_size_edit import FONT_SIZE_MIN, FONT_SIZE_MAX, NATIVE_FONT_SIZE_DEFAULT
 from audio_fade_edit import fade_max_seconds
@@ -1131,6 +1131,12 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                           and (project['width'],project['height'],project['fps'])==(1280,720,30)
                           and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
                           and 0<=region[0]<region[1]<=region[0]+PRIVATE_PRORES_RANGE_FRAMES[export_format])
+    exact_private_hd=(export_format=='mp4' and private_result is not None and private_result.suffix=='.mp4'
+                      and (project['width'],project['height'],project['fps'])==(1920,1080,30)
+                      and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
+                      and 0<=region[0]<region[1]<=region[0]+PRIVATE_MP4_1080_FRAMES)
+    exact_private_mp4=(isolated_assets is not None and export_format=='mp4'
+                       and ((project['width'],project['height'],project['fps'])==(1280,720,30) or exact_private_hd))
     exact_private_loudness=(export_format=='mp4' and private_result is not None and private_result.suffix=='.mp4'
                             and (project['width'],project['height'],project['fps'])==(1280,720,30)
                             and type(region) is tuple and len(region)==2 and all(type(f) is int for f in region)
@@ -1145,7 +1151,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                          and 500<=rates[0]<=8000 and rates[1] in (96,128,192)
                          and loudness_target is None and loudness_peak==-1)
     if ((isolated_assets is None)!=(private_result is None)
-        or isolated_assets is not None and (export_format not in ('mp4',WAV_EXPORT) and not (exact_private_png or exact_private_prores)
+        or isolated_assets is not None and (not (exact_private_mp4 or export_format==WAV_EXPORT or exact_private_png or exact_private_prores)
             or not region or encoding_plan is not None or (loudness_target is not None and not exact_private_loudness) or (rates is not None and not exact_private_rates)
             or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')

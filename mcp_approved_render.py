@@ -16,13 +16,16 @@ import png_sequence
 
 from mcp_range_plan_store import RangePlanStore, _ordinary, _signature, _source_metadata, _technical_fields
 from mcp_read_store import ProjectStore, ReadFault, READ_FLAGS
-from render_preflight import PRIVATE_PRORES_RANGE_FRAMES, PRORES422_PRESET, PRORES4444_ALPHA_PRESET, WAV_PCM24_PRESET, plan_range_render
+from render_preflight import APPROVED_MP4_1080, PRIVATE_MP4_1080_FRAMES, PRIVATE_PRORES_RANGE_FRAMES, PRORES422_PRESET, PRORES4444_ALPHA_PRESET, WAV_PCM24_PRESET, plan_range_render
 
 @dataclass(frozen=True)
 class RenderProofLimits:
     project_frames: int
     range_frames: int
     asset_seconds: int
+    width: int=1280
+    height: int=720
+    simple1080: bool=False
 
     @property
     def asset_video_packets(self):
@@ -36,13 +39,16 @@ class RenderProofLimits:
 SYNC_LIMITS=RenderProofLimits(project_frames=90,range_frames=60,asset_seconds=6)
 JOB_LIMITS=RenderProofLimits(project_frames=360,range_frames=300,asset_seconds=12)
 
+HD_LIMITS=RenderProofLimits(project_frames=90,range_frames=PRIVATE_MP4_1080_FRAMES,asset_seconds=3,
+                            width=1920,height=1080,simple1080=True)
+MAX_HD_ASSET_BYTES=8*1024**2
 MAX_ASSET_BYTES = 16*1024**2
 MAX_OUTPUT_BYTES = 16*1024**2
 MAX_ASSETS = 3
 PROBE_TIMEOUT = 4
 FFPROBE = '/opt/homebrew/bin/ffprobe'
 FRAME_PNG_PRESET='framePng'
-JOB_FORMATS={'mp4':'.mp4',PRORES422_PRESET:'.mov',PRORES4444_ALPHA_PRESET:'.mov',WAV_PCM24_PRESET:'.wav',FRAME_PNG_PRESET:'.png'}
+JOB_FORMATS={'mp4':'.mp4',APPROVED_MP4_1080:'.mp4',PRORES422_PRESET:'.mov',PRORES4444_ALPHA_PRESET:'.mov',WAV_PCM24_PRESET:'.wav',FRAME_PNG_PRESET:'.png'}
 MAX_FRAME_PNG_BYTES=1280*720*5+65536
 
 
@@ -55,10 +61,12 @@ def _bounded_project(project,limits):
     tracks=project['tracks']
     clips=project['clips']
     assets=project.get('assets')
-    if ((project['width'],project['height'],project['fps'])!=(1280,720,30)
+    if ((project['width'],project['height'],project['fps'])!=(limits.width,limits.height,30)
         or not isinstance(assets,list) or not 1<=len(assets)<=MAX_ASSETS
         or not 1<=len(tracks)<=2 or not 1<=len(clips)<=4
         or any(t['type']!='visual' or t.get('role')=='caption' for t in tracks)):
+        raise ReadFault('RENDER_PROTOTYPE_SCOPE')
+    if limits.simple1080 and (len(assets)!=1 or len(tracks)!=1 or len(clips)>2):
         raise ReadFault('RENDER_PROTOTYPE_SCOPE')
     blocked=('transition','effects','lutId','maskKeys','maskSimilarity','maskPath','maskCompound','trackMatte','stabilization','motionKeys','transformKeys',
              'audioFX','audioCrossfade','avPeerId','audioDetached','audioFromVideo','avOriginId')
@@ -95,7 +103,7 @@ def _verify_staged_mp4(path,row,limits):
             subprocess.run([FFPROBE,'-v','error','-max_alloc','67108864',
                 '-protocol_whitelist','file','-f','mov','-enable_drefs','0','-use_absolute_path','0',
                 '-count_packets','-show_entries',
-                'stream=codec_type,codec_name,width,height,avg_frame_rate,duration,nb_read_packets,sample_rate,channels:format=duration',
+                'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,duration,nb_read_packets,sample_rate,channels,pix_fmt,color_transfer:format=duration',
                 '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.DEVNULL,
                 timeout=PROBE_TIMEOUT,check=True)
             ffout.seek(0)
@@ -117,6 +125,9 @@ def _verify_staged_mp4(path,row,limits):
             or not 1<=rate<=60 or not 1<=packets<=limits.asset_video_packets
             or not math.isfinite(duration) or not math.isfinite(vd)
             or not 0<vd<=limits.asset_seconds+.05 or not 0<duration<=limits.asset_seconds+.05 or abs(duration-row['duration'])>.04):
+            raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
+        if limits.simple1080 and (v['pix_fmt']!='yuv420p' or rate!=30 or Fraction(v['r_frame_rate'])!=30
+                                or v.get('color_transfer') in ('smpte2084','arib-std-b67')):
             raise ReadFault('RENDER_SOURCE_UNSUPPORTED')
         if audio:
             a=audio[0]
@@ -210,6 +221,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
     def _stage_inputs(self, assets, stage, checkpoint=lambda:None):
         resolved={}
         fd=self._media_fd
+        cap=MAX_HD_ASSET_BYTES if self.limits.simple1080 else MAX_ASSET_BYTES
         for asset in assets:
             checkpoint()
             from mcp_read_store import _id
@@ -224,19 +236,19 @@ class ApprovedRangeRenderStore(RangePlanStore):
                     raise ReadFault('SOURCE_METADATA_MISMATCH')
                 name=ident+'.mp4'
                 if (row.get('filename')!=name or row['type']!='video' or row['duration']>self.limits.asset_seconds
-                    or not 1<=row['width']<=1280 or not 1<=row['height']<=720):
+                    or not 1<=row['width']<=self.limits.width or not 1<=row['height']<=self.limits.height):
                     raise ReadFault('RENDER_PROTOTYPE_SCOPE')
                 before=os.stat(name,dir_fd=fd,follow_symlinks=False)
                 if not _ordinary(before):
                     raise ReadFault('MISSING_SOURCE')
-                if before.st_size>MAX_ASSET_BYTES:
+                if before.st_size>cap:
                     raise ReadFault('RENDER_FILE_SIZE_LIMIT')
                 path=stage/name
                 with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as src:
                     if _signature(os.fstat(src.fileno()))!=_signature(before):
                         raise ReadFault('RENDER_FILE_CHANGED')
                     with path.open('xb') as target:
-                        _copy_bytes(src,target,before.st_size,MAX_ASSET_BYTES)
+                        _copy_bytes(src,target,before.st_size,cap)
                     if _signature(os.fstat(src.fileno()))!=_signature(before):
                         raise ReadFault('RENDER_FILE_CHANGED')
                 if _signature(os.stat(name,dir_fd=fd,follow_symlinks=False))!=_signature(before):
@@ -271,7 +283,7 @@ class ApprovedRangeRenderStore(RangePlanStore):
                 (c['id'],c['start'],c['duration'],c['sourceIn']) for c in project['clips']]:
                 raise ReadFault('RENDER_NATIVE_MISMATCH')
             preset=self.approval[3]
-            export_format=png_sequence.PRESET if preset==FRAME_PNG_PRESET else preset
+            export_format={FRAME_PNG_PRESET:png_sequence.PRESET,APPROVED_MP4_1080:'mp4'}.get(preset,preset)
             server.render(validated,token,region,export_format,isolated_assets=assets,private_result=output,**self._native_render_options())
             with server.LOCK:
                 if server.TASKS[token]['state']!='complete':
@@ -327,6 +339,52 @@ def _verify_job_output(path,frame_count):
             or Fraction(v['avg_frame_rate'])!=30 or int(v['nb_read_packets'])!=frame_count
             or abs(Fraction(v['duration'])-Fraction(frame_count,30))>=Fraction(1,60)):
             raise ValueError
+    except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,ZeroDivisionError):
+        raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
+
+
+def _verify_job_hd_output(path,frame_count):
+    """Decode the whole bounded native HD result; AAC trailing padding is not content."""
+    try:
+        if not 1<=frame_count<=PRIVATE_MP4_1080_FRAMES or not 0<path.stat().st_size<=MAX_OUTPUT_BYTES:
+            raise ValueError
+        with path.with_suffix('.output-probe.json').open('x+b') as ffout:
+            child=subprocess.run([FFPROBE,'-v','error','-threads','1','-max_alloc','67108864',
+                '-protocol_whitelist','file','-f','mov','-enable_drefs','0','-use_absolute_path','0',
+                '-show_streams','-show_frames','-show_entries',
+                'stream=index,codec_type,codec_name,profile,codec_tag_string,pix_fmt,width,height,avg_frame_rate,'
+                'time_base,start_pts,duration_ts,nb_frames,sample_rate,channels,channel_layout:'
+                'frame=media_type,stream_index,best_effort_timestamp,duration,nb_samples,pix_fmt',
+                '-of','json',str(path)],stdin=subprocess.DEVNULL,stdout=ffout,stderr=subprocess.PIPE,
+                timeout=PROBE_TIMEOUT,check=True)
+            ffout.seek(0)
+            raw=ffout.read(32769)
+        if child.stderr or len(raw)>32768:raise ValueError
+        probe=json.loads(raw)
+        streams=probe['streams']
+        video=[s for s in streams if s['codec_type']=='video']
+        audio=[s for s in streams if s['codec_type']=='audio']
+        if len(streams)!=2 or len(video)!=1 or len(audio)!=1:raise ValueError
+        v,a=video[0],audio[0]
+        tb=Fraction(v['time_base']);period=Fraction(1,30);wanted=1600*frame_count
+        if ((v['codec_name'],v['codec_tag_string'],v['pix_fmt'],v['width'],v['height'])!=('h264','avc1','yuv420p',1920,1080)
+            or tb<=0 or Fraction(v['avg_frame_rate'])!=30 or v['start_pts']!=0
+            or int(v['nb_frames'])!=frame_count or tb*v['duration_ts']!=period*frame_count
+            or (a['codec_name'],a['profile'],a['sample_rate'],a['channels'],a.get('channel_layout'),
+                a['time_base'],a['start_pts'],a['duration_ts'])!=('aac','LC','48000',2,'stereo','1/48000',0,wanted)):
+            raise ValueError
+        picture=sample=0
+        for f in probe['frames']:
+            if f['media_type']=='video' and f['stream_index']==v['index']:
+                if (f['pix_fmt']!='yuv420p' or tb*f['best_effort_timestamp']!=picture*period
+                    or tb*f['duration']!=period):raise ValueError
+                picture+=1
+            elif f['media_type']=='audio' and f['stream_index']==a['index']:
+                if (f['best_effort_timestamp']!=sample or not 1<=f['nb_samples']<=1024
+                    or f['duration']!=min(f['nb_samples'],wanted-sample)):raise ValueError
+                sample+=f['nb_samples']
+            else:raise ValueError
+        if picture!=frame_count or not wanted<=sample<wanted+1024:raise ValueError
     except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,ZeroDivisionError):
         raise ReadFault('RENDER_OUTPUT_VERIFICATION_FAILED') from None
 
@@ -445,6 +503,7 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
     allowed_presets=frozenset(JOB_FORMATS)
 
     def __init__(self,data_root,approval):
+        if approval[3]==APPROVED_MP4_1080:self.limits=HD_LIMITS
         self._worker=None
         self._job_id=None
         self._state=None
@@ -546,7 +605,7 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 # audibility prerequisite and the native audio-only preset.
                 if (preset==WAV_PCM24_PRESET or self._native_render_options()) and not plan['potentialAudioClipCount']:
                     raise ReadFault('RENDER_AUDIO_RANGE_EMPTY')
-                if preset in (FRAME_PNG_PRESET,PRORES4444_ALPHA_PRESET) and not plan['potentialVisualClipCount']:
+                if preset in (FRAME_PNG_PRESET,PRORES4444_ALPHA_PRESET,APPROVED_MP4_1080) and not plan['potentialVisualClipCount']:
                     raise ReadFault('RENDER_PICTURE_RANGE_EMPTY')
                 with self._lock:
                     self._current_approved_project(pid,revision)
@@ -557,6 +616,8 @@ class ApprovedRangeRenderJobStore(ApprovedRangeRenderStore):
                 self._checkpoint('verifying')
                 if preset==FRAME_PNG_PRESET:
                     _verify_job_frame_png(staging,output,start)
+                elif preset==APPROVED_MP4_1080:
+                    _verify_job_hd_output(output,end-start)
                 elif preset in PRIVATE_PRORES_RANGE_FRAMES:
                     _verify_job_prores_output(output,end-start,preset=preset)
                 else:
