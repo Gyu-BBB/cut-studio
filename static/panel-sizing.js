@@ -1,5 +1,33 @@
 (() => {
   'use strict';
+  const shared=typeof module==='object'&&module.exports?require('./workspace-plan.js'):window.CutStudioWorkspacePlan;
+  const {defaults,validCustom,plan:workspacePlan}=shared;
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n)), round=Math.round;
+  const clampSize=(value,min,max)=>round(clamp(value,min,max));
+  const dragDirection=(key,flipped)=>key==='timeline'?-1:(key==='media'?1:-1)*(flipped?-1:1);
+  function geometry(vw,vh,width,height,prefs,breaks){
+    const d=workspacePlan(prefs,{viewportWidth:vw,viewportHeight:vh,width,height},breaks);
+    const {columns,rows,time}=d;
+    const widths={media:d.media,properties:d.properties};
+    return {d,columns,rows,widths,time,bounds:{
+      media:[d.minMedia,Math.min(d.capMedia,d.space-widths.properties)],
+      properties:[d.minProperties,Math.min(d.capProperties,d.space-widths.media)],
+      timeline:[d.minTimeline,d.maxTimeline]}};
+  }
+  function plan(vw,vh,width,height,name,key,delta){
+    const prefs=defaults[name],g=geometry(vw,vh,width,height,prefs);
+    const visible=k=>k==='timeline'?g.rows:g.columns;
+    const read=(geo,k)=>visible(k)?{min:geo.bounds[k][0],max:geo.bounds[k][1],value:k==='timeline'?geo.time:geo.widths[k]}:null;
+    const before=Object.fromEntries(['media','properties','timeline'].map(k=>[k,read(g,k)]));
+    const next={...prefs};
+    const direction=dragDirection(key,g.columns&&prefs.flipped);
+    if(visible(key))next[key]=clampSize(before[key].value+direction*delta,before[key].min,before[key].max);
+    const afterGeo=geometry(vw,vh,width,height,next);
+    const after=Object.fromEntries(['media','properties','timeline'].map(k=>[k,read(afterGeo,k)]));
+    return {kind:'native_workspace_resize_preview',preset:name,panel:key,flipped:g.columns&&prefs.flipped,
+      visible:visible(key),direction,before,after,readsLiveSettings:false,writesSettings:false};
+  }
+  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({plan});return;}
   const workspace=document.querySelector('.workspace'),deck=document.querySelector('.editing-deck'),
     media=document.querySelector('.media-panel'),properties=document.querySelector('.properties-panel'),
     timeline=document.querySelector('.timeline-panel'),tools=timeline?.querySelector('.timeline-toolbar');
@@ -11,7 +39,6 @@
   };
   const wording=()=>text[document.documentElement.lang==='en'?'en':'ko'];
   const prefs={media:null,properties:null,timeline:null};
-  const {defaults,validCustom,plan}=window.CutStudioWorkspacePlan;
   let active='edit',custom=null;
   try{
     const p=JSON.parse(localStorage.getItem(presetsStorage)||'null');
@@ -60,17 +87,17 @@
     if(drag||group.hidden)return;
     custom={flipped:flipped(),...prefs};active='custom';persistPresets();label();
   });
-  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n)), round=Math.round;
   let layout=null, drag=null, frame=0, pointerWork=null;
   function draw(){
-    const d=plan({...prefs,flipped:flipped()},{viewportWidth:innerWidth,viewportHeight:innerHeight,width:deck.clientWidth,height:workspace.clientHeight});
-    const {columns,rows}=d;
+    const g=geometry(innerWidth,innerHeight,deck.clientWidth,workspace.clientHeight,{...prefs,flipped:flipped()},{
+      narrow:matchMedia('(max-width:845px)').matches,mid:matchMedia('(max-width:1100px)').matches,
+      short:matchMedia('(max-height:690px)').matches,compact:matchMedia('(max-width:819px)').matches});
+    const {d,columns,rows,widths,time}=g;
     if(drag&&(drag.key==='timeline'?!rows:!columns)){prefs[drag.key]=drag.ori;finish(drag.id,true);return;}
     handles.media.hidden=handles.properties.hidden=!columns;
     handles.timeline.hidden=!rows;
     group.hidden=!columns&&!rows;
-    const {space,capMedia,capProperties,maxTimeline,time,swap,useColumns,useRows}=d;
-    const widths={media:d.media,properties:d.properties};
+    const {swap,useColumns,useRows}=d;
     deck.toggleAttribute('data-workspace-flipped',swap);
     deck.toggleAttribute('data-workspace-sized',useColumns);
     workspace.toggleAttribute('data-workspace-sized',useRows);
@@ -84,9 +111,9 @@
       workspace.style.setProperty('--adjusted-upper-min',d.minUpper+'px');
     }else for(const v of ['--adjusted-timeline','--adjusted-upper-min'])workspace.style.removeProperty(v);
     layout={
-      media:[d.minMedia,Math.min(capMedia,space-widths.properties),useColumns?widths.media:round(media.getBoundingClientRect().width)],
-      properties:[d.minProperties,Math.min(capProperties,space-widths.media),useColumns?widths.properties:round(properties.getBoundingClientRect().width)],
-      timeline:[d.minTimeline,maxTimeline,useRows?time:round(timeline.getBoundingClientRect().height)]
+      media:[...g.bounds.media,useColumns?widths.media:round(media.getBoundingClientRect().width)],
+      properties:[...g.bounds.properties,useColumns?widths.properties:round(properties.getBoundingClientRect().width)],
+      timeline:[...g.bounds.timeline,useRows?time:round(timeline.getBoundingClientRect().height)]
     };
     for(const k of keys){
       const h=handles[k];
@@ -118,7 +145,7 @@
   }
   function change(key,value){
     if(handles[key].hidden||!layout)return;
-    const [min,max]=layout[key];prefs[key]=round(clamp(value,min,max));draw();
+    const [min,max]=layout[key];prefs[key]=clampSize(value,min,max);draw();
   }
   function schedule(){
     if(frame)return;
@@ -145,7 +172,7 @@
   }
   for(const key of keys){
     const h=handles[key];
-    const direction=()=>key==='timeline'?-1:(key==='media'?1:-1)*(deck.hasAttribute('data-workspace-flipped')?-1:1);
+    const direction=()=>dragDirection(key,deck.hasAttribute('data-workspace-flipped'));
     const resetPanel=()=>{prefs[key]=null;draw();persist();};
     h.addEventListener('pointerdown',e=>{
       if(h.hidden||drag||e.button!==0||!layout)return;

@@ -201,6 +201,7 @@ MODES=(
     ('--enable-shortcut-profile',('inspect_native_shortcut_profile',),'read_only',False,False,'UI-06: bilingual native shortcut search and exact proposed key validation against caller-declared defaults or a complete profile; no live settings or execution.'),
     ('--enable-effect-browser',('search_native_effects',),'read_only',False,False,'Search native built-in effect panel using bilingual names, compact aliases and explicitly declared favorites, never live editor preferences or effect application.'),
     ('--enable-workspace-plan',('plan_native_workspace',),'read_only',False,False,'Plan the native workspace layout overrides from caller-declared preset and geometry; no current editor state.'),
+    ('--enable-workspace-resize',('inspect_native_workspace_resize',),'read_only',False,False,'UI-04: project one native splitter movement from a fresh numeric built-in preset and explicit viewport/content sizes; no live state or settings writes.'),
     ('--enable-command-catalog',('search_native_commands',),'read_only',False,False,'Search fixed native bilingual control and effect labels and aliases using declared availability; excludes all project media and live UI state or commands.'),
     ('--enable-transition-catalog',('list_native_transitions',),'read_only',False,False,'Discover native transition types, bilingual labels and frame/format constraints without project or media reads.'),
     ('--enable-color-dip-preview',('preview_color_dip',),'read_only',False,False,'One exact dip to black or white across an ordinary saved overlap.'),
