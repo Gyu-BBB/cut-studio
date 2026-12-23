@@ -465,3 +465,34 @@ is not integrated, does not amend the existing abstention policy, and cannot
 support a claim of real-camera improvement. No frozen ten-camera clips were
 rerun, tuned on or modified; their existing 1 complete / 1 partial / 8 refused
 result remains the actual native evidence.
+
+### Frozen real geometric comparison (no retuning)
+
+After the synthetic-only candidate was frozen in commit `9aa76eb`, it was
+run **once** on the previously reviewed, rights-cleared ball, double-pendulum,
+and vertical-blade cases above. The input original hashes were verified.
+Exactly the existing native QA source segments and 320×180/30fps H.264 stage
+were used, then decoded at the candidate's fixed 144×96 RGB and 6fps analysis
+size (area scaling). The existing seed box was converted to nearest integer
+analysis coordinates; no annotation or candidate threshold changed. The
+evaluation script imports the frozen function unchanged. Any returned result
+would be measured against the unchanged 30fps labels using the original
+IoU ≥0.65 / center ≤10px criteria; no results returned.
+
+| Actual camera case | Decoded samples | Frozen candidate | Existing native modes (prior browser evidence) |
+|---|---:|---|---|
+| Moving black ball | 20 | refused: seed (insufficient interior samples) | both refused |
+| Double pendula | 27 | refused: seedVariation | both refused |
+| Vertical blade array | 27 | refused: seedVariation | both refused |
+
+Complete 0, partial 0, refused 3; no IoU computed for refused outputs.
+This is a scope failure, not a measurement of zero localization error.
+The small downscaled ball cannot supply the fixed seed sample count; the
+two articulated assemblies are not uniform chroma rectangular interiors.
+The synthetic success therefore does **not** generalize even to the three
+reviewed geometric cases. None of the candidate's gates was weakened and it
+is not an application mode. No changes to the frozen ten-case native result.
+
+Reproduce with existing local fixture files only (exact SHA checked):
+`nice -n 12 python3 -B qa/check_mask_chromatic_real_camera.py BALL_WEBM PENDULA_WEBM PIVOT_WEBM`.
+No frames, generated videos, paths or user media are committed.
