@@ -5333,6 +5333,23 @@ class PremiereUXPManifestAssessment(TypedDict):
     permissionsGranted: Literal[False]
 
 
+class PhotoshopUXPManifestAssessment(TypedDict):
+    kind: Literal['photoshop_uxp_manifest_assessment']
+    host: Literal['PS']
+    manifestVersion: Literal[4,5]
+    apiVersionDeclared: Literal['not_declared','1','2']
+    directCompatibility: Literal['unsupported']
+    minimumHostVersion: Annotated[str,Field(strict=True,pattern=r'^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')]
+    panelCount: Annotated[int,Field(strict=True,ge=0,le=4)]
+    commandCount: Annotated[int,Field(strict=True,ge=0,le=4)]
+    localFilesDeclared: Literal['not_declared','plugin','request','fullAccess']
+    networkDeclared: Literal['not_declared','all','listed']
+    listedDomainCount: Annotated[int,Field(strict=True,ge=0,le=8)]
+    alternative: Literal['native_track_layers_manual']
+    executionAttempted: Literal[False]
+    permissionsGranted: Literal[False]
+
+
 class ValidVisualPresetBatchRow(TypedDict):
     slot: Annotated[int,Field(strict=True,ge=1,le=6)]
     status: Literal['valid']
@@ -5665,6 +5682,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_IMPORT_ARGUMENTS'),
         'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
+        'get_approved_photoshop_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
         'get_frei0r_video_capability': (TypeAdapter(Frei0rVideoCapabilityArguments),
@@ -6259,6 +6278,7 @@ def create_server(
     allow_edl=False,
     allow_package=False,
     allow_premiere_uxp_manifest=False,
+    allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
     allow_effect_package_manifest=False,
@@ -6540,6 +6560,7 @@ def create_server(
         allow_edl,
         allow_package,
         allow_premiere_uxp_manifest,
+        allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
         allow_effect_package_manifest,
@@ -6689,6 +6710,7 @@ def create_server(
         'Cut Studio Approved PSD Composite Import' if allow_psd_composite else
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
+        'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
@@ -7326,6 +7348,16 @@ def create_server(
         def get_approved_premiere_uxp_manifest(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->PremiereUXPManifestAssessment:
             """Inspect one exact staged Premiere v5 manifest declaration without granting permissions or running UXP."""
             try:return store.get_approved_premiere_uxp_manifest(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_photoshop_uxp_manifest:
+        from mcp_photoshop_uxp_manifest import ApprovedPhotoshopUXPManifestStore
+        if not isinstance(store,ApprovedPhotoshopUXPManifestStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_photoshop_uxp_manifest(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->PhotoshopUXPManifestAssessment:
+            """Inspect one exact staged Photoshop v4/v5 manifest declaration without granting permissions or running UXP."""
+            try:return store.get_approved_photoshop_uxp_manifest(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_visual_preset_batch:
@@ -10341,6 +10373,8 @@ def main():
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
+    modes.add_argument('--approve-photoshop-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
     modes.add_argument('--enable-frei0r-video-capability',action='store_true',
@@ -11080,6 +11114,10 @@ def main():
             from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
             if len(args.approve_premiere_uxp_manifest)!=1:raise ReadFault('INVALID_PREMIERE_UXP_MANIFEST_APPROVAL')
             store=ApprovedPremiereUXPManifestStore(args.data_root,tuple(args.approve_premiere_uxp_manifest[0]))
+        elif args.approve_photoshop_uxp_manifest is not None:
+            from mcp_photoshop_uxp_manifest import ApprovedPhotoshopUXPManifestStore
+            if len(args.approve_photoshop_uxp_manifest)!=1:raise ReadFault('INVALID_PHOTOSHOP_UXP_MANIFEST_APPROVAL')
+            store=ApprovedPhotoshopUXPManifestStore(args.data_root,tuple(args.approve_photoshop_uxp_manifest[0]))
         elif args.approve_visual_preset_batch is not None:
             from mcp_visual_preset_batch import ApprovedVisualPresetBatchStore
             if len(args.approve_visual_preset_batch)!=1:raise ReadFault('INVALID_VISUAL_PRESET_BATCH_APPROVAL')
@@ -12231,6 +12269,7 @@ def main():
                       allow_psd_composite=args.approve_psd_composite_import is not None,
                       allow_png_import=args.approve_png_import is not None,
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
+                      allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,

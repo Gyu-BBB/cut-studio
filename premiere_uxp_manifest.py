@@ -39,16 +39,29 @@ def _label(value):
 
 
 def assess(raw):
+    return _assess_host(raw,'premierepro')
+
+
+def _assess_host(raw,expected_host):
     if not 0<len(raw)<=MAX_BYTES:raise ValueError(ERROR)
     try:manifest=json.loads(raw.decode('utf-8'),object_pairs_hook=_pairs,parse_constant=_constant)
     except (ValueError,RecursionError,OverflowError):raise ValueError(ERROR) from None
     _keys(manifest,{'manifestVersion','id','name','version','host','entrypoints'},{'main','requiredPermissions'})
     version=manifest['manifestVersion']
-    if not (type(version) is int and version==5 or type(version) is str and version=='5'):raise ValueError(ERROR)
+    supported=(4,5) if expected_host=='PS' else (5,)
+    if type(version) is str and version in tuple(map(str,supported)):version=int(version)
+    if type(version) is not int or version not in supported:raise ValueError(ERROR)
+    if version==4 and 'requiredPermissions' in manifest:raise ValueError(ERROR)
     _pattern(manifest['id'],_ID);_pattern(manifest['version'],_VERSION);_label(manifest['name'])
     if 'main' in manifest:_pattern(manifest['main'],_ENTRY)
-    host=manifest['host'];_keys(host,{'app','minVersion'},{'maxVersion'})
-    if host['app']!='premierepro':raise ValueError(ERROR)
+    host=manifest['host'];_keys(host,{'app','minVersion'},({'maxVersion','data'} if expected_host=='PS' else {'maxVersion'}))
+    if host['app']!=expected_host:raise ValueError(ERROR)
+    api_version='not_declared'
+    if 'data' in host:
+        _keys(host['data'],{'apiVersion'})
+        declared=host['data']['apiVersion']
+        if type(declared) is not int or declared not in (1,2):raise ValueError(ERROR)
+        api_version=str(declared)
     _pattern(host['minVersion'],_VERSION)
     if 'maxVersion' in host:
         _pattern(host['maxVersion'],_VERSION)
@@ -78,8 +91,12 @@ def assess(raw):
             # Intentionally no URL parsing, validation, resolution or network.
             network='listed';domain_count=len(domains)
         else:raise ValueError(ERROR)
-    return {'kind':'premiere_uxp_manifest_assessment','host':'premierepro','manifestVersion':5,
+    result={'kind':'premiere_uxp_manifest_assessment','host':expected_host,'manifestVersion':version,
             'directCompatibility':'unsupported','minimumHostVersion':host['minVersion'],
             'panelCount':counts['panel'],'commandCount':counts['command'],
             'localFilesDeclared':local,'networkDeclared':network,'listedDomainCount':domain_count,
             'alternative':'saved_native_timeline_read_only','executionAttempted':False,'permissionsGranted':False}
+    if expected_host=='PS':
+        result.update(kind='photoshop_uxp_manifest_assessment',apiVersionDeclared=api_version,
+                      alternative='native_track_layers_manual')
+    return result
