@@ -2395,7 +2395,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
                 return
             if route=='/api/native-tone-capabilities':
-                return self.payload(200,{'available':native_tone.available(),'externalInvert':frei0r_local.available()})
+                from frei0r_capability import report
+                status=report()
+                return self.payload(200,{'available':native_tone.available(),
+                                         'externalInvert':status['preflightReady'],
+                                         'externalVideoCapability':status})
             if route=='/api/fractional-capability':
                 return self.payload(200,{'enabled':os.environ.get(fractional_project.MODE)=='1'})
             if os.environ.get(fractional_project.MODE)=='1':

@@ -249,3 +249,32 @@ In disposable local test checkouts only:
 
 The earlier opt-in after-output SIGKILL/timeout regression is a separate
 process-recovery test, not a permission granted to a confined worker.
+
+## Fixed video capability preflight (PLG-04 partial MCP)
+
+The local source inspector's Native effect copy section reports the one
+fixed Invert0r registration state and its current process's isolation
+policy. Missing, invalid or unverified registration disables the action;
+required legacy sandbox prerequisites are checked without executing any
+sandboxed code. A verified registration and present prerequisites mean
+only that preflight is ready, not that an individual source satisfies the
+clock, dimensions or profile restrictions or that isolation enforcement
+was verified.
+
+An operator can opt in to the read-only stdio
+`--enable-frei0r-video-capability` mode and call
+`get_frei0r_video_capability` with `{"effect_id":"frei0r-invert0r"}`.
+The returned typed report has the fixed video restrictions, registration
+status, current process policy and readiness flags. It neither accepts nor
+returns file paths, opens a media source, installs anything, loads a
+plugin binary or launches the worker. It reads only the bounded pinned
+registration and fixed binary bytes for verification. The legacy
+sandbox prerequisite value is interpreter-specific; use an equivalently
+configured process when comparing with the native server.
+
+Disposable QA checks actual Mac Chrome, the native HTTP endpoint and
+the official MCP SDK using the same interpreter and opt-in policy.
+The disposable registration is created, deliberately invalidated and
+restored while all source/project bytes are kept unchanged and no effect
+request is issued. This is not a new plugin execution, sandbox or
+arbitrary third-party plugin compatibility test.

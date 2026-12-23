@@ -163,16 +163,24 @@
       label:'효과',mono:'흑백',contrast:'대비 강화',invert0r:'Frei0r Invert0r · 색 반전',neutral:'색 변화 없는 사본',create:'미디어에 사본 추가',working:'사본을 만드는 중…',added:'새 미디어를 추가했어요. 원본은 그대로예요.',
       unavailable:'등록된 앱 작업기가 없거나 검증되지 않았어요. 터미널에서 선택형 작업기를 빌드하세요.',engine:'작업을 안전하게 완료하지 못해 사본을 추가하지 않았어요.',
       externalVideo:'검증된 2초 이하 SDR BT.709 정속 영상과 지원되는 AAC 음성만 사용할 수 있어요.',externalUnavailable:'검증된 선택형 Frei0r Invert0r가 등록되지 않았어요.',externalGeometry:'Frei0r는 가로·세로가 8의 배수이고 512 이하인 PNG만 지원해요.',
+      missing:'고정 Frei0r 작업기 등록이 없어요.',rejected:'고정 Frei0r 작업기 등록이 검증되지 않았어요.',verified:'고정 Frei0r 등록을 확인했어요.',
+      'process-only':'별도 프로세스로 실행되며 OS 샌드박스 모드는 꺼져 있어요.',
+      'legacy-required':'macOS 샌드박스 모드가 필요해요. 사전 조건만 확인하며 적용은 실행 전 검증되지 않아요.',
+      legacyUnavailable:'macOS 샌드박스 모드에 필요한 런타임을 확인하지 못했어요.',invalid:'실행 제한 설정이 잘못돼 효과를 비활성화했어요.',
       size:'한 변이 최대 512픽셀인 PNG를 사용하세요.',format:'지원하지 않는 PNG 구조 또는 색상 프로필이에요.',busy:'다른 네이티브 작업이 진행 중이에요.',capacity:'현재 프로젝트에 미디어를 추가할 수 없어요.'},
     en:{title:'Native effect copy',videoDetail:'Frei0r RGB inversion only. Use a verified SDR BT.709 H.264 constant-rate clip up to two seconds, with both sides divisible by 8 and at most 512.',detail:'Use a single RGB/RGBA 8-bit PNG up to 512×512. An app-owned native worker on macOS creates a new media item without modifying the source.',
       label:'Effect',mono:'Monochrome',contrast:'Increase contrast',invert0r:'Frei0r Invert0r · Invert RGB',neutral:'Copy without color changes',create:'Add a copy to Media',working:'Creating a copy…',added:'Added a new media item. The source is unchanged.',
       unavailable:'The optional app worker is missing or unverified. Build it explicitly in Terminal.',engine:'The operation did not complete safely. No copy was added.',
       externalVideo:'Use a verified SDR BT.709 constant-rate video up to two seconds with eligible AAC audio.',externalUnavailable:'The verified optional Frei0r Invert0r is not registered.',externalGeometry:'Frei0r requires dimensions divisible by 8 and at most 512.',
+      missing:'The fixed Frei0r worker is not registered.',rejected:'The fixed Frei0r registration did not verify.',verified:'The fixed Frei0r registration verified.',
+      'process-only':'The worker runs in a separate process; OS sandbox mode is off.',
+      'legacy-required':'macOS sandbox mode is required. Only prerequisites were checked; enforcement has not been tested here.',
+      legacyUnavailable:'The runtime required for macOS sandbox mode is unavailable.',invalid:'Invalid isolation policy; the effect is disabled.',
       size:'Use a PNG up to 512 pixels per side.',format:'Unsupported PNG structure or color profile.',busy:'Another native operation is running.',capacity:'Media cannot be added to the current project.'}
   };
   let nativeAccept=null;
   let activeNative=null, nativeBusy=false, nativeStatus='', nativeAvailable=false,
-      externalAvailable=false, nativeEpoch=0;
+      externalAvailable=false, externalCapability=null, nativeEpoch=0;
   const nativeCanCreate=()=>nt('mode').value==='invert0r'?externalAvailable:nativeAvailable;
   const canUseExternal=()=>externalAvailable&&activeNative?.width>=8&&activeNative?.width<=512&&
     activeNative?.height>=8&&activeNative?.height<=512&&activeNative.width%8===0&&activeNative.height%8===0&&
@@ -185,10 +193,17 @@
     const t=nWords[document.documentElement.lang==='en'?'en':'ko'];
     for(const k of ['title','detail','label','create'])nt(k).textContent=k==='detail'&&activeNative?.type==='video'?t.videoDetail:t[k];
     for(const o of nt('mode').options)o.textContent=t[o.value];
+    const capability=nt('capability');
+    capability.hidden=nt('mode').value!=='invert0r'||!externalCapability;
+    if(capability.hidden)capability.textContent='';
+    else {
+      const {registration,isolationPolicy,legacySandboxPrerequisitesPresent:hasLegacy}=externalCapability;
+      capability.textContent=[t[registration],t[isolationPolicy==='legacy-required'&&!hasLegacy?'legacyUnavailable':isolationPolicy]].filter(Boolean).join(' ');
+    }
     nt('status').textContent=nativeStatus?(t[nativeStatus]??t.engine):'';
   }
   function nativeSet(a){
-    activeNative=a;nativeAvailable=externalAvailable=false;const current=++nativeEpoch;
+    activeNative=a;nativeAvailable=externalAvailable=false;externalCapability=null;const current=++nativeEpoch;
     const isVideo=a?.type==='video', ext=String(a?.filename??a?.name??'').toLowerCase();
     nt('section').hidden=!(a?.type==='image'&&ext.endsWith('.png')||isVideo&&/\.(mp4|m4v)$/i.test(ext));
     nt('section').open=false;nt('mode').value=isVideo?'invert0r':'mono';nativeStatus='';
@@ -197,7 +212,7 @@
     if(!nt('section').hidden)void fetch('/api/native-tone-capabilities',{cache:'no-store'})
       .then(async r=>r.ok?await r.json():{}).catch(()=>({})).then(result=>{
         if(current!==nativeEpoch)return;
-        nativeAvailable=result.available===true;externalAvailable=result.externalInvert===true;
+        nativeAvailable=result.available===true;externalAvailable=result.externalInvert===true;externalCapability=result.externalVideoCapability??null;
         nativeStatus=isVideo?(!externalAvailable?'externalUnavailable':!canUseExternal()?'externalVideo':''):(nativeAvailable?'':'unavailable');
         chooseNative();nativeText();
       });

@@ -5352,6 +5352,38 @@ class ApprovedVisualPresetBatch(TypedDict):
 NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
 
 
+class Frei0rVideoCapabilityArguments(TypedDict):
+    effect_id: Literal['frei0r-invert0r']
+
+
+class Frei0rVideoCapability(TypedDict):
+    effectId: Literal['frei0r-invert0r']
+    providerVersion: Literal['2.3.3']
+    registration: Literal['missing','rejected','verified']
+    isolationPolicy: Literal['process-only','legacy-required','invalid']
+    legacySandboxPrerequisitesPresent: bool
+    preflightReady: bool
+    inputFormats: Annotated[list[Literal['mp4','m4v']],Field(min_length=2,max_length=2)]
+    inputCodec: Literal['h264']
+    videoColor: Literal['bt709-limited-sdr']
+    pixelFormat: Literal['yuv420p']
+    scanMode: Literal['progressive']
+    sampleAspectRatio: Literal['1:1']
+    cadence: Literal['contiguous-integer-cfr']
+    frameRates: Annotated[list[Literal[24,25,30,50,60]],Field(min_length=5,max_length=5)]
+    maxInputBytes: Literal[8388608]
+    maxRawRgbaBytes: Literal[25165824]
+    maxDurationSeconds: Literal[2]
+    minFrames: Literal[2]
+    minDimension: Literal[8]
+    maxDimension: Literal[512]
+    dimensionMultiple: Literal[8]
+    audioPolicy: Literal['none-or-aligned-aac-lc-48khz-stereo']
+    workerExecuted: Literal[False]
+    sandboxEnforcementVerified: Literal[False]
+    mediaInspected: Literal[False]
+
+
 class EffectPackageManifestArguments(TypedDict):
     package_id: NativeEffectPackageId
     expected_revision: NativeNestedRevision
@@ -5621,6 +5653,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
+        'get_frei0r_video_capability': (TypeAdapter(Frei0rVideoCapabilityArguments),
+            Frei0rVideoCapabilityArguments.__required_keys__, 'INVALID_FREI0R_CAPABILITY_ARGUMENTS'),
         'get_approved_effect_package_manifest': (TypeAdapter(EffectPackageManifestArguments),
             EffectPackageManifestArguments.__required_keys__, 'INVALID_EFFECT_PACKAGE_MANIFEST_ARGUMENTS'),
         'get_approved_cube_diagnostics': (TypeAdapter(ApprovedCubeDiagnosticsArguments),
@@ -6209,6 +6243,7 @@ def create_server(
     allow_package=False,
     allow_premiere_uxp_manifest=False,
     allow_visual_preset_batch=False,
+    allow_frei0r_video_capability=False,
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
     allow_grd_preview=False,
@@ -6487,6 +6522,7 @@ def create_server(
         allow_package,
         allow_premiere_uxp_manifest,
         allow_visual_preset_batch,
+        allow_frei0r_video_capability,
         allow_effect_package_manifest,
         allow_cube_diagnostics,
         allow_grd_preview,
@@ -6634,6 +6670,7 @@ def create_server(
         'Cut Studio Approved PNG Import' if allow_png_import else
         'Cut Studio Approved Premiere UXP Manifest' if allow_premiere_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
+        'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
         'Cut Studio Approved Effect Package Manifest' if allow_effect_package_manifest else
         'Cut Studio Approved Cube Diagnostics' if allow_cube_diagnostics else
         'Cut Studio Approved GRD Preview' if allow_grd_preview else
@@ -7271,6 +7308,15 @@ def create_server(
             """Validate one exact staged native visual preset batch in file order, without library reads or project writes."""
             try:return store.get_approved_visual_preset_batch(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_frei0r_video_capability:
+        from frei0r_capability import report
+
+        @server.tool(annotations=safety)
+        def get_frei0r_video_capability(effect_id:Literal['frei0r-invert0r'])->Frei0rVideoCapability:
+            """Inspect the one fixed video-effect registration and this process's policy; does not run the worker."""
+            if effect_id!='frei0r-invert0r':raise ToolError('INVALID_FREI0R_CAPABILITY_ARGUMENTS')
+            return report()
 
     if allow_effect_package_manifest:
         from mcp_effect_package_manifest import ApprovedEffectPackageManifestStore
@@ -10254,6 +10300,8 @@ def main():
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
+    modes.add_argument('--enable-frei0r-video-capability',action='store_true',
+                       help='Allow read-only preflight for the single pinned Frei0r video effect; no worker or media execution.')
     modes.add_argument('--approve-effect-package-manifest',nargs=2,action='append',metavar=('PACKAGE_ID','NATIVE_REVISION'),
                        help='Inspect one exact installed native declarative effect package without installing or running anything.')
     modes.add_argument('--approve-cube-diagnostics',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12134,6 +12182,7 @@ def main():
                       allow_png_import=args.approve_png_import is not None,
                       allow_premiere_uxp_manifest=args.approve_premiere_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
+                      allow_frei0r_video_capability=args.enable_frei0r_video_capability,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
                       allow_grd_preview=args.approve_grd_preview is not None,
