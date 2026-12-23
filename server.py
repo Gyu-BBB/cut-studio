@@ -1270,8 +1270,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 linear_still=(kind=='image' and plain_bounds and not c.get('maskKeys')
                               and linear_endpoint_motion(c.get('motionKeys',[])))
                 exact_still=(kind=='image' and (simple_bounds or linear_still or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
+                # Static native title generators use the same integer program
+                # clock as plain stills. Rounded fractional seconds can shift
+                # a 1/30 offset back one tick and drop the final title frame.
+                exact_title=(kind=='text' and simple_bounds and not c.get('maskKeys')
+                             and c.get('endX') in (None,c['x']) and c.get('endY') in (None,c['y']))
                 dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
-                exact_bounds=exact_still or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
+                exact_bounds=exact_still or exact_title or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
                                              and not speed_curve and simple_bounds)
                 first=round(start*fps)
                 count=round(d*fps)
@@ -1441,7 +1446,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 else:src=None
                 if src is not None and visible:
                     chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
-                    if exact_still:
+                    if exact_still or exact_title:
                         # Like the ordinary video cut path, keep the native
                         # CFR program clock in integer ticks at cut edges.
                         chain=[f'{src}trim=end_frame={count}',f'settb=1/{fps}',f'setpts=N+{first}']
