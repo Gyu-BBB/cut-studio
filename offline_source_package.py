@@ -34,10 +34,12 @@ NATIVE_ENTRYPOINTS={'native_tone.py','apple_eq_local.py','apple_au_seatbelt.py',
 NATIVE_ADAPTERS={
     'mcp_approved_abr_layout.py':'native/abr-layout.cjs',
     'mcp_approved_atn_posterize.py':'native/atn-posterize-inspect.cjs',
+    'mcp_command_catalog.py':'native/command-catalog.cjs',
 }
 ADAPTER_BROWSER_SOURCES={
-    'mcp_approved_abr_layout.py':'static/abr-brush.js',
-    'mcp_approved_atn_posterize.py':'static/atn-inspect.js',
+    'mcp_approved_abr_layout.py':{'static/abr-brush.js'},
+    'mcp_approved_atn_posterize.py':{'static/atn-inspect.js'},
+    'mcp_command_catalog.py':{'static/fx-stack.js','static/command-search.js'},
 }
 GUARD=b'OFFLINE_SOURCE_MANIFEST.json'
 TEXT=r'''# Cut Studio local offline source deployment
@@ -82,7 +84,7 @@ def required_sources(format_id,names):
     required=CORE|NATIVE_SOURCES|NATIVE_ENTRYPOINTS
     for entry,helper in NATIVE_ADAPTERS.items():
         if entry in names or helper in names:
-            required=required|{entry,helper,ADAPTER_BROWSER_SOURCES[entry]}
+            required=required|{entry,helper}|ADAPTER_BROWSER_SOURCES[entry]
     return required
 
 

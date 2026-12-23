@@ -59,10 +59,11 @@ class OfflineSourceContract(unittest.TestCase):
                 with self.assertRaises(ValueError):package.install(self.archive(files),dest)
                 self.assertFalse(dest.exists())
         for entry,adapter in package.NATIVE_ADAPTERS.items():
-            parser=package.ADAPTER_BROWSER_SOURCES[entry]
-            good={**self.files,entry:b'fixture python',adapter:b'fixture cjs',parser:b'fixture js'}
+            parsers=package.ADAPTER_BROWSER_SOURCES[entry]
+            good={**self.files,entry:b'fixture python',adapter:b'fixture cjs',
+                  **{parser:b'fixture js' for parser in parsers}}
             package.checked(self.archive(good))
-            for missing in (entry,adapter,parser):
+            for missing in (entry,adapter,*sorted(parsers)):
                 with self.subTest(missing=missing):
                     files={name:v for name,v in good.items() if name!=missing}
                     with self.assertRaises(ValueError):package.install(self.archive(files),dest)
