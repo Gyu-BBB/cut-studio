@@ -44,6 +44,24 @@ class CapabilityReportQA(unittest.TestCase):
         from pydantic import TypeAdapter
         from mcp_capability_report import CapabilityReport, capability_report
         report=TypeAdapter(CapabilityReport).validate_python(capability_report())
+        import ast
+        from pathlib import Path
+        tree=ast.parse(Path(__file__).read_text())
+        fn=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef)
+                and n.name=='test_real_mode_catalog_matches_tools_list_without_assets_or_projects')
+        args_node=next(n.value for n in ast.walk(fn) if isinstance(n,ast.Assign)
+                       and any(isinstance(t,ast.Name) and t.id=='args' for t in n.targets))
+        approval_flags={ast.literal_eval(k) for k in args_node.keys}
+        expected=next(n.args[1].right for n in ast.walk(fn)
+                      if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
+                      and n.func.attr=='assertEqual' and len(n.args)>=2
+                      and isinstance(n.args[1],ast.BinOp) and isinstance(n.args[1].op,ast.BitOr)
+                      and isinstance(n.args[1].right,ast.Set))
+        no_approval_flags={FLAG if isinstance(k,ast.Name) and k.id=='FLAG' else ast.literal_eval(k)
+                           for k in expected.elts}
+        self.assertEqual(approval_flags & no_approval_flags,set())
+        self.assertEqual({m['startupFlag'] for m in report['availableModes']},approval_flags | no_approval_flags)
+        self.assertEqual({m['startupFlag'] for m in report['availableModes'] if m['requiresExactOperatorApproval']},approval_flags)
         modes={entry['startupFlag']:entry for entry in report['availableModes']}
         self.assertEqual(modes['--approve-video-import']['access'],'approved_video_import_only')
         self.assertTrue(modes['--approve-video-import']['requiresExactOperatorApproval'])
@@ -79,7 +97,6 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),
-                '--enable-workspace-plan':(),
                 '--approve-effect-package-policy':('1'*32,'2'*64),
                 '--approve-effect-package-manifest':('demo.effect','2'*64),
                 '--approve-cube-diagnostics':('1'*32,'2'*64),
@@ -273,6 +290,7 @@ class CapabilityReportQA(unittest.TestCase):
                 rows={m['startupFlag']:m for m in report['availableModes']}
                 self.assertEqual(set(rows),set(args)|{
                     FLAG,
+                    '--enable-workspace-plan','--enable-workspace-resize','--enable-command-catalog','--enable-effect-browser','--enable-locale-catalog','--enable-shortcut-profile',
                     '--enable-transition-catalog',
                     '--enable-analysis-window',
                     '--enable-av-detach-preview',
