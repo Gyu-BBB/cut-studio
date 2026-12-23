@@ -5261,6 +5261,34 @@ class LongOutputReceipt(TypedDict):
     codecAvailabilityChecked: Literal[False]
     effectResourceChecked: Literal[False]
     renderCreated: Literal[False]
+class ExtentPlanKey(TypedDict):
+    t: int
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class ExtentPlanReceipt(TypedDict):
+    kind: Literal['mask_extent_workbench_plan']
+    schema: Literal['cut-studio.mask-extent.v1']
+    basis: Literal['validated_geometry_only']
+    width: int
+    height: int
+    fps: Literal[30]
+    shape: Literal['rectangle','ellipse']
+    sourceInFrame: int
+    durationFrames: int
+    keyCount: int
+    maxKeys: int
+    maxDurationFrames: int
+    pixelFrames: int
+    automaticTracking: Literal[False]
+    sourceFileChecked: Literal[False]
+    renderCreated: Literal[False]
+    revision: int
+    geometryKeys: list[ExtentPlanKey]
+    sourceBindingRechecked: Literal[False]
 
 
 class SourceTechnicalArguments(TypedDict):
@@ -6126,6 +6154,7 @@ class ScopedToolServer(MCPServer):
         'inspect_approved_vfr_frame_map': (TypeAdapter(VFRFrameMapArguments),
             VFRFrameMapArguments.__required_keys__, 'INVALID_VFR_FRAME_MAP_ARGUMENTS'),
         'inspect_approved_long_output_plan': (TypeAdapter(LongOutputArguments),LongOutputArguments.__required_keys__, 'INVALID_LONG_OUTPUT_ARGUMENTS'),
+        'inspect_approved_mask_extent_plan': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_EXTENT_PLAN_ARGUMENTS'),
         'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
@@ -11203,6 +11232,21 @@ def _approved_edit_list(raw,step_type,error):
         raise ReadFault(error) from None
 
 
+def create_extent_plan_server(store):
+    """Separate mode: deliberately do not register any ordinary project tools."""
+    from mcp_mask_extent_plan import ApprovedExtentPlanStore
+    if not isinstance(store,ApprovedExtentPlanStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Protected Mask Extent Plan',
+        instructions='Read exactly one approved private saved extent record. No ordinary projects, media, renders or writes.')
+    safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+    @server.tool(annotations=safety)
+    def inspect_approved_mask_extent_plan(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ExtentPlanReceipt:
+        """Read paired normalized independent geometry and timing only; no paths, identifiers, source binding proof or rendering."""
+        try:return store.inspect(approval_id)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+    return server
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
@@ -11241,6 +11285,8 @@ def main():
                        help='Read one exact approved tiny original VFR MP4 timing map; no decoding or render.')
     modes.add_argument('--approve-long-output-plan',nargs=5,action='append',
                        metavar=('PROJECT_ID','REVISION','FORMAT','SIZE','RATE'),help='Inspect one exact whole native program output profile; native means project size/rate. No render.')
+    modes.add_argument('--approve-mask-extent-plan',nargs=4,action='append',
+                       metavar=('APPROVAL_ID','PROJECT_ID','REVISION','RECORD_SHA256'),help='Inspect only one exact approved protected extent geometry record; excludes all ordinary project and media tools.')
     modes.add_argument('--approve-source-technical',nargs=3,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION'),
                        help='Read only a locally approved registered source technical report.')
@@ -11958,6 +12004,18 @@ def main():
     args=parser.parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
+    if args.approve_mask_extent_plan is not None:
+        from mcp_mask_extent_plan import ApprovedExtentPlanStore
+        try:
+            if len(args.approve_mask_extent_plan)!=1:raise ReadFault('INVALID_EXTENT_PLAN_APPROVAL')
+            token,ident,revision,digest=args.approve_mask_extent_plan[0]
+            if not revision.isascii() or not revision.isdecimal() or not 1<=len(revision)<=2 or revision[0]=='0':raise ReadFault('INVALID_EXTENT_PLAN_APPROVAL')
+            store=ApprovedExtentPlanStore(args.data_root,(token,ident,int(revision),digest))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_extent_plan_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
     try:
         if args.approve_aaf_offline_export is not None:
             from mcp_approved_aaf_export import ApprovedAafExportStore

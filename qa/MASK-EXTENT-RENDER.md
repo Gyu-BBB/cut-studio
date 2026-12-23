@@ -30,3 +30,20 @@ contraction 18/12/6). Static alpha-gradient exact full RGBA PNGs and
 frames plus frame/preview independently exact, source unchanged, no
 overwrite, invalid SHA/frame/symlink and stale registered frame count
 rejected. Workbench core regression also passed. No real user media.
+
+### Protected MCP geometry plan (not a renderer)
+
+`--approve-mask-extent-plan APPROVAL_ID PROJECT_ID REVISION RECORD_SHA256`
+starts an **exclusive** local stdio host registering only
+`inspect_approved_mask_extent_plan(approval_id)`, not ordinary project/media
+tools. The operator supplies the SHA-256 of the exact owner-only native
+append-only revision record in the dedicated workbench directory. The host
+pins that private directory, opens only the approved revision record and
+checks possible newer revision names for that same project, without listing
+any directories. It rejects stale revisions, altered bytes, links, unsafe
+permissions and caller-supplied paths. The result contains the native
+aggregate plan, exact paired geometry keys and integer revision only, never
+project/asset IDs, sourceToken, digest, path, approval token, source bytes or
+render output. Neither protected source files nor ordinary projects/media
+are opened; sourceBindingRechecked is explicitly false. It is a manual
+geometry read-only plan, not automatic tracking or a fresh source proof.

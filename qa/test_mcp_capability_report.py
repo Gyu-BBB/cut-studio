@@ -78,7 +78,7 @@ class CapabilityReportQA(unittest.TestCase):
     def test_real_mode_catalog_matches_tools_list_without_assets_or_projects(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
-            for sub in ('projects','media','recovery','fractional-projects-v1','mcp-render-output','mcp-package-output','mcp-media-import','hdr10-originals'):
+            for sub in ('projects','media','recovery','fractional-projects-v1','mcp-render-output','mcp-package-output','mcp-media-import','hdr10-originals','mask-extent-projects-v1'):
                 (root/sub).mkdir(mode=0o700)
             rev='sha256:'+'0'*64
             # Non-persisted placeholders: constructors validate shape only; no
@@ -125,6 +125,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-vfr-frame-map':('project','clip','asset',rev,'1'*64),
                 '--approve-long-output-plan':('project',rev,'hevc','native','native'),
+                '--approve-mask-extent-plan':('a'*32,'b'*32,'1','2'*64),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
                 '--approve-aaf-offline-export':('a'*32,'fixture','sha256:'+'1'*64,'video','2'*64,'audio','3'*64),
@@ -410,7 +411,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag=='--approve-mask-extent-plan' else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)

@@ -55,6 +55,7 @@ MODES=(
     ('--approve-png-sequence',('apply_approved_png_sequence',),'approved_png_sequence_only',True,True,'One approved ordered set of 2–4 private numbered opaque PNGs registered as a native clip; no media or path returned.'),
     ('--approve-vfr-frame-map',('inspect_approved_vfr_frame_map',),'read_only',True,True,'MED-10: one exact saved normal-speed clip and approved small original VFR MP4; map up to eight timeline frames to independent container presentation times, no decoding, paths, physical sync or render.'),
     ('--approve-long-output-plan',('inspect_approved_long_output_plan',),'read_only',True,False,'Exact saved whole-program native output timing/profile and static limits, no source access, actual resource estimate or render.'),
+    ('--approve-mask-extent-plan',('inspect_approved_mask_extent_plan',),'read_only',True,False,'Exclusive protected workbench mode: only exact approved native extent record geometry, no ordinary projects, source files, rendering or writes.'),
     ('--approve-source-technical',('inspect_approved_source_technical',),'read_only',True,False,'One approved native source registration report; no raw tags, paths, fingerprints, original or preview files.'),
     ('--approve-speed-curve-map',('inspect_approved_speed_curve_map',),'read_only',True,False,'One approved saved native speed curve frame map; no media reads or rendering.'),
     ('--approve-bounded-cut-preflight',('inspect_approved_bounded_cut_preflight',),'read_only',True,False,'QA-03: exact saved native hard-cut structural eligibility for an explicit full native HEVC output profile; no media certification, resource check or render.'),
@@ -438,6 +439,7 @@ COVERAGE=(
     ('render_loudness_normalization','bounded','Native AUD-06 two-pass normalization for an exact approved private short 720p30 MP4 range; no arbitrary format, target or peak changes.'),
     ('long_output_native_timing_plan','bounded','Approved whole native program metadata timing up to the 30-minute program cap, output profile and static limits only; long MCP rendering remains unavailable.'),
     ('render_job_control','bounded','One exact local 720p30 MP4 or PCM24 WAV job up to 10 seconds, 1080p30 MP4 up to 1 second, ProRes 422 MOV up to 2 seconds, ProRes 4444 alpha MOV up to 1 second, or one private composite PNG, in-process polling and cancellation before publication; no queue/restart recovery or download.'),
+    ('protected_mask_extent_plan','bounded','Exclusive read-only exact approved independent extent record geometry and native clock, no automatic tracking, media or ordinary project tools.'),
     ('full_editor_feature_parity','unavailable','No general effects, UI automation, project interchange or complete app command surface.'),
     ('remote_agent_and_provider_integration','unavailable','No remote transport, OpenAI/Claude/VLM integration, chatbot or media upload.'),
 )
