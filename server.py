@@ -3099,6 +3099,13 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError,ValueError,KeyError,TypeError):
                     return self.payload(404,{'error':'승인된 등록 영상을 찾지 못했어요.'})
                 return self.payload(200,{'asset':asset_public(asset)})
+            if self.path=='/api/export/portrait-profile-plan':
+                import portrait_output_plan
+                req=json.loads(self.data(512))
+                if type(req) is not dict or req.keys()!={'width','height','projectFps','ticks','format','outputFps'}:
+                    raise ValueError('Invalid portrait profile metadata.')
+                return self.payload(200,portrait_output_plan.plan(req['width'],req['height'],req['projectFps'],
+                    req['ticks'],req['format'],req['outputFps']))
             if self.path=='/api/assets/attach-approved-audio':
                 request=json.loads(self.data(1000))
                 ident=request.get('assetId') if type(request) is dict and set(request)=={'assetId'} else None

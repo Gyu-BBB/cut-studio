@@ -2865,6 +2865,33 @@
   formatForm.addEventListener('change',showRates);
   const showPeak=()=>{formatForm.elements.truePeak.disabled=!formatForm.elements.loudness.value;};
   formatForm.elements.loudness.addEventListener('change',showPeak);
+  const portraitPlan=$('portrait-output-plan');
+  let portraitTicket=0;
+  async function refreshPortraitPlan(){
+    const ticket=++portraitTicket;
+    portraitPlan.hidden=true;portraitPlan.textContent='';
+    delete portraitPlan.dataset.plan;
+    const size=formatForm.elements.outputSize.value,fps=formatForm.elements.outputFps.value;
+    if(!formatDialog.open||size!=='2160x3840'||!['30','60'].includes(fps))return;
+    const en=locale()==='en-US';
+    portraitPlan.hidden=false;
+    const input={width:project.width,height:project.height,projectFps:project.fps,ticks:Math.round(anim()*project.fps),
+      format:formatForm.elements.format.value,outputFps:Number(fps)};
+    try{
+      const plan=await json('/api/export/portrait-profile-plan',input);
+      if(ticket!==portraitTicket||!formatDialog.open)return;
+      portraitPlan.dataset.plan=JSON.stringify(plan);
+      portraitPlan.textContent=plan.status==='geometry_cadence_compatible'?
+        (en?'Whole project: ':'전체 프로젝트: ')+plan.outputWidth+' × '+plan.outputHeight+' · '+plan.outputFrames+
+        (en?' frames · fit ':' 프레임 · 맞춤 ')+plan.scaledWidth+' × '+plan.scaledHeight+
+        (en?' · geometry/cadence only; render not tested.':' · 크기/프레임 검사만, 실제 출력 미검증.'):
+        (en?'The whole-project duration is not exact at this cadence.':'전체 프로젝트 길이가 선택한 FPS에서 정확히 맞지 않아요.');
+    }catch{
+      if(ticket===portraitTicket&&formatDialog.open)portraitPlan.textContent=en?'Whole-project profile cannot be checked.':'전체 프로젝트 프로필을 확인할 수 없어요.';
+    }
+  }
+  formatForm.addEventListener('change',refreshPortraitPlan);
+  formatDialog.addEventListener('close',()=>{if(!formatDialog.open)portraitTicket++;});
   const encoderPolicy=window.CutStudioEncodePolicy?.mount(formatForm,formatDialog);
   const exportPresets=window.CutStudioExportPresets?.mount(formatForm,formatDialog);
   window.CutStudioHardwareDiagnostics?.mount(()=>Boolean(context));
@@ -2878,7 +2905,7 @@
     formatForm.elements.videoBitrateKbps.value=videoBitrate;
     formatForm.elements.audioBitrateKbps.value=audioBitrate;showRates();
     formatDialog.showModal();
-    encoderPolicy?.open();exportPresets?.open();
+    encoderPolicy?.open();exportPresets?.open();void refreshPortraitPlan();
   });
   button('export-format-close',()=>formatDialog.close());
   button('export-stems',()=>{formatDialog.close();void exportProject(false,'wavTrackStems');});
