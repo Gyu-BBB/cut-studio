@@ -51,6 +51,15 @@ const model=require('../static/mask-extent-workbench.js');
    assert.equal(Number(await p.$eval('tr[data-key-frame="5"] input[data-field="height"]',n=>n.value)),.3);
    await set('frame',5);await click('preview');await p.waitForFunction(()=>document.querySelector('#extent-canvas').dataset.frame==='5');
    assert.deepEqual(await witness(),expected('ellipse'));
+   // A silent H264 source uses the selected source offset, not project frame zero.
+   const video=path.join(c.store,'extent-ui-fixture.mp4');
+   execFileSync(ffmpeg,['-v','error','-f','lavfi','-i','color=red:size=320x180:rate=30:duration=0.2','-f','lavfi','-i','color=blue:size=320x180:rate=30:duration=0.2','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[out]','-map','[out]','-c:v','libx264','-pix_fmt','yuv420p','-r','30','-movflags','+faststart',video]);
+   const videoBytes=fs.readFileSync(video),vf=await p.$('#extent-file');await vf.uploadFile(video);
+   await ready('register');await click('register');await ready('create');await set('source-in',4);await set('duration',8);
+   await click('create');await ready('preview');assert.notEqual(await p.$eval('#extent-id',n=>n.value),id);
+   await set('frame',5);await click('preview');await p.waitForFunction(()=>document.querySelector('#extent-canvas').dataset.frame==='5');
+   const center=await p.$eval('#extent-canvas',c=>[...c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data]);
+   assert.ok(center[2]>200&&center[0]<50&&center[3]===255,JSON.stringify(center));assert.ok(videoBytes.equals(fs.readFileSync(video)));
    assert.deepEqual(await fetch(c.info+'api/projects').then(r=>r.json()),before);
    assert.ok(assetBytes.equals(fs.readFileSync(fixture)));assert.deepEqual(c.errors,[]);
    console.log('PASS protected extent native UI: actual rectangle/ellipse alpha witnesses, independent widths/heights, saved/reopened exact keys, ordinary store unchanged');

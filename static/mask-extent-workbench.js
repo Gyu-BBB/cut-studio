@@ -55,6 +55,7 @@
    for(const id of ['open','id','asset','source-check','file'])$(id).disabled=busy;
    $('register').disabled=busy||!$('file').files.length;
    for(const id of ['create','source-in','duration'])$(id).disabled=busy||!source;
+   if(source&&['png','image'].includes(source.type))$('source-in').disabled=true;
    for(const id of ['shape','save','frame','preview','add'])$(id).disabled=busy||!doc;
    if(doc){$('preview').disabled=busy||dirty;$('save').disabled=busy||!dirty;$('add').disabled=busy||doc.keys.length>=15||doc.keys.length>=doc.durationFrames;
      for(const input of $('keys').querySelectorAll('input,button'))input.disabled=busy||input.dataset.fixed==='1';}
@@ -127,7 +128,7 @@
       typeof checked.sourceToken!=='string'||!/^[a-f0-9]{64}$/.test(checked.sourceToken))throw Error();
    source=checked;$('asset').value=source.assetId;
    $('width').value=source.width;$('height').value=source.height;
-   $('source-in').value=0;$('source-in').max=source.frames-2;
+   $('source-in').value=0;$('source-in').max=['png','image'].includes(source.type)?0:source.frames-2;
    $('duration').max=Math.min(60,source.frames);$('duration').value=Math.min(30,source.frames);
    $('source-info').textContent=source.width+'×'+source.height+' · '+source.frames+' '+tr('프레임','frames');
    status('보호 원본이 확인됐어요. 새 작업을 저장할 수 있어요.','Protected source verified. You can save a new work.');
