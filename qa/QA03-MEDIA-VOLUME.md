@@ -333,3 +333,17 @@ The 600s full-output acceptance remains deferred.
 Targeted tests only:
 `python3 -B -m unittest qa.test_bounded_cut_mix`;
 `CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 15 node qa/test_bounded_opaque_canvas_browser.cjs`.
+
+### 2026-12-23 certified opaque compositor attempt 4
+
+After the exact small-output opaque bypass, 50 generated sources imported
+in 6.306 s, laid out/saved in 2.232 s, reopened in 129 ms; 0/91 sampled
+playback frames dropped. Render preflight passed at 69% free with outside
+CPU 37%. The unchanged gate stopped early at outside CPU 205% > 200%,
+64% free memory and tree RSS 1669 MiB. No final file was produced.
+New defer-only breakdown: unknown 194%, system display 7.7%, VideoToolbox
+decode 1.8%, system launch 0.9%, VideoToolbox encode 0.7%, system indexing
+0.1% (rounded total 205). Basename categorization does not establish process
+ownership; no unverified exclusion, higher threshold or repeated automatic
+retry. The 4K full criterion remains unverified. The exact same-input small
+720p proof in the preceding optimization commit is valid independently.
