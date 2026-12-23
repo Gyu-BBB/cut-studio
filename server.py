@@ -2448,6 +2448,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'available':native_tone.available(),
                                          'externalInvert':status['preflightReady'],
                                          'externalVideoCapability':status})
+            if route=='/api/chunk-export-capability':
+                return self.payload(200,{'enabled':os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')=='1'})
+            if route in ('/chunk-export-workbench.html','/chunk-export-workbench.js','/chunk-export-workbench.css'):
+                if os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1':
+                    return self.payload(404,{'error':'CHUNK_EXPORT_DISABLED'})
+                return self.file(STATIC/route[1:])
             if route=='/api/mask-extent-capability':
                 return self.payload(200,{'enabled':os.environ.get('CUT_STUDIO_EXPERIMENTAL_MASK_EXTENT')=='1'})
             if route.startswith('/api/mask-extent/') or route in ('/mask-extent-workbench.html','/mask-extent-workbench.js','/mask-extent-workbench.css'):
@@ -2609,6 +2615,19 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path.startswith('/api/chunk-export/'):
+                if os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1':
+                    self.close_connection=True
+                    return self.payload(404,{'error':'CHUNK_EXPORT_DISABLED'})
+                import chunk_export_workbench as chunk_export
+                try:
+                    raw=chunk_export.decode(self.data(8192))
+                    result=chunk_export.dispatch(DATA,PROJECTS,MEDIA,self.path.rsplit('/',1)[-1],raw,FFMPEG,FFPROBE)
+                    if isinstance(result,bytes):return self.file(Path('experimental-chunk-export.mp4'),downloadable=True,approved_body=result)
+                    return self.payload(200,result)
+                except (ValueError,OSError,KeyError,TypeError,IndexError,subprocess.SubprocessError):
+                    self.close_connection=True
+                    return self.payload(400,{'error':'CHUNK_EXPORT_REFUSED'})
             if self.path.startswith('/api/mask-extent/'):
                 if os.environ.get('CUT_STUDIO_EXPERIMENTAL_MASK_EXTENT')!='1':
                     self.close_connection=True

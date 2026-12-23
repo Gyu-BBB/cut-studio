@@ -444,3 +444,51 @@ cleanup/retention/recovery semantics, exact application-version binding and
 broader independent content quality proof. It must never resume automatically
 or bypass any current resource check. No real user data, 4K/long run, product
 fallback, or automatic retry occurs here.
+
+### Gated native checkpoint export profile (first bounded milestone)
+
+Set `CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1` on a separate local server
+to enable the experimental checkpoint workbench. It is disabled by default,
+has no ordinary render fallback, and admits only a saved 1280×720/30fps
+neutral whole-source program of exactly three independent one-second,
+320×180 H.264/AAC sources with the existing bounded media certificate and
+untagged full-frame compositor. No arbitrary paths, source trims, overlap,
+transition, 4K output, or custom encoder settings. A preflight token binds
+raw saved revision, source registration bytes/digests, profile implementation
+and tool versions; the saved project and registered sources must remain
+unchanged for every subsequent action. No source/project writes.
+
+Explicit create creates an owner-private job; each explicit step encodes only
+one silent HEVC chunk, fully validates it and records a checksum, frame and
+packet clock, stream/header/color and decoded frame hashes. A persisted step
+can be reopened in another native server. One global nonblocking private-root
+file lock and in-process lock serialize job operations. Unrecorded artifacts
+cannot be reused; only freshly verified data can replace an orphan. There
+are at most four jobs, capped source/part/final bytes, and bounded per-command
+timeouts. Status does not auto-advance. Finalize requires three certified
+chunks, encodes continuous AAC once and verifies the final mux against all
+certified decoded chunk frames and the continuous audio bytes. Final result
+is atomically stored privately before state publication and only an explicit
+download of a verified complete job releases it; discard removes fixed
+private job files. Changes, corrupt data and unknown fields are refused.
+Errors do not include local paths. No background retry, large-job or resource
+guard bypass.
+
+Actual isolated Mac Chrome/native route test imported three generated moving
+sources, placed and saved the timeline. After one step the saved checkpoint
+was reopened by a second native server process against the same temporary
+store. Wrong revision/binding/extra path, changed project bytes, changed
+source bytes and corrupt committed part were refused; an uncommitted part
+was replaced only by a new certified encode. Reused chunk digest and mtime
+unchanged across resume steps. Premature finalization/download refused.
+Final output had 90 frames, selected stream-frame color/time fields and
+decoded PCM equal to normal native HEVC; joined decoded YUV hashes exactly
+matched certified chunks. Encoder-generated unregistered SEI data and
+decoded video pixels may differ from normal monolithic output: this is an
+explicit experimental profile, not a transparent substitute. Saved project
+unchanged; discard and subsequent download refusal verified.
+
+Run:
+`CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT=1 CUT_STUDIO_QA_LOOPBACK_ONLY=1 PATH=/opt/homebrew/bin:/usr/bin:/bin nice -n 15 node qa/test_chunk_export_route_browser.cjs`.
+No real user media, full-suite, long render, actual crash/power-loss guarantee,
+or normal export change. The QA03 full 600-second acceptance remains open.
