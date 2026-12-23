@@ -38,6 +38,7 @@ from mcp_shortcut_route import ShortcutRouteArguments,ShortcutRouteResult,KeyEve
 from mcp_dirty_guard import DirtyGuardArguments,DirtyGuardResult,Events as DirtyEvents,preview_dirty_guard
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
 from mcp_workspace_topology import TopologyArguments,Topology,Language as TopologyLanguage,inspect_workspace_topology
+from mcp_4k_output_plan import OutputPlanArguments as Output4kArguments,OutputPlan as Output4kPlan,Scope as Output4kScope,Rate as Output4kRate
 from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
     Geometry as WorkspaceGeometry,workspace_plan)
 from mcp_workspace_panel import ResizeArguments,ResizeResult,Preset as WorkspaceResizePreset,Panel as WorkspacePanel,Dimension as WorkspaceDimension,Delta as WorkspaceDelta,inspect_workspace_resize
@@ -5985,6 +5986,7 @@ class ScopedToolServer(MCPServer):
         'inspect_approved_brush_pressure': (TypeAdapter(BrushPressureArguments),BrushPressureArguments.__required_keys__, 'INVALID_BRUSH_PRESSURE_ARGUMENTS'),
         'inspect_approved_bounded_cut_preflight': (TypeAdapter(BoundedCutPreflightArguments),
             BoundedCutPreflightArguments.__required_keys__, 'INVALID_BOUNDED_CUT_ARGUMENTS'),
+        'inspect_approved_4k_output_plan': (TypeAdapter(Output4kArguments),Output4kArguments.__required_keys__, 'INVALID_4K_PLAN_ARGUMENTS'),
         'inspect_approved_shuttle_plan': (TypeAdapter(ShuttlePlanArguments),
             ShuttlePlanArguments.__required_keys__, 'INVALID_SHUTTLE_PLAN_ARGUMENTS'),
         'inspect_approved_mask_track_report': (TypeAdapter(MaskTrackReportArguments),
@@ -6688,6 +6690,7 @@ def create_server(
     allow_speed_curve_map=False,
     allow_brush_pressure=False,
     allow_bounded_cut_preflight=False,
+    allow_4k_plan=False,
     allow_shuttle_plan=False,
     allow_mask_track_report=False,
     allow_snap_placement=False,
@@ -6993,6 +6996,7 @@ def create_server(
         allow_speed_curve_map,
         allow_brush_pressure,
         allow_bounded_cut_preflight,
+        allow_4k_plan,
         allow_shuttle_plan,
         allow_mask_track_report,
         allow_snap_placement,
@@ -7141,6 +7145,7 @@ def create_server(
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved Brush Pressure' if allow_brush_pressure else
         'Cut Studio Approved Bounded Cut Preflight' if allow_bounded_cut_preflight else
+        'Cut Studio Approved 4K Output Plan' if allow_4k_plan else
         'Cut Studio Approved Shuttle Plan' if allow_shuttle_plan else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
@@ -8066,6 +8071,16 @@ def create_server(
                                                    output_profile:BoundedCutProfile)->BoundedCutPreflightReceipt:
             """Check only approved saved hard-cut structure and explicit output profile; no media certification, resource check or render."""
             try:return store.inspect_approved_bounded_cut_preflight(project_id,expected_revision,output_profile)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_4k_plan:
+        from mcp_4k_output_plan import Approved4kOutputPlanStore
+        if not isinstance(store,Approved4kOutputPlanStore):raise TypeError('Explicit operator approval required')
+        @server.tool(annotations=safety)
+        def inspect_approved_4k_output_plan(project_id:ProjectId,expected_revision:Revision,scope:Output4kScope,
+                                            output_fps:Output4kRate)->Output4kPlan:
+            """Compute horizontal 4K MP4 fit/padding and exact output frames from approved saved timeline geometry. No rendering or media probe."""
+            try:return store.inspect(project_id,expected_revision,scope,output_fps)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shuttle_plan:
@@ -11012,6 +11027,7 @@ def main():
     modes.add_argument('--approve-brush-pressure',nargs=5,action='append',metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','STROKE_NUMBER','REVISION'),help='Enable exact saved native built-in brush stroke geometry; no media reads.')
     modes.add_argument('--approve-bounded-cut-preflight',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
                        help='Check exact saved native hard-cut structure only; no media reads or render.')
+    modes.add_argument('--approve-4k-output-plan',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),help='Enable exact saved horizontal 4K MP4 output geometry planning only.')
     modes.add_argument('--approve-shuttle-plan',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
                        help='Read only one approved saved timeline and explicit J/K/L clock projection.')
     modes.add_argument('--approve-mask-track-report',nargs=4,action='append',
@@ -11781,6 +11797,10 @@ def main():
             from mcp_bounded_cut_preflight import ApprovedBoundedCutPreflightStore
             if len(args.approve_bounded_cut_preflight)!=1:raise ReadFault('INVALID_BOUNDED_CUT_APPROVAL')
             store=ApprovedBoundedCutPreflightStore(args.data_root,tuple(args.approve_bounded_cut_preflight[0]))
+        elif args.approve_4k_output_plan is not None:
+            from mcp_4k_output_plan import Approved4kOutputPlanStore
+            if len(args.approve_4k_output_plan)!=1:raise ReadFault('INVALID_4K_PLAN_APPROVAL')
+            store=Approved4kOutputPlanStore(args.data_root,tuple(args.approve_4k_output_plan[0]))
         elif args.approve_shuttle_plan is not None:
             from mcp_shuttle_plan import ApprovedShuttlePlanStore
             if len(args.approve_shuttle_plan)!=1:raise ReadFault('INVALID_SHUTTLE_PLAN_APPROVAL')
@@ -13028,6 +13048,7 @@ def main():
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_brush_pressure=args.approve_brush_pressure is not None,
                       allow_bounded_cut_preflight=args.approve_bounded_cut_preflight is not None,
+                      allow_4k_plan=args.approve_4k_output_plan is not None,
                       allow_shuttle_plan=args.approve_shuttle_plan is not None,
                       allow_mask_track_report=args.approve_mask_track_report is not None,
                       allow_snap_placement=args.approve_snap_placement is not None,

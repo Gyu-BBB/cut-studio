@@ -117,6 +117,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-snap-placement':('project','clip','v1',rev),
                 '--approve-brush-pressure':('project','clip','v1','1',rev),
                 '--approve-bounded-cut-preflight':('project',rev),
+                '--approve-4k-output-plan':('project',rev),
                 '--approve-shuttle-plan':('project',rev),
                 '--approve-mask-track-report':('project','clip','v1',rev),
                 '--approve-speed-curve-map':('project','clip','v1',rev),

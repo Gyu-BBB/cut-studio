@@ -16,8 +16,8 @@ def choice(value,fmt,project_size):
     return size if size!=project_size else None
 
 
-def video_filters(output_size,project_size,transparent):
-    if output_size is None:return ''
+def fit_geometry(output_size,project_size):
+    if output_size is None:return (*project_size,0,0)
     ow,oh=output_size
     pw,ph=project_size
     # Keep even pad offsets even for 4:2:0 chroma; truncate by at most 3 pixels.
@@ -25,6 +25,13 @@ def video_filters(output_size,project_size,transparent):
         sw,sh=ow,ow*ph//(4*pw)*4
     else:
         sw,sh=oh*pw//(4*ph)*4,oh
+    return sw,sh,(ow-sw)//2,(oh-sh)//2
+
+
+def video_filters(output_size,project_size,transparent):
+    if output_size is None:return ''
+    ow,oh=output_size
+    sw,sh,left,top=fit_geometry(output_size,project_size)
     edge='black@0.0' if transparent else 'black'
     alpha='format=rgba,' if transparent else ''
-    return f'{alpha}scale={sw}:{sh}:flags=bicubic,pad={ow}:{oh}:{(ow-sw)//2}:{(oh-sh)//2}:color={edge},setsar=1,'
+    return f'{alpha}scale={sw}:{sh}:flags=bicubic,pad={ow}:{oh}:{left}:{top}:color={edge},setsar=1,'
