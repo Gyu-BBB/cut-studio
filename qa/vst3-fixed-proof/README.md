@@ -31,7 +31,7 @@ its own fixed bundle and invokes bundleEntry/GetPluginFactory/bundleExit.
 With the pinned header and license already available in a chosen private local
 directory, and the existing macOS Clang tools, run:
 
-    python3 -B qa/vst3-fixed-proof/build_and_prove.py --sdk-dir /private/tmp/cut-vst3-cabi-93a116f --repeat
+    python3 -B qa/vst3-fixed-proof/build_and_prove.py --sdk-dir /path/to/pinned/vst3_c_api --repeat
 
 No downloader, installer, SDK build script, submodule, package manager, or
 prebuilt external plug-in is invoked. The script checks exact source hashes,
@@ -55,7 +55,7 @@ state and broader third-party compatibility are separate work, not claimed here.
 On a full trusted checkout only, the already pinned source/header can be
 built and explicitly certified with:
 
-    python3 -B qa/vst3-fixed-proof/build_and_prove.py --sdk-dir /private/tmp/cut-vst3-cabi-93a116f --repeat --register-fixed-copy
+    python3 -B qa/vst3-fixed-proof/build_and_prove.py --sdk-dir /path/to/pinned/vst3_c_api --repeat --register-fixed-copy
 
 Registration requires the exact certified artifact hashes in fixed_vst3_local.py;
 a different toolchain/build is refused, even if the standalone proof passed.
