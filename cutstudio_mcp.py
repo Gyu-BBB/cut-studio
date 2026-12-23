@@ -5308,6 +5308,26 @@ class ApprovedFcp7Receipt(TypedDict):
     manualRelink: Literal[True]
 
 
+class ApprovedProxySelectionArguments(TypedDict):
+    project_id:ProjectId
+    asset_id:ProjectId
+    expected_revision:Revision
+    proxy_enabled:ExactBoolean
+
+
+class ApprovedProxySelectionPlan(TypedDict):
+    kind:Literal['approved_proxy_selection_plan']
+    projectId:ProjectId
+    assetId:ProjectId
+    requestedProxyEnabled:ExactBoolean
+    selectedSource:Literal['original','proxy']
+    originalAndProxyShaVerified:Literal[True]
+    registeredOriginalWidth:Literal[1280]
+    registeredOriginalHeight:Literal[720]
+    decodesMedia:Literal[False]
+    changesPlaybackOrSettings:Literal[False]
+
+
 class ApprovedProxyOriginalArguments(TypedDict):
     project_id: ProjectId
     start_frame: Frame
@@ -5753,6 +5773,8 @@ class ScopedToolServer(MCPServer):
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_FCP7_ARGUMENTS'),
         'render_approved_output_preset': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OUTPUT_PRESET_ARGUMENTS'),
+        'inspect_approved_proxy_selection': (TypeAdapter(ApprovedProxySelectionArguments),
+            ApprovedProxySelectionArguments.__required_keys__, 'INVALID_PROXY_SELECTION_ARGUMENTS'),
         'render_approved_proxy_original': (TypeAdapter(ApprovedProxyOriginalArguments),
             ApprovedProxyOriginalArguments.__required_keys__, 'INVALID_PROXY_ORIGINAL_ARGUMENTS'),
         'apply_approved_png_sequence': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6433,6 +6455,7 @@ def create_server(
     allow_fcp7=False,
     allow_output_preset=False,
     allow_proxy_original=False,
+    allow_proxy_selection=False,
     allow_preview_recovery=False,
     allow_source_technical=False,
     allow_speed_curve_map=False,
@@ -6725,6 +6748,7 @@ def create_server(
         allow_fcp7,
         allow_output_preset,
         allow_proxy_original,
+        allow_proxy_selection,
         allow_preview_recovery,
         allow_source_technical,
         allow_speed_curve_map,
@@ -7804,6 +7828,17 @@ def create_server(
         def render_approved_output_preset(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedOutputPresetReceipt:
             """Render one approved tiny plain project using exact native v4 H.264 settings."""
             try:return store.apply(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_proxy_selection:
+        from mcp_approved_proxy_selection import ApprovedProxySelectionStore
+        if not isinstance(store,ApprovedProxySelectionStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_proxy_selection(project_id:ProjectId,asset_id:ProjectId,
+                expected_revision:Revision,proxy_enabled:ExactBoolean)->ApprovedProxySelectionPlan:
+            """Project native original/proxy source choice from the explicit toggle; never read or change live settings."""
+            try:return store.inspect_approved_proxy_selection(project_id,asset_id,expected_revision,proxy_enabled)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_proxy_original:
@@ -10584,6 +10619,9 @@ def main():
     modes.add_argument('--approve-native-output-preset',nargs=6,action='append',
                        metavar=('APPROVAL_ID','PROJECT_ID','ASSET_ID','REVISION','PRESET_SHA256','SOURCE_SHA256'),
                        help='Approve a tiny exact saved H.264 export with a private staged native v4 JSON.')
+    modes.add_argument('--approve-proxy-selection',nargs=5,action='append',
+                       metavar=('PROJECT_ID','ASSET_ID','REVISION','ORIGINAL_SHA256','PROXY_SHA256'),
+                       help='Inspect exact private original/proxy choice from declared preference, no state change.')
     modes.add_argument('--approve-proxy-original-render',nargs=7,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','IN','OUT','REVISION','ORIGINAL_SHA256','PROXY_SHA256'),
                        help='Approve one exact short native original-only range while a pinned proxy exists.')
@@ -11304,6 +11342,10 @@ def main():
             from mcp_approved_output_preset import ApprovedOutputPresetStore
             if len(args.approve_native_output_preset)!=1:raise ReadFault('INVALID_OUTPUT_PRESET_APPROVAL')
             store=ApprovedOutputPresetStore(args.data_root,tuple(args.approve_native_output_preset[0]))
+        elif args.approve_proxy_selection is not None:
+            from mcp_approved_proxy_selection import ApprovedProxySelectionStore
+            if len(args.approve_proxy_selection)!=1:raise ReadFault('INVALID_PROXY_SELECTION_APPROVAL')
+            store=ApprovedProxySelectionStore(args.data_root,tuple(args.approve_proxy_selection[0]))
         elif args.approve_proxy_original_render is not None:
             from mcp_approved_proxy_original import ApprovedProxyOriginalStore
             if len(args.approve_proxy_original_render)!=1:
@@ -12548,6 +12590,7 @@ def main():
                       allow_fcp7=args.approve_fcp7_relink_export is not None,
                       allow_output_preset=args.approve_native_output_preset is not None,
                       allow_proxy_original=args.approve_proxy_original_render is not None,
+                      allow_proxy_selection=args.approve_proxy_selection is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
