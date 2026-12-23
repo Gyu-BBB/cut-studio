@@ -3685,6 +3685,10 @@
       mutate(()=>project.assets.push(asset));return true;
     },
     addLayers:(layers,pid,mode)=>{
+      if(mode==='visible-title-copy'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||
+          project.tracks.length>14||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
+          layers[0]?.matteAsset||layers[0]?.asset?.width!==1280||layers[0]?.asset?.height!==720||
+          project.width!==1280||project.height!==720||! /^[CUT]{1,4}$/.test(layers[0]?.nativeTitleCopy)))return false;
       if(mode==='vector-rectangle'){
         const l=layers[0], m=l?.nativeMask;
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||layers.length!==1||l?.visible!==true||
@@ -3757,6 +3761,11 @@
           if(mode==='vector-rectangle')Object.assign(c,l.nativeMask);
           if(mode==='smart-raster')c.linkedSource={version:1,originalId:l.asset.id};
           project.clips.push(c);
+          if(mode==='visible-title-copy'){
+            const titleTrack={id:uid(),name:locale()==='en-US'?'Editable title copy (hidden)':'편집 제목 사본 (숨김)',type:'visual',muted:true};
+            project.tracks.push(titleTrack);
+            project.clips.push(normaliseClip({...baseClip(),id:uid(),trackId:titleTrack.id,kind:'text',start:c.start,duration:c.duration,text:l.nativeTitleCopy,fontSize:94,color:'#ffffff',fontFamily:availableTitleFonts[0]}));
+          }
           if(mode==='invert-adjustment'){
             const ownerId=uid();
             project.tracks.push({id:ownerId,name:l.adjustmentName.slice(0,80),type:'visual'});
