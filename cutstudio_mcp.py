@@ -35,6 +35,7 @@ from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
 from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_shortcut_route import ShortcutRouteArguments,ShortcutRouteResult,KeyEvent,KeyContext,preview_native_shortcut_route as preview_native_route
+from mcp_dirty_guard import DirtyGuardArguments,DirtyGuardResult,Events as DirtyEvents,preview_dirty_guard
 from mcp_shortcut_profile import ShortcutArguments,ShortcutResult,ProfileInput,Action as ShortcutAction,ProposedKey,inspect_shortcut_profile
 from mcp_workspace_plan import (WorkspacePlanArguments,WorkspacePlan,WorkspacePreferences,Preset as WorkspacePreset,
     Geometry as WorkspaceGeometry,workspace_plan)
@@ -5952,6 +5953,7 @@ class ScopedToolServer(MCPServer):
         'get_approved_grd_preview': (TypeAdapter(ApprovedGRDPreviewArguments),
             ApprovedGRDPreviewArguments.__required_keys__, 'INVALID_GRD_PREVIEW_ARGUMENTS'),
         'preview_native_shortcut_route': (TypeAdapter(ShortcutRouteArguments), ShortcutRouteArguments.__required_keys__, 'INVALID_SHORTCUT_ROUTE_ARGUMENTS'),
+        'preview_native_dirty_guard': (TypeAdapter(DirtyGuardArguments), DirtyGuardArguments.__required_keys__, 'INVALID_DIRTY_GUARD_ARGUMENTS'),
         'inspect_native_shortcut_profile': (TypeAdapter(ShortcutArguments),ShortcutArguments.__required_keys__, 'INVALID_SHORTCUT_PROFILE_ARGUMENTS'),
         'get_native_locale': (TypeAdapter(LocaleArguments), LocaleArguments.__required_keys__, 'INVALID_LOCALE_ARGUMENTS'),
         'search_native_effects': (TypeAdapter(EffectBrowserArguments),
@@ -6404,6 +6406,7 @@ def create_server(
     allow_capability_report=False,
     allow_transition_catalog=False,
     allow_shortcut_route=False,
+    allow_dirty_guard=False,
     allow_shortcut_profile=False,
     allow_workspace_resize=False,
     allow_command_catalog=False,
@@ -6704,6 +6707,7 @@ def create_server(
         allow_capability_report,
         allow_transition_catalog,
         allow_shortcut_route,
+        allow_dirty_guard,
         allow_shortcut_profile,
         allow_workspace_resize,
         allow_command_catalog,
@@ -7331,6 +7335,13 @@ def create_server(
         def preview_native_shortcut_route(event:KeyEvent,context:KeyContext)->ShortcutRouteResult:
             """Predict the native global keydown route for default bindings and explicitly declared focus; never execute or read live settings."""
             try:return preview_native_route(event,context)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_dirty_guard:
+        @server.tool(annotations=safety)
+        def preview_native_dirty_guard(events:DirtyEvents)->DirtyGuardResult:
+            """Project the event-latched native unsaved-change guard from a clean synthetic state; no live reads or changes."""
+            try:return preview_dirty_guard(events)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_shortcut_profile:
@@ -11465,6 +11476,7 @@ def main():
                        metavar=('SOURCE_ID','FRAME','MARKER_KIND','REVISION'),
                        help='Allow one exact plain marker in a new project only.')
     modes.add_argument('--enable-shortcut-route',action='store_true',help='Enable read-only default keyboard routing preview.')
+    modes.add_argument('--enable-dirty-guard',action='store_true',help='Enable read-only unsaved-change event guard preview.')
     modes.add_argument('--enable-shortcut-profile',action='store_true',help='Enable native read-only shortcut search and explicit profile validation.')
     modes.add_argument('--enable-locale-catalog',action='store_true',help='Enable read-only native Korean/English locale metadata.')
     modes.add_argument('--enable-effect-browser',action='store_true',
@@ -12921,6 +12933,7 @@ def main():
                       allow_capability_report=args.enable_capability_report,
                       allow_transition_catalog=args.enable_transition_catalog,
                       allow_shortcut_route=args.enable_shortcut_route,
+                      allow_dirty_guard=args.enable_dirty_guard,
                       allow_shortcut_profile=args.enable_shortcut_profile,
                       allow_workspace_resize=args.enable_workspace_resize,
                       allow_command_catalog=args.enable_command_catalog,

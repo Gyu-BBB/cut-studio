@@ -208,6 +208,7 @@ MODES=(
     ('--enable-wipe-preview',('preview_wipe',),'read_only',False,False,'One exact directional wipe across an ordinary saved overlap.'),
     ('--enable-spatial-transition-preview',('preview_spatial_transition',),'read_only',False,False,'One exact directional push or slide across an ordinary saved overlap.'),
     ('--enable-shortcut-route',('preview_native_shortcut_route',),'read_only',False,False,'Predict the actual native global key routing for caller-declared default bindings and focus context; no commands or live settings.'),
+    ('--enable-dirty-guard',('preview_native_dirty_guard',),'read_only',False,False,'Predict native event-latched unsaved-change warning for a bounded synthetic event sequence; no live editor state.'),
     ('--enable-shortcut-profile',('inspect_native_shortcut_profile',),'read_only',False,False,'UI-06: bilingual native shortcut search and exact proposed key validation against caller-declared defaults or a complete profile; no live settings or execution.'),
     ('--enable-locale-catalog',('get_native_locale',),'read_only',False,False,'Inspect Korean default, English selection and native static labels, not live preferences.'),
     ('--enable-effect-browser',('search_native_effects',),'read_only',False,False,'Search native built-in effect panel using bilingual names, compact aliases and explicitly declared favorites, never live editor preferences or effect application.'),

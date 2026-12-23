@@ -11,7 +11,8 @@
   const createProject = (name=tr('새 프로젝트'), width=1920, height=1080, fps=30) => ({version:1,id:uid(),name,width,height,fps,assets:[],tracks:defaultTracks(),clips:[]});
   const baseClip = () => ({x:.5,y:.5,endX:null,endY:null,scale:1,rotation:0,opacity:1,brightness:0,volume:1,start:0,duration:5,sourceIn:0});
   let project = createProject(), playhead = 0, zoom = 64, selected = null, activeTrack = null;
-  let past = [], future = [], dirty = false, playing = false, clockStart = 0, clockOffset = 0, lastRender = 0, exporting = false, importing = false;
+  const dirtyGuard=window.CutStudioDirtyGuard;
+  let past = [], future = [], dirty = dirtyGuard.initial, playing = false, clockStart = 0, clockOffset = 0, lastRender = 0, exporting = false, importing = false;
   let transportRate=1, transportFrame=0;
   const REVERSE_PREVIEW_FPS=24;
   let drag = null, marker = null, suppressClick = false;
@@ -19,8 +20,8 @@
   try{snapEnabled=localStorage.getItem('cutStudioTimelineSnap')!=='0';}catch{}
   const recoveryWriter=uid().replaceAll('-','');
   let draftTimer=null, draftQueue=Promise.resolve(), revision=0, capturedRevision=-1, saving=false;
-  function changed() {
-    dirty=true;revision++;
+  function changed(event='edit') {
+    dirty=dirtyGuard.transition(dirty,event).dirty;revision++;
     if(draftTimer===null)draftTimer=setTimeout(flushDraft,1800);
   }
   function flushDraft(){
@@ -334,11 +335,11 @@
     document.title=(dirty?'● ':'')+project.name+' | '+tr('컷 스튜디오');
   }
   function mutate(step) { remember(); step(); cleanupMedia(); renderAll(); }
-  function restore(state) {
-    releaseAll();({project,selected,activeTrack}=clone(state));changed();setTime(Math.min(playhead,anim()));renderAll();
+  function restore(state,event) {
+    releaseAll();({project,selected,activeTrack}=clone(state));changed(event);setTime(Math.min(playhead,anim()));renderAll();
   }
-  function undo(){ if(!past.length)return; stop();future.push(snapshot());restore(past.pop());notify('실행 취소했어요.'); }
-  function redo(){ if(!future.length)return;stop();past.push(snapshot());restore(future.pop());notify('다시 실행했어요.'); }
+  function undo(){ if(!past.length)return; stop();future.push(snapshot());restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
+  function redo(){ if(!future.length)return;stop();past.push(snapshot());restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
   function select(id, refresh=true) {
     selected=id; const c=project.clips.find(x=>x.id===id); if(c) activeTrack=c.trackId;
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
@@ -2460,15 +2461,15 @@
       if(title?.value.trim()&&title.value!==project.name){project.name=title.value;changed();}
       const id=project.id, rev=revision, payload=clone(project);
       const result=await json('/api/save',payload);
-      if(project.id!==id||revision!==rev)return true;
-      project=result.project;dirty=false;localStorage.setItem('cutStudioLast',project.id);
+      if(project.id!==id||revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
+      project=result.project;dirty=dirtyGuard.transition(dirty,'save_current_success').dirty;localStorage.setItem('cutStudioLast',project.id);
       discardOwnDraft(id,rev);renderAll();notify('편집 가능한 프로젝트를 이 맥에 저장했어요.');
       return true;
-    }catch(e){alertError(e);return false;}
+    }catch(e){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);return false;}
     finally{saving=false;button.disabled=false;}
   }
   function loadProject(p) {
-    stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=false;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
+    stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
     localStorage.setItem('cutStudioLast',p.id);
   }
   function commitFocusedInlineEdit(){
@@ -2479,8 +2480,9 @@
   }
   function safeToChange(){
     commitFocusedInlineEdit();
-    if(!dirty)return true;
-    if(!window.confirm(tr('저장하지 않은 변경이 있어요. 이 프로젝트를 닫을까요?')))return false;
+    if(!dirtyGuard.warningRequired(dirty))return true;
+    const accepted=window.confirm(tr('저장하지 않은 변경이 있어요. 이 프로젝트를 닫을까요?'));
+    if(!dirtyGuard.transition(dirty,accepted?'change_confirmed':'change_cancelled').mayProceed)return false;
     flushDraft();return true;
   }
   async function renderRecovery(){
@@ -2736,7 +2738,7 @@
     if(!safeToChange())return;
     const pane=$('new-overlay'); if(pane){if(!pane.open)pane.showModal();return;}
     const title=prompt(tr('새 프로젝트 이름'),tr('새 프로젝트'));
-    if(title!==null){loadProject(createProject(title.trim()||tr('새 프로젝트')));changed();updateTitle();notify('새 프로젝트를 만들었어요.');}
+    if(title!==null){loadProject(createProject(title.trim()||tr('새 프로젝트')));changed('new_project_created');updateTitle();notify('새 프로젝트를 만들었어요.');}
   }
   function rangeOk(){
     const q=project.exportRange||{};
@@ -3004,7 +3006,7 @@
   $('new-project-form')?.addEventListener('submit',ev=>{
     ev.preventDefault();const frm=new FormData(ev.target);const size=String(frm.get('profile')||'1920x1080').split('x').map(Number);
     loadProject(createProject(String(frm.get('name')||'').trim()||tr('새 프로젝트'),size[0]||1920,size[1]||1080,Number(frm.get('fps'))||30));
-    changed();updateTitle();$('new-overlay')?.close();notify('새 프로젝트를 만들었어요.');
+    changed('new_project_created');updateTitle();$('new-overlay')?.close();notify('새 프로젝트를 만들었어요.');
   });
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
@@ -3579,7 +3581,7 @@
     });
   })();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft();});
-  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();if(!dirty)return;flushDraft();ev.preventDefault();ev.returnValue='';});
+  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();if(!dirtyGuard.warningRequired(dirty))return;flushDraft();ev.preventDefault();ev.returnValue='';});
   window.addEventListener('resize',()=>{renderTimeline();syncAndDraw(true);});
   window.addEventListener('cutstudio:language',()=>{
     inspector = mountInspector();
