@@ -105,7 +105,7 @@ class ApprovedCopyPublisher(ProjectStore):
     def _ensure_publisher_private(self):
         _ensure_private_directory(self._fd)
 
-    def _publish(self, payload, new_id, source_id, revision):
+    def _publish(self, payload, new_id, source_id, revision, *, additional_sources=()):
         """Stage fully, reread the approved source, then publish without replacement."""
         self._ensure_publisher_private()
         temp = '.cutstudio-copy-' + uuid4().hex + '.pending'
@@ -120,14 +120,18 @@ class ApprovedCopyPublisher(ProjectStore):
                 stream.flush()
                 os.fsync(stream.fileno())
 
-            source_name = source_id + SUFFIX
-            observed = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
-            current, _, _ = self._read(source_id)
-            latest = os.stat(source_name, dir_fd=fd, follow_symlinks=False)
+            witnesses=((source_id,revision),*additional_sources)
             signature = lambda info: (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
                                       info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-            if current['revision'] != revision or signature(observed) != signature(latest):
-                raise ReadFault('REVISION_MISMATCH')
+            observed={ident:signature(os.stat(ident+SUFFIX,dir_fd=fd,follow_symlinks=False))
+                      for ident,_ in witnesses}
+            for ident,expected in witnesses:
+                current,_,_=self._read(ident)
+                if current['revision']!=expected:
+                    raise ReadFault('REVISION_MISMATCH')
+            for ident,_ in witnesses:
+                latest=os.stat(ident+SUFFIX,dir_fd=fd,follow_symlinks=False)
+                if observed[ident]!=signature(latest):raise ReadFault('REVISION_MISMATCH')
 
             # link() does not replace existing files, symlinks or other entries.
             # Both paths are simple host-generated basenames under a pinned fd.
