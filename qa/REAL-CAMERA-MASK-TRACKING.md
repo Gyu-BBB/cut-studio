@@ -313,3 +313,52 @@ mkdir -p "$QA_TMP/vision-module-cache"
 nice -n 12 python3 -B qa/check_mask_vision_consensus.py "$QA_TMP/cut-qa-mask-vision-consensus"
 # 고정 평가 파일 10개 순서는 위 LK 비교와 같음.
 ```
+
+## Tracker-independent representability audit (geometric targets only)
+
+Before trying another tracker on the same labels, distinguish **pose estimation**
+from whether the native mask model can represent the annotated target at all.
+This check uses only the existing rights-cleared **ball, double pendula and pivot
+blade** fixture annotations. It does not inspect faces, identities, footage,
+or run any tracker. It is not a new independent camera recording or a tracking
+accuracy result. The threshold remains IoU ≥0.65.
+
+An axis-aligned fixed-size rectangle of width w and height h has maximum IoU
+against a target rectangle a × b at identical centers:
+intersection = min(w,a) × min(h,b). For a uniform scale/rotation mask, the
+minimum axis-aligned envelope area is 0.65²wh (the native scale floor), and its
+maximum is 1.65²(w+h)²/2. Its aspect ratio also cannot exceed max(w/h,h/w).
+Even allowing arbitrary zoom and perfect center, if target aspect ratio exceeds
+that limit by ratio R, maximal IoU is no higher than 1/(2√R−1): equal-area,
+centered boxes maximize overlap for fixed aspect ratios. The minimum of these
+area and aspect bounds is a generous upper bound; the actual model is more
+constrained by angle and key count.
+
+| geometric fixture | impossible translation samples (even centered) | impossible similarity samples (upper bound <0.65) |
+|---|---:|---:|
+| rolling ball | 11/11 | 8/11 (frames 27–90) |
+| double pendula | 6/11 (frames 24,36,48,72,84,108) | 6/11 (same frames) |
+| pivoting blade envelope | 0/11 | 0/11 (not necessarily trackable) |
+
+The ball's starting mask is 20 × 20px while the first reference is 14 × 14px:
+fixed shape IoU cannot exceed 0.49 even at initialization. At a later 7 × 7px
+reference, the minimum similarity envelope is 13 × 13px, so IoU cannot exceed
+49/169 ≈0.290. The two pendulum arms change their combined silhouette; the
+95 × 96px seed is nearly square and the rotated/similarity envelope cannot
+become elongated enough (for frame 84, IoU upper bound ≈0.532). Pivoting blades,
+in contrast, are not geometrically ruled out; failure still concerns observed
+appearance and tracking evidence. This audit does not replace the prior
+measured tracker outcomes or relax their acceptance criteria.
+
+Next product work requires independently editable width and height (or
+contour/keyframe geometry) per time sample with a safe representable scale
+range, **then** an independent rights-cleared geometric camera holdout with
+varying scale, articulated motion, lighting, temporary occlusion and
+frame-by-frame target geometry. An accurate localization-only tracker alone
+cannot satisfy the ball/pendula test with the current representation.
+A future detector or segmentation model would require separately approved
+installation/testing; the installed LK, CSRT and Vision routes did not add
+a fully passing case. No new tracker or unsupported automatic reacquisition
+behavior is enabled by this audit.
+
+`python3 -B -m unittest qa.test_mask_geometry_representability`
