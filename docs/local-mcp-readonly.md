@@ -542,3 +542,25 @@ are included. Complex variable timing is outside this plan's scope.
 The 600-second 4K30 metadata example is evaluated without any media directory;
 a separate one-second native browser output verifies the chosen 720-square
 24fps profile. No long MCP rendering is enabled.
+
+### 1.0 feature-ID routing catalog
+
+In the same optional capability-report host, call `list_feature_mcp_routes`
+(no arguments) to discover the 188 stable 1.0 feature IDs, Korean feature
+names, and partial/unlinked/unmapped scope. Then call `get_feature_mcp_route`
+with a single exact `feature_id`, e.g. `{"feature_id":"MSK-05"}`. The
+result lists only explicitly associated implemented mode flags and actual
+registered tool names, actual parser metavariables in required positional
+order, media-access and approval requirements, and native scope constraints.
+A null flag means an ordinary default read-only tool. A verified copy mode
+may also show an existing nonmutating preview with identical native tool
+binding. Choose **one** exclusive mode in a separate operator-managed local
+session and check that session's `tools/list` and input schema. Symbolic
+startup fields are not actual IDs, hashes, tokens, or approvals.
+
+The index is a checked-in 1.0 specification snapshot, not a runtime workbook
+or project scan. Partial means bounded linked tools only, including diagnostic
+or plan-only tools. None implies complete feature parity. The four explicitly
+unlinked feature IDs have no route; unrecognized IDs fail closed and are not
+echoed. No API opens media, starts another session, approves, edits, renders,
+or reads browser state.

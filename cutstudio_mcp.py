@@ -3,6 +3,8 @@
 import argparse
 import json
 import logging
+import re
+
 import sys
 from typing import Annotated, Literal
 from typing_extensions import NotRequired, TypedDict
@@ -33,6 +35,7 @@ from clip_opacity_edit import OPACITY_PERCENT_MIN, OPACITY_PERCENT_MAX
 from clip_volume_edit import VOLUME_PERCENT_MIN, VOLUME_PERCENT_MAX
 from track_gain_edit import MIN_GAIN_TENTHS, MAX_GAIN_TENTHS
 from mcp_capability_report import CapabilityReport, capability_report
+from mcp_feature_routing import FeatureRoutingList,FeatureRoutingResult,feature_index,feature_route
 from transition_catalog import TransitionCatalog, transition_catalog
 from mcp_shortcut_route import ShortcutRouteArguments,ShortcutRouteResult,KeyEvent,KeyContext,preview_native_shortcut_route as preview_native_route
 from mcp_dirty_guard import DirtyGuardArguments,DirtyGuardResult,Events as DirtyEvents,preview_dirty_guard
@@ -6671,8 +6674,11 @@ class ScopedToolServer(MCPServer):
     async def call_tool(self, name, arguments, context=None):
         if name=='list_native_transitions' and (not isinstance(arguments,dict) or arguments):
             raise ToolError('INVALID_TRANSITION_CATALOG_ARGUMENTS')
-        if name=='get_local_mcp_capabilities' and (not isinstance(arguments,dict) or arguments):
+        if name in ('get_local_mcp_capabilities','list_feature_mcp_routes') and (not isinstance(arguments,dict) or arguments):
             raise ToolError('INVALID_CAPABILITY_REPORT_ARGUMENTS')
+        if name=='get_feature_mcp_route':
+            if not isinstance(arguments,dict) or set(arguments)!={'feature_id'} or not isinstance(arguments['feature_id'],str) or not re.fullmatch(r'[A-Z]{2,3}-[0-9]{2}',arguments['feature_id']):
+                raise ToolError('INVALID_FEATURE_ROUTE_ARGUMENTS')
         if name in self._contracts:
             adapter, keys, error = self._contracts[name]
             optional=self._optional_contract_keys.get(name,frozenset())
@@ -7684,6 +7690,17 @@ def create_server(
         def get_local_mcp_capabilities()->CapabilityReport:
             """Describe the implemented local MCP modes and gaps. No project reads or permissions."""
             return capability_report()
+
+        @server.tool(annotations=safety)
+        def list_feature_mcp_routes()->FeatureRoutingList:
+            """List public 1.0 feature IDs and bounded/unlinked routing coverage. No permission or live project reads."""
+            return feature_index()
+
+        @server.tool(annotations=safety)
+        def get_feature_mcp_route(feature_id:Annotated[str,Field(strict=True,pattern=r'^[A-Z]{2,3}-[0-9]{2}$')])->FeatureRoutingResult:
+            """Resolve one exact 1.0 feature ID to registered local modes and ordered startup approval fields. Never executes or approves."""
+            try:return feature_route(feature_id,startup_mode_arguments())
+            except ValueError as exc:raise ToolError(str(exc)) from None
 
     if allow_shortcut_route:
         @server.tool(annotations=safety)
@@ -11315,7 +11332,7 @@ def create_extent_plan_server(store):
     return server
 
 
-def main():
+def build_argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
@@ -12075,7 +12092,25 @@ def main():
     modes.add_argument('--approve-split-copy',nargs=4,action='append',
                         metavar=('SOURCE_ID','CLIP_ID','FRAME','REVISION'),
                         help='Local operator approval for exactly one saved-revision split copy (off by default).')
-    args=parser.parse_args()
+    return parser
+
+
+def startup_mode_arguments():
+    """Read actual static argparse option definitions only, never process argv."""
+    result={}
+    for action in build_argument_parser()._actions:
+        for option in action.option_strings:
+            if option.startswith(('--enable-','--approve-','--scope-')):
+                if action.nargs==0:fields=[]
+                elif isinstance(action.metavar,tuple) and len(action.metavar)==action.nargs:fields=list(action.metavar)
+                elif action.nargs is None and isinstance(action.metavar,str):fields=[action.metavar]
+                else:raise ValueError('STALE_FEATURE_ROUTING')
+                result[option]=fields
+    return result
+
+
+def main():
+    args=build_argument_parser().parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
     if args.approve_mask_extent_plan is not None:

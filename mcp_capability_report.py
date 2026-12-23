@@ -67,7 +67,7 @@ MODES=(
     ('--approve-short-proxy',('apply_approved_short_proxy',),'approved_short_proxy_only',True,True,'One exact private 320x180 H.264 MP4 proxy up to one second; no overwrite or asset data returned.'),
     ('--approve-preview-recovery',('apply_approved_preview_recovery',),'approved_preview_recovery_only',True,True,'Restore exactly one missing short native ProRes browser preview without modifying project, metadata, or original.'),
     ('--approve-media-bin-assign-copy',('apply_approved_media_bin_assign_copy',),'approved_copy_only',True,False,'Move one approved asset ID into one existing native folder in a private copy; no folder labels, search, or media file access.'),
-    (FLAG,(TOOL,),'read_only',False,False,'This inventory only. It grants no other tools or permissions.'),
+    (FLAG,(TOOL,'list_feature_mcp_routes','get_feature_mcp_route'),'read_only',False,False,'Static capability and feature-ID routing inventory only. Grants no other tools or permissions.'),
     ('--approve-psd-vector-rectangle',('apply_approved_psd_vector_rectangle',),'approved_new_project_only',True,True,'XCH-10: one exact staged safe PSD vector rectangle as new editable native mask on a private 720p30 project; no concealed source samples.'),
     ('--approve-psd-pixel-layers',('import_approved_psd_pixel_layers',),'approved_new_project_only',True,True,'One or two exact approved simple PSD pixel layers as editable native tracks in a new private 720p30 project.'),
     ('--approve-psd16-source-layer',('export_approved_psd16_source_layer',),'approved_psd16_layer_output_only',True,True,'Exact staged native RGB16 PSD source and index, private original RGBA16 PNG with pinned profile; no edited composite.'),
