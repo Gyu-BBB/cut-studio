@@ -77,6 +77,12 @@ Use an unused private port. This package refuses ordinary launcher mode and
 normal editor/preview ports. Open the printed loopback URL yourself. The
 app's existing local-platform, data-store and available-media-tool limits
 still apply. This source bundle is not a dependency-free fresh-Mac installer.
+With existing Apple developer inspection tools, an optional direct
+dependency diagnostic can identify known architecture, linkage and build
+flag blockers in the trusted local executables:
+  /absolute/python3 -B offline_dependency_audit.py /absolute/media-tools
+It does not verify transitive dependencies, redistribution rights, or an
+independent fresh-Mac installation.
 
 The fixed app-owned helper sources are included, not prebuilt workers.
 If the already installed Apple Silicon macOS command-line developer tools
