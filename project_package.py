@@ -130,17 +130,22 @@ def _check(z, extensions):
         raise ValueError(MISSING_MEDIA)
     return doc
 
+def check_directory_record(length,footer):
+    # Fixed native end record. No ZIP64, comments or split volumes.
+    if not 22<=length<=MAX_PACKAGE or len(footer)!=22:raise ValueError(BAD)
+    sig,disk,cd_disk,here,num,size,offset,comment=struct.unpack('<4s4H2IH',footer)
+    if (sig!=b'PK\x05\x06' or disk or cd_disk or here!=num or comment
+            or not 1<=num<=MAX_COUNT+2 or not 46<=size<=16*1024
+            or offset+size!=length-22):raise ValueError(BAD)
+
+
 def _check_directory(file):
     # Check the fixed end record before ZipFile allocates central-directory records.
-    # Our own uncompressed packages never require ZIP64, comments or split volumes.
     length=file.stat().st_size
     if not 22<=length<=MAX_PACKAGE:raise ValueError(BAD)
     with file.open('rb') as f:
         f.seek(-22,2)
-        sig,disk,cd_disk,here,num,size,offset,comment=struct.unpack('<4s4H2IH',f.read(22))
-    if (sig!=b'PK\x05\x06' or disk or cd_disk or here!=num or comment
-            or not 1<=num<=MAX_COUNT+2 or not 46<=size<=16*1024
-            or offset+size!=length-22):raise ValueError(BAD)
+        check_directory_record(length,f.read(22))
 
 def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json, *, hdr_tools=None):
     installed=[]; archive_lock=None

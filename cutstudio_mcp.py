@@ -5523,6 +5523,23 @@ class ApprovedProxySelectionPlan(TypedDict):
     changesPlaybackOrSettings:Literal[False]
 
 
+class ApprovedPackageRoundtripAudit(TypedDict):
+    kind:Literal['approved_native_package_roundtrip_audit']
+    packageVersion:Literal[1]
+    sourceCount:int
+    trackCount:int
+    clipCount:int
+    manifestMatchesOriginal:ExactBoolean
+    dependencyCheckPassed:ExactBoolean
+    replacementIdsDistinct:ExactBoolean
+    registeredMetadataMatches:ExactBoolean
+    authoredCopyMatches:ExactBoolean
+    allStructuralChecksPassed:ExactBoolean
+    archiveMediaExtracted:Literal[False]
+    archiveMediaCrcChecked:Literal[False]
+    decodedOutputVerified:Literal[False]
+
+
 class ApprovedProxyOriginalArguments(TypedDict):
     project_id: ProjectId
     start_frame: Frame
@@ -6042,6 +6059,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OUTPUT_PRESET_ARGUMENTS'),
         'inspect_approved_proxy_selection': (TypeAdapter(ApprovedProxySelectionArguments),
             ApprovedProxySelectionArguments.__required_keys__, 'INVALID_PROXY_SELECTION_ARGUMENTS'),
+        'get_approved_package_roundtrip_audit': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PACKAGE_AUDIT_ARGUMENTS'),
         'render_approved_proxy_original': (TypeAdapter(ApprovedProxyOriginalArguments),
             ApprovedProxyOriginalArguments.__required_keys__, 'INVALID_PROXY_ORIGINAL_ARGUMENTS'),
         'apply_approved_png_sequence': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6757,6 +6776,7 @@ def create_server(
     allow_output_preset=False,
     allow_proxy_original=False,
     allow_proxy_selection=False,
+    allow_package_roundtrip_audit=False,
     allow_preview_recovery=False,
     allow_vfr_frame_map=False,
     allow_source_technical=False,
@@ -7065,6 +7085,7 @@ def create_server(
         allow_output_preset,
         allow_proxy_original,
         allow_proxy_selection,
+        allow_package_roundtrip_audit,
         allow_preview_recovery,
         allow_vfr_frame_map,
         allow_source_technical,
@@ -8285,6 +8306,16 @@ def create_server(
                 expected_revision:Revision,proxy_enabled:ExactBoolean)->ApprovedProxySelectionPlan:
             """Project native original/proxy source choice from the explicit toggle; never read or change live settings."""
             try:return store.inspect_approved_proxy_selection(project_id,asset_id,expected_revision,proxy_enabled)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_package_roundtrip_audit:
+        from mcp_package_roundtrip_audit import ApprovedPackageRoundtripAuditStore
+        if not isinstance(store,ApprovedPackageRoundtripAuditStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_package_roundtrip_audit(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPackageRoundtripAudit:
+            """Audit exact native archive manifest and two private saved snapshots only; no media extraction or decoding."""
+            try:return store.get_approved_package_roundtrip_audit(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_proxy_original:
@@ -11108,6 +11139,9 @@ def main():
     modes.add_argument('--approve-proxy-selection',nargs=5,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','ORIGINAL_SHA256','PROXY_SHA256'),
                        help='Inspect exact private original/proxy choice from declared preference, no state change.')
+    modes.add_argument('--approve-package-roundtrip-audit',nargs=4,action='append',
+                       metavar=('STAGED_TOKEN','ARCHIVE_SHA256','ORIGINAL_SHA256','REOPENED_SHA256'),
+                       help='Audit exact private native package manifest and two saved snapshots; no extraction.')
     modes.add_argument('--approve-proxy-original-render',nargs=7,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','IN','OUT','REVISION','ORIGINAL_SHA256','PROXY_SHA256'),
                        help='Approve one exact short native original-only range while a pinned proxy exists.')
@@ -11859,6 +11893,10 @@ def main():
             from mcp_approved_proxy_selection import ApprovedProxySelectionStore
             if len(args.approve_proxy_selection)!=1:raise ReadFault('INVALID_PROXY_SELECTION_APPROVAL')
             store=ApprovedProxySelectionStore(args.data_root,tuple(args.approve_proxy_selection[0]))
+        elif args.approve_package_roundtrip_audit is not None:
+            from mcp_package_roundtrip_audit import ApprovedPackageRoundtripAuditStore
+            if len(args.approve_package_roundtrip_audit)!=1:raise ReadFault('INVALID_PACKAGE_AUDIT_APPROVAL')
+            store=ApprovedPackageRoundtripAuditStore(args.data_root,tuple(args.approve_package_roundtrip_audit[0]))
         elif args.approve_proxy_original_render is not None:
             from mcp_approved_proxy_original import ApprovedProxyOriginalStore
             if len(args.approve_proxy_original_render)!=1:
@@ -13152,6 +13190,7 @@ def main():
                       allow_output_preset=args.approve_native_output_preset is not None,
                       allow_proxy_original=args.approve_proxy_original_render is not None,
                       allow_proxy_selection=args.approve_proxy_selection is not None,
+                      allow_package_roundtrip_audit=args.approve_package_roundtrip_audit is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_vfr_frame_map=args.approve_vfr_frame_map is not None,
                       allow_source_technical=args.approve_source_technical is not None,
