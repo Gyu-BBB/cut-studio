@@ -5211,6 +5211,16 @@ class ApprovedFcp7ImportReceipt(TypedDict):
     linkedAudioCount: int
 
 
+class ApprovedFcp7TitleGainReceipt(TypedDict):
+    ok: Literal[True]
+    kind: Literal['approved_fcp7_title_gain_export']
+    outputId: ProjectId
+    format: Literal['xmeml_v5']
+    titleCount: Literal[1]
+    audioGainCount: Literal[1]
+    manualRelink: Literal[True]
+
+
 class ApprovedFcp7Receipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_fcp7_relink_export']
@@ -5611,6 +5621,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AAF_IMPORT_ARGUMENTS'),
         'import_approved_fcp7_relink': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_FCP7_IMPORT_ARGUMENTS'),
+        'export_approved_fcp7_title_gain': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_FCP7_TITLE_GAIN_ARGUMENTS'),
         'export_approved_fcp7_relink': (TypeAdapter(ApprovedShortProxyArguments),
             ApprovedShortProxyArguments.__required_keys__, 'INVALID_FCP7_ARGUMENTS'),
         'render_approved_output_preset': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6262,6 +6274,7 @@ def create_server(
     allow_short_proxy=False,
     allow_aaf_import=False,
     allow_fcp7_import=False,
+    allow_fcp7_title_gain=False,
     allow_fcp7=False,
     allow_output_preset=False,
     allow_proxy_original=False,
@@ -6542,6 +6555,7 @@ def create_server(
         allow_short_proxy,
         allow_aaf_import,
         allow_fcp7_import,
+        allow_fcp7_title_gain,
         allow_fcp7,
         allow_output_preset,
         allow_proxy_original,
@@ -6691,6 +6705,7 @@ def create_server(
         'Cut Studio Approved Snap Placement' if allow_snap_placement else
         'Cut Studio Approved Offline AAF Import' if allow_aaf_import else
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
+        'Cut Studio Approved FCP 7 Title/Gain Export' if allow_fcp7_title_gain else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
         'Cut Studio Approved Native Output Preset' if allow_output_preset else
         'Cut Studio Approved Original Only While Proxy Exists' if allow_proxy_original else
@@ -7485,6 +7500,17 @@ def create_server(
         @server.tool(annotations=writes)
         def import_approved_fcp7_relink(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedFcp7ImportReceipt:
             """Import exact operator-staged canonical XML as a private new linked native project."""
+            try:return store.apply(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_fcp7_title_gain:
+        from mcp_approved_fcp7_title_audio import ApprovedFcp7TitleAudioStore
+        if not isinstance(store,ApprovedFcp7TitleAudioStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def export_approved_fcp7_title_gain(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedFcp7TitleGainReceipt:
+            """Export an exact synthetic static title and PCM clip gain as private native XML."""
             try:return store.apply(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
@@ -10259,6 +10285,9 @@ def main():
     modes.add_argument('--approve-fcp7-relink-import',nargs=4,action='append',
                        metavar=('APPROVAL_ID','ASSET_ID','XML_SHA256','SOURCE_SHA256'),
                        help='Approve one exact staged canonical XML and registered MP4 for private new linked project import.')
+    modes.add_argument('--approve-fcp7-title-gain',nargs=6,action='append',
+                       metavar=('APPROVAL_ID','PROJECT_ID','ASSET_ID','REVISION','WAV_SHA256','FIXTURE_TITLE_SHA256'),
+                       help='Approve only the built-in synthetic title and static gain of one saved project.')
     modes.add_argument('--approve-fcp7-relink-export',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Approve one private native XML with a placeholder source to relink manually.')
@@ -10955,6 +10984,10 @@ def main():
             from mcp_approved_fcp7_import import ApprovedFcp7ImportStore
             if len(args.approve_fcp7_relink_import)!=1:raise ReadFault('INVALID_FCP7_IMPORT_APPROVAL')
             store=ApprovedFcp7ImportStore(args.data_root,tuple(args.approve_fcp7_relink_import[0]))
+        elif args.approve_fcp7_title_gain is not None:
+            from mcp_approved_fcp7_title_audio import ApprovedFcp7TitleAudioStore
+            if len(args.approve_fcp7_title_gain)!=1:raise ReadFault('INVALID_FCP7_TITLE_GAIN_APPROVAL')
+            store=ApprovedFcp7TitleAudioStore(args.data_root,tuple(args.approve_fcp7_title_gain[0]))
         elif args.approve_fcp7_relink_export is not None:
             from mcp_approved_fcp7 import ApprovedFcp7Store
             if len(args.approve_fcp7_relink_export)!=1:raise ReadFault('INVALID_FCP7_APPROVAL')
@@ -12179,6 +12212,7 @@ def main():
         return 2
     try:create_server(store,allow_aaf_import=args.approve_aaf_offline_import is not None,
                       allow_fcp7_import=args.approve_fcp7_relink_import is not None,
+                      allow_fcp7_title_gain=args.approve_fcp7_title_gain is not None,
                       allow_fcp7=args.approve_fcp7_relink_export is not None,
                       allow_output_preset=args.approve_native_output_preset is not None,
                       allow_proxy_original=args.approve_proxy_original_render is not None,

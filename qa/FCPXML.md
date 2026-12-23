@@ -164,3 +164,34 @@ verification or in-place updates are covered.
 
 Focused actual Mac QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_fcp7_import_browser.cjs`
 with the official-SDK interpreter set using `CUT_STUDIO_MCP_QA_PYTHON`.
+
+### Approved synthetic title and audio levels xmeml (XCH-05)
+
+The local operator supplies `--approve-fcp7-title-gain APPROVAL_ID PROJECT_ID ASSET_ID REVISION WAV_SHA256 FIXTURE_TITLE_SHA256`.
+The tool `export_approved_fcp7_title_gain` accepts only that token. It accepts
+the literal built-in synthetic title defined in the implementation and its
+exact SHA, never arbitrary saved text. The exact saved 720p30 project must
+contain one static title using supported font, size, color and alignment,
+and one ≤1-second canonical registered mono PCM16/48 kHz WAV clip with
+frame-aligned source/record coordinates and ordinary constant non-unity
+Audio Levels gain. The title is only written into the private test artifact,
+not returned by MCP.
+
+Native xmeml v5 stores the title generator and audio gain. Project/track/clip
+IDs and labels are replaced with generic aliases, and the only media URI is
+`file:///Cut-Studio-Relink/source.wav` (manual relink; never read as a path).
+For native import, register an identical copy named `source.wav` in a
+separate project before importing. One private 0600 XML is published without
+overwrite; no original/project modification, XML bytes, text, path or hash in
+the receipt. Masks, styled/moving text, arbitrary filters, third-party
+generators or Adobe host interoperability are not supported by this scope.
+
+Focused Mac Chrome and official SDK: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_fcp7_title_gain_browser.cjs`
+with `CUT_STUDIO_MCP_QA_PYTHON` pointing to the official SDK environment.
+The native UI exported and reimported both native and private MCP XML. The
+built-in title's exact static layout and 0.42 gain, source-in, duration and
+track placement were preserved after save/reopen. All eight full decoded RGB
+frame hashes and 12,800 stereo PCM sample frames matched original/exported
+and imported native project renders; independent black/title frame boundaries
+and original source × 0.42 gain (with native 0.97 master limiter level
+compensation) also matched.

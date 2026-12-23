@@ -103,6 +103,17 @@ class ExchangeTest(unittest.TestCase):
         d=exchange.export_xml(given,read_asset)
         self.assertEqual(d['titlesOmitted'],1)
         self.assertEqual(d['effectsOmitted'],2)  # fade and per-clip volume
+    def test_ordinary_xml_native_registered_mono_channel_metadata(self):
+        given=fixture()
+        def mono(uid):
+            asset,path=read_asset(uid)
+            return ({**asset,'aafMonoSource':True} if uid=='sound' else asset,path)
+        root=ET.fromstring(exchange.export_xml(given,mono)['xml'])
+        self.assertEqual(root.findtext(".//file[@id='cs-sound']/media/audio/channelcount"),'1')
+        self.assertEqual(root.findtext(".//file[@id='cs-cam1']/media/audio/channelcount"),'2')
+        verified=ET.fromstring(exchange.export_xml(given,mono,{'sound':2})['xml'])
+        self.assertEqual(verified.findtext(".//file[@id='cs-sound']/media/audio/channelcount"),'2')
+
     def test_title_and_audio_static_fields_roundtrip(self):
         given=fixture()
         given['clips'].append(dict(id='title',trackId='v1',kind='text',start=2,duration=1,

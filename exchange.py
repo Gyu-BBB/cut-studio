@@ -259,7 +259,7 @@ def export_xml(project, read_asset, verified_channels=None):
             m=child(file,'media')
             if ca['type']!='audio':settings(child(m,'video'),ca['width'],ca['height'],fps)
             if ca.get('hasAudio'):
-                au=child(m,'audio');ch=child(au,'samplecharacteristics');child(ch,'depth',16);child(ch,'samplerate',48000);child(au,'channelcount',(verified_channels or {}).get(ca['id'],2))
+                au=child(m,'audio');ch=child(au,'samplecharacteristics');child(ch,'depth',16);child(ch,'samplerate',48000);child(au,'channelcount',(verified_channels or {}).get(ca['id'],1 if ca.get('aafMonoSource') is True else 2))
         if ca['type']=='image':child(node,'stillframe','TRUE')
         st=child(node,'sourcetrack');child(st,'mediatype',lane);child(st,'trackindex',1)
         return node

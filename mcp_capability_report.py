@@ -45,6 +45,7 @@ class CapabilityReport(TypedDict):
 MODES=(
     ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
     ('--approve-fcp7-relink-import',('import_approved_fcp7_relink',),'approved_new_project_only',True,True,'New private native linked project from exact owner-staged canonical FCP 7 XML and operator-selected registered source; no caller paths.'),
+    ('--approve-fcp7-title-gain',('export_approved_fcp7_title_gain',),'approved_fcp7_relink_output_only',True,True,'Private native xmeml for only the built-in fixture title and one verified short PCM gain cut with synthetic relink URI.'),
     ('--approve-fcp7-relink-export',('export_approved_fcp7_relink',),'approved_fcp7_relink_output_only',True,True,'Private FCP 7 XML for exact short cuts with a synthetic source to relink manually; no paths or XML returned.'),
     ('--approve-native-output-preset',('render_approved_output_preset',),'approved_render_proof',True,True,'Exact staged native v4 H.264 bitrate settings for one private tiny plain original-source export.'),
     ('--approve-proxy-original-render',('render_approved_proxy_original',),'approved_render_proof',True,True,'One tiny exact native original-only MP4 range with separately SHA-approved proxy available but not decoded.'),
@@ -326,6 +327,7 @@ MODES=(
 )
 
 COVERAGE=(
+    ('fcp7_fixture_title_gain_export','bounded','Exact built-in synthetic static title and single short PCM constant gain in private native xmeml, with no caller paths or arbitrary project text.'),
     ('original_psd16_layer_proof','bounded','One exact approved ordinary PSD RGB16 source layer with original samples, known sRGB/Display P3 profile and crop metadata in a private PNG16.'),
     ('native_v4_output_preset_render','bounded','One exact native v4 JSON and tiny registered H.264 source, same-size/cadence software render with verified bitrate selection; no Adobe EPR.'),
     ('native_psb_composite_import','bounded','One exact small flat PSB v2 raw or PackBits opaque RGB8 into a pixel-verified registered PNG; no layers, metadata, Photoshop host or large-file claim.'),
