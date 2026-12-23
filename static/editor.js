@@ -1736,8 +1736,10 @@
     panel.append(el('p',null,tr('미리보기와 정지 프레임에서 지원합니다. 영상과 PNG 시퀀스는 추가 효과 없이 배치한 일반 PNG 클립에서만 지원합니다.')));
     $('inspector').append(panel);
   }
-  const frei0rPreviewUrl=a=>(a.type==='video'?'/api/frei0r-video/'+project.fps+'/':'/api/frei0r-still/')+encodeURIComponent(a.id);
-  function frei0rPreview(c,a){return c.frei0rVideoInvert||c.frei0rStillInvert?frei0rPreviewUrl(a):null;}
+  const frei0rPreviewUrl=(a,c)=>c?.frei0rSeatbeltSourceSha256&&a.type==='video'
+    ?'/api/frei0r-video-strict/'+project.fps+'/'+encodeURIComponent(a.id)+'/'+encodeURIComponent(c.frei0rSeatbeltSourceSha256)
+    :(a.type==='video'?'/api/frei0r-video/'+project.fps+'/':'/api/frei0r-still/')+encodeURIComponent(a.id);
+  function frei0rPreview(c,a){return c.frei0rVideoInvert||c.frei0rStillInvert?frei0rPreviewUrl(a,c):null;}
   const plainFreiStill=(c,a)=>['image','video'].includes(c?.kind)&&!!a&&(c.kind!=='video'||(!a.proxyUrl&&
       (c.ratePercent??100)===100&&c.freezeAt==null&&(!c.maskShape||c.maskShape==='none')&&
       !['reverseVideo','reverseAudio','speedCurve','frameInterpolation','angleGroup','multicamGroup','fadeIn','fadeOut','audioDetached'].some(k=>c[k])))&&(!c.blendMode||c.blendMode==='normal')&&
@@ -1768,7 +1770,7 @@
       status.textContent=text('등록된 효과로 미리보기를 만드는 중…','Preparing native effect preview…');
       let url=null;
       try{
-        const response=await fetch(frei0rPreviewUrl(a),{cache:'no-store'});
+        const response=await fetch(frei0rPreviewUrl(a,c),{cache:'no-store'});
         if(!response.ok)throw Error('native preview unavailable');
         url=URL.createObjectURL(await response.blob());
         if(video){

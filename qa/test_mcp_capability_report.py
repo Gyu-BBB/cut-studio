@@ -10,7 +10,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
-    '--approve-psd-pixel-layers',
+    '--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
     '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-premiere-preset-diagnostic',
     '--approve-abr-layout',
@@ -103,6 +103,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),
+                '--approve-strict-frei0r-video-copy':('project','clip','v1','asset',rev,'1'*64),
                 '--approve-effect-package-policy':('1'*32,'2'*64),
                 '--approve-effect-package-manifest':('demo.effect','2'*64),
                 '--approve-cube-diagnostics':('1'*32,'2'*64),

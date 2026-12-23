@@ -9,6 +9,8 @@ import stat
 import subprocess
 import tempfile
 import threading
+import re
+import frei0r_seatbelt
 
 from clip_retime import reverse_audio_proof
 from frei0r_local import checked,try_worker,verified_result
@@ -126,7 +128,12 @@ def timeline_asset(a):
             str(a.get('filename',a.get('name',''))).lower().endswith(('.mp4','.m4v'))
             and all(type(a.get(k)) is int and 8<=a[k]<=512 and a[k]%8==0 for k in ('width','height')))
 
-def timeline_bytes(asset_id,source,root,ffprobe,ffmpeg,fps):
+def require_strict():
+    if not frei0r_seatbelt.required() or not frei0r_seatbelt.available():
+        raise ToneError('externalUnavailable')
+
+
+def timeline_bytes(asset_id,source,root,ffprobe,ffmpeg,fps,*,required_digest=None):
     if not _TIMELINE_LOCK.acquire(timeout=10):raise ToneError('busy')
     try:
         def registration():
@@ -135,6 +142,10 @@ def timeline_bytes(asset_id,source,root,ffprobe,ffmpeg,fps):
                 _TIMELINE_CACHE.clear()
                 raise
         registration()
+        if required_digest is not None:
+            require_strict()
+            if not isinstance(required_digest,str) or not re.fullmatch(r'[a-f0-9]{64}',required_digest):
+                raise ToneError('externalUnavailable')
         if type(fps) is not int or fps not in RATES:raise ToneError('externalVideo')
         # Invalidate only from the exact opened bytes, never size/mtime alone.
         try:
@@ -144,7 +155,11 @@ def timeline_bytes(asset_id,source,root,ffprobe,ffmpeg,fps):
         except (ToneError,OSError):
             _TIMELINE_CACHE.pop(asset_id,None)
             raise
-        stamp=(sha256(body).digest(),fps)
+        digest=sha256(body)
+        if required_digest is not None and digest.hexdigest()!=required_digest:
+            _TIMELINE_CACHE.pop(asset_id,None)
+            raise ToneError('externalUnavailable')
+        stamp=(digest.digest(),fps,frei0r_seatbelt.required())
         prior=_TIMELINE_CACHE.pop(asset_id,None)
         if prior and prior[0]==stamp:
             registration()

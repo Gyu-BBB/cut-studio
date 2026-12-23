@@ -278,3 +278,27 @@ The disposable registration is created, deliberately invalidated and
 restored while all source/project bytes are kept unchanged and no effect
 request is issued. This is not a new plugin execution, sandbox or
 arbitrary third-party plugin compatibility test.
+
+## Strict fixed video copy (FX-05 partial MCP)
+
+The local operator may start `--approve-strict-frei0r-video-copy PROJECT_ID
+CLIP_ID TRACK_ID ASSET_ID REVISION SOURCE_SHA256` only with
+`CUT_STUDIO_FREI0R_REQUIRE_SEATBELT=1` and the already verified fixed
+registration. The approved one-use tool accepts the exact project, clip,
+track and revision. It verifies the original private registered short MP4
+bytes and runs the existing fixed worker under required Seatbelt, verifies
+its pixel/timing/PCM contract and discards the derivative. Only a new
+private project copy is published; no source or media file is replaced.
+The copy persists the required source SHA in `frei0rSeatbeltSourceSha256`;
+native preview and render require that exact source and the strict
+isolation policy, including after save/reopen. No implicit fallback to
+the process-only worker or original image is permitted. This is not an
+arbitrary plugin host, sandbox-enforcement proof, or support beyond the
+fixed tiny approved SDR MP4 subset.
+
+The disposable `qa/test_mcp_strict_frei0r_video_copy_browser.cjs` compares
+the manually applied native and approved SDK copies via actual browser
+preview, native save/reopen and decoded output/PCM. The negative tests
+reject process-only policy without invoking a worker, wrong source digest,
+and a guarded native render/preview with mismatched digest. No actual
+user registration or plugin installation is changed.

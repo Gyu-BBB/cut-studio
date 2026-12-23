@@ -998,6 +998,11 @@ def validate(d, *, isolated_assets=None):
                 if isolated_assets is not None or not a or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
                     raise ValueError(frei0r_local.STILL_TIMELINE)
                 patch['frei0rStillInvert']=True
+        if 'frei0rSeatbeltSourceSha256' in c:
+            digest=c['frei0rSeatbeltSourceSha256']
+            if kind!='video' or not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
+                raise ValueError(frei0r_video.TIMELINE_LIMIT)
+            patch['frei0rSeatbeltSourceSha256']=digest
         if 'frei0rVideoInvert' in c:
             if type(c['frei0rVideoInvert']) is not bool:
                 raise ValueError(frei0r_video.TIMELINE_LIMIT)
@@ -1350,13 +1355,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     if c.get('frei0rVideoInvert') and not audio_only:
                         if isolated_assets is not None or _proxy_available(a['id']) or not frei0r_video.timeline_asset(a) or not frei0r_video.timeline_clip(c):
                             raise ValueError(frei0r_video.TIMELINE_LIMIT)
-                        derived=inverted_video.get(a['id'])
+                        required_digest=c.get('frei0rSeatbeltSourceSha256')
+                        cache_key=(a['id'],required_digest)
+                        derived=inverted_video.get(cache_key)
                         if derived is None:
                             if len(inverted_video)>=3:raise ValueError(frei0r_video.TIMELINE_LIMIT)
                             derived=temp/f'frei0r-invert0r-video-{i}.mp4'
-                            try:derived.write_bytes(frei0r_video.timeline_bytes(a['id'],path,DATA,FFPROBE,FFMPEG,fps))
+                            try:derived.write_bytes(frei0r_video.timeline_bytes(a['id'],path,DATA,FFPROBE,FFMPEG,fps,required_digest=required_digest))
                             except (native_tone.ToneError,OSError) as e:raise ValueError(frei0r_local.STILL_MISSING) from e
-                            inverted_video[a['id']]=derived
+                            inverted_video[cache_key]=derived
                         path=derived
                     srcw=a['width']; srch=a['height']; j=nxt; nxt+=1
                     if (path.suffix.lower()=='.webm' and a.get('nativeWebmClock') is True and simple_bounds
@@ -2398,13 +2405,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
-            if route.startswith('/api/frei0r-video/'):
-                _,_,_,rate,aid=route.split('/') if route.count('/')==4 else ('','','','','')
+            if route.startswith(('/api/frei0r-video/','/api/frei0r-video-strict/')):
+                strict=route.startswith('/api/frei0r-video-strict/')
+                required_digest=None
+                if strict:
+                    _,_,_,rate,aid,required_digest=route.split('/') if route.count('/')==5 else ('','','','','','')
+                    if not re.fullmatch(r'[a-f0-9]{64}',required_digest):
+                        return self.payload(422,{'reason':'format'})
+                else:
+                    _,_,_,rate,aid=route.split('/') if route.count('/')==4 else ('','','','','')
                 if not cleanid(aid) or not rate.isascii() or not rate.isdigit() or len(rate)>2:
                     return self.payload(422,{'reason':'format'})
                 asset,path=read_asset(aid)
                 if _proxy_available(aid) or not frei0r_video.timeline_asset(asset):return self.payload(422,{'reason':'externalVideo'})
-                try:body=frei0r_video.timeline_bytes(aid,path,DATA,FFPROBE,FFMPEG,int(rate))
+                try:body=frei0r_video.timeline_bytes(aid,path,DATA,FFPROBE,FFMPEG,int(rate),required_digest=required_digest)
                 except native_tone.ToneError as e:return self.payload(422,{'reason':str(e)})
                 except OSError:return self.payload(422,{'reason':'externalUnavailable'})
                 return self.file(Path('preview.mp4'),approved_body=body)

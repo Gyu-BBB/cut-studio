@@ -5740,6 +5740,29 @@ class NativeEffectPackagePolicy(TypedDict):
 NativeEffectPackageId=Annotated[str,Field(strict=True,max_length=64,pattern=r'^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$')]
 
 
+class ApprovedFrei0rVideoCopyReceipt(TypedDict):
+    ok:Literal[True]
+    kind:Literal['approved_strict_frei0r_video_copy']
+    sourceProjectId:ProjectId
+    sourceRevision:Revision
+    projectId:ProjectId
+    revision:Revision
+    clipId:ProjectId
+    trackId:ProjectId
+    sourceFrameCount:int
+    strictSeatbeltRequired:Literal[True]
+    sourceDigestPinned:Literal[True]
+    workerVerified:Literal[True]
+    createsDerivedMedia:Literal[False]
+
+
+class ApprovedFrei0rVideoCopyArguments(TypedDict):
+    project_id:ProjectId
+    clip_id:ProjectId
+    track_id:ProjectId
+    expected_revision:Revision
+
+
 class Frei0rVideoCapabilityArguments(TypedDict):
     effect_id: Literal['frei0r-invert0r']
 
@@ -6118,6 +6141,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
+        'apply_approved_strict_frei0r_video_copy': (TypeAdapter(ApprovedFrei0rVideoCopyArguments),
+            ApprovedFrei0rVideoCopyArguments.__required_keys__, 'INVALID_FREI0R_COPY_ARGUMENTS'),
         'get_frei0r_video_capability': (TypeAdapter(Frei0rVideoCapabilityArguments),
             Frei0rVideoCapabilityArguments.__required_keys__, 'INVALID_FREI0R_CAPABILITY_ARGUMENTS'),
         'get_approved_effect_package_policy': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6754,6 +6779,7 @@ def create_server(
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
+    allow_strict_frei0r_video_copy=False,
     allow_effect_package_policy=False,
     allow_effect_package_manifest=False,
     allow_cube_diagnostics=False,
@@ -7063,6 +7089,7 @@ def create_server(
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
+        allow_strict_frei0r_video_copy,
         allow_effect_package_policy,
         allow_effect_package_manifest,
         allow_cube_diagnostics,
@@ -7990,6 +8017,18 @@ def create_server(
         def get_approved_visual_preset_batch(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedVisualPresetBatch:
             """Validate one exact staged native visual preset batch in file order, without library reads or project writes."""
             try:return store.get_approved_visual_preset_batch(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_strict_frei0r_video_copy:
+        from mcp_approved_frei0r_video_copy import ApprovedFrei0rVideoCopyStore
+        if not isinstance(store,ApprovedFrei0rVideoCopyStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_strict_frei0r_video_copy(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                expected_revision:Revision)->ApprovedFrei0rVideoCopyReceipt:
+            """Apply only the pinned Invert0r effect to an exact short approved copy with persistent strict policy and source guard."""
+            try:return store.apply(project_id,clip_id,track_id,expected_revision)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_frei0r_video_capability:
@@ -11209,6 +11248,9 @@ def main():
                        help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
+    modes.add_argument('--approve-strict-frei0r-video-copy',nargs=6,action='append',
+                       metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='One approved short strict Seatbelt Invert0r native video copy only.')
     modes.add_argument('--enable-frei0r-video-capability',action='store_true',
                        help='Allow read-only preflight for the single pinned Frei0r video effect; no worker or media execution.')
     modes.add_argument('--approve-effect-package-policy',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12005,6 +12047,10 @@ def main():
             from mcp_approved_project_migration import ApprovedProjectMigrationStore
             if len(args.approve_project_migration_summary)!=1:raise ReadFault('INVALID_PROJECT_MIGRATION_APPROVAL')
             store=ApprovedProjectMigrationStore(args.data_root,tuple(args.approve_project_migration_summary[0]))
+        elif args.approve_strict_frei0r_video_copy is not None:
+            from mcp_approved_frei0r_video_copy import ApprovedFrei0rVideoCopyStore
+            if len(args.approve_strict_frei0r_video_copy)!=1:raise ReadFault('INVALID_FREI0R_COPY_APPROVAL')
+            store=ApprovedFrei0rVideoCopyStore(args.data_root,tuple(args.approve_strict_frei0r_video_copy[0]))
         elif args.approve_premiere_uxp_manifest is not None:
             from mcp_premiere_uxp_manifest import ApprovedPremiereUXPManifestStore
             if len(args.approve_premiere_uxp_manifest)!=1:raise ReadFault('INVALID_PREMIERE_UXP_MANIFEST_APPROVAL')
@@ -13218,6 +13264,7 @@ def main():
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
+                      allow_strict_frei0r_video_copy=args.approve_strict_frei0r_video_copy is not None,
                       allow_effect_package_policy=args.approve_effect_package_policy is not None,
                       allow_effect_package_manifest=args.approve_effect_package_manifest is not None,
                       allow_cube_diagnostics=args.approve_cube_diagnostics is not None,
