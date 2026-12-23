@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 
 from proof import prove
@@ -16,7 +17,7 @@ SDK_HEADER_SHA='9f2069dea71abdd49b4b3233e90c7c485f682d1130f8bfa4c51d9fbe26797b6b
 SDK_NOTICE_SHA='facf3001018f7b873c04f24e41d903a3cd85154ed53206d74ef044d612bbfe54'
 OWN={
  'gain.c':'54e66ce0c5262dd7cbbd73052cf09dfede1b4995ae867033ce43c7de3ef9e30a',
- 'host.c':'7a81cee458d73e60326ba31abfaf4bc1c8cc34d92fd7648bee6f4099bd7a610c',
+ 'host.c':'88058937398567f6f8bcbe816b5880ab7b34525f10e4bd277e67b635d490e7fe',
  'Info.plist':'8f23dd53f4ca37f790e375cdd0e244ed2d55dcefe178f1dfa0e33c91699110ce',
 }
 ARTIFACTS=('HostProof','GainProof.vst3/Contents/MacOS/GainProof',
@@ -67,6 +68,7 @@ def build(sdk,work):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--sdk-dir',type=Path,required=True,help='Explicit local directory of the pinned official C ABI header and license.')
+    p.add_argument('--register-fixed-copy',action='store_true',help='Explicit registration of only certified artifact hashes in this checkout after strict proof.')
     p.add_argument('--repeat',action='store_true',help='Rebuild separately and check artifact hashes are equal on this toolchain.')
     args=p.parse_args()
     with tempfile.TemporaryDirectory(prefix='cut-vst3-fixed-build-') as d:
@@ -80,5 +82,10 @@ def main():
             with tempfile.TemporaryDirectory(prefix='cut-vst3-fixed-build-repeat-') as repeat:
                 result['repeatBuildIdentical']=build(args.sdk_dir,Path(repeat).resolve())==pins
                 assert result['repeatBuildIdentical']
+        if args.register_fixed_copy:
+            sys.path.insert(0,str(ROOT.parents[1]))
+            import fixed_vst3_local
+            fixed_vst3_local.register_certified_build(work,pins,(work/'SDK-NOTICE.txt').read_bytes())
+            result['registeredFixedCopy']=True
         print(json.dumps(result,sort_keys=True))
 if __name__=='__main__':main()

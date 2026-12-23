@@ -51,13 +51,13 @@ def profile(stage,pins):
         '(allow sysctl-read)'])
 
 
-def run(stage,pins,args,timeout=3):
+def run(stage,pins,args,timeout=3,input_data=b''):
     # Each invocation verifies exactly the four private stage files again before
     # launching. There is deliberately no path selector or unsandboxed fallback.
     for f,digest in pins.items():read_pinned(stage/f,digest)
     return subprocess.run([str(SANDBOX),'-p',profile(stage,pins),str(stage/'HostProof'),*args],
                           cwd=stage,env={'PATH':'/usr/bin:/bin','LC_ALL':'C','HOME':str(stage)},
-                          input=b'',capture_output=True,timeout=timeout,check=False)
+                          input=input_data,capture_output=True,timeout=timeout,check=False)
 
 
 def accepted(completed):
@@ -92,6 +92,19 @@ def prove(build_root,pins):
         except subprocess.TimeoutExpired as e:assert e.stdout==EXPECTED,(len(e.stdout or b''),e.stderr)
         else:raise AssertionError('timeout accepted')
         assert accepted(run(stage,pins,['proof']))
+        copy_pcm=bytearray()
+        expected_copy=bytearray(b'CSG1\x02\0\0\0')
+        for i in range(FRAMES):
+            values=((i*19%65521-32760)/32768,(i*47%65519-32759)/32768)
+            copy_pcm.extend(struct.pack('<ff',*values))
+            expected_copy.extend(struct.pack('<ff',values[0]/2,values[1]/2))
+        copied=run(stage,pins,['copy'],input_data=copy_pcm)
+        assert copied.returncode==0 and not copied.stderr and copied.stdout==expected_copy
+        failed_copy=run(stage,pins,['copy-fail'],input_data=copy_pcm)
+        assert failed_copy.returncode==73 and failed_copy.stdout==expected_copy
+        try:run(stage,pins,['copy-timeout'],timeout=1,input_data=copy_pcm)
+        except subprocess.TimeoutExpired as e:assert e.stdout==expected_copy
+        else:raise AssertionError('copy worker timeout accepted')
         # A changed own plugin cannot start at all.
         plugin=stage/'GainProof.vst3/Contents/MacOS/GainProof';raw=plugin.read_bytes();plugin.chmod(0o600)
         plugin.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
@@ -100,7 +113,7 @@ def prove(build_root,pins):
         assert sentinel.read_bytes()==before and not (stage/'forbidden-write').exists()
         return {'sdk':'3.8.1 C ABI','factoryClasses':1,'sampleRate':48000,'channels':2,
                           'framesPerRun':FRAMES,'unityThenHalfThenRestoredHalf':True,
-                          'exactIndependentPCM':True,'stateBytes':8,
+                          'exactIndependentPCM':True,'exactCopyInputPipePCM':True,'stateBytes':8,
                           'strictReadWriteNetworkDenied':probe.stdout.decode().strip(),
                           'failedAfterValidOutputRejected':True,'timedOutAfterValidOutputRejected':True,
                           'fixedDigestTamperRejected':True,'retryExact':True,'sentinelUnchanged':True}

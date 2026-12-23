@@ -49,3 +49,33 @@ created component restored from eight bytes of saved state at half gain),
 nonzero exit and timeout after valid output rejected, pinned-binary tamper
 refused before start, retry same output, sentinel untouched. Native project
 state and broader third-party compatibility are separate work, not claimed here.
+
+## Optional native fixed WAV sample
+
+On a full trusted checkout only, the already pinned source/header can be
+built and explicitly certified with:
+
+    python3 -B qa/vst3-fixed-proof/build_and_prove.py --sdk-dir /private/tmp/cut-vst3-cabi-93a116f --repeat --register-fixed-copy
+
+Registration requires the exact certified artifact hashes in fixed_vst3_local.py;
+a different toolchain/build is refused, even if the standalone proof passed.
+The private app-local registration is not included in source archives or releases.
+Launch the local app with `CUT_STUDIO_FIXED_VST3_ENABLE=1`. Without that opt-in,
+a valid receipt, or strict macOS sandbox prerequisites the UI is unavailable.
+
+Under **Fixed VST3 gain test copy**, explicitly select and approve one existing
+48 kHz stereo PCM16 WAV of 24,000 frames, and add a separate PCM24 copy at
+half gain. Playback/export uses the derived WAV, not background plug-in
+execution. Replaying a saved prior copy explicitly verifies its original PCM,
+derived PCM, eight-byte state and exact build identity and runs the fixed
+worker again from the original. The native saved asset sidecar stores the
+whole recipe; portable native package and editable external exchange are
+refused rather than silently losing it. The source and existing timeline
+are never replaced by the copy action.
+
+The disposable real browser test verifies the native UI, actual browser audio
+decode, saved recipe after native save/reopen, repeat copy byte identity,
+native timeline WAV output, source/receipt tamper refusal, and actual native
+HTTP worker nonzero exit/timeout after valid PCM without publishing anything.
+It does not establish host compatibility of any other plug-in or realtime
+VST3 rendering.

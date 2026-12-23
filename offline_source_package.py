@@ -63,7 +63,7 @@ GUARD=b'OFFLINE_SOURCE_MANIFEST.json'
 TEXT=r'''# Cut Studio local offline source deployment
 
 Keep this source folder private. It does not contain an installer/runtime,
-media, user data, or a browser. Supply local Python 3.10+ and a directory
+media, user data, or a browser. The optional fixed synthetic VST3 sample remains unavailable in this source archive: its certified build requires the separate full trusted checkout and operator-supplied pinned official C ABI header; no registered binaries or builder are bundled here. Supply local Python 3.10+ and a directory
 containing your already prepared FFmpeg and FFprobe. Their licenses and
 redistribution conditions are separate; nothing is downloaded or installed
 by Cut Studio. The source manifest verifies content consistency but is not

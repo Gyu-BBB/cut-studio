@@ -47,7 +47,8 @@ static Steinberg_Vst_IHostApplicationVtbl HOST_V={h_q,h_a,h_r,h_name,h_create};
 static Steinberg_Vst_IHostApplication HOST={&HOST_V};
 
 static float outputs[3][FRAMES][2];
-static int run(Steinberg_IPluginFactory*f,Memory*state,Memory*save,int run_id){
+static float copy_input[FRAMES][2];
+static int run(Steinberg_IPluginFactory*f,Memory*state,Memory*save,int run_id,const float (*provided)[2]){
  C*c=NULL;P*p=NULL;RC(f->lpVtbl->createInstance(f,CID,Steinberg_Vst_IComponent_iid,(void**)&c));CHECK(c);
  RC(c->lpVtbl->initialize(c,(Steinberg_FUnknown*)&HOST));
  RC(c->lpVtbl->queryInterface(c,Steinberg_Vst_IAudioProcessor_iid,(void**)&p));CHECK(p);
@@ -63,7 +64,7 @@ static int run(Steinberg_IPluginFactory*f,Memory*state,Memory*save,int run_id){
  for(int offset=0;offset<FRAMES;offset+=256){
   int count=FRAMES-offset<256?FRAMES-offset:256;
   float in[2][256],out[2][256];float*in_p[]={in[0],in[1]},*out_p[]={out[0],out[1]};
-  for(int k=0;k<count;k++){int n=offset+k;in[0][k]=(float)((n*17%511)-255)/256.f;in[1][k]=(float)((n*31%509)-254)/256.f;out[0][k]=out[1][k]=12345.f;}
+  for(int k=0;k<count;k++){int n=offset+k;in[0][k]=provided?provided[n][0]:(float)((n*17%511)-255)/256.f;in[1][k]=provided?provided[n][1]:(float)((n*31%509)-254)/256.f;out[0][k]=out[1][k]=12345.f;}
   struct Steinberg_Vst_AudioBusBuffers ib={0},ob={0};ib.numChannels=ob.numChannels=2;ib.Steinberg_Vst_AudioBusBuffers_channelBuffers32=in_p;ob.Steinberg_Vst_AudioBusBuffers_channelBuffers32=out_p;
   struct Steinberg_Vst_ProcessData d={0};d.processMode=OFF;d.symbolicSampleSize=F32;d.numSamples=count;d.numInputs=d.numOutputs=1;d.inputs=&ib;d.outputs=&ob;
   RC(p->lpVtbl->process(p,&d));
@@ -86,7 +87,10 @@ static int probe(char*port_text){
 }
 int main(int argc,char**argv){
  if(argc==3&&!strcmp(argv[1],"probe-denials"))return probe(argv[2]);
- CHECK(argc==2);CHECK(!strcmp(argv[1],"proof")||!strcmp(argv[1],"fail-after-output")||!strcmp(argv[1],"timeout-after-output"));
+ CHECK(argc==2);
+ const bool native_copy=!strcmp(argv[1],"copy")||!strcmp(argv[1],"copy-fail")||!strcmp(argv[1],"copy-timeout");
+ CHECK(native_copy||!strcmp(argv[1],"proof")||!strcmp(argv[1],"fail-after-output")||!strcmp(argv[1],"timeout-after-output"));
+ if(native_copy)CHECK(fread(copy_input,1,sizeof(copy_input),stdin)==sizeof(copy_input)&&fgetc(stdin)==EOF);
  // Exact known bundle relative to sandbox-pinned cwd; no scan or argument paths.
  char cwd[4096],bundle_path[4096];CHECK(getcwd(cwd,sizeof(cwd)));
  CHECK(snprintf(bundle_path,sizeof(bundle_path),"%s/GainProof.vst3",cwd)<sizeof(bundle_path));
@@ -101,11 +105,14 @@ int main(int argc,char**argv){
  struct Steinberg_PClassInfo ci;RC(f->lpVtbl->getClassInfo(f,0,&ci));CHECK(SAME(ci.cid,CID)&&!strcmp(ci.category,"Audio Module Class"));
  Memory desired={{&STREAM},1,{'C','S','G','1',2,0,0,0},0,8};
  Memory saved={{&STREAM},1,{0},0,0};
- CHECK(run(f,NULL,NULL,0)==0);CHECK(run(f,&desired,&saved,1)==0);CHECK(run(f,&saved,NULL,2)==0);
- CHECK(!memcmp(saved.bytes,desired.bytes,8));CHECK(!memcmp(outputs[1],outputs[2],sizeof(outputs[1])));
+ if(native_copy)CHECK(run(f,&desired,&saved,0,copy_input)==0);
+ else{CHECK(run(f,NULL,NULL,0,NULL)==0);CHECK(run(f,&desired,&saved,1,NULL)==0);CHECK(run(f,&saved,NULL,2,NULL)==0);
+   CHECK(!memcmp(outputs[1],outputs[2],sizeof(outputs[1])));}
+ CHECK(!memcmp(saved.bytes,desired.bytes,8));
  CHECK(f->lpVtbl->release(f)==0);CHECK(exit_module());CFBundleUnloadExecutable(bundle);CFRelease(bundle);
- CHECK(fwrite(saved.bytes,1,8,stdout)==8&&fwrite(outputs,1,sizeof(outputs),stdout)==sizeof(outputs));CHECK(fflush(stdout)==0);
- if(!strcmp(argv[1],"fail-after-output"))_exit(73);
- if(!strcmp(argv[1],"timeout-after-output")){struct timespec t={8,0};nanosleep(&t,NULL);_exit(74);}
+ const size_t output_size=native_copy?sizeof(outputs[0]):sizeof(outputs);
+ CHECK(fwrite(saved.bytes,1,8,stdout)==8&&fwrite(outputs,1,output_size,stdout)==output_size);CHECK(fflush(stdout)==0);
+ if(!strcmp(argv[1],"fail-after-output")||!strcmp(argv[1],"copy-fail"))_exit(73);
+ if(!strcmp(argv[1],"timeout-after-output")||!strcmp(argv[1],"copy-timeout")){struct timespec t={8,0};nanosleep(&t,NULL);_exit(74);}
  return 0;
 }

@@ -3643,6 +3643,12 @@
   window.CutStudioAAFExport?.mount(()=>project);
   window.CutStudioAAFRelink?.mount({getProject:()=>project,safeToChange,loadProject,notify,json});
   window.CutStudioExchange?.mount({api,json,notify,getProject:()=>project,loadProject,safeToChange});
+  window.CutStudioFixedVst3?.mount({api,json,notify,getProject:()=>project,
+    addAsset:(asset,id)=>{
+      if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
+      mutate(()=>project.assets.push(asset));return true;
+    }
+  });
   window.CutStudioAppleEQ?.mount({api,json,notify,getProject:()=>project,
     addAsset:(asset,id)=>{
       if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
