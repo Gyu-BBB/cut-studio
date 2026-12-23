@@ -5156,6 +5156,43 @@ class ApprovedPngImportReceipt(TypedDict):
     height: int
 
 
+VFRMapFrame=Annotated[int,Field(strict=True,ge=0,le=108000)]
+VFRMapQuery=Annotated[list[VFRMapFrame],Field(min_length=1,max_length=8)]
+VFRMapTime=Annotated[str,Field(strict=True,pattern=r'^[0-9]{1,13}(?:/[1-9][0-9]{0,12})?$',max_length=27)]
+
+
+class VFRFrameMapArguments(TypedDict):
+    project_id: ProjectId
+    clip_id: ProjectId
+    asset_id: ProjectId
+    expected_revision: Revision
+    query_frames: VFRMapQuery
+
+
+class VFRFrameMapPoint(TypedDict):
+    timelineFrame: VFRMapFrame
+    sourceTime: VFRMapTime
+    sourceFrameIndex: Annotated[int,Field(strict=True,ge=0,le=1799)]
+    videoPts: VFRMapTime
+    videoNext: VFRMapTime
+
+
+class VFRFrameMapReceipt(TypedDict):
+    kind: Literal['approved_vfr_frame_map']
+    fps: int
+    videoPresentationSamples: Annotated[int,Field(strict=True,ge=2,le=1800)]
+    videoInitialOffset: VFRMapTime
+    videoDuration: VFRMapTime
+    variableIntervals: Literal[True]
+    points: Annotated[list[VFRFrameMapPoint],Field(min_length=1,max_length=8)]
+    sourceDigestVerified: Literal[True]
+    containerTimingOnly: Literal[True]
+    mediaDecoded: Literal[False]
+    audioSyncCertified: Literal[False]
+    physicalContactGroundTruth: Literal[False]
+    renderSubmitted: Literal[False]
+
+
 class SourceTechnicalArguments(TypedDict):
     project_id: ProjectId
     asset_id: ProjectId
@@ -5939,6 +5976,8 @@ class ScopedToolServer(MCPServer):
             ApprovedProxyOriginalArguments.__required_keys__, 'INVALID_PROXY_ORIGINAL_ARGUMENTS'),
         'apply_approved_png_sequence': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_SEQUENCE_ARGUMENTS'),
+        'inspect_approved_vfr_frame_map': (TypeAdapter(VFRFrameMapArguments),
+            VFRFrameMapArguments.__required_keys__, 'INVALID_VFR_FRAME_MAP_ARGUMENTS'),
         'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
@@ -6644,6 +6683,7 @@ def create_server(
     allow_proxy_original=False,
     allow_proxy_selection=False,
     allow_preview_recovery=False,
+    allow_vfr_frame_map=False,
     allow_source_technical=False,
     allow_speed_curve_map=False,
     allow_brush_pressure=False,
@@ -6948,6 +6988,7 @@ def create_server(
         allow_proxy_original,
         allow_proxy_selection,
         allow_preview_recovery,
+        allow_vfr_frame_map,
         allow_source_technical,
         allow_speed_curve_map,
         allow_brush_pressure,
@@ -7095,6 +7136,7 @@ def create_server(
         'Cut Studio Approved PAT Layout' if allow_pat_layout else
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
+        'Cut Studio Approved VFR Frame Map' if allow_vfr_frame_map else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved Brush Pressure' if allow_brush_pressure else
@@ -7969,6 +8011,17 @@ def create_server(
         def apply_approved_audio_import(approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)])->ApprovedAudioImportReceipt:
             """Register one exact approved 48 kHz PCM16/24 WAV without returning audio contents."""
             try:return store.apply_approved_audio_import(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_vfr_frame_map:
+        from mcp_approved_vfr_frame_map import ApprovedVFRFrameMapStore
+        if not isinstance(store,ApprovedVFRFrameMapStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_vfr_frame_map(project_id:ProjectId,clip_id:ProjectId,asset_id:ProjectId,
+                                            expected_revision:Revision,query_frames:VFRMapQuery)->VFRFrameMapReceipt:
+            """Map bounded saved timeline frames to independently parsed approved original MP4 presentation times; no decode or A/V sync proof."""
+            try:return store.inspect_approved_vfr_frame_map(project_id,clip_id,asset_id,expected_revision,query_frames)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_source_technical:
@@ -10948,6 +11001,8 @@ def main():
     modes.add_argument('--approve-png-sequence',nargs=3,action='append',
                        metavar=('APPROVAL_ID','FPS','SOURCE_SHA256_JSON'),
                        help='Register 2–4 explicitly approved private numbered opaque PNG frames.')
+    modes.add_argument('--approve-vfr-frame-map',nargs=5,action='append',metavar=('PROJECT_ID','CLIP_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
+                       help='Read one exact approved tiny original VFR MP4 timing map; no decoding or render.')
     modes.add_argument('--approve-source-technical',nargs=3,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION'),
                        help='Read only a locally approved registered source technical report.')
@@ -11704,6 +11759,10 @@ def main():
             try:hashes=json.loads(raw)
             except (ValueError,RecursionError):raise ReadFault('INVALID_PNG_SEQUENCE_APPROVAL') from None
             store=ApprovedPngSequenceStore(args.data_root,(token,int(rate),hashes))
+        elif args.approve_vfr_frame_map is not None:
+            from mcp_approved_vfr_frame_map import ApprovedVFRFrameMapStore
+            if len(args.approve_vfr_frame_map)!=1:raise ReadFault('INVALID_VFR_FRAME_MAP_APPROVAL')
+            store=ApprovedVFRFrameMapStore(args.data_root,tuple(args.approve_vfr_frame_map[0]))
         elif args.approve_source_technical is not None:
             from mcp_source_technical import ApprovedSourceTechnicalStore
             if len(args.approve_source_technical)!=1:
@@ -12964,6 +13023,7 @@ def main():
                       allow_proxy_original=args.approve_proxy_original_render is not None,
                       allow_proxy_selection=args.approve_proxy_selection is not None,
                       allow_png_sequence=args.approve_png_sequence is not None,
+                      allow_vfr_frame_map=args.approve_vfr_frame_map is not None,
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_brush_pressure=args.approve_brush_pressure is not None,

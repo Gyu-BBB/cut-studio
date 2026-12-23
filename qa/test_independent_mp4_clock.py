@@ -3,7 +3,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from qa.independent_mp4_clock import read_clock
+from mp4_source_clock import read_clock
 
 def box(tag, payload):
     return struct.pack('>I4s',8+len(payload),tag)+payload

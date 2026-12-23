@@ -31,7 +31,7 @@ function corr(a,b,max=1600){let best={corr:-2,lag:null};
 }
 (async()=>{
  assert.equal(await sha(input),HASH,'Input must match the published source digest');
- const metadata=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-B',path.join(__dirname,'independent_mp4_clock.py'),input],{timeout:10000,maxBuffer:2000000}));
+ const metadata=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-B',path.join(__dirname,'..','mp4_source_clock.py'),input],{timeout:10000,maxBuffer:2000000}));
  const v=metadata.tracks.find(t=>t.handler==='vide'),a=metadata.tracks.find(t=>t.handler==='soun');
  assert.equal(metadata.movieTimescale,720000);assert.equal(metadata.movieDuration,310125888);
  assert.equal(v.mediaTimescale,90000);assert.equal(v.decodeSamples,12731);assert.equal(v.presentationSamples,12731);
