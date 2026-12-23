@@ -4685,6 +4685,30 @@ class NativeRecoveryCopy(NativeRecoveryFields):
     sourceRevision: str
 
 
+class AppleAUCapabilityArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+    effect: Literal['eq','highpass','dynamics']
+
+
+class AppleAUCapability(TypedDict):
+    kind: Literal['approved_apple_au_capability']
+    eligibleSourceCount: Annotated[int,Field(strict=True,ge=0,le=500)]
+    effect: Literal['eq','highpass','dynamics']
+    subtype: Literal['nbeq','hpas','dcmp']
+    manufacturer: Literal['appl']
+    systemManifestVersion: int | None
+    registration: Literal['missing','rejected','verified']
+    isolationPolicy: Literal['legacy-required','process-only','invalid']
+    legacySandboxPrerequisitesPresent: bool
+    available: bool
+    workerExecuted: Literal[False]
+    sandboxEnforcementVerified: Literal[False]
+    thirdPartyHosting: Literal[False]
+    mediaInspected: Literal[False]
+    projectWritten: Literal[False]
+
+
 class ProjectEffectReviewArguments(TypedDict):
     project_id: ProjectId
     expected_revision: Revision
@@ -6255,6 +6279,8 @@ class ScopedToolServer(MCPServer):
             NativeRecoveryArguments.__required_keys__, 'INVALID_NATIVE_RECOVERY_ARGUMENTS'),
         'apply_approved_native_recovery_copy': (TypeAdapter(NativeRecoveryArguments),
             NativeRecoveryArguments.__required_keys__, 'INVALID_NATIVE_RECOVERY_ARGUMENTS'),
+        'get_approved_apple_au_capability': (TypeAdapter(AppleAUCapabilityArguments),
+            AppleAUCapabilityArguments.__required_keys__, 'INVALID_APPLE_AU_CAPABILITY_ARGUMENTS'),
         'inspect_project_effect_recovery': (TypeAdapter(ProjectEffectReviewArguments),
             ProjectEffectReviewArguments.__required_keys__, 'INVALID_PROJECT_EFFECT_REVIEW_ARGUMENTS'),
         'preview_missing_media_relink': (TypeAdapter(MissingRelinkArguments),
@@ -6507,6 +6533,7 @@ def create_server(
     allow_fractional_clock=False,
     allow_nested_structure=False,
     allow_native_recovery_copy=False,
+    allow_apple_au_capability=False,
     allow_project_effect_review=False,
     allow_missing_relink_copy=False,
     allow_av_detach_preview=False,
@@ -6810,6 +6837,7 @@ def create_server(
         allow_fractional_clock,
         allow_nested_structure,
         allow_native_recovery_copy,
+        allow_apple_au_capability,
         allow_project_effect_review,
         allow_missing_relink_copy,
         allow_av_detach_preview,
@@ -7126,6 +7154,7 @@ def create_server(
         'Cut Studio Scoped Native Fractional Clock' if allow_fractional_clock else
         'Cut Studio Scoped Protected Nested Structure' if allow_nested_structure else
         'Cut Studio Approved Native Recovery Copy' if allow_native_recovery_copy else
+        'Cut Studio Scoped Apple AU Capability' if allow_apple_au_capability else
         'Cut Studio Scoped Project Effect Review' if allow_project_effect_review else
         'Cut Studio Approved Missing Media Relink Copy' if allow_missing_relink_copy else
         'Cut Studio Approved AV Detach Copy' if allow_av_detach_copy else
@@ -8523,6 +8552,16 @@ def create_server(
                                                 draft_revision:Revision)->NativeRecoveryCopy:
             """Restore one exactly approved native autosave as a separate saved private project."""
             try:return store.apply_approved_native_recovery_copy(project_id,slot,expected_revision,draft_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_apple_au_capability:
+        from mcp_apple_au_capability import ApprovedAppleAUCapabilityStore
+        if not isinstance(store,ApprovedAppleAUCapabilityStore):raise TypeError('Explicit fixed Apple AU scope required')
+
+        @server.tool(annotations=safety)
+        def get_approved_apple_au_capability(project_id:ProjectId,expected_revision:Revision,effect:Literal['eq','highpass','dynamics'])->AppleAUCapability:
+            """Read exact saved project eligibility metadata and this process's fixed Apple AU preflight; no media or worker execution."""
+            try:return store.assess(project_id,expected_revision,effect)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_project_effect_review:
@@ -11110,6 +11149,8 @@ def main():
     modes.add_argument('--approve-native-recovery-copy',nargs=4,action='append',
                        metavar=('PROJECT','SLOT','SAVED_REVISION','DRAFT_REVISION'),
                        help='Approve one exact owner-private native autosave restoration to a new copy.')
+    modes.add_argument('--scope-apple-au-capability',nargs=3,action='append',metavar=('PROJECT','REVISION','EFFECT'),
+                       help='Read one exact project and fixed Apple AU effect readiness; no worker execution.')
     modes.add_argument('--scope-project-effect-review',nargs=2,action='append',
                        metavar=('PROJECT','REVISION'),help='Scope read-only native open-effect counts to one saved revision.')
     modes.add_argument('--approve-missing-media-relink-copy',nargs=4,action='append',
@@ -12185,6 +12226,10 @@ def main():
             if len(args.approve_native_recovery_copy)!=1:
                 raise ReadFault('INVALID_NATIVE_RECOVERY_APPROVAL')
             store=ApprovedNativeRecoveryStore(args.data_root,tuple(args.approve_native_recovery_copy[0]))
+        elif args.scope_apple_au_capability is not None:
+            from mcp_apple_au_capability import ApprovedAppleAUCapabilityStore
+            if len(args.scope_apple_au_capability)!=1:raise ReadFault('INVALID_APPLE_AU_CAPABILITY_SCOPE')
+            store=ApprovedAppleAUCapabilityStore(args.data_root,tuple(args.scope_apple_au_capability[0]))
         elif args.scope_project_effect_review is not None:
             from mcp_project_effect_review import ProjectEffectReviewStore
             if len(args.scope_project_effect_review)!=1:
@@ -13168,6 +13213,7 @@ def main():
                       allow_fractional_clock=args.scope_native_fractional_clock is not None,
                       allow_nested_structure=args.scope_native_nested_structure is not None,
                       allow_native_recovery_copy=args.approve_native_recovery_copy is not None,
+                      allow_apple_au_capability=args.scope_apple_au_capability is not None,
                       allow_project_effect_review=args.scope_project_effect_review is not None,
                       allow_missing_relink_copy=args.approve_missing_media_relink_copy is not None,
                       allow_av_detach_preview=args.enable_av_detach_preview,

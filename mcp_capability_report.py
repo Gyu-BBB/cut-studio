@@ -307,6 +307,7 @@ MODES=(
     ('--scope-native-fractional-clock',('inspect_native_fractional_clock',),'read_only',True,False,'Exact owner-private native fractional project program timecode including exclusive Out; no source access.'),
     ('--scope-native-nested-structure',('inspect_native_nested_structure',),'read_only',True,False,'Exact protected nested saved graph counts and anonymous frame bounds; no physical source check.'),
     ('--approve-native-recovery-copy',('preview_native_recovery','apply_approved_native_recovery_copy'),'approved_copy_only',True,False,'Restore one owner-private native autosave with exact saved and draft revisions into a private copy; metadata only.'),
+    ('--scope-apple-au-capability',('get_approved_apple_au_capability',),'read_only',True,False,'AUD-10: exact saved project fixed Apple EQ/HiPass/Dynamics eligibility and current-process receipt/policy preflight; no worker execution or generic hosting.'),
     ('--scope-project-effect-review',('inspect_project_effect_recovery',),'read_only',True,False,'Exact saved revision only; technical counts of native open-effect findings, no resource checks or labels.'),
     ('--approve-missing-media-relink-copy',('preview_missing_media_relink','apply_approved_missing_media_relink_copy'),'approved_copy_only',True,False,'One exact missing plain MP4 to registered matching replacement; pinned registration metadata and stat only.'),
     ('--enable-av-detach-preview',('preview_av_detach',),'read_only',False,False,'Preview exact native ordinary video audio detachment into a new linked audio track.'),

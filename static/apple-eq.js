@@ -22,15 +22,29 @@
   };
   const eligibleOriginal=a=>{
     const pcm=a.appleEqPcmSource??{bits:16,frames:a.aafPcmSource?.samples};
-    return a.type==='audio'&&!a.appleEq&&!a.appleHighpass&&!a.appleDynamics&&a.sourceMetadata?.audio?.[0]?.channels===2&&
+    return a.type==='audio'&&a.appleEq==null&&a.appleHighpass==null&&a.appleDynamics==null&&a.sourceMetadata?.audio?.[0]?.channels===2&&
            [16,24].includes(pcm.bits)&&Number.isInteger(pcm.frames)&&pcm.frames>0&&pcm.frames<=480000;
   };
+  function showCapability(node,cap,sourceCount){
+    node.replaceChildren();
+    if(!cap){for(const key of ['registration','isolation','available','sourceCount'])delete node.dataset[key];return;}
+    const en=document.documentElement.lang==='en';
+    node.dataset.registration=cap.registration;
+    node.dataset.isolation=cap.isolationPolicy;
+    node.dataset.available=String(cap.available);
+    node.dataset.sourceCount=String(sourceCount);
+    node.textContent=en?
+      'Fixed Apple worker: '+cap.registration+' · isolation: '+cap.isolationPolicy+' · eligible source metadata: '+sourceCount+' · runtime not tested.':
+      '고정 Apple 작업기: '+({missing:'없음',rejected:'검증 실패',verified:'등록 확인'}[cap.registration]||'확인 불가')+
+      ' · 격리: '+({invalid:'잘못된 설정','legacy-required':'OS 제한 필수','process-only':'개별 프로세스'}[cap.isolationPolicy]||'확인 불가')+
+      ' · 조건에 맞는 원본 메타데이터 '+sourceCount+'개 · 실행 미검증.';
+  }
   const $=id=>document.getElementById('apple-eq-'+id);
   function mount({api,json,getProject,addAsset,notify}){
     mountWavFilter({api,json,getProject,addAsset,notify});
     mountWavFilter({api,json,getProject,addAsset,notify},true);
     const w=()=>strings[document.documentElement.lang==='en'?'en':'ko'];
-    let enabled=false,busy=false,ticket=0,pid=null,state=null,previous=new Map();
+    let enabled=false,busy=false,ticket=0,pid=null,state=null,previous=new Map(),capability=null,sourceCount=0;
     function tell(value){state=value;$('status').textContent=w()[value]??value??'';}
     function controls(){
       $('create').disabled=busy||!enabled||!$('source').value||!$('approved').checked;
@@ -44,14 +58,14 @@
       $('source-label').textContent=t.source;$('center-label').textContent=t.center;$('gain-label').textContent=t.gain;$('note').textContent=t.note;
       $('ack').textContent=t.ack;$('create').textContent=t.create;
       if($('source').options[0])$('source').options[0].textContent=$('source').options.length>1?t.pick:t.none;
-      tell(state);
+      tell(state);showCapability($('capability'),capability,sourceCount);
     }
     $('open').addEventListener('click',async()=>{
       const project=getProject();
       if($('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;enabled=false;busy=true;
       $('approved').checked=false;$('center').value='1000';$('gain').value='-6';
-      const eligible=project.assets.filter(eligibleOriginal);
+      const eligible=project.assets.filter(eligibleOriginal);capability=null;sourceCount=eligible.length;
       $('source').replaceChildren(new Option('', ''),...eligible.map(a=>new Option(a.name,a.id)));
       const originals=new Set(eligible.map(a=>a.id));
       const reuse=project.assets.filter(a=>{
@@ -66,14 +80,15 @@
       labels();tell('checking');controls();$('dialog').showModal();
       try{
         const result=await api('/api/assets/apple-eq');
-        if(current!==ticket)return;
+        if(current!==ticket||!$('dialog').open)return;
+        capability=result;showCapability($('capability'),capability,sourceCount);
         enabled=result.available===true;tell(enabled?null:'missing');
       }catch{if(current===ticket)tell('missing');}
       finally{if(current===ticket){busy=false;controls();}}
     });
     $('close').addEventListener('click',()=>$('dialog').close());
     $('dialog').addEventListener('cancel',e=>{if(busy&&state==='processing')e.preventDefault();});
-    $('dialog').addEventListener('close',()=>{ticket++;busy=false;enabled=false;});
+    $('dialog').addEventListener('close',()=>{if(!$('dialog').open){ticket++;busy=false;enabled=false;}});
     $('approved').addEventListener('change',controls);
     $('previous').addEventListener('change',()=>{
       const saved=previous.get($('previous').value);
@@ -127,7 +142,7 @@
       work:'선택한 WAV 필터 처리 중…',done:'Apple 하이패스 WAV 사본을 추가했어요.',changed:'프로젝트가 달라져 사본을 현재 미디어 목록에 추가하지 않았어요.',
     };
     const words=()=>({...commonWords(),...(dynamics?dwords[document.documentElement.lang==='en'?'en':'ko']:{})});
-    let ticket=0,busy=false,ready=false,pid=null,status='',previous=new Map();
+    let ticket=0,busy=false,ready=false,pid=null,status='',previous=new Map(),capability=null,sourceCount=0;
     function labels(){
       const w=words();
       h('open').textContent=h('heading').textContent=w.title;
@@ -135,7 +150,7 @@
       h('note').textContent=w.note;h('ack').textContent=w.ack;h('create').textContent=w.create;
       h('previous-label').textContent=w.previous;if(h('previous').options[0])h('previous').options[0].textContent=w.fresh;
       if(h('source').options[0])h('source').options[0].textContent=w.pick;
-      h('status').textContent=w[status]??status;
+      h('status').textContent=w[status]??status;showCapability(h('capability'),capability,sourceCount);
     }
     function controls(){
       h('create').disabled=!ready||busy||!h('source').value||!h('approved').checked;
@@ -147,7 +162,7 @@
       if(h('dialog').open||!project||project.assets.length>=500)return;
       const current=++ticket;pid=project.id;ready=false;busy=true;status='check';
       h('approved').checked=false;h('cutoff').value=String(initial);
-      const originals=project.assets.filter(eligibleOriginal), ids=new Set(originals.map(a=>a.id));
+      const originals=project.assets.filter(eligibleOriginal), ids=new Set(originals.map(a=>a.id));capability=null;sourceCount=originals.length;
       h('source').replaceChildren(new Option('',''),...originals.map(a=>new Option(a.name,a.id)));
       const prior=project.assets.filter(a=>{
         const recipe=a[key];
@@ -160,13 +175,13 @@
       controls();h('dialog').showModal();
       try{
         const res=await api('/api/assets/'+prefix);
-        if(current===ticket){ready=res.available===true;status=ready?'':'missing';}
+        if(current===ticket&&h('dialog').open){capability=res;ready=res.available===true;status=ready?'':'missing';}
       }catch{if(current===ticket)status='missing';}
       finally{if(current===ticket){busy=false;controls();}}
     });
     h('close').addEventListener('click',()=>h('dialog').close());
     h('dialog').addEventListener('cancel',ev=>{if(busy&&status==='work')ev.preventDefault();});
-    h('dialog').addEventListener('close',()=>{ticket++;busy=false;ready=false;});
+    h('dialog').addEventListener('close',()=>{if(!h('dialog').open){ticket++;busy=false;ready=false;}});
     h('previous').addEventListener('change',()=>{
       const prior=previous.get(h('previous').value);
       h('source').value=prior?.sourceId??'';

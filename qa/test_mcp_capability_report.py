@@ -151,6 +151,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--scope-native-fractional-clock':('f'*32,'0'*64),
                 '--scope-native-nested-structure':('nest-native-fixture','0'*64),
                 '--approve-native-recovery-copy':('project','a'*32+'-project',rev,rev),
+                '--scope-apple-au-capability':('project',rev,'eq'),
                 '--scope-project-effect-review':('project',rev),
                 '--approve-missing-media-relink-copy':('project','offline-asset','replacement',rev),
                 '--approve-av-detach-copy':('project','clip','v1','{"timeline_start_frame":0,"source_in_frame":3,"source_out_frame_exclusive":12}',rev),

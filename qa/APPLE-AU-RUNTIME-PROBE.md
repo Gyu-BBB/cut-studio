@@ -63,3 +63,31 @@ The standalone policy test exercises the real fixed Apple HiPass before
 attempting a read/write of generated sentinels and a loopback connection
 in an isolated QA-only copy. A direct control verifies those targets are
 accessible without policy. No outside network or user files are probed.
+
+## AUD-10 exact saved project capability query
+
+`--scope-apple-au-capability PROJECT REVISION EFFECT` scopes the official MCP
+`get_approved_apple_au_capability(project_id,expected_revision,effect)` tool
+to one exact saved project revision and one of `eq`, `highpass`, or
+`dynamics`. It returns only native WAV-picker **metadata eligibility** counts
+and the current process's fixed app-owned worker receipt/registration,
+Apple system manifest version, isolation policy, and static availability.
+No registered media or effect output is opened, no worker is executed or
+compiled, no files are installed, and there is no external plugin discovery,
+sandbox enforcement claim or third-party AU/VST3 hosting.
+
+The three native WAV-copy dialogs show the same receipt/policy and eligible
+source count. A valid receipt is not runtime verification; the existing
+explicit generated-signal self-check remains separate. The disposable Mac QA
+checkout intentionally contains no local workers. Actual native UI tests
+register a generated 0.5-second stereo PCM source, compare the exact official
+SDK and native dialog/API readings for all three effects, verify that source
+selection and consent cannot enable a missing worker, and verify unchanged
+project/media/export bytes. No worker installation or runtime claim is made.
+Runtime parity and generic plugin hosting remain separate unverified work.
+
+```sh
+PYTHONPATH=.:qa python -B -m unittest qa.test_mcp_apple_au_capability qa.test_apple_au_preflight
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
+  node qa/test_mcp_apple_au_capability_browser.cjs
+```
