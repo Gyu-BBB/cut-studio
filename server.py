@@ -95,8 +95,7 @@ PROXY_QUEUE_LIMIT=8
 PROXY_HISTORY_LIMIT=16
 PROXY_POOL=ThreadPoolExecutor(max_workers=1,thread_name_prefix='proxy')
 POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix='render')
-MAX_FILE = 4 * 1024**3
-MAX_TIME = 1800.0
+from native_export_limits import MAX_FILE, MAX_TIME, MAX_TRACKS, MAX_CLIPS, MAX_ASSETS, ORDINARY_RENDER_WALL_SECONDS
 
 def slug(text: object, default: str = '새 프로젝트') -> str:
     result = str(text or '').strip()[:80]
@@ -853,7 +852,7 @@ def validate(d, *, isolated_assets=None):
     if fps not in (24,25,30,50,60): raise ValueError('유효하지 않은 프레임 속도예요.')
     tracks={}
     raw_tracks=d.get('tracks')
-    if not isinstance(raw_tracks,list) or not 1<=len(raw_tracks)<=16:raise ValueError('트랙은 1~16개까지 사용할 수 있어요.')
+    if not isinstance(raw_tracks,list) or not 1<=len(raw_tracks)<=MAX_TRACKS:raise ValueError('트랙은 1~16개까지 사용할 수 있어요.')
     for t in raw_tracks:
         if not isinstance(t,dict) or not cleanid(t.get('id')) or t['id'] in tracks or t.get('type') not in ('visual','audio'):
             raise ValueError('트랙 목록이 올바르지 않아요.')
@@ -870,7 +869,7 @@ def validate(d, *, isolated_assets=None):
             if t.get('audioSolo') is True:tracks[t['id']]['audioSolo']=True
     assets={}
     raw_assets=d.get('assets',[])
-    if not isinstance(raw_assets,list) or len(raw_assets)>500: raise ValueError('미디어는 최대 500개까지 사용할 수 있어요.')
+    if not isinstance(raw_assets,list) or len(raw_assets)>MAX_ASSETS: raise ValueError('미디어는 최대 500개까지 사용할 수 있어요.')
     for a in raw_assets:
         aid=a.get('id') if isinstance(a,dict) else None
         if not cleanid(aid):raise ValueError('유효하지 않은 미디어예요.')
@@ -882,7 +881,7 @@ def validate(d, *, isolated_assets=None):
             assets[aid]=asset_public(real)
     clips={}
     raw_clips=d.get('clips',[])
-    if not isinstance(raw_clips,list) or len(raw_clips)>180: raise ValueError('클립은 최대 180개까지 사용할 수 있어요.')
+    if not isinstance(raw_clips,list) or len(raw_clips)>MAX_CLIPS: raise ValueError('클립은 최대 180개까지 사용할 수 있어요.')
     for c in raw_clips:
         if not isinstance(c,dict) or not cleanid(c.get('id')) or c['id'] in clips or c.get('trackId') not in tracks:
             raise ValueError('유효하지 않은 클립 또는 트랙이에요.')
@@ -1858,7 +1857,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if already_cancelled:
                     with contextlib.suppress(ProcessLookupError):proc.terminate()
                     return
-                timer=threading.Timer(ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 120 if stems or measure_program else 1800,proc.kill);timer.daemon=True;timer.start()
+                timer=threading.Timer(ISOLATED_RENDER_WALL_SECONDS if isolated_assets is not None else 120 if stems or measure_program else ORDINARY_RENDER_WALL_SECONDS,proc.kill);timer.daemon=True;timer.start()
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:

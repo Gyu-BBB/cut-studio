@@ -524,3 +524,21 @@ via a separately approved official SDK host. The private 720p30 native
 ProRes4444 outputs agree on all 18 decoded RGBA64 frame hashes and exact
 28,800 stereo PCM24 samples. A separate alpha-plane read checks the
 rise from zero, plateau, and fall at the expected frame boundaries.
+
+### Whole-program native output timing (OUT-04)
+
+`--approve-long-output-plan PROJECT_ID REVISION FORMAT SIZE RATE` enables the
+read-only `inspect_approved_long_output_plan` for exactly that saved project
+revision and chosen native output format, raster size and output rate. Use
+`native` for the project's own size or rate; explicit sizes and rates are the
+ordinary editor's choices. The report uses the same native end-time, output
+cadence and raster sizing and checks saved source-window bounds. It returns the
+aggregate program duration, output frame/sample counts and raster pixel-frames,
+and static native limits (30-minute program/encoder timeout, 4GiB import file,
+track/clip/media counts). These are not a memory, storage or elapsed-time
+estimate or source availability confirmation. No source files, IDs, paths,
+labels, visibility counts, render requests, codec/effect probes or file writes
+are included. Complex variable timing is outside this plan's scope.
+The 600-second 4K30 metadata example is evaluated without any media directory;
+a separate one-second native browser output verifies the chosen 720-square
+24fps profile. No long MCP rendering is enabled.

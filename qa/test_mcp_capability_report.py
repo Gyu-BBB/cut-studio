@@ -122,6 +122,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-mask-track-report':('project','clip','v1',rev),
                 '--approve-speed-curve-map':('project','clip','v1',rev),
                 '--approve-vfr-frame-map':('project','clip','asset',rev,'1'*64),
+                '--approve-long-output-plan':('project',rev,'hevc','native','native'),
                 '--approve-source-technical':('project','asset',rev),
                 '--approve-preview-recovery':('project','asset',rev,'1'*64),
                 '--approve-aaf-offline-export':('a'*32,'fixture','sha256:'+'1'*64,'video','2'*64,'audio','3'*64),

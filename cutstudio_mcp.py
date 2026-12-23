@@ -5224,6 +5224,45 @@ class VFRFrameMapReceipt(TypedDict):
     renderSubmitted: Literal[False]
 
 
+LongOutputFormat=Literal['mp4','hevc','prores422','prores4444Alpha']
+LongOutputSize=Literal['native','1280x720','720x1280','720x720','1920x1080','1080x1920','1080x1080','2560x1440','3840x2160','2160x3840']
+LongOutputRate=Literal['native','24','25','30','50','60','24000/1001','30000/1001','60000/1001']
+
+class LongOutputArguments(TypedDict):
+    project_id: ProjectId
+    expected_revision: Revision
+    format: LongOutputFormat
+    output_size: LongOutputSize
+    output_rate: LongOutputRate
+
+class LongOutputReceipt(TypedDict):
+    kind: Literal['approved_long_output_plan']
+    basis: Literal['saved_native_timing_only']
+    format: LongOutputFormat
+    outputSize: LongOutputSize
+    outputRate: LongOutputRate
+    projectFps: int
+    programFrames: int
+    durationNumerator: int
+    durationDenominator: int
+    outputWidth: int
+    outputHeight: int
+    outputFrames: int
+    outputFps: str
+    nominalAudioSamples: int
+    rasterPixelFrames: int
+    maxProgramSeconds: int
+    maxNativeRenderWallSeconds: int
+    maxImportFileBytes: int
+    maxTracks: int
+    maxClips: int
+    maxAssets: int
+    sourceFilesChecked: Literal[False]
+    codecAvailabilityChecked: Literal[False]
+    effectResourceChecked: Literal[False]
+    renderCreated: Literal[False]
+
+
 class SourceTechnicalArguments(TypedDict):
     project_id: ProjectId
     asset_id: ProjectId
@@ -6009,6 +6048,7 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PNG_SEQUENCE_ARGUMENTS'),
         'inspect_approved_vfr_frame_map': (TypeAdapter(VFRFrameMapArguments),
             VFRFrameMapArguments.__required_keys__, 'INVALID_VFR_FRAME_MAP_ARGUMENTS'),
+        'inspect_approved_long_output_plan': (TypeAdapter(LongOutputArguments),LongOutputArguments.__required_keys__, 'INVALID_LONG_OUTPUT_ARGUMENTS'),
         'inspect_approved_source_technical': (TypeAdapter(SourceTechnicalArguments),
             SourceTechnicalArguments.__required_keys__, 'INVALID_SOURCE_TECHNICAL_ARGUMENTS'),
         'inspect_approved_speed_curve_map': (TypeAdapter(SpeedCurveMapArguments),
@@ -6720,6 +6760,7 @@ def create_server(
     allow_preview_recovery=False,
     allow_vfr_frame_map=False,
     allow_source_technical=False,
+    allow_long_output_plan=False,
     allow_speed_curve_map=False,
     allow_brush_pressure=False,
     allow_bounded_cut_preflight=False,
@@ -7027,6 +7068,7 @@ def create_server(
         allow_preview_recovery,
         allow_vfr_frame_map,
         allow_source_technical,
+        allow_long_output_plan,
         allow_speed_curve_map,
         allow_brush_pressure,
         allow_bounded_cut_preflight,
@@ -7175,6 +7217,7 @@ def create_server(
         'Cut Studio Approved ASE Palette' if allow_ase_palette else
         'Cut Studio Approved Audio Import' if allow_audio_import else
         'Cut Studio Approved VFR Frame Map' if allow_vfr_frame_map else
+        'Cut Studio Approved Long Output Plan' if allow_long_output_plan else
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved Brush Pressure' if allow_brush_pressure else
@@ -8062,6 +8105,16 @@ def create_server(
                                             expected_revision:Revision,query_frames:VFRMapQuery)->VFRFrameMapReceipt:
             """Map bounded saved timeline frames to independently parsed approved original MP4 presentation times; no decode or A/V sync proof."""
             try:return store.inspect_approved_vfr_frame_map(project_id,clip_id,asset_id,expected_revision,query_frames)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_long_output_plan:
+        from mcp_long_output_plan import ApprovedLongOutputPlanStore
+        if not isinstance(store,ApprovedLongOutputPlanStore):raise TypeError('Explicit operator approval required')
+        @server.tool(annotations=safety)
+        def inspect_approved_long_output_plan(project_id:ProjectId,expected_revision:Revision,format:LongOutputFormat,
+                                              output_size:LongOutputSize,output_rate:LongOutputRate)->LongOutputReceipt:
+            """Return only the exact approved whole-program native output timing and static ceilings; never render or inspect source files."""
+            try:return store.inspect(project_id,expected_revision,format,output_size,output_rate)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_source_technical:
@@ -11063,6 +11116,8 @@ def main():
                        help='Register 2–4 explicitly approved private numbered opaque PNG frames.')
     modes.add_argument('--approve-vfr-frame-map',nargs=5,action='append',metavar=('PROJECT_ID','CLIP_ID','ASSET_ID','REVISION','SOURCE_SHA256'),
                        help='Read one exact approved tiny original VFR MP4 timing map; no decoding or render.')
+    modes.add_argument('--approve-long-output-plan',nargs=5,action='append',
+                       metavar=('PROJECT_ID','REVISION','FORMAT','SIZE','RATE'),help='Inspect one exact whole native program output profile; native means project size/rate. No render.')
     modes.add_argument('--approve-source-technical',nargs=3,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','REVISION'),
                        help='Read only a locally approved registered source technical report.')
@@ -11826,6 +11881,10 @@ def main():
             from mcp_approved_vfr_frame_map import ApprovedVFRFrameMapStore
             if len(args.approve_vfr_frame_map)!=1:raise ReadFault('INVALID_VFR_FRAME_MAP_APPROVAL')
             store=ApprovedVFRFrameMapStore(args.data_root,tuple(args.approve_vfr_frame_map[0]))
+        elif args.approve_long_output_plan is not None:
+            from mcp_long_output_plan import ApprovedLongOutputPlanStore
+            if len(args.approve_long_output_plan)!=1:raise ReadFault('INVALID_LONG_OUTPUT_APPROVAL')
+            store=ApprovedLongOutputPlanStore(args.data_root,tuple(args.approve_long_output_plan[0]))
         elif args.approve_source_technical is not None:
             from mcp_source_technical import ApprovedSourceTechnicalStore
             if len(args.approve_source_technical)!=1:
@@ -13096,6 +13155,7 @@ def main():
                       allow_png_sequence=args.approve_png_sequence is not None,
                       allow_vfr_frame_map=args.approve_vfr_frame_map is not None,
                       allow_source_technical=args.approve_source_technical is not None,
+                      allow_long_output_plan=args.approve_long_output_plan is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_brush_pressure=args.approve_brush_pressure is not None,
                       allow_bounded_cut_preflight=args.approve_bounded_cut_preflight is not None,
