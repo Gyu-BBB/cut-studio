@@ -5151,6 +5151,45 @@ class MaskTrackReportReceipt(TypedDict):
     filesVerified: Literal[False]
 
 
+SnapMilliFrame=Annotated[int,Field(ge=-108000000,le=108000000,strict=True)]
+SnapPlayhead=Annotated[int,Field(ge=0,le=108000000,strict=True)]
+SnapZoom=Annotated[int,Field(ge=25,le=200,strict=True)]
+
+
+class SnapPlacementArguments(SpeedCurveMapArguments):
+    candidate_milli_frame: SnapMilliFrame
+    playhead_milli_frame: SnapPlayhead
+    zoom_pixels_per_second: SnapZoom
+    snap_enabled: ExactBoolean
+    shift_bypass: ExactBoolean
+
+
+class SnapPlacementMatch(TypedDict):
+    kind: Literal['origin','playhead','clip_start','clip_end']
+    clipId: str | None
+    frame: int
+
+
+class SnapPlacementReceipt(TypedDict):
+    projectId: ProjectId
+    revision: Revision
+    clipId: ProjectId
+    trackId: ProjectId
+    fps: int
+    candidateMilliFrame: SnapMilliFrame
+    playheadMilliFrame: SnapPlayhead
+    zoomPixelsPerSecond: SnapZoom
+    snapEnabled: bool
+    shiftBypass: bool
+    toleranceSeconds: float
+    boundaryCount: int
+    snappedFrame: int
+    plannedStartFrame: int
+    match: SnapPlacementMatch | None
+    basis: Literal['saved_timeline_explicit_view_inputs']
+    filesVerified: Literal[False]
+
+
 class ApprovedAafImportReceipt(TypedDict):
     ok: Literal[True]
     kind: Literal['approved_aaf_offline_import']
@@ -5536,6 +5575,8 @@ class ScopedToolServer(MCPServer):
             SpeedCurveMapArguments.__required_keys__, 'INVALID_SPEED_CURVE_MAP_ARGUMENTS'),
         'inspect_approved_mask_track_report': (TypeAdapter(MaskTrackReportArguments),
             MaskTrackReportArguments.__required_keys__, 'INVALID_MASK_TRACK_REPORT_ARGUMENTS'),
+        'inspect_approved_snap_placement': (TypeAdapter(SnapPlacementArguments),
+            SnapPlacementArguments.__required_keys__, 'INVALID_SNAP_PLACEMENT_ARGUMENTS'),
         'queue_approved_proxy_batch': (TypeAdapter(ApprovedProxyBatchQueueArguments),
             ApprovedProxyBatchQueueArguments.__required_keys__, 'INVALID_PROXY_BATCH_ARGUMENTS'),
         'start_approved_proxy_batch': (TypeAdapter(ApprovedProxyBatchIdArguments),
@@ -6169,6 +6210,7 @@ def create_server(
     allow_source_technical=False,
     allow_speed_curve_map=False,
     allow_mask_track_report=False,
+    allow_snap_placement=False,
     allow_psd_raster_layers=False,
     allow_psd16_layer=False,
     allow_psb_composite=False,
@@ -6445,6 +6487,7 @@ def create_server(
         allow_source_technical,
         allow_speed_curve_map,
         allow_mask_track_report,
+        allow_snap_placement,
         allow_psd_raster_layers,
         allow_psd16_layer,
         allow_psb_composite,
@@ -6581,6 +6624,7 @@ def create_server(
         'Cut Studio Approved Source Technical Report' if allow_source_technical else
         'Cut Studio Approved Speed Curve Map' if allow_speed_curve_map else
         'Cut Studio Approved Mask Track Report' if allow_mask_track_report else
+        'Cut Studio Approved Snap Placement' if allow_snap_placement else
         'Cut Studio Approved Offline AAF Import' if allow_aaf_import else
         'Cut Studio Approved FCP 7 Relink Import' if allow_fcp7_import else
         'Cut Studio Approved FCP 7 Relink Export' if allow_fcp7 else
@@ -7314,6 +7358,21 @@ def create_server(
                                               expected_revision:Revision)->MaskTrackReportReceipt:
             """Read one approved saved native rectangle track path and manual corrections without opening media."""
             try:return store.inspect_approved_mask_track_report(project_id,clip_id,track_id,expected_revision)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_snap_placement:
+        from mcp_snap_placement import ApprovedSnapPlacementStore
+        if not isinstance(store,ApprovedSnapPlacementStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def inspect_approved_snap_placement(project_id:ProjectId,clip_id:ProjectId,track_id:ProjectId,
+                                              expected_revision:Revision,candidate_milli_frame:SnapMilliFrame,
+                                               playhead_milli_frame:SnapPlayhead,zoom_pixels_per_second:SnapZoom,
+                                               snap_enabled:ExactBoolean,shift_bypass:ExactBoolean)->SnapPlacementReceipt:
+            """Read one approved saved native same-track move snap geometry without opening media."""
+            try:return store.inspect_approved_snap_placement(project_id,clip_id,track_id,expected_revision,candidate_milli_frame,
+                                                                 zoom_pixels_per_second=zoom_pixels_per_second,playhead_milli_frame=playhead_milli_frame,
+                                                                 snap_enabled=snap_enabled,shift_bypass=shift_bypass)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_aaf_import:
@@ -10130,6 +10189,9 @@ def main():
     modes.add_argument('--approve-mask-track-report',nargs=4,action='append',
                        metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
                        help='Read only a locally approved saved native rectangle track path and manual corrections.')
+    modes.add_argument('--approve-snap-placement',nargs=4,action='append',
+                       metavar=('PROJECT_ID','CLIP_ID','TRACK_ID','REVISION'),
+                       help='Read only a locally approved saved native same-track move snap geometry.')
     modes.add_argument('--approve-proxy-batch',nargs=6,action='append',
                        metavar=('PROJECT_ID','REVISION','ASSET_A','SHA_A','ASSET_B','SHA_B'),
                        help='Approve one held two-source proxy batch with private exact digests.')
@@ -10837,6 +10899,11 @@ def main():
             if len(args.approve_mask_track_report)!=1:
                 raise ReadFault('INVALID_MASK_TRACK_REPORT_APPROVAL')
             store=ApprovedMaskTrackReportStore(args.data_root,tuple(args.approve_mask_track_report[0]))
+        elif args.approve_snap_placement is not None:
+            from mcp_snap_placement import ApprovedSnapPlacementStore
+            if len(args.approve_snap_placement)!=1:
+                raise ReadFault('INVALID_SNAP_PLACEMENT_APPROVAL')
+            store=ApprovedSnapPlacementStore(args.data_root,tuple(args.approve_snap_placement[0]))
         elif args.approve_proxy_batch is not None:
             from mcp_approved_proxy_batch import ApprovedProxyBatchStore
             if len(args.approve_proxy_batch)!=1:raise ReadFault('INVALID_PROXY_BATCH_APPROVAL')
@@ -12018,6 +12085,7 @@ def main():
                       allow_source_technical=args.approve_source_technical is not None,
                       allow_speed_curve_map=args.approve_speed_curve_map is not None,
                       allow_mask_track_report=args.approve_mask_track_report is not None,
+                      allow_snap_placement=args.approve_snap_placement is not None,
                       allow_proxy_batch=args.approve_proxy_batch is not None,
                       allow_short_proxy=args.approve_short_proxy is not None,
                       allow_preview_recovery=args.approve_preview_recovery is not None,

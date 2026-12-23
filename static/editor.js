@@ -1422,18 +1422,9 @@
   function desiredExtent() {return Math.max(20,Math.ceil((Math.max(anim(),...(project.markers||[]).map(m=>m.time),project.exportRange?.out||0)+3)/5)*5,Math.ceil((($('timeline-scroll')?.clientWidth||700)-HEADER)/zoom));}
   function cutAt(event,line) {return frame(limit((event.clientX-line.getBoundingClientRect().left)/zoom,0,UPPER_TIME));}
   function snapTo(target,exclude=null,bypass=false,companion=null){
-    // Quantization is mandatory even when magnetic alignment is off or bypassed.
-    if(!snapEnabled||bypass)return frame(Math.max(0,target));
-    let nearest=target, best=Math.min(.17,8/zoom);
-    const consider=value=>{
-      const distance=Math.abs(value-target);
-      if(distance<best){best=distance;nearest=value;}
-    };
-    consider(0);consider(playhead);
-    for(const c of project.clips)if(c.id!==exclude&&c.id!==companion){
-      consider(c.start);consider(c.start+c.duration);
-    }
-    return frame(Math.max(0,nearest));
+    const geometry=window.CutStudioTimelineSnap;
+    const rows=snapEnabled&&!bypass?geometry.candidates(project.clips,playhead,exclude,companion):[];
+    return geometry.plan(target,project.fps,zoom,snapEnabled,bypass,rows).frame/project.fps;
   }
   function refreshSnapToggle(){
     const toggle=$('timeline-snap');
