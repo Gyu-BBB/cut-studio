@@ -103,6 +103,9 @@ def snapshot_revision(project):
 def _snapshot(raw, ident, *, include_project=False):
     try:project=json.loads(raw.decode('utf-8'),object_pairs_hook=_pairs,parse_constant=_unknown_constant)
     except (ValueError,RecursionError,UnicodeError):_fault('INVALID_PROJECT')
+    from mask_extent_workbench import reject_ordinary
+    try:reject_ordinary(project)
+    except ValueError:_fault('UNSUPPORTED_EXTENT_WORKBENCH')
     if not isinstance(project,dict) or type(project.get('version')) is not int or project['version']!=1 or project.get('id')!=ident:
         _fault('INVALID_PROJECT')
     # Never describe an incomplete native timeline or authorize edits/render.

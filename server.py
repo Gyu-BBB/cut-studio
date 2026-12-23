@@ -175,6 +175,8 @@ def proxy_path(id_):
 def project_for_relink(id_):
     if not cleanid(id_):raise ValueError('잘못된 프로젝트 ID예요.')
     p=load(PROJECTS/(id_+'.cutstudio.json'))
+    from mask_extent_workbench import reject_ordinary
+    reject_ordinary(p)
     if not isinstance(p,dict) or p.get('id')!=id_ or not isinstance(p.get('assets'),list):
         raise ValueError('프로젝트를 확인하지 못했어요.')
     return nested_project_store.reject(p)
@@ -841,6 +843,8 @@ def browser_video_preview_args(video, audio, width, height, timing_args, *, thre
 
 
 def validate(d, *, isolated_assets=None):
+    from mask_extent_workbench import reject_ordinary
+    reject_ordinary(d)
     if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:
         raise ValueError('분수 프레임 속도의 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
     nested_project_store.reject(d)
@@ -2511,7 +2515,9 @@ class Handler(BaseHTTPRequestHandler):
                 entries=[]
                 for p in sorted(PROJECTS.glob('*.cutstudio.json'),key=lambda p:p.stat().st_mtime,reverse=True):
                     with contextlib.suppress(Exception):
-                        d=nested_project_store.reject(load(p));entries.append({'id':d['id'],'name':d['name'],'updated':p.stat().st_mtime})
+                        d=nested_project_store.reject(load(p))
+                        from mask_extent_workbench import reject_ordinary
+                        reject_ordinary(d);entries.append({'id':d['id'],'name':d['name'],'updated':p.stat().st_mtime})
                 return self.payload(200,{'projects':entries})
             if route=='/api/recovery':
                 with DRAFT_LOCK:
