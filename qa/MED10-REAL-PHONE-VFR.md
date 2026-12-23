@@ -146,3 +146,21 @@ It has **not yet completed the full native render**. A successful
 source-clock comparison would address the worksheet's specific
 continuous-edited-program criteria only; do not claim an acceptance
 result until the full opt-in run passes.
+
+### 2026-12-23 continuous native acceptance result
+
+Actual opt-in run on Apple M1 16 GiB, the same pinned CC BY 4.0 source
+and isolated loopback native application; exit status 0. 315 seconds,
+4 deliberately nonsequential source cuts, 720p30 H.264 + AAC. Independent
+container tables verified all 9,450 exact contiguous output video PTS;
+10 windows (80 picture signatures), including both sides of the three
+cuts, first/last frames and two interior VFR gaps, all matched the expected
+source timestamp (maximum source video timing error 0 s). Eight one-second
+PCM comparisons around the same cut/edge windows showed maximum lag 0
+samples and minimum correlation 0.9992598908291073. Maximum measured
+relative edge A/V timing error 0 s (required ≤ 1 frame). Source hash stayed
+unchanged. Native 5-minute-plus output cut/relative A/V preservation
+worksheet criterion is satisfied. This does not prove the original physical
+capture sync or every output pixel/audio sample; all output PTS and sampled
+windows were tested, not a full decoded-pixel comparison. No original
+footage or output is redistributed.
