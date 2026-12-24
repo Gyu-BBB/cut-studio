@@ -257,6 +257,63 @@ class ProofTests(unittest.TestCase):
             with self.assertRaises(ValueError):p.execute({},'/unapproved','x',approve=False)
         eligible.assert_not_called();launch.assert_not_called()
 
+    def test_initial_execute_guard_keeps_evidence_and_removes_only_owned_tree(self):
+        block=p.ownership.Blocked('before-start','outsideCPU',dict(GOOD,outsideCPU=201))
+        with tempfile.TemporaryDirectory() as td:
+            parent=Path(td).resolve();owned=parent/'owned';owned.mkdir(mode=0o700)
+            neighbor=parent/'unrelated';neighbor.write_bytes(b'untouched')
+            with patch.object(p.sys,'platform','darwin'),patch.object(p.os,'uname',return_value=Mock(machine='arm64')),\
+                 patch.dict(p.os.environ,{p.MODE:'1'}),patch.object(Path,'is_file',return_value=True),\
+                 patch.object(p,'eligible',return_value={}),patch.object(p.tempfile,'mkdtemp',return_value=str(owned)),\
+                 patch.object(p,'checkpoint',side_effect=block),patch.object(p,'recheck_static') as static,\
+                 patch.object(p.subprocess,'Popen') as launch:
+                with self.assertRaises(p.ExecutionFailure) as caught:p.execute({},'ignored','pin',approve=True)
+            exc=caught.exception
+            self.assertEqual(exc.stage,'initial-resource-guard');self.assertEqual(str(exc),'guardBlocked')
+            self.assertEqual(exc.guard_evidence['violatedField'],'outsideCPU');self.assertTrue(exc.cleanup)
+            self.assertFalse(owned.exists());self.assertEqual(neighbor.read_bytes(),b'untouched')
+            static.assert_not_called();launch.assert_not_called()
+
+    def test_bound_eligibility_has_fixed_pin_recompute_equality_stages(self):
+        for final in (False,True):
+            prefix='final' if final else 'initial'
+            for step in ('combined-pin','plan-recompute','combined-equality'):
+                with self.subTest(final=final,step=step),\
+                     patch.object(p.plan,'pinned',return_value=b'{}') as pin,\
+                     patch.object(p.plan,'plan',return_value={}) as plan,\
+                     patch.object(p,'same_report') as equal:
+                    dict(zip(('combined-pin','plan-recompute','combined-equality'),(pin,plan,equal)))[step].side_effect=ValueError('private raw text')
+                    with self.assertRaises(p.ExecutionFailure) as caught:p.eligible({},'unused','x',final=final)
+                    self.assertEqual(caught.exception.stage,prefix+'-'+step)
+                    self.assertEqual(caught.exception.stage_evidence,{'outerFailureClass':'VALIDATION'})
+                    self.assertNotIn('private raw text',str(caught.exception))
+
+    def test_outer_failure_classes_no_private_payload(self):
+        for exc,code in ((PermissionError('private'),'PERMISSION'),(FileNotFoundError('private'),'NOT_FOUND'),
+                         (OSError('private'),'OS_ERROR'),(p.zipfile.BadZipFile('private'),'ZIP'),
+                         (p.subprocess.TimeoutExpired('private',1),'SUBPROCESS'),(RecursionError('private'),'RECURSION'),
+                         (ArithmeticError('private'),'ARITHMETIC'),(KeyError('private'),'KEY'),(TypeError('private'),'TYPE'),
+                         (ValueError('private'),'VALIDATION'),(RuntimeError('private'),'RUNTIME')):
+            failure=p.outer_failure('source-archive',exc)
+            self.assertEqual(failure.stage_evidence,{'outerFailureClass':code})
+            self.assertEqual(str(failure),'outerRefused')
+            self.assertNotIn('private',json.dumps(failure.stage_evidence))
+        with self.assertRaises(ValueError):p.outer_failure('private-stage',ValueError('private'))
+
+    def test_outer_cleanup_failure_overrides_initial_refusal(self):
+        with tempfile.TemporaryDirectory() as td:
+            parent=Path(td).resolve();owned=parent/'owned';owned.mkdir(mode=0o700)
+            with patch.object(p.sys,'platform','darwin'),patch.object(p.os,'uname',return_value=Mock(machine='arm64')),\
+                 patch.dict(p.os.environ,{p.MODE:'1'}),patch.object(Path,'is_file',return_value=True),\
+                 patch.object(p,'eligible',return_value={}),patch.object(p.tempfile,'mkdtemp',return_value=str(owned)),\
+                 patch.object(p,'checkpoint',side_effect=ValueError('source-stage private')),\
+                 patch.object(p.shutil,'rmtree',side_effect=OSError('cleanup private')),\
+                 patch.object(p.subprocess,'Popen') as launch:
+                with self.assertRaises(p.ExecutionFailure) as caught:p.execute({},'ignored','pin',approve=True)
+            self.assertEqual(caught.exception.stage,'owned-cleanup');self.assertFalse(caught.exception.cleanup)
+            self.assertEqual(str(caught.exception),'ownedCleanupUnverified');self.assertTrue(owned.exists())
+            launch.assert_not_called()
+
     def test_guarded_stage_denial_reaps_exact_owned_group_and_no_output_accepted(self):
         proc=Mock(pid=5000,returncode=None)
         group=Mock()

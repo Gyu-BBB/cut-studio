@@ -548,6 +548,29 @@ class ExecutionFailure(RuntimeError):
         self.stage_evidence=stage_evidence
 
 
+OUTER_ERRORS=(ValueError,OSError,TypeError,KeyError,RuntimeError,zipfile.BadZipFile,
+              subprocess.SubprocessError,RecursionError,ArithmeticError)
+OUTER_STAGES=frozenset(('prerequisites','bound-eligibility','initial-combined-pin','initial-plan-recompute',
+    'initial-combined-equality','scratch-create','scratch-initialize','initial-resource-guard',
+    'initial-runtime-static','scratch-containment','source-archive','source-staging','fixture-staging',
+    'renderer-policy','ordinary-render','output-file','verifier-policy','output-clock','output-packets',
+    'video-decode','audio-decode','final-inventory','final-immutable','final-rebind','final-combined-pin',
+    'final-plan-recompute','final-combined-equality','final-runtime-static','final-resource-guard','owned-cleanup'))
+
+
+def outer_failure(stage,exc):
+    """Closed diagnostic vocabulary only; never serialize exception text."""
+    need(stage in OUTER_STAGES,'invalid fixed outer stage')
+    if isinstance(exc,ownership.Blocked):
+        return ExecutionFailure(stage,'guardBlocked',True,exc.evidence)
+    classes=((PermissionError,'PERMISSION'),(FileNotFoundError,'NOT_FOUND'),(OSError,'OS_ERROR'),
+             (zipfile.BadZipFile,'ZIP'),(subprocess.SubprocessError,'SUBPROCESS'),
+             (RecursionError,'RECURSION'),(ArithmeticError,'ARITHMETIC'),(KeyError,'KEY'),(TypeError,'TYPE'),
+             (ValueError,'VALIDATION'),(RuntimeError,'RUNTIME'))
+    code=next((label for kind,label in classes if isinstance(exc,kind)),'OTHER')
+    return ExecutionFailure(stage,'outerRefused',True,None,{'outerFailureClass':code})
+
+
 def guarded_run(stage,cmd,profile,owned,flat,scratch,cap):
     need(stage in WALLS and type(cap)is int and 0<cap<=CAP,'invalid fixed proof stage')
     try:checkpoint(owned,flat,'before-start')
@@ -633,51 +656,72 @@ def immutable_files(root,files):
         need(p.read_bytes()==body,'immutable proof input changed')
 
 
-def eligible(values,combined_report,combined_pin):
-    prior=report_object(plan.pinned(combined_report,combined_pin,plan.REPORT_LIMIT))
-    current=plan.plan(**values,approve=True)
-    same_report(prior,current)
-    return current
+def eligible(values,combined_report,combined_pin,*,final=False):
+    prefix='final' if final else 'initial'
+    stage=prefix+'-combined-pin'
+    try:
+        prior=report_object(plan.pinned(combined_report,combined_pin,plan.REPORT_LIMIT))
+        stage=prefix+'-plan-recompute'
+        current=plan.plan(**values,approve=True)
+        stage=prefix+'-combined-equality'
+        same_report(prior,current)
+        return current
+    except OUTER_ERRORS as exc:
+        raise outer_failure(stage,exc) from None
 
 
 def execute(values,combined_report,combined_pin,*,approve=False):
     need(approve is True and sys.platform=='darwin' and os.uname().machine=='arm64'
          and os.environ.get(MODE)=='1','explicit private ARM64 ordinary proof required')
     need(Path('/usr/bin/sandbox-exec').is_file(),'Seatbelt unavailable')
-    metadata=eligible(values,combined_report,combined_pin)
-    owned=Path(tempfile.mkdtemp(prefix='cut-private-editor-proof-')).resolve()
-    cleanup=True
+    owned=None;cleanup=True
+    stage='bound-eligibility'
     try:
+        metadata=eligible(values,combined_report,combined_pin)
+        stage='scratch-create'
+        owned=Path(tempfile.mkdtemp(prefix='cut-private-editor-proof-'))
+        owned=owned.resolve()
+        stage='scratch-initialize'
         plan.media.owned_dir(owned)
         flat=owned/'sample-empty';flat.mkdir(mode=0o700)
+        stage='initial-resource-guard'
         checkpoint(owned,flat,'before-start')
+        stage='initial-runtime-static'
         pr,fr,py,ff,denied=recheck_static(values,metadata)
+        stage='scratch-containment'
         need(not any(owned.is_relative_to(d) or d.is_relative_to(owned) for d in denied)
              and not any(owned.is_relative_to(d) or d.is_relative_to(owned) for d in (pr,fr)),
              'proof scratch overlaps pinned or denied root')
+        stage='source-archive'
         body=plan.pinned(values['source_zip'],values['source_pin'],plan.SOURCE_LIMIT)
         current=plan.source_identity(body,values['revision'])
         need(current==metadata['sourceArchive'],'source archive changed')
         _,files=plan.source.checked_bytes(body)
+        stage='source-staging'
         app=owned/'app';app.mkdir(mode=0o700)
         scratch=owned/'scratch';scratch.mkdir(mode=0o700)
         for name,payload in sorted(files.items()):new_file(app,name,payload)
+        stage='fixture-staging'
         fixture_files=fixture()
         for name,payload in fixture_files.items():new_file(scratch,name,payload)
         for name in ('tmp','home','data/exports'): (scratch/name).mkdir(mode=0o700,parents=True,exist_ok=True)
+        stage='renderer-policy'
         profile=owned/'policy.sb'
         policy=sandbox_profile(app,files,pr,py,fr,ff,scratch,fixture_files,denied).encode()
         need(0<len(policy)<=PROFILE_CAP,'private sandbox profile cap exceeded')
         new_file(owned,profile.name,policy)
+        stage='ordinary-render'
         raw=guarded_run('ordinary-render',commands(app,scratch,pr,fr)['ordinary-render'],profile,
                         owned,flat,scratch,REPORT_CAP)
         try:check_render(raw)
         except (ValueError,OSError,KeyError,TypeError):
             raise ExecutionFailure('ordinary-render','workerReportRefused',True,None,stage_diagnostic('ordinary-render',owned)) from None
+        stage='output-file'
         try:
             output,output_pin=prepare_verifier_output(scratch)
         except (ValueError,OSError):
             raise ExecutionFailure('output-file','outputInventoryRefused',True,None,{'outputInventoryAccepted':False}) from None
+        stage='verifier-policy'
         verifier=commands(app,scratch,pr,fr,output)
         def read_output(stage,cap):
             # The output becomes read-only in the separate verifier policy.
@@ -689,18 +733,27 @@ def execute(values,combined_report,combined_pin,*,approve=False):
                            verifier_output=output).encode()
         need(0<len(vp)<=PROFILE_CAP,'private verifier sandbox profile cap exceeded')
         new_file(owned,verify_policy.name,vp)
+        stage='output-clock'
         decoded=checked_oracle('output-clock',clock_proof,read_output('output-clock',REPORT_CAP))
+        stage='output-packets'
         checked_oracle('output-packets',packet_audio_proof,read_output('output-packets',REPORT_CAP))
+        stage='video-decode'
         checked_oracle('video-decode',pixel_proof,read_output('video-decode',VIDEO_BYTES))
+        stage='audio-decode'
         checked_oracle('audio-decode',audio_proof,read_output('audio-decode',64*1024),decoded)
+        stage='final-inventory'
         needs_files={str(Path('app')/name) for name in files}|{str(Path('scratch')/name) for name in fixture_files}
         needs_files|={str(output.relative_to(owned)),'policy.sb','verify.sb'}
         needs_files|={stage+suffix for stage in WALLS for suffix in ('.stdout','.stderr')}
         need(set(safe_tree(owned))==needs_files and pinned_output(output)==output_pin
              and not list((scratch/'tmp').iterdir()),'private final stage inventory or output changed')
+        stage='final-immutable'
         immutable_files(app,files);immutable_files(scratch,fixture_files)
-        need(eligible(values,combined_report,combined_pin)==metadata,'pinned proof plan changed')
+        stage='final-rebind'
+        need(eligible(values,combined_report,combined_pin,final=True)==metadata,'pinned proof plan changed')
+        stage='final-runtime-static'
         recheck_static(values,metadata)
+        stage='final-resource-guard'
         checkpoint(owned,flat,'after-exit')
         return {'format':FORMAT,'status':'private_copied_ordinary_render_verified','sourceRevision':metadata['sourceArchive']['revision'],
                 'sourceArchiveSha256':values['source_pin'],'combinedPlanSha256':combined_pin,
@@ -716,12 +769,17 @@ def execute(values,combined_report,combined_pin,*,approve=False):
     except ExecutionFailure as exc:
         cleanup=exc.cleanup
         raise
+    except OUTER_ERRORS as exc:
+        raise outer_failure(stage,exc) from None
     finally:
         # If ownership cleanup was not verified, retain only this owned scratch.
         # No path is exposed in public output and no broad process/files cleanup.
-        if cleanup:
-            shutil.rmtree(owned)
-            need(not owned.exists(),'owned proof scratch removal failed')
+        if owned is not None and cleanup:
+            try:
+                shutil.rmtree(owned)
+                need(not owned.exists(),'owned proof scratch removal failed')
+            except (ValueError,OSError,RuntimeError):
+                raise ExecutionFailure('owned-cleanup','ownedCleanupUnverified',False) from None
 
 
 def main(argv=None):
@@ -741,8 +799,12 @@ def main(argv=None):
                 'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,'stageEvidence':exc.stage_evidence,
                 **{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}
         print(json.dumps(report));return 1
-    except (ValueError,OSError,TypeError,KeyError,RuntimeError,zipfile.BadZipFile,subprocess.SubprocessError,RecursionError,ArithmeticError):
-        print(json.dumps({'format':FORMAT,'status':'blocked','reason':'private ordinary proof prerequisites or verification failed',
+    except OUTER_ERRORS as err:
+        # Only the pre-execution platform/approval gate remains outside the
+        # stage-aware executor. It launches no child or creates no scratch.
+        exc=outer_failure('prerequisites',err)
+        print(json.dumps({'format':FORMAT,'status':'blocked','stage':exc.stage,'reason':str(exc),
+                          'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,'stageEvidence':exc.stage_evidence,
                           **{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}));return 1
     print(json.dumps(report));return 0
 

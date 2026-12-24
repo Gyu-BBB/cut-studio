@@ -222,3 +222,32 @@ packet, pixel and audio oracles remain unchanged.
 This change is pure/source-only; no actual copied runtime or ordinary
 render was started with the new verifier path. Do not interpret its
 presence or pure fixture tests as a successful independent output proof.
+
+
+## Outer refusal diagnostic coverage (source-only)
+
+The actual subsequent ASCII-filename candidate invocation exited early
+with the prior generic `private ordinary proof prerequisites or
+verification failed` reason. It produced no stage or guard evidence; no
+ordinary renderer or output-clock completion can be inferred for this
+attempt. The exact historical reason is unknown.
+
+Static audit found a concrete diagnostic hole: the initial executor
+resource checkpoint was outside `guarded_run`; a legitimate
+`ownership.Blocked` (`RuntimeError`) at that checkpoint was caught by the
+CLI's generic refusal, discarding its sanitized guard evidence. The final
+checkpoint and metadata, scratch and other parent-side verification
+failures were also not assigned explicit phases.
+
+The source-only diagnostic correction labels fixed outer phases for
+combined pin/recomputation/equality, scratch creation/validation, initial
+and final resource checkpoints, copied runtime static rechecks, source
+binding/staging, fixture and policy preparation, and final integrity.
+Expected failures use a closed exception-class label without any raw
+text or paths; an existing resource denial retains the existing sanitized
+guard evidence. Exact owned cleanup remains mandatory, and a failed
+cleanup explicitly refuses with `ownedCleanupUnverified`, never a success
+claim. No sandbox rule, path access, pin, fixture, rendering command,
+resource threshold or verifier oracle changed. These source-only mocked
+checks do not establish why the previous actual invocation was refused.
+No new actual attempt was performed.
