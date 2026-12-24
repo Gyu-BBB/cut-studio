@@ -80,3 +80,56 @@ the corresponding ordinary edited timeline. Those real browser/SDK/host
 checks are **not** claimed by this source-only change. QA-05 remains partial;
 XCH-03 / XCH-04 / XCH-15 / PST-04 completion or MCP route assignments are
 unchanged.
+
+
+## Fixed guarded HTTP-only acceptance candidate
+
+The actual native HTTP check is prepared as a separate source-only QA
+fixture and does not launch Chrome or render a timeline:
+
+    cd /tmp/cut-interchange-163
+    CUT_STUDIO_QA_GUARDED_FCP7_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_fcp7_http
+
+Run from an owned clean isolated worktree directly under `/private/tmp`,
+only at a distinct quiet window. The runner fixes the executable/profile/
+fixture command and rejects non-Mac ARM64, missing opt-in, unavailable
+exact tools or unknown/active user idle. It retains the released resource
+limits, starts a dedicated owned process session under the existing
+kernel loopback-only Seatbelt filter, and requires verified process-group
+and scratch cleanup. Parent/child reserved non-loopback denial and own
+local socket exchange are checked before starting the server. Raw logs and
+private paths are not emitted; proof requires all ordered fixed stages and
+exact typed evidence. No unattended retries or policy relaxation.
+
+The fixture creates two short owned 1280×720 30fps H.264/AAC silent test
+clips (different synthetic colors/visuals, no music or protected media),
+registers them via the actual native HTTP API and uses the already-local
+canonical FCP7 XML helper. The server is bound to a new loopback port with
+an empty private application data folder, no demo seed. It verifies:
+
+* Native canonical linked A/V import is read-only, four reciprocal clips
+  have the exact two source/record ranges per lane, and explicit save plus
+  HTTP reopen returns the same exact graph. Saving adds only that project.
+* Actual negative ordinary and editable-linked HTTP import requests with
+  mismatched OUT each return HTTP 400 and the exact intended reason.
+  Another request names two distinct registered assets through conflicting
+  path-basename and display-name hints; it returns HTTP 400 conflict.
+  Whole bounded private data inventory and file digests remain unchanged.
+* Owned server exits, and parent guard independently drains the owned
+  process session before removing scratch.
+
+An actual pass is **native HTTP-only**, not SDK, Chrome, rendered-frame,
+or Adobe-host evidence. The installed official SDK's local POSIX stdio
+launcher (source inspected in existing environment) explicitly creates a
+new subprocess session using `start_new_session=True`. The released outer
+ownership guard refuses escaped process groups, as intended. This proof
+therefore does not invoke the SDK under that ownership contract, patch the
+SDK, weaken the guard, or substitute a simulated SDK result. Existing
+separate MCP/browser acceptance commands remain unchanged. The result
+always has `nativeMcpGraphExact:false`, `sdkSaveReopen:false`,
+`renderVerified:false`, and `adobeHostVerified:false`.
+
+Only the pure guard/result schema, mutation and exact graph helpers have
+been tested here. No actual media generation, server, renderer, Mac
+sandbox, SDK or browser run was performed by this candidate preparation.
