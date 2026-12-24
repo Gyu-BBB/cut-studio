@@ -32,6 +32,8 @@ STDERR_CAP=64*1024
 STAGES=frozenset(('version-primary','version-secondary','file-denial','loopback-denial',
                  'silent-encode','frame-probe','pixel-decode','python-stub','python-embedded'))
 GUARD_PHASES=frozenset(('before-start','child-active','after-exit'))
+TIMEOUT_PHASES=frozenset(('child-active','pipe-drain-after-exit'))
+TIMEOUT_CLEANUP_SECONDS=2
 GUARD_FIELDS=('outsideCPU','freePercent','rssMiB','outsideWorkers','childNice','diskGiB','stageBytes','maxStageFileBytes')
 
 
@@ -52,6 +54,49 @@ class SmokeGuardBlocked(ValueError):
                        'phase':phase if phase in GUARD_PHASES else 'unknown',
                        'violatedField':field if field in GUARD_FIELDS else 'sampleUnavailable',
                        'sample':cleaned,'sampleAvailable':cleaned is not None}
+
+
+class SmokeTimeout(ValueError):
+    def __init__(self,stage,phase,limit):
+        super().__init__('private runtime smoke timeout')
+        # No output bytes, command arguments, process identifiers, paths,
+        # exception text, return code or arbitrary labels in this evidence.
+        self.evidence={'stage':stage if stage in STAGES else 'unknown',
+                       'phase':phase if phase in TIMEOUT_PHASES else 'unknown',
+                       'deadlineSeconds':limit if type(limit) is int and limit in (5,15) else None,
+                       'ownChildKillRequested':False,'ownChildWaitVerified':False,'parentDescriptorsClosedVerified':False}
+
+    def cleanup(self,proc):
+        # Only this Popen's child may be signalled. If it exited while pipes
+        # were still open, poll/wait proves the direct child was reaped; this
+        # is not proof about descendants or a claim that all pipes drained.
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                self.evidence['ownChildKillRequested']=True
+        except (OSError,ValueError,subprocess.SubprocessError):
+            pass
+        # A separate bounded cleanup wait does not extend the smoke
+        # execution deadline. If exit cannot be established, preserve the
+        # timeout report and explicitly mark cleanup unverified.
+        try:
+            result=proc.wait(timeout=TIMEOUT_CLEANUP_SECONDS)
+            self.evidence['ownChildWaitVerified']=type(result) is int and proc.returncode==result
+        except (OSError,ValueError,subprocess.SubprocessError):
+            pass
+
+    def close_descriptors(self,selector,streams):
+        # Do not let close errors mask a fixed-label timeout or expose raw
+        # exception text; independently attempt every parent descriptor.
+        closed=True
+        try:selector.close()
+        except (OSError,ValueError):closed=False
+        for stream in streams:
+            try:
+                if stream and not stream.closed:stream.close()
+                if stream and not stream.closed:closed=False
+            except (OSError,ValueError):closed=False
+        self.evidence['parentDescriptorsClosedVerified']=closed
 
 
 def evidence_binding(plan_pin,receipt_pin,roots,runtime):
@@ -198,7 +243,7 @@ def guarded_command(runtime,receipt,scratch,roots,role,args,*,stage,input_data=b
                            str(runtime/ROLE_PATHS[role]),*args],cwd=scratch,env=env,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     started=time.monotonic();data={'stdout':bytearray(),'stderr':bytearray()};offset=0
-    selector=selectors.DefaultSelector()
+    selector=selectors.DefaultSelector();timeout_error=None
     try:
         for stream,name in ((proc.stdout,'stdout'),(proc.stderr,'stderr')):
             os.set_blocking(stream.fileno(),False);selector.register(stream,selectors.EVENT_READ,name)
@@ -206,8 +251,11 @@ def guarded_command(runtime,receipt,scratch,roots,role,args,*,stage,input_data=b
             os.set_blocking(proc.stdin.fileno(),False);selector.register(proc.stdin,selectors.EVENT_WRITE,'stdin')
         else:proc.stdin.close()
         while selector.get_map() or proc.poll() is None:
-            need(time.monotonic()-started<=timeout,'private runtime smoke timeout')
-            if proc.poll() is None:guard_checkpoint(scratch,stage,'child-active',proc.pid)
+            running=proc.poll() is None
+            if time.monotonic()-started>timeout:
+                timeout_error=SmokeTimeout(stage,'child-active' if running else 'pipe-drain-after-exit',timeout)
+                raise timeout_error
+            if running:guard_checkpoint(scratch,stage,'child-active',proc.pid)
             for key,_ in selector.select(.1):
                 stream=key.fileobj;label=key.data
                 if label=='stdin':
@@ -224,10 +272,16 @@ def guarded_command(runtime,receipt,scratch,roots,role,args,*,stage,input_data=b
         guard_checkpoint(scratch,stage,'after-exit')
         return subprocess.CompletedProcess([],proc.returncode,bytes(data['stdout']),bytes(data['stderr']))
     finally:
-        if proc.poll() is None:proc.kill();proc.wait()
-        selector.close()
-        for stream in (proc.stdin,proc.stdout,proc.stderr):
-            if stream and not stream.closed:stream.close()
+        try:
+            if timeout_error is not None:timeout_error.cleanup(proc)
+            elif proc.poll() is None:proc.kill();proc.wait()
+        finally:
+            streams=(proc.stdin,proc.stdout,proc.stderr)
+            if timeout_error is not None:timeout_error.close_descriptors(selector,streams)
+            else:
+                selector.close()
+                for stream in streams:
+                    if stream and not stream.closed:stream.close()
 
 
 def require_denied(result,label):
@@ -303,6 +357,9 @@ def main(argv=None):
     try:result=smoke(args.private_runtime,args.plan_file,args.plan_sha256,args.receipt_sha256,args.deny_original_root,approve=args.approve_private_ffmpeg_smoke)
     except SmokeGuardBlocked as exc:
         print(json.dumps({'format':FORMAT,'status':'blocked','reason':str(exc),'resourceGuard':exc.evidence,
+                          'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}));return 1
+    except SmokeTimeout as exc:
+        print(json.dumps({'format':FORMAT,'status':'blocked','reason':str(exc),'timeout':exc.evidence,
                           'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}));return 1
     except (ValueError,OSError,TypeError,KeyError,subprocess.SubprocessError,RecursionError) as exc:
         print(json.dumps({'format':FORMAT,'status':'blocked','reason':str(exc),'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}));return 1

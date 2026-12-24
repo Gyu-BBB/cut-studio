@@ -174,4 +174,98 @@ class GuardDiagnostic(unittest.TestCase):
         self.assertEqual(sampled.call_count,2);launch.assert_called_once();proc.kill.assert_called_once();proc.wait.assert_called_once()
         self.assertTrue(all(x.closed for x in streams))
 
+
+class TimeoutDiagnostic(unittest.TestCase):
+    def fake_child(self,running):
+        # Real parent-owned pipe descriptors, never a spawned child. Keep
+        # output writer peers open to simulate a drain still pending.
+        peers=[];streams=[]
+        for mode in ('wb','rb','rb'):
+            r,w=os.pipe();file,peer=(w,r) if mode=='wb' else (r,w)
+            streams.append(os.fdopen(file,mode));peers.append(peer)
+        self.addCleanup(lambda:[os.close(fd) for fd in peers])
+        self.addCleanup(lambda:[x.close() for x in streams if not x.closed])
+        proc=Mock();proc.stdin,proc.stdout,proc.stderr=streams;proc.pid=12345
+        proc.returncode=-9 if running else 0
+        proc.poll.return_value=None if running else 0
+        proc.wait.return_value=proc.returncode
+        return proc,streams
+
+    def deadline(self,proc,streams,stage,limit,times):
+        selector=Mock();selector.get_map.return_value={'pending':1};selector.select.return_value=[]
+        with patch.object(s,'verify_bytes'),patch.object(s.Path,'is_file',return_value=True),patch.object(s,'guard_checkpoint') as checkpoint,patch.object(s.time,'monotonic',side_effect=times),patch.object(s.selectors,'DefaultSelector',return_value=selector),patch.object(s.subprocess,'Popen',return_value=proc) as launch:
+            with self.assertRaises(s.SmokeTimeout) as caught:
+                s.guarded_command(Path('.'),{'files':{}},Path('.'),[],'ffmpeg',['-version'],stage=stage,timeout=limit)
+        self.assertEqual(str(caught.exception),'private runtime smoke timeout')
+        launch.assert_called_once()
+        self.assertEqual(checkpoint.call_args_list[0].args,(Path('.'),stage,'before-start'))
+        proc.wait.assert_called_once_with(timeout=s.TIMEOUT_CLEANUP_SECONDS)
+        selector.close.assert_called_once()
+        self.assertTrue(all(x.closed for x in streams))
+        self.assertNotIn('12345',json.dumps(caught.exception.evidence))
+        self.assertNotIn('private path',json.dumps(caught.exception.evidence))
+        return caught.exception.evidence,checkpoint
+
+    def test_active_deadline_unchanged_kills_waits_own_child(self):
+        proc,streams=self.fake_child(True)
+        # At exactly 15s the preexisting strict > comparison still allows
+        # the guarded iteration. At 15.01s it fails; never launches anew.
+        evidence,checkpoint=self.deadline(proc,streams,'version-primary',15,[0,15,15.01])
+        self.assertEqual(checkpoint.call_count,2)
+        self.assertEqual(checkpoint.call_args_list[1].args,(Path('.'),'version-primary','child-active',12345))
+        proc.kill.assert_called_once_with()
+        self.assertEqual(evidence,{'stage':'version-primary','phase':'child-active','deadlineSeconds':15,
+                                  'ownChildKillRequested':True,'ownChildWaitVerified':True,'parentDescriptorsClosedVerified':True})
+
+    def test_exit_then_open_pipe_deadline_does_not_signal(self):
+        proc,streams=self.fake_child(False)
+        evidence,checkpoint=self.deadline(proc,streams,'loopback-denial',5,[0,5.01])
+        proc.kill.assert_not_called()
+        checkpoint.assert_called_once()
+        self.assertEqual(evidence,{'stage':'loopback-denial','phase':'pipe-drain-after-exit','deadlineSeconds':5,
+                                  'ownChildKillRequested':False,'ownChildWaitVerified':True,'parentDescriptorsClosedVerified':True})
+
+    def test_cleanup_error_not_misreported_as_reaped_or_leaked(self):
+        proc,streams=self.fake_child(True)
+        proc.kill.side_effect=PermissionError('/private path secret')
+        proc.wait.side_effect=s.subprocess.TimeoutExpired('/private path secret',2)
+        evidence,_=self.deadline(proc,streams,'silent-encode',15,[0,15.1])
+        self.assertFalse(evidence['ownChildKillRequested'])
+        self.assertFalse(evidence['ownChildWaitVerified'])
+        self.assertEqual(evidence['phase'],'child-active')
+
+    def test_wait_must_return_matching_exit_code(self):
+        proc,streams=self.fake_child(True)
+        proc.wait.return_value=None
+        evidence,_=self.deadline(proc,streams,'frame-probe',15,[0,15.1])
+        self.assertTrue(evidence['ownChildKillRequested'])
+        self.assertFalse(evidence['ownChildWaitVerified'])
+
+    def test_descriptor_close_error_reports_unverified_but_never_leaks(self):
+        error=s.SmokeTimeout('frame-probe','child-active',15)
+        selector=Mock();selector.close.side_effect=OSError('/private path secret')
+        stream=Mock();stream.closed=False;stream.close.side_effect=OSError('/private path secret')
+        next_stream=Mock();next_stream.closed=False
+        next_stream.close.side_effect=lambda:setattr(next_stream,'closed',True)
+        error.close_descriptors(selector,(stream,next_stream))
+        self.assertFalse(error.evidence['parentDescriptorsClosedVerified'])
+        stream.close.assert_called_once()
+        next_stream.close.assert_called_once()
+        self.assertNotIn('private path',json.dumps(error.evidence))
+
+    def test_cli_timeout_blocked_fixed_keys_no_raw_evidence(self):
+        error=s.SmokeTimeout('/private path secret','arbitrary stdout text',987654321)
+        out=io.StringIO()
+        with patch.object(s,'smoke',side_effect=error),redirect_stdout(out):
+            self.assertEqual(s.main(['/unused','/unused','0'*64,'0'*64,'--deny-original-root','/unused']),1)
+        report=json.loads(out.getvalue())
+        self.assertEqual(report['reason'],'private runtime smoke timeout')
+        self.assertEqual(report['status'],'blocked')
+        self.assertEqual(report['timeout'],{'stage':'unknown','phase':'unknown','deadlineSeconds':None,
+                                            'ownChildKillRequested':False,'ownChildWaitVerified':False,'parentDescriptorsClosedVerified':False})
+        self.assertFalse(report['independentEditorRuntimeVerified'])
+        self.assertFalse(report['cleanMacVerified'])
+        self.assertFalse(report['redistributionRightsVerified'])
+        self.assertFalse(report['publishingPermitted'])
+
 if __name__=='__main__':unittest.main()

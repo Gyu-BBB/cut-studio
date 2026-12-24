@@ -110,3 +110,53 @@ sandbox profile has not been loosened and no copied command was launched
 while preparing diagnostics. A subsequent quiet guarded attempt can identify
 the actual failure stage without assuming a loader problem or weakening
 policy.
+
+## Distinguish timeout from a resource denial (QA04 remains partial)
+
+A subsequent actual digest-bound attempt reported only
+`private runtime smoke timeout` (exit 1). The separate preflight sample did
+not establish whether startup, a later smoke command or drain of inherited
+pipes caused the timeout. The previous report therefore has **no proven
+timeout stage or loader failure cause**. It is not a successful runtime
+report and cannot satisfy the offline editor planner.
+
+The timeout now has fixed, bounded `timeout` evidence in addition to the
+unchanged blocked reason:
+
+- `stage`: the command's existing fixed stage label.
+- `phase`: `child-active` if the direct child was running at the deadline,
+  or `pipe-drain-after-exit` if it had exited but the parent was still
+  waiting for pipe events.
+- `deadlineSeconds`: the existing 15-second command or 5-second loopback
+  deadline. The strict elapsed-time comparison and resource limits are
+  unchanged. No additional smoke execution time is granted.
+- `ownChildKillRequested`: true only if a signal was requested successfully
+  through the launched Popen object. A direct child already exited is not
+  signalled.
+- `ownChildWaitVerified`: true only if the direct child's exit was confirmed
+  through wait and the matching Popen return code. A separate two-second
+  cleanup-only wait after the deadline is bounded; failure does not trigger
+  retry and remains unverified.
+- `parentDescriptorsClosedVerified`: true only if closing the parent selector
+  and each parent pipe completed and the pipe descriptors are closed.
+
+Unknown labels/limits are sanitized. The report does not expose output
+bytes, stderr, exception text, command paths, arguments, PIDs or numeric
+exit codes. It remains a blocked report (exit 1) even if cleanup succeeds.
+A direct-child wait is **not** proof of all possible descendants or that
+pipe drain completed. If either cleanup verification is false, stop and
+investigate the exact owned run before any separate quiet-window attempt;
+do not signal unrelated processes or broaden sandbox policy to make it run.
+
+Static metadata-only inspection of the already prepared plan found that both
+copied entry images declare 80 direct load commands (one dyld command,
+79 dylib commands), including 57 relocated loader-relative references and
+15 system frameworks. AVFoundation, VideoToolbox, Metal, OpenGL, AppKit,
+CoreGraphics and CoreServices are among the framework links. This establishes
+a relatively broad static startup dependency graph; it does not establish
+which library initialized, whether a Mach service was requested, or why the
+actual smoke timed out. No subprocess execution, Mach-service permission,
+file write permission, network permission, resource threshold, deadline,
+or copied-runtime receipt was modified during this source-only review.
+The tests simulate Popen/pipes/time and cleanup failures; they never execute
+the copied tools. Actual quiet-window verification remains open.
