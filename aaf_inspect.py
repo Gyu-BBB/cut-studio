@@ -200,6 +200,7 @@ def offline_document(aaf2,p,*,bindings=False):
         identity={}
         trailing={}
         direct=[]
+        wrapped={}
         seen={uid(composition.mob_id)}
         lanes=[(picture,'video','Picture',fps)]
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
@@ -222,13 +223,31 @@ def offline_document(aaf2,p,*,bindings=False):
                 check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*limits[key])
                 parts=list(seq.components)
             sources={}
+            def source_segment(segment,child_type,stage,source_key):
+                # Ordinary source-reference chain only: an exact one-item
+                # Sequence is equivalent to its child, without an offset or
+                # any timing operation. Refuse authored wrapper/child metadata
+                # that the canonical native writer would silently drop.
+                if not paired_stereo and type(segment) is c.Sequence:
+                    check(segment.media_kind==kind and len(segment.components)==1 and
+                          set(segment.keys())<={'ObjClass','DataDefinition','Length','Components'})
+                    child=segment.components[0]
+                    check(type(child) is child_type and child.media_kind==kind and
+                          bounded(segment.length,1)==bounded(child.length,1))
+                    allowed={'ObjClass','DataDefinition','Length'}
+                    if child_type is c.SourceClip:allowed|={'SourceID','SourceMobSlotID','StartTime'}
+                    check(set(child.keys())<=allowed)
+                    wrapped.setdefault(source_key,[]).append(stage)
+                    return child
+                return segment
             def source_record(cut,ref):
                 master=cut.mob
                 check(type(master) is m.MasterMob and len(master.slots)==1 and uid(master.mob_id) not in seen)
                 seen.add(uid(master.mob_id))
                 ms=master.slots[0]
                 check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
-                link=ms.segment
+                source_key=f'{key}-{len(sources)+1}'
+                link=source_segment(ms.segment,c.SourceClip,'master',source_key)
                 clean_source_clip(link,kind)
                 check(link.start==0)
                 source=link.mob
@@ -240,7 +259,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 prop=desc.get('Locator')
                 check(prop is None or len(prop)==0)
                 check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
-                terminal=ss.segment
+                terminal=source_segment(ss.segment,c.Filler,'source',source_key)
                 check(type(terminal) is c.Filler and terminal.media_kind==kind)
                 full=bounded(terminal.length,1)
                 check(link.length==full)
@@ -329,6 +348,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 **({'compositionStartFrame':start} if start else {}),
                 **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
                 **({'directSourceClipLanes':direct} if direct else {}),
+                **({'sourceSequenceWrappers':wrapped} if wrapped else {}),
                 **({'referenceBindings':identity} if set(identity)=={'video','audio'} else {})}
 
 
