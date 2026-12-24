@@ -571,5 +571,11 @@ are included. Full 600-second QA03 acceptance remains outstanding.
 Eight focused tests passed, including real isolated loopback default refusal,
 conflicting flags, missing QA flag, authority and schema rejection. The 720p
 MCP real browser regression passed (one SDK step, explicit SDK finalize,
-90-frame and PCM parity, reopen and unchanged source). Integrated 4K media
-route acceptance must be established separately before release.
+90-frame and PCM parity, reopen and unchanged source). A subsequent quiet-window integration replay passed: with the synthetic
+certified checkpoint copied into a fresh private temporary store, the
+integrated native download recertified existing chunks and matched the
+previous verified output SHA and size exactly. The source and historical
+checkpoint remained unchanged. No fresh 4K encode was asserted.
+The full integrated regression ran 861 tests, 858 passed/3 skipped; two
+existing pinned PSD negatives then passed independently (860 unique tests
+passed/one optional fixture skipped).
