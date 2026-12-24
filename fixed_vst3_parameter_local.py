@@ -26,7 +26,12 @@ FAILED='선택형 VST3 작업기 검증에 실패했어요. 원본과 프로젝�
 INPUT=fixed.INPUT
 ARTIFACTS=set(fixed.PINS)
 # Filled only after actual new host build+PCM certification. Empty refuses.
-PINS={}
+PINS={
+    'GainProof.vst3/Contents/Info.plist': 'fd37b4390bbe9ebbd4afddebd281ca2394d8bebde553d0aa6c4f1d94e3ecf524',
+    'GainProof.vst3/Contents/MacOS/GainProof': '838ec625bf2d3ececefb9b60db135787c49b524ada2cadc80f5f4004031ed368',
+    'GainProof.vst3/Contents/_CodeSignature/CodeResources': '6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b',
+    'HostProof': 'e51bfba0ce665208d80b49a61a890f490cba802b35bef363e4bf93a61d6eafa1',
+}
 
 
 def checked_step(step):

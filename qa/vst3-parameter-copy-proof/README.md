@@ -64,3 +64,8 @@ Pure unit tests check source pins/oracles, unconfigured gates, typed
 selection, mocked worker PCM verifier and exact replay/rejection,
 and existing marker package refusal. They are not native proof. AUD10
 remains partial.
+
+
+### Actual standalone proof (2026-12-24)
+
+The no-registration build/probe passed with the exact previously reviewed SDK header and notice, four artifact SHA-256 values now pinned only in the new module, four static gain steps of 24,000 stereo frames with independent exact PCM and CSG1 states, malformed input refused, failure/timeout rejected and deterministic retry. The separate old queue proof and strict isolation also passed. Native registration/UI proof is a separate next verification.
