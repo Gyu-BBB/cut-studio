@@ -3001,7 +3001,7 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_visible_title_copy.dispatch(self,store_media)
             if self.path=='/api/psd/vector-rectangle':
                 import psd_vector_rectangle
-                return psd_vector_rectangle.dispatch(self,store_media)
+                return psd_vector_rectangle.dispatch(self,store_media,MEDIA)
             if self.path=='/api/psd/smart-raster':
                 import psd_smart_raster
                 return psd_smart_raster.dispatch(self,store_media,FFMPEG)

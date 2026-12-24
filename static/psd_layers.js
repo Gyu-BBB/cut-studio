@@ -73,7 +73,7 @@
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
       folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
       vectorMaskButton.textContent=en()?'Import PSD vector rectangle':'PSD 벡터 사각형 가져오기';
-      vectorMaskButton.title=en()?'Single simple vector rectangle on a matching blank canvas; no concealed pixels':'같은 크기의 빈 캔버스, 숨겨진 픽셀이 없는 단순 벡터 사각형만';
+      vectorMaskButton.title=en()?'Simple vector rectangle, optionally above a solid raster background, on a matching blank canvas; no concealed pixels':'같은 크기의 빈 캔버스에서 단순 벡터 사각형과 선택적 단색 래스터 배경, 숨겨진 픽셀 없음';
       titleCopyButton.textContent=en()?'Copy visible PSD text to native title':'PSD 보이는 문자 제목 사본 만들기';
       titleCopyButton.title=en()?'Experimental synthetic CUT glyph profile only; source raster stays visible, native title starts hidden.':'실험용 CUT 글자 패턴만 지원: 원본 래스터 표시 유지, 새 제목은 처음 숨김';
       smartButton.textContent=en()?'Import PSD embedded PNG':'PSD 내장 PNG 가져오기';
@@ -265,12 +265,13 @@
       if(mode==='invert-adjustment'&&(room<2||ctx.hasAdjustment)){notify(en()?'Open a timeline with two free tracks and no existing adjustment.':'트랙 두 개를 추가할 수 있고 기존 조정이 없는 타임라인을 열어 주세요.',true);return;}
       if(room<(mode==='visible-title-copy'?2:1)){notify(label().room,true);return;}
       const qhd=ctx.width===2560&&ctx.height===1440,psbMiB=qhd?32:24;
-      if(file.size>(['invert-adjustment','smart-raster','vector-rectangle','visible-title-copy'].includes(mode)?8:mode==='masked-blend'?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='smart-raster'?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
+      if(file.size>(mode==='vector-rectangle'?12:['invert-adjustment','smart-raster','visible-title-copy'].includes(mode)?8:mode==='masked-blend'?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='vector-rectangle'?(en()?'Vector rectangle PSD is limited to 12 MiB.':'벡터 사각형 PSD는 12 MiB까지만 지원해요.'):mode==='smart-raster'?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):mode==='masked-blend'?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
           (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&(mode!=='invert-adjustment'||!now.hasAdjustment&&now.tracks<=14)&&
           (!['vector-rectangle','visible-title-copy'].includes(mode)||!now.hasAdjustment)&&
+          (mode!=='vector-rectangle'||(now.tracks===ctx.tracks&&now.assets===ctx.assets&&now.clips===ctx.clips))&&
           (!['blend-pair','folder-children','psb-layers','rgb16-copy','masked-blend','invert-adjustment','smart-raster','vector-rectangle','visible-title-copy'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}

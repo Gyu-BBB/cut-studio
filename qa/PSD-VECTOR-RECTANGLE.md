@@ -117,3 +117,41 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_PSD_VECTOR_NEGATIVE=/path/to/pinned/mas
 CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
 node qa/test_mcp_psd_vector_rectangle_browser.cjs
 ```
+
+## Native-only vector rectangle over a solid raster background
+
+The same explicit action now additionally accepts exactly two visible
+full-canvas Normal RGB8 records, ordered top-down as the existing safe
+vector-backed RGBA rectangle and a uniform, opaque, single-color raster
+background. The latter is required to be uniform across the whole
+document, so an overlaid rectangle cannot conceal recoverable details
+in the base. The strict exterior-zero proof on the upper masked raster
+is unchanged. Both layers must have opacity 255, raw RGBA planes and no
+extra mask, effect, resource, blend, or layer metadata beyond the top
+vector rectangle block. The untargeted ordinary raster, other mixed
+mask, and exact MCP one-layer API stay unchanged. Native import is
+limited to 12 MiB, two new layer slots, empty 1280×720 project, and a
+matching SHA-256 after the explicit report and consent.
+
+The stored merged RGB is independently reconstructed by exact source
+replacement within the mask and the unchanged uniform base elsewhere.
+The two separate PNGs are staged in the local media filesystem, checked
+for byte equality and registered identity, and published together; a
+failed second stage or publication collision leaves no newly published
+partial asset group. The editable rectangle geometry is applied only
+to the upper clip; the base stays a normal raster and the upper clip
+is selected for editing. Expanding the mask does not reveal any
+discarded source detail. The general PSD parser, source approval scope,
+vector-path re-export, external Photoshop host compatibility, layered
+effects, and unrestricted mixed vector PSD are not expanded.
+
+The independent synthetic-format tests check all layer pixel bytes and
+exact merged-plane admission, staged PNG output, insufficient capacity,
+changed approval digest, placement order, wrong mask, unsupported
+additional layer metadata, wrong merged RGB, nonuniform or translucent
+base, concealed overlay pixels, and stage/publication rollback. They
+mock the media registration call and do not render or launch a browser
+or Photoshop; the new two-layer UI/actual media-registration path still
+requires separate native runtime acceptance.
+
+    PYTHONPATH=. python -B -m unittest qa.test_psd_vector_rectangle qa.test_psd_vector_pair

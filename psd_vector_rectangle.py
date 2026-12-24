@@ -3,6 +3,8 @@
 No hidden pixels are imported: every sample outside the rectangle, including
 RGB under zero alpha, must already be zero. Never unmask concealed source data.
 """
+import json
+import os
 import struct
 from pathlib import Path
 import tempfile
@@ -13,7 +15,8 @@ import hashlib
 from psd_io import HEADER
 from psd_layers import Reader,image
 
-LIMIT=8*1024**2
+LIMIT=8*1024**2 # existing exact approved MCP one-layer scope
+NATIVE_LIMIT=12*1024**2 # explicit native-only optional solid RGB base
 DIMS=(1280,720)
 UNIT=1<<24
 MIN_EXTENT=UNIT//4
@@ -53,38 +56,48 @@ def rectangle(data):
     return xs[0],ys[0],xs[1],ys[1]
 
 
-def read(data,project_size):
-    require(type(data) is bytes and 0<len(data)<=LIMIT)
+def _read(data,project_size,*,native_pair=False):
+    require(type(data) is bytes and 0<len(data)<=(NATIVE_LIMIT if native_pair else LIMIT))
     require(project_size==DIMS)
     w,h=DIMS;pixels=w*h
     root=Reader(data)
     require(HEADER.unpack(root.take(HEADER.size))==(b'8BPS',1,bytes(6),3,h,w,8,3))
     require(not root.section().remaining() and not root.section().remaining())
     layer=root.section();info=layer.section()
-    require(not layer.section().remaining() and not layer.remaining() and info.n('h')==1)
-    require(info.unpack('iiiiH')==(0,0,h,w,4))
-    channels=[info.unpack('hI') for _ in range(4)]
-    require({k for k,_ in channels}=={-1,0,1,2} and all(n==pixels+2 for _,n in channels))
-    require(info.unpack('4s4sBBBB')==(b'8BIM',b'norm',255,0,0,0))
-    extra=info.section()
-    require(not extra.section().remaining() and not extra.section().remaining())
-    n=extra.n('B')
-    # The label is not imported; it is not a file path or instruction.
-    require(0<n<=64)
-    extra.take(n)
-    require(not any(extra.take((-(n+1))%4)))
-    signature,key,size=extra.unpack('4s4sI')
-    require((signature,key)==(b'8BIM',b'vmsk') and size==8+7*26)
-    x0,y0,x1,y1=rectangle(extra.take(size))
-    require(not any(extra.take(size%2)) and not extra.remaining())
-    planes={}
-    for k,n in channels:
-        row=info.take(n)
-        require(bytes(row[:2])==bytes(2))
-        planes[k]=bytes(row[2:])
+    require(not layer.section().remaining() and not layer.remaining())
+    count=info.n('h')
+    require(count in ((1,2) if native_pair else (1,)))
+    records=[]
+    for i in range(count):
+        require(info.unpack('iiiiH')==(0,0,h,w,4))
+        channels=[info.unpack('hI') for _ in range(4)]
+        require({k for k,_ in channels}=={-1,0,1,2} and all(n==pixels+2 for _,n in channels))
+        require(info.unpack('4s4sBBBB')==(b'8BIM',b'norm',255,0,0,0))
+        extra=info.section()
+        require(not extra.section().remaining() and not extra.section().remaining())
+        n=extra.n('B')
+        # Labels remain generic, never used as paths or interpreted as instructions.
+        require(0<n<=64)
+        extra.take(n)
+        require(not any(extra.take((-(n+1))%4)))
+        if i==0:
+            signature,key,size=extra.unpack('4s4sI')
+            require((signature,key)==(b'8BIM',b'vmsk') and size==8+7*26)
+            x0,y0,x1,y1=rectangle(extra.take(size))
+            require(not any(extra.take(size%2)))
+        require(not extra.remaining())
+        records.append(channels)
+    decoded=[]
+    for channels in records:
+        planes={}
+        for k,n in channels:
+            row=info.take(n)
+            require(bytes(row[:2])==bytes(2))
+            planes[k]=bytes(row[2:])
+        decoded.append(planes)
     require(info.remaining()<=1 and not any(info.take(info.remaining())))
-    # Full opaque synthetic rectangle inside, no concealed or partially hidden
-    # pixels anywhere else. This avoids exposing data through mask edits.
+    planes=decoded[0]
+    # Full opaque rectangle inside, no concealed channel samples elsewhere.
     l,t,r,b=x0*w//UNIT,y0*h//UNIT,x1*w//UNIT,y1*h//UNIT
     expected_alpha=(bytes(w)*t+(bytes(l)+bytes([255])*(r-l)+bytes(w-r))*(b-t)+bytes(w)*(h-b))
     require(planes[-1]==expected_alpha)
@@ -92,37 +105,101 @@ def read(data,project_size):
         color=planes[k]
         require(not any(color[:t*w]) and not any(color[b*w:]))
         require(all(not any(color[y*w:y*w+l]) and not any(color[y*w+r:(y+1)*w]) for y in range(t,b)))
-    # RAW merged RGB over black is independent evidence of the declared
-    # rectangle's visible raster. No other resource or alternate layer data.
     require(root.n('H')==0 and root.remaining()==3*pixels)
-    require(all(bytes(root.take(pixels))==planes[k] for k in range(3)))
+    # On a native two-layer import the underlying layer must be a uniform
+    # opaque RGB fill, not a photograph or any other potentially concealed
+    # detailed content. Reconstruct the exact raw merged RGB independently.
+    base=decoded[1] if count==2 else None
+    if base is None:
+        require(all(bytes(root.take(pixels))==planes[k] for k in range(3)))
+    else:
+        require(base[-1]==bytes([255])*pixels and all(
+            base[k]==base[k][:1]*pixels for k in range(3)))
+        for k in range(3):
+            expected=bytearray(base[k])
+            for y in range(t,b):
+                start=y*w+l;end=y*w+r
+                expected[start:end]=planes[k][start:end]
+            require(bytes(root.take(pixels))==expected)
     mask=dict(maskShape='rectangle',maskX=(x0+x1)/(2*UNIT),maskY=(y0+y1)/(2*UNIT),
               maskWidth=(x1-x0)/UNIT,maskHeight=(y1-y0)/UNIT,maskFeather=0,maskInvert=False)
+    return mask,planes,base
+
+
+def read(data,project_size):
+    """Exact existing one-layer API (including approved MCP)."""
+    mask,planes,_=_read(data,project_size)
     return mask,planes
 
 
-def dispatch(handler,store_media):
+def read_native(data,project_size):
+    """Native UI only: one editable rectangle, optionally on an opaque fill."""
+    mask,overlay,base=_read(data,project_size,native_pair=True)
+    rows=[{'name':'Solid raster background','planes':base}] if base is not None else []
+    rows.append({'name':'Vector rectangle','planes':overlay,'nativeMask':mask})
+    return rows
+
+
+def register_native(rows,store_media,media):
+    # Stage the complete group in the destination filesystem before linking
+    # any new file into Media. Failure/collision cannot publish half a pair.
+    with tempfile.TemporaryDirectory(prefix='cut-psd-vector-',dir=media.parent) as temp:
+        directory=Path(temp)
+        stage=directory/'stage';stage.mkdir(mode=0o700)
+        response=[];files=[]
+        for index,row in enumerate(rows):
+            png=directory/(str(index)+'.png')
+            name=row['name']
+            image(png,*DIMS,{'bounds':(0,0,*DIMS),'opacity':255},row['planes'])
+            ident=uuid.uuid4().hex
+            asset=store_media(png,ident,name+'.png',media_dir=stage,source_ext='.png',
+                              preview_timeout=8,private_png_import=True)
+            require(type(asset) is dict and asset.get('id')==ident and asset.get('type')=='image'
+                    and asset.get('hasAudio') is False and (asset.get('width'),asset.get('height'))==DIMS
+                    and asset.get('url')=='/media/'+ident and not (set(asset)&{'previewFilename','previewUrl'}))
+            new_png,new_meta=stage/(ident+'.png'),stage/(ident+'.json')
+            require(new_png.is_file() and not new_png.is_symlink() and new_meta.is_file() and not new_meta.is_symlink()
+                    and new_png.stat().st_size==png.stat().st_size and new_png.read_bytes()==png.read_bytes()
+                    and 0<new_meta.stat().st_size<=64*1024)
+            meta=json.loads(new_meta.read_text())
+            require(type(meta) is dict and meta.get('filename')==new_png.name and
+                    all(meta.get(k)==asset.get(k) for k in ('id','type','hasAudio','width','height','url'))
+                    and not (set(meta)&{'previewFilename','previewUrl'}))
+            files.extend((new_png.name,new_meta.name))
+            response.append({'name':name,'visible':True,'opacity':1,'asset':asset,
+                             **({'nativeMask':row['nativeMask']} if 'nativeMask' in row else {})})
+        require({p.name for p in stage.iterdir()}==set(files) and all(
+            (stage/name).is_file() and not (stage/name).is_symlink() for name in files))
+        linked=[]
+        try:
+            for name in files:
+                destination=media/name
+                os.link(stage/name,destination)
+                linked.append(destination)
+        except OSError:
+            for path in linked:path.unlink(missing_ok=True)
+            raise ValueError(ERROR) from None
+    return response
+
+def dispatch(handler,store_media,media):
     if not ACTIVE.acquire(blocking=False):
         return handler.payload(429,{'error':ERROR})
     try:
         try:
-            require(handler.headers.get('X-PSD-Max-Layers','').isdigit() and int(handler.headers['X-PSD-Max-Layers'])>=1)
-            require(not handler.headers.get('Range'))
+            require(handler.headers.get('X-PSD-Max-Layers','').isdigit())
+            capacity=int(handler.headers['X-PSD-Max-Layers'])
+            require(1<=capacity<=16 and not handler.headers.get('Range'))
             project_size=(int(handler.headers.get('X-PSD-Project-Width','0')),int(handler.headers.get('X-PSD-Project-Height','0')))
-            body=handler.data(LIMIT)
-            mask,planes=read(body,project_size)
+            body=handler.data(NATIVE_LIMIT)
+            rows=read_native(body,project_size)
+            require(len(rows)<=capacity)
             digest=hashlib.sha256(body).hexdigest()
             if handler.headers.get('X-PSD-Confirm-Loss')!='1':
                 return handler.payload(409,{'digest':digest,'report':{'mode':'RGB','depth':8,'width':DIMS[0],'height':DIMS[1],
-                    'layerCount':1,'issues':[{'code':'vector_rectangle_ready','level':'notice'}]}})
+                    'layerCount':len(rows),'issues':[{'code':'vector_rectangle_pair_ready' if len(rows)==2 else 'vector_rectangle_ready','level':'notice'}]}})
             require(handler.headers.get('X-PSD-Vector-Digest')==digest)
-        except (ValueError,TypeError,KeyError,struct.error,OSError):
+            layers=register_native(rows,store_media,media)
+        except (ValueError,TypeError,KeyError,struct.error,OSError,UnicodeError):
             return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'vector_rectangle_block','level':'block'}]}})
-        with tempfile.TemporaryDirectory(prefix='cut-psd-vector-') as temp:
-            png=Path(temp)/'visible-rectangle.png'
-            name='Vector rectangle'
-            image(png,*DIMS,{'bounds':(0,0,*DIMS),'opacity':255},planes)
-            asset=store_media(png,uuid.uuid4().hex,name+'.png')
-            return handler.payload(201,{'layers':[{'name':name,'visible':True,'opacity':1,'asset':asset,'nativeMask':mask}],
-                                        'mode':'vector-rectangle'})
+        return handler.payload(201,{'layers':layers,'mode':'vector-rectangle'})
     finally:ACTIVE.release()

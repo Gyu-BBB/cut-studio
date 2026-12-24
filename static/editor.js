@@ -3728,9 +3728,11 @@
           layers[0]?.matteAsset||layers[0]?.asset?.width!==1280||layers[0]?.asset?.height!==720||
           project.width!==1280||project.height!==720||! /^[CUT]{1,4}$/.test(layers[0]?.nativeTitleCopy)))return false;
       if(mode==='vector-rectangle'){
-        const l=layers[0], m=l?.nativeMask;
-        if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||layers.length!==1||l?.visible!==true||
-            l?.opacity!==1||l?.matteAsset||l?.asset?.width!==project.width||l?.asset?.height!==project.height||
+        const l=layers[layers.length-1], m=l?.nativeMask;
+        if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||![1,2].includes(layers.length)||
+            !layers.every(row=>row?.visible===true&&row?.opacity===1&&!row?.matteAsset&&
+              row?.asset?.width===project.width&&row?.asset?.height===project.height)||
+            (layers.length===2&&layers[0]?.nativeMask!==undefined)||
             project.width!==1280||project.height!==720||!m||m.maskShape!=='rectangle'||m.maskFeather!==0||m.maskInvert!==false||
             ![m.maskX,m.maskY,m.maskWidth,m.maskHeight].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1)||
             m.maskWidth<.25||m.maskHeight<.25||m.maskX-m.maskWidth/2<0||m.maskX+m.maskWidth/2>1||
@@ -3796,7 +3798,7 @@
                     scale:Math.max(width/project.width,height/project.height)};
           })():{};
           const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...place,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...((mode==='blend-pair'||mode==='masked-blend'||mode==='rgb16-copy')&&l.blendMode&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
-          if(mode==='vector-rectangle')Object.assign(c,l.nativeMask);
+          if(mode==='vector-rectangle'&&l.nativeMask)Object.assign(c,l.nativeMask);
           if(mode==='smart-raster')c.linkedSource={version:1,originalId:l.asset.id};
           project.clips.push(c);
           if(mode==='visible-title-copy'){
@@ -3809,7 +3811,7 @@
             project.tracks.push({id:ownerId,name:l.adjustmentName.slice(0,80),type:'visual'});
             project.trackAdjustment={version:2,ownerId,targetIds:[t.id],operation:l.adjustmentLevels===null?'invert':'posterize',...(l.adjustmentLevels===null?{}:{levels:l.adjustmentLevels}),amount:0,enabled:l.adjustmentEnabled,bounds:[0,0,1,1]};
           }
-          if(!first&&!t.muted)first=c;
+          if(!t.muted&&(!first||(mode==='vector-rectangle'&&l.nativeMask)))first=c;
         }
         if(first){selected=first.id;activeTrack=first.trackId;}
       });return true;
