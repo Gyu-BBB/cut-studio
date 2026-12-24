@@ -184,3 +184,16 @@ A separate operator can explicitly invoke the isolated candidate with:
 A guard denial or failed proof is not retried automatically. Only bounded
 stage/result codes appear in the parent report; do not publish raw logs,
 local source PSD or private fixture media.
+
+### Actual native HTTP pair acceptance (0.165.0)
+
+The guarded native Mac HTTP test passed using the two generated stills
+from the exact PSD fixture. The read-only preview, explicit digest approval,
+real media registration, two-layer save/reopen and independent rectangle
+geometry were accepted. Both registered PNG planes were exact (1,843,200
+pixels) and the reconstructed stored merged RGB was exact (921,600 pixels).
+Changed input and three invalid scopes were refused without changes to the
+source, prior project or inventory. Kernel loopback and owned process/temp
+cleanup were verified. This is only the bounded solid raster plus visible
+editable rectangle pair; browser/render, Photoshop host and broader MCP
+PSD import were not verified.
