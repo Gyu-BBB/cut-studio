@@ -44,7 +44,8 @@ OUTPUT_NAME=re.compile(r'offline-proof · [0-9]{8}-[0-9]{6}-abcdef\.mp4\Z')
 VERIFIER_OUTPUT_NAME='verified-output.mp4'
 CUT_PROOF='two-cuts'
 COMPOSITE_PROOF='mirror-composite'
-PROOF_KINDS=(CUT_PROOF,COMPOSITE_PROOF)
+MOTION_PROOF='linear-motion'
+PROOF_KINDS=(CUT_PROOF,COMPOSITE_PROOF,MOTION_PROOF)
 # All non-seam pixels keep the old full-color tolerance.  The four-column
 # margin on each side of this 4:2:0 chroma boundary has its own color bound.
 SEAM_MARGIN=4
@@ -106,8 +107,29 @@ def composite_fixture():
     return files
 
 
+def motion_fixture():
+    # One opaque white still, ordinary half scale and two position endpoints.
+    # Black outside the moving image is the native ordinary canvas, not an
+    # additional layer that could conceal a broken placement.
+    white=png((255,255,255))
+    files={'data/media/white.png':white,
+           'data/media/white.json':encode_json({'id':'white','name':'white.png','type':'image',
+               'filename':'white.png','duration':5.0,'width':W,'height':H,'hasAudio':False,
+               'url':'/media/white','size':len(white)})}
+    project={'id':'offline-proof','version':1,'name':'offline-proof','width':W,'height':H,'fps':FPS,
+             'tracks':[{'id':'visual','type':'visual','name':'Visual','muted':False}],
+             'assets':[{'id':'white'}],
+             'clips':[{'id':'white','assetId':'white','trackId':'visual','kind':'image','start':0,
+                       'duration':.2,'scale':.5,'x':.25,'y':.5,
+                       'motionKeys':[{'t':0,'x':.25,'y':.5,'ease':'linear'},
+                                     {'t':1,'x':.625,'y':.5,'ease':'linear'}]}]}
+    files['data/projects/offline-proof.cutstudio.json']=encode_json(project)
+    return files
+
+
 def fixture(proof_kind=CUT_PROOF):
     if fixed_proof(proof_kind)==COMPOSITE_PROOF:return composite_fixture()
+    if proof_kind==MOTION_PROOF:return motion_fixture()
     files={}
     ids=('red','blue')
     for ident,rgb in zip(ids,((255,0,0),(0,0,255))):
@@ -345,12 +367,27 @@ def worker_source(proof_kind=CUT_PROOF):
     assert all(c['kind']=='image' and c['opacity']==1 and c['scale']==1 and c['x']==.5 and c['y']==.5 for c in project['clips'])"""
     old_report="'softwareH264':True,'privatePrefixes':True,'httpStarted':False}"
     new_report="'softwareH264':True,'privatePrefixes':True,'httpStarted':False,'projectProof':'mirror-composite'}"
-    need(WORKER.count(old)==1 and WORKER.count(old_report)==1,'fixed worker template mismatch')
-    return WORKER.replace(old,new).replace(old_report,new_report)
+    source=WORKER
+    if proof_kind==MOTION_PROOF:
+        new="""assert [(c['assetId'],c['trackId'],round(c['start']*30),round(c['duration']*30)) for c in project['clips']]==[('white','visual',0,6)]
+    assert (project['width'],project['height'],project['fps'])==(1280,720,30)
+    assert [t['id'] for t in project['tracks']]==['visual']
+    assert project['tracks'][0]['type']=='visual' and not project['tracks'][0]['muted']
+    clip=project['clips'][0]
+    assert clip['kind']=='image' and clip['opacity']==1 and clip['scale']==.5 and clip['x']==.25 and clip['y']==.5
+    assert clip['motionKeys']==[{'t':0,'x':.25,'y':.5,'ease':'linear'},{'t':1,'x':.625,'y':.5,'ease':'linear'}]
+    assert not clip.get('effects') and not clip.get('transformKeys')"""
+        new_report="'softwareH264':True,'privatePrefixes':True,'httpStarted':False,'projectProof':'linear-motion'}"
+        need(source.count("'validatedClips':2")==1,'fixed worker report template mismatch')
+        source=source.replace("'validatedClips':2","'validatedClips':1")
+    need(source.count(old)==1 and source.count(old_report)==1,'fixed worker template mismatch')
+    return source.replace(old,new).replace(old_report,new_report)
 
 
 def expected_render(proof_kind=CUT_PROOF):
-    return EXPECTED_RENDER if fixed_proof(proof_kind)==CUT_PROOF else EXPECTED_RENDER|{'projectProof':COMPOSITE_PROOF}
+    if fixed_proof(proof_kind)==CUT_PROOF:return EXPECTED_RENDER
+    if proof_kind==MOTION_PROOF:return EXPECTED_RENDER|{'validatedClips':1,'projectProof':MOTION_PROOF}
+    return EXPECTED_RENDER|{'projectProof':COMPOSITE_PROOF}
 
 
 def report_object(raw):
@@ -538,9 +575,56 @@ def composite_pixel_proof(raw):
                  'composite seam color differs')
 
 
+def grayscale_span(rgb,white):
+    if not rgb:return
+    need(min(rgb)>=240 if white else max(rgb)<=16,'moving grayscale interior differs')
+
+
+def grayscale_seam(rgb):
+    # Compression at a known moving edge may blend black and white, not
+    # introduce a hue. Every pixel remains checked, even at that edge.
+    need(all(max(r,g,b)-min(r,g,b)<=16 for r,g,b in zip(rgb[0::3],rgb[1::3],rgb[2::3])),
+         'moving grayscale seam differs')
+
+
+def motion_rect(frame):
+    # Independent integer expected geometry: 640x360 scaled still of fixed
+    # 1280x720 source, motion over 6 half-open frames. 480px across six
+    # intervals = 80px/frame; native final key lies at the exclusive end.
+    need(type(frame) is int and 0<=frame<FRAMES,'fixed motion frame required')
+    left=frame*80
+    return left,180,left+640,540
+
+
+def motion_pixel_proof(raw):
+    need(type(raw) is bytes and len(raw)==VIDEO_BYTES,'output video decode length differs')
+    n=W*H*3
+    for i in range(FRAMES):
+        frame=raw[i*n:(i+1)*n]
+        x0,y0,x1,y1=motion_rect(i)
+        a=max(0,x0-SEAM_MARGIN)*3
+        b=(0 if x0==0 else x0+SEAM_MARGIN)*3
+        c=(x1-SEAM_MARGIN)*3
+        d=min(W,x1+SEAM_MARGIN)*3
+        for y in range(H):
+            row=frame[y*W*3:(y+1)*W*3]
+            if y<y0-SEAM_MARGIN or y>=y1+SEAM_MARGIN:
+                grayscale_span(row,False)
+                continue
+            grayscale_span(row[:a],False)
+            grayscale_span(row[d:],False)
+            if y0+SEAM_MARGIN<=y<y1-SEAM_MARGIN:
+                grayscale_seam(row[a:b])
+                grayscale_span(row[b:c],True)
+                grayscale_seam(row[c:d])
+            else:
+                grayscale_seam(row[a:d])
+
+
 def pixel_proof(raw,proof_kind=CUT_PROOF):
     if fixed_proof(proof_kind)==COMPOSITE_PROOF:
         return composite_pixel_proof(raw)
+    if proof_kind==MOTION_PROOF:return motion_pixel_proof(raw)
     need(len(raw)==VIDEO_BYTES,'output video decode length differs')
     n=W*H*3
     for i in range(FRAMES):
@@ -854,6 +938,10 @@ def execute(values,combined_report,combined_pin,*,approve=False,proof_kind=CUT_P
                 'ordinaryRendererVerified':True,'ordinaryPythonEntry':'embedded','frames':FRAMES,'width':W,'height':H,'fps':FPS,
                 **({'projectProof':COMPOSITE_PROOF,'transparentMirrorCompositeVerified':True,
                     'boundedChromaSeamWidthPixels':2*SEAM_MARGIN} if proof_kind==COMPOSITE_PROOF else {}),
+                **({'projectProof':MOTION_PROOF,'linearMotionAndHalfScaleVerified':True,
+                    'motionStartXPixels':0,'motionStepPixels':80,'motionRectWidthPixels':640,
+                    'motionRectHeightPixels':360,'boundedMotionSeamWidthPixels':2*SEAM_MARGIN}
+                    if proof_kind==MOTION_PROOF else {}),
                 'declaredAudioSamplesPerChannel':SAMPLES,'decodedAudioSamplesPerChannel':decoded,
                 'aacPrimingAndPresentationPacketClockVerified':True,'silenceIncludingPaddingVerified':True,'allPixelsWithinDeclaredColorBounds':True,
                 'privateOutputRemovedOnSuccess':True,'ownedCleanupVerified':True,'httpStarted':False,
@@ -887,7 +975,7 @@ def main(argv=None):
     args=vars(p.parse_args(argv))
     approve=args.pop('approve_private_editor_render');combined=args.pop('combined_report');pin=args.pop('combined_pin')
     proof_kind=args.pop('project_proof')
-    proof_scope={'projectProof':COMPOSITE_PROOF} if proof_kind==COMPOSITE_PROOF else {}
+    proof_scope={'projectProof':proof_kind} if proof_kind!=CUT_PROOF else {}
     args['deny_original_roots']=args.pop('deny_original_root')
     try:
         report=execute(args,combined,pin,approve=approve,proof_kind=proof_kind)
