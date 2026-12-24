@@ -1,17 +1,55 @@
 (() => {
-  const by=id=>document.getElementById(id);
-  const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
-  if(!dialog||!picker||!notice||!report)return;
-  const en=()=>by('ui-language')?.value==='en';
-  const lang=(ko,english)=>en()?english:ko;
-  let request,getContext,addTitle,context;
   const nativeText=value=>{
     if(typeof value!=='string')return null;
     const clean=value.replace(/\r\n?/g,'\n');
     return clean.trim()&&clean.length<=240&&clean.split('\n').length<=16&&
       !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(clean)?clean:null;
   };
-  window.CutStudioMogrtText={mount:({context,add})=>{getContext=context;addTitle=add;}};
+  // Data-only plan: selected manifest text becomes ordinary titles at
+  // explicitly chosen 3s intervals, never inferred template timing.
+  function sequencePlan({context,project,revision,at,controls,indices,colorIndex=null,maxTime=1800,font}){
+    if(!context||!project||context.id!==project.id||context.revision!==revision||context.at!==at||
+       context.fps!==project.fps||![24,25,30,50,60].includes(project.fps)||
+       !Number.isSafeInteger(revision)||!Number.isFinite(at)||!Number.isSafeInteger(maxTime)||maxTime<1||
+       typeof font!=='string'||!font.trim()||!Array.isArray(controls)||controls.length>64||
+       !Array.isArray(indices)||indices.length<2||indices.length>8||
+       new Set(indices).size!==indices.length||indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=controls.length)||
+       !Array.isArray(project.clips)||!Array.isArray(project.tracks)||project.tracks.length>16||
+       project.clips.length+indices.length>180)return null;
+    let color='#ffffff';
+    if(colorIndex!==null){
+      if(!Number.isSafeInteger(colorIndex)||colorIndex<0||colorIndex>=controls.length)return null;
+      const c=controls[colorIndex];
+      if(c?.kind!=='declared-color'||c.type!==4||!Array.isArray(c.rgba)||c.rgba.length!==4||c.rgba[3]!==1||
+         c.rgba.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1)||
+         c.swatch!=='#'+c.rgba.slice(0,3).map(v=>Math.floor(v*255+.5).toString(16).padStart(2,'0')).join(''))return null;
+      color=c.swatch;
+    }
+    const values=[...indices].sort((a,b)=>a-b).map(i=>controls[i]?.kind==='text'&&controls[i].type===6?nativeText(controls[i].value):null);
+    if(values.some(v=>v===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v)))return null;
+    const fps=project.fps,frameCount=n=>Math.round(n*fps),aligned=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n*fps-frameCount(n))<=1e-7;
+    if(!aligned(at)||at<0)return null;
+    const start=frameCount(at),duration=3*fps,end=start+values.length*duration;
+    if(end>maxTime*fps)return null;
+    // Never use a muted/locked/caption/matte or structured PSD track.
+    const ids=new Set(project.tracks.map(t=>t?.id));
+    if(ids.size!==project.tracks.length||project.tracks.some(t=>typeof t?.id!=='string'||!t.id))return null;
+    if(project.clips.some(c=>!c||!ids.has(c.trackId)||!aligned(c.start)||!aligned(c.duration)||c.start<0||c.duration<=0))return null;
+    const track=[...project.tracks].reverse().find(t=>t.type==='visual'&&!t.role&&!t.muted&&!t.locked&&!t.psdRaster&&
+      !project.clips.some(c=>c.trackMatte?.track===t.id||c.trackId===t.id&&
+        frameCount(c.start)<end&&frameCount(c.start)+frameCount(c.duration)>start));
+    if(!track&&project.tracks.length>=16)return null;
+    return {trackId:track?.id??null,rows:values.map((value,i)=>({text:value,color,fontFamily:font,start:(start+i*duration)/fps,duration:3}))};
+  }
+  if(typeof module==='object'&&module.exports){module.exports={sequencePlan};return;}
+  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan});
+  const by=id=>document.getElementById(id);
+  const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
+  if(!dialog||!picker||!notice||!report)return;
+  const en=()=>by('ui-language')?.value==='en';
+  const lang=(ko,english)=>en()?english:ko;
+  let request,getContext,addTitle,addSequence,context;
+  window.CutStudioMogrtText={mount:({context,add,sequence})=>{getContext=context;addTitle=add;addSequence=sequence;}};
   const abort=()=>{request?.abort();request=null;};
   const text=(tag,label,parent)=>{
     const node=document.createElement(tag); node.textContent=label; parent.append(node); return node;
@@ -53,7 +91,17 @@
         swatches.forEach((c,i)=>chooseColor.append(new Option(c.label+' · '+c.swatch,i)));
         list.before(label);
       }
-      for(const c of data.controls){
+      const checkboxes=[];
+      const eligible=data.controls.filter(c=>c.kind==='text'&&nativeText(c.value)).length;
+      const batchAvailable=eligible>=2&&context&&addSequence;
+      let batch,selectionCount;
+      function refreshBatch(){
+        if(!batch)return;
+        const count=checkboxes.filter(c=>c.checked).length;
+        batch.disabled=count<2||count>8;
+        selectionCount.textContent=lang('선택한 텍스트: ','Selected texts: ')+count+' / 8';
+      }
+      for(const [controlIndex,c] of data.controls.entries()){
         text('dt',c.label||lang('이름 없음','Unnamed control'),list);
         const row=text('dd',c.kind==='text'?c.value:c.kind==='slider'?
           lang('슬라이더','Slider')+' '+c.value+' ('+c.min+'–'+c.max+')':
@@ -64,6 +112,12 @@
           row.title='RGBA: '+c.rgba.join(', ');
         }
         const value=c.kind==='text'?nativeText(c.value):null;
+        if(value&&batchAvailable){
+          const choice=text('label',lang(' 제목 시퀀스에 선택',' Select for title sequence'),row);
+          const input=document.createElement('input');input.type='checkbox';
+          input.dataset.mogrtSequenceIndex=String(controlIndex);
+          choice.prepend(input);checkboxes.push(input);input.addEventListener('change',refreshBatch);
+        }
         if(value&&context&&addTitle){
           const action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
           action.type='button';action.dataset.mogrtPlainTitle='1';
@@ -76,6 +130,25 @@
             else notice.textContent=lang('프로젝트가 바뀌었거나 제목을 넣을 자리가 없어요.','The project changed or has no room for this title.');
           });
         }
+      }
+      if(batchAvailable){
+        const group=text('section','',report);
+        text('p',lang('텍스트 2~8개를 선택하면 선언 순서대로 각 3초씩 현재 캡처한 재생 위치부터 연속 제목을 넣어요. 템플릿의 타이밍·레이아웃은 복원하지 않아요.',
+          'Select 2–8 texts to create consecutive 3-second native titles in declaration order, starting at the captured playhead. This does not restore template timing or layout.'),group);
+        selectionCount=text('span','',group);
+        batch=text('button',lang('선택한 텍스트를 제목 시퀀스로 추가','Add selected texts as title sequence'),group);
+        batch.type='button';batch.dataset.mogrtTitleSequence='1';refreshBatch();
+        batch.addEventListener('click',()=>{
+          if(!dialog.open||request!==current||batch.disabled)return;
+          const indices=checkboxes.filter(c=>c.checked).map(c=>Number(c.dataset.mogrtSequenceIndex));
+          const selectedColor=chooseColor?.value?swatches[Number(chooseColor.value)]:null;
+          const colorIndex=selectedColor?data.controls.indexOf(selectedColor):null;
+          if(chooseColor?.value&&!selectedColor)return;
+          if(addSequence(context,data.controls,indices,colorIndex))dialog.close();
+          else notice.textContent=lang('프로젝트 또는 재생 위치가 바뀌었거나 제목 시퀀스를 넣을 자리가 없어요. 아무 제목도 추가하지 않았어요.',
+            'The project or playhead changed, or there is no room for this sequence. No titles were added.');
+        });
+        list.before(group);
       }
       if(report.querySelector('[data-mogrt-plain-title]')){
         const note=text('p',lang('일반 제목은 글자와 직접 선택한 색만 사용해요. 원본 레이아웃·글꼴·애니메이션·효과는 포함되지 않아요.',

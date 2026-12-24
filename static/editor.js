@@ -3200,7 +3200,7 @@
     }
   });
   window.CutStudioMogrtText?.mount({
-    context:()=>({id:project.id,at:frame(playhead)}),
+    context:()=>({id:project.id,at:frame(playhead),revision,fps:project.fps}),
     add:({id,at},value,color='#ffffff')=>{
       const duration=3;
       if(!/^#[0-9a-fA-F]{6}$/.test(color))return false;
@@ -3217,6 +3217,26 @@
         project.clips.push(clip);selected=clip.id;activeTrack=track.id;
       });
       notify(locale()==='en-US'?'Added the source text as a plain title.':'소스 텍스트를 일반 제목으로 추가했어요.');
+      return true;
+    },
+    sequence:(ctx,controls,indices,colorIndex)=>{
+      const plan=window.CutStudioMogrtSequencePlan?.sequencePlan({context:ctx,project,revision,at:frame(playhead),
+        controls,indices,colorIndex,maxTime:UPPER_TIME,font:availableTitleFonts[0]});
+      if(!plan)return false;
+      // Prepare every native clip and the optional new track before the
+      // single editing/undo transaction. No partially inserted sequence.
+      const existing=plan.trackId===null?null:project.tracks.find(t=>t.id===plan.trackId);
+      if(plan.trackId!==null&&!existing)return false;
+      const track=existing??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported titles':'가져온 제목들',muted:false};
+      const clips=plan.rows.map(row=>normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',
+        ...row,fontSize:Math.max(24,Math.round(project.height*.10))}));
+      if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text))return false;
+      stop();
+      mutate(()=>{
+        if(!existing)project.tracks.push(track);
+        project.clips.push(...clips);selected=clips[0].id;activeTrack=track.id;
+      });
+      notify(locale()==='en-US'?'Added editable title sequence.':'편집 가능한 제목 시퀀스를 추가했어요.');
       return true;
     }
   });

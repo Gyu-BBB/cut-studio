@@ -120,3 +120,46 @@ PYTHONPATH=.:qa python -B -m unittest qa.test_mcp_mogrt_declarations qa.test_mog
 CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_MCP_QA_PYTHON=/path/to/mcp/python \
   node qa/test_mcp_mogrt_declarations_browser.cjs
 ```
+
+## Explicit multi-Source Text → consecutive native title sequence (PST-05 partial)
+
+The existing per-row **Add as plain title** action remains unchanged.
+For a definition with at least two eligible Source Text declarations,
+the native inspection dialog now also offers checkboxes and **Add
+selected texts as title sequence**. Explicitly choose 2–8 distinct
+texts (not sliders, other control types, or media). The new native
+clips use declaration order, a user-visible fixed 3-second duration
+per title, and the captured playhead. The user may manually choose
+one of the declared opaque swatches for all selected titles or leave
+the default white. This is a native editorial sequence, **not** the
+original After Effects composition, keyframes, timing, style, layout,
+font, expression, or control association. Only the already inspected
+text and explicitly chosen color are used; no archive payload or
+dependency is opened, installed, or executed.
+
+A data-only planner checks selected text validity (UTF-16 and line
+limits, LF normalization, disallowed controls and unpaired surrogates),
+known type, unique selection, exact normalized opaque swatch, native
+frame grid, project ID/revision/FPS/captured playhead, 180-clip and
+16-track limits, and the full consecutive interval. It may reuse a
+single visible, unlocked ordinary visual track that is free throughout
+the interval, excluding caption, matte and structured PSD tracks;
+otherwise it creates one new visual track if capacity allows. The
+editor prepares all exact clips and the optional track before a single
+native mutation/undo transaction. A stale project, changed playhead,
+overlap without another available track, invalid value or exhausted
+capacity therefore refuses the entire batch, never a partial batch.
+No media asset or template engine is involved. The MCP declaration
+assessment remains read-only and unchanged.
+
+Pure source-level planner checks include declaration order despite
+selection order, multiple languages/LF/emoji and exact title starts,
+opaque swatch/default white, invalid/duplicate/unsupported controls,
+capacity, stale context and frame-grid boundaries, and reuse/new-track
+fit with locked, occupied, matte, caption and structured track handling.
+The actual browser/file-picker/edit/save/reopen/undo acceptance was not
+run in this source-only change; one transaction is the implemented
+editor structure, not yet a browser-proven claim. No Adobe host or
+full MOGRT support is implied.
+
+    node --test qa/test_mogrt_sequence_plan.cjs
