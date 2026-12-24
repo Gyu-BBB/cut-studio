@@ -20,15 +20,20 @@ TOP_RGB=((255,201,27),(5,190,15),(254,0,60),(0,255,255))
 
 
 def pixels(w,h,variant=False):
+    # Four-row repeated independent pattern, avoiding per-frame Python
+    # integer lists for the later bounded native HTTP 720p witness.
     base=[];upper=[];merged=[]
-    for y in range(h):
-        for x in range(w):
+    for y in range(4):
+        pattern_base=bytearray();pattern_upper=bytearray();pattern_merged=bytearray()
+        for x in range(4):
             b=BASE_RGB[(x+y)%4];f=TOP_RGB[(x+2*y+int(variant))%4]
-            base.extend((*b,255));upper.extend((*f,255))
+            pattern_base.extend((*b,255));pattern_upper.extend((*f,255))
             # Independent numeric oracle; 255 odd means no exact half ties.
-            merged.extend((*[round(2*low*high/255 if low<128 else
+            pattern_merged.extend((*[round(2*low*high/255 if low<128 else
                 255-2*(255-low)*(255-high)/255) for low,high in zip(b,f)],255))
-    return bytes(base),bytes(upper),bytes(merged)
+        for pattern,rows in ((pattern_base,base),(pattern_upper,upper),(pattern_merged,merged)):
+            rows.append(bytes(pattern)*(w//4)+bytes(pattern[:(w%4)*4]))
+    return tuple(b''.join(rows)*(h//4)+b''.join(rows[:h%4]) for rows in (base,upper,merged))
 
 
 def section(data):return struct.pack('>I',len(data))+data

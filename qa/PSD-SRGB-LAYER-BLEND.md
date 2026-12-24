@@ -49,3 +49,40 @@ old format-rejection test now correctly recognizes Overlay. No actual
 browser, HTTP, media/render, SDK or Photoshop host was run.
 
     PYTHONPATH=. python3 -B -m unittest qa.test_psd_overlay_pair qa.test_psd_blend qa.test_psd_blend_import qa.test_psd_masked_blend
+
+### Exact opaque Overlay guarded native HTTP candidate
+
+    cd /private/tmp/cut-psd-overlay-170
+    CUT_STUDIO_QA_GUARDED_PSD_OVERLAY_PAIR_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_psd_overlay_pair_http
+
+Separate opt-in uses the earlier strict native HTTP kernel loopback
+profile, fixed owned private temp/server/process group, recursive
+bounded stage inventory (including owned hardlink publication), exact
+result evidence and original resource/idle limits. Native registration
+uses existing local ffprobe on two synthetic owned stills, no browser,
+media playback, video/render process, actual Adobe, SDK/MCP,
+ordinary user app, or external source.
+
+The independent 1280×720 tagged synthetic fixture uses patterned
+opaque RGB8 base and upper, including lower-channel samples below
+and above the Overlay branch point. Native preview must return
+its exact SHA and read-only Overlay notice; another valid source
+must not reuse approval. Native confirmed import verifies exact
+two registered full-canvas PNGs and ICC (1,843,200 source pixels),
+separate Overlay geometry/opacity and native save/reopen, leaving
+the prior project's bytes unchanged. The native binary snapshot API
+receives the independently verified original source-plane values and
+oracle merged RGB, then a separate raw PSD parser witnesses the
+complete exported channel records, standard `over`/Normal key and
+all 921,600 merged RGB pixels. Exact re-import preview is read-only.
+The snapshot route is **not** a native browser compositor test.
+
+Missing layer capacity, partial alpha, partial opacity, or a
+one-component merged discrepancy are refused; binary snapshot
+partial alpha and one-component mismatch also refuse. The approved
+PSD SHA, prior project, registered PNGs and whole private data
+inventory remain unchanged by refusals and preview/export.
+Only pure source/guard and exact snapshot witness tests have run.
+Actual guarded HTTP execution awaits a separate quiet slot and
+cannot establish Photoshop host or browser-render compatibility.
