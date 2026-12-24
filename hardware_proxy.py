@@ -50,6 +50,18 @@ def run(args):
     return subprocess.run(args,stdin=subprocess.DEVNULL,capture_output=True,timeout=TIMEOUT,check=False)
 
 
+def encoder_inventory(ffmpeg,runner=run):
+    # Export diagnostics only inventory video encoders. A hardware proxy may
+    # include AAC; inspect the complete native table explicitly instead of
+    # pretending a video-only list establishes audio encoder availability.
+    from offline_media_routes import parse_listing
+    try:
+        result=runner([ffmpeg,'-hide_banner','-encoders'])
+        if result.returncode:return None
+        return parse_listing('encoder',result.stdout.decode('utf-8','strict'))['encoder']
+    except (OSError,ValueError,UnicodeError,subprocess.SubprocessError):return None
+
+
 def probe(path,ffprobe,input_args,runner=run):
     def query(*extra):
         p=runner([ffprobe,'-v','error',*input_args,'-max_streams','2',*extra,'-of','json',str(path)])

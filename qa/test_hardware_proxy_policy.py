@@ -16,6 +16,14 @@ def fixture(dimensions=(1280,720),audio=True):
     return {'streams':[v]+([a] if audio else []),'format':{'duration':'.1'}}, {'frames':[{'best_effort_timestamp_time':x} for x in ('0','.033333','.066667')]}
 
 class ProxyPolicy(unittest.TestCase):
+    def test_proxy_inventory_includes_aac_not_just_video(self):
+        def fixture(text,rc=0):return lambda args:SimpleNamespace(returncode=rc,stdout=text)
+        table=b'Encoders:\n V..... h264_videotoolbox VT\n A..... aac LC\n'
+        self.assertEqual(h.encoder_inventory('ffmpeg',fixture(table)),{'h264_videotoolbox','aac'})
+        self.assertEqual(h.encoder_inventory('ffmpeg',fixture(b'Encoders:\n V..... h264_videotoolbox VT\n')),{'h264_videotoolbox'})
+        self.assertIsNone(h.encoder_inventory('ffmpeg',fixture(table,1)))
+        self.assertIsNone(h.encoder_inventory('ffmpeg',fixture(b'unknown listing')))
+
     def test_clock_and_scope(self):
         self.assertEqual(h.proof(*fixture(),(1280,720)),{'frames':3,'audioChannels':2})
         self.assertEqual(h.proof(*fixture(audio=False),(1280,720)),{'frames':3,'audioChannels':None})

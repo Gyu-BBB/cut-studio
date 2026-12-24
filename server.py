@@ -521,7 +521,7 @@ def make_hardware_proxy(payload):
     try:
         # Separate opt-in hardware job; ordinary proxies / MCP never call it.
         report,reused=hardware_proxy.generate(MEDIA,asset,source,FFMPEG,FFPROBE,
-                                    private_mp4_input('.mp4'),hardware_diagnostics.build_encoders(FFMPEG))
+                                    private_mp4_input('.mp4'),hardware_proxy.encoder_inventory(FFMPEG))
         key=report['cacheKey']
         return {'state':'complete','hardwareProxyUrl':'/hardware-proxy/'+id_+'/'+key,
                 'encoder':report['encoder'],'hardwareOnly':True,'sourceSha256':report['sourceSha256'],

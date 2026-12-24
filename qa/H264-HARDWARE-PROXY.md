@@ -36,14 +36,24 @@ an attacker who controls the same local user and can replace all records.
 The receipt does not certify transitive FFmpeg dylibs or system firmware.
 
 Pure tests `python3 -B -m unittest qa.test_hardware_proxy_policy
-qa.test_offline_media_routes -v` passed; synthetic fixtures only. Actual
+qa.test_offline_media_routes -v` passed (8 tests; synthetic fixtures). Actual
 isolated browser + native output verification prepared in
 `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_hardware_proxy_browser.cjs` and must
 be executed in a quiet session before release. It tests real H264 output,
 RGB center and decoded AAC parity versus native software proxy, media-card
 selection, reuse, byte unchanged source/software proxy, source/output tamper.
-No actual media encoding or live-app change was done while the other full
-suite was running.
+The subsequent isolated Mac browser run passed with the inherited loopback-only
+Seatbelt guard and a 0.6 s synthetic SDR 720p30 H.264/AAC source. All 18
+960×540 frames had the expected CFR timestamps, the RGB center stayed within
+six levels of the ordinary software proxy, and decoded stereo PCM matched
+exactly. The source monitor loaded the explicit hardware proxy, toggled off
+when its modal was closed, and reusing the same cache returned its original
+key. Source and ordinary proxy bytes remained unchanged; same-size source and
+output tampering were refused; the corrupt cache was not overwritten. The
+original failed API attempt came from passing a video-only encoder inventory
+to a route also requiring AAC. The route now reads the complete encoder table,
+without changing the existing export diagnostics or relaxing audio validation.
+No live-app change or external runtime installation occurred.
 
 The existing launcher still requires x264. Automatic import preview, long
 proxy timing, WebM, MCP hardware proxy and every other source resolution/

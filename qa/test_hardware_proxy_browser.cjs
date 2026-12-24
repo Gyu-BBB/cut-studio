@@ -35,6 +35,7 @@ function proof(file,w,h,n){
     const a=proof(hw,960,540,18),b=proof(software,960,540,18);
     assert.ok(a.center.every((x,i)=>Math.abs(x-b.center[i])<=6));assert.deepEqual(a.pcm,b.pcm);
     await p.click('.asset-info');await p.waitForFunction(url=>[...document.querySelectorAll('video')].some(x=>x.src.endsWith(url)&&x.readyState>=2),{},result.hardwareProxyUrl);
+    await p.click('#source-close');await p.waitForFunction(()=>!document.querySelector('#source-overlay').open);
     await p.click('.hardware-proxy-asset');await p.waitForFunction(()=>document.querySelector('.hardware-proxy-asset').getAttribute('aria-pressed')==='false');
     const reused=await post(c,id);assert.equal(reused.status,200);assert.equal(reused.body.cacheReused,true);assert.equal(reused.body.hardwareProxyUrl,result.hardwareProxyUrl);
     assert.deepEqual(fs.readFileSync(software),old);assert.deepEqual(fs.readFileSync(local),original);
