@@ -123,3 +123,15 @@ to that private interpreter and `CUT_STUDIO_QA_GUARDED_AAF_HTTP=1`, then running
 `PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_http` in the disposable worktree.
 A guard denial or failed proof is not retried automatically. No media, paths
 of user files, or raw worker/HTTP output appear in the sanitized result.
+
+### Actual bounded native HTTP acceptance (0.164.0)
+
+The actual guarded Mac test passed using the existing pinned pyaaf2 worker.
+Two exact picture/audio cuts were exported, checked, planned without writes,
+saved, reopened and re-exported with original integer source/timeline clocks.
+The 7,680-sample trailing audio Filler was represented by the canonical implicit
+blank; four typed loss cases were refused on both check and plan routes.
+Source witness bytes, input AAFs, prior project and saved-project inventory
+remained unchanged, kernel loopback and owned-process/temp cleanup passed.
+The fixture used synthetic metadata-only witnesses: actual media registration,
+decoding, rendering, browser, MCP and Adobe/Avid host were not newly verified.
