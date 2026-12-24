@@ -1,6 +1,6 @@
 # QA03 full 50-source persistent synthetic fixture and bounded window harness
 
-**Implementation prepared, no actual full-fixture media run yet.**
+**First actual source verified; full 50-source export remains incomplete.**
 qa/persistent_long_full_fixture.py is a separate fixed owner-private QA
 root, /private/tmp/cut-studio-qa-long-full-fixture-v1-<uid>, distinct from
 the prior one-actual-source test and all user/application data. It requires
@@ -74,7 +74,7 @@ benchmark parity. There are no absent placeholders.
   one explicit window attempt at a time. The 600-part inner store's prefix
   rehash cost remains unbenchmarked.
 
-## Explicit commands (not yet run)
+## Explicit commands (first source verified)
 
 Use the exact checkout containing this script. Confirm the Mac is genuinely
 idle (at least 90s HID idle), no concurrent media/test jobs, do not bypass
@@ -133,3 +133,8 @@ cross-window stream header parity, cumulative 600 windows within the
 unchanged guard and 256MiB cap, full streaming final AAC/video assembly and
 independent real native PCM and decoded frame observations remain to verify.
 QA03 remains partial.
+
+
+### Actual source preparation (2026-12-24)
+
+The exact isolated harness completed guarded init with zero sources and, in a separate explicitly pinned command, created/probed and committed one actual 12-second synthetic registration (1/50). No seal, windows, render submission or final output.
