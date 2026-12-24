@@ -51,3 +51,15 @@ or public binary publication.
 ## Actual owned Mac QA (0.160.0)
 
 The exact private framework smoke invocation failed closed during the embedded child phase because outside CPU was 202, above the unchanged guard. No private runtime, independent editor, clean Mac or redistribution certification is asserted.
+
+## Separate quiet-window owned Mac acceptance (0.161.0)
+
+Both the copied stub and copied embedded executable completed with Python
+3.13.3, the exact private prefixes and search paths, and identical origins
+for 32 modules (15 native extensions). In-memory checks and denial of
+owned unrelated file reads, writes and loopback connection all passed.
+All pinned copied files were unchanged. This verifies only the private
+copied framework import path on the tested Mac, not the independent
+editor, conventional full bundle, clean Mac installation or redistribution rights.
+The separate copied FFmpeg attempt remained blocked at version-primary
+child-active with outside CPU 201 under the unchanged resource guard.
