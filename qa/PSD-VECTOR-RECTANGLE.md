@@ -230,3 +230,35 @@ metadata-only local fake store. No actual HTTP server, browser,
 external file, media/render process or Photoshop host was run.
 
     PYTHONPATH=. python3 -B -m unittest qa.test_psd_vector_tight_bounds qa.test_psd_vector_pair qa.test_psd_vector_rectangle
+
+### Tight bounds guarded native HTTP candidate
+
+    cd /private/tmp/cut-psd-tight-167
+    CUT_STUDIO_QA_GUARDED_PSD_VECTOR_TIGHT_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_psd_vector_tight_http
+
+Separate QA-only opt-in using the same strict kernel loopback profile,
+fixed executable, interactive idle cutoff, owned process group, bounded
+recursive private-stage inventory and original resource limits as the
+native full-canvas vector pair acceptance. There is no browser, media
+render, SDK, Photoshop, external file or live app access. Private cleanup
+and exact typed result evidence must pass before reporting success.
+
+The independent fixture is a 1280×720 document with uniform opaque base
+and a non-full-canvas top rectangle extending from (165,45) to (965,495).
+The tight source uses alternating rows with varying RGB values and
+complete opacity. The native HTTP preview must be read-only and return
+the exact PSD SHA256; a different valid fixture cannot reuse approval.
+Confirmed import registers two PNGs and exact independent source/mask
+metadata. Compare both complete registered PNGs, every original tight
+source sample (360,000 pixels), zero outside, and all 921,600 merged
+RGB pixels independently against the original PSD, not using a render.
+Save and reopen via native HTTP checks exact asset ordering, track and
+clip geometry. Capacity, shifted raster bounds, mismatched alpha,
+merged RGB, channel length, compression and shifted vector path are
+refused without mutating the input or prior projects/registered assets.
+
+Only pure fixture/receipt and product handler regression has run so far.
+The actual isolated HTTP proof awaits an exclusive quiet window.
+A successful run cannot certify SDK, external host or rendered
+composite parity.
