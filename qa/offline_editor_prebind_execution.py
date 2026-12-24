@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,57 @@ FALSE_FLAGS=('sourceExtractionPerformed','runtimeExecuted','prebindWorkerExecute
              'networkPolicyCreated','httpVerified','browserVerified','editorExecuted','executionReady',*bootstrap.plan.FLAGS)
 WALL=30  # same bounded copied-Python smoke window, not the longer render window
 CAP=ordinary.REPORT_CAP
+
+
+PHASES=frozenset(('approval','plan-pin','runtime-pin','staging','guard','child-launch',
+                  'child-ownership','child-monitor','child-exit','child-output','proof',
+                  'final-inventory','final-pin','cleanup'))
+REASONS=frozenset(('permission','not-found','os-error','subprocess','validation','runtime',
+                   'type','key','syntax','archive','arithmetic','recursion','guard-blocked',
+                   'owned-cleanup-unverified','unknown'))
+ERRORS=ordinary.OUTER_ERRORS+(SyntaxError,)
+
+
+class Refused(ValueError):
+    """Only fixed categories are allowed in the public diagnostic."""
+    def __init__(self,phase,reason,*,guard_field=None,guard_phase=None,cleanup=True):
+        super().__init__('private prebind proof refused')
+        self.phase=phase if phase in PHASES else 'proof'
+        self.reason=reason if reason in REASONS else 'unknown'
+        self.guard_field=guard_field if guard_field in (*ordinary.ownership.FIELDS,'sampleUnavailable') else None
+        self.guard_phase=guard_phase if guard_phase in ordinary.ownership.PHASES else None
+        self.cleanup=cleanup is True
+
+
+def classify(stage,exc):
+    if isinstance(exc,Refused):return exc
+    if isinstance(exc,ordinary.ownership.Blocked):
+        return Refused('guard','guard-blocked',guard_field=exc.evidence.get('violatedField'),guard_phase=exc.evidence.get('phase'))
+    if isinstance(exc,ordinary.ExecutionFailure) and not exc.cleanup:
+        return Refused('cleanup','owned-cleanup-unverified',cleanup=False)
+    kinds=((PermissionError,'permission'),(FileNotFoundError,'not-found'),(OSError,'os-error'),
+           (subprocess.SubprocessError,'subprocess'),(ordinary.zipfile.BadZipFile,'archive'),
+           (RecursionError,'recursion'),(ArithmeticError,'arithmetic'),(KeyError,'key'),
+           (TypeError,'type'),(SyntaxError,'syntax'),(ValueError,'validation'),(RuntimeError,'runtime'))
+    return Refused(stage,next((label for kind,label in kinds if isinstance(exc,kind)),'unknown'))
+
+
+@contextmanager
+def phase(stage):
+    need(stage in PHASES,'unknown fixed diagnostic phase')
+    try:yield
+    except ERRORS as exc:raise classify(stage,exc) from None
+
+
+def refusal(exc):
+    safe=classify('proof',exc)
+    return {'format':FORMAT,'status':'blocked','reason':'private prebind proof refused',
+            'failurePhase':safe.phase if safe.phase in PHASES else 'proof',
+            'failureCategory':safe.reason if safe.reason in REASONS else 'unknown',
+            'guardField':safe.guard_field if safe.guard_field in (*ordinary.ownership.FIELDS,'sampleUnavailable') else None,
+            'guardPhase':safe.guard_phase if safe.guard_phase in ordinary.ownership.PHASES else None,
+            'completionUnverified':True,'ownedCleanupUnverified':not safe.cleanup,
+            'listenerStarted':False,'httpVerified':False,**{k:False for k in bootstrap.plan.FLAGS}}
 
 
 def bind(values,combined,combined_pin,reports):
@@ -102,30 +154,31 @@ def verify_worker(raw,count):
 
 def run_owned(owned,flat,scratch,profile_path,cmd):
     # Exact one child group. No launch retries, no shell, no fallback.
-    ordinary.checkpoint(owned,flat,'before-start')
+    with phase('guard'):ordinary.checkpoint(owned,flat,'before-start')
     env={'PATH':'/usr/bin:/bin','HOME':str(scratch/'home'),'TMPDIR':str(scratch/'tmp'),
          'LANG':'C','LC_ALL':'C','CUT_STUDIO_DATA':str(scratch/'data'),
          'CUT_STUDIO_MEDIA_BIN':str(Path(cmd[-1])/'bin'),MODE:'1'}
     outpath=owned/'prebind.stdout';errpath=owned/'prebind.stderr'
     with outpath.open('xb') as out,errpath.open('xb') as err:
         outpath.chmod(0o600);errpath.chmod(0o600)
-        proc=subprocess.Popen(['/usr/bin/nice','-n',str(ordinary.guard.NICE),
+        with phase('child-launch'):proc=subprocess.Popen(['/usr/bin/nice','-n',str(ordinary.guard.NICE),
                                '/usr/bin/sandbox-exec','-f',str(profile_path),*cmd],
                               cwd=scratch,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,
                               start_new_session=True,umask=0o077)
-        group=None;failed=None;clean=False
+        group=None;failed=None;clean=False;stage='child-ownership'
         try:
             group=ordinary.ownership.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
             need(os.getpgid(proc.pid)==os.getsid(proc.pid)==proc.pid,'owned session unavailable')
             group.session_proved=True;group.confirm(ordinary.ownership.processes())
-            start=time.monotonic()
+            stage='child-monitor';start=time.monotonic()
             while ordinary.ownership.peek_exit(proc) is None:
                 _,escaped=group.observe(ordinary.ownership.processes())
                 need(not escaped and time.monotonic()-start<=WALL,'prebind timeout or escaped group')
                 need(os.fstat(out.fileno()).st_size<=CAP and os.fstat(err.fileno()).st_size<=ordinary.ERR_CAP,
                      'prebind output cap')
-                ordinary.checkpoint(owned,flat,'child-active',proc.pid)
+                with phase('guard'):ordinary.checkpoint(owned,flat,'child-active',proc.pid)
                 time.sleep(.25)
+            stage='child-exit'
             need(ordinary.ownership.peek_exit(proc)==0 and group.empty(ordinary.ownership.processes()),
                  'prebind failed or owned child remained')
         except BaseException as exc:failed=exc
@@ -138,35 +191,38 @@ def run_owned(owned,flat,scratch,profile_path,cmd):
                     proc.wait(timeout=2)
             except BaseException:clean=False
         if not clean:
-            raise ordinary.ExecutionFailure('prebind','ownedCleanupUnverified',False)
+            raise Refused('cleanup','owned-cleanup-unverified',cleanup=False)
         if failed is not None:
-            raise ordinary.ExecutionFailure('prebind','childBlocked',True)
-    ordinary.checkpoint(owned,flat,'after-exit')
-    raw=ordinary.bounded_log(outpath,CAP)
-    need(ordinary.bounded_log(errpath,ordinary.ERR_CAP)==b'' and raw,'bounded clean prebind output required')
+            raise classify(stage,failed) from None
+    with phase('guard'):ordinary.checkpoint(owned,flat,'after-exit')
+    with phase('child-output'):
+        raw=ordinary.bounded_log(outpath,CAP)
+        need(ordinary.bounded_log(errpath,ordinary.ERR_CAP)==b'' and raw,'bounded clean prebind output required')
     return raw
 
 
 def execute(values,combined,combined_pin,reports,*,approve=False):
-    need(approve is True and os.environ.get(MODE)=='1' and sys.platform=='darwin'
+    with phase('approval'):need(approve is True and os.environ.get(MODE)=='1' and sys.platform=='darwin'
          and os.uname().machine=='arm64' and Path('/usr/bin/sandbox-exec').is_file(),
          'explicit private ARM64 prebind approval required')
-    report,worker=bind(values,combined,combined_pin,reports)
+    with phase('plan-pin'):report,worker=bind(values,combined,combined_pin,reports)
     metadata={'legacyDenyRootsSha256':report['legacyDenyRootsSha256']}
-    pr,fr,py,ff,denied=ordinary.recheck_static(values,metadata)
-    root=None;identity=None;cleanup=True
+    with phase('runtime-pin'):pr,fr,py,ff,denied=ordinary.recheck_static(values,metadata)
+    root=None;identity=None;cleanup=True;stage='staging'
     try:
         root=Path(tempfile.mkdtemp(prefix='cut-private-editor-bootstrap-',dir='/private/tmp'))
         identity=directory(root)
         need(not any(root.is_relative_to(p) or p.is_relative_to(root) for p in (pr,fr,*denied)),
              'private stage overlaps pinned roots')
         flat=root/'sample-empty';flat.mkdir(mode=0o700)
-        ordinary.checkpoint(root,flat,'before-start')
+        with phase('guard'):ordinary.checkpoint(root,flat,'before-start')
+        stage='plan-pin'
         body=bootstrap.plan.pinned(values['source_zip'],values['source_pin'],bootstrap.plan.SOURCE_LIMIT)
         source=bootstrap.plan.source_identity(body,values['revision'])
         need(source['revision']==report['sourceRevision'] and source['archiveSha256']==report['sourceArchiveSha256'],
              'pinned source identity changed')
         _,files=bootstrap.plan.source.checked_bytes(body)
+        stage='staging'
         app=root/'app';app.mkdir(mode=0o700)
         scratch=root/'scratch';scratch.mkdir(mode=0o700)
         for name,payload in sorted(files.items()):ordinary.new_file(app,name,payload)
@@ -179,14 +235,18 @@ def execute(values,combined,combined_pin,reports,*,approve=False):
         expected_files=filepaths|{policy_path.name}
         exact_inventory(root,expected_files,dirs)
         ordinary.immutable_files(app,files)
+        stage='child-launch'
         raw=run_owned(root,flat,scratch,policy_path,command(app,scratch,pr,fr,worker))
+        stage='proof'
         verify_worker(raw,report['directStaticCount'])
+        stage='final-inventory'
         exact_inventory(root,expected_files|{'prebind.stdout','prebind.stderr'},dirs)
         ordinary.immutable_files(app,files)
         ordinary.immutable_files(root,{policy_path.name:policy})
+        stage='final-pin'
         need(bind(values,combined,combined_pin,reports)==(report,worker),'bound metadata changed')
         ordinary.recheck_static(values,metadata)
-        ordinary.checkpoint(root,flat,'after-exit')
+        with phase('guard'):ordinary.checkpoint(root,flat,'after-exit')
         return {'format':FORMAT,'status':'private_copied_prebind_verified','bootstrapPlanSha256':PLAN_SHA,
                 'bootstrapContractSha256':CONTRACT_SHA,'prebindWorkerSha256':WORKER_SHA,
                 'directStaticVerified':report['directStaticCount'],'prebindWorkerExecuted':True,
@@ -196,14 +256,18 @@ def execute(values,combined,combined_pin,reports,*,approve=False):
                 'networkAllowedByPolicy':False,'networkAttempted':False,'renderStarted':False,
                 'httpVerified':False,'browserVerified':False,'editorExecuted':False,'executionReady':False,
                 **{k:False for k in bootstrap.plan.FLAGS}}
-    except ordinary.ExecutionFailure as exc:
-        cleanup=exc.cleanup
-        raise
+    except ERRORS as exc:
+        fail=classify(stage,exc)
+        cleanup=fail.cleanup
+        raise fail from None
     finally:
         if root is not None and cleanup:
-            need(identity is not None and directory(root)==identity,'owned stage identity changed')
-            shutil.rmtree(root)
-            need(not root.exists(),'owned stage removal failed')
+            try:
+                need(identity is not None and directory(root)==identity,'owned stage identity changed')
+                shutil.rmtree(root)
+                need(not root.exists(),'owned stage removal failed')
+            except ERRORS:
+                raise Refused('cleanup','owned-cleanup-unverified',cleanup=False) from None
 
 
 def main(argv=None):
@@ -220,10 +284,8 @@ def main(argv=None):
     reports=[(args.pop(k+'_report'),args.pop(k+'_pin')) for k in ('cuts','composite','motion')]
     args['deny_original_roots']=args.pop('deny_original_root')
     try:result=execute(args,combined,pin,reports,approve=approve)
-    except (ordinary.OUTER_ERRORS+(SyntaxError,)):
-        print(json.dumps({'format':FORMAT,'status':'blocked','reason':'private prebind proof refused',
-                          'completionUnverified':True,'listenerStarted':False,'httpVerified':False,
-                          **{k:False for k in bootstrap.plan.FLAGS}}))
+    except ERRORS as exc:
+        print(json.dumps(refusal(exc)))
         return 1
     print(json.dumps(result));return 0
 

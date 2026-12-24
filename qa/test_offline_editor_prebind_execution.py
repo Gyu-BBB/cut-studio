@@ -89,5 +89,59 @@ class PrebindTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.command(Path('/a'),Path('/b'),Path('/c'),Path('/d'),'malicious arbitrary worker')
 
+    def test_closed_failures_at_all_named_phases(self):
+        secret='/some/private/file: confidential bytes'
+        cases={'approval':ValueError,'plan-pin':ValueError,'runtime-pin':PermissionError,'staging':OSError,
+               'guard':RuntimeError,'child-launch':FileNotFoundError,'child-ownership':RuntimeError,
+               'child-monitor':RuntimeError,'child-exit':ValueError,'child-output':ValueError,
+               'proof':ValueError,'final-inventory':ValueError,'final-pin':ValueError,'cleanup':OSError}
+        for stage,kind in cases.items():
+            with self.subTest(stage=stage):
+                try:
+                    with p.phase(stage):raise kind(secret)
+                except p.Refused as exc:out=p.refusal(exc)
+                else:self.fail('expected refusal')
+                self.assertEqual(out['failurePhase'],stage)
+                self.assertIn(out['failureCategory'],p.REASONS)
+                self.assertNotIn(secret,json.dumps(out))
+                self.assertIs(out['completionUnverified'],True)
+                self.assertIs(out['httpVerified'],False)
+                for key in p.bootstrap.plan.FLAGS:self.assertIs(out[key],False)
+
+    def test_guard_field_only_and_cleanup_priority_no_raw_evidence(self):
+        denied=p.ordinary.ownership.Blocked('child-active','outsideCPU',{'outsideCPU':9999,'secret':'x'})
+        out=p.refusal(p.classify('child-monitor',denied))
+        self.assertEqual((out['failurePhase'],out['failureCategory'],out['guardField'],out['guardPhase']),
+                         ('guard','guard-blocked','outsideCPU','child-active'))
+        self.assertNotIn('9999',json.dumps(out));self.assertNotIn('secret',json.dumps(out))
+        unavailable=p.ordinary.ownership.Blocked('before-start','private secret')
+        self.assertEqual(p.refusal(unavailable)['guardField'],'sampleUnavailable')
+        cleanup=p.classify('child-monitor',p.ordinary.ExecutionFailure('prebind','private',False))
+        self.assertEqual(p.refusal(cleanup)['failurePhase'],'cleanup')
+        self.assertTrue(p.refusal(cleanup)['ownedCleanupUnverified'])
+
+    def test_unapproved_entry_and_mocked_guard_do_not_launch(self):
+        with patch.object(p,'bind') as bound,patch.object(p.subprocess,'Popen') as launch:
+            with self.assertRaises(p.Refused) as error:p.execute({},None,None,[],approve=False)
+            self.assertEqual(p.refusal(error.exception)['failurePhase'],'approval')
+            bound.assert_not_called();launch.assert_not_called()
+        with patch.object(p.ordinary,'checkpoint',side_effect=p.ordinary.ownership.Blocked('before-start','freePercent')),             patch.object(p.subprocess,'Popen') as launch:
+            with self.assertRaises(p.Refused) as error:p.run_owned(Path('/a'),Path('/b'),Path('/c'),Path('/d'),[])
+            self.assertEqual(p.refusal(error.exception)['guardField'],'freePercent')
+            launch.assert_not_called()
+
+    def test_mocked_launch_and_output_refusals_are_distinct(self):
+        # The launcher is mocked, and no external process is started.
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve();root.chmod(0o700)
+            with patch.object(p.ordinary,'checkpoint'),patch.object(p.subprocess,'Popen',
+                     side_effect=PermissionError('/private/secret')) as launch:
+                with self.assertRaises(p.Refused) as error:
+                    p.run_owned(root,root/'flat',root/'scratch',root/'policy',['fixed',str(root/'media')])
+                self.assertEqual(p.refusal(error.exception)['failurePhase'],'child-launch')
+                self.assertEqual(p.refusal(error.exception)['failureCategory'],'permission')
+                launch.assert_called_once()
+            self.assertNotIn('/private/secret',json.dumps(p.refusal(error.exception)))
+
 
 if __name__=='__main__':unittest.main()

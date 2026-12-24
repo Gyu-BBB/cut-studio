@@ -82,3 +82,22 @@ launch, or whether it ran; no positive prebind or runtime acceptance
 is claimed. The result does not justify relaxing the guard, allowing
 broader metadata or filesystem access, or retrying. No retry was made.
 No private path, log or user data is recorded here.
+
+## Closed refusal diagnostics (source-only)
+
+The blocked attempt above cannot be retrospectively classified from its
+redacted result. The next source revision distinguishes approval, plan
+pin, runtime pin, private staging, resource guard, child launch, child
+ownership/monitor/exit/output, worker proof, final inventory/pin, and
+cleanup. It emits only the fixed phase and failure-category enumerations.
+For a resource stop it additionally emits only the already accepted guard
+phase and violated field (or sample unavailable), never the raw sample.
+Unverified ownership/root cleanup takes precedence and retains the existing
+private stage retention rule. The successful result schema, source/contract/
+worker pins, sandbox profile, writable permissions, guard thresholds and
+timeout are unchanged. No further actual prebind attempt has been made.
+
+16 focused pure/mocked tests passed; no external proof, server, network,
+media or copied-interpreter worker was launched. This is diagnostic
+instrumentation for a separately authorized future attempt, not evidence
+of the cause of the previous refusal or a new acceptance claim.
