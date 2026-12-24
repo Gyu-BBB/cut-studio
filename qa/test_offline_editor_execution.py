@@ -147,7 +147,7 @@ class ProofTests(unittest.TestCase):
         self.assertIn('(deny file-read* process-exec (subpath "/opt/homebrew"))',profile)
 
     def test_verifier_policy_has_no_python_source_input_write_or_fork(self):
-        owned=Path('/private/tmp/proof-owned');scratch=owned/'scratch';out=scratch/'data/exports/offline-proof · 20261224-123456-abcdef.mp4'
+        owned=Path('/private/tmp/proof-owned');scratch=owned/'scratch';out=scratch/'data/exports'/p.VERIFIER_OUTPUT_NAME
         profile=p.sandbox_profile(owned/'app',{'server.py':b''},Path('/private-python'),{},
                                   Path('/private-media'),{'files':{'bin/ffmpeg':{},'bin/ffprobe':{},'lib/d0001.dylib':{}}},
                                   scratch,p.fixture(),[Path('/opt/homebrew')],verifier_output=out)
@@ -156,6 +156,44 @@ class ProofTests(unittest.TestCase):
         self.assertNotIn('(allow file-write',profile);self.assertNotIn('(allow process-fork)',profile)
         self.assertIn('(literal "/private-media/bin/ffprobe")',profile)
         self.assertIn('(literal '+json.dumps(str(out))+')',profile)
+        self.assertTrue(profile.isascii())
+        self.assertNotIn('\\u00b7',profile)
+        self.assertNotIn('(subpath '+json.dumps(str(out.parent))+')',profile)
+        with self.assertRaises(ValueError):
+            p.sandbox_profile(owned/'app',{},Path('/private-python'),{},Path('/private-media'),
+                              {'files':{'bin/ffmpeg':{},'bin/ffprobe':{}}},scratch,{},[Path('/opt/homebrew')],
+                              verifier_output=out.parent/'offline-proof · 20261224-123456-abcdef.mp4')
+
+    def test_private_output_rename_preserves_inode_mode_length_and_hash(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td).resolve();directory=root/'data'/'exports';directory.mkdir(mode=0o700,parents=True)
+            source=directory/'offline-proof · 20261224-123456-abcdef.mp4'
+            source.write_bytes(b'owned synthetic proof bytes');source.chmod(0o600)
+            before=p.pinned_output(source)
+            out,pin=p.prepare_verifier_output(root)
+            self.assertEqual(out,directory/p.VERIFIER_OUTPUT_NAME)
+            self.assertEqual(pin,before);self.assertEqual(p.pinned_output(out),before)
+            self.assertEqual(out.read_bytes(),b'owned synthetic proof bytes')
+            self.assertEqual(list(directory.iterdir()),[out]);self.assertFalse(source.exists())
+
+    def test_private_output_rename_refuses_existing_target_or_invalid_inventory(self):
+        for scenario in ('target','wrongname','symlink','hardlink','badmode','empty'):
+            with self.subTest(scenario=scenario),tempfile.TemporaryDirectory() as td:
+                root=Path(td).resolve();directory=root/'data'/'exports';directory.mkdir(mode=0o700,parents=True)
+                source=directory/'offline-proof · 20261224-123456-abcdef.mp4'
+                if scenario=='wrongname':source=directory/'wrong-name.mp4'
+                target=directory/p.VERIFIER_OUTPUT_NAME
+                external=root/'other';external.write_bytes(b'untouched');external.chmod(0o600)
+                if scenario=='symlink':source.symlink_to(external)
+                elif scenario=='hardlink':source.hardlink_to(external)
+                else:
+                    source.write_bytes(b'' if scenario=='empty' else b'owned')
+                    source.chmod(0o644 if scenario=='badmode' else 0o600)
+                if scenario=='target':target.write_bytes(b'do not overwrite');target.chmod(0o600)
+                with self.assertRaises((ValueError,OSError)):p.prepare_verifier_output(root)
+                self.assertEqual(external.read_bytes(),b'untouched')
+                self.assertTrue(source.exists())
+                if scenario=='target':self.assertEqual(target.read_bytes(),b'do not overwrite')
 
     def test_recursive_inventory_counts_nested_files_and_rejects_links(self):
         with tempfile.TemporaryDirectory() as d:
@@ -195,12 +233,15 @@ class ProofTests(unittest.TestCase):
         self.assertIn('server.render(project,token)',args[5])
         self.assertNotIn('/opt/homebrew',repr(args))
         with self.assertRaises(ValueError):p.commands(app,scratch,pr,fr,Path('/user/output.mp4'))
-        out=scratch/'data/exports/offline-proof · 20261224-123456-abcdef.mp4'
+        out=scratch/'data/exports'/p.VERIFIER_OUTPUT_NAME
         cmd=p.commands(app,scratch,pr,fr,out)
         self.assertEqual(cmd['output-clock'][0],str(fr/'bin/ffprobe'))
         self.assertEqual(cmd['video-decode'][0],str(fr/'bin/ffmpeg'))
         self.assertEqual(cmd['audio-decode'][0],str(fr/'bin/ffmpeg'))
         self.assertEqual(set(cmd),{'output-clock','output-packets','video-decode','audio-decode'})
+        for path in (out.parent/'offline-proof · 20261224-123456-abcdef.mp4',out.parent/'other.mp4'):
+            with self.assertRaises(ValueError):p.commands(app,scratch,pr,fr,path)
+
 
     def test_combined_report_requires_exact_pending_metadata_status(self):
         base={'status':'bound_metadata_preflight_only','exactRuntimeBytesChecked':True,

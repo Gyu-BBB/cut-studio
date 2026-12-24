@@ -184,3 +184,41 @@ This corrects a specific static launch dependency mismatch, not a proven
 cause of the earlier unclassified failure. The new entry has not been
 executed with the ordinary-renderer candidate. Do not broaden privileges
 or repeat a failing test without concrete new evidence.
+
+
+## Embedded-render progression and ASCII verifier filename (source-only)
+
+The subsequent actual guarded embedded-executable attempt reached the
+separate `output-clock` verifier, reporting `childBlocked`,
+`PERMISSION_REPORTED`, no resource-guard denial, and verified owned cleanup.
+This establishes that ordinary worker execution, its ordered completion
+report and the initial exactly-one-output inventory passed. It does not
+establish an independent clock, pixel, packet, or audio-output proof, or
+identify the historical permission failure's cause.
+
+The ordinary filename includes a middle dot (`U+00B7`). It is created
+under the renderer's existing exact private export subpath authorization.
+The tighter read-only verifier instead quotes the individual filename in
+its literal rule using `json.dumps` with the default ASCII escapes;
+therefore that rule contains the ASCII escape `\u00b7`. This static
+encoding mismatch can be removed without adding any filesystem access or
+relying on Seatbelt's interpretation of the escape.
+
+After the owned render process group drains, the unsandboxed QA parent
+checks the exact single ordinary output and owner-private export directory
+using no-follow descriptors. It then renames that one file within the same
+private directory to the reserved ASCII `verified-output.mp4` name. The
+original and renamed entries must have the same inode, device, owner,
+mode, single-link count, size and SHA-256; an unexpected entry or existing
+destination refuses the operation. The parent verifies exact renamed
+inventory and rechecks the complete pin before each copied verifier and at
+the final inventory check. No bytes are re-encoded, copied or changed.
+The verifier commands and the read-only literal rule both require exactly
+this ASCII path; the original non-ASCII name is no longer accepted by
+the verifier. All source/runtime/receipt binds, existing sandbox write,
+network/process restrictions, numeric guard thresholds, output clock,
+packet, pixel and audio oracles remain unchanged.
+
+This change is pure/source-only; no actual copied runtime or ordinary
+render was started with the new verifier path. Do not interpret its
+presence or pure fixture tests as a successful independent output proof.

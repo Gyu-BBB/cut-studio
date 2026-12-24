@@ -41,6 +41,7 @@ MAX_DEPTH=8
 WALLS={'ordinary-render':75,'output-clock':15,'output-packets':15,'video-decode':30,'audio-decode':15}
 PROFILE_CAP=2*1024**2
 OUTPUT_NAME=re.compile(r'offline-proof · [0-9]{8}-[0-9]{6}-abcdef\.mp4\Z')
+VERIFIER_OUTPUT_NAME='verified-output.mp4'
 
 
 def digest(value):
@@ -186,7 +187,7 @@ def sandbox_profile(app,app_files,pr,py_receipt,fr,ff_receipt,scratch,fixture_fi
         reads={Path('/'),Path('/dev/null'),*af,*ad,*pf,*pd,*ff,*fd,*sf,*sd}
         metadata=reads|{pr/plan.python.ZIP}|{p for item in reads for p in item.parents}
     else:
-        need(verifier_output.parent==scratch/'data'/'exports' and OUTPUT_NAME.fullmatch(verifier_output.name),
+        need(verifier_output==scratch/'data'/'exports'/VERIFIER_OUTPUT_NAME and str(verifier_output).isascii(),
              'invalid private verifier output')
         mutable=()
         reads={Path('/'),Path('/dev/null'),*ff,*fd,verifier_output,scratch/'tmp',scratch/'home'}
@@ -465,11 +466,66 @@ def audio_proof(raw,decoded):
          and len(raw)==decoded*2*2 and not any(raw),'output silence decode differs')
 
 
+def output_identity(st):
+    # Ignore atime/ctime: verification reads and a same-directory rename may
+    # change those. File identity, ownership, mode, size and content must not.
+    return (st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_nlink,st.st_size)
+
+
+def pinned_output(path):
+    plan.media.owned_file(path,0o600)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,'rb') as stream:
+        before=os.fstat(stream.fileno())
+        ident=output_identity(before)
+        need(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o600
+             and before.st_uid==os.geteuid() and before.st_nlink==1
+             and ident==output_identity(path.lstat()) and 0<before.st_size<=CAP,
+             'private output file identity or size differs')
+        payload=stream.read(CAP+1)
+        need(len(payload)==before.st_size and ident==output_identity(os.fstat(stream.fileno()))
+             and ident==output_identity(path.lstat()),'private output changed during pin')
+    return ident,digest(payload)
+
+
+def prepare_verifier_output(scratch):
+    """After owned renderer drainage, rename only its exact private output.
+
+    The ordinary name contains a non-ASCII middle dot. The tighter verifier
+    permits exactly one file literal, not the export directory. Use a fixed
+    ASCII name so literal encoding does not depend on Seatbelt Unicode escape
+    interpretation. The same inode and bytes remain under the private root.
+    """
+    directory=scratch/'data'/'exports'
+    target=directory/VERIFIER_OUTPUT_NAME
+    need(str(target).isascii(),'ASCII verifier path required')
+    plan.media.owned_dir(directory)
+    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        before=os.fstat(fd)
+        need(output_identity(before)==output_identity(directory.lstat()),'private export directory changed')
+        names=os.listdir(fd)
+        need(len(names)==1 and OUTPUT_NAME.fullmatch(names[0]),'unexpected ordinary output inventory')
+        source=directory/names[0]
+        pin=pinned_output(source)
+        # The renderer's owned group is already drained. No verifier child
+        # has been started. The owner-private directory has one known entry;
+        # require it still does, and never accept a pre-existing destination.
+        need(os.listdir(fd)==names and pin[0]==output_identity(os.stat(names[0],dir_fd=fd,follow_symlinks=False))
+             and output_identity(before)==output_identity(directory.lstat()),'private export changed before rename')
+        os.rename(names[0],VERIFIER_OUTPUT_NAME,src_dir_fd=fd,dst_dir_fd=fd)
+        need(os.listdir(fd)==[VERIFIER_OUTPUT_NAME] and not source.exists()
+             and pinned_output(target)==pin and
+             output_identity(os.fstat(fd))==output_identity(directory.lstat()),'private output changed by rename')
+        return target,pin
+    finally:os.close(fd)
+
+
 def commands(app,scratch,pr,fr,p=None):
     if p is None:
         return { 'ordinary-render':[str(pr/plan.python.framework.APP),'-I','-S','-B','-c',WORKER,
                                      str(app),str(scratch),str(pr),str(fr)]}
-    need(p.parent==scratch/'data'/'exports' and OUTPUT_NAME.fullmatch(p.name),'private output path differs')
+    need(p==scratch/'data'/'exports'/VERIFIER_OUTPUT_NAME and str(p).isascii(),'private output path differs')
     probe=str(fr/plan.media.ROLE_PATHS['ffprobe'])
     ff=str(fr/plan.media.ROLE_PATHS['ffmpeg'])
     return {
@@ -619,18 +675,13 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         except (ValueError,OSError,KeyError,TypeError):
             raise ExecutionFailure('ordinary-render','workerReportRefused',True,None,stage_diagnostic('ordinary-render',owned)) from None
         try:
-            outputs=list((scratch/'data/exports').iterdir())
-            need(len(outputs)==1 and OUTPUT_NAME.fullmatch(outputs[0].name),'unexpected ordinary output inventory')
-            output=outputs[0];plan.media.owned_file(output,0o600)
-            need(0<output.stat().st_size<=CAP,'private ordinary output outside cap')
-            output_pin=digest(output.read_bytes())
+            output,output_pin=prepare_verifier_output(scratch)
         except (ValueError,OSError):
             raise ExecutionFailure('output-file','outputInventoryRefused',True,None,{'outputInventoryAccepted':False}) from None
         verifier=commands(app,scratch,pr,fr,output)
         def read_output(stage,cap):
             # The output becomes read-only in the separate verifier policy.
-            plan.media.owned_file(output,0o600)
-            need(digest(output.read_bytes())==output_pin,'private ordinary output changed')
+            need(pinned_output(output)==output_pin,'private ordinary output changed')
             return guarded_run(stage,verifier[stage],verify_policy,owned,flat,scratch,cap)
         # No renderer or scratch writes by the separate verifier children.
         verify_policy=owned/'verify.sb'
@@ -645,7 +696,7 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         needs_files={str(Path('app')/name) for name in files}|{str(Path('scratch')/name) for name in fixture_files}
         needs_files|={str(output.relative_to(owned)),'policy.sb','verify.sb'}
         needs_files|={stage+suffix for stage in WALLS for suffix in ('.stdout','.stderr')}
-        need(set(safe_tree(owned))==needs_files and digest(output.read_bytes())==output_pin
+        need(set(safe_tree(owned))==needs_files and pinned_output(output)==output_pin
              and not list((scratch/'tmp').iterdir()),'private final stage inventory or output changed')
         immutable_files(app,files);immutable_files(scratch,fixture_files)
         need(eligible(values,combined_report,combined_pin)==metadata,'pinned proof plan changed')
