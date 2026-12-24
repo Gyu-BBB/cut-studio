@@ -2984,6 +2984,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-raster-mask':
                 import psd_matte_export
                 return psd_matte_export.dispatch(self,validate,read_asset,FFMPEG)
+            if self.path=='/api/psd/export-hidden-layers':
+                import psd_hidden_export
+                return psd_hidden_export.dispatch(self,MEDIA)
             if self.path=='/api/psd/export-layers':
                 return psd_export_layers.dispatch(self)
             if self.path=='/api/multicam/timecode-sync':

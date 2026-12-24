@@ -2253,7 +2253,7 @@
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
     const available=$('preview-frame');if(available)available.textContent=project.width+' × '+project.height+' · '+project.fps+' fps';
   }
-  async function getFrameLayers({png=false,stillCanvas=false}={}){
+  async function getFrameLayers({png=false,stillCanvas=false,visibleCompositeOnly=false}={}){
     const single=png||stillCanvas;
     stop();
     const message=(ko,en)=>single&&locale()==='en-US'?en:tr(ko);
@@ -2329,6 +2329,13 @@
         throw Error(unreadable());
       }
       const composite=await capture(null), layers=[];
+      // Capture the same visible-only opaque Canvas frame as ordinary PSD.
+      if(visibleCompositeOnly){
+        const isCurrent=()=>pid===project.id&&rev===revision&&Math.round(time*fps)===Math.min(frameCount(playhead),frameCount(anim())-1);
+        if(!isCurrent())throw Error(outdated());
+        return {width,height,composite,frame:Math.round(time*fps),isCurrent};
+      }
+
       if(stillCanvas){
         const isCurrent=()=>pid===project.id&&rev===revision;
         if(!isCurrent())throw Error(outdated());

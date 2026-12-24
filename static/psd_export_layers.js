@@ -51,6 +51,50 @@
       }finally{busy=false;refresh();}
     });
     if(getMatteRequest){
+      const hidden=document.createElement('button');hidden.type='button';hidden.id='psd-hidden-export';button.after(hidden);
+      const en=()=>document.documentElement.lang==='en';
+      const words=()=>en()?[
+        'PSD including hidden layer',
+        'Export two fully opaque visible PNGs and one muted binary-alpha PNG at native size. RGB endpoint pixels only; hidden pixels remain recoverable; not redaction.',
+        'Hidden pixels will remain recoverable in this PSD. Do not share it as a redacted image. Export the hidden layer too?',
+        'Saved PSD including one editable hidden layer. Its pixels remain in the file.',
+        'Requires a 1280×720 project with two fully opaque visible PNG layers and one muted binary-alpha PNG layer at native size. Hidden pixels are not redaction.'
+      ]:[
+        '숨긴 레이어 포함 PSD',
+        'RGB 채널이 0 또는 255이고, 불투명한 표시 PNG 2장과 이진 알파 숨긴 PNG 1장을 원본 크기로 저장합니다. 숨긴 픽셀은 복구할 수 있어 익명화가 아닙니다.',
+        '숨긴 픽셀도 PSD에 남아 복구할 수 있어요. 가림 처리한 파일로 공유하면 안 됩니다. 숨긴 레이어도 저장할까요?',
+        '편집 가능한 숨긴 레이어를 포함해 PSD를 저장했어요. 숨긴 픽셀은 파일에 남아 있어요.',
+        '1280×720 프로젝트의 현재 프레임에 원본 크기·완전 불투명 표시 PNG 2장과 이진 알파 숨긴 PNG 1장이 필요해요. 숨김은 익명화가 아닙니다.'
+      ];
+      const parity=()=>en()?'Visible Canvas composite differs from the verified hidden PSD model; no file was saved.':'화면 합성과 검증된 숨긴 레이어 PSD 합성이 달라 파일을 저장하지 않았어요.';
+      const label=()=>{[hidden.textContent,hidden.title]=words();};
+      label();new MutationObserver(label).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      hidden.addEventListener('click',async()=>{
+        if(hidden.disabled||!window.confirm(words()[2]))return;
+        hidden.disabled=true;
+        try{
+          // Bind exact default visible Canvas capture to unchanged project/frame.
+          const before=JSON.stringify(getMatteRequest()),requested=JSON.parse(before);
+          const snap=await getFrameLayers({visibleCompositeOnly:true});
+          if(!snap.isCurrent?.()||snap.frame!==requested.frame||JSON.stringify(getMatteRequest())!==before||
+             snap.width!==1280||snap.height!==720)throw Error(words()[4]);
+          const manifest=new TextEncoder().encode(JSON.stringify({...requested,includeHidden:true}));
+          const header=new ArrayBuffer(4);new DataView(header).setUint32(0,manifest.byteLength,false);
+          const response=await fetch('/api/psd/export-hidden-layers',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/octet-stream'},body:new Blob([header,manifest,pixels(snap.composite,snap.width,snap.height)])});
+
+          if(!response.ok){
+            const fault=await response.json().catch(()=>null);
+            if(fault?.error==='Visible Canvas composite differs from the verified hidden PSD model; no file was saved.')throw Error(parity());
+            throw Error(words()[4]);
+          }
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-includes-hidden-layers.psd';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(words()[3]);
+        }catch(e){notify(e?.message===parity()?parity():words()[4],true);}
+        finally{hidden.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const matte=document.createElement('button');matte.type='button';matte.id='psd-matte-export';button.after(matte);
       const words=()=>document.documentElement.lang==='en'?['PSD raster mask','One full-canvas image and its separate alpha matte','Cannot preserve an editable PSD mask for this frame. Use PNG for the flattened result.','Saved an editable PSD raster mask.']:['PSD 래스터 마스크 저장','전체 캔버스 이미지와 별도 알파 매트만 지원','이 프레임의 PSD 마스크를 편집 가능한 상태로 저장할 수 없어요. 합성 결과만 필요하면 PNG를 선택하세요.','편집 가능한 PSD 래스터 마스크를 저장했어요.'];
       const text=()=>{[matte.textContent,matte.title]=words();};

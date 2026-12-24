@@ -71,3 +71,55 @@ This verifies an explicit bounded editable hidden-raster export and
 reimport with raw-format evidence, not Photoshop host editing, arbitrary
 hidden layer/effect/transform compatibility or general native UI support.
 XCH-09 remains partial.
+
+### Native opaque-visible opt-in candidate (separate from MCP)
+
+The actual earlier native comparison measured 10,800 red bytes differing
+at fractional visible opacity: Canvas 126 versus integer compositor 127.
+Do not loosen equality or substitute a backend composite for the normal
+visible-only output. This separate candidate is restricted to three ordinary
+active 1280×720 PNG layers, exactly one explicitly muted: the two visible
+layers must have clip opacity 1 and **every** original pixel alpha 255,
+integer in-bounds placement and native dimensions (no resampling). PNG
+decoder restricts 8-bit RGB/RGBA, optional sRGB/pHYs, no unknown
+ICC/gamma/orientation/animation; RGB channels must be endpoints. The hidden
+layer may have binary alpha and its own supported opacity byte; RGB behind
+zero source alpha is refused. Visible source-over reduces to replacing whole
+rows over opaque black, with no fractional rounding. It does not use or
+change the MCP project planner or compositor.
+
+The localized separate native button warns that hidden pixels are recoverable
+and not redaction; cancel makes no request or snapshot. The server admits
+strict project/clip/track structure before reading registered files, matches
+authoritative sidecar and source signatures, independently reconstructs
+visible pixels and requires exact RGBA equality with the same opaque Canvas
+capture as default visible-only PSD. Project/frame/revision bind that capture.
+No changed/symlink/forged/unknown-effect or arbitrary pixels produce a file;
+the hidden raster is never mixed into embedded preview. The ordinary native
+visible-only snapshot and MCP behavior are unchanged.
+
+Pure synthetic dispatcher tests verify independent raw flags, opacity, exact
+planes and full visible-only frame; rejects fractional visible opacity and
+geometry before registered reads, nonopaque visible source pixels, forged
+capture, links and changed inputs without HTTP bytes. Pure JS contract checks
+KO/EN confirmation/cancel and unchanged default request. Run:
+
+    PYTHONPATH=.:qa python -B -m unittest qa.test_psd_hidden_export qa.test_guarded_hidden_psd_browser
+    node qa/test_psd_hidden_export_control.cjs
+    node qa/test_guarded_hidden_psd_spawn.cjs
+
+Actual isolated native Chrome proof (only in authorized quiet resource window;
+do not run concurrently with render or regression):
+
+    CUT_STUDIO_QA_GUARDED_HIDDEN_PSD=1 PYTHONPATH=. python3 -B -m qa.guarded_hidden_psd_browser
+
+The wrapper preserves existing resource guard, isolated owned process group
+and exact cleanup. The browser proof requires default/explicit entire
+embedded RGB equality, both visible raw planes exact, hidden flag/opacity
+and original hidden channels, Korean cancel, English confirmation, unchanged
+original saved project and source hashes after reopen, and a separate
+fractional visible-opacity project that returns 400 and no download. The
+wrapper accepts only the exact positive result including fractionalRefused.
+No actual browser has run on this candidate yet; neither native acceptance nor
+general Photoshop compatibility, arbitrary hidden raster, or XCH-09 completion
+is claimed.
