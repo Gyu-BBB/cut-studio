@@ -101,3 +101,32 @@ read-only distinct-role gate with canonical 0600 paths and strict byte
 checks. The result emitted only the three fixed role names, not private
 paths or content. This limited actual metadata check is not the complete
 bootstrap plan recomputation, a copied runtime or a listener run.
+
+## Actual bound metadata-only recomputation
+
+The complete bound planner at b3eb3a043de7380ca4b3c1ca7bd88599aad8ab3a
+returned exit 0 and format `cut-studio.private-interactive-bootstrap-plan-v1`,
+status `bound_metadata_bootstrap_plan_only`, against the exact existing
+0.162.0 source revision 0a9cac15651c3b82a9f1a6461770ba201993c9b6.
+It rechecked the copied runtime bytes and all three independently pinned
+ordinary-render observation reports (each six frames, 9,600 presentation
+and 10,240 decoded samples per channel). It bound 77 direct static routes
+totalling 1,235,074 bytes.
+
+- Exact emitted JSON stdout SHA-256 (including terminal newline):
+  `13cfd50441bc9bfff7c7d846cbb3a8148c3b3560a444e6f7a78c58f6eb55da2d`.
+- Canonical bootstrap contract SHA-256, independently recomputed from
+  emitted JSON: `ff95c4f8c80d62564a9f9dd86786dad1016c441f93874930416475e34fbe6eff`.
+- Generated but not executed pre-bind worker source SHA-256:
+  `cedba3980c629e85bdb0fedd4fda473940e7296cd1b2fb109175f37f09b98c36`.
+
+All source extraction, runtime execution, pre-bind execution, listener,
+network policy, HTTP, browser, editor, execution-readiness, independent
+runtime, clean-Mac, redistribution and publishing flags were false.
+The existing absolute temporary allocation blocker remained. The planner
+did not launch any copied executable, media tool, server, listener or
+browser, did not process media, and did not create a private result file.
+The first invocation's stdout projection had a module-import error; the
+single authorized corrective metadata invocation above returned complete
+stdout and the matching contract hash. No private runtime or report
+contents or paths are included in this evidence.
