@@ -330,3 +330,16 @@ the exact fixed project with mocked synthetic asset lookup, satisfies the
 worker's exact assertions and rejects substituted track order. This is not
 a real media render or a claim that the copied runtime will execute it
 successfully.
+
+### Actual second fixed ordinary project (0.165.0)
+
+The separate mirror-composite fixture passed on the exact already-bound
+public 0.162 source archive and copied runtime. All six 1280x720 30fps decoded
+frames satisfied the independent red/blue orientation and alpha oracle,
+including the bounded eight-column chroma seam; no clear-green leakage.
+9,600 presentation stereo samples and 10,240 decoded silent samples including
+AAC padding, exact packet/priming clocks, runtime/source pins and static
+signatures, and owned output/process cleanup passed. No HTTP/network was
+started or permitted. Two exact bounded ordinary projects now have real
+verification; independent interactive editor, clean-Mac installation,
+redistribution rights and third representative project remain unverified.
