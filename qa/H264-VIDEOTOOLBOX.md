@@ -112,3 +112,8 @@ whereas explicit BT.709 x264 VUI produced all five expected tags in both.
 The negative fixture pins BT.2020 primaries/matrix similarly; both fixtures
 assert all five real registered tags before export. No product metadata is
 fabricated, and no rejection criteria or RGB thresholds changed.
+
+
+### Integrated actual Mac acceptance (2026-12-24)
+
+Both isolated browser tests passed. Native photo full 18/range 9/1080p 18 frames, unchanged software default and no fallback. Native 720p AV range: 18 frames for hardware and software, declared 28,800 audio sample frames and exact decoded stereo PCM, original transition 6/12 frames, original source and mixed fixture tones present, proxy tone absent, maximum center RGB delta 1, eight unsupported requests refused before enqueue, source and saved project unchanged. No 4K/HDR/complex/general runtime claim.
