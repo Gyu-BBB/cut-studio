@@ -5928,14 +5928,15 @@ class MigrationAcceptanceLoss(TypedDict):
 
 class ApprovedMigrationAcceptance(TypedDict):
     kind: Literal['approved_native_migration_acceptance_preflight']
-    format: Literal['edl']
+    format: Literal['edl','fcpxml']
     counts: MigrationAcceptanceCounts
     nativePreflightStatus: Literal['ready','review','blocked']
     unsupportedLosses: Annotated[list[MigrationAcceptanceLoss],Field(max_length=6)]
     cutTimingAndSourceBindingMatch: ExactBoolean
     registeredSourceMetadataMatch: ExactBoolean
     missingRequirements: Annotated[list[Literal['native_preflight','cut_count','source_count','effect_cut_count',
-        'cut_timing_source_binding','registered_source_metadata','required_loss_absence']],Field(max_length=7)]
+        'cut_timing_source_binding','registered_source_metadata','sequence_profile','reopened_unexpected_changes',
+        'required_loss_absence']],Field(max_length=9)]
     decision: Literal['requirements_missing','needs_user_approval']
     userAcceptanceRecorded: Literal[False]
     externalHostVerified: Literal[False]
@@ -8224,7 +8225,7 @@ def create_server(
 
         @server.tool(annotations=safety)
         def get_approved_migration_acceptance_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedMigrationAcceptance:
-            """Compare approved operator requirements, native EDL omission flags and two saved snapshots; never accept a migration or open media."""
+            """Compare approved operator requirements, native EDL or silent same-rate FCPXML omission flags and two saved snapshots; never accept a migration or open media."""
             try:return store.get_approved_migration_acceptance_preflight(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
@@ -11563,7 +11564,7 @@ def build_argument_parser():
                        metavar=('APPROVAL_ID','SOURCE_SHA256'),
                        help='Register one private operator-staged RGBA PNG whose exact SHA256 was approved.')
     modes.add_argument('--approve-migration-acceptance',nargs=4,action='append',metavar=('STAGED_TOKEN','CHECKLIST_SHA256','ORIGINAL_SHA256','REOPENED_SHA256'),
-                       help='Compare exact staged native NDF EDL migration requirements and snapshots; no acceptance or host proof.')
+                       help='Compare exact staged native NDF EDL or silent same-rate FCPXML migration requirements and snapshots; no acceptance or host proof.')
     modes.add_argument('--approve-project-migration-summary',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Native migration summary for an exact private old title-only snapshot, no copy.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
