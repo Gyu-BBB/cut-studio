@@ -2971,6 +2971,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
+            if self.path=='/api/psd/normal-matte':
+                import psd_normal_matte
+                return psd_normal_matte.dispatch_import(self,store_media,MEDIA)
+            if self.path=='/api/psd/export-normal-matte':
+                import psd_normal_matte
+                return psd_normal_matte.dispatch_export(self,validate,read_asset)
             if self.path=='/api/psd/masked-blend':
                 import psd_masked_blend
                 return psd_masked_blend.dispatch_import(self,store_media,MEDIA)

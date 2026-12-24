@@ -3735,7 +3735,7 @@
   });
   window.CutStudioPSDLayers?.mount({api,notify,
     getSelectedClip:()=>selected,
-    getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment)}),
+    getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment),stillWorkingColor:project.stillWorkingColor}),
     getProject:()=>project,
     addComposite:(asset,pid)=>{
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
@@ -3782,6 +3782,10 @@
       if(mode==='folder-children'&&(project.clips.length||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
           Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
+      if(mode==='normal-matte'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||layers.length!==2||layers[0]?.opacity!==1||
+        !(layers[1]?.opacity>0&&layers[1]?.opacity<1&&Math.abs(Math.round(layers[1].opacity*255)/255-layers[1].opacity)<1e-10)||
+        layers[0]?.matteAsset||!layers[1]?.matteAsset||!layers.every(l=>l.visible===true&&l.blendMode==='normal'&&
+        l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       if(mode==='masked-blend'&&(project.clips.length||layers.length!==2||layers[0]?.blendMode!=='normal'||
         !['multiply','screen'].includes(layers[1]?.blendMode)||layers[0]?.matteAsset||!layers[1]?.matteAsset||
         !layers.every(l=>l.visible===true&&l.asset?.width===project.width&&l.asset?.height===project.height)))return false;

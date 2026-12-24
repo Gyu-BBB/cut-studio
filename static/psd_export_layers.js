@@ -153,6 +153,26 @@
       });
     }
     if(getMatteRequest){
+      const normal=document.createElement('button');normal.type='button';normal.id='psd-normal-matte-export';viewer.append(normal);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{normal.textContent=en()?'Exact normal matte PSD':'PSD 일반 레이어·매트 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      normal.addEventListener('click',async()=>{
+        if(normal.disabled)return;
+        normal.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-normal-matte',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-normal-matte.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved both raster layers, opacity and separate alpha mask.':'두 레이어와 불투명도, 별도 알파 매트를 저장했어요.');
+        }catch{notify(en()?'Requires an exact opaque normal raster pair and an everywhere-partial matte.':'불투명 원본 일반 레이어 두 장과 부분 알파 매트가 필요해요.',true);}
+        finally{normal.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();

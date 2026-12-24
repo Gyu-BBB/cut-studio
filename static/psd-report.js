@@ -33,6 +33,8 @@
       invert_editable:'원본 레이어와 색 반전·포스터화 조정을 각각 편집할 수 있어요.',
       invert_unsupported:'일치하는 합성 이미지가 있는 불투명 RGB8 픽셀 레이어 하나와 마스크 없는 색 반전 또는 포스터화 조정 하나만 지원해요.',
       folder_keep_hierarchy:'픽셀 레이어와 순서뿐 아니라 한 단계 폴더 이름과 소속도 유지해요. 문서 설정은 유지하지 않아요.',
+      normal_matte_ready:'두 원본 레이어, 부분 알파 매트, 불투명도를 별도로 가져옵니다.',
+      normal_matte_block:'불투명한 전체 레이어 두 장과 부분 매트, 위 레이어의 부분 불투명도만 지원합니다.',
       masked_blend_block:'불투명 기본 레이어와 전체 래스터 마스크가 있는 곱하기/스크린 레이어 하나만 지원해요.',
       masked_blend_ready:'레이어 두 장과 알파 매트를 별도로 가져와요. 혼합 모드와 레이어 불투명도도 유지합니다.',
       psb_editable_block:'내장 합성과 일치하는 기본 RGB8 레이어 최대 세 장(정확한 720p 잘린 레이어 포함), 같은 Full HD·QHD 캔버스에서는 잘린 레이어 포함 최대 여덟 장을 지원해요.',
@@ -92,6 +94,8 @@
       invert_editable:'The original raster and the Invert or Posterize adjustment will remain independently editable.',
       invert_unsupported:'Requires one opaque RGB8 raster, one unmasked Invert or Posterize adjustment, and a matching stored composite.',
       folder_keep_hierarchy:'Raster order and one-level folder names and membership are retained. Other document settings are not retained.',
+      normal_matte_ready:'Preserve both opaque raster sources, a partial alpha matte and the independent upper opacity.',
+      normal_matte_block:'Requires two opaque full-canvas layers, fractional upper opacity and an everywhere-partial matte.',
       masked_blend_block:'Requires one opaque base and one Multiply/Screen raster layer with a full-canvas mask.',
       masked_blend_ready:'Preserve two editable raster layers and a separate alpha matte, with blend and opacity kept independently.',
       psb_editable_block:'Requires matching basic RGB8 pixels: up to three dense or exact cropped 720p layers, or eight cropped Full HD or QHD layers on matching canvases.',
@@ -167,7 +171,7 @@
       }
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
-      const masked=mode==='masked-layers'||mode==='masked-blend',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
+      const masked=mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte',blend=mode==='blend-pair',folder=mode==='folder-children',psbLayers=mode==='psb-layers';
       const choices=mode==='visible-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Create editable title copy':'편집 제목 사본 만들기']]:[]):mode==='vector-rectangle'?(!issue?[[mode,document.documentElement.lang==='en'?'Import editable rectangle':'편집 가능한 사각형 가져오기']]:[]):mode==='smart-raster'?(!issue?[[mode,document.documentElement.lang==='en'?'Import embedded PNG clip':'내장 PNG 클립 가져오기']]:[]):mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import raster layers and folder names':'픽셀 레이어와 폴더 이름 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
@@ -193,7 +197,7 @@
     let consent=false,vectorDigest=null,blendDigest=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
+      if(mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
@@ -201,8 +205,8 @@
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
-      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;}
-      const result=await fetch(mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;}
+      const result=await fetch(mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
@@ -210,6 +214,7 @@
         if(choice==='cancel')return null;
         if(beforeApply&&!beforeApply())return {mode:'changed'};
         if(['vector-rectangle','visible-title-copy'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');vectorDigest=body.digest;}
+        if(mode==='normal-matte'){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         if(mode==='blend-pair'&&body.report.issues.some(i=>i.code==='blend_pair_overlay_ready')){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         mode=choice;consent=true;continue;
       }
