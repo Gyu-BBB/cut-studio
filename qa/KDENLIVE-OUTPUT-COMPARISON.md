@@ -198,3 +198,26 @@ verify-file acceptance and static compiler readback, not host rendering,
 OTIO adapter, GUI save/reopen, or actual migration of user projects.
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_kdenlive_native_verify
+
+#### Actual attempt stopped during source preparation
+
+One isolated Apple Silicon preparation attempt used the exact previously
+certified copied FFmpeg/FFprobe plan/receipt and verified runtime bytes.
+The starting resource sample passed (outside CPU 34%, free memory 79%,
+no outside media workers, idle requirement met). The first fixed
+synthetic silent red H.264 encode failed with sanitized
+`PERMISSION_REPORTED`. There was no guard denial; owned process cleanup
+was verified. A 4,255-byte owner-private partial MP4 remained; it was not
+decoded, independently accepted or used as a source. No blue source,
+probe witness, or native Kdenlive project was generated, and the
+Kdenlive binary was not launched. The candidate's verify-only command
+was therefore not attempted. No retry or broader policy fallback was
+performed.
+
+The source writer policy allowed only the exact own output file for
+writes, not data reads from that output. The requested MP4 faststart
+operation may reopen its output for reading, which is a concrete
+policy/command mismatch to investigate in a separately reviewed source
+candidate. The sanitized failure is insufficient to prove that was
+the actual cause. Existing resource limits and host isolation policy
+remain unchanged.
