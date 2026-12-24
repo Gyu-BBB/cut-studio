@@ -173,6 +173,42 @@ class ReferenceBindingPure(unittest.TestCase):
             with self.assertRaisesRegex(aaf_export.ExportError,'^referenceBinding$'):aaf_export._writer_bindings(bad)
 
 
+    def test_worker_reference_cut_exact_selected_source_bounds_and_integer_types(self):
+        _,_,binding=witnesses(refs())
+        plan={'tracks':{k:{'sourceTotals':[r['span'] for r in binding[k]],
+                          'cuts':[[0,0,1,0],[2,0,1,1]],
+                          'referenceBindings':plan_refs(binding[k])} for k in ('video','audio')}}
+        # Each lane has distinct first/second original lengths. Test the
+        # smaller source independently to catch a wrong maximum-span check.
+        for kind,refs_ in binding.items():
+            for index,ref in enumerate(refs_):
+                full=ref['span']
+                exact=copy.deepcopy(plan)
+                exact['tracks'][kind]['cuts'][index]=[2*index,full-1,1,index]
+                self.assertEqual(aaf_export._writer_bindings(exact),
+                                 {k:plan_refs(binding[k]) for k in ('video','audio')})
+                for cut in ([0,full,1,index],[0,full-1,2,index],[-1,0,1,index],
+                            [0,-1,1,index],[0,0,0,index],[0,0,-1,index],
+                            [True,0,1,index],[0,False,1,index],[0,0,True,index],
+                            ['0',0,1,index],[0,0.0,1,index],[0,None,1,index],
+                            [2**31-1,0,1,index]):
+                    with self.subTest(kind=kind,index=index,cut=cut):
+                        bad=copy.deepcopy(plan);bad['tracks'][kind]['cuts'][index]=cut
+                        # The actual writer checks before invoking the AAF
+                        # library; no worker or filesystem target is opened.
+                        aaf2=Mock()
+                        with self.assertRaisesRegex(aaf_export.ExportError,'^referenceBinding$'):
+                            aaf_export.write(aaf2,{'fps':25,**bad},'unused')
+                        aaf2.open.assert_not_called()
+        for totals in (None,'25',{'source':25},[25,True]):
+            bad=copy.deepcopy(plan);bad['tracks']['video']['sourceTotals']=totals
+            with self.assertRaisesRegex(aaf_export.ExportError,'^referenceBinding$'):
+                aaf_export._writer_bindings(bad)
+
+    def test_worker_legacy_no_reference_path_unchanged(self):
+        self.assertEqual(aaf_export._writer_bindings({'tracks':{'video':{'sourceTotal':25,'cuts':[[0,0,1]]}}}),{})
+
+
 @unittest.skipUnless(os.environ.get('CUT_STUDIO_AAF_PYTHON'),'isolated pinned pyaaf2 needed')
 class TypedMultiReferenceBinding(unittest.TestCase):
     def worker(self,code,path,*args):

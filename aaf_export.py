@@ -141,13 +141,14 @@ def _writer_bindings(plan):
         spec=tracks[kind]
         if spec.get('pairedStereo'):raise ExportError('referenceBinding')
         totals=spec.get('sourceTotals') if 'sourceTotals' in spec else [spec['sourceTotal']]
+        if type(totals) is not list or any(type(full) is not int or not 0<full<=2**31-1 for full in totals):
+            raise ExportError('referenceBinding')
         if len(totals)==1 and 'referenceBinding' in spec and 'referenceBindings' not in spec:
             refs=[spec['referenceBinding']]
         elif len(totals)==2 and 'referenceBindings' in spec and 'referenceBinding' not in spec:
             refs=spec['referenceBindings']
         else:raise ExportError('referenceBinding')
-        if (type(totals) is not list or any(type(full) is not int or not 0<full<=2**31-1 for full in totals)
-            or type(refs) is not list or len(refs)!=len(totals)):
+        if type(refs) is not list or len(refs)!=len(totals):
             raise ExportError('referenceBinding')
         # No unused identity or out-of-range source index may be written.
         # The low-level worker only accepts a complete referenced set.
@@ -157,6 +158,13 @@ def _writer_bindings(plan):
             if type(cut) is not list or not 3<=len(cut)<=5:raise ExportError('referenceBinding')
             index=cut[3] if len(cut)>=4 else 0
             if type(index) is not int or not 0<=index<len(totals):raise ExportError('referenceBinding')
+            at,start,length=cut[:3]
+            # Refuse malformed source ranges before opening the worker target.
+            # The selected original, not the largest source in the lane,
+            # defines the end boundary, and bool is not an AAF frame count.
+            if (any(type(value) is not int for value in (at,start,length))
+                or min(at,start)<0 or length<1 or at+length>2**31-1 or start+length>totals[index]):
+                raise ExportError('referenceBinding')
             used.add(index)
         if used!=set(range(len(totals))):raise ExportError('referenceBinding')
         for item in refs:
