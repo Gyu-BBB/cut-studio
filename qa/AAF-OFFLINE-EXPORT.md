@@ -214,3 +214,39 @@ L/R 분리 스테레오의 영상 두 컷 한도와 좁은 MCP 승인 가져오�
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_aaf_four_picture_cuts qa.test_aaf_multicut_metadata
     node qa/test_aaf_picture_timing_csv.cjs
+
+### Separate guarded eight-cut native HTTP witness candidate
+
+A dedicated `CUT_STUDIO_QA_GUARDED_AAF_FOUR_HTTP=1` opt-in selects the
+fixed `qa/guarded_aaf_four_http.py` witness. Previous trailing-Filler and
+single-direct-cut profiles and their evidence remain unchanged; none of the
+three profiles can substitute evidence for another. Existing owner-private
+metadata witness catalog, loopback Seatbelt, owned process group and
+idle/resource limits are reused without relaxing thresholds. No media
+registration/decoding, browser, render, external editor or MCP execution.
+
+The separate pyaaf2 author creates one synthetic Picture and one mono Sound
+Sequence with four non-contiguous cuts each, one original per lane,
+independent synthetic MasterMob/SourceMob IDs and non-default slot numbers,
+25fps/48 kHz exact clocks, and a separate nonzero NDF origin of 375 frames.
+Read-only native check and approved manual relink, explicit save/reopen and
+explicit reference-preserving re-export must retain all eight exact cuts,
+source references and composition length. An independent typed oracle checks
+actual canonical AAF Sequence/Filler/SourceClip records, source spans and
+absent locators. Six independently authored invalid fifth-cut, third-source,
+fade, channel-routing, source-overrun and sample-alignment variants must fail
+both check and plan routes. Input AAFs, metadata witness bytes, prior and
+new saved-project inventory must remain unchanged except the explicit save.
+
+Pure tests (no server, pyaaf2 worker or media process launched):
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_aaf_http qa.test_guarded_aaf_direct_http qa.test_guarded_aaf_four_http
+
+Actual native HTTP candidate: use the existing exact owner-private pyaaf2
+interpreter (`CUT_STUDIO_AAF_PYTHON`) from an owned disposable worktree, set
+`CUT_STUDIO_QA_GUARDED_AAF_FOUR_HTTP=1`, and run
+`PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_four_http`. Guard denial or a
+failed proof is not retried automatically. The source tests do not establish
+actual HTTP acceptance. This reference-preserving witness deliberately uses
+one original per lane; the separate typed metadata tests exercise two
+originals per lane without claiming reference-preserving export there.

@@ -16,6 +16,7 @@ from qa.seatbelt_loopback_child import FILTER
 ROOT=Path(__file__).resolve().parents[1]
 OPT='CUT_STUDIO_QA_GUARDED_AAF_HTTP'
 DIRECT_OPT='CUT_STUDIO_QA_GUARDED_AAF_DIRECT_HTTP'
+FOUR_OPT='CUT_STUDIO_QA_GUARDED_AAF_FOUR_HTTP'
 MAC='/usr/bin/sandbox-exec'
 PY='/opt/homebrew/bin/python3'
 PREFIX='AAF HTTP stage: '
@@ -37,8 +38,20 @@ DIRECT_EXPECTED={'fixtureSourceMetadataOnly':True,'mediaRegistrationVerified':Fa
                  'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False,'browserVerified':False}
 
 
-def fixed_profile(direct):
-    if type(direct) is not bool:raise ValueError('Fixed AAF HTTP QA profile required')
+FOUR_EXPECTED={'fixtureSourceMetadataOnly':True,'mediaRegistrationVerified':False,'mediaDecodeVerified':False,
+               'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeReexportExact':True,
+               'pictureCuts':4,'audioCuts':4,'exactClips':8,'ndfOriginFrame':375,
+               'referenceSlotsExact':True,'canonicalSequenceVerified':True,'oneOriginalPerLane':True,
+               'lossCasesRefusedOnBothRoutes':6,'refusalsUnchanged':True,
+               'sourceAndPriorProjectUnchanged':True,'inputAafUnchanged':True,
+               'kernelLoopbackVerified':True,'ownedServerCleanup':True,'renderVerified':False,
+               'adobeHostVerified':False,'mcpVerified':False,'browserVerified':False}
+
+
+def fixed_profile(direct,four=False):
+    if type(direct) is not bool or type(four) is not bool or (direct and four):
+        raise ValueError('Fixed AAF HTTP QA profile required')
+    if four:return 'aaf_four_http_fixture.py',FOUR_OPT,FOUR_EXPECTED
     return ('aaf_direct_http_fixture.py',DIRECT_OPT,DIRECT_EXPECTED) if direct else (
         'aaf_http_fixture.py',OPT,EXPECTED)
 
@@ -70,8 +83,8 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log, *, direct=False):
-    _,_,expected=fixed_profile(direct)
+def diagnostic(log, *, direct=False, four=False):
+    _,_,expected=fixed_profile(direct,four)
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -102,17 +115,17 @@ def diagnostic(log, *, direct=False):
             'proof':proof if valid and mismatch is None and tuple(stages)==expected_stages else None}
 
 
-def environment(owned, *, direct=False):
-    fixed_profile(direct)
+def environment(owned, *, direct=False, four=False):
+    fixed_profile(direct,four)
     return {'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','HOME':str(owned/'home'),
             'LANG':'en_US.UTF-8','LC_ALL':'en_US.UTF-8','TMPDIR':str(owned),'TMP':str(owned),'TEMP':str(owned),
-            OPT:'1',**({DIRECT_OPT:'1'} if direct else {}),'CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
+            OPT:'1',**({DIRECT_OPT:'1'} if direct else {FOUR_OPT:'1'} if four else {}),'CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
             'CUT_STUDIO_QA_LOOPBACK_ONLY':'1',
             'PYTHONDONTWRITEBYTECODE':'1','CUT_STUDIO_AAF_PYTHON':configured_worker()}
 
 
-def command(owned, *, direct=False):
-    fixture,_,_=fixed_profile(direct)
+def command(owned, *, direct=False, four=False):
+    fixture,_,_=fixed_profile(direct,four)
     return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa'/fixture),'--fixture',str(owned)]
 
 
@@ -123,9 +136,9 @@ def quiet():
     return len(matches)==1 and len(matches[0])<=20 and int(matches[0])>=90_000_000_000
 
 
-def run(scratch,owned, *, direct=False):
-    fixed_profile(direct)
-    report={'stage':'native-aaf-direct-http-only' if direct else 'native-aaf-http-only',
+def run(scratch,owned, *, direct=False, four=False):
+    fixed_profile(direct,four)
+    report={'stage':'native-aaf-direct-http-only' if direct else 'native-aaf-four-http-only' if four else 'native-aaf-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -138,8 +151,8 @@ def run(scratch,owned, *, direct=False):
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,direct=direct)],
-                cwd=ROOT,env=environment(owned,direct=direct),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,direct=direct,four=four)],
+                cwd=ROOT,env=environment(owned,direct=direct,four=four),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except (ValueError,OSError):report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
         try:
@@ -155,7 +168,7 @@ def run(scratch,owned, *, direct=False):
                 runner.checkpoint(scratch,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct)
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four)
             runner.checkpoint(scratch,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -174,14 +187,14 @@ def run(scratch,owned, *, direct=False):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct)
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
-def main(*, direct=False):
-    fixture,opt,_=fixed_profile(direct)
+def main(*, direct=False, four=False):
+    fixture,opt,_=fixed_profile(direct,four)
     if sys.argv[1:] or os.environ.get(opt)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 AAF acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
@@ -197,7 +210,7 @@ def main(*, direct=False):
         with tempfile.TemporaryDirectory(prefix='aaf-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='aaf-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned,direct=direct)
+            report=run(Path(scratch),owned,direct=direct,four=four)
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False
