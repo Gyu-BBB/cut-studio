@@ -155,3 +155,32 @@ or Photoshop; the new two-layer UI/actual media-registration path still
 requires separate native runtime acceptance.
 
     PYTHONPATH=. python -B -m unittest qa.test_psd_vector_rectangle qa.test_psd_vector_pair
+
+### Separate guarded native HTTP acceptance candidate
+
+The fixed source-only QA runner uses the previously established Mac
+ARM64 loopback Seatbelt, exact owned process-group cleanup and unchanged
+resource gate. It counts every file in the bounded owned fixture tree
+(including stage and same-owned hard links) toward the existing byte cap.
+It registers only the generated PSD's two PNGs through actual native
+`store_media` metadata registration (existing FFprobe, no FFmpeg render
+or playback), performs read-only inspection and explicit SHA confirmation,
+refuses a different otherwise valid file with the approved digest,
+saves/reopens the exact two-track native project, checks every decoded
+RGBA pixel in both registered PNGs and compares independently reconstructed
+RGB to the original stored composite. The source fixture and prior project
+remain unchanged, as do the registered output and saved-project inventory
+during capacity, nonuniform base and concealed-pixel refusals. The rendered
+browser UI, Photoshop host, real user media and general MCP scope are
+explicitly not verified. No actual invocation is implied by the pure
+candidate tests.
+
+    PYTHONPATH=.:qa python -B -m unittest qa.test_guarded_psd_vector_pair_http
+
+A separate operator can explicitly invoke the isolated candidate with:
+
+    CUT_STUDIO_QA_GUARDED_PSD_VECTOR_PAIR_HTTP=1 PYTHONPATH=.:qa python -B -m qa.guarded_psd_vector_pair_http
+
+A guard denial or failed proof is not retried automatically. Only bounded
+stage/result codes appear in the parent report; do not publish raw logs,
+local source PSD or private fixture media.

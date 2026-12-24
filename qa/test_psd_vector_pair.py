@@ -34,7 +34,7 @@ def merged_plane(front,back):
 
 
 def fixture(*,hidden=False,nonuniform=False,base_alpha=255,wrong_merged=False,wrong_order=False,
-            extra_base=False,flags=0,base_opacity=255,wrong_mask=False,duplicate_channel=False):
+            extra_base=False,flags=0,base_opacity=255,wrong_mask=False,duplicate_channel=False,base_rgb=BASE[:3]):
     unit=1<<24
     xy=((T,L),(T,R),(B,R),(B,L))
     path=struct.pack('>IIH24sHH22sHH22s',3,flags,6,bytes(24),8,0,bytes(22),0,4,bytes(22))
@@ -43,7 +43,7 @@ def fixture(*,hidden=False,nonuniform=False,base_alpha=255,wrong_merged=False,wr
         path+=struct.pack('>H6i',2,yy,xx,yy,xx,yy,xx)
     top=list(map(rectangle_plane,TOP))
     if hidden:top[0]=b'\x01'+top[0][1:]
-    base=[bytes([x])*P for x in (*BASE[:3],base_alpha)]
+    base=[bytes([x])*P for x in (*base_rgb,base_alpha)]
     if nonuniform:base[0]=base[0][:T*W+L]+b'\x01'+base[0][T*W+L+1:]
     def row(planes,masked,opacity,extra):
         tagged=(b'8BIMvmsk'+section(path)) if masked else b''
@@ -58,7 +58,7 @@ def fixture(*,hidden=False,nonuniform=False,base_alpha=255,wrong_merged=False,wr
     if wrong_order:rows.reverse()
     info=struct.pack('>h',2)+b''.join(x[0] for x in rows)+b''.join(x[1] for x in rows)
     info+=bytes(len(info)%2)
-    merged=b''.join(merged_plane(a,b) for a,b in zip(TOP[:3],BASE[:3]))
+    merged=b''.join(merged_plane(a,b) for a,b in zip(TOP[:3],base_rgb))
     if wrong_merged:merged=merged[:-1]+b'\x00'
     return HEADER.pack(b'8BPS',1,bytes(6),3,H,W,8,3)+bytes(8)+section(section(info)+bytes(4))+bytes(2)+merged
 
