@@ -2280,13 +2280,21 @@
       }
       if(upper.blendMode==='overlay'&&(width*height>1e6||active.some(c=>{
         const a=sourceOf(c);
+        // Exact Overlay preserves unmodified raster sources. In particular
+        // the alternate frei0r preview, compound mask and tracked/motion
+        // state must not be silently baked into a supposedly plain pair.
+        // Null/false/empty collections are the inactive native defaults.
+        const authored=k=>c[k]&&(typeof c[k]!=='object'||Object.keys(c[k]).length);
+        const sourceEdits=['effects','motionKeys','transformKeys','maskCompound','maskKeys','maskSimilarity',
+          'maskFrameEdits','maskSourceSpan','stabilization','speedCurve','reverseVideo','frameInterpolation',
+          'frei0rStillInvert','frei0rVideoInvert','frei0rSeatbeltSourceSha256',
+          'lutId','layerShadow','layerOutline','layerGloss','linkedSource','stampDocument',
+          'fillDocument','brushDocument','vectorDocument','regionDocument'];
         return a?.width!==width||a?.height!==height||c.x!==.5||c.y!==.5||c.scale!==1||c.opacity!==1||c.rotation!==0||
           (c.brightness??0)!==0||(c.contrast??1)!==1||(c.saturation??1)!==1||c.endX!=null||c.endY!=null||
-          ['cropLeft','cropTop','cropRight','cropBottom','fadeIn','fadeOut'].some(k=>c[k])||
-          c.maskShape&&c.maskShape!=='none'||c.effects?.length||c.motionKeys?.length||Object.keys(c.transformKeys||{}).length||
-          c.lutId||c.layerShadow||c.layerOutline||c.layerGloss||c.linkedSource||c.stampDocument||
-          c.fillDocument||c.brushDocument||c.vectorDocument||c.regionDocument;
-      })||project.trackAdjustment||project.trackColorAdjustment)){
+          ['cropLeft','cropTop','cropRight','cropBottom','fadeIn','fadeOut','maskFeather','maskInvert'].some(k=>c[k])||
+          (c.maskShape&&c.maskShape!=='none')||sourceEdits.some(authored);
+      })||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor)){
         throw Error(locale()==='en-US'?'Exact Overlay PSD requires two unmodified opaque full-canvas source images.':'정확한 오버레이 PSD는 변형 없는 불투명 전체 캔버스 이미지 두 장이 필요해요.');
       }
       psdBlend=upper.blendMode;

@@ -30,8 +30,9 @@ one-code mismatch or partial alpha/opacity is refused. Both original
 RGBA layer sources stay separate. Native consent returns the PSD SHA
 and requires the same exact digest on confirmation; switching bytes
 or mode after approval is rejected. The two complete PNGs and metadata
-are verified in owner-local staging before exclusive publication;
-a partial stage or collision does not publish half a pair.
+are verified in owner-local staging before exclusive hardlink publication.
+A handled staging failure or collision is rolled back; the sequential
+hardlinks are not crash-atomic or invisible to concurrent readers.
 The localized native import recognizes Overlay as an editable blend.
 The layered snapshot PSD writer supports the same exact opaque
 Overlay scope; the native UI checks unmodified full-canvas placement
