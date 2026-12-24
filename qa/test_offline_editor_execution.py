@@ -99,6 +99,10 @@ class ProofTests(unittest.TestCase):
         startup=p.diagnostic('ordinary-render',b'',b'sandbox-exec: sandbox_apply: Operation not permitted')
         self.assertIsNone(startup['workerLastEnteredStage'])
         self.assertEqual(startup['stderrIndicators'],['SEATBELT_APPLY_REPORTED','PERMISSION_REPORTED'])
+        spawn=p.diagnostic('ordinary-render',b'',b'python3.13: posix_spawn: /owned/private/Python')
+        self.assertEqual(spawn['stderrIndicators'],['LAUNCHER_SPAWN_REPORTED'])
+        self.assertIsNone(spawn['workerLastEnteredStage'])
+        self.assertNotIn('private',json.dumps(spawn))
         oversized=p.diagnostic('ordinary-render',None,None)
         self.assertFalse(oversized['stdoutBounded']);self.assertFalse(oversized['stderrBounded'])
 
@@ -121,16 +125,20 @@ class ProofTests(unittest.TestCase):
     def test_combined_policy_exact_reads_and_exec_only_two_scratch_write_subpaths(self):
         root=Path('/private/tmp/proof-owned');app=root/'app';scratch=root/'scratch'
         pr=Path('/private/tmp/copied-py');fr=Path('/private/tmp/copied-media')
-        py={'files':{'bin/python3.13':{},'lib/python3.13/a.py':{}},
-            'directories':['bin','lib','lib/python3.13']}
+        py={'files':{'bin/python3.13':{},p.plan.python.framework.APP:{},'lib/python3.13/a.py':{}},
+            'directories':['bin','lib','lib/python3.13','Resources','Resources/Python.app',
+                           'Resources/Python.app/Contents','Resources/Python.app/Contents/MacOS']}
         ff={'files':{'bin/ffmpeg':{},'bin/ffprobe':{},'lib/d0001.dylib':{}}}
         profile=p.sandbox_profile(app,{'server.py':b''},pr,py,fr,ff,scratch,p.fixture(),[Path('/opt/homebrew')])
         self.assertIn('(deny network*)',profile);self.assertIn('(deny default)',profile)
         self.assertIn('(allow process-fork)',profile)
         execution=next(line for line in profile.splitlines() if line.startswith('(allow process-exec'))
         self.assertEqual(execution,
-            '(allow process-exec (literal "/private/tmp/copied-py/bin/python3.13") '
+            '(allow process-exec (literal "/private/tmp/copied-py/Resources/Python.app/Contents/MacOS/Python") '
             '(literal "/private/tmp/copied-media/bin/ffmpeg") (literal "/private/tmp/copied-media/bin/ffprobe"))')
+        self.assertNotIn('bin/python3.13',execution)
+        # The pinned stub remains readable and immutable but is not executable.
+        self.assertIn('(literal "/private/tmp/copied-py/bin/python3.13")',profile)
         write=next(line for line in profile.splitlines() if line.startswith('(allow file-write'))
         self.assertEqual(write,'(allow file-write* (subpath "/private/tmp/proof-owned/scratch/tmp") '
                               '(subpath "/private/tmp/proof-owned/scratch/data/exports"))')
@@ -180,7 +188,9 @@ class ProofTests(unittest.TestCase):
     def test_fixed_command_has_no_installed_media_or_arbitrary_paths(self):
         app=Path('/app');scratch=Path('/scratch');pr=Path('/private-python');fr=Path('/private-media')
         args=p.commands(app,scratch,pr,fr)['ordinary-render']
-        self.assertEqual(args[0],str(pr/'bin/python3.13'))
+        self.assertEqual(args[0],str(pr/p.plan.python.framework.APP))
+        self.assertIn("Path(sys.executable)==embedded and Path(sys._base_executable)==embedded",args[5])
+        self.assertNotIn("stub=pr/'bin/python3.13'",args[5])
         self.assertEqual(args[1:5],['-I','-S','-B','-c'])
         self.assertIn('server.render(project,token)',args[5])
         self.assertNotIn('/opt/homebrew',repr(args))

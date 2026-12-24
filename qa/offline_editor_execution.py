@@ -193,7 +193,10 @@ def sandbox_profile(app,app_files,pr,py_receipt,fr,ff_receipt,scratch,fixture_fi
         metadata=reads|{p for item in reads for p in item.parents}
     system=' (subpath "/usr/lib") (subpath "/System/Library")'
     exact_exec=[fr/p for p in plan.media.ROLE_PATHS.values()]
-    if verifier_output is None:exact_exec.insert(0,pr/plan.python.framework.STUB)
+    # Execute the previously independently verified embedded interpreter
+    # directly. The framework stub calls posix_spawn for that binary, which
+    # is deliberately not separately permitted. Do not allow both.
+    if verifier_output is None:exact_exec.insert(0,pr/plan.python.framework.APP)
     lines=['(version 1)','(deny default)','(deny network*)','(deny file-write*)',
            *(['(allow process-fork)'] if verifier_output is None else []),
            '(allow process-exec '+' '.join(map(literal,exact_exec))+')',
@@ -235,10 +238,10 @@ try:
     import json,os
     enter('runtime-path-check')
     app,scratch,pr,fr=map(Path,sys.argv[1:5])
-    stub=pr/'bin/python3.13'
+    embedded=pr/'Resources/Python.app/Contents/MacOS/Python'
     assert sys.implementation.name=='cpython'
     assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode and sys.flags.ignore_environment
-    assert 'site' not in sys.modules and Path(sys.executable)==stub and Path(sys._base_executable)==stub
+    assert 'site' not in sys.modules and Path(sys.executable)==embedded and Path(sys._base_executable)==embedded
     assert all(Path(p)==pr for p in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
     assert len(sys.path)==3 and {Path(p) for p in sys.path}=={pr/'lib/python313.zip',pr/'lib/python3.13',pr/'lib/python3.13/lib-dynload'}
     enter('source-import')
@@ -332,6 +335,7 @@ def stderr_indicators(raw):
         ('SEATBELT_APPLY_REPORTED',b'sandbox-exec:' in low and
          any(x in low for x in (b'sandbox_apply',b'sandbox_init',b'profile'))),
         ('PERMISSION_REPORTED',b'permission denied' in low or b'operation not permitted' in low),
+        ('LAUNCHER_SPAWN_REPORTED',b'posix_spawn:' in low),
         ('DYLD_REPORTED',b'dyld' in low and any(x in low for x in (b'library not loaded',b'symbol not found',b'code signature'))),
         ('PYTHON_FATAL_REPORTED',b'fatal python error' in low or b'python path configuration' in low),
         ('IMPORT_REPORTED',b'modulenotfounderror' in low or b'importerror' in low),
@@ -463,7 +467,7 @@ def audio_proof(raw,decoded):
 
 def commands(app,scratch,pr,fr,p=None):
     if p is None:
-        return { 'ordinary-render':[str(pr/plan.python.framework.STUB),'-I','-S','-B','-c',WORKER,
+        return { 'ordinary-render':[str(pr/plan.python.framework.APP),'-I','-S','-B','-c',WORKER,
                                      str(app),str(scratch),str(pr),str(fr)]}
     need(p.parent==scratch/'data'/'exports' and OUTPUT_NAME.fullmatch(p.name),'private output path differs')
     probe=str(fr/plan.media.ROLE_PATHS['ffprobe'])
@@ -651,7 +655,7 @@ def execute(values,combined_report,combined_pin,*,approve=False):
                 'sourceArchiveSha256':values['source_pin'],'combinedPlanSha256':combined_pin,
                 'pythonReportSha256':values['python_report_pin'],'ffmpegReportSha256':values['ffmpeg_report_pin'],
                 'staticSignaturesRechecked':True,'sourcePinsUnchanged':True,'runtimePinsUnchanged':True,
-                'ordinaryRendererVerified':True,'frames':FRAMES,'width':W,'height':H,'fps':FPS,
+                'ordinaryRendererVerified':True,'ordinaryPythonEntry':'embedded','frames':FRAMES,'width':W,'height':H,'fps':FPS,
                 'declaredAudioSamplesPerChannel':SAMPLES,'decodedAudioSamplesPerChannel':decoded,
                 'aacPrimingAndPresentationPacketClockVerified':True,'silenceIncludingPaddingVerified':True,'allPixelsWithinDeclaredColorBounds':True,
                 'privateOutputRemovedOnSuccess':True,'ownedCleanupVerified':True,'httpStarted':False,

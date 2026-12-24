@@ -149,3 +149,38 @@ stage. No raw output, exception messages, paths or process IDs are printed.
 No actual run of the diagnostic candidate has been performed; guard
 thresholds, wall limits, profile, source archive/receipt linkage and
 actual render commands remain unchanged. Do not relax policy on a failure.
+
+## Actual diagnostic refusal and corrected embedded entry (source-only)
+
+The subsequent guarded diagnostic run was also blocked before any worker
+stage marker: `ordinary-render / childBlocked`, bounded stdout/stderr,
+valid empty marker sequence, no payload, `UNCLASSIFIED_STDERR`, no
+resource-guard evidence, and verified owned cleanup. That observation
+does not establish a historical stderr cause.
+
+Read-only ARM64 inspection of the exact copied CPython launcher stub
+found its `_posix_spawn` call, the fixed
+`Resources/Python.app/Contents/MacOS/Python` target string, and the
+`posix_spawn: %s` error string. The earlier independently successful
+framework smoke allowed both exact interpreter paths; its bound result
+verified both the stub and embedded executable/base-executable identities.
+The ordinary-render candidate had allowed only the stub plus the two
+media binaries, omitting the stub's spawned interpreter.
+
+Replace the ordinary-render command with the already independently
+verified copied embedded executable. Replace the one exact Python
+process-exec rule (do not add a second rule); the worker checks that
+both actual executable identities are exactly the embedded path.
+The remaining interpreter flags, prefixes, source and runtime pin
+verification (including both prior smoke roles), private policy,
+guard limits, process-group ownership and output oracles are unchanged.
+The previous metadata-only preflight remains byte-identical and retains
+its historical `entry` and false flags; its complete bound inputs already
+attest both interpreter paths. A successful new ordinary proof separately
+labels its actual entry as embedded. The fixed stderr vocabulary also
+recognizes a launcher spawn indicator without leaking raw text.
+
+This corrects a specific static launch dependency mismatch, not a proven
+cause of the earlier unclassified failure. The new entry has not been
+executed with the ordinary-renderer candidate. Do not broaden privileges
+or repeat a failing test without concrete new evidence.
