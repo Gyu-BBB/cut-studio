@@ -63,3 +63,22 @@ types, no approval refusal, single-executable and no-write/no-network
 profile, metadata-only media access, extra empty directory/file/link/mode
 refusal, and strict worker report shape. No proof child, server or media
 execution occurred.
+
+## Actual one-time guarded attempt
+
+The exact candidate 4b0035df7d4c687ff8bf433556bb1c37cd12a410
+was invoked once with the separate explicit mode/approval and all prior
+23 exact pinned positional arguments. It exited 1 with status
+`blocked`, reason `private prebind proof refused`, and
+`completionUnverified: true`. Listener, HTTP, independent editor,
+clean-Mac, redistribution and publication flags were all false.
+The emitted sanitized JSON stdout (including terminal newline) has
+SHA-256 `0f93d487e1649e62658e074acf19c0e1197fcc42fb5de64b199e0f9b026b2f22`.
+
+Immediately afterward a read-only count of the fixed private prebind
+stage prefix was zero. The closed refusal does not reveal which
+prerequisite or guard stopped the attempt, whether the worker reached
+launch, or whether it ran; no positive prebind or runtime acceptance
+is claimed. The result does not justify relaxing the guard, allowing
+broader metadata or filesystem access, or retrying. No retry was made.
+No private path, log or user data is recorded here.
