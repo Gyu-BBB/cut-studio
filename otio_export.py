@@ -69,7 +69,8 @@ def export_otio(project,read_asset,probe):
     if track.get('type')!='visual' or track.get('role')=='caption' or track.get('muted'):
         raise ValueError(TRACKS)
     if (project.get('markers') or project.get('exportRange') or project.get('trackAdjustment')
-            or project.get('trackColorAdjustment') or track.get('audioGainDb') or track.get('audioSolo')):
+            or project.get('trackColorAdjustment') or track.get('audioGainDb') or track.get('audioSolo')
+            or track.get('locked') or track.get('syncRipple') or 'psdRaster' in track):
         raise ValueError(FX)
     if any(set(c)-PLAIN_KEYS-DEFAULTS.keys() or any(c.get(k,v)!=v for k,v in DEFAULTS.items()) for c in clips):
         raise ValueError(FX)

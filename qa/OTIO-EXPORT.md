@@ -44,3 +44,14 @@ OpenTimelineIO importer, not that the GUI importer rejects the file. The
 Kdenlive source routes OpenTimelineIO import via a separate dialog, and the
 distribution does not furnish its source-tree test executable. No GUI import
 was attempted without a confirmed isolated interactive driver.
+
+### Represented track editing-state guard
+
+A locked track, sync-ripple track or PSD folder-raster track cannot be
+represented by the bounded OTIO format. Export and the shared exchange
+preflight now reject those settings before source access instead of silently
+turning them into a neutral editable track on re-import. Neutral hard cuts
+are unchanged. Pure tests compare the actual serializer and require no
+media lookup on these refusals. This is not an external editor acceptance test.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_otio_track_loss
