@@ -69,3 +69,8 @@ remains partial.
 ### Actual standalone proof (2026-12-24)
 
 The no-registration build/probe passed with the exact previously reviewed SDK header and notice, four artifact SHA-256 values now pinned only in the new module, four static gain steps of 24,000 stereo frames with independent exact PCM and CSG1 states, malformed input refused, failure/timeout rejected and deterministic retry. The separate old queue proof and strict isolation also passed. Native registration/UI proof is a separate next verification.
+
+
+### Actual native app acceptance (2026-12-24)
+
+Separately rebuilt all four pinned artifacts and registered them only in the disposable integrated QA worktree. Actual native Chrome .75-gain copy + save/reopen/replay succeeded with independent exact PCM and actual audio preview/WAV output, preview max deviation 0.000005587935447692871. Failure and timeout published no derived asset; source/saved project unchanged. The first unregistered proof validated all four 24,000-frame steps and exact states. No arbitrary vendor, controller discovery, generic host, user installation or native MCP was verified.
