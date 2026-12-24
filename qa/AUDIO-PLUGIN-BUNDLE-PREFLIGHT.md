@@ -39,3 +39,50 @@ installs a fixture nor reads or loads any vendor bundle.
 PYTHONPATH=. CUT_STUDIO_QA_COMPILE_PLUGIN_HEADERS=1 \
   nice -n 18 python3 -B qa/test_audio_plugin_preflight.py -v
 ```
+
+
+## Optional explicit selection receipt (bounded inventory)
+
+The narrower metadata command above remains unchanged. To prepare a repeatable
+selection before a future host/adapter approval, use the separate read-only
+inventory command for one explicitly selected bundle:
+
+```sh
+python3 -B audio_plugin_selection.py vst3 'Chosen.vst3'
+python3 -B audio_plugin_selection.py vst3 'Chosen.vst3' --expect PREVIOUS_64_LOWERCASE_HEX_SHA256
+```
+
+The first invocation reports a `prepared` state, an `inventorySHA256`, and
+aggregate counts, static versions and header architecture families. Retain the
+digest locally. The second reports `matched` (exit 0), `changed` (exit 1), or
+`refused` (exit 2). It binds the explicitly named bundle's relative directory
+topology, regular-file SHA-256 values, permission bits, and format/name to one
+deterministic digest. Renaming, adding or replacing a resource, a binary, or a
+manifest invalidates the prepared selection even if byte sizes and versions
+remain equal. Interior filenames and individual files' hashes/content are not
+returned. Neither command persists trust, approval, or project state.
+
+The inventory follows descriptors only within the selected machine-wide bundle;
+it rejects symlinks, multiply-linked and special files, unstable inventory,
+more than 1024 total entries (including directories), nesting deeper than
+12 directory levels, and more than 64 MiB of regular-file data. Stable
+descriptor/stat checks before/after hashing and metadata parsing detect normal
+changes during inspection. This is **not** an atomic snapshot, signature
+verification, runtime dependency closure, code authenticity, sandbox
+enforcement, a Rosetta/ABI readiness test or evidence a vendor plugin can be
+loaded. Extended attributes, ACLs, and ownership are not content-pinned;
+do not treat a matched digest as execution permission. Packages outside these
+bounds remain unsupported. Large real vendor bundles and general third-party
+audio-unit/VST3 hosting remain unverified (AUD10 partial).
+
+The fixture tests run in temporary folders only:
+
+```sh
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_audio_plugin_selection -v
+```
+
+Six tests cover AU/VST3 separation and repeat matching, same-size resource
+changes, manifest/header/mode/directory changes, renamed/added files,
+scope/link/budget refusals, mutation during inspection, and CLI status/error
+mapping. The fixture's header bytes are not executable. No vendor bundle,
+plugin worker, installer, host, media, or network is used.
