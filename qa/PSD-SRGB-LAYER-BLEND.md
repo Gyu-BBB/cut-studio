@@ -8,3 +8,44 @@ References: [Adobe PSD specification, ordinary layer record](https://www.adobe.c
 Mac check: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_psd_blend_browser.cjs` downloads two actual synthetic PSDs in an isolated Chrome profile. Decoded composite samples match browser and independent reference with zero channel-level difference in tested pixels. Tests independently read two Adobe records and raw channel samples, including partially transparent upper pixels, and confirm Overlay emits no PSD request. Python tests also check refusal on transparent base or mismatched composite.
 
 Round-trip check: add `CUT_STUDIO_QA_PSD_ROUNDTRIP=1` to the command above. The importer requires the exact local sRGB resource, a plain RGB8 header, two ordinary raw RGBA records, a raw RGB composite, and no other edit data. It verifies composite consistency before writing any media, preserves the upper blend setting, and never substitutes a flattened import. Chrome compares both imported full RGBA files against their original fixture (alpha exact, RGB within 1), then saves/reopens both projects and checks the W3C preview at the same samples.
+
+### Exact fully opaque native two-raster Overlay PSD
+
+The existing unmasked editable sRGB PSD blend-pair route additionally
+supports the standard PSD Overlay key `over` for exactly two raw
+RGB8 raster layers on the matching canvas: a normal opaque base and
+a fully opaque, full-canvas Overlay upper raster (both record opacities
+255, maximum 1,000,000 canvas pixels). The new scope requires an exact
+positive two-layer count, local trusted sRGB tag, full-canvas geometry,
+no extra mask, custom blending range, adjustment/effect, clipping,
+visibility or unsupported layer metadata, and a matching full raw
+merged RGB image. It does not extend masked combined blending or
+RGB16, nor change the existing Multiply/Screen path or tolerance.
+
+The independent exact RGB comparison selects Overlay's piecewise
+formula from the original LOWER channel (below 128: 2×lower×upper/255;
+above: 255−2×(255−lower)×(255−upper)/255), with nearest integer
+rounding. Every merged RGB component must match exactly; even a
+one-code mismatch or partial alpha/opacity is refused. Both original
+RGBA layer sources stay separate. Native consent returns the PSD SHA
+and requires the same exact digest on confirmation; switching bytes
+or mode after approval is rejected. The two complete PNGs and metadata
+are verified in owner-local staging before exclusive publication;
+a partial stage or collision does not publish half a pair.
+The localized native import recognizes Overlay as an editable blend.
+The layered snapshot PSD writer supports the same exact opaque
+Overlay scope; the native UI checks unmodified full-canvas placement
+before attempting the export. A browser-composited snapshot whose RGB
+does not meet the exact oracle is refused rather than flattened or
+quietly substituted.
+
+Tiny independent raw PSD fixtures verify values across both sides of
+the Overlay branch, full source RGBA and trusted ICC, exact merged
+bytes and native binary writer roundtrip, opacity/alpha/geometry/
+mask/visibility/count/merged mismatch refusals, stale cross-mode
+approval, and private stage rollback. Existing unmasked Multiply/
+Screen and masked combined pair pure tests are unchanged except the
+old format-rejection test now correctly recognizes Overlay. No actual
+browser, HTTP, media/render, SDK or Photoshop host was run.
+
+    PYTHONPATH=. python3 -B -m unittest qa.test_psd_overlay_pair qa.test_psd_blend qa.test_psd_blend_import qa.test_psd_masked_blend

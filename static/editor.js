@@ -2274,9 +2274,20 @@
       const lower=active.find(c=>c.trackId===tracks[0]?.id), upper=active.find(c=>c.trackId===tracks[1]?.id);
       if(width*height>4e6||active.length!==2||tracks.length!==2||!lower||!upper||
          active.some(c=>c.kind!=='image'||c.transition||c.trackMatte)||
-         (lower.blendMode&&lower.blendMode!=='normal')||!['multiply','screen'].includes(upper.blendMode)){
-        throw Error(locale()==='en-US'?'Layered PSD supports only a simple two-image Multiply or Screen stack. Use composite PNG for other blends.':
-          '레이어 PSD에는 이미지 두 장의 곱하기·스크린 혼합만 보존할 수 있어요. 다른 혼합은 합성 PNG로 저장하세요.');
+         (lower.blendMode&&lower.blendMode!=='normal')||!['multiply','screen','overlay'].includes(upper.blendMode)){
+        throw Error(locale()==='en-US'?'Layered PSD supports a simple two-image Multiply/Screen or exact opaque Overlay stack. Use composite PNG for other blends.':
+          '레이어 PSD에는 이미지 두 장의 곱하기·스크린 또는 정확한 불투명 오버레이 혼합만 보존할 수 있어요. 다른 혼합은 합성 PNG로 저장하세요.');
+      }
+      if(upper.blendMode==='overlay'&&(width*height>1e6||active.some(c=>{
+        const a=sourceOf(c);
+        return a?.width!==width||a?.height!==height||c.x!==.5||c.y!==.5||c.scale!==1||c.opacity!==1||c.rotation!==0||
+          (c.brightness??0)!==0||(c.contrast??1)!==1||(c.saturation??1)!==1||c.endX!=null||c.endY!=null||
+          ['cropLeft','cropTop','cropRight','cropBottom','fadeIn','fadeOut'].some(k=>c[k])||
+          c.maskShape&&c.maskShape!=='none'||c.effects?.length||c.motionKeys?.length||Object.keys(c.transformKeys||{}).length||
+          c.lutId||c.layerShadow||c.layerOutline||c.layerGloss||c.linkedSource||c.stampDocument||
+          c.fillDocument||c.brushDocument||c.vectorDocument||c.regionDocument;
+      })||project.trackAdjustment||project.trackColorAdjustment)){
+        throw Error(locale()==='en-US'?'Exact Overlay PSD requires two unmodified opaque full-canvas source images.':'정확한 오버레이 PSD는 변형 없는 불투명 전체 캔버스 이미지 두 장이 필요해요.');
       }
       psdBlend=upper.blendMode;
     }
@@ -3767,7 +3778,7 @@
         !['multiply','screen'].includes(layers[1]?.blendMode)||layers[0]?.matteAsset||!layers[1]?.matteAsset||
         !layers.every(l=>l.visible===true&&l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       if(mode==='blend-pair'&&(project.clips.length||layers.length!==2||layers[0]?.blendMode!=='normal'||
-         !['multiply','screen'].includes(layers[1]?.blendMode)||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
+         !['multiply','screen','overlay'].includes(layers[1]?.blendMode)||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       const layerSlots=layers.reduce((n,l)=>n+(l?.matteAsset?2:1),0);
       if(project.id!==pid||layerSlots>Math.min(16-project.tracks.length,180-project.clips.length,500-project.assets.length)

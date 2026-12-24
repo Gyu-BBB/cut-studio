@@ -40,7 +40,8 @@
       psb_editable_estimate:'레이어·합성 픽셀 추정 {0} MiB / 작업 한도 {1} MiB (실제 메모리와 다를 수 있음).',
       psb_editable_sparse:'같은 크기의 캔버스에 상단 레이어의 실제 픽셀 사각형만 넣어요. 위치와 불투명도를 유지합니다. 변형이나 효과를 추가하지 않은 경우 같은 위치로 내보낼 수 있어요.',
       psb_editable_confirm:'픽셀 레이어와 위치·불투명도를 각각 가져와 빈 캔버스에 같은 비율로 맞춰요. 문서 설정·잠금은 유지하지 않아요.',
-      blend_pair_unsupported:'같은 크기의 캔버스에서 네이티브 sRGB 곱하기·스크린 쌍만 가져올 수 있어요.',
+      blend_pair_unsupported:'같은 크기의 캔버스에서 네이티브 sRGB 곱하기·스크린 또는 정확한 불투명 오버레이 쌍만 가져올 수 있어요.',
+      blend_pair_overlay_ready:'두 불투명 전체 캔버스 원본과 위 오버레이 혼합을 정확히 보존해요. 합성 RGB가 일치하는 파일만 가져옵니다.',
       blend_pair_ready:'두 픽셀 레이어와 위 레이어의 혼합 모드를 보존해요.',
       blend_pair_intro:'레이어를 합치지 않고 가져옵니다. 원본 PSD는 그대로입니다.',
       rgb16_copy_block:'같은 크기의 빈 캔버스에서 Mac sRGB 또는 Display P3 프로필이 내장된 기본 RGB 16비트 PSD 픽셀 레이어만 지원해요.',
@@ -98,7 +99,8 @@
       psb_editable_estimate:'Estimated layer and composite pixels: {0} MiB / {1} MiB budget (not process memory).',
       psb_editable_sparse:'Store only the upper layer pixel rectangles on this matching canvas. Placement and opacity are preserved; unmodified placements can be exported as PSB.',
       psb_editable_confirm:'Pixel layers keep their placement and opacity and fit together on the empty canvas. Document settings and locks are not retained.',
-      blend_pair_unsupported:'Only the native sRGB Multiply/Screen pair on a matching canvas can be imported.',
+      blend_pair_unsupported:'Only a native sRGB Multiply/Screen or exact opaque Overlay pair on a matching canvas can be imported.',
+      blend_pair_overlay_ready:'Preserves both opaque full-canvas sources and the upper Overlay blend, only when the merged RGB matches exactly.',
       blend_pair_ready:'Both raster layers and the upper blend mode will be preserved.',
       blend_pair_intro:'Import as separate layers. The original PSD is unchanged.',
       rgb16_copy_block:'Requires same canvas size and basic RGB16 PSD raster layers with the embedded trusted Mac sRGB or Display P3 profile.',
@@ -188,7 +190,7 @@
     });
   }
   async function request(file, mode, capacity, beforeApply, geometry){
-    let consent=false,vectorDigest=null;
+    let consent=false,vectorDigest=null,blendDigest=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
       if(mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='blend-pair'||mode==='folder-children'||mode==='rgb16-copy'||mode==='psb-layers'){
@@ -199,7 +201,7 @@
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
-      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;}
+      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;}
       const result=await fetch(mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
@@ -208,6 +210,7 @@
         if(choice==='cancel')return null;
         if(beforeApply&&!beforeApply())return {mode:'changed'};
         if(['vector-rectangle','visible-title-copy'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');vectorDigest=body.digest;}
+        if(mode==='blend-pair'&&body.report.issues.some(i=>i.code==='blend_pair_overlay_ready')){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         mode=choice;consent=true;continue;
       }
       throw Error(body.error||tr().raster_data);

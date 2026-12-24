@@ -32,7 +32,7 @@ class PsdBlendValidation(unittest.TestCase):
 
     def test_manifest_without_blend_has_same_shape(self):
         source = bytes((64,128,192,255))*3
-        for key in ('overlay', None, {}):
+        for key in ('lighten', None, {}):
             manifest=json.dumps({'width':1,'height':1,'names':['Lower','Upper'],'upperBlend':key}).encode()
             with self.assertRaisesRegex(ValueError,'Editable PSD blending'):
                 psd.snapshot(struct.pack('>I',len(manifest))+manifest+source)

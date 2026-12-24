@@ -15,7 +15,8 @@ MAX_BYTES = 96 * 1024**2
 MAX_META = 8192
 MAX_LAYERS = 16
 SIZE = struct.Struct('>I')
-BLEND_KEYS = {'multiply': b'mul ', 'screen': b'scrn'}
+BLEND_KEYS = {'multiply': b'mul ', 'screen': b'scrn', 'overlay': b'over'}
+OVERLAY_PIXELS=1_000_000
 BLEND_ERROR = 'Editable PSD blending requires a fully opaque lower layer and a matching sRGB preview. Save composite PNG instead.'
 
 
@@ -26,17 +27,26 @@ def check_blend(mode, width, height, composite, layers):
         raise ValueError(BLEND_ERROR)
     base, upper = (rgba for _,rgba in layers)
     multiply = mode == 'multiply'
+    exact_overlay=mode=='overlay'
+    if exact_overlay and width*height>OVERLAY_PIXELS:raise ValueError(BLEND_ERROR)
     for i in range(0, len(composite), 4):
         if base[i+3]!=255 or composite[i+3]!=255:
             raise ValueError(BLEND_ERROR)
         a = upper[i+3]
+        if exact_overlay and a!=255:raise ValueError(BLEND_ERROR)
         for j in range(i,i+3):
             b,f = base[j],upper[j]
-            blend = b*f if multiply else 255*(b+f)-b*f
-            expected = (255*(255-a)*b+a*blend+32512)//65025
-            # Canvas may quantize through premultiplied RGBA.
-            if abs(composite[j]-expected)>2:
-                raise ValueError(BLEND_ERROR)
+            if exact_overlay:
+                # Overlay chooses its branch from the LOWER channel;
+                # 8-bit full opacity, exact nearest integer RGB.
+                numerator=2*b*f if b<128 else 255*255-2*(255-b)*(255-f)
+                expected=(numerator+127)//255
+                if composite[j]!=expected:raise ValueError(BLEND_ERROR)
+            else:
+                blend = b*f if multiply else 255*(b+f)-b*f
+                expected = (255*(255-a)*b+a*blend+32512)//65025
+                # Preserve the legacy Multiply/Screen premultiplication tolerance.
+                if abs(composite[j]-expected)>2:raise ValueError(BLEND_ERROR)
 
 
 

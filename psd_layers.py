@@ -155,7 +155,9 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False, private_ra
         if private_raw and (flags not in (0,2) or not (0<=top<bottom<=height and 0<=left<right<=width)
                             or any(n!=w*h+2 for _,n in channels)):
             raise ValueError('Unsupported private PSD raster record.')
-        supported = (b'mul ',b'scrn') if blend_pair and i==0 else (b'norm',)
+        supported = ((b'mul ',b'scrn') if allow_mask else (b'mul ',b'scrn',b'over')) if blend_pair and i==0 else (b'norm',)
+        if blend_pair and blend==b'over' and (count_raw!=2 or width*height>1_000_000 or (top,left,bottom,right)!=(0,0,height,width)):
+            raise ValueError('Overlay PSD requires a fully opaque whole-canvas raster pair.')
         if blend_pair:
             combo=allow_mask and i==0
             if (flags or nc!=(5 if combo else 4) or (not combo and opacity!=255)
@@ -175,7 +177,7 @@ def metadata(data, max_layers, allow_mask=False, *, blend_pair=False, private_ra
         name=decode_name(extra, f'Layer {i+1}', only_name=blend_pair or private_raw)
         records.append({'name':name,'visible':not flags&2,'bounds':(left,top,w,h),'opacity':opacity,'channels':channels,'mask':placement})
         if blend_pair:
-            records[-1]['blendMode'] = {b'mul ':'multiply',b'scrn':'screen',b'norm':'normal'}[blend]
+            records[-1]['blendMode'] = {b'mul ':'multiply',b'scrn':'screen',b'over':'overlay',b'norm':'normal'}[blend]
     if private_raw:
         check=Reader(info.d[info.i:])
         for rec in records:
