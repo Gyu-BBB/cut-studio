@@ -11,6 +11,8 @@ from urllib.parse import unquote, urlsplit
 import uuid
 import xml.etree.ElementTree as ET
 
+from source_technical import validated as validate_technical
+
 VERSIONS={f'1.{n}' for n in range(9,15)}
 PROFILES={(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}
 RATES={24,25,30,50,60}
@@ -92,6 +94,40 @@ def check_format(node,where):
     if ph!=pv or not re.fullmatch(r'[1-9][0-9]{0,7}',ph):
         raise ValueError(f'FCPXML {where}: 정사각 픽셀만 지원해요.')
 
+def registered_video_bounds(raw, declared_format, fps):
+    """Reject known relink contradictions, not certify physical file identity.
+
+    A saved nominal rate is not CFR proof. Legacy registrations may lack rate
+    or video-frame count; preserve that existing timing-only path without
+    pretending unknown facts have been independently verified.
+    """
+    if 'sourceTechnical' in raw:
+        technical=validate_technical(raw['sourceTechnical'])
+        if technical is None:
+            raise ValueError('등록된 원본 영상의 기술 정보를 확인할 수 없어요.')
+        rate=technical['declaredRate']
+        if rate is not None and Fraction(rate)!=fps:
+            raise ValueError('등록된 원본 영상 FPS와 FCPXML 시퀀스 FPS가 달라요.')
+    if declared_format is not None:
+        dims=(declared_format.get('width'),declared_format.get('height'))
+        if dims!=(None,None):
+            if not all(isinstance(v,str) and re.fullmatch(r'[1-9][0-9]{0,4}',v) and 2<=int(v)<=32768 for v in dims):
+                raise ValueError('FCPXML 원본 영상 해상도 선언이 올바르지 않아요.')
+            registered=(raw.get('width'),raw.get('height'))
+            if registered!=(None,None) and (not all(type(v) is int and 2<=v<=32768 for v in registered)
+                    or registered!=tuple(map(int,dims))):
+                raise ValueError('등록된 원본 영상 해상도와 FCPXML 소스 해상도가 달라요.')
+    if 'reverseSource' in raw:
+        clock=raw['reverseSource']
+        if (type(clock) is not dict or set(clock)!={'fps','frames'} or type(clock['fps']) is not int
+                or type(clock['frames']) is not int or not 1<=clock['frames']<=999_999_999):
+            raise ValueError('등록된 원본 영상 프레임 정보를 확인할 수 없어요.')
+        if clock['fps']!=fps:
+            raise ValueError('등록된 원본 영상 FPS와 FCPXML 시퀀스 FPS가 달라요.')
+        return clock['frames']
+    return None
+
+
 def import_fcpxml(payload,read_asset,validate):
     if not isinstance(payload,dict):raise ValueError('올바른 FCPXML 요청이 아니에요.')
     root=_parse(payload.get('xml'))
@@ -151,7 +187,7 @@ def import_fcpxml(payload,read_asset,validate):
                               or asset.get('audioSources','1')!='1' or asset.get('audioRate','48000')!='48000'
                               or asset.get('audioChannels','1') not in ('1','2') or asset.get('format')):
             raise ValueError('FCPXML 연결 오디오에는 48 kHz 오디오 전용 원본이 필요해요.')
-        fmt=asset.get('format')
+        fmt=asset.get('format');src_format=None
         if fmt:
             src_format=index.get(fmt)
             if frame_rate(src_format,'asset '+_text(ref))!=fps:
@@ -169,11 +205,12 @@ def import_fcpxml(payload,read_asset,validate):
         if len(candidates)!=1:
             raise ValueError('현재 프로젝트에 원본 미디어를 먼저 가져오세요: '+_text(key or ref))
         (aid,)=candidates
+        registered_frames=registered_video_bounds(infos[aid],src_format,fps) if kind=='video' else None
         source_base=rational(asset.get('start','0s'),'asset start')
         frame_exact(source_base,48000 if kind=='audio' else fps,'asset start')
         d=rational(asset.get('duration'),'asset duration') if asset.get('duration') is not None else None
         if d is not None and d<=0:raise ValueError('FCPXML 원본의 길이가 올바르지 않아요.')
-        media_by_ref[cache_key]=(aid,asset,source_base,d)
+        media_by_ref[cache_key]=(aid,asset,source_base,d,registered_frames)
         return media_by_ref[cache_key]
 
     def connected_audio(node,parent_start,parent_length,parent_origin,where):
@@ -183,7 +220,7 @@ def import_fcpxml(payload,read_asset,validate):
                 or node.get('lane')!='-1' or node.get('enabled','1')!='1'
                 or node.get('srcEnable','all') not in ('all','audio')):
             raise ValueError(f'FCPXML {where}: lane -1의 효과 없는 연결 WAV 컷만 지원해요.')
-        aid,asset,base,declared_duration=media(node.get('ref'),'audio')
+        aid,asset,base,declared_duration,_=media(node.get('ref'),'audio')
         proof=infos[aid].get('aafPcmSource')
         if not isinstance(proof,dict) or type(proof.get('samples')) is not int or not 1<=proof['samples']<=86400*48000:
             raise ValueError(f'FCPXML {where}: 먼저 표준 48 kHz PCM16 WAV 원본을 가져오세요.')
@@ -233,7 +270,7 @@ def import_fcpxml(payload,read_asset,validate):
             raise ValueError(f'FCPXML {where}: 편집이 겹치거나 시퀀스 시작 전이에요.')
         if kind=='asset-clip':
             if len(clips)>=MAX_CUTS:raise ValueError('FCPXML 영상 컷은 최대 180개만 지원해요.')
-            aid,asset,source_base,source_duration=media(node.get('ref'))
+            aid,asset,source_base,source_duration,registered_frames=media(node.get('ref'))
             fmt=node.get('format')
             if fmt:
                 clip_format=index.get(fmt)
@@ -249,7 +286,7 @@ def import_fcpxml(payload,read_asset,validate):
             else:length=frame_exact(rational(node.get('duration'),where+' duration'),fps,where+' duration')
             limit=Fraction(str(infos[aid]['duration']))*fps
             # File probe stores six decimals; tolerate a single microsecond, not a partial frame.
-            if src+length>limit+Fraction(fps,1_000_000) or (
+            if (registered_frames is not None and src+length>registered_frames) or src+length>limit+Fraction(fps,1_000_000) or (
                     source_duration is not None and Fraction(src+length,fps)>source_duration):
                 raise ValueError(f'FCPXML {where}: 영상 구간이 원본 파일의 길이를 넘어요.')
             if node.get('srcEnable','all')=='all' and (infos[aid].get('hasAudio') or asset.get('hasAudio')=='1'):

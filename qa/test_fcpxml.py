@@ -10,12 +10,12 @@ FILES={
  'other':({'id':'other','type':'video','name':'Alternate.mp4','duration':3.,'hasAudio':False},pathlib.Path('/only-authorized/other.mp4')),
 }
 
-def parse(xml=SOURCE, ids=('main','other'), validate=lambda p:p):
+def parse(xml=SOURCE, ids=('main','other'), validate=lambda p:p, files=FILES):
     reads=[]
     def read(aid):
         assert aid in ids
         reads.append(aid)
-        return FILES[aid]
+        return files[aid]
     info=f.import_fcpxml({'xml':xml,'assetIds':list(ids)},read,validate)
     return info,reads
 
@@ -52,6 +52,52 @@ class FCPXMLTest(unittest.TestCase):
             parse(SOURCE.replace('239/25s','269/25s'))
         with self.assertRaisesRegex(ValueError,'프록시'):
             parse(SOURCE.replace('original-media','proxy-media'))
+    def test_registered_source_clock_and_geometry_mismatch_refuses_relink(self):
+        from source_technical import from_probe
+        technical=from_probe({'format':{'format_name':'mov,mp4','tags':{'major_brand':'isom'}},'streams':[]},
+            {'codec_name':'h264','profile':'Main','time_base':'1/12800','avg_frame_rate':'25/1'},'.mp4')
+        base,path=FILES['main'];matching=base|{'width':1280,'height':720,'sourceTechnical':technical,
+                                               'reverseSource':{'fps':25,'frames':75}}
+        def import_with(asset,xml=SOURCE):
+            return parse(xml,files=FILES|{'main':(asset,path)})[0]
+        expected=parse()[0]['project']['clips']
+        def geometry(clips):return [{k:v for k,v in c.items() if k!='id'} for c in clips]
+        self.assertEqual(geometry(import_with(matching)['project']['clips']),geometry(expected))
+        # End at source-frame 49 (exclusive) is valid; end past frame 48 is not,
+        # even when the longer stored container duration and XML both permit it.
+        self.assertEqual(geometry(import_with(matching|{'reverseSource':{'fps':25,'frames':49}})['project']['clips']),geometry(expected))
+        with self.assertRaisesRegex(ValueError,'길이'):
+            import_with(matching|{'reverseSource':{'fps':25,'frames':48}})
+        for overwrite,msg in (
+            ({'sourceTechnical':technical|{'declaredRate':'30/1'}},'FPS'),
+            ({'sourceTechnical':technical|{'declaredRate':'30000/1001'}},'FPS'),
+            ({'sourceTechnical':{}},'기술 정보'),
+            ({'width':1920,'height':1080},'해상도'),
+            ({'reverseSource':{'fps':30,'frames':90}},'FPS'),
+            ({'reverseSource':{'fps':25,'frames':30}},'길이'),
+            ({'reverseSource':{'fps':25,'frames':True}},'프레임 정보'),
+        ):
+            with self.subTest(overwrite=overwrite),self.assertRaisesRegex(ValueError,msg):
+                import_with(matching|overwrite)
+        # Source format dimensions need not equal sequence dimensions. Only
+        # contradictions against the referenced source's declared format fail.
+        xml=SOURCE.replace('<asset id="r2"','<format id="source-format" frameDuration="1/25s" width="1920" height="1080"/><asset id="r2"').replace('hasAudio="1" format="r1"','hasAudio="1" format="source-format"')
+        self.assertEqual(geometry(import_with(matching|{'width':1920,'height':1080},xml)['project']['clips']),geometry(expected))
+        with self.assertRaisesRegex(ValueError,'해상도'):
+            import_with(matching,xml)
+        for bad in (xml.replace('width="1920"','width="0"'),xml.replace('height="1080"','')):
+            with self.assertRaisesRegex(ValueError,'해상도'):
+                import_with(matching,bad)
+        # Old assets need not declare a source format; known contradictory
+        # local nominal rate still cannot match the sequence rate.
+        legacy=SOURCE.replace('hasAudio="1" format="r1"','hasAudio="1"')
+        self.assertEqual(geometry(import_with(matching,legacy)['project']['clips']),geometry(expected))
+        with self.assertRaisesRegex(ValueError,'FPS'):
+            import_with(matching|{'sourceTechnical':technical|{'declaredRate':'30/1'}},legacy)
+        # Missing nominal rate, as in legacy registrations, isn't evidence of
+        # a matching physical rate; maintain existing timing-only behavior.
+        self.assertEqual(geometry(import_with(matching|{'sourceTechnical':technical|{'declaredRate':None}})['project']['clips']),geometry(expected))
+
     def test_no_dtd_entities_or_future_schema(self):
         for malformed in (SOURCE.replace('1.14','1.15'),SOURCE.replace('1.14','1.8'),
                           SOURCE.replace('<!DOCTYPE fcpxml>','<!DOCTYPE fcpxml SYSTEM "file:///private/nowhere">'),
