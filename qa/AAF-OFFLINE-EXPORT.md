@@ -287,3 +287,37 @@ UMID, 중복·선택 오류·부분 보존·대체 원본 거절도 검사했습
 검증하지 않습니다.
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_aaf_multi_reference_binding
+
+### Separate guarded native multi-reference HTTP witness candidate
+
+`CUT_STUDIO_QA_GUARDED_AAF_MULTI_REFERENCE_HTTP=1` selects a fourth fixed
+witness, `qa/guarded_aaf_multi_reference_http.py`, without changing the prior
+three opt-ins or evidence. The same existing private pinned AAF interpreter,
+loopback Seatbelt, owned-process/session cleanup, idle and resource limits
+apply. The separate server owns only a new metadata-only witness catalog
+and never reads/decodes real media or opens the user's project.
+
+The independent typed AAF author writes two ordinary video and two mono
+WAV source reference chains, four cuts per lane, explicit synthetic UMIDs,
+non-default distinct original slot numbers and NDF origin 500. Read-only
+native check and explicit `X-AAF-Sources` manual mapping are followed by
+save/reopen. A separate edited copy changes first-use source order on both
+lanes without changing the selected registered originals. Reference-preserving
+native export is checked by an independent typed pyaaf2 oracle for each cut's
+exact source/slot chain and timeline/original clocks. A normal unchecked
+export must mint eight new source/master IDs. Duplicate/wrong-span maps,
+missing originally bound source and malformed duplicate UMID export requests
+must all fail without changing the input AAF, four source witness entries,
+prior project, imported project or separately saved edited copy.
+
+Pure fixed-profile, geometry, mock-header and synthetic metadata-catalog
+checks (no HTTP, AAF worker, browser, media, or render launch):
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_aaf_http qa.test_guarded_aaf_direct_http qa.test_guarded_aaf_four_http qa.test_guarded_aaf_multi_reference_http
+
+Actual native HTTP acceptance is separate, via the existing exact owner-private
+pyaaf2 interpreter (`CUT_STUDIO_AAF_PYTHON`), the new explicit opt-in and
+`PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_multi_reference_http` only in a
+quiet owned disposable worktree. No automatic retry or guard weakening.
+The pure source checks do not establish actual HTTP, browser, host,
+media registration/decoding/renderer, or MCP acceptance.
