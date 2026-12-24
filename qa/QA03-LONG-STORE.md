@@ -64,3 +64,13 @@ bounded by the existing 256 MiB QA03 cap, and each artifact by 16 MiB; no
 relaxation of the short route's staging or final file limits. Rehashing
 the full committed prefix on each operation is bounded, but its actual
 wall time/disk cost has not been benchmarked. QA03 remains partial.
+
+## Actual sealed 50-source fixture (0.162.0)
+
+All 50 independently generated 12-second 320x180 synthetic silent-AAC
+source registrations were pinned and the 600-second 3840x2160/30 project
+sealed. One guard-deferred unprepared file was later verified and
+recovered without regeneration. The first two one-second 4K windows were
+separately prepared and committed against exact prior/prospective ledger
+digests. Full 600-window output, final video and continuous audio
+verification remain incomplete; no ordinary product claim.

@@ -160,3 +160,17 @@ file write permission, network permission, resource threshold, deadline,
 or copied-runtime receipt was modified during this source-only review.
 The tests simulate Popen/pipes/time and cleanup failures; they never execute
 the copied tools. Actual quiet-window verification remains open.
+
+## Actual digest-bound owned Mac acceptance (0.162.0)
+
+A later separate quiet-window check completed for the exact private copied
+FFmpeg/FFprobe 7.1.1 pair. The three silent 32x32 H.264 frames had
+30/1 fps and zero audio streams; decoded red pixels passed. Read of an
+owned unrelated file and owned loopback connection were denied; no write
+permission, old package-manager roots denied, all relocation pins unchanged.
+The successful report contains exact plan/receipt, canonical private root
+and legacy deny policy SHA-256 binding. The report and private binaries are
+not published. A prior copied Python test passed historically, but
+later digest-bound attempts were resource-denied; metadata-only combined
+editor preflight therefore remains blocked. No independent editor,
+clean Mac installation or redistribution rights are asserted.
