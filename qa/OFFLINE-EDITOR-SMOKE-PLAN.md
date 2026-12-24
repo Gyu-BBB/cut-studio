@@ -114,3 +114,16 @@ tests additionally cover each real metadata validator's bounded contracts.
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_offline_editor_smoke_plan \
       qa.test_offline_private_runtime_smoke qa.test_offline_python_framework_smoke \
       qa.test_offline_source_package
+
+## Actual bound metadata preflight (0.163.0)
+
+The exact public 0.162.0 source-only v2 ZIP (507 files) and both independently
+completed private runtime reports were supplied with explicit source revision
+and SHA-256 pins. Copied CPython 3.13.3 stub and embedded import smoke (32
+modules including 15 native) passed with current report binding; copied
+FFmpeg/FFprobe 7.1.1 had previously passed its bound silent-video smoke.
+The real combined preflight returned bound_metadata_preflight_only and
+exactRuntimeBytesChecked=true. Private evidence, archives and binaries are
+not published. Neither source extraction, editor execution readiness,
+independent editor runtime, clean-Mac operation nor redistribution rights
+was certified. The remaining combined ordinary-render proof is separate.
