@@ -196,6 +196,7 @@ def offline_document(aaf2,p,*,bindings=False):
         check(fps in (24,25,30))
         metas={}
         identity={}
+        trailing={}
         seen={uid(composition.mob_id)}
         lanes=[(picture,'video','Picture',fps)]
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
@@ -269,7 +270,15 @@ def offline_document(aaf2,p,*,bindings=False):
                 cuts.append({'offset':cursor,'length':span,'sourceStart':start,'sourceKey':source['key']})
                 if gain is not None:cuts[-1]['linearGainPpm']=gain
                 cursor+=span;gap=False
-            check(cuts and not gap and cursor==seq.length)
+            check(cuts and cursor==seq.length)
+            if gap:
+                # A shorter ordinary lane is implicitly blank after its last
+                # cut in the native editor. Only admit an explicit final
+                # Filler after at least one real cut; the composition-wide
+                # check below ensures this does not extend project duration.
+                check(not paired_stereo)
+                last_cut=cuts[-1]['offset']+cuts[-1]['length']
+                trailing[key]={'span':cursor-last_cut,'endFrame':cursor//unit}
             base={'editRate':[clock,1],'unit':unit}
             if dissolve is not None:
                 check(len(cuts)==2)
@@ -293,6 +302,7 @@ def offline_document(aaf2,p,*,bindings=False):
         check(len(seen)==len(f.content.mobs))
         ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']
                    for v in metas.values() for cuts in [v.get('cuts',[v])])
+        check(all(item['endFrame']<=ending for item in trailing.values()))
         check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])
         stamp=tc.segment
         check(type(stamp) is c.Timecode and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
@@ -300,6 +310,7 @@ def offline_document(aaf2,p,*,bindings=False):
         check(start+ending<=86400*fps)
         return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
                 **({'compositionStartFrame':start} if start else {}),
+                **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
                 **({'referenceBindings':identity} if set(identity)=={'video','audio'} else {})}
 
 
