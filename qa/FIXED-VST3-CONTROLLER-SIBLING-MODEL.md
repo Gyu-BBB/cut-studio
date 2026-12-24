@@ -91,3 +91,44 @@ slot/nonce/receipt/approval tamper, duplicate/replay/timing denial, expected
 failure-only terminal modes, cleanup/exit/EOF/state/input-output evidence
 refusal, and one-shot ordering using synthetic metadata. No actual controller
 worker or PCM is generated, parsed, transmitted or rendered.
+
+## Pure owned-session aggregate model
+
+`qa/fixed_vst3_sibling_accounting.py` is a separate pure model for the
+externally guarded single owned session. The supervisor must be its own
+group/session leader, and the two declared sibling roots must be exact
+observed children of that leader. Each live process is bound by PID, UID and
+trusted generation/start pin. A server descendant must retain exact ancestry
+within that session; the strict worker must have no descendant. Unexpected
+direct roots, lost ancestry, PID reuse, UID/session changes, duplicate rows,
+escaped processes and missing/retired roots refuse the sample. A prior root
+may be retired only after all its observed members are absent; this model
+never signals a process or guesses identity by command-name substring.
+
+One reconciled snapshot accounts for the supervisor, server, worker and all
+verified server descendants together. Their RSS sum and minimum nice are
+checked by the unchanged active `chunk_export_resource_guard.enforce` using
+its exact existing thresholds. Outside CPU includes all other sampled rows;
+outside FFmpeg/FFprobe are still a guard refusal. Memory pressure, disk and
+private stage metrics must be sampled by the trusted outer authority, not by
+the HTTP request. Before-start/after-exit guards, user-idle gate and real
+wall/log/byte limits must also remain independently enforced.
+
+No operating-system sampler or cleanup/signal authority is provided here.
+Before real execution, the trusted outside owner must demonstrate actual
+one-session launch with both independent profiles, non-reused exact identities
+and reliable aggregate identity/resource sampling from the same observation.
+It must reject detachment, detect descendants not represented in a sample,
+keep the leader pinned until descendants are drained, verify final marker
+absence and owned cleanup. A pure snapshot model cannot observe an unobserved
+escape, establish kernel ownership, prove trusted PID generation, or authorize
+terminating another process. If equivalent supervision cannot be established
+under the existing guard, this design stays blocked.
+
+    PYTHONPATH=. python3 -B -m unittest qa.test_fixed_vst3_sibling_accounting
+
+The model tests exercise aggregate RSS cap (siblings individually under cap
+but jointly over), outside CPU/media processes, minimum nice, existing
+free/disk/stage caps, missing/unknown roots, wrong identity or UID/session,
+detachment/escape, duplicate rows and exact retirement. They use synthetic
+rows only, without process inspection or launch.
