@@ -237,7 +237,8 @@ def export_xml(project, read_asset, verified_channels=None):
     duration=max((frame(c['start']+c['duration']) for c in project['clips']),default=0)
     child(seq,'duration',duration)
     rate(seq,fps)
-    tc=child(seq,'timecode');rate(tc,fps);child(tc,'string','00:00:00:00');child(tc,'frame',0);child(tc,'displayformat','NDF')
+    origin=_project_origin(project,duration)
+    tc=child(seq,'timecode');rate(tc,fps);child(tc,'string',_tc_label(origin,fps));child(tc,'frame',origin);child(tc,'displayformat','NDF')
     media=child(seq,'media');v=child(media,'video');a=child(media,'audio')
     settings(child(v,'format'),project['width'],project['height'],fps)
     am=child(child(a,'format'),'samplecharacteristics');child(am,'depth',16);child(am,'samplerate',48000);child(a,'numOutputChannels',2)
@@ -344,6 +345,112 @@ SOURCE_GRID_ERROR='XML 원본 시작 위치를 현재 프로젝트 프레임 단
 SOURCE_BOUND_ERROR='등록된 원본의 프레임 또는 샘플 범위를 XML 편집 구간이 벗어났어요.'
 RELINK_CONFLICT='XML의 원본 경로 이름과 미디어 이름이 서로 다른 등록 파일을 가리켜요.'
 NORMALIZED_TIMING_ERROR='XML 편집 구간을 현재 프로젝트에서 정확히 유지할 수 없어요. 원본 길이와 프레임 위치를 확인하세요.'
+SEQUENCE_CLOCK_ERROR='XML 시퀀스 프레임 속도가 지원 범위와 맞지 않거나 모순돼요. 정수 24/25/30/50/60만 지원해요.'
+SEQUENCE_GEOMETRY_ERROR='XML 시퀀스 해상도, 픽셀 비율 또는 필드 설정을 정확히 유지할 수 없어요.'
+SEQUENCE_ORIGIN_ERROR='XML 시퀀스의 시작 타임코드를 정확히 유지할 수 없어요. 24/25/30fps 논드롭 시작값만 지원해요.'
+SEQUENCE_LENGTH_ERROR='XML 시퀀스의 선언 길이와 유지되는 컷 또는 시작 타임코드가 맞지 않아요.'
+ORIGIN_EXPORT_OTHER_ERROR='시작 타임코드를 이 교환 형식에 보존할 수 없어요. FCP 7 XML 또는 오프라인 AAF를 사용하세요.'
+NDF_ORIGIN_FPS=(24,25,30)
+
+
+def _one(parent,tag,error,*,scalar=False):
+    if parent is None:return None
+    fields=parent.findall(tag)
+    if len(fields)>1:raise ValueError(error)
+    node=fields[0] if fields else None
+    if node is not None and scalar and (node.attrib or len(node)):
+        raise ValueError(error)
+    return node
+
+
+def _optional_text(node,tag,error):
+    field=_one(node,tag,error,scalar=True)
+    if field is None:return None
+    if field.text is None or not field.text.strip():raise ValueError(error)
+    return field.text.strip()
+
+
+def _sequence_profile(seq):
+    # Legacy absent sequence/rate/format declarations keep their existing
+    # defaults. Explicit malformed or opposing fields must not be defaulted.
+    try:clock=_clip_rate(seq,30)
+    except ValueError:raise ValueError(SEQUENCE_CLOCK_ERROR) from None
+    if clock.denominator!=1 or int(clock) not in FPS:raise ValueError(SEQUENCE_CLOCK_ERROR)
+    fps=int(clock)
+    media=_one(seq,'media',SEQUENCE_GEOMETRY_ERROR)
+    video=_one(media,'video',SEQUENCE_GEOMETRY_ERROR)
+    fmt=_one(video,'format',SEQUENCE_GEOMETRY_ERROR)
+    characteristics=_one(fmt,'samplecharacteristics',SEQUENCE_GEOMETRY_ERROR)
+    if characteristics is None:return 1920,1080,fps
+    w,h=(_optional_text(characteristics,k,SEQUENCE_GEOMETRY_ERROR) for k in ('width','height'))
+    w,h=(1920 if w is None else _int(w),1080 if h is None else _int(h))
+    if (w,h) not in PROFILES:raise ValueError(SEQUENCE_GEOMETRY_ERROR)
+    try:own=_clip_rate(characteristics,fps)
+    except ValueError:raise ValueError(SEQUENCE_CLOCK_ERROR) from None
+    if own!=fps:raise ValueError(SEQUENCE_CLOCK_ERROR)
+    for field,allowed in (('anamorphic',{'FALSE','0','NO'}),('pixelaspectratio',{'SQUARE'}),
+                          ('fielddominance',{'NONE'})):
+        v=_optional_text(characteristics,field,SEQUENCE_GEOMETRY_ERROR)
+        if v is not None and v.upper() not in allowed:raise ValueError(SEQUENCE_GEOMETRY_ERROR)
+    return w,h,fps
+
+
+def _tc_label(count,fps):
+    seconds,frame=divmod(count,fps)
+    hours,remaining=divmod(seconds,3600)
+    minutes,seconds=divmod(remaining,60)
+    return f'{hours:02}:{minutes:02}:{seconds:02}:{frame:02}'
+
+
+def _sequence_origin(seq,fps):
+    tc=_one(seq,'timecode',SEQUENCE_ORIGIN_ERROR)
+    if tc is None:return 0
+    # The exact, portable shape already written by the native xmeml writer.
+    # Do not infer a conflicting clock from one of two different declarations.
+    if (tc.attrib or (tc.text or '').strip() or
+            sorted(c.tag for c in tc)!=['displayformat','frame','rate','string']):
+        raise ValueError(SEQUENCE_ORIGIN_ERROR)
+    rate_node=_one(tc,'rate',SEQUENCE_ORIGIN_ERROR)
+    if (rate_node.attrib or (rate_node.text or '').strip() or
+            sorted(c.tag for c in rate_node)!=['ntsc','timebase']):
+        raise ValueError(SEQUENCE_ORIGIN_ERROR)
+    try:clock=_clip_rate(tc,fps)
+    except ValueError:raise ValueError(SEQUENCE_ORIGIN_ERROR) from None
+    fmt=_optional_text(tc,'displayformat',SEQUENCE_ORIGIN_ERROR)
+    label=_optional_text(tc,'string',SEQUENCE_ORIGIN_ERROR)
+    frame_text=_optional_text(tc,'frame',SEQUENCE_ORIGIN_ERROR)
+    count=int(frame_text) if frame_text and re.fullmatch(r'[0-9]{1,9}',frame_text) else -1
+    if (clock!=fps or fmt!='NDF' or not 0<=count<86400*fps or
+            label!=_tc_label(count,fps) or (count and fps not in NDF_ORIGIN_FPS)):
+        raise ValueError(SEQUENCE_ORIGIN_ERROR)
+    return count
+
+
+def _project_origin(project,duration):
+    if 'aafTimecode' not in project:return 0
+    info=project['aafTimecode'];fps=project['fps']
+    if (type(info) is not dict or set(info)!={'fps','startFrame'} or type(info['fps']) is not int
+            or type(fps) is not int or info['fps']!=fps or fps not in NDF_ORIGIN_FPS or type(info['startFrame']) is not int
+            or not 0<info['startFrame']<86400*fps or info['startFrame']+duration>86400*fps
+            or project.get('edlExchange')):
+        raise ValueError(SEQUENCE_ORIGIN_ERROR)
+    return info['startFrame']
+
+
+def _sequence_duration(seq,end,fps,origin,warnings):
+    text=_optional_text(seq,'duration',SEQUENCE_LENGTH_ERROR)
+    if text is None:duration=end
+    else:
+        duration=_int(text)
+        if duration is None or not end<=duration<=1800*fps:raise ValueError(SEQUENCE_LENGTH_ERROR)
+    if origin and (duration!=end or origin+duration>86400*fps):
+        raise ValueError(SEQUENCE_LENGTH_ERROR)
+    if duration!=end:
+        # At zero origin the ordinary editor's end is the last retained
+        # clip. Disclose the unrepresented tail and do not put markers there.
+        warnings['xml-sequence-tail']+=1
+    return end
+
 
 
 def _clip_rate(ci,fps):
@@ -447,11 +554,8 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
     sequences=[*root.findall('./sequence'),*root.findall('./project/children/sequence')]
     if len(sequences)!=1:raise ValueError('최상위 시퀀스가 정확히 하나인 XML만 지원해요.')
     seq=sequences[0]
-    fps=_int(seq.findtext('rate/timebase','30'))
-    if fps not in FPS or _flag(seq,'rate/ntsc','FALSE'):raise ValueError('지원하지 않는 시퀀스 프레임 속도예요. 정수 24/25/30/50/60만 지원해요.')
-    fmt=seq.find('./media/video/format/samplecharacteristics')
-    w,h=(_int(fmt.findtext('width'),1920),_int(fmt.findtext('height'),1080)) if fmt is not None else (1920,1080)
-    if (w,h) not in PROFILES:raise ValueError('지원하지 않는 시퀀스 해상도예요.')
+    w,h,fps=_sequence_profile(seq)
+    origin=_sequence_origin(seq,fps)
     ids=payload.get('assetIds')
     if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(i,str) and ID.fullmatch(i) for i in ids):
         raise ValueError('미디어 목록이 올바르지 않아요.')
@@ -562,11 +666,15 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
         consumed.update({on,off})
     if embedded-consumed:raise ValueError('영상과 독립적으로 잘린 연결 오디오는 아직 가져올 수 없어요.')
     if not clips or len(clips)>180 or len(tracks)>16:raise ValueError('지원하는 컷이 없거나 편집 개수가 범위를 넘었어요.')
-    duration=_int(seq.findtext('duration'),max(round((c['start']+c['duration'])*fps) for c in clips))
-    markers=import_point_markers(root,seq,fps,min(fps*1800,duration),warnings)
+    end=max(round((c['start']+c['duration'])*fps) for c in clips)
+    duration=_sequence_duration(seq,end,fps,origin,warnings)
+    markers=import_point_markers(root,seq,fps,duration,warnings)
     used={c['assetId'] for c in clips if 'assetId' in c}
     expected=_timing_snapshot(clips)
+    clock={'aafTimecode':{'fps':fps,'startFrame':origin}} if origin else {}
     project=validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
-        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers))
+        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers,**clock))
     _preserve_timing(project,expected,w,h,fps)
+    if _project_origin(project,end)!=origin:
+        raise ValueError(SEQUENCE_ORIGIN_ERROR)
     return {'project':project,'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}

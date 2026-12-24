@@ -611,8 +611,10 @@ def private_mp4_input(ext):
     return file_input(ext)+['-enable_drefs','0','-use_absolute_path','0']
 
 
-def exchange_project(raw, *, linked_xml=False):
+def exchange_project(raw, *, linked_xml=False,preserve_ndf_origin=False):
     project=validate(raw)
+    if project.get('aafTimecode') and not preserve_ndf_origin:
+        raise ValueError(exchange.ORIGIN_EXPORT_OTHER_ERROR)
     if any(a.get('fixedVst3Gain') for a in project['assets']):raise ValueError(project_package.VST3_DEPEND)
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
     if any(c.get('frei0rVideoInvert') or c.get('frei0rSeatbeltSourceSha256') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
@@ -657,7 +659,7 @@ def exchange_project(raw, *, linked_xml=False):
     return project
 
 def run_exchange_export(kind,raw):
-    project=exchange_project(raw,linked_xml=kind=='xml-linked')
+    project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked'))
     if kind in ('fcpxml','fcpxml-with-wav'):
         deadline=time.monotonic()+15
         return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind=='fcpxml-with-wav')

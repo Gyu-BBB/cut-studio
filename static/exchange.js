@@ -24,6 +24,13 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   refresh();window.addEventListener('cutstudio:language',refresh);
   const safeFilename=s=>String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'cut-studio';
   const handleError=e=>notify(e?.message||String(e),true);
+  const originLabel=p=>{
+    const stamp=p?.aafTimecode, fps=stamp?.fps, start=stamp?.startFrame;
+    if(![24,25,30].includes(fps)||fps!==p.fps||!Number.isSafeInteger(start)||start<=0||start>=86400*fps)return '';
+    const seconds=Math.floor(start/fps);
+    const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60,start%fps].map(n=>String(n).padStart(2,'0')).join(':');
+    return tr('보존되는 시퀀스 시작 타임코드 (NDF, 컷 위치는 상대 시간 유지): ','Preserved sequence start timecode (NDF, cut positions stay relative): ')+time+' · '+fps+' fps';
+  };
   const xmlWarnings=report=>{
     const labels={
       'title-generator':['미지원 제목 생성기 또는 문구','Unsupported title generator or text'],
@@ -44,6 +51,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       'xml-point-markers':['미지원 범위 또는 위치의 시퀀스 마커','Unsupported range or out-of-bounds sequence markers'],
       'xml-marker-annotations':['마커 색상·설명','Marker colors or comments'],
       'xml-clip-markers':['클립·소스에 붙은 마커','Clip or source markers'],
+      'xml-sequence-tail':['마지막 지원 컷 이후의 시퀀스 빈 구간','Sequence tail after the last supported clip'],
       'export-range':['별도 내보내기 범위','Separate export range'],
       'other-clips':['제외되는 다른 클립','Other clips omitted'],
       'local-media-paths':['이 컴퓨터의 원본 경로 포함','Local source paths included'],
@@ -64,7 +72,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const url=URL.createObjectURL(new Blob([reply.xml],{type:'application/xml;charset=utf-8'}));
       const a=document.createElement('a');a.download=safeFilename(p.name)+'-cuts.xml';a.href=url;a.click();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
-      notify(report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목·마커 XML을 내보냈어요.','Cuts, titles and markers XML exported.'));
+      const message=report.length?tr('알림의 미지원 항목을 제외하고 XML을 내보냈어요.','XML exported without the listed unsupported items.'):tr('컷·제목·마커 XML을 내보냈어요.','Cuts, titles and markers XML exported.');
+      const origin=originLabel(p);notify(origin?message+' '+origin:message);
     }catch(e){handleError(e);}
   };
   buttons[0].addEventListener('click',()=>exportXml(false));
@@ -80,7 +89,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       if(getProject().id!==p.id)return;
       const warning=xmlWarnings(result.omittedItems);
       const omission=warning.length?'\n'+tr('가져오지 않는 항목:','Items not imported:')+'\n'+warning.join('\n'):'';
-      if(!window.confirm(tr('이 XML을 별도의 새 프로젝트로 열까요? 원래 프로젝트는 덮어쓰지 않아요.','Open this XML as a new project? The original will not be overwritten.')+omission)||!safeToChange())return;
+      const origin=originLabel(result.project);
+      if(!window.confirm(tr('이 XML을 별도의 새 프로젝트로 열까요? 원래 프로젝트는 덮어쓰지 않아요.','Open this XML as a new project? The original will not be overwritten.')+(origin?'\n'+origin:'')+omission)||!safeToChange())return;
       const saved=await json('/api/save',result.project);
       loadProject(saved.project);
       notify(tr('XML 컷과 지원하는 제목·마커를 새 프로젝트로 가져왔어요.','Imported XML cuts and supported titles and markers as a new project.'));

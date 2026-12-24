@@ -139,3 +139,46 @@ saved/reopened, native preview read-only, two moving OUT mismatches and one
 opposed registered alias refused with no change to original or old project
 files. Strict loopback and own process/temp cleanup passed. No new SDK,
 render or Adobe-host claim.
+
+## Native FCP7 sequence NDF origin and format consistency
+
+The ordinary native XML interchange now retains a positive 24/25/30fps
+non-drop-frame sequence start timecode using the existing project
+`aafTimecode` metadata field shared with the validated offline AAF path.
+A documented complete timecode block must have a matching sequence rate,
+decimal frame count, exactly corresponding HH:MM:SS:FF string and NDF
+display format. The relative cut positions, source ranges and marker
+coordinates are **not shifted**. The native save/reopen path retains this
+metadata; the ordinary FCP7 serializer repeats the exact start frame and
+label instead of resetting them to midnight. An otherwise supported AAF
+export plan can use the same original NDF start frame.
+
+Absent sequence clock/format/timecode fields still use the existing
+legacy defaults. Explicit malformed, duplicated or opposing sequence
+rate/format values, anamorphic/non-square/interlaced declarations,
+inconsistent timecode string/frame/rate or DF format, nonzero 50/60fps
+origin (outside the existing project clock model), and timecode that
+would extend beyond the 24-hour NDF day are refused, not silently reset.
+A declared sequence duration shorter than the retained cuts is refused.
+A longer explicit duration at zero origin is reported as an omitted
+sequence tail (markers outside the retained end are not accepted).
+For a positive retained origin, an unequal declared duration is refused
+because the ordinary timeline cannot retain an independent trailing gap
+length. The exact-approved MCP canonical FCP7 import/export retains its
+existing zero-origin scope; no new remote application is enabled. Native
+other-format interchange gates reject a stored NDF origin instead of
+silently writing a new origin. The project/AAF and FCP7 XML paths still
+preserve it. These are file-time metadata semantics, not a claim that the
+native timeline displays absolute timecode during editing. Import consent
+and native XML output status identify the stored clock in Korean and English.
+
+Pure metadata tests use the real ordinary project validator with explicitly
+isolated synthetic media metadata at 24, 25 and 30fps; they check exact
+relative A/V clips, native normalization/reopen representation, the
+re-exported XML frame and text, and the actual AAF preflight plan.
+Malformed/unsupported declarations are refused before media relink.
+The existing exact MCP canonical zero-origin reserialization is unchanged.
+No actual browser, media file, external AAF worker, Premiere host,
+render or generic format compatibility is verified by these tests.
+
+    PYTHONPATH=.:qa python -B -m unittest qa.test_fcp7_sequence_origin qa.test_fcp7_loss_guards qa.test_exchange qa.test_exchange_preflight
