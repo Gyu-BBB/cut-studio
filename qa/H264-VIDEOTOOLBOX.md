@@ -52,3 +52,44 @@ intentional failing-encoder fixture to verify no software retry. The
 script has been syntax-checked but not executed here. Do not release a
 hardware-success claim until that test actually passes. The separate
 portable LGPL runtime and clean-host workflow remain unverified.
+
+## Separate bounded video, audio mix and original-with-proxy acceptance
+
+The first PNG-only proof remains separate. The next explicit Mac QA script
+`qa/test_h264_videotoolbox_av_range_browser.cjs` tests a 720p 30fps
+one-second synthetic red/blue H.264/AAC source, an independent 48 kHz
+stereo PCM16 diagnostic tone, and a deliberately different green proxy.
+It first confirms the actual browser source monitor changes from the
+original to the proxy while the proxy switch is on. It then requests a
+short H.264 VideoToolbox export through the ordinary browser range
+workflow (explicit same 720p raster/30fps, target bitrates), and a
+matched software H.264 range for comparison.
+
+Both final outputs are exactly 18 frames each, if the test passes; the
+expected source frames are 6 red and 12 blue. The test compares every
+small decoded RGB sample, packet presentation time, declared 28,800
+stereo audio sample-frame extent, decoded PCM equality, both diagnostic
+tone presences, and absence of the proxy tone. It also checks the
+registered source/proxy and saved project hashes. The total media export
+length of these two outputs is 1.2 seconds; it does not exercise long,
+4K, 60fps, or arbitrary-source workloads.
+
+Actual request refusals include title (even on a muted track), explicit
+retime, a small independently registered BT.2020 SDR metadata source
+despite fabricated caller metadata, still color mode, output conversion,
+and special audio/source-preserving format overrides. All must fail
+before job acceptance and publish no file. The candidate intentionally
+does not exercise a real HDR input, actual external effect runtime, or
+claim that the source is verified beyond this narrow SDR fixture.
+
+Only the script syntax has been checked at preparation time. Run once
+in a genuinely idle Mac QA window **after** other regression/media work
+has finished:
+
+```sh
+CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_QA_H264_AV_ACCEPT=1 node qa/test_h264_videotoolbox_av_range_browser.cjs
+```
+
+This uses disposable local QA stores only, never actual projects or
+media. No automatic retry, fallback, or broad hardware compatibility
+claim follows from this test.
