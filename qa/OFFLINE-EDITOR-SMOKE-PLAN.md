@@ -127,3 +127,17 @@ exactRuntimeBytesChecked=true. Private evidence, archives and binaries are
 not published. Neither source extraction, editor execution readiness,
 independent editor runtime, clean-Mac operation nor redistribution rights
 was certified. The remaining combined ordinary-render proof is separate.
+
+## Separate bounded ordinary-render proof runner (source candidate)
+
+The preflight result and its historical blocker labels deliberately remain
+unchanged, including `executionReady:false`. The exact preflight report must
+be retained and independently approved; it cannot be promoted or edited.
+A distinct, opt-in QA-only candidate in
+`qa/offline_editor_execution.py` consumes that exact report and again
+checks the original ZIP, receipts, successful smoke reports, private roots,
+legacy-denial bindings, and the copied Mach-O load graph and signatures.
+It adds an ordinary renderer and independent output oracle for only the
+two-color synthetic fixture. See [QA proof](OFFLINE-EDITOR-EXECUTION.md).
+This does not turn the metadata preflight into authorization to run the
+candidate. Actual execution of the candidate has not been verified.
