@@ -1,0 +1,11 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<title>Cut Studio Host Opacity Preset</title></head><body>
+<h2>Premiere 정적 불투명도 프리셋 (호스트 실험)</h2>
+<p>Premiere 27.1 이상에서 이미 설정한 영상 클립 하나의 고정 불투명도 효과만 시도합니다.
+다른 효과, 키프레임이 있는 값, Cut Studio 프리셋 직접 변환, 설치 및 자동 가져오기는 지원하지 않습니다.</p>
+<label>Premiere 표시 이름 <input id="preset-name" type="text" maxlength="80" value="Cut Studio Opacity"></label>
+<p><button id="prepare">1. 선택 효과 확인</button> <button id="choose" disabled>2. 새 저장 경로 선택</button></p>
+<p id="plan"></p><p id="destination"></p>
+<p><button id="confirm" disabled>3. 표시된 새 파일만 생성 승인</button> <button id="cancel">초기화</button></p>
+<p id="status" role="status"></p>
+<script src="panel.js"></script></body></html>

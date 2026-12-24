@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 5,
+  "id": "com.cutstudio.premiere-preset-host-export",
+  "name": "Cut Studio Host Opacity Preset",
+  "version": "0.1.0",
+  "main": "index.html",
+  "host": {"app": "premierepro", "minVersion": "27.1.0"},
+  "entrypoints": [{"type": "panel", "id": "hostOpacityPreset", "label": "Cut Studio Host Opacity Preset"}],
+  "requiredPermissions": {"localFileSystem": "request"}
+}
