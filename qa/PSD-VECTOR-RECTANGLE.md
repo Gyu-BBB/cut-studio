@@ -316,3 +316,39 @@ and native handler acceptance with a fixture store only; no actual
 HTTP, browser, media/render process, SDK or external host was run.
 
     PYTHONPATH=. python3 -B -m unittest qa.test_psd_vector_raster_base qa.test_psd_vector_tight_bounds qa.test_psd_vector_pair qa.test_psd_vector_rectangle
+
+### Patterned visible-exterior base guarded native HTTP candidate
+
+    cd /private/tmp/cut-psd-base-168
+    CUT_STUDIO_QA_GUARDED_PSD_VECTOR_RASTER_BASE_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_psd_vector_raster_base_http
+
+This opt-in uses the same fixed strict native HTTP acceptance policy,
+unchanged resource/interactive idle limits, kernel loopback proof,
+bounded recursive private stage ownership/inventory and verified
+process/group/temp cleanup as the exact tight native raster acceptance.
+No external file, browser, media render, SDK, Adobe host or live app.
+
+The independently authored patterned background supplies distinct
+visible exterior pixels and the same flat RGB value across the
+360,000-pixel covered rectangle and its 2,504-pixel available visible
+adjacent perimeter. The native HTTP preview must return its exact
+SHA256 and distinct consent notice without writing any data. A different
+valid source cannot reuse approval. Confirmed import verifies both
+registered full PNGs (1,843,200 pixels), every original tight upper
+raster sample, exact native mask, whole base bytes including 561,600
+visible exterior pixels, covered patch and adjacent perimeter, and
+every one of the 921,600 stored merged RGB pixels independently from
+registered source values. Native save/reopen verifies exact layer track
+and clip geometry and original asset identities.
+
+A too-small native capacity and five malformed backgrounds (varying
+covered detail, unrelated uniform covered patch, disagreeing perimeter,
+partial alpha, disagreeing merged RGB) are refused. The two concealed
+content variants have byte-identical merged RGB to the accepted input;
+direct confirmation with their own exact hashes must also refuse.
+No hidden detail is output in any response or result evidence.
+Prior project, registered assets, original PSD and bounded inventory
+must remain unchanged by refusals. Actual isolated execution has not
+been performed in this candidate; pure witness, guard and product
+fixture checks passed, without launching HTTP or another media process.
