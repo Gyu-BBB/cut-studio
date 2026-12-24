@@ -251,3 +251,18 @@ claim. No sandbox rule, path access, pin, fixture, rendering command,
 resource threshold or verifier oracle changed. These source-only mocked
 checks do not establish why the previous actual invocation was refused.
 No new actual attempt was performed.
+
+## Actual guarded copied ordinary renderer proof (0.164.0)
+
+The corrected fixed embedded Python / exact ASCII verifier path completed a
+real private ordinary renderer run using the exact public 0.162.0 source ZIP,
+bound CPython and FFmpeg smoke reports and pinned relocated runtime trees.
+Independent read-only verification accepted six 1280x720 30fps frames with all
+pixels within the declared two-color bounds, 9,600 presentation stereo PCM
+samples, 10,240 decoded samples including silent AAC padding, exact packet
+clock/priming and silence. Source/runtime pins and static signatures were
+rechecked, and the private output and owned process/tree were removed. HTTP
+was not started; network was denied by policy. This is only the exact synthetic
+ordinary-render path, not general independent editor runtime, clean-Mac setup,
+redistribution rights or permission to publish private runtime/output. No
+private archive, report, output or runtime binary is included in this release.
