@@ -221,3 +221,47 @@ policy/command mismatch to investigate in a separately reviewed source
 candidate. The sanitized failure is insufficient to prove that was
 the actual cause. Existing resource limits and host isolation policy
 remain unchanged.
+
+#### Source-only normal-seekable MP4 preparation candidate
+
+The new explicit `qa/guarded_kdenlive_fixture_prepare.py` uses the same
+private relocated runtime plan/receipt SHA pins, whole runtime byte checks,
+resource thresholds, exact own output path and strict default-deny
+network/file policy. It requests ordinary seekable MP4, explicitly
+`-f mp4`, without `+faststart`, no read allowance for the writer's output,
+and no overwrite. This removes the possible relocation/reopen mismatch
+without changing read permissions. It does not establish that mismatch
+was the historical cause, and the previous partial fixture is not reused.
+
+Each source is a fixed synthetic colored twelve-frame 720p30 H.264
+fixture, no audio, with a distinct white marker position per frame.
+Every subsequent probe/decode is a separate owned, read-only child
+bound to that exact output SHA before and after. The stream oracle
+requires one video stream, no audio, exact 12-frame decoded count,
+the 1/30000 timebase and integer 1000-tick step, zero start and 12000
+duration ticks. The separate two-row pixel strip decode verifies every
+frame marker centre, every other marker exclusion and background color.
+Only after both source proofs, final runtime byte pins and final resource
+guard pass does the candidate publish the mode-0600 `sources.json`
+witness by private atomic rename. A failure leaves no accepted witness,
+and the candidate performs no automatic retry.
+
+Pure command/policy, decoded metadata and marker-buffer oracles,
+wrong-pin refusal before process launch, and witness rejection/atomicity
+tests run without media processes or host:
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_kdenlive_fixture_prepare
+
+A separate approved operator may run this source candidate once in a
+fresh nonexistent owner-private fixture path. Use the existing previously
+pinned relocated runtime and plan (not an installed fallback):
+
+    CUT_STUDIO_QA_KDENLIVE_FIXTURE_PREPARE=1 PYTHONPATH=.:qa python3 -B -m \
+      qa.guarded_kdenlive_fixture_prepare "<new /private/tmp/cut-kden-migration-* root>" \
+      "<existing pinned private FFmpeg runtime root>" "<existing pinned runtime plan>" \
+      --approve-fixed-fixture-prepare
+
+A successful preparation returns exact source/witness SHA pins for the
+previous verify-only candidate. It does not launch Kdenlive. This revised
+preparation command has not actually executed; no media, host migration
+or new render acceptance is claimed.
