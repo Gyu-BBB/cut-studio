@@ -265,3 +265,32 @@ A successful preparation returns exact source/witness SHA pins for the
 previous verify-only candidate. It does not launch Kdenlive. This revised
 preparation command has not actually executed; no media, host migration
 or new render acceptance is claimed.
+
+#### Actual ordinary MP4 preparation reached the source clock gate
+
+A separate guarded normal-seekable MP4 attempt succeeded at the first
+red source encode (5,110-byte synthetic H.264 file) and stopped at the
+strict clock-result validator. No source witness, blue source, marker
+decode acceptance, or Kdenlive invocation occurred. In a separate
+admitted, strict read-only probe of those exact source bytes, the copied
+FFprobe reported one 1280×720 H.264 video stream, 30fps, twelve decoded
+frames and zero start, timebase 1/30000, duration 12000 ticks and PTS
+0 through 11000 in exact 1000-tick increments. No audio stream was
+reported. These are limited stream/clock observations, not full source
+or fixture acceptance; the prior failed faststart encode cause remains
+unproven.
+
+The 7.1 FFprobe JSON contained additional `programs`, `stream_groups`,
+`disposition`, and `tags` sections, plus the first-frame empty side-data
+record. The source-only validator correction accepts the two additional
+inventories only if absent or empty arrays. The command explicitly
+suppresses stream disposition/tag values; the parser tolerates only
+absent/empty objects or the exact observed neutral fixed synthetic
+disposition/tag schema, never arbitrary metadata. Both the observed
+metadata shape and empty placeholders have separate pure positive
+tests, and nonempty programs/groups, unexpected flags/tags and later
+frame side-data placeholders are refused. The exact independent clock,
+marker, source pin, no-audio, resource and sandbox checks remain
+unchanged. This correction has not been executed against media.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_kdenlive_fixture_prepare

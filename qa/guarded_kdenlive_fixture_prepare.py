@@ -35,6 +35,18 @@ WALL=30
 PROBE_KEYS=('codec_type','codec_name','width','height','r_frame_rate','avg_frame_rate',
             'nb_frames','sample_aspect_ratio','field_order','start_time')
 STAGES=('encode','clock','marker-decode')
+# Exact harmless metadata observed on the fixed copied FFmpeg 7.1
+# synthetic H.264 stream. Never reinterpret unknown disposition flags/tags.
+EXPECTED_DISPOSITION={
+    'attached_pic':0,'captions':0,'clean_effects':0,'comment':0,'default':1,
+    'dependent':0,'descriptions':0,'dub':0,'forced':0,'hearing_impaired':0,
+    'karaoke':0,'lyrics':0,'metadata':0,'non_diegetic':0,'original':0,
+    'still_image':0,'timed_thumbnails':0,'visual_impaired':0,
+}
+EXPECTED_TAGS={
+    'encoder':'Lavc61.19.101 libx264','handler_name':'VideoHandler',
+    'language':'und','vendor_id':'[0][0][0][0]',
+}
 
 
 def need(ok):
@@ -81,7 +93,8 @@ def fixed_command(stage,root,name):
                  '-show_streams','-show_frames','-show_entries',
                  'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,'
                  'nb_frames,nb_read_frames,sample_aspect_ratio,field_order,start_time,'
-                 'time_base,duration_ts:frame=media_type,best_effort_timestamp,pts,width,height:frame_side_data=',
+                 'time_base,duration_ts:stream_disposition=:stream_tags=:'
+                 'frame=media_type,best_effort_timestamp,pts,width,height:frame_side_data=',
                  '-of','json',str(source)],source,None,CLOCK_CAP)
     return ('ffmpeg',
             ['-v','error','-nostdin','-protocol_whitelist','file,pipe','-i',str(source),
@@ -112,11 +125,27 @@ def fixed_policy(stage,root,name,runtime,receipt,denied):
 def validate_probe(raw):
     need(type(raw) is bytes and 0<len(raw)<=CLOCK_CAP)
     observed=json.loads(raw,object_pairs_hook=unique)
-    need(type(observed) is dict and set(observed)=={'streams','frames'})
+    top={'streams','frames'}
+    need(type(observed) is dict and top<=set(observed)<=top|{'programs','stream_groups'})
+    # FFprobe 7.1 emits these inventory arrays when showing streams. They
+    # must be absent or empty; never omit actual alternate programs/groups.
+    for key in ('programs','stream_groups'):
+        need(observed.get(key,[])==[] and type(observed.get(key,[])) is list)
     streams,frames=observed['streams'],observed['frames']
     need(type(streams) is list and len(streams)==1 and type(frames) is list and len(frames)==FRAMES)
     stream=streams[0]
-    need(type(stream) is dict and set(stream)<=set(PROBE_KEYS)|{'nb_read_frames','time_base','duration_ts'})
+    need(type(stream) is dict and set(stream)<=set(PROBE_KEYS)|{
+        'nb_read_frames','time_base','duration_ts','disposition','tags'})
+    # Explicitly suppress stream disposition/tag values in the fixed
+    # command. A copied FFprobe may emit empty object placeholders, or
+    # the exact observed synthetic metadata. No wildcard metadata.
+    disposition=stream.get('disposition',{})
+    tags=stream.get('tags',{})
+    need(type(disposition) is dict and
+         (disposition=={} or (disposition==EXPECTED_DISPOSITION and
+                             all(type(v) is int for v in disposition.values()))))
+    need(type(tags) is dict and (tags=={} or (tags==EXPECTED_TAGS and
+                             all(type(v) is str for v in tags.values()))))
     need((stream.get('codec_type'),stream.get('codec_name'),stream.get('width'),stream.get('height'),
           stream.get('r_frame_rate'),stream.get('avg_frame_rate'),stream.get('nb_frames'),
           stream.get('nb_read_frames'),stream.get('time_base'),stream.get('duration_ts'),
@@ -131,7 +160,8 @@ def validate_probe(raw):
         # Explicitly suppressed frame side-data fields may still emit empty
         # placeholder records in FFprobe JSON. They cannot carry values.
         side=f.get('side_data_list',[])
-        need(type(side) is list and len(side)<=1 and all(x=={} for x in side))
+        need(type(side) is list and
+             (side==[] or (i==0 and side==[{}])))
         need(f['media_type']=='video' and f['width']==W and f['height']==H
              and type(f['pts']) is int and type(f['best_effort_timestamp']) is int
              and f['pts']==f['best_effort_timestamp']==1000*i)

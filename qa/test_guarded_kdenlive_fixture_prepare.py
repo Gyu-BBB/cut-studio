@@ -103,6 +103,52 @@ class FixedFixturePreparation(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.validate_probe(b'{"streams":[],"streams":[],"frames":[]}')
 
+    def test_actual_ffprobe_71_auxiliary_empty_or_fixed_metadata_only(self):
+        # Actual-shaped parent diagnostic: 7.1 top-level inventories and
+        # the exact known disposition/tag records of the silent red fixture.
+        actual=probe_witness()
+        actual['programs']=[];actual['stream_groups']=[]
+        actual['streams'][0]['disposition']={
+            'attached_pic':0,'captions':0,'clean_effects':0,'comment':0,
+            'default':1,'dependent':0,'descriptions':0,'dub':0,'forced':0,
+            'hearing_impaired':0,'karaoke':0,'lyrics':0,'metadata':0,
+            'non_diegetic':0,'original':0,'still_image':0,'timed_thumbnails':0,
+            'visual_impaired':0}
+        actual['streams'][0]['tags']={'encoder':'Lavc61.19.101 libx264',
+            'handler_name':'VideoHandler','language':'und','vendor_id':'[0][0][0][0]'}
+        actual['frames'][0]['side_data_list']=[{}]
+        expected=p.validate_probe(json.dumps(probe_witness()).encode())
+        self.assertEqual(p.validate_probe(json.dumps(actual).encode()),expected)
+        empty=copy.deepcopy(actual)
+        empty['streams'][0]['disposition']={}
+        empty['streams'][0]['tags']={}
+        self.assertEqual(p.validate_probe(json.dumps(empty).encode()),expected)
+        for mutate in (
+            lambda d:d['programs'].append({'program_id':1}),
+            lambda d:d['stream_groups'].append({}),
+            lambda d:d.update(programs={}),
+            lambda d:d.update(unexpected=[]),
+            lambda d:d['streams'][0]['disposition'].update(forced=1),
+            lambda d:d['streams'][0]['disposition'].update(default=True),
+            lambda d:d['streams'][0]['disposition'].update(unknown=0),
+            lambda d:d['streams'][0]['tags'].update(language='eng'),
+            lambda d:d['streams'][0]['tags'].update(encoder='unknown'),
+            lambda d:d['streams'][0]['tags'].update(custom='value'),
+            lambda d:d['streams'][0].update(tags=[]),
+            lambda d:d['streams'][0].update(disposition={'default':1}),
+            lambda d:d['frames'][1].update(side_data_list=[{}]),
+        ):
+            f=copy.deepcopy(actual);mutate(f)
+            with self.assertRaises(ValueError):
+                p.validate_probe(json.dumps(f).encode())
+        # Command requests the same clock fields while suppressing only
+        # these known non-timing stream sub-sections.
+        args=p.fixed_command('clock',ROOT,'red')[1]
+        entries=args[args.index('-show_entries')+1]
+        self.assertIn(':stream_disposition=:stream_tags=:',entries)
+        self.assertIn('duration_ts',entries)
+        self.assertIn('best_effort_timestamp',entries)
+
     def test_each_marker_and_background_oracle(self):
         for name in ('red','blue'):
             good=markers(name)
