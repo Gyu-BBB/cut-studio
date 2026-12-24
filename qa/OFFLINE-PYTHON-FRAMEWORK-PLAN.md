@@ -104,3 +104,7 @@ that relocated version root. The standalone smoke cannot be assumed to
 verify this framework lane without adaptation. Neither stage exists as an
 actual copied framework runtime proof yet; no clean-host or editor-runtime
 certification and no redistribution rights have been established.
+
+The source-only framework stage implementation and synthetic signer tests are
+now described in `qa/OFFLINE-PYTHON-FRAMEWORK-STAGE.md`; the actual installed
+framework has still not been copied, rewritten, signed or executed by it.
