@@ -217,16 +217,16 @@ function proof(file){
      ['render',badRate,/H\.264 하드웨어는 일반 SDR/],
      ['render',badGamut,/H\.264 하드웨어는 일반 SDR/],
      ['render',{...saved,stillWorkingColor:'srgb-linear-16'},/H\.264 하드웨어는 일반 SDR/],
-     ['render',{...saved,outputFps:24},/H\.264 하드웨어는 일반 SDR/],
+     ['render',{...saved,outputFps:25},/H\.264 하드웨어는 일반 SDR/],
      ['render',{...saved,outputSize:'1920x1080'},/H\.264 하드웨어는 일반 SDR/],
      ['render',{...saved,exportFormat:'wavPcm24'},/H\.264 하드웨어는 일반 MP4/],
      ['render',{...saved,exportFormat:'hdr10SourceCopy'},/H\.264 하드웨어는 일반 MP4/]
    ];
-   for(const [route,data,error] of rejects){
+   for(const [index,[route,data,error]] of rejects.entries()){
      const r=await fetch(c.info+'api/'+route,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},
         body:JSON.stringify({exportFormat:'mp4',...data,encodeAcceleration:'h264Hardware'})});
      const body=await r.json();
-     assert.equal(r.status,400,JSON.stringify(body));assert.ok(!body.id);assert.match(body.error,error);
+     assert.equal(r.status,400,JSON.stringify(body));assert.ok(!body.id);assert.match(body.error,error,'unexpected preflight refusal at case '+index);
    }
    assert.deepEqual(fs.readdirSync(path.join(c.store,'exports')).sort(),beforeFiles);
    assert.deepEqual(registered.map(hash),startHashes);
