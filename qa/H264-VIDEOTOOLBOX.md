@@ -104,3 +104,11 @@ direct center YUV was [62,102,238] and [31,239,117] respectively. The color
 thresholds, expected boundaries, audio checks, and hardware/software RGB
 tolerance remain unchanged. This fixture-only probe did not exercise
 editor export. The modified browser acceptance still needs a real run.
+
+The fixture pins x264 VUI in addition to FFmpeg container color flags. A
+scoped actual 720p probe showed that container flags alone left the H.264
+primaries/transfer unspecified (both absent in ffprobe and app registration),
+whereas explicit BT.709 x264 VUI produced all five expected tags in both.
+The negative fixture pins BT.2020 primaries/matrix similarly; both fixtures
+assert all five real registered tags before export. No product metadata is
+fabricated, and no rejection criteria or RGB thresholds changed.

@@ -12,7 +12,8 @@ const hash=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex'
 const run=(args,opts={})=>execFileSync(ff,['-v','error','-nostdin','-threads','1',...args],{
  timeout:18000,maxBuffer:8*1024*1024,...opts});
 const codecs=['-c:v','libx264','-threads','1','-preset','ultrafast','-pix_fmt','yuv420p',
- '-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv'];
+ '-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv',
+ '-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off'];
 const audioOpts=['-c:a','aac','-ar','48000','-ac','2','-b:a','128k'];
 // Read the same four center pixels in each 720p frame, without resampling.
  // A measured extreme 1280x720→2x2 scale changed uniform blue to B=174/226
@@ -55,7 +56,8 @@ function unsafeGamut(file){
  // the caller falsifies its public sourceColor in a render request.
  run(['-f','lavfi','-i','color=white:s=160x90:r=30:d=0.2','-an','-c:v','libx264',
       '-threads','1','-preset','ultrafast','-pix_fmt','yuv420p',
-      '-color_primaries','bt2020','-color_trc','bt709','-colorspace','bt2020nc','-color_range','tv',file]);
+      '-color_primaries','bt2020','-color_trc','bt709','-colorspace','bt2020nc','-color_range','tv',
+      '-x264-params','colorprim=bt2020:transfer=bt709:colormatrix=bt2020nc:fullrange=off',file]);
 }
 
 function assertColors(buf,reds,blues){
@@ -123,9 +125,9 @@ function proof(file){
    const asset=(await post('assets',fs.readFileSync(origin),'source-red-blue.mp4')).asset;
    const voice=(await post('assets',fs.readFileSync(mix),'mix.wav')).asset;
    const negative=(await post('assets',fs.readFileSync(wide),'negative-wide.mp4')).asset;
-   assert.equal(asset.sourceColor.pix_fmt,'yuv420p');assert.equal(asset.sourceColor.color_primaries,'bt709');
+   assert.deepEqual(asset.sourceColor,{color_primaries:'bt709',color_transfer:'bt709',color_space:'bt709',color_range:'tv',pix_fmt:'yuv420p'});
    assert.equal(asset.hasAudio,true);assert.equal(voice.type,'audio');
-   assert.equal(negative.sourceColor.color_primaries,'bt2020');
+   assert.deepEqual(negative.sourceColor,{color_primaries:'bt2020',color_transfer:'bt709',color_space:'bt2020nc',color_range:'tv',pix_fmt:'yuv420p'});
    const media=path.join(c.store,'media'),aid=asset.id,pid='synthetic-h264-av-range';
    const proxyPath=path.join(media,aid+'.proxy.mp4');proxy(proxyPath);
    assert.ok(tone(pcm(proxyPath),PROXY_HZ)>.02);
