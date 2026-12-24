@@ -16,7 +16,7 @@ def sha(data):return hashlib.sha256(data).hexdigest()
 class FrameworkStage(unittest.TestCase):
     def setUp(self):
         self.fx=fixture.FrameworkPlan();self.fx.setUp();self.addCleanup(self.fx.doCleanups)
-        self.destination=self.fx.root/'stage';self.plan=self.fx.plan();self.calls=[];self.commands={};self.signed=set();self.failure=None
+        self.destination=self.fx.root/'stage';self.receipt_path=self.fx.root/('stage.'+s.RECEIPT);self.plan=self.fx.plan();self.calls=[];self.commands={};self.signed=set();self.failure=None
         self.source_original={name:(self.fx.version/name).read_bytes() for name in self.plan['selectedFiles']}
         self.external_original=self.fx.lib.read_bytes()
 
@@ -40,7 +40,10 @@ class FrameworkStage(unittest.TestCase):
             self.commands[name]=commands;return ''
         if tool=='codesign':
             if '--verify' in args:
-                self.assertIn(name,self.signed);return ''
+                self.assertIn(name,self.signed)
+                if self.failure=='root-strict-fail' and name=='.':raise ValueError('mock strict root signature invalid')
+                if self.failure=='root-post-receipt-fail' and name=='.' and self.receipt_path.exists():raise ValueError('mock root invalid after adjacent receipt')
+                return ''
             self.assertIn('--force',args);self.assertIn('--sign',args);self.assertNotIn('--deep',args)
             if self.failure=='sign':raise ValueError('mock ad hoc sign failure')
             if name==s.APP_BUNDLE:
@@ -53,7 +56,19 @@ class FrameworkStage(unittest.TestCase):
                     extra=folder/'unexpected';extra.write_bytes(b'not-reported-content');extra.chmod(0o600)
                 if self.failure=='signature-extra-and-missing':
                     missing=self.destination/'Resources/Python.app/Contents/Info.plist';missing.unlink()
-
+                if self.failure=='root-sign-preexisting':
+                    rogue=self.destination/s.ROOT_SIGNATURE_DIR;rogue.mkdir(mode=0o700);extra=self.destination/s.ROOT_SIGNATURE_FILE;extra.write_bytes(b'not from root signer');extra.chmod(0o600)
+            elif name==s.framework.LIBRARY:
+                self.assertIn(s.APP_BUNDLE,self.signed)
+                self.assertTrue(all(r['destination'] in self.signed for r in self.plan['nativeRecords'].values() if r['destination']!=s.framework.LIBRARY),'all nested code signed before root')
+                self.signed.add(name);self.signed.add('.')
+                target.write_bytes(target.read_bytes()+b'root-signed')
+                if self.failure!='root-sign-missing':
+                    folder=self.destination/s.ROOT_SIGNATURE_DIR;folder.mkdir(mode=0o755)
+                    signature=self.destination/s.ROOT_SIGNATURE_FILE
+                    if self.failure=='root-sign-link':signature.symlink_to(self.fx.outside/'secret.py')
+                    else:signature.write_bytes(b'mock root resource seal')
+                    if self.failure=='root-sign-extra':extra=folder/'unexpected';extra.write_bytes(b'unapproved');extra.chmod(0o600)
             else:
                 self.assertNotEqual(name,s.framework.APP,'embedded app executable must be signed as bundle')
                 target.write_bytes(target.read_bytes()+b'native-signed');self.signed.add(name)
@@ -65,7 +80,17 @@ class FrameworkStage(unittest.TestCase):
             return fixture.listing(target,[dep for _,dep in commands['loads']],commands['rpaths'],commands['identity'])
         self.fail('unexpected copied process/tool invocation')
 
-    def stage(self,approve=True):return s.stage(self.plan,self.destination,approve=approve,runner=self.runner)
+    def display(self,target):
+        self.assertIn(target,(self.destination,self.destination/s.framework.LIBRARY))
+        signature=self.destination/s.ROOT_SIGNATURE_FILE;digest=sha(signature.read_bytes())
+        if self.failure=='root-slot-mismatch':digest='0'*64
+        result='Format=bundle with Mach-O thin (arm64)\nSignature=adhoc\nSealed Resources version=2 rules=13 files=42\n    -3='+digest+'\n'
+        if self.failure=='root-slot-missing':result=result.split('    -3=')[0]
+        if self.failure=='root-envelope-tamper':signature.write_bytes(b'tampered envelope')
+        if self.failure=='root-false-format':result=result.replace('bundle with Mach-O thin','Mach-O thin')
+        return result
+
+    def stage(self,approve=True):return s.stage(self.plan,self.destination,approve=approve,runner=self.runner,display_runner=self.display)
 
     def assert_originals(self):
         self.assertEqual({name:(self.fx.version/name).read_bytes() for name in self.source_original},self.source_original)
@@ -84,10 +109,17 @@ class FrameworkStage(unittest.TestCase):
         self.assertEqual((self.destination/(s.framework.STDLIB+'/os.py')).read_bytes(),self.source_original[s.framework.STDLIB+'/os.py'])
         self.assertFalse((self.destination/(s.framework.STDLIB+'/site-packages')).exists())
         self.assertEqual({k for k in r['directories'] if k==s.SIGNATURE_DIR},{s.SIGNATURE_DIR})
-        self.assertEqual(json.loads((self.destination/s.RECEIPT).read_text()),r)
+        self.assertTrue(r['versionRootStrictSignatureVerified'])
+        self.assertEqual(r['versionRootResourceEnvelopeSha256'],sha((self.destination/s.ROOT_SIGNATURE_FILE).read_bytes()))
+        self.assertEqual(r['files'][s.ROOT_SIGNATURE_FILE]['kind'],'generated-version-root-signature')
+        self.assertEqual(r['receiptPlacement'],'adjacent-to-signed-version-root')
+        self.assertEqual(r['versionRootName'],self.destination.name);self.assertEqual(r['receiptName'],self.receipt_path.name)
+        self.assertEqual(json.loads(self.receipt_path.read_text()),r)
+        self.assertFalse((self.destination/s.RECEIPT).exists())
+        self.assertEqual([Path(c[-1]) for c in self.calls if Path(c[0]).name=='codesign' and '--force' in c][-1],self.destination/s.framework.LIBRARY)
         self.assert_originals()
-        with self.assertRaises(FileExistsError):self.stage()
-        self.assertTrue((self.destination/s.RECEIPT).is_file())
+        with self.assertRaises(ValueError):self.stage()
+        self.assertTrue(self.receipt_path.is_file())
 
     def test_approval_and_tampered_layout_refused_before_writes(self):
         with self.assertRaises(ValueError):self.stage(approve=False)
@@ -107,14 +139,30 @@ class FrameworkStage(unittest.TestCase):
         self.failure='signature-extra-and-missing'
         with self.assertRaises(s.StageInventoryMismatch) as caught:self.stage()
         diagnostic=caught.exception.evidence
-        self.assertEqual(str(caught.exception),'unexpected file generated by framework staging/signing')
-        self.assertEqual(diagnostic['phase'],'signed-framework-inventory')
+        self.assertEqual(str(caught.exception),'unexpected file generated by embedded app signing')
+        self.assertEqual(diagnostic['phase'],'signed-app-inventory')
         self.assertEqual(diagnostic['differences']['unexpectedFiles'],{'count':1,'relativePaths':[s.SIGNATURE_DIR+'/unexpected'],'omittedCount':0})
         self.assertEqual(diagnostic['differences']['missingFiles'],{'count':1,'relativePaths':['Resources/Python.app/Contents/Info.plist'],'omittedCount':0})
         self.assertNotIn('not-reported-content',json.dumps(diagnostic))
         self.assertNotIn(str(self.destination),json.dumps(diagnostic))
         self.assertFalse(self.destination.exists());self.assert_originals()
         self.assertFalse(any('--verify' in c for c in self.calls),'unexpected stage must be refused, not admitted to signature verification')
+
+    def test_root_signature_only_exact_and_verified_before_adjacent_receipt(self):
+        for fault in ('root-sign-missing','root-sign-extra','root-sign-link','root-sign-preexisting','root-strict-fail',
+                      'root-slot-mismatch','root-slot-missing','root-false-format','root-envelope-tamper','root-post-receipt-fail'):
+            with self.subTest(fault=fault):
+                self.failure=fault;self.commands={};self.signed=set()
+                with self.assertRaises((ValueError,OSError)):self.stage()
+                self.assertFalse(self.destination.exists());self.assertFalse(self.receipt_path.exists());self.assert_originals()
+
+    def test_adjacent_receipt_and_existing_destination_never_overwritten(self):
+        self.receipt_path.write_bytes(b'prior private receipt')
+        with self.assertRaisesRegex(ValueError,'already exists'):self.stage()
+        self.assertEqual(self.receipt_path.read_bytes(),b'prior private receipt');self.assertFalse(self.destination.exists())
+        self.receipt_path.unlink();self.destination.mkdir(mode=0o700);sentinel=self.destination/'sentinel';sentinel.write_bytes(b'prior root')
+        with self.assertRaises(FileExistsError):self.stage()
+        self.assertEqual(sentinel.read_bytes(),b'prior root');self.assertFalse(self.receipt_path.exists());self.assert_originals()
 
     def test_diagnostic_path_redaction_caps_and_cli_exit_still_one(self):
         expected=({'Resources'},set())
