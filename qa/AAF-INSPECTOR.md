@@ -135,3 +135,23 @@ Source witness bytes, input AAFs, prior project and saved-project inventory
 remained unchanged, kernel loopback and owned-process/temp cleanup passed.
 The fixture used synthetic metadata-only witnesses: actual media registration,
 decoding, rendering, browser, MCP and Adobe/Avid host were not newly verified.
+
+#### 일반 AAF 트랙의 직접 단일 SourceClip
+
+일반 오프라인 Picture/Sound 타임라인 슬롯에 한 개의 `SourceClip`이
+`Sequence` 없이 직접 지정된 경우도 타임라인 0에서 시작하는 단일 컷으로
+가져올 수 있습니다. 기존 길이·프레임 정렬·원본 슬롯 및 소스 범위 검사와
+페이드/채널 라우팅/타임코드 손실 거절은 동일합니다. `directSourceClipLanes`
+보고 필드와 한국어/영어 확인 문구로 해당 트랙을 명시합니다. 재출력은
+기존의 표준 단일 컷 Sequence로 정규화하며, 명시적으로 원본 식별자 보존
+옵션을 선택하면 기존 MasterMob/SourceMob과 슬롯 참조도 유지합니다.
+기존 좁은 MCP 승인 프로필은 새 보고 필드를 허용하지 않으며,
+페어 스테레오 또는 트랙 음량 OperationGroup 구조도 확장하지 않습니다.
+
+실제 고정 pyaaf2 1.7.1의 자체 AAF 메타데이터만 편집한 집중 시험에서
+24/25/30fps를 각각 영상·양쪽·오디오 직접 컷으로 변형해 정확한 타임라인·
+원본 프레임/48kHz 샘플 좌표·길이 및 원본 참조의 네이티브 검증/재출력을
+확인했습니다. 7개 손실·범위·클럭 오류와 페어 스테레오 구조 변경은
+등록 원본 조회 전 거절되며, 입력 AAF 바이트는 변경하지 않았습니다.
+실제 미디어 등록/렌더링, 브라우저/HTTP, MCP 실행 및 Adobe/Avid 호스트는
+이 시험 범위에 포함하지 않습니다.

@@ -197,6 +197,7 @@ def offline_document(aaf2,p,*,bindings=False):
         metas={}
         identity={}
         trailing={}
+        direct=[]
         seen={uid(composition.mob_id)}
         lanes=[(picture,'video','Picture',fps)]
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
@@ -207,8 +208,17 @@ def offline_document(aaf2,p,*,bindings=False):
             if type(seq) is c.OperationGroup:
                 check(key=='audio' and seq.media_kind==kind)
                 seq,track_gain=aaf_gain.unwrap(seq,check,track=True)
-            check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*OFFLINE_MAX_CUTS[key])
-            parts=list(seq.components)
+            # A standard ordinary timeline slot may hold one SourceClip
+            # directly instead of a one-item Sequence. It still represents
+            # one cut at offset zero. Reuse every source/timing/loss guard;
+            # do not broaden the paired-stereo or track-gain structure.
+            if not paired_stereo and track_gain is None and type(seq) is c.SourceClip:
+                check(seq.media_kind==kind)
+                parts=[seq]
+                direct.append(key)
+            else:
+                check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*OFFLINE_MAX_CUTS[key])
+                parts=list(seq.components)
             sources={}
             def source_record(cut,ref):
                 master=cut.mob
@@ -311,6 +321,7 @@ def offline_document(aaf2,p,*,bindings=False):
         return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
                 **({'compositionStartFrame':start} if start else {}),
                 **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
+                **({'directSourceClipLanes':direct} if direct else {}),
                 **({'referenceBindings':identity} if set(identity)=={'video','audio'} else {})}
 
 
