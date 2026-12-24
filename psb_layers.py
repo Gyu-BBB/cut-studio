@@ -20,6 +20,7 @@ MAX_PIXELS=2_000_000
 DENSE_MAX_LAYERS=3
 MAX_LAYERS=8
 SPARSE_CANVASES={(1920,1080),QHD}
+HD_CROP=(1280,720) # exact cropped native placement within the existing dense budget
 MAX_DECODED_BYTES=22_000_000
 ACTIVE=threading.BoundedSemaphore(1)
 ERROR='This PSB does not match the verified RGB8 raster subset (up to three dense layers or eight cropped Full HD/QHD layers).'
@@ -184,13 +185,17 @@ def composite_rows(records,w,h):
 
 def prove_composite(records,merged):
     w,h=merged.width,merged.height
+    exact=True
     for row,actual in enumerate(composite_rows(records,w,h)):
         if merged.compression:
             expected=packbits(merged.image[merged.offsets[row]:merged.offsets[row+1]],w)
         else:
             expected=merged.image[row*w:(row+1)*w]
-        if actual!=expected and any(abs(a-b)>1 for a,b in zip(actual,expected)):
-            raise ValueError(ERROR)
+        if actual!=expected:
+            exact=False
+            if any(abs(a-b)>1 for a,b in zip(actual,expected)):
+                raise ValueError(ERROR)
+    return exact
 
 
 def read(body, capacity, matching_canvas=None):
@@ -245,8 +250,17 @@ def read(body, capacity, matching_canvas=None):
             raise ValueError(ERROR)
         records.append({'name':layer_name(extra,f'Pixel layer {i+1}'),'bounds':(l,t,rr-l,b-t),
                         'opacity':opacity,'parts':parts})
+    def exact_placement(row):
+        return not any(v%2 for v in row['bounds']) and max(row['bounds'][2]/w,row['bounds'][3]/h)>=.05
+    # 720p formerly expanded every cropped layer to document size. Use
+    # the existing native tight placement only when all geometry is exact,
+    # the canvas matches, the trusted sRGB tag can roundtrip, and the original
+    # dense count/byte ceiling holds.
+    hd_crop=((w,h)==HD_CROP and matching_canvas==HD_CROP and profile is not None and budget(w,h,n)
+             and any(row['bounds']!=(0,0,w,h) for row in records)
+             and all(exact_placement(row) for row in records))
     if sparse:
-        if any(any(v%2 for v in row['bounds']) or max(row['bounds'][2]/w,row['bounds'][3]/h)<.05 for row in records):
+        if not all(exact_placement(row) for row in records):
             raise ValueError(ERROR)
         total=w*h*3+4*sum(sw*sh for _,_,sw,sh in (row['bounds'] for row in records))
         if total>raster_limit(w,h):
@@ -258,7 +272,11 @@ def read(body, capacity, matching_canvas=None):
         rec['channels']={key:decode(info.take(n),rw,rh) for key,n in rec['parts']}
     if info.remaining()>3 or any(info.take(info.remaining())) or any(x!=255 for x in records[0]['channels'].get(-1,())):
         raise ValueError(ERROR)
-    prove_composite(records,merged)
+    exact=prove_composite(records,merged)
+    # Legacy tolerated one-unit merged differences continue through the
+    # prior padded path, not the new exact tight native 720p route.
+    if hd_crop and exact:
+        for row in records:row['nativeRect']=row['bounds']
     return w,h,profile,records
 
 

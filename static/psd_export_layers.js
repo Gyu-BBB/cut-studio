@@ -114,8 +114,8 @@
     }
     if(getMatteRequest){
       const psb=document.createElement('button');psb.type='button';psb.id='psb-layered-export';viewer.append(psb);
-      const words=()=>document.documentElement.lang==='en'?['Layered PSB','Up to three dense or eight cropped Full HD or QHD raster layers with exact native placement','Editable PSB requires an opaque PNG base and exactly placed, unmodified overlays within the raster budget.','Saved editable PSB raster layers.']:
-        ['레이어 PSB','정확한 위치의 일반 레이어 최대 세 장, Full HD·QHD에서 잘린 레이어 포함 최대 여덟 장','불투명한 기본 PNG와 위치가 정확하고 효과 없는 오버레이가 필요하며, 픽셀 예산 내에서 저장돼요.','편집 가능한 PSB 픽셀 레이어를 저장했어요.'];
+      const words=()=>document.documentElement.lang==='en'?['Layered PSB','Up to three dense or exact cropped 720p layers; eight cropped Full HD or QHD layers with exact native placement','Editable PSB requires an opaque PNG base and exactly placed, unmodified overlays within the raster budget.','Saved editable PSB raster layers.']:
+        ['레이어 PSB','정확한 위치의 일반 레이어 최대 세 장(720p 잘린 레이어 포함), Full HD·QHD에서 잘린 레이어 포함 최대 여덟 장','불투명한 기본 PNG와 위치가 정확하고 효과 없는 오버레이가 필요하며, 픽셀 예산 내에서 저장돼요.','편집 가능한 PSB 픽셀 레이어를 저장했어요.'];
       const refreshPsb=()=>{[psb.textContent,psb.title]=words();};refreshPsb();
       new MutationObserver(refreshPsb).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       psb.addEventListener('click',async()=>{

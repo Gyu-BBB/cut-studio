@@ -26,7 +26,8 @@ def _rect_ok(bounds,w,h):
 
 def _bounds_ok(w,h,rects):
     full=(0,0,w,h)
-    return bool(rects and rects[0]==full and (psb_layers.budget(w,h,len(rects)) and all(r==full for r in rects)
+    return bool(rects and rects[0]==full and (psb_layers.budget(w,h,len(rects)) and (all(r==full for r in rects)
+        or (w,h)==psb_layers.HD_CROP and all(_rect_ok(r,w,h) for r in rects))
         or (w,h) in psb_layers.SPARSE_CANVASES and 1<=len(rects)<=psb_layers.MAX_LAYERS
         and all(_rect_ok(r,w,h) for r in rects)
         and w*h*3+4*sum(sw*sh for _,_,sw,sh in rects)<=psb_layers.raster_limit(w,h)))
@@ -62,12 +63,15 @@ def plan(project,frame):
             left=c['x']*w-sw/2; top=c['y']*h-sh/2
             l,t=round(left),round(top)
             r=(l,t,sw,sh)
-            if ((w,h) not in psb_layers.SPARSE_CANVASES or not _rect_ok(r,w,h)
+            if ((w,h) not in psb_layers.SPARSE_CANVASES|{psb_layers.HD_CROP} or not _rect_ok(r,w,h)
                     or abs(left-l)>1e-8 or abs(top-t)>1e-8 or abs(c['scale']-max(sw/w,sh/h))>1e-10
                     or abs(c['opacity']-op/255)>1e-10):
                 raise ValueError(ERROR)
         name=project['tracks'][order[c['trackId']]]['name']
         result.append((name,c['assetId'],op,r))
+    if ((w,h)==psb_layers.HD_CROP and any(row[3]!=(0,0,w,h) for row in result)
+            and any(abs(c['opacity']-row[2]/255)>1e-10 for c,row in zip(clips,result))):
+        raise ValueError(ERROR)
     if not _bounds_ok(w,h,[row[3] for row in result]):
         raise ValueError(ERROR)
     return w,h,result

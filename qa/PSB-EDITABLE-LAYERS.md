@@ -182,3 +182,40 @@ roundtrip and over-budget check. Chrome and FFmpeg child processes are not
 included; this is an observed fixture result, not a global memory ceiling.
 4K or arbitrarily large editable PSB and Photoshop-host compatibility are
 not claimed.
+
+### Exact cropped 720p native import/export within the dense budget
+
+A matching 1280×720 ordinary project can now retain exact PSB raster crop
+dimensions and position rather than expanding every upper layer to the
+full document, allowing unchanged cropped image clips to be exported
+back as editable PSB. The extension applies only to the existing
+three-layer/count and decoded-byte budget, the trusted locally verified
+sRGB tag, an opaque full-canvas base, in-bounds even integer rectangles,
+native scale and exact byte opacity. All the existing source, format
+and unsupported effect/mask/transform checks remain. No new larger
+document or layer-count budget is enabled; Full HD/QHD sparse behavior
+is unchanged.
+
+For this new tight 720p import route, every combined RGB component must
+exactly equal the stored merged preview. Previously accepted untagged,
+non-matching, odd-coordinate or ±1 merged preview cases keep the legacy
+dense padded path rather than silently being labelled exact native
+placement. Larger discrepancies remain rejected. Native export also
+refuses non-byte opacity or non-exact crop placement for the new route.
+The localized 720p UI can use existing native placement and keeps the
+three-layer limit. No changes to MCP or external host support.
+
+Pure tests independently author a 720p PSB with two layers, a local
+trusted sRGB tag, cropped partial-alpha overlay with separate 191/255
+opacity, and exact merged RGB. The real native handler stages tagged
+PNGs (through the existing isolated fixture store) and preserves both
+source sizes, every RGBA sample and names. Real ordinary server
+validation, revalidation and the native export plan retain exact
+position/scale/opacity. The native PSB writer emits exact original
+merged RGB and re-imports two source planes with their original
+placement/opacity. Nonmatching/untagged/±1 cases keep the legacy path;
+larger loss, odd crop, nonexact placement/opacity, effects and extra
+layer counts refuse the new path. No actual browser, renderer, media
+process, SDK or Adobe host was run.
+
+    PYTHONPATH=. python3 -B -m unittest qa.test_psb_720_crop qa.test_psb_export qa.test_psb_layers.PsbLayers.test_raw_separate_layers qa.test_psb_layers.PsbLayers.test_incompatible_stack_and_composite_refused
