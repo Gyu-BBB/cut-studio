@@ -266,3 +266,67 @@ was not started; network was denied by policy. This is only the exact synthetic
 ordinary-render path, not general independent editor runtime, clean-Mac setup,
 redistribution rights or permission to publish private runtime/output. No
 private archive, report, output or runtime binary is included in this release.
+
+## Second fixed ordinary project: transparent mirror composite (source-only)
+
+The explicit selector `--project-proof mirror-composite` chooses a genuinely
+different fixed synthetic project without accepting any user-selected path,
+project, asset, effect parameters, or output settings. The existing default
+two-cut proof remains unchanged. The same existing `CUT_STUDIO_QA_PRIVATE_EDITOR_RENDER=1`,
+`--approve-private-editor-render`, source archive / receipt / runtime report
+pins, paths and explicit deny-original-root arguments are still mandatory;
+this extra selection does not authorize execution by itself.
+
+The fixed input remains six 1280x720 frames at 30 fps and uses two image
+tracks, not two adjacent cuts. A full red lower still spans all six frames.
+An asymmetric upper PNG contains opaque blue on the left half and zero-alpha
+green on the right (deliberately nonzero RGB underneath transparency).
+It enters at frame 3 with the ordinary enabled horizontal-mirror effect.
+The exact pinned 0.162.0 editor source already implements this ordinary
+`mirrorHorizontal` / FFmpeg `hflip` effect on still images and straight-alpha
+track compositing. The worker verifies the validated dimensions, clip spans,
+track order, ordinary effect flag, and transform defaults before using the
+unchanged actual `server.render` entrypoint. The independent worker report is
+bound to the fixed composite selection; the old two-cut report cannot pass
+this selection or vice versa.
+
+The read-only decoded RGB oracle specifies red over the full first three
+frames, then red left / blue right over the last three frames. Interior pixels
+must meet the old high/low endpoint bounds (hot >= 240, other <= 16); a
+four-column margin at each side of the known 4:2:0 seam is bounded separately
+by green <= 32 and 180 <= red + blue <= 300. No pixels are ignored. This is a
+bounded lossy-color test, not bit-exact lossless pixel equality. It refuses
+reversed mirror orientation, leaked zero-alpha green, missing overlay, early
+or late insertion, corrupted interior and corrupted seam. Existing full
+6-frame video clock and AAC priming/presentation/decoded-padding silence
+oracles remain identical. No new files outside the two exact synthetic
+inputs/project and the existing owned scratch/output roots, new libraries,
+sandbox privileges, wall/RSS/CPU/idle/byte thresholds or retries are added.
+
+Explicit future guarded actual operation: use the same exact prior
+`python3 -B -m qa.offline_editor_execution ... --deny-original-root /opt/homebrew
+--approve-private-editor-render` command and all 17 pinned positional arguments,
+from this candidate checkout, with only `--project-proof mirror-composite`
+appended and a distinct private report filename. A successful report must
+contain `projectProof: mirror-composite`,
+`transparentMirrorCompositeVerified: true`,
+`boundedChromaSeamWidthPixels: 8`, and the same strict ordinary renderer,
+source/runtime pin, frame/audio/cleanup flags. A blocked result retains the
+selection label but does not certify the composite. Do not retry blindly.
+
+Pure source tests construct only fixed synthetic buffers and validate the
+worker/policy/command/oracle; no actual copied interpreter, FFmpeg, media
+render, user files, network, browser, or host editor is exercised by those
+tests. The second actual project, third representative project, clean-Mac
+installation, ordinary interactive editor execution, license/redistribution
+rights remain unverified by this candidate.
+
+Static read-only checks separately confirmed the existing pinned 0.162.0 ZIP
+SHA-256, exact bytes of server.py, native_project_effects.py, and the native
+position/scale/opacity modules against the public revision; the native
+`validate`, `normalize_effects` and `render` function ASTs are unchanged in
+the 0.164.0 checkout. The pure ordinary native metadata validation accepts
+the exact fixed project with mocked synthetic asset lookup, satisfies the
+worker's exact assertions and rejects substituted track order. This is not
+a real media render or a claim that the copied runtime will execute it
+successfully.

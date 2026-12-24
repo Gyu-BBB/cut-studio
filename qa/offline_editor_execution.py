@@ -42,6 +42,17 @@ WALLS={'ordinary-render':75,'output-clock':15,'output-packets':15,'video-decode'
 PROFILE_CAP=2*1024**2
 OUTPUT_NAME=re.compile(r'offline-proof · [0-9]{8}-[0-9]{6}-abcdef\.mp4\Z')
 VERIFIER_OUTPUT_NAME='verified-output.mp4'
+CUT_PROOF='two-cuts'
+COMPOSITE_PROOF='mirror-composite'
+PROOF_KINDS=(CUT_PROOF,COMPOSITE_PROOF)
+# All non-seam pixels keep the old full-color tolerance.  The four-column
+# margin on each side of this 4:2:0 chroma boundary has its own color bound.
+SEAM_MARGIN=4
+
+
+def fixed_proof(kind):
+    need(type(kind) is str and kind in PROOF_KINDS,'unknown fixed project proof')
+    return kind
 
 
 def digest(value):
@@ -60,16 +71,43 @@ def same_report(expected,actual):
          'combined proof-plan binding differs')
 
 
-def png(rgb):
+def png_rows(row):
     def chunk(t,data):
         return struct.pack('>I',len(data))+t+data+struct.pack('>I',zlib.crc32(t+data)&0xffffffff)
-    need(type(rgb) is tuple and len(rgb)==3 and all(type(c)is int and c in (0,255) for c in rgb),'fixed opaque fixture color required')
-    row=b'\0'+bytes((*rgb,255))*W
+    need(type(row) is bytes and len(row)==W*4,'fixed RGBA fixture row required')
+    row=b'\0'+row
     return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',W,H,8,6,0,0,0))
             +chunk(b'IDAT',zlib.compress(row*H,9))+chunk(b'IEND',b''))
 
 
-def fixture():
+def png(rgb):
+    need(type(rgb) is tuple and len(rgb)==3 and all(type(c)is int and c in (0,255) for c in rgb),'fixed opaque fixture color required')
+    return png_rows(bytes((*rgb,255))*W)
+
+
+def composite_fixture():
+    # Blue opaque left half and green clear right half.  The green bytes are
+    # intentionally nonzero: a broken alpha path is independently detectable.
+    foreground=png_rows(bytes((0,0,255,255))*(W//2)+bytes((0,255,0,0))*(W//2))
+    files={'data/media/red.png':png((255,0,0)),'data/media/overlay.png':foreground}
+    ids=('red','overlay')
+    for ident in ids:
+        files[f'data/media/{ident}.json']=encode_json({'id':ident,'name':ident+'.png','type':'image',
+            'filename':ident+'.png','duration':5.0,'width':W,'height':H,'hasAudio':False,
+            'url':'/media/'+ident,'size':len(files[f'data/media/{ident}.png'])})
+    project={'id':'offline-proof','version':1,'name':'offline-proof','width':W,'height':H,'fps':FPS,
+             'tracks':[{'id':'visual','type':'visual','name':'Visual','muted':False},
+                       {'id':'over','type':'visual','name':'Overlay','muted':False}],
+             'assets':[{'id':i} for i in ids],
+             'clips':[{'id':'red','assetId':'red','trackId':'visual','kind':'image','start':0,'duration':.2},
+                      {'id':'overlay','assetId':'overlay','trackId':'over','kind':'image','start':.1,'duration':.1,
+                       'effects':[{'type':'mirrorHorizontal','enabled':True}]}]}
+    files['data/projects/offline-proof.cutstudio.json']=encode_json(project)
+    return files
+
+
+def fixture(proof_kind=CUT_PROOF):
+    if fixed_proof(proof_kind)==COMPOSITE_PROOF:return composite_fixture()
     files={}
     ids=('red','blue')
     for ident,rgb in zip(ids,((255,0,0),(0,0,255))):
@@ -295,6 +333,26 @@ EXPECTED_RENDER={'ordinaryRenderComplete':True,'validatedClips':2,'copiedMediaCo
                  'softwareH264':True,'privatePrefixes':True,'httpStarted':False}
 
 
+def worker_source(proof_kind=CUT_PROOF):
+    if fixed_proof(proof_kind)==CUT_PROOF:return WORKER
+    old="assert [(c['assetId'],round(c['start']*30),round(c['duration']*30)) for c in project['clips']]==[('red',0,3),('blue',3,3)]"
+    new="""assert [(c['assetId'],c['trackId'],round(c['start']*30),round(c['duration']*30)) for c in project['clips']]==[('red','visual',0,6),('overlay','over',3,3)]
+    assert (project['width'],project['height'],project['fps'])==(1280,720,30)
+    assert [t['id'] for t in project['tracks']]==['visual','over']
+    assert all(t['type']=='visual' and not t['muted'] for t in project['tracks'])
+    assert project['clips'][1]['effects']==[{'type':'mirrorHorizontal','enabled':True}]
+    assert not project['clips'][0].get('effects')
+    assert all(c['kind']=='image' and c['opacity']==1 and c['scale']==1 and c['x']==.5 and c['y']==.5 for c in project['clips'])"""
+    old_report="'softwareH264':True,'privatePrefixes':True,'httpStarted':False}"
+    new_report="'softwareH264':True,'privatePrefixes':True,'httpStarted':False,'projectProof':'mirror-composite'}"
+    need(WORKER.count(old)==1 and WORKER.count(old_report)==1,'fixed worker template mismatch')
+    return WORKER.replace(old,new).replace(old_report,new_report)
+
+
+def expected_render(proof_kind=CUT_PROOF):
+    return EXPECTED_RENDER if fixed_proof(proof_kind)==CUT_PROOF else EXPECTED_RENDER|{'projectProof':COMPOSITE_PROOF}
+
+
 def report_object(raw):
     need(type(raw) is bytes and 0<len(raw)<=REPORT_CAP,'private report cap exceeded')
     obj=json.loads(raw,object_pairs_hook=unique_fields)
@@ -371,13 +429,14 @@ def stage_diagnostic(stage,owned):
     return diagnostic(stage,raw,bounded_log(owned/(stage+'.stderr'),ERR_CAP))
 
 
-def check_render(raw):
+def check_render(raw,proof_kind=CUT_PROOF):
     labels,failure,payload,valid=worker_sequence(raw)
     need(valid and labels==list(WORKER_STAGES) and failure is None and len(payload)==1,
          'ordinary render stage protocol mismatch')
     result=report_object(payload[0])
-    need(result==EXPECTED_RENDER and type(result['validatedClips']) is int
-         and all(result[k] is v for k,v in EXPECTED_RENDER.items() if type(v)is bool),
+    expected=expected_render(proof_kind)
+    need(result==expected and type(result['validatedClips']) is int
+         and all(result[k] is v for k,v in expected.items() if type(v)is bool),
          'ordinary render report mismatch')
 
 
@@ -450,7 +509,38 @@ def packet_audio_proof(raw):
 
 
 
-def pixel_proof(raw):
+def color_span(rgb,hot):
+    for j in range(3):
+        plane=rgb[j::3]
+        need(min(plane)>=240 if j==hot else max(plane)<=16,'output pixel color differs')
+
+
+def composite_pixel_proof(raw):
+    need(type(raw) is bytes and len(raw)==VIDEO_BYTES,'output video decode length differs')
+    n=W*H*3
+    # Frames 0-2: red base only.  Frames 3-5: transparent half of the
+    # mirrored upper layer reveals red; its opaque half is on the RIGHT.
+    for i in range(FRAMES):
+        frame=raw[i*n:(i+1)*n]
+        if i<3:
+            color_span(frame,0)
+            continue
+        left=(W//2-SEAM_MARGIN)*3
+        right=(W//2+SEAM_MARGIN)*3
+        for y in range(H):
+            row=frame[y*W*3:(y+1)*W*3]
+            color_span(row[:left],0)
+            color_span(row[right:],2)
+            # No unbounded ignored pixels: the chroma/codec transition's
+            # width, brightness and absence of leaked clear-green are checked.
+            seam=row[left:right]
+            need(max(seam[1::3])<=32 and all(180<=r+b<=300 for r,b in zip(seam[0::3],seam[2::3])),
+                 'composite seam color differs')
+
+
+def pixel_proof(raw,proof_kind=CUT_PROOF):
+    if fixed_proof(proof_kind)==COMPOSITE_PROOF:
+        return composite_pixel_proof(raw)
     need(len(raw)==VIDEO_BYTES,'output video decode length differs')
     n=W*H*3
     for i in range(FRAMES):
@@ -521,9 +611,10 @@ def prepare_verifier_output(scratch):
     finally:os.close(fd)
 
 
-def commands(app,scratch,pr,fr,p=None):
+def commands(app,scratch,pr,fr,p=None,*,proof_kind=CUT_PROOF):
+    fixed_proof(proof_kind)
     if p is None:
-        return { 'ordinary-render':[str(pr/plan.python.framework.APP),'-I','-S','-B','-c',WORKER,
+        return { 'ordinary-render':[str(pr/plan.python.framework.APP),'-I','-S','-B','-c',worker_source(proof_kind),
                                      str(app),str(scratch),str(pr),str(fr)]}
     need(p==scratch/'data'/'exports'/VERIFIER_OUTPUT_NAME and str(p).isascii(),'private output path differs')
     probe=str(fr/plan.media.ROLE_PATHS['ffprobe'])
@@ -670,7 +761,8 @@ def eligible(values,combined_report,combined_pin,*,final=False):
         raise outer_failure(stage,exc) from None
 
 
-def execute(values,combined_report,combined_pin,*,approve=False):
+def execute(values,combined_report,combined_pin,*,approve=False,proof_kind=CUT_PROOF):
+    fixed_proof(proof_kind)
     need(approve is True and sys.platform=='darwin' and os.uname().machine=='arm64'
          and os.environ.get(MODE)=='1','explicit private ARM64 ordinary proof required')
     need(Path('/usr/bin/sandbox-exec').is_file(),'Seatbelt unavailable')
@@ -702,7 +794,7 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         scratch=owned/'scratch';scratch.mkdir(mode=0o700)
         for name,payload in sorted(files.items()):new_file(app,name,payload)
         stage='fixture-staging'
-        fixture_files=fixture()
+        fixture_files=fixture(proof_kind)
         for name,payload in fixture_files.items():new_file(scratch,name,payload)
         for name in ('tmp','home','data/exports'): (scratch/name).mkdir(mode=0o700,parents=True,exist_ok=True)
         stage='renderer-policy'
@@ -711,9 +803,9 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         need(0<len(policy)<=PROFILE_CAP,'private sandbox profile cap exceeded')
         new_file(owned,profile.name,policy)
         stage='ordinary-render'
-        raw=guarded_run('ordinary-render',commands(app,scratch,pr,fr)['ordinary-render'],profile,
+        raw=guarded_run('ordinary-render',commands(app,scratch,pr,fr,proof_kind=proof_kind)['ordinary-render'],profile,
                         owned,flat,scratch,REPORT_CAP)
-        try:check_render(raw)
+        try:check_render(raw,proof_kind)
         except (ValueError,OSError,KeyError,TypeError):
             raise ExecutionFailure('ordinary-render','workerReportRefused',True,None,stage_diagnostic('ordinary-render',owned)) from None
         stage='output-file'
@@ -722,7 +814,7 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         except (ValueError,OSError):
             raise ExecutionFailure('output-file','outputInventoryRefused',True,None,{'outputInventoryAccepted':False}) from None
         stage='verifier-policy'
-        verifier=commands(app,scratch,pr,fr,output)
+        verifier=commands(app,scratch,pr,fr,output,proof_kind=proof_kind)
         def read_output(stage,cap):
             # The output becomes read-only in the separate verifier policy.
             need(pinned_output(output)==output_pin,'private ordinary output changed')
@@ -738,7 +830,7 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         stage='output-packets'
         checked_oracle('output-packets',packet_audio_proof,read_output('output-packets',REPORT_CAP))
         stage='video-decode'
-        checked_oracle('video-decode',pixel_proof,read_output('video-decode',VIDEO_BYTES))
+        checked_oracle('video-decode',pixel_proof,read_output('video-decode',VIDEO_BYTES),proof_kind)
         stage='audio-decode'
         checked_oracle('audio-decode',audio_proof,read_output('audio-decode',64*1024),decoded)
         stage='final-inventory'
@@ -760,6 +852,8 @@ def execute(values,combined_report,combined_pin,*,approve=False):
                 'pythonReportSha256':values['python_report_pin'],'ffmpegReportSha256':values['ffmpeg_report_pin'],
                 'staticSignaturesRechecked':True,'sourcePinsUnchanged':True,'runtimePinsUnchanged':True,
                 'ordinaryRendererVerified':True,'ordinaryPythonEntry':'embedded','frames':FRAMES,'width':W,'height':H,'fps':FPS,
+                **({'projectProof':COMPOSITE_PROOF,'transparentMirrorCompositeVerified':True,
+                    'boundedChromaSeamWidthPixels':2*SEAM_MARGIN} if proof_kind==COMPOSITE_PROOF else {}),
                 'declaredAudioSamplesPerChannel':SAMPLES,'decodedAudioSamplesPerChannel':decoded,
                 'aacPrimingAndPresentationPacketClockVerified':True,'silenceIncludingPaddingVerified':True,'allPixelsWithinDeclaredColorBounds':True,
                 'privateOutputRemovedOnSuccess':True,'ownedCleanupVerified':True,'httpStarted':False,
@@ -789,15 +883,18 @@ def main(argv=None):
                 'ffmpeg_report','ffmpeg_report_pin','combined_report','combined_pin'):p.add_argument(key)
     p.add_argument('--deny-original-root',action='append',required=True)
     p.add_argument('--approve-private-editor-render',action='store_true')
+    p.add_argument('--project-proof',choices=PROOF_KINDS,default=CUT_PROOF)
     args=vars(p.parse_args(argv))
     approve=args.pop('approve_private_editor_render');combined=args.pop('combined_report');pin=args.pop('combined_pin')
+    proof_kind=args.pop('project_proof')
+    proof_scope={'projectProof':COMPOSITE_PROOF} if proof_kind==COMPOSITE_PROOF else {}
     args['deny_original_roots']=args.pop('deny_original_root')
     try:
-        report=execute(args,combined,pin,approve=approve)
+        report=execute(args,combined,pin,approve=approve,proof_kind=proof_kind)
     except ExecutionFailure as exc:
         report={'format':FORMAT,'status':'blocked','stage':exc.stage,'reason':str(exc),
                 'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,'stageEvidence':exc.stage_evidence,
-                **{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}
+                **proof_scope,**{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}
         print(json.dumps(report));return 1
     except OUTER_ERRORS as err:
         # Only the pre-execution platform/approval gate remains outside the
@@ -805,7 +902,7 @@ def main(argv=None):
         exc=outer_failure('prerequisites',err)
         print(json.dumps({'format':FORMAT,'status':'blocked','stage':exc.stage,'reason':str(exc),
                           'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,'stageEvidence':exc.stage_evidence,
-                          **{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}));return 1
+                          **proof_scope,**{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}));return 1
     print(json.dumps(report));return 0
 
 
