@@ -213,3 +213,14 @@ registration, A/V decoded output, linked audio, SDK, external host,
 or renderer support. Preparation used only pure metadata and result
 schema tests; do not claim actual guarded HTTP acceptance until run
 successfully in an exclusive quiet slot.
+
+### Actual guarded native NDF metadata acceptance
+
+The isolated HTTP acceptance completed successfully on Apple Silicon. The
+independently authored 25 fps sequence start at frame 93082 (`01:02:03:07`)
+was retained through native read-only preview, save, reopen and XML re-export;
+four A/V cuts retained exact relative and source positions. Five contradictory
+inputs and an incompatible interchange export were refused without altering the
+input, prior project or owned inventory. Kernel loopback and owned server and
+temporary-directory cleanup were verified. This is synthetic metadata-only
+acceptance: no media decoding/render, SDK save/reopen or Adobe host was tested.
