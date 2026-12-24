@@ -77,9 +77,46 @@ class ProofTests(unittest.TestCase):
         with self.assertRaises(ValueError):p.audio_proof(bytes(9600*4),10240)
 
     def test_render_report_cannot_substitute_numeric_bools_or_extra_claims(self):
-        p.check_render(p.encode_json(p.EXPECTED_RENDER))
-        with self.assertRaises(ValueError):p.check_render(p.encode_json(p.EXPECTED_RENDER|{'ordinaryRenderComplete':1}))
-        with self.assertRaises(ValueError):p.check_render(p.encode_json(p.EXPECTED_RENDER|{'cleanMacVerified':True}))
+        prefix=b'\n'.join(p.MARK+x.encode('ascii') for x in p.WORKER_STAGES)+b'\n'
+        p.check_render(prefix+p.encode_json(p.EXPECTED_RENDER))
+        with self.assertRaises(ValueError):p.check_render(prefix+p.encode_json(p.EXPECTED_RENDER|{'ordinaryRenderComplete':1}))
+        with self.assertRaises(ValueError):p.check_render(prefix+p.encode_json(p.EXPECTED_RENDER|{'cleanMacVerified':True}))
+        with self.assertRaises(ValueError):p.check_render(p.encode_json(p.EXPECTED_RENDER))
+        with self.assertRaises(ValueError):p.check_render(prefix+p.encode_json(p.EXPECTED_RENDER)+b'\nprivate-noise')
+
+    def test_sanitized_worker_stage_diagnostic_never_echoes_private_text(self):
+        prefix=b'\n'.join(p.MARK+x.encode('ascii') for x in p.WORKER_STAGES[:4])+b'\n'
+        raw=prefix+p.FAIL+b'source-import:IMPORT\n'
+        evidence=p.diagnostic('ordinary-render',raw,b'Permission denied: /private/user/project')
+        self.assertEqual(evidence['workerLastEnteredStage'],'source-import')
+        self.assertEqual(evidence['workerFailureCode'],'IMPORT')
+        self.assertEqual(evidence['stderrIndicators'],['PERMISSION_REPORTED'])
+        self.assertNotIn('private',json.dumps(evidence))
+        invalid=p.diagnostic('ordinary-render',prefix+p.FAIL+b'source-import:private/path',b'private stdio')
+        self.assertFalse(invalid['workerSequenceValid']);self.assertIsNone(invalid['workerFailureCode'])
+        self.assertEqual(invalid['stderrIndicators'],['UNCLASSIFIED_STDERR'])
+        self.assertNotIn('private',json.dumps(invalid))
+        startup=p.diagnostic('ordinary-render',b'',b'sandbox-exec: sandbox_apply: Operation not permitted')
+        self.assertIsNone(startup['workerLastEnteredStage'])
+        self.assertEqual(startup['stderrIndicators'],['SEATBELT_APPLY_REPORTED','PERMISSION_REPORTED'])
+        oversized=p.diagnostic('ordinary-render',None,None)
+        self.assertFalse(oversized['stdoutBounded']);self.assertFalse(oversized['stderrBounded'])
+
+    def test_worker_source_compiles_without_running_and_output_oracle_is_sanitized(self):
+        compile(p.WORKER,'<owned-worker-source>','exec')
+        with self.assertRaises(p.ExecutionFailure) as exc:
+            p.checked_oracle('output-clock',p.clock_proof,b'{"private-secret":1}')
+        self.assertEqual(exc.exception.stage,'output-clock')
+        self.assertEqual(str(exc.exception),'oracleRefused')
+        self.assertEqual(exc.exception.stage_evidence,{'outputOracleAccepted':False})
+
+    def test_worker_sequence_is_ordered_and_failure_is_exactly_one(self):
+        self.assertFalse(p.worker_sequence(p.MARK+b'ordinary-render\n')[3])
+        raw=b'\n'.join(p.MARK+x.encode('ascii') for x in p.WORKER_STAGES[:10])+b'\n'
+        failed=raw+p.FAIL+b'ordinary-render:FFMPEG_FAILED\n'
+        self.assertEqual(p.worker_sequence(failed)[1],'FFMPEG_FAILED')
+        self.assertFalse(p.worker_sequence(failed+p.FAIL+b'ordinary-render:OTHER')[3])
+        self.assertFalse(p.worker_sequence(failed+b'untrusted')[3])
 
     def test_combined_policy_exact_reads_and_exec_only_two_scratch_write_subpaths(self):
         root=Path('/private/tmp/proof-owned');app=root/'app';scratch=root/'scratch'
@@ -181,7 +218,7 @@ class ProofTests(unittest.TestCase):
              patch.object(p.ownership,'processes',return_value=[]),patch.object(p.ownership,'peek_exit',return_value=None),\
              patch.object(p.ownership,'cleanup',return_value=True) as clean,\
              patch.object(p.ownership,'marker_absent',return_value=True):
-            root=Path(td)
+            root=Path(td).resolve()
             with self.assertRaises(p.ExecutionFailure) as exc:
                 p.guarded_run('ordinary-render',['fixed','/private-media'],root/'policy',root,root/'empty',root/'scratch',100)
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
@@ -190,6 +227,26 @@ class ProofTests(unittest.TestCase):
             self.assertEqual(exc.exception.guard_evidence['violatedField'],'outsideCPU')
             clean.assert_called_once_with(proc,group)
 
+    def test_failed_child_reports_only_owned_bounded_markers_after_cleanup(self):
+        proc=Mock(pid=5000,returncode=1);group=Mock()
+        prefix=b'\n'.join(p.MARK+x.encode('ascii') for x in p.WORKER_STAGES[:4])+b'\n'
+        def launch(*args,**kwargs):
+            kwargs['stdout'].write(prefix+p.FAIL+b'source-import:IMPORT\n');kwargs['stdout'].flush()
+            kwargs['stderr'].write(b'Permission denied: /private/private-source');kwargs['stderr'].flush()
+            return proc
+        with tempfile.TemporaryDirectory() as td,patch.object(p,'checkpoint'),\
+             patch.object(p.subprocess,'Popen',side_effect=launch),patch.object(p.ownership,'OwnedGroup',return_value=group),\
+             patch.object(p.os,'getpgid',return_value=5000),patch.object(p.os,'getsid',return_value=5000),\
+             patch.object(p.ownership,'processes',return_value=[]),patch.object(p.ownership,'peek_exit',return_value=1),\
+             patch.object(p.ownership,'cleanup',return_value=True),patch.object(p.ownership,'marker_absent',return_value=True):
+            root=Path(td).resolve()
+            with self.assertRaises(p.ExecutionFailure) as exc:
+                p.guarded_run('ordinary-render',['fixed','/private-media'],root/'policy',root,root/'empty',root/'scratch',100)
+            self.assertTrue(exc.exception.cleanup)
+            self.assertEqual(exc.exception.stage_evidence['workerLastEnteredStage'],'source-import')
+            self.assertEqual(exc.exception.stage_evidence['workerFailureCode'],'IMPORT')
+            self.assertNotIn('private-source',json.dumps(exc.exception.stage_evidence))
+
     def test_unverified_cleanup_fails_closed_even_if_child_completed(self):
         proc=Mock(pid=5000,returncode=0);group=Mock();group.empty.return_value=True
         with tempfile.TemporaryDirectory() as td,patch.object(p,'checkpoint'),\
@@ -197,7 +254,7 @@ class ProofTests(unittest.TestCase):
              patch.object(p.os,'getpgid',return_value=5000),patch.object(p.os,'getsid',return_value=5000),\
              patch.object(p.ownership,'processes',return_value=[]),patch.object(p.ownership,'peek_exit',return_value=0),\
              patch.object(p.ownership,'cleanup',return_value=False):
-            root=Path(td)
+            root=Path(td).resolve()
             with self.assertRaises(p.ExecutionFailure) as exc:
                 p.guarded_run('ordinary-render',['fixed','/private-media'],root/'policy',root,root/'empty',root/'scratch',100)
             self.assertFalse(exc.exception.cleanup)

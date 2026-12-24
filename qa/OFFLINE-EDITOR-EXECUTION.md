@@ -115,3 +115,37 @@ PYTHONPATH=.:qa nice -n15 /opt/homebrew/bin/python3 -B -m unittest \
   qa.test_guarded_hidden_psd_browser \
   qa.test_offline_private_runtime_smoke qa.test_offline_python_framework_smoke
 ```
+
+## Actual initial refusal and subsequent diagnostic-only change
+
+The first actual opt-in candidate run returned `ordinary-render`,
+`childBlocked`, with verified owned process cleanup and no resource-guard
+denial. No proof of successful ordinary rendering or output was obtained.
+The initial runner did not preserve a diagnostic stage inside the child.
+No cause can be established from that result alone.
+
+Static AST inspection of the direct local import closure (125 modules)
+found no direct top-level mkdir/write call. The ordinary module reads its
+version, resolves its source/data paths and creates two ThreadPoolExecutor
+objects; three dependent modules resolve their own source paths. The
+`seed()` path makes directories only when called; this worker imports
+`server` and never calls `seed()`. This is static evidence, not exhaustive
+proof of behavior inside stdlib imports, constructors, or native code.
+
+The later diagnostic candidate adds a fixed ordered stdout stage marker
+protocol inside the copied worker, distinguishing interpreter entry,
+stdlib and source-module import, private paths and copied-tool checks,
+ordinary project load/validation, rendering and output state. Known
+exception classes and the specific existing renderer task-error prefixes
+are translated to a closed vocabulary without exception text. Before a
+worker marker, bounded stderr can only classify predeclared indicators
+(e.g. Seatbelt apply, permission, dyld, Python fatal initialization,
+import, FFmpeg or missing file); unmatched output is unclassified, never
+an inferred cause. The parent emits only allowed stage/code labels after
+verified owned cleanup and rejects malformed/duplicate/out-of-order
+markers. An output-oracle refusal is likewise attributed to a fixed proof
+stage. No raw output, exception messages, paths or process IDs are printed.
+
+No actual run of the diagnostic candidate has been performed; guard
+thresholds, wall limits, profile, source archive/receipt linkage and
+actual render commands remain unchanged. Do not relax policy on a failure.

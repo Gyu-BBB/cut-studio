@@ -209,35 +209,83 @@ def sandbox_profile(app,app_files,pr,py_receipt,fr,ff_receipt,scratch,fixture_fi
     return '\n'.join(lines)
 
 
+WORKER_STAGES=('worker-entered','stdlib-import','runtime-path-check','source-import',
+               'app-path-check','copied-media-check','ordinary-project-load','ordinary-validate',
+               'validated-clip-check','ordinary-render','output-state-check','proof-complete')
+WORKER_CODES=frozenset(('PERMISSION','NOT_FOUND','IMPORT','OS_ERROR','VALUE','ASSERTION',
+                        'RUNTIME','SUBPROCESS','SYNTAX','KEY','TYPE','OTHER',
+                        'FFMPEG_FAILED','RENDER_PERMISSION','RENDER_NOT_FOUND','RENDER_FAILED'))
+MARK=b'CUT_STUDIO_PROOF_STAGE:'
+FAIL=b'CUT_STUDIO_PROOF_FAILURE:'
+
+
 WORKER=r"""
 import sys
-from pathlib import Path
-import json,os
-app,scratch,pr,fr=map(Path,sys.argv[1:5])
-stub=pr/'bin/python3.13'
-assert sys.implementation.name=='cpython'
-assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode and sys.flags.ignore_environment
-assert 'site' not in sys.modules and Path(sys.executable)==stub and Path(sys._base_executable)==stub
-assert all(Path(p)==pr for p in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
-assert len(sys.path)==3 and {Path(p) for p in sys.path}=={pr/'lib/python313.zip',pr/'lib/python3.13',pr/'lib/python3.13/lib-dynload'}
-sys.path.insert(0,str(app))
-import server
-assert Path(server.__file__)==app/'server.py' and server.ROOT==app
-assert server.DATA==scratch/'data' and server.EXPORTS==scratch/'data'/'exports'
-assert server.FFMPEG==str(fr/'bin/ffmpeg') and server.FFPROBE==str(fr/'bin/ffprobe')
-# Ordinary local project re-open and validation, same function used by the editor.
-project=server.validate(server.load(server.PROJECTS/'offline-proof.cutstudio.json'))
-assert [(c['assetId'],round(c['start']*30),round(c['duration']*30)) for c in project['clips']]==[('red',0,3),('blue',3,3)]
-token='abcdef0123456789abcdef0123456789'
-server.TASKS[token]={'state':'queued','percent':0,'renderFormat':'mp4'}
-server.render(project,token)
-result=server.TASKS[token]
-assert result['state']=='complete' and result['percent']==100
-assert result['encoderCodec']=='libx264' and result['encoderPath']=='software'
-assert not server.ACTIVE_RENDER
-print(json.dumps({'ordinaryRenderComplete':True,'validatedClips':2,'copiedMediaConfigured':True,
-                  'softwareH264':True,'privatePrefixes':True,'httpStarted':False}))
+def enter(name):
+    global stage
+    stage=name
+    print('CUT_STUDIO_PROOF_STAGE:'+name,flush=True)
+def refuse(code):
+    print('CUT_STUDIO_PROOF_FAILURE:'+stage+':'+code,flush=True)
+    raise SystemExit(1)
+enter('worker-entered')
+try:
+    enter('stdlib-import')
+    from pathlib import Path
+    import json,os
+    enter('runtime-path-check')
+    app,scratch,pr,fr=map(Path,sys.argv[1:5])
+    stub=pr/'bin/python3.13'
+    assert sys.implementation.name=='cpython'
+    assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode and sys.flags.ignore_environment
+    assert 'site' not in sys.modules and Path(sys.executable)==stub and Path(sys._base_executable)==stub
+    assert all(Path(p)==pr for p in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
+    assert len(sys.path)==3 and {Path(p) for p in sys.path}=={pr/'lib/python313.zip',pr/'lib/python3.13',pr/'lib/python3.13/lib-dynload'}
+    enter('source-import')
+    sys.path.insert(0,str(app))
+    import server
+    enter('app-path-check')
+    assert Path(server.__file__)==app/'server.py' and server.ROOT==app
+    assert server.DATA==scratch/'data' and server.EXPORTS==scratch/'data'/'exports'
+    enter('copied-media-check')
+    assert server.FFMPEG==str(fr/'bin/ffmpeg') and server.FFPROBE==str(fr/'bin/ffprobe')
+    enter('ordinary-project-load')
+    raw=server.load(server.PROJECTS/'offline-proof.cutstudio.json')
+    enter('ordinary-validate')
+    project=server.validate(raw)
+    enter('validated-clip-check')
+    assert [(c['assetId'],round(c['start']*30),round(c['duration']*30)) for c in project['clips']]==[('red',0,3),('blue',3,3)]
+    token='abcdef0123456789abcdef0123456789'
+    server.TASKS[token]={'state':'queued','percent':0,'renderFormat':'mp4'}
+    enter('ordinary-render')
+    server.render(project,token)
+    result=server.TASKS[token]
+    if result.get('state')=='failed':
+        # server.render catches errors internally; classify only fixed,
+        # existing message prefixes. Do not print even a substring.
+        error=result.get('error')
+        if type(error) is str and len(error)<=1900:
+            if error.startswith('FFmpeg 내보내기 실패:'):refuse('FFMPEG_FAILED')
+            if error.startswith(('[Errno 13] Permission denied','[Errno 1] Operation not permitted')):refuse('RENDER_PERMISSION')
+            if error.startswith('[Errno 2] No such file or directory'):refuse('RENDER_NOT_FOUND')
+        refuse('RENDER_FAILED')
+    enter('output-state-check')
+    assert result['state']=='complete' and result['percent']==100
+    assert result['encoderCodec']=='libx264' and result['encoderPath']=='software'
+    assert not server.ACTIVE_RENDER
+    enter('proof-complete')
+    print(json.dumps({'ordinaryRenderComplete':True,'validatedClips':2,'copiedMediaConfigured':True,
+                      'softwareH264':True,'privatePrefixes':True,'httpStarted':False}),flush=True)
+except SystemExit:
+    raise
+except BaseException as exc:
+    names={'PermissionError':'PERMISSION','FileNotFoundError':'NOT_FOUND','ModuleNotFoundError':'IMPORT',
+           'ImportError':'IMPORT','OSError':'OS_ERROR','ValueError':'VALUE','AssertionError':'ASSERTION',
+           'RuntimeError':'RUNTIME','SubprocessError':'SUBPROCESS','CalledProcessError':'SUBPROCESS',
+           'TimeoutExpired':'SUBPROCESS','SyntaxError':'SYNTAX','KeyError':'KEY','TypeError':'TYPE'}
+    refuse(names.get(type(exc).__name__,'OTHER'))
 """
+
 
 EXPECTED_RENDER={'ordinaryRenderComplete':True,'validatedClips':2,'copiedMediaConfigured':True,
                  'softwareH264':True,'privatePrefixes':True,'httpStarted':False}
@@ -250,8 +298,79 @@ def report_object(raw):
     return obj
 
 
+def worker_sequence(raw):
+    """Parse fixed markers; never propagate a child-provided label or text."""
+    labels=[]
+    failure=None
+    payload=[]
+    valid=type(raw) is bytes and len(raw)<=REPORT_CAP
+    if not valid:return labels,failure,payload,False
+    for line in raw.splitlines():
+        if line.startswith(MARK):
+            if failure or payload or len(labels)>=len(WORKER_STAGES):valid=False;break
+            expected=WORKER_STAGES[len(labels)]
+            if line!=MARK+expected.encode('ascii'):valid=False;break
+            labels.append(expected)
+        elif line.startswith(FAIL):
+            if not labels or failure or payload:valid=False;break
+            possible={FAIL+labels[-1].encode('ascii')+b':'+code.encode('ascii'):code for code in WORKER_CODES}
+            failure=possible.get(line)
+            if failure is None:valid=False;break
+        else:
+            if failure or labels!=list(WORKER_STAGES) or payload:valid=False;break
+            payload.append(line)
+    return labels,failure,payload,valid
+
+
+def stderr_indicators(raw):
+    # Only predeclared indicators, not text, paths, status numbers or cause
+    # inference. More than one category is possible.
+    if type(raw) is not bytes or len(raw)>ERR_CAP:return ['UNAVAILABLE']
+    if not raw:return []
+    low=raw.lower()
+    tests=(
+        ('SEATBELT_APPLY_REPORTED',b'sandbox-exec:' in low and
+         any(x in low for x in (b'sandbox_apply',b'sandbox_init',b'profile'))),
+        ('PERMISSION_REPORTED',b'permission denied' in low or b'operation not permitted' in low),
+        ('DYLD_REPORTED',b'dyld' in low and any(x in low for x in (b'library not loaded',b'symbol not found',b'code signature'))),
+        ('PYTHON_FATAL_REPORTED',b'fatal python error' in low or b'python path configuration' in low),
+        ('IMPORT_REPORTED',b'modulenotfounderror' in low or b'importerror' in low),
+        ('FILE_NOT_FOUND_REPORTED',b'no such file or directory' in low),
+        ('FFMPEG_REPORTED',b'ffmpeg' in low and any(x in low for x in (b'error',b'failed'))),
+    )
+    return [label for label,found in tests if found] or ['UNCLASSIFIED_STDERR']
+
+
+def diagnostic(stage,raw,err):
+    applicable=stage=='ordinary-render'
+    labels,failure,payload,valid=worker_sequence(raw) if applicable else ([],None,[],None)
+    return {'workerLastEnteredStage':labels[-1] if labels else None,
+            'workerSequenceValid':valid,'workerAllStagesEntered':labels==list(WORKER_STAGES) if applicable else None,
+            'workerFailureCode':failure if valid else None,
+            'workerPayloadPresent':bool(payload) if applicable else None,'stderrIndicators':stderr_indicators(err),
+            'stdoutBounded':type(raw)is bytes if applicable else None,'stderrBounded':type(err)is bytes}
+
+
+def bounded_log(path,cap):
+    try:
+        plan.media.owned_file(path,0o600)
+        if path.stat().st_size>cap:return None
+        with path.open('rb') as f:data=f.read(cap+1)
+        return data if len(data)<=cap else None
+    except (ValueError,OSError):return None
+
+
+def stage_diagnostic(stage,owned):
+    # Raw video/audio stdout is never read by diagnostics.
+    raw=bounded_log(owned/(stage+'.stdout'),REPORT_CAP) if stage=='ordinary-render' else None
+    return diagnostic(stage,raw,bounded_log(owned/(stage+'.stderr'),ERR_CAP))
+
+
 def check_render(raw):
-    result=report_object(raw)
+    labels,failure,payload,valid=worker_sequence(raw)
+    need(valid and labels==list(WORKER_STAGES) and failure is None and len(payload)==1,
+         'ordinary render stage protocol mismatch')
+    result=report_object(payload[0])
     need(result==EXPECTED_RENDER and type(result['validatedClips']) is int
          and all(result[k] is v for k,v in EXPECTED_RENDER.items() if type(v)is bool),
          'ordinary render report mismatch')
@@ -364,8 +483,9 @@ def commands(app,scratch,pr,fr,p=None):
 
 
 class ExecutionFailure(RuntimeError):
-    def __init__(self,stage,reason,cleanup=True,guard_evidence=None):
+    def __init__(self,stage,reason,cleanup=True,guard_evidence=None,stage_evidence=None):
         super().__init__(reason);self.stage=stage;self.cleanup=cleanup;self.guard_evidence=guard_evidence
+        self.stage_evidence=stage_evidence
 
 
 def guarded_run(stage,cmd,profile,owned,flat,scratch,cap):
@@ -415,14 +535,21 @@ def guarded_run(stage,cmd,profile,owned,flat,scratch,cap):
             raise ExecutionFailure(stage,'ownedCleanupUnverified',False)
         if failed is not None:
             raise ExecutionFailure(stage,'guardBlocked' if isinstance(failed,ownership.Blocked) else 'childBlocked',
-                                   True,getattr(failed,'evidence',None)) from None
+                                   True,getattr(failed,'evidence',None),stage_diagnostic(stage,owned)) from None
     try:
         checkpoint(owned,flat,'after-exit')
         need(errpath.stat().st_size==0 and 0<outpath.stat().st_size<=cap,'private proof output differs')
         return outpath.read_bytes()
     except (ValueError,OSError,RuntimeError) as exc:
         raise ExecutionFailure(stage,'guardBlocked' if isinstance(exc,ownership.Blocked) else 'childBlocked',
-                               True,getattr(exc,'evidence',None)) from None
+                               True,getattr(exc,'evidence',None),stage_diagnostic(stage,owned)) from None
+
+
+def checked_oracle(stage,verifier,*args):
+    need(stage in ('output-clock','output-packets','video-decode','audio-decode'),'invalid fixed output oracle stage')
+    try:return verifier(*args)
+    except (ValueError,TypeError,KeyError,ArithmeticError,UnicodeError,RecursionError,IndexError):
+        raise ExecutionFailure(stage,'oracleRefused',True,None,{'outputOracleAccepted':False}) from None
 
 
 def recheck_static(values,metadata):
@@ -482,13 +609,19 @@ def execute(values,combined_report,combined_pin,*,approve=False):
         policy=sandbox_profile(app,files,pr,py,fr,ff,scratch,fixture_files,denied).encode()
         need(0<len(policy)<=PROFILE_CAP,'private sandbox profile cap exceeded')
         new_file(owned,profile.name,policy)
-        check_render(guarded_run('ordinary-render',commands(app,scratch,pr,fr)['ordinary-render'],profile,
-                                 owned,flat,scratch,REPORT_CAP))
-        outputs=list((scratch/'data/exports').iterdir())
-        need(len(outputs)==1 and OUTPUT_NAME.fullmatch(outputs[0].name),'unexpected ordinary output inventory')
-        output=outputs[0];plan.media.owned_file(output,0o600)
-        need(0<output.stat().st_size<=CAP,'private ordinary output outside cap')
-        output_pin=digest(output.read_bytes())
+        raw=guarded_run('ordinary-render',commands(app,scratch,pr,fr)['ordinary-render'],profile,
+                        owned,flat,scratch,REPORT_CAP)
+        try:check_render(raw)
+        except (ValueError,OSError,KeyError,TypeError):
+            raise ExecutionFailure('ordinary-render','workerReportRefused',True,None,stage_diagnostic('ordinary-render',owned)) from None
+        try:
+            outputs=list((scratch/'data/exports').iterdir())
+            need(len(outputs)==1 and OUTPUT_NAME.fullmatch(outputs[0].name),'unexpected ordinary output inventory')
+            output=outputs[0];plan.media.owned_file(output,0o600)
+            need(0<output.stat().st_size<=CAP,'private ordinary output outside cap')
+            output_pin=digest(output.read_bytes())
+        except (ValueError,OSError):
+            raise ExecutionFailure('output-file','outputInventoryRefused',True,None,{'outputInventoryAccepted':False}) from None
         verifier=commands(app,scratch,pr,fr,output)
         def read_output(stage,cap):
             # The output becomes read-only in the separate verifier policy.
@@ -501,10 +634,10 @@ def execute(values,combined_report,combined_pin,*,approve=False):
                            verifier_output=output).encode()
         need(0<len(vp)<=PROFILE_CAP,'private verifier sandbox profile cap exceeded')
         new_file(owned,verify_policy.name,vp)
-        decoded=clock_proof(read_output('output-clock',REPORT_CAP))
-        packet_audio_proof(read_output('output-packets',REPORT_CAP))
-        pixel_proof(read_output('video-decode',VIDEO_BYTES))
-        audio_proof(read_output('audio-decode',64*1024),decoded)
+        decoded=checked_oracle('output-clock',clock_proof,read_output('output-clock',REPORT_CAP))
+        checked_oracle('output-packets',packet_audio_proof,read_output('output-packets',REPORT_CAP))
+        checked_oracle('video-decode',pixel_proof,read_output('video-decode',VIDEO_BYTES))
+        checked_oracle('audio-decode',audio_proof,read_output('audio-decode',64*1024),decoded)
         needs_files={str(Path('app')/name) for name in files}|{str(Path('scratch')/name) for name in fixture_files}
         needs_files|={str(output.relative_to(owned)),'policy.sb','verify.sb'}
         needs_files|={stage+suffix for stage in WALLS for suffix in ('.stdout','.stderr')}
@@ -550,7 +683,7 @@ def main(argv=None):
         report=execute(args,combined,pin,approve=approve)
     except ExecutionFailure as exc:
         report={'format':FORMAT,'status':'blocked','stage':exc.stage,'reason':str(exc),
-                'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,
+                'ownedCleanupVerified':exc.cleanup,'guardEvidence':exc.guard_evidence,'stageEvidence':exc.stage_evidence,
                 **{k:False for k in (*plan.FLAGS,'ordinaryRendererVerified')}}
         print(json.dumps(report));return 1
     except (ValueError,OSError,TypeError,KeyError,RuntimeError,zipfile.BadZipFile,subprocess.SubprocessError,RecursionError,ArithmeticError):
