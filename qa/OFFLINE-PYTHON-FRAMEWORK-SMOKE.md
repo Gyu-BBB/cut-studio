@@ -47,3 +47,7 @@ interpreter. Even success proves a bounded private CPython import test on this
 Mac, not a complete conventional framework bundle, editor function, all
 stdlib facilities, independent clean-Mac deployment, redistribution license
 or public binary publication.
+
+## Actual owned Mac QA (0.160.0)
+
+The exact private framework smoke invocation failed closed during the embedded child phase because outside CPU was 202, above the unchanged guard. No private runtime, independent editor, clean Mac or redistribution certification is asserted.

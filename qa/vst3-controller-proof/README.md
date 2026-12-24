@@ -60,3 +60,7 @@ would be for this one deterministic authored controller, not general
 IEditController discovery for vendor classes, generic third-party
 AU/VST3 hosting, native editor UI/timeline parameter application, runtime
 state from arbitrary plugins or real-time hosting. AUD-10 remains partial.
+
+## Actual owned Mac QA (0.160.0)
+
+The pinned C ABI 3.8.1 builder/probe completed on Apple Silicon with two factory classes, one parameter, three 1,024-frame stereo PCM runs, exact independent PCM/state, 14 invalid queues rejected without mutation, strict read/write/network denial, and error/timeout/tamper refusal. The proof is a disposable authored fixture only; no generic vendor discovery, UI application, or real-time host is claimed.
