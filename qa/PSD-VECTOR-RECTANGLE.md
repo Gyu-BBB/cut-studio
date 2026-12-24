@@ -262,3 +262,17 @@ Only pure fixture/receipt and product handler regression has run so far.
 The actual isolated HTTP proof awaits an exclusive quiet window.
 A successful run cannot certify SDK, external host or rendered
 composite parity.
+
+### Actual guarded native tight rectangle acceptance
+
+The isolated Apple Silicon HTTP acceptance passed for a synthetic PSD with
+exact tight raster bounds on the visible whole-pixel rectangle over the
+supported opaque base. Native digest-confirmed read-only preview, two media
+registrations, save and reopen retained exact independent rectangle geometry.
+All 360,000 tight source pixels, 1,843,200 expanded registered PNG pixels, and
+921,600 reconstructed merged RGB pixels matched the independent witnesses.
+A changed valid input and seven invalid scopes were refused, retaining the
+source, prior project and inventory unchanged. Kernel loopback and owned
+server/temp cleanup were verified. This is a synthetic still native HTTP
+proof only; Photoshop, browser rendering, general layer support and MCP
+expansion have not been verified.
