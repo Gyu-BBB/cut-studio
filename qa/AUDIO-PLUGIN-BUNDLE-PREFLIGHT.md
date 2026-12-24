@@ -86,3 +86,46 @@ changes, manifest/header/mode/directory changes, renamed/added files,
 scope/link/budget refusals, mutation during inspection, and CLI status/error
 mapping. The fixture's header bytes are not executable. No vendor bundle,
 plugin worker, installer, host, media, or network is used.
+
+## Exact private staged receipt through MCP
+
+A separate read-only MCP startup mode accepts only an operator-staged
+selection that matches the earlier native inventory digest:
+
+```sh
+python3 -B cutstudio_mcp.py --data-root /absolute/private/data \
+  --approve-audio-plugin-selection STAGED_32_LOWERCASE_HEX_TOKEN vst3 Chosen.vst3 NATIVE_INVENTORY_SHA256
+```
+
+The owner must first choose the package, independently obtain its exact native
+receipt above, and privately stage a byte- and permission-preserving copy at
+`mcp-media-import/<token>.plugin-selection/VST3/Chosen.vst3` in that data root
+(or `Components/Chosen.component` for AU). The import directory, token
+directory, and format directory must be owner-only mode 0700. The token
+directory contains only the approved format and bundle; all entries inside
+the package must be owner-controlled and not writable by group or others.
+No code copies installed packages or creates an approval.
+
+Only `get_approved_audio_plugin_selection(approval_id)` is exposed by that
+exclusive startup mode; the ordinary MCP server has no such tool. The request
+may supply the exact token only, never a path, format, name, digest or additional
+arguments. The route reuses the native bounded inventory parser, then checks
+the digest against prior operator approval. Its response contains format,
+aggregate counts, header architecture families, and explicit static-only
+booleans; no token, digest, basename, path, version, individual entries or
+package bytes are exposed. A changed digest, link, unapproved token,
+unexpected sibling package, writable package entry or stale/invalid
+inventory is refused with a fixed error. It never reads installed
+plug-in directories, starts a worker, enables a host, registers a package or
+changes a project. Generic hosting and runtime validation remain outstanding.
+
+Actual SDK stdio verification used one synthetic, non-executable package in
+a temporary private token directory. The redacted aggregate fields matched
+the native receipt; the wrong token, extra arguments, same-size byte
+tampering, group/other-writable resource, unexpected sibling, and symlink
+replacement were rejected. Restoring the exact staged package returned the
+same aggregate receipt. No vendor bundle, installer, media or network was used.
+
+```sh
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_mcp_audio_plugin_selection -v
+```

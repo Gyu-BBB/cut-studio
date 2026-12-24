@@ -32,7 +32,7 @@ def need(ok):
 
 
 def stamp(info):
-    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size,
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid, info.st_nlink, info.st_size,
             info.st_mtime_ns, info.st_ctime_ns)
 
 
@@ -52,7 +52,7 @@ def digest_bytes(fd, info):
     return digest.hexdigest()
 
 
-def inventory(bundlefd, expected=None):
+def inventory(bundlefd, expected=None, *, private=False):
     """Walk descriptor-relative entries, rejecting links, special files and races.
 
     The optional second pass checks stat identities without rereading large
@@ -62,10 +62,15 @@ def inventory(bundlefd, expected=None):
     records, stamps = [], {}
     total = files = 0
 
+    def ownership(info):
+        if private:
+            need(info.st_uid == os.geteuid() and not stat.S_IMODE(info.st_mode) & 0o022)
+
     def walk(folderfd, relative, depth):
         nonlocal total, files
         need(depth <= MAX_DEPTH)
         folder_before = os.fstat(folderfd)
+        ownership(folder_before)
         need(stat.S_ISDIR(folder_before.st_mode))
         stamps[relative] = stamp(folder_before)
         records.append({"path": relative, "kind": "dir", "mode": stat.S_IMODE(folder_before.st_mode)})
@@ -78,6 +83,7 @@ def inventory(bundlefd, expected=None):
             need(len(stamps) < MAX_ENTRIES)
             key = relative + "/" + name if relative else name
             leaf_before = os.stat(name, dir_fd=folderfd, follow_symlinks=False)
+            ownership(leaf_before)
             if stat.S_ISDIR(leaf_before.st_mode):
                 fd = os.open(name, preflight.DIR_FLAGS, dir_fd=folderfd)
                 try:
@@ -111,7 +117,7 @@ def inventory(bundlefd, expected=None):
     return records, stamps, files, total
 
 
-def prepare_at(rootfd, kind, name, expected=None):
+def prepare_at(rootfd, kind, name, expected=None, *, private=False):
     need(type(kind) is str and kind in preflight.FORMATS and (expected is None or type(expected) is str and SHA.fullmatch(expected)))
     folder, suffix = preflight.FORMATS[kind]
     name = preflight._component(name)
@@ -121,14 +127,14 @@ def prepare_at(rootfd, kind, name, expected=None):
         bundle = os.open(name, preflight.DIR_FLAGS, dir_fd=parent)
         try:
             before = stamp(os.fstat(bundle))
-            records, stamps, files, total = inventory(bundle)
+            records, stamps, files, total = inventory(bundle, private=private)
             # Reuse the bounded native metadata/architecture parser. Confirm its
             # lookup remained on the same selected package and that no inventory
             # entry changed during the two inspections.
             metadata = preflight._inspect_at(rootfd, kind, name)
             need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before)
             need(stamp(os.stat(folder, dir_fd=rootfd, follow_symlinks=False)) == stamp(os.fstat(parent)))
-            inventory(bundle, stamps)
+            inventory(bundle, stamps, private=private)
             need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before)
             contents = hashlib.sha256(canonical({"schema": SCHEMA, "format": kind,
                                                 "bundle": name, "entries": records})).hexdigest()

@@ -104,6 +104,11 @@ class FeatureRoutingQA(unittest.TestCase):
                 self.assertTrue(vst['requiresExactOperatorApproval']);self.assertTrue(vst['opensMedia'])
                 observed=await inventory(vst['startupFlag'],'1'*32,'2'*64,'-','-')
                 self.assertEqual(set(observed),set(vst['tools'])) # exclusive, no default tools
+                plugin=next(r for r in reports['AUD-10']['routes'] if r['startupFlag']=='--approve-audio-plugin-selection')
+                self.assertEqual(plugin['startupArguments'],['STAGED_TOKEN','FORMAT','BUNDLE_BASENAME','INVENTORY_SHA256'])
+                self.assertTrue(plugin['requiresExactOperatorApproval']);self.assertTrue(plugin['opensMedia'])
+                observed=await inventory(plugin['startupFlag'],'1'*32,'vst3','Fixture.vst3','2'*64)
+                self.assertEqual(set(observed),set(plugin['tools'])) # exclusive, no default tools
                 psd=next(r for r in reports['XCH-10']['routes'] if r['startupFlag']=='--approve-psd-vector-rectangle')
                 self.assertEqual(psd['startupArguments'],['APPROVAL_ID','PSD_SHA256'])
                 self.assertTrue(psd['requiresExactOperatorApproval']);self.assertTrue(psd['opensMedia'])

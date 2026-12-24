@@ -54,7 +54,7 @@ ROUTE_GROUPS={
   'approve-track-gain-copy approve-clip-volume-copy','approve-audio-fades-copy','approve-clip-waveform',
   'approve-track-gain-copy approve-track-mute-copy approve-track-solo-copy','approve-clip-noise-reduction-copy approve-clip-audio-eq-copy',
   'approve-loudness-range-render-job','approve-clip-audio-eq-copy','approve-clip-compressor-copy approve-clip-limiter-copy',
-  'approve-clip-dialogue-cleanup-copy','scope-apple-au-capability approve-fixed-vst3-copy'),
+  'approve-clip-dialogue-cleanup-copy','scope-apple-au-capability approve-fixed-vst3-copy approve-audio-plugin-selection'),
  'MC':(
   'approve-multicam-alignment','approve-multicam-insert-copy','approve-multicam-audio-sync','approve-multicam-timecode-sync',
   'approve-multicam-fixed-audio','approve-multicam-angle-copy'),
@@ -91,7 +91,7 @@ FEATURES={
     'AUD-07': ('파라메트릭 EQ','네이티브 3밴드 클립 EQ 정확 승인 사본'),
     'AUD-08': ('컴프레서·리미터 클립 설정','네이티브 클립 컴프레서·하드 피크 리미터 승인 사본'),
     'AUD-09': ('디에서·험 제거','네이티브 디에서 및 50/60Hz 험 제거 쌍 승인 사본'),
-    'AUD-10': ('오디오 플러그인 VST3/AU','정확 saved scope 고정 Apple EQ/HiPass/Dynamics 로컬 worker 준비 상태와 격리 전제 조회. Mac 3개 native 작업창 일치; 미구성 시 처리 차단. 고정 VST3 gain은 별도 정확 승인 합성 PCM 복사본만 지원. 일반 AU/VST3 미검증.'),
+    'AUD-10': ('오디오 플러그인 VST3/AU','정확 saved scope 고정 Apple EQ/HiPass/Dynamics 로컬 worker 준비 상태와 격리 전제 조회. Mac 3개 native 작업창 일치; 미구성 시 처리 차단. 고정 VST3 gain은 별도 정확 승인 합성 PCM 복사본만 지원. 사전 해시 고정된 비공개 선택 번들 인벤토리만 MCP 조회, 일반 AU/VST3 호스트 미검증.'),
     'COL-01': ('밝기 조정','일반 클립 밝기'),
     'COL-02': ('대비·채도','기존 일반 클립 대비 50–150%·채도 0–200% 쌍'),
     'COL-03': ('표준 .cube 3D LUT','기존 등록 LUT 정확 ID 승인 사본에서 해제, 파일 보존'),
