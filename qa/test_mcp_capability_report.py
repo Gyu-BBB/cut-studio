@@ -102,6 +102,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-project-migration-summary':('1'*32,'2'*64),
                 '--approve-migration-acceptance':('1'*32,'2'*64,'3'*64,'4'*64),
+                '--approve-premiere-native-inventory':('1'*32,'2'*64),
                 '--approve-premiere-xml-comparison':('1'*32,'2'*64),
                 '--approve-premiere-uxp-manifest':('1'*32,'2'*64),
                 '--approve-mogrt-declarations':('1'*32,'2'*64),

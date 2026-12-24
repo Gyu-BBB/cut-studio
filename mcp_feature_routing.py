@@ -63,7 +63,7 @@ ROUTE_GROUPS={
   'approve-range-render-job','enable-range-plan approve-range-render approve-range-render-job','approve-range-render-job',
   'approve-range-render-job','approve-native-output-preset','approve-range-render-job'),
  'XCH':(
-  'approve-fcp7-relink-export','approve-fcp7-relink-import','approve-premiere-xml-comparison','','approve-fcp7-title-gain','approve-psd-composite-import',
+  'approve-fcp7-relink-export','approve-fcp7-relink-import','approve-premiere-xml-comparison','approve-premiere-native-inventory','approve-fcp7-title-gain','approve-psd-composite-import',
   'approve-still-psd-export','approve-psd-pixel-layers','approve-three-layer-psd','approve-psd-structure approve-psd-vector-rectangle approve-psd-visible-title-copy',
   'approve-aaf-offline-import','approve-aaf-offline-export','approve-edl-export','approve-offline-fcpxml-export','',
   'approve-psb-composite-import','approve-psd16-source-layer','approve-title-font-availability'),
@@ -255,7 +255,7 @@ FEATURES={
     'XCH-01': ('FCP 7 XML 컷 내보내기','승인된 짧은 단일 소스 네이티브 FCP7 XML 컷/연결 AAC를 비공개 익명 재연결 파일로 출력. Mac 일반 XML과 시간·구조 일치; Adobe 실호스트 미검증.'),
     'XCH-02': ('FCP 7 XML 컷 가져오기','승인 canonical FCP7 익명 재연결 XML과 등록 원본에서 신규 편집 가능한 영상/음성 링크 프로젝트 생성. Mac 일반 가져오기 8프레임+PCM 일치. Adobe 실호스트 미검증.'),
     'XCH-03': ('Premiere 앱에서 XML 왕복','승인된 엄격한 무음 하드컷 FCP7 XML 두 문서의 선언 메타데이터 비교. 컷/소스 구간·트랙·마커·소스 정합 여부만 반환. 실제 Premiere 호스트, 미디어·프레임 검증 미지원.'),
-    'XCH-04': ('네이티브 .prproj 직접 교환','No verified MCP route in the feature specification.'),
+    'XCH-04': ('네이티브 .prproj 직접 교환','승인된 단일 .prproj의 PremiereData 일반 영상·음성 트랙 및 항목 참조 개수만 진단. 고정 CC0 표본에서 확인; 파일 경로, 시간/효과/미디어/네이티브 교환 및 호스트 미검증.'),
     'XCH-05': ('XML 제목·효과 교환','승인된 합성 제목+짧은 mono PCM gain native FCP7 XML 비공개 출력. Mac 원본 및 두 reimport 8프레임·PCM 일치. Adobe host/임의 제목 효과 미지원.'),
     'XCH-06': ('PSD 합성 이미지 가져오기','승인된 512px 이하 비압축 평면 RGB8 PSD를 native PNG 등록; Mac 일반 import 및 PNG 전체 픽셀 일치. Photoshop·ICC/레이어 미지원.'),
     'XCH-07': ('현재 프레임 PSD 저장','승인된 1~2개 등록 정지 PNG의 현재 프레임을 비공개 레이어 PSD로 저장. 실제 Mac PSD 바이트 일치 및 레이어 좌표/픽셀 독립 확인. Photoshop 호스트 미검증.'),
@@ -272,7 +272,7 @@ FEATURES={
     'XCH-18': ('외부 폰트 가져오기·누락 처리','승인된 저장 제목의 native 고정 시스템 글꼴 사용 가능/누락 확인. 실제 Mac 누락 출력 거부 및 사용자 직접 대체·PNG 검증; 외부 글꼴 설치 미지원.'),
 }
 
-UNLINKED=frozenset(('XCH-04','XCH-15','PST-04'))
+UNLINKED=frozenset(('XCH-15','PST-04'))
 
 class FeatureSummary(TypedDict):
     featureId: str

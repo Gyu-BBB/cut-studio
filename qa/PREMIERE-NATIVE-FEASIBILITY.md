@@ -60,3 +60,54 @@ source trims to both samples, do not infer a native project parser from
 these headers. Adobe's [FCP 7 XML export](https://helpx.adobe.com/premiere/desktop/render-and-export/export-files/export-a-project-as-a-final-cut-pro-xml-file.html)
 is a separate documented handoff, and the bounded Cut Studio xmeml subset now
 retains named sequence point markers on that route. It does not open .prproj.
+
+## Subsequent bounded read-only inventory (still not native exchange)
+
+Adobe's [staff response](https://community.adobe.com/questions-729/could-i-decompress-it-using-a-sdk-fuction-1368369)
+specifically advises using Premiere APIs rather than parsing native files.
+The UXP host is still unavailable. As a separately scoped diagnostic, this
+revision inspects only the ordinary A/V *membership* graph, not a timeline
+import or serialization contract.
+
+Reference evidence: MIT-licensed [format notes](https://github.com/catastrofia/prproj-parser/tree/22bdecd3894b8051850ece45805e15a197bf36a5/docs/prproj-format)
+at commit `22bdecd3894b8051850ece45805e15a197bf36a5` describe observed
+UTF-8/GZIP PremiereData 3 and top-level ID/UID definitions, Project pointer,
+Sequence/TrackGroup/Track/TrackItem membership. Their actual project corpus
+is private and their public fixtures are synthetic. The separate
+[py-premiere](https://github.com/pouf/py-premiere/tree/726283686ea1ffe6c91ab748bba9f26a1b30b8aa)
+repository lists project files as Git LFS pointers; no LFS binary was
+obtained. The inventory implementation is independently written, without
+vendoring or executing the third-party parsers.
+
+The earlier pinned CC0 sample above was checked anew. Exact license file
+SHA256 `a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499`;
+project bytes SHA and size match the original witness above. Decompressed
+length is 765,323 bytes. The observed graph contains 1 sequence, 2 video
+tracks, 4 audio tracks, 2 video items, 1 audio item, and 3 top-level Media
+objects. The local inventory parser and actual official MCP SDK returned
+these same counts. The source bytes were held in a temporary private
+operator fixture, removed afterward, not committed or published. No media
+was fetched, opened or resolved and no filenames, paths, titles, IDs or
+personal information were output. No Adobe app was installed, opened or
+tested, and no native project was imported into the editor.
+
+The opt-in `--approve-premiere-native-inventory STAGED_TOKEN SOURCE_SHA256`
+MCP mode exposes only `get_approved_premiere_native_inventory` in addition
+to default read-only tools. The private staged file must be
+`mcp-media-import/TOKEN.prproj`, exact SHA-256, regular singly-linked owner
+file with no group/other access. Returned fields are fixed counts,
+compression, numeric revision, and negative capability flags. UTF-8 plain
+or one gzip stream only, max 2 MiB source, max 8 MiB expansion, 100k XML
+nodes, depth 64, 10k direct children. DTD/entity/processing-instruction
+declarations, unknown project/root versions, duplicate top-level definitions,
+ambiguous/missing/duplicate ordinary track membership, nonempty DataTrackGroup
+and orphan ordinary A/V objects refuse with generic error. Accepted revision
+38 is from the verified CC0 sample; revisions 40,42,43,45 are observed in
+the pinned reference notes, not independently host-verified. The newer
+synthetic fixture validates only this documented membership shape.
+
+This read-only inventory **does not** validate clip timing, source assignments,
+effects, caption/data tracks, media, actual rendered parity, importability,
+host compatibility or any native writer. XCH-04 direct exchange and XCH-15
+native reverse save remain incomplete, without an Adobe host; the inventory
+does not alter any project or the basic-function completion count.

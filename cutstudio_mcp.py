@@ -6079,6 +6079,28 @@ class ApprovedOfflineSourceReadiness(TypedDict):
     optionalCompilerForNativeImageWorker: Literal[True]
 
 
+class ApprovedPremiereNativeInventory(TypedDict):
+    kind: Literal['approved_premiere_native_inventory']
+    scope: Literal['documented_ordinary_av_membership_only']
+    compression: Literal['gzip','plain']
+    premiereDataVersion: Literal[3]
+    projectRevision: Literal[38,40,42,43,45]
+    sequenceCount: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    videoTracks: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    audioTracks: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    videoItems: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    audioItems: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    topLevelMediaObjects: Annotated[int,Field(strict=True,ge=0,le=10000)]
+    timelineTimingVerified: Literal[False]
+    sourceAssignmentsVerified: Literal[False]
+    effectsVerified: Literal[False]
+    nativeImportSupported: Literal[False]
+    hostRunVerified: Literal[False]
+    mediaOpened: Literal[False]
+    pathsReturned: Literal[False]
+    projectModified: Literal[False]
+
+
 class ApprovedPremiereXmlComparison(TypedDict):
     kind: Literal['approved_premiere_xml_metadata_comparison']
     scope: Literal['picture_only_integer_fps_ndf']
@@ -6367,6 +6389,8 @@ class ScopedToolServer(MCPServer):
         'get_approved_offline_assembly_readiness': (TypeAdapter(ApprovedVideoImportArguments), ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_ASSEMBLY_ARGUMENTS'),
         'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
+        'get_approved_premiere_native_inventory': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_NATIVE_INVENTORY_ARGUMENTS'),
         'get_approved_premiere_xml_comparison': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_XML_COMPARISON_ARGUMENTS'),
         'get_approved_premiere_preset_diagnostic': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6995,6 +7019,7 @@ def create_server(
     allow_offline_assembly_readiness=False,
     allow_offline_source_readiness=False,
     allow_atn_posterize=False,
+    allow_premiere_native_inventory=False,
     allow_premiere_xml_comparison=False,
     allow_premiere_preset_diagnostic=False,
     allow_abr_layout=False,
@@ -7312,6 +7337,7 @@ def create_server(
         allow_offline_assembly_readiness,
         allow_offline_source_readiness,
         allow_atn_posterize,
+        allow_premiere_native_inventory,
         allow_premiere_xml_comparison,
         allow_premiere_preset_diagnostic,
         allow_abr_layout,
@@ -8394,6 +8420,16 @@ def create_server(
         def get_approved_offline_source_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineSourceReadiness:
             """Check one approved native v2 source ZIP against current committed source; never install, launch or disclose contents."""
             try:return store.get_approved_offline_source_readiness(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_native_inventory:
+        from mcp_approved_premiere_native import ApprovedPremiereNativeStore
+        if not isinstance(store,ApprovedPremiereNativeStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_native_inventory(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereNativeInventory:
+            """Count ordinary declared A/V membership in one exact staged .prproj. No media, paths, timing, import or host proof."""
+            try:return store.get_approved_premiere_native_inventory(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_premiere_xml_comparison:
@@ -11631,6 +11667,8 @@ def build_argument_parser():
                        help='Read one exact private assembled package inventory and prior native static receipt; no execution.')
     modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
+    modes.add_argument('--approve-premiere-native-inventory',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Read redacted ordinary A/V membership counts in one exact private staged .prproj (no native import or media).')
     modes.add_argument('--approve-premiere-xml-comparison',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
                        help='Compare two strict picture-only FCP 7 XML metadata documents in one exact private JSON pair (no host/media access).')
     modes.add_argument('--approve-premiere-preset-diagnostic',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12530,6 +12568,10 @@ def main():
             from mcp_approved_offline_source import ApprovedOfflineSourceStore
             if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
             store=ApprovedOfflineSourceStore(args.data_root,tuple(args.approve_offline_source_readiness[0]))
+        elif args.approve_premiere_native_inventory is not None:
+            from mcp_approved_premiere_native import ApprovedPremiereNativeStore
+            if len(args.approve_premiere_native_inventory)!=1:raise ReadFault('INVALID_PREMIERE_NATIVE_INVENTORY_APPROVAL')
+            store=ApprovedPremiereNativeStore(args.data_root,tuple(args.approve_premiere_native_inventory[0]))
         elif args.approve_premiere_xml_comparison is not None:
             from mcp_approved_premiere_xml import ApprovedPremiereXmlStore
             if len(args.approve_premiere_xml_comparison)!=1:raise ReadFault('INVALID_PREMIERE_XML_COMPARISON_APPROVAL')
@@ -13720,6 +13762,7 @@ def main():
                       allow_offline_assembly_readiness=args.approve_offline_assembly_readiness is not None,
                       allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
+                      allow_premiere_native_inventory=args.approve_premiere_native_inventory is not None,
                       allow_premiere_xml_comparison=args.approve_premiere_xml_comparison is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,

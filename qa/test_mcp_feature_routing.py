@@ -31,7 +31,7 @@ class FeatureRoutingQA(unittest.TestCase):
         tool_declarations={node.name for node in ast.walk(tree) if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and
                            any(isinstance(d,ast.Call) and isinstance(d.func,ast.Attribute) and d.func.attr=='tool' for d in node.decorator_list)}
         index=TypeAdapter(FeatureRoutingList).validate_python(feature_index())
-        self.assertEqual(collections.Counter(x['coverage'] for x in index['features']),{'partial':185,'unlinked':3})
+        self.assertEqual(collections.Counter(x['coverage'] for x in index['features']),{'partial':186,'unlinked':2})
         for feat in ids:
             result=TypeAdapter(FeatureRoutingResult).validate_python(feature_route(feat,d))
             self.assertFalse(result['grantsApproval']);self.assertNotEqual(result['coverage'],'full')
@@ -48,7 +48,7 @@ class FeatureRoutingQA(unittest.TestCase):
                 self.assertEqual(route['startupArguments'],([] if action.nargs==0 else list(action.metavar) if isinstance(action.metavar,tuple) else [action.metavar]))
         self.assertEqual(feature_route('MED-11',d)['routes'][0]['startupFlag'],'--enable-analysis-window')
         self.assertEqual(feature_route('MSK-05',d)['routes'][0]['startupArguments'],['APPROVAL_ID','PROJECT_ID','REVISION','RECORD_SHA256'])
-        self.assertEqual(feature_route('XCH-04',d)['routes'],[])
+        self.assertEqual(feature_route('XCH-04',d)['routes'][0]['startupFlag'],'--approve-premiere-native-inventory')
         with self.assertRaisesRegex(ValueError,'UNKNOWN_FEATURE_ID'):feature_route('ZZ-99',d)
         with self.assertRaisesRegex(ValueError,'STALE_FEATURE_ROUTING'):feature_route('UI-02',{})
     def test_real_sdk_lookup_and_actual_mode_inventory(self):
@@ -98,7 +98,7 @@ class FeatureRoutingQA(unittest.TestCase):
                 self.assertEqual(set(observed),set(default)|set(preview['tools']))
                 observed=await inventory('--enable-analysis-window')
                 self.assertEqual(set(observed),set(default)|set(reports['MED-11']['routes'][0]['tools']))
-                self.assertEqual(reports['XCH-04']['routes'],[])
+                self.assertEqual(reports['XCH-04']['routes'][0]['startupFlag'],'--approve-premiere-native-inventory')
                 vst=next(r for r in reports['AUD-10']['routes'] if r['startupFlag']=='--approve-fixed-vst3-copy')
                 self.assertEqual(vst['startupArguments'],['ASSET_ID','WAV_SHA256','PREVIOUS_ID_OR_DASH','PREVIOUS_WAV_SHA256_OR_DASH'])
                 self.assertTrue(vst['requiresExactOperatorApproval']);self.assertTrue(vst['opensMedia'])
