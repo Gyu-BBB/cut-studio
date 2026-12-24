@@ -29,6 +29,9 @@ ROUTES={
     # standard MP4 H264/AAC source, not WebM or exact-long clock acceptance.
     'standardMp4Proxy': ('decoder:h264','decoder:aac','demuxer:mov','protocolIn:file',
                          'filter:scale','encoder:libx264','encoder:aac','muxer:mp4','protocolOut:file'),
+    # Explicit short, fixed 30fps native hardware proxy; software/MCP unchanged.
+    'explicitShortMp4HardwareProxy': ('decoder:h264','decoder:aac','demuxer:mov','protocolIn:file',
+                                      'filter:scale','encoder:h264_videotoolbox','encoder:aac','muxer:mp4','protocolOut:file'),
     # Actual server.py browser_video_preview_args for a ProRes/PCM MOV source.
     'proresPcmMovPreview': ('decoder:prores','decoder:pcm_s24le','demuxer:mov','protocolIn:file',
                             'filter:scale','encoder:libx264','encoder:aac','muxer:mp4','protocolOut:file'),
@@ -107,7 +110,8 @@ def inspect(directory,runner=run):
     return {'format':FORMAT,'toolVersions':versions,'inventoryQueriesFailed':failed,
             'inventories':{key:sorted(values) for key,values in inventory.items()},'routes':routes,
             'currentLauncherAllowsMissingLibx264':False,
-            'hardwareOnlyLaunchImplemented':False,'hardwareProxyImplemented':False,
+            'hardwareOnlyLaunchImplemented':False,'hardwareProxyImplemented':True,
+            'hardwareProxyScope':'Explicit native short SDR H264 MP4, 720/1080p30 to 960x540, up to 90 frames',
             'hardwarePreviewImplemented':False,'mediaEncoded':False,'editorStarted':False,
             'hardwareExecutionVerified':False,'independentRuntimeVerified':False,
             'redistributionRightsVerified':False}

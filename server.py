@@ -86,6 +86,7 @@ TASKS: dict[str,dict] = {}
 ACTIVE_RENDER={}
 LOCK = threading.Lock()
 PROXY_TASKS={}
+HARDWARE_PROXY_ACTIVE=False
 PROXY_PENDING=deque()
 PROXY_DRAINING=False
 PROXY_BATCHES={}
@@ -507,6 +508,28 @@ def render_proxy(id_,row):
                     if len(PROXY_FAILURES)>64:PROXY_FAILURES.pop(next(iter(PROXY_FAILURES)))
 
 
+def make_hardware_proxy(payload):
+    global HARDWARE_PROXY_ACTIVE
+    import hardware_proxy
+    if type(payload) is not dict or set(payload)!={'assetId','mode'} or payload['mode']!='h264Hardware':
+        raise ValueError(hardware_proxy.FAILED)
+    if sys.platform!='darwin':raise ValueError(hardware_proxy.FAILED)
+    id_=payload['assetId'];asset,source=read_asset(id_)
+    with LOCK:
+        if HARDWARE_PROXY_ACTIVE or PROXY_TASKS:raise ValueError('다른 프록시 생성이 끝난 뒤 다시 시도하세요.')
+        HARDWARE_PROXY_ACTIVE=True
+    try:
+        # Separate opt-in hardware job; ordinary proxies / MCP never call it.
+        report,reused=hardware_proxy.generate(MEDIA,asset,source,FFMPEG,FFPROBE,
+                                    private_mp4_input('.mp4'),hardware_diagnostics.build_encoders(FFMPEG))
+        key=report['cacheKey']
+        return {'state':'complete','hardwareProxyUrl':'/hardware-proxy/'+id_+'/'+key,
+                'encoder':report['encoder'],'hardwareOnly':True,'sourceSha256':report['sourceSha256'],
+                'outputSha256':report['outputSha256'],'cacheReused':reused}
+    finally:
+        with LOCK:HARDWARE_PROXY_ACTIVE=False
+
+
 def get_proxy(id_):
     _proxy_source(id_)
     with LOCK:
@@ -519,6 +542,7 @@ def get_proxy(id_):
 def queue_proxy(id_):
     _proxy_source(id_)
     with LOCK:
+        if HARDWARE_PROXY_ACTIVE:raise ValueError("하드웨어 프록시 생성이 끝난 뒤 다시 시도하세요.")
         if _proxy_available(id_):return {'state':'complete','proxyUrl':'/proxy/'+id_}
         if id_ in PROXY_TASKS:return {'state':'running'}
         if len(PROXY_TASKS)>=2:raise ValueError('다른 프록시 생성이 끝난 뒤 다시 시도하세요.')
@@ -536,6 +560,7 @@ def queue_proxy_batch(payload):
         raise ValueError('일괄 프록시는 중복 없이 영상 1개에서 6개까지 선택하세요.')
     for id_ in ids:_proxy_source(id_)
     with LOCK:
+        if HARDWARE_PROXY_ACTIVE:raise ValueError("하드웨어 프록시 생성이 끝난 뒤 다시 시도하세요.")
         have={id_ for id_ in ids if _proxy_available(id_)}
         needed=[id_ for id_ in ids if id_ not in have]
         if any(id_ in PROXY_TASKS for id_ in needed):
@@ -2591,6 +2616,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,proxy_batch(route.rsplit('/',1)[-1]))
             if route.startswith('/api/proxy/'):
                 return self.payload(200,get_proxy(route.split('/')[-1]))
+            if route.startswith('/hardware-proxy/'):
+                import hardware_proxy
+                match=re.fullmatch(r'/hardware-proxy/([a-zA-Z0-9_-]{1,64})/([0-9a-f]{64})',route)
+                if not match:raise ValueError(hardware_proxy.CACHE_ERROR)
+                id_,key=match.groups();asset,source=read_asset(id_)
+                body=hardware_proxy.serve(MEDIA,asset,source,key)
+                return self.file(Path('proxy.mp4'),approved_body=body)
             if route.startswith('/proxy/'):
                 id_=route.split('/')[-1]
                 a,_=read_asset(id_)
@@ -3325,6 +3357,8 @@ class Handler(BaseHTTPRequestHandler):
                         conversion=hdr_color.convert(filepath,copy,ext,FFMPEG,FFPROBE,file_input,mode)
                         asset=store_media(copy,id_,Path(name).stem+' [SDR].mp4',color_conversion=conversion)
                 return self.payload(201,{'asset':asset})
+            if self.path=='/api/hardware-proxy':
+                return self.payload(200,make_hardware_proxy(json.loads(self.data(2048))))
             if self.path=='/api/proxy-batch':
                 return self.payload(202,queue_proxy_batch(json.loads(self.data(4096))))
             if self.path=='/api/proxy-batch-cancel':
@@ -3335,7 +3369,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,queue_proxy(d.get('assetId')))
             if self.path=='/api/shutdown':
                 with LOCK:
-                    if PROXY_TASKS:raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
+                    if PROXY_TASKS or HARDWARE_PROXY_ACTIVE:raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
                     if any(x['state'] in ('queued','rendering') for x in TASKS.values()):
                         raise ValueError('내보내기가 끝난 뒤 종료하세요.')
                 self.payload(200,{'ok':True})

@@ -1,0 +1,50 @@
+# Explicit short H.264 VideoToolbox proxy
+
+Native media card H button explicitly makes and uses the hardware proxy for
+that asset. Press H✓ to stop using it. This selection is in the current
+browser session only; pressing H again checks the separate cache. Existing P
+software proxy, proxy queue, proxy preview setting and MCP approved software
+proxy routes are unchanged. The H button is not a launcher override or a
+substitute for software when the requested hardware operation fails.
+
+First bounded lane: ordinary H.264/avc1 yuv420p SDR source MP4, exact 1280×720
+or 1920×1080 square-pixel 30fps, zero origin, ≤90 frames, ≤3 seconds, ≤24 MiB;
+no special preview, HDR, VFR, rotation, data/extra streams; optional LC AAC at
+48kHz and 1 or 2 channels. FFprobe checks actual video frame timestamps,
+stream shape and audio duration tolerance before and after the single
+hardware-only command. Output is a 960×540 H.264 MP4 with AAC if present. AAC
+is re-encoded; bit-identical audio versus the original is not claimed.
+
+One synchronous bounded native loopback action `/api/hardware-proxy`, explicit
+`{assetId, mode: 'h264Hardware'}`. It uses `h264_videotoolbox -allow_sw 0` only,
+not the existing x264 helper. A missing inventory or encode/clock/validation
+failure refuses without x264 fallback. Other native proxy jobs and shutdown
+are barred while it runs. Final export still uses original media; the
+hardware selection is not persisted in the project serializer or published
+as a normal `proxyUrl`.
+
+Private 0700 `.hardware-proxy-v1` cache inside media, up to 24 receipts. Each
+entry has explicit source SHA-256, output SHA-256, exact encoder recipe and
+executable SHA-256, dimensions and bounded clock receipt. Key is SHA-256 of
+schema, source SHA and executable SHA. Source copy is snapshot-based, source
+and encoder bytes rechecked before publish, and hard-link publication never
+overwrites existing objects (receipt is the last visibility marker). Serving
+uses verified output bytes with HTTP range support after checking live source
+SHA and strict receipt/output hash; tampered or stale entries fail closed,
+not repaired automatically. Cache hashes protect consistency, not against
+an attacker who controls the same local user and can replace all records.
+The receipt does not certify transitive FFmpeg dylibs or system firmware.
+
+Pure tests `python3 -B -m unittest qa.test_hardware_proxy_policy
+qa.test_offline_media_routes -v` passed; synthetic fixtures only. Actual
+isolated browser + native output verification prepared in
+`CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_hardware_proxy_browser.cjs` and must
+be executed in a quiet session before release. It tests real H264 output,
+RGB center and decoded AAC parity versus native software proxy, media-card
+selection, reuse, byte unchanged source/software proxy, source/output tamper.
+No actual media encoding or live-app change was done while the other full
+suite was running.
+
+The existing launcher still requires x264. Automatic import preview, long
+proxy timing, WebM, MCP hardware proxy and every other source resolution/
+codec are not provided by this bounded new path. QA04 remains partial.

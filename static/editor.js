@@ -833,14 +833,32 @@
   }
   let proxyMode=false;
   try{proxyMode=localStorage.getItem('cutStudioProxy')==='1';}catch{}
-  const proxies=new Set();
+  const proxies=new Set(),hardwareProxySelections=new Map(),hardwareProxyPending=new Set();
   const proxyBox=$('proxy-mode');proxyBox.checked=proxyMode;
   proxyBox.addEventListener('change',()=>{
     proxyMode=proxyBox.checked;
     try{localStorage.setItem('cutStudioProxy',proxyMode?'1':'0');}catch{}
     stop();releaseAll();syncAndDraw(true);
   });
-  const previewSource=a=>(proxyMode?a.proxyUrl:null)||a.previewUrl||a.url;
+  const previewSource=a=>hardwareProxySelections.get(a.id)||(proxyMode?a.proxyUrl:null)||a.previewUrl||a.url;
+  async function toggleHardwareProxy(id){
+    if(hardwareProxyPending.has(id))return;
+    if(hardwareProxySelections.delete(id)){
+      stop();releaseAll();syncAndDraw(true);renderAssets();return;
+    }
+    hardwareProxyPending.add(id);renderAssets();notify('H.264 하드웨어 프록시 생성 중…');
+    try{
+      const result=await json('/api/hardware-proxy',{assetId:id,mode:'h264Hardware'});
+      if(result.state!=='complete'||!result.hardwareOnly||result.encoder!=='h264_videotoolbox'||!result.hardwareProxyUrl)
+        throw Error('하드웨어 프록시를 검증하지 못했어요.');
+      if(project.assets.some(a=>a.id===id)){
+        hardwareProxySelections.set(id,result.hardwareProxyUrl);
+        stop();releaseAll();syncAndDraw(true);
+      }
+      notify('H.264 하드웨어 프록시 준비됨');
+    }catch(e){alertError(e);}
+    finally{hardwareProxyPending.delete(id);renderAssets();}
+  }
   async function makeProxy(id){
     if(proxies.has(id))return;
     proxies.add(id);renderAssets();notify('프록시 생성 중…');
@@ -988,6 +1006,13 @@
         b.setAttribute('aria-label',a.proxyUrl||proxies.has(a.id)||batchPending(a.id)?b.title:tr('프록시 만들기: {0}',a.name));
         b.disabled=!!a.proxyUrl||proxies.has(a.id)||batchPending(a.id);
         b.addEventListener('click',()=>makeProxy(a.id));card.append(b);
+        if([1280,1920].includes(a.width)&&a.height===a.width*9/16&&a.duration<=3.01&&!a.previewUrl){
+          const active=hardwareProxySelections.has(a.id),pending=hardwareProxyPending.has(a.id);
+          const hw=el('button','hardware-proxy-asset',pending?'…':active?'H✓':'H');hw.type='button';
+          hw.disabled=pending;hw.title=tr(active?'H.264 하드웨어 프록시 사용 해제':'H.264 하드웨어 프록시 만들기 및 사용');
+          hw.setAttribute('aria-label',hw.title);hw.setAttribute('aria-pressed',String(active));
+          hw.addEventListener('click',()=>toggleHardwareProxy(a.id));card.append(hw);
+        }
         if(!a.proxyUrl&&!proxies.has(a.id)&&!batchPending(a.id)){
           const pick=el('input','proxy-batch-pick');pick.type='checkbox';pick.checked=proxyPicks.has(a.id);
           pick.setAttribute('aria-label',tr('일괄 프록시에 {0} 선택',a.name));pick.title=tr('일괄 프록시에 {0} 선택',a.name);

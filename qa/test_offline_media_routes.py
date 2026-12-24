@@ -20,6 +20,7 @@ class RuntimeRoutes(unittest.TestCase):
                      'protocolIn':{'file','pipe'},'protocolOut':{'file','pipe'},'inputDevice':{'lavfi'}})
         self.assertEqual(rows['explicitOrdinaryMp4HardwareExport']['status'],'namedComponentsListed')
         self.assertFalse(rows['explicitOrdinaryMp4HardwareExport']['executionVerified'])
+        self.assertEqual(rows['explicitShortMp4HardwareProxy']['status'],'namedComponentsListed')
         for route in ('currentLauncherQuick','currentLauncherSmoke','ordinaryMp4SoftwareExport','standardMp4Proxy','proresPcmMovPreview'):
             self.assertEqual(rows[route]['missing'],['encoder:libx264'])
         self.assertEqual(rows['softwareHevcExport']['missing'],['encoder:libx265'])
@@ -50,7 +51,7 @@ class RuntimeRoutes(unittest.TestCase):
             self.assertTrue(all(Path(x[0]).parent==root for x in calls))
             self.assertEqual(len(calls),9)
             self.assertFalse(r['hardwareOnlyLaunchImplemented'])
-            self.assertFalse(r['hardwareProxyImplemented'])
+            self.assertTrue(r['hardwareProxyImplemented'])
             self.assertFalse(r['editorStarted'])
             self.assertFalse(r['mediaEncoded'])
             self.assertFalse(r['independentRuntimeVerified'])

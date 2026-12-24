@@ -67,3 +67,7 @@ Synthetic inventory tests distinguish an x264-free hardware build, an unknown
 query, exact names and failure handling. No heavy compile, render, download,
 installation or live editor change was performed. See
 `qa/OFFLINE-RUNTIME-ACQUISITION.md` for separate source and license preparation.
+
+Update: the explicit short native hardware proxy lane is now implemented (see
+`qa/H264-HARDWARE-PROXY.md`). It is a separate opt-in cache and route, not an
+x264 replacement for standard proxy or automatic browser-import preview.

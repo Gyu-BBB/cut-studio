@@ -499,3 +499,5 @@
 @media(min-width:541px) and (max-width:590px){
   body{grid-template-rows:auto 1fr 30px}
 }
+
+.asset-card:has(.hardware-proxy-asset){grid-template-columns:auto minmax(0,1fr) auto auto auto}.asset-card:has(.hardware-proxy-asset):has(.proxy-batch-pick){grid-template-columns:auto minmax(0,1fr) auto auto auto auto}.hardware-proxy-asset{min-width:22px;min-height:22px;padding:1px 3px;font-size:10px}.hardware-proxy-asset[aria-pressed="true"]{color:var(--accent)}
