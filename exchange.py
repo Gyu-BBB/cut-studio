@@ -2,6 +2,7 @@
 from pathlib import PurePath
 from urllib.parse import unquote, urlsplit
 from collections import defaultdict
+from fractions import Fraction
 import math, re, unicodedata, uuid, xml.etree.ElementTree as ET
 from marker_placement import MAX_MARKERS
 
@@ -338,6 +339,108 @@ def _basename(value):
     value=unquote(value)
     return unicodedata.normalize('NFC',value.replace('\\','/').rsplit('/',1)[-1]).casefold()
 
+SOURCE_SPAN_ERROR='XML의 원본 인·아웃과 타임라인 길이가 달라요. 속도 변경 또는 시간 리매핑을 제거한 컷 버전을 사용하세요.'
+SOURCE_GRID_ERROR='XML 원본 시작 위치를 현재 프로젝트 프레임 단위로 정확히 표현할 수 없어요.'
+SOURCE_BOUND_ERROR='등록된 원본의 프레임 또는 샘플 범위를 XML 편집 구간이 벗어났어요.'
+RELINK_CONFLICT='XML의 원본 경로 이름과 미디어 이름이 서로 다른 등록 파일을 가리켜요.'
+NORMALIZED_TIMING_ERROR='XML 편집 구간을 현재 프로젝트에서 정확히 유지할 수 없어요. 원본 길이와 프레임 위치를 확인하세요.'
+
+
+def _clip_rate(ci,fps):
+    error='소스 프레임 속도가 잘못됐어요.'
+    rates=ci.findall('rate')
+    if len(rates)>1:raise ValueError(error)
+    if rates:
+        for field in ('timebase','ntsc'):
+            nodes=rates[0].findall(field)
+            if len(nodes)>1 or any(n.attrib or len(n) for n in nodes):raise ValueError(error)
+    own_fps=_int(ci.findtext('rate/timebase',str(fps)))
+    ntsc=ci.findtext('rate/ntsc','FALSE').strip().upper()
+    if own_fps is None or not 1<=own_fps<=240 or ntsc not in ('TRUE','1','YES','FALSE','0','NO'):
+        raise ValueError(error)
+    return Fraction(own_fps*1000,1001) if ntsc in ('TRUE','1','YES') else Fraction(own_fps)
+
+
+def _registered_span_limit(asset,lane,source_end):
+    """Use only already registered zero-origin timing metadata, not path checks.
+
+    A clip's XML rate need not be the physical video rate (our exporter also
+    uses the sequence rate); compare rational *seconds*, not frame numbers.
+    Frame counts are declarations unless independently proved at registration.
+    """
+    limits=[]
+    if asset['type']=='video':
+        for key in ('reverseSource','rgbVideoSource'):
+            if key not in asset:continue
+            clock=asset[key]
+            if (type(clock) is not dict or clock.keys()!={'fps','frames'}
+                    or type(clock['fps']) is not int or not 1<=clock['fps']<=240
+                    or type(clock['frames']) is not int or not 1<=clock['frames']<=999_999_999):
+                raise ValueError(SOURCE_BOUND_ERROR)
+            limits.append(Fraction(clock['frames'],clock['fps']))
+        if lane=='audio' and 'reverseAudioSamples' in asset:
+            count=asset['reverseAudioSamples']
+            if type(count) is not int or not 0<count<=999_999_999:raise ValueError(SOURCE_BOUND_ERROR)
+            limits.append(Fraction(count,48000))
+    elif asset['type']=='audio':
+        if 'nativeWavSamples' in asset:
+            count=asset['nativeWavSamples']
+            if type(count) is not int or count<=0:raise ValueError(SOURCE_BOUND_ERROR)
+            limits.append(Fraction(count,48000))
+        if 'aafPcmSource' in asset:
+            clock=asset['aafPcmSource']
+            if type(clock) is not dict or clock.keys()!={'samples'} or type(clock['samples']) is not int or clock['samples']<=0:
+                raise ValueError(SOURCE_BOUND_ERROR)
+            limits.append(Fraction(clock['samples'],48000))
+    if any(source_end>limit for limit in limits):raise ValueError(SOURCE_BOUND_ERROR)
+
+
+def _check_moving_span(ci,asset,lane,fps,linked=False):
+    """Check declared straight-cut source geometry, before creating any clips."""
+    if asset['type']=='image':return  # stills intentionally ignore source time
+    error=LINKED_AUDIO_ERROR if linked else SOURCE_SPAN_ERROR
+    for field in ('start','end','in','out'):
+        nodes=ci.findall(field)
+        if len(nodes)>1 or any(n.attrib or len(n) for n in nodes):raise ValueError(error)
+    # FCP7's explicit timeremap effect cannot be reproduced as an ordinary
+    # straight clip even when the two endpoint spans happen to match.
+    if any((e.text or '').strip().casefold()=='timeremap' for e in ci.findall('filter/effect/effectid')):
+        raise ValueError(error)
+    own=_clip_rate(ci,fps)
+    src=_int(ci.findtext('in','0'))
+    start,end=(_int(ci.findtext(k)) for k in ('start','end'))
+    source_in=Fraction(src)/own
+    length=Fraction(end-start,fps)
+    declared=ci.find('out')
+    if declared is not None:
+        source_out=_int(declared.text)
+        if source_out is None or source_out<=src or Fraction(source_out-src)/own!=length:
+            raise ValueError(error)
+    # Ordinary project storage uses sequence frame positions including
+    # sourceIn. Never silently round a non-integral source start.
+    if (source_in*fps).denominator!=1:raise ValueError(SOURCE_GRID_ERROR)
+    _registered_span_limit(asset,lane,source_in+length)
+
+
+def _timing_snapshot(clips):
+    fields=('trackId','kind','assetId','start','duration','sourceIn')
+    return {c['id']:tuple(c.get(k) for k in fields) for c in clips}
+
+
+def _preserve_timing(result,expected,w,h,fps):
+    if (type(result) is not dict or (result.get('width'),result.get('height'),result.get('fps'))!=(w,h,fps)
+            or type(result.get('clips')) is not list or len(result['clips'])!=len(expected)):
+        raise ValueError(NORMALIZED_TIMING_ERROR)
+    # Check the stored project the same way regardless of native/media route,
+    # not the raw input object (validator may transform or mutate it).
+    try:
+        actual=_timing_snapshot(result['clips'])
+    except (KeyError,TypeError,AttributeError):
+        raise ValueError(NORMALIZED_TIMING_ERROR) from None
+    if actual!=expected or any(type(c.get(k)) not in (int,float) for c in result['clips'] for k in ('start','duration','sourceIn')):
+        raise ValueError(NORMALIZED_TIMING_ERROR)
+
+
 def import_xml(payload,read_asset,validate,verify_linked=None):
     if not isinstance(payload,dict):raise ValueError('유효하지 않은 XML 요청이에요.')
     root=_parse(payload.get('xml'))
@@ -372,6 +475,9 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
         file=files.get(fid,file)
         url=file.findtext('pathurl',''); name=file.findtext('name','') or ci.findtext('name','')
         keys=(_basename(url),_basename(name))
+        by_path,by_name=(names.get(key,set()) for key in keys)
+        if by_path and by_name and not by_path.intersection(by_name):
+            raise ValueError(RELINK_CONFLICT)
         for key in keys:
             choices=names.get(key,set())
             if len(choices)==1:return next(iter(choices))
@@ -386,10 +492,8 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
         start,end,src=(_int(ci.findtext(k,'0' if k=='in' else None)) for k in ('start','end','in'))
         if start is None or end is None or start<0 or end<=start or src is None or src<0 or end>fps*1800:
             raise ValueError('XML의 클립 위치나 길이가 지원 범위를 벗어났어요. 전환이나 중첩을 제거하고 다시 내보내세요.')
-        own_fps=_int(ci.findtext('rate/timebase',str(fps)))
-        if own_fps is None or not 1<=own_fps<=240:raise ValueError('소스 프레임 속도가 잘못됐어요.')
-        own=own_fps*(1000/1001 if _flag(ci,'rate/ntsc','FALSE') else 1)
-        return (start/fps,(end-start)/fps,src/own)
+        own=_clip_rate(ci,fps)
+        return (start/fps,(end-start)/fps,float(Fraction(src)/own))
     for lane,prefix in [('audio','a'),('video','v')]:
         for j,track in enumerate(seq.findall(f'./media/{lane}/track'),1):
             tid=f'{prefix}{j}'
@@ -415,6 +519,7 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
                     continue
                 aid=resolve(ci);asset=refs[aid]
                 kind=asset['type']
+                _check_moving_span(ci,asset,lane,fps,separate and kind=='video' and bool(ci.findall('link')))
                 filters=ci.findall('filter')
                 gain=import_audio_gain(filters) if lane=='audio' and (kind=='audio' or separate and kind=='video') else None
                 if filters and gain is None:warnings['audio-filter' if lane=='audio' else 'video-filter']+=len(filters)
@@ -460,5 +565,8 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
     duration=_int(seq.findtext('duration'),max(round((c['start']+c['duration'])*fps) for c in clips))
     markers=import_point_markers(root,seq,fps,min(fps*1800,duration),warnings)
     used={c['assetId'] for c in clips if 'assetId' in c}
-    return {'project':validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
-        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers)),'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}
+    expected=_timing_snapshot(clips)
+    project=validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
+        tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers))
+    _preserve_timing(project,expected,w,h,fps)
+    return {'project':project,'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}
