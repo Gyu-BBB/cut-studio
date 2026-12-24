@@ -89,3 +89,37 @@ MonoAudioGain 및 MonoAudioDissolve는 그대로입니다.
 오디오 2건의 네이티브 검증 및 AAF 재출력에서 정확한 타이밍을 비교했고,
 전체 길이를 늘리거나 프레임에 맞지 않는 3건을 거절했습니다. 미디어
 렌더링 및 실제 Adobe/Avid 호스트는 시험하지 않았습니다.
+
+### Separate bounded native HTTP acceptance candidate
+
+The opt-in `qa/guarded_aaf_http.py` runs only on Apple Silicon in an owned
+`/private/tmp` disposable worktree with the existing loopback Seatbelt and
+owned-process/resource guards. It requires an explicitly selected, already
+installed owner-private `cut-aaf-qa.* / venv/bin/python` (no installation),
+resolving to the existing Homebrew interpreter. The app's actual AAF parser
+and exporter continue to require pyaaf2 1.7.1. A private synthetic metadata
+catalog holds only two labeled non-playable witness byte files, not registered,
+probed, or decoded media. No browser, FFmpeg, ordinary user project, MCP SDK,
+Adobe host, or render request is used.
+
+The fixed candidate checks the native HTTP AAF export, an actual typed AAF
+mutation adding a 7,680-sample final Sound Filler under a ten-frame 25fps
+composition, read-only check and approved relink plan, explicit save/reopen,
+and re-export with exact integer source/timeline offsets and source lengths.
+Four typed fade/channel routing mutations must be rejected by both check and
+plan routes with fixed reason `offline`. The source witnesses, prior project,
+imported saved project and input AAFs are checked unchanged. The re-export
+uses the canonical implicit blank lane (not the original explicit Filler).
+Only a complete ordered fixed proof, clean process ownership and temp cleanup
+can pass. The pure tests exercise the evidence parser, fixture geometry and
+bounds without launching HTTP, pyaaf2 or any media process. Actual execution
+of this candidate is separate and not claimed by these source tests.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_aaf_http
+
+A separate operator with the existing exact private AAF environment can
+execute the guarded candidate explicitly by setting `CUT_STUDIO_AAF_PYTHON`
+to that private interpreter and `CUT_STUDIO_QA_GUARDED_AAF_HTTP=1`, then running
+`PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_http` in the disposable worktree.
+A guard denial or failed proof is not retried automatically. No media, paths
+of user files, or raw worker/HTTP output appear in the sanitized result.
