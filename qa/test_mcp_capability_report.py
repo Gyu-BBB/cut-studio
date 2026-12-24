@@ -22,7 +22,7 @@ OPEN_MEDIA_FLAGS={
     '--approve-stamp-clone-copy',
     '--approve-brush-dab-add-copy',
     '--approve-still-psd-export',
-    '--approve-three-layer-psd',
+    '--approve-three-layer-psd','--approve-hidden-layer-psd',
     '--approve-brush-dab-remove-copy',
     '--approve-region-rectangle-fill-copy',
     '--approve-aaf-offline-export',
@@ -226,6 +226,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-native-visual-preset-release':('project','clip','v1',rev,'7'),
                 '--approve-native-visual-preset':('project','clip','v1',rev),
                 '--approve-three-layer-psd':('project','0','["'+'1'*64+'","'+'2'*64+'","'+'3'*64+'"]',rev),
+                '--approve-hidden-layer-psd':('project','0','["'+'1'*64+'","'+'2'*64+'","'+'3'*64+'"]',rev),
                 '--approve-still-psd-export':('project','0',json.dumps(['0'*64]),rev),
                 '--approve-srt-export':('project','all_caption_tracks',rev),
                 '--approve-caption-style-copy':('project','v1',rev,'{"font_size_px":64,"x_percent":60,"y_percent":30,"line_spacing_px":17,"color_hex":"#00ff00","alignment":"left"}'),
@@ -429,7 +430,7 @@ class CapabilityReportQA(unittest.TestCase):
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
-                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','export_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain','export_approved_three_layer_psd'}},flag)
+                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','export_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain','export_approved_three_layer_psd','export_approved_hidden_layer_psd'}},flag)
                     if flag!=FLAG:
                         self.assertNotIn(TOOL,observed)
                 gaps={r['area']:r['coverage'] for r in report['coreCoverage']}

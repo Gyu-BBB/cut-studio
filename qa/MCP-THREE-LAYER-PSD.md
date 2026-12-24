@@ -26,3 +26,48 @@ snapshots (all visible, upper muted). Independent decoded layer images,
 bounds, names, visibility and opacity matched exactly for both; whole
 embedded composite was within one 8-bit code value. No user media or
 Photoshop host used; XCH-09 remains partial.
+
+## Explicit separate hidden-layer preservation
+
+The previous/default native visible-only exporter remains unchanged: it
+omits muted layers entirely, including their pixel data. The new separate
+exact authorization
+`--approve-hidden-layer-psd PROJECT FRAME SOURCE_SHA256_JSON REVISION`
+exposes only `preview_approved_hidden_layer_psd` and
+`export_approved_hidden_layer_psd` in addition to default read-only tools.
+**Hidden pixels remain recoverable in this file; this is not redaction.**
+The preview explicitly reports this fact without reading PNG bytes.
+Ordinary browser export does not receive or write hidden visibility flags.
+
+This optional private output is restricted to the already approved strict
+three registered binary-alpha PNGs on a 1280×720 frame, exactly one
+explicit boolean-muted active ordinary raster track and two visible ones,
+integer placement, native pixel scale, opacity 25/50/75/100%, no effects,
+masks, adjustment, privacy mosaic or arbitrary source paths. All three
+source digests, exact saved revision, private folders and original
+sidecars/files remain guarded; no arbitrary or inactive hidden content is
+added. The encoder writes source alpha and the PSD byte opacity separately
+for all three raster layers, marking the muted layer with bit 1 of the layer
+record flags (= 2, hidden) as defined in the [Adobe Photoshop File Formats
+Specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+Layer records. The embedded RGB composite excludes the muted layer entirely.
+The output is a one-time private owner-only file and never auto-shared.
+
+`PYTHONPATH=.:qa python -B -m unittest qa.test_mcp_hidden_layer_psd`
+uses only synthetic PNG data and official local SDK, no external rendering
+or user media. An independent raw PSD record/plane decoder verifies the
+hidden 160×90 blue raster flag=2, original alpha plane 255, opacity=191,
+correct RGB bytes and bounds. Visible red/green overlap is independently
+calculated for every one of 921,600 embedded composite pixels. The ordinary
+export emits two visible records only and its full embedded composite
+matches the hidden-layer output exactly. Existing PSD raster import reads
+all three and verifies the hidden layer remains hidden with its independent
+opacity and exact original pixel payload. Wrong, stale or changed
+approvals, hidden source digest changes, malformed muted value, missing
+muted layer, unknown path, duplicate export and visibility shape are
+refused; original project and files remain unchanged.
+
+This verifies an explicit bounded editable hidden-raster export and
+reimport with raw-format evidence, not Photoshop host editing, arbitrary
+hidden layer/effect/transform compatibility or general native UI support.
+XCH-09 remains partial.

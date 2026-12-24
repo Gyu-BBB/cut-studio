@@ -113,7 +113,7 @@ def channel_rows(f,rgba,width,box,channel):
         f.write(rgba[start:stop:4].tobytes())
 
 
-def encode(f,width,height,composite,layers,upper_blend=None,opacities=None,*,profile=None):
+def encode(f,width,height,composite,layers,upper_blend=None,opacities=None,*,profile=None,visibilities=None):
     """Layers are supplied bottom-to-top; enumerate and emit Photoshop's top-down order."""
     if not (1 <= len(layers) <= MAX_LAYERS):
         raise ValueError('At least one visual layer is required.')
@@ -126,6 +126,9 @@ def encode(f,width,height,composite,layers,upper_blend=None,opacities=None,*,pro
     if opacities is not None and (upper_blend is not None or len(opacities)!=len(layers)
             or any(type(v) is not int or not 0<=v<=255 for v in opacities)):
         raise ValueError('Invalid PSD layer opacity.')
+    if visibilities is not None and (upper_blend is not None or type(visibilities) is not list
+            or len(visibilities)!=len(layers) or any(type(v) is not bool for v in visibilities)):
+        raise ValueError('Invalid PSD layer visibility.')
     descriptors=[]
     channel_total=0
     for i,(name,rgba) in enumerate(reversed(layers)):
@@ -135,7 +138,10 @@ def encode(f,width,height,composite,layers,upper_blend=None,opacities=None,*,pro
         extra=bytes(8)+label_bytes(name) # no per-layer mask, default blending ranges
         chans=b''.join(struct.pack('>hI',chan,length) for chan in (0,1,2,-1))
         opacity=opacities[-i-1] if opacities is not None else 255
-        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIM'+key+bytes((opacity,0,0,0))+SIZE.pack(len(extra))+extra
+        # Adobe PSD layer record flag bit 1 means hidden. No browser snapshot
+        # input accepts visibility; only the explicit approved hidden export uses this.
+        flag=2 if visibilities is not None and not visibilities[-i-1] else 0
+        descriptor=struct.pack('>iiiiH',top,left,bottom,right,4)+chans+b'8BIM'+key+bytes((opacity,0,flag,0))+SIZE.pack(len(extra))+extra
         descriptors.append((descriptor,box,rgba))
         channel_total+=length*4
     unpadded=2+sum(len(rec) for rec,_,_ in descriptors)+channel_total
