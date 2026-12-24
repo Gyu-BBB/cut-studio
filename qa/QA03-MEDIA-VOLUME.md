@@ -579,3 +579,51 @@ checkpoint remained unchanged. No fresh 4K encode was asserted.
 The full integrated regression ran 861 tests, 858 passed/3 skipped; two
 existing pinned PSD negatives then passed independently (860 unique tests
 passed/one optional fixture skipped).
+
+### Pure planning and certificate ledger for the 600-second neutral benchmark
+
+`qa/long_chunk_plan.py` implements the next long-run data contract, separate
+from the native three-second workbench and ordinary renderer. It accepts only
+the exact 50 distinct, neutral contiguous 12-second, 320×180 CFR/AAC full
+sources on a 3840×2160/30 project. Exact saved bytes, chronological asset
+registration/media SHA-256 and byte sizes, and an implementation/toolchain
+configuration SHA-256 supplied by the caller bind the plan. It allocates 600
+one-second windows (the duration proven in the isolated short experiment),
+with exact source frame ranges, global frame/tick/sample coordinates, and
+fixed safe part names. No 50-source in-memory media staging or unbounded
+output size is implied.
+
+The immutable ordered ledger requires actual independent source/range and
+one-second output observations supplied by a future executor: byte hashes,
+30 HEVC frame/packet positions and first keyframe, identical stream/extradata
+signature, display-order decoded YUV MD5 and color observations. It rejects
+noncontiguous/foreign-plan certificates, source/range mismatch, changed
+parts, stream incompatibility, wrong clock, and cumulative output exceeding
+the existing 256 MiB limit; each part remains limited to 16 MiB. Canonical
+state reopen requires the exact independently retained SHA-256. The ledger
+stores compact per-window observation hashes rather than unbounded probe
+JSON. Final preparation requires every certified part in order, and the
+streaming final validator requires every global window, the exact 18,000
+video packets/frames, 28,800,000 declared audio samples, exact whole decoded
+PCM digest/count against the independent continuous 48 kHz stereo reference,
+and a bounded output size. These are validation functions over supplied
+observations, not media execution or proof of their provenance.
+
+`PYTHONPATH=.:qa python3 -B -m unittest qa.test_long_chunk_plan -v` passed
+seven pure tests, including all 600 synthetic metadata ledger entries and
+final observation windows, source/goal/config rebinding, stale/hash tamper,
+skipped/reordered/modified ranges and frames, cumulative size, final counts
+and PCM checks. No media, process sampling, actual HEVC render, or live app
+was used.
+
+**Still required:** guarded long native executor capable of one certified
+source-range render without decoding 49 other sources or retaining prior
+chunks in staging; authoritative per-source CFR/AAC input verification;
+transactional private checkpoint lease and durable manifest plus actual
+per-window output proof. The legacy short-route 16 MiB final and 96 MiB
+staging limits cannot directly serve a 600-second final mux. A separate
+guarded streaming concat/continuous audio executor with the existing long
+QA output ceiling and chunk/window validation is needed; do not enlarge or
+weaken the short guard. In particular 600 independent 1s encode sessions,
+header compatibility, total encoded size and continuous AAC parity have
+not been measured. QA03 remains partial.
