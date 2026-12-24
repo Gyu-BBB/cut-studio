@@ -294,3 +294,20 @@ marker, source pin, no-audio, resource and sandbox checks remain
 unchanged. This correction has not been executed against media.
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_kdenlive_fixture_prepare
+
+#### Actual fixed fixture proof and host preflight result
+
+The corrected ordinary MP4 writer and exact FFprobe auxiliary schema gate
+completed on Apple Silicon. Both independently verified silent H.264 sources
+have 12 frames at 1280×720/30 fps; decoder PTS 0–11000 inclusive at 1000 ticks
+per frame (time base 1/30000), no audio streams, exact per-frame distinguishing
+marker/background sample bounds and unchanged copied-runtime file pins. A
+private pinned witness was emitted. This is an actual source preparation
+proof, not a Kdenlive host acceptance.
+
+In a separate guarded native verify-only invocation against those verified
+sources and the pinned existing application, the signature child stopped with
+exit status -6 (`childBlocked`) before Kdenlive native verification. Owned
+process cleanup was confirmed, and private scratch was retained. No Kdenlive
+binary launch, native verify acceptance, rendering, GUI or OTIO import was
+confirmed. No broader policy fallback or retry was performed.
