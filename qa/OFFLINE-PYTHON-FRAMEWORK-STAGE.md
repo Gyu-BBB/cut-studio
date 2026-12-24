@@ -135,3 +135,7 @@ The focused mock tests now include exact extra/missing signed-artifact
 comparison, path redaction/caps, unchanged exit1 outcome, owned private stage
 cleanup and source byte preservation. These mock results do not establish
 that an additional real signer artifact is safe or valid.
+
+### Actual private version-root static confirmation
+
+An actual installed CPython 3.13.3 plan selected 2,381 files, 85 native images including 77 extension modules, and 64,208,562 input bytes. The first stage failed closed on the exact root code-signature resources. The corrected inside-out signer produced an owner-private version root with 2,388 output files, 85 native images, 64,568,940 output bytes. Strict native, embedded app, detached version-root and root library verification plus slot -3 binding and adjacent private receipt verification passed. The copied interpreter was not executed; complete standard framework bundle, runtime/imports, clean-Mac installation and redistribution rights remain unverified. No copied files or receipt are published.
