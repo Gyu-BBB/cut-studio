@@ -1168,6 +1168,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
         audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
+        if encoding_plan is not None:
+            encode_policy.require_h264_scope(project,encoding_plan.policy,export_format,output_fps=output_fps,
+                output_dimensions=output_dimensions,loudness_target=loudness_target,isolated=isolated_assets is not None)
         interpolated=not audio_only and any(c.get('frameInterpolation') for c in project['clips'])
         if interpolated:
             clip_retime.validate_interpolation_output(export_format,output_fps,project['fps'],isolated=isolated_assets is not None)
@@ -2495,7 +2498,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     jobs=[{k:job[k] for k in ('renderFormat','encoderCodec','encoderPath','state') if k in job}
                           for job in TASKS.values()]
-                return self.payload(200,hardware_diagnostics.report(FFMPEG,EXPORT_PROFILES,jobs,encode_policy.SOFTWARE_HEVC))
+                return self.payload(200,hardware_diagnostics.report(FFMPEG,EXPORT_PROFILES,jobs,encode_policy.SOFTWARE_HEVC,encode_policy.H264_HARDWARE))
             if route=='/api/encode-policy':
                 q=parse_qs(pieces.query)
                 form=q.get('format',['mp4'])[0]
@@ -3367,6 +3370,10 @@ class Handler(BaseHTTPRequestHandler):
                         write_json(path,d)
                     return self.payload(200,{'project':d})
                 export_format=request.get('exportFormat','mp4')
+                # Special preset lanes below never reinterpret an explicit H.264 hardware request.
+                if request.get('encodeAcceleration')==encode_policy.H264_POLICY and (
+                        export_format!='mp4' or self.path not in ('/api/render','/api/render-range')):
+                    raise ValueError(encode_policy.ERRORS['h264HardwareOnlyMp4'])
                 measure_program=request.get('measureProgramLoudness',False)
                 measure_track=request.get('measureTrackLoudness')
                 if measure_track is not None and (not cleanid(measure_track) or export_format!=audio_stems.PRESET or
@@ -3428,6 +3435,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:raise ValueError(png_sequence.msg(export_format,str(exc))) from exc
                 peak=loudness_export.peak_limit(request.get('loudnessPeak'),target)
                 policy=encode_policy.check_policy(request.get('encodeAcceleration','auto'))
+                encode_policy.require_h264_scope(d,policy,export_format,output_fps=output_fps,
+                    output_dimensions=output_dimensions,loudness_target=target)
                 plan=None
                 if export_format in png_sequence.PRESETS:png_sequence.plan(region,d['width'],d['height'],export_format)
                 elif not audio_only:

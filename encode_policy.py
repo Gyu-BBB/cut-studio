@@ -3,7 +3,14 @@
 from dataclasses import dataclass
 from hardware_diagnostics import media_encoder
 
-POLICIES=frozenset(('auto','preferHardware','off'))
+H264_POLICY='h264Hardware'
+POLICIES=frozenset(('auto','preferHardware','off',H264_POLICY))
+# Hardware-only target bitrate, not an x264 CRF/preset substitution.
+H264_HARDWARE=(
+    '-c:v','h264_videotoolbox','-allow_sw','0','-profile:v','high',
+    '-b:v','8000k','-tag:v','avc1','-c:a','aac','-b:a','192k','-movflags','+faststart',
+)
+H264_SCOPE='H.264 하드웨어는 일반 SDR 가로 720p/1080p 30fps MP4 내보내기만 지원해요. 해상도/FPS 변환, HDR, 고급 리타임, 제목·외부 효과 및 음량 정상화는 이 경로에서 지원하지 않아요.'
 SOFTWARE_HEVC=(
     '-c:v','libx265','-threads','4','-preset','fast','-crf','21','-profile:v','main',
     '-x265-params','pools=2:frame-threads=2:log-level=error',
@@ -15,6 +22,9 @@ ERRORS={
     'softwareUnverified':'소프트웨어 HEVC 인코더를 확인하지 못해 내보내지 않았어요.',
     'noHevcPath':'이 FFmpeg에 확인된 HEVC 인코더가 없어요.',
     'formatEncoderMissing':'이 FFmpeg에 선택한 영상 형식의 인코더가 없어요.',
+    'h264HardwareOnlyMp4':'H.264 하드웨어는 일반 MP4 형식에서만 선택할 수 있어요.',
+    'h264HardwareUnverified':'FFmpeg의 H.264 VideoToolbox 인코더 목록을 확인하지 못했어요.',
+    'h264HardwareUnavailable':'이 FFmpeg에 H.264 VideoToolbox 인코더가 없어요.',
 }
 
 
@@ -47,6 +57,11 @@ def choose(export_format,policy,default_args,listed):
         return Plan(policy,tuple(),code,code)
     def route(args,reason):
         return Plan(policy,tuple(args),reason)
+    if policy==H264_POLICY:
+        if export_format!='mp4':return denied('h264HardwareOnlyMp4')
+        if listed is None:return denied('h264HardwareUnverified')
+        if 'h264_videotoolbox' not in listed:return denied('h264HardwareUnavailable')
+        return route(H264_HARDWARE,'h264VideoToolbox')
     if export_format!='hevc':
         codec,_=media_encoder(default_args)
         if codec and listed is not None and codec not in listed:
@@ -63,3 +78,39 @@ def choose(export_format,policy,default_args,listed):
     if 'libx265' in listed:
         return route(SOFTWARE_HEVC,'autoSoftware')
     return denied('noHevcPath')
+
+
+def require_h264_scope(project, policy, export_format, *, output_fps=None,
+                       output_dimensions=None, loudness_target=None, isolated=False):
+    """Check the first explicit hardware scope using server-validated project data.
+
+    Existing software paths remain available as a separate user choice. Reject
+    special cases before scheduling or launching a hardware encoder; never
+    silently revise the requested format, frame rate, output size, or encoder.
+    """
+    if policy!=H264_POLICY:return
+    if export_format!='mp4':raise ValueError(ERRORS['h264HardwareOnlyMp4'])
+    if (isolated or output_fps is not None or output_dimensions is not None or loudness_target is not None
+            or (project.get('width'),project.get('height')) not in ((1280,720),(1920,1080))
+            or project.get('fps')!=30 or project.get('stillWorkingColor')):
+        raise ValueError(H264_SCOPE)
+    assets={a['id']:a for a in project.get('assets',())}
+    picture=False
+    for clip in project.get('clips',()):
+        if (clip.get('kind') not in ('image','video','audio') or
+                clip.get('ratePercent',100)!=100 or clip.get('freezeAt') is not None or
+                any(clip.get(key) for key in ('speedCurve','reverseVideo','reverseAudio',
+                    'frameInterpolation','maskSourceSpan','frei0rStillInvert','frei0rVideoInvert','frei0rSeatbeltSourceSha256'))):
+            raise ValueError(H264_SCOPE)
+        if clip['kind'] not in ('image','video'):continue
+        picture=True
+        asset=assets.get(clip.get('assetId'),{})
+        if asset.get('type')!=clip['kind'] or asset.get('nativeHdr10') or asset.get('colorConversion'):
+            raise ValueError(H264_SCOPE)
+        if clip['kind']=='video':
+            color=asset.get('sourceColor') or {}
+            if (color.get('pix_fmt') not in ('yuv420p','yuvj420p','nv12')
+                    or color.get('color_transfer') in ('smpte2084','arib-std-b67')
+                    or color.get('color_primaries')=='bt2020'):
+                raise ValueError(H264_SCOPE)
+    if not picture:raise ValueError(H264_SCOPE)

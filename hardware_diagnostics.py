@@ -42,18 +42,19 @@ def media_encoder(args):
     codec=value('-c:v')
     if codec in ('libx264','libx265','prores_ks'):
         return codec,'software'
-    if codec=='hevc_videotoolbox':
+    if codec in ('hevc_videotoolbox','h264_videotoolbox'):
         return codec,'videotoolbox-nosw' if value('-allow_sw')=='0' else 'videotoolbox'
     return None,'unknown'
 
 
-def report(ffmpeg,profiles,jobs,software_hevc=None):
+def report(ffmpeg,profiles,jobs,software_hevc=None,hardware_h264=None):
     listed=build_encoders(ffmpeg)
     outputs={}
     for name,(_,_,opts) in profiles.items():
         codec,path=media_encoder(opts)
         build='unknown' if listed is None or not codec else 'listed' if codec in listed else 'not-listed'
-        recent=next((item.get('state') for item in reversed(jobs) if item.get('renderFormat')==name),None)
+        recent=next((item.get('state') for item in reversed(jobs) if item.get('renderFormat')==name
+                     and (name!='mp4' or item.get('encoderCodec')!='h264_videotoolbox')),None)
         completed=any(item.get('renderFormat')==name and item.get('state')=='complete' and
                       item.get('encoderPath')==path and item.get('encoderCodec')==codec
                       for item in jobs)
@@ -65,5 +66,11 @@ def report(ffmpeg,profiles,jobs,software_hevc=None):
         hardware=[j for j in jobs if j.get('renderFormat')=='hevc' and j.get('encoderCodec')!=codec]
         outputs['hevc']['lastState']=hardware[-1]['state'] if hardware else 'none'
         outputs['hevcSoftware']=dict(encoder=codec,path=path,build=build,
+            lastState=matches[-1]['state'] if matches else 'none',completed=any(j['state']=='complete' for j in matches))
+    if hardware_h264:
+        codec,path=media_encoder(hardware_h264)
+        build='unknown' if listed is None else 'listed' if codec in listed else 'not-listed'
+        matches=[j for j in jobs if j.get('renderFormat')=='mp4' and j.get('encoderCodec')==codec and j.get('encoderPath')==path]
+        outputs['mp4Hardware']=dict(encoder=codec,path=path,build=build,
             lastState=matches[-1]['state'] if matches else 'none',completed=any(j['state']=='complete' for j in matches))
     return {'profiles':outputs}

@@ -27,8 +27,12 @@ def codec_args(default,rates):
     video,audio=rates
     settings=list(default)
     if video is not None:
-        i=settings.index('-crf')
-        settings[i:i+2]=['-b:v',f'{video}k']
+        # The explicit hardware path already has a target bitrate, not CRF.
+        if settings[settings.index('-c:v')+1]=='h264_videotoolbox':
+            settings[settings.index('-b:v')+1]=f'{video}k'
+        else:
+            i=settings.index('-crf')
+            settings[i:i+2]=['-b:v',f'{video}k']
     if audio is not None:
         settings[settings.index('-b:a')+1]=f'{audio}k'
     return tuple(settings)

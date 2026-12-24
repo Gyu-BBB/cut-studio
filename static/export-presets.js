@@ -2,7 +2,7 @@
   'use strict';
   const kind='cut-studio-export-preset', key='cut-studio-export-presets-v1', limit=40, maxBytes=8192;
   const formats=['mp4','hevc','prores422','prores4444Alpha'];
-  const policies=['auto','preferHardware','off'];
+  const policies=['auto','preferHardware','off','h264Hardware'];
   const words={
     ko:{heading:'내보내기 프리셋',hint:'영상 형식, 출력 해상도와 FPS, 인코더, 지원 비트레이트와 음량을 저장합니다.',name:'프리셋 이름',choose:'저장된 프리셋 선택',save:'현재 설정 저장',load:'불러오기',remove:'삭제',download:'프리셋 파일 받기',import:'프리셋 파일 열기',saved:'프리셋을 저장했어요.',loaded:'설정을 불러왔어요. 적용 버튼을 눌러 사용하세요.',deleted:'프리셋을 삭제했어요.',duplicate:'같은 이름의 프리셋이 있어요. 다른 이름을 사용하세요.',nameError:'이름은 제어 문자 없이 1~64자로 입력하세요.',limit:'프리셋은 최대 40개까지 저장할 수 있어요.',storage:'이 브라우저에 프리셋을 저장할 수 없어요. 파일로 받을 수 있습니다.',invalid:'유효한 컷 스튜디오 프리셋 파일이 아니에요.',unsupported:'지원하지 않는 프리셋 버전이나 옵션이 있어요. 설정을 변경하지 않았어요.',epr:'Adobe .epr 파일은 지원하지 않아요. 옵션을 임의로 바꾸지 않았어요.',large:'프리셋 파일은 8KB 이하여야 해요.'},
     en:{heading:'Export presets',hint:'Save the format, resolution, frame rate, encoder, supported bitrates and loudness.',name:'Preset name',choose:'Choose a saved preset',save:'Save current settings',load:'Load',remove:'Delete',download:'Download preset file',import:'Open preset file',saved:'Preset saved.',loaded:'Settings loaded. Use Apply to activate them.',deleted:'Preset deleted.',duplicate:'A preset with this name already exists. Choose another name.',nameError:'Use 1–64 characters without control characters.',limit:'You can save up to 40 presets.',storage:'Browser storage is unavailable. You can still download a file.',invalid:'This is not a valid Cut Studio preset file.',unsupported:'Unsupported preset version or option. Settings were not changed.',epr:'Adobe .epr files are not supported. Settings were not changed.',large:'Preset files must be 8 KB or smaller.'}
@@ -14,7 +14,7 @@
   const expandedKeys=['format','encodeAcceleration','videoBitrateKbps','audioBitrateKbps','loudnessTarget','loudnessPeak'];
   function preset(name,format,encodeAcceleration,extra=null){
     if(typeof name!=='string'||name.trim().length<1||name.trim().length>64||/[\u0000-\u001f\u007f]/u.test(name))fail('nameError');
-    if(!formats.includes(format)||!policies.includes(encodeAcceleration))fail('unsupported');
+    if(!formats.includes(format)||!policies.includes(encodeAcceleration)||(encodeAcceleration==='h264Hardware'&&format!=='mp4'))fail('unsupported');
     if(!extra)return {kind,version:1,name:name.trim(),settings:{format,encodeAcceleration}};
     const {videoBitrateKbps:v,audioBitrateKbps:a,loudnessTarget:t,loudnessPeak:p,outputFps:fps,outputSize:size}=extra;
     if(fps!==undefined&&!(size!==undefined&&fps===null)&&!frameRates.includes(fps))fail('unsupported');
@@ -23,6 +23,7 @@
     if(v!==null&&(format!=='mp4'||!Number.isInteger(v)||v<500||v>80000))fail('unsupported');
     if(a!==null&&(!['mp4','hevc'].includes(format)||!bitrates.includes(a)))fail('unsupported');
     if(t===null?p!==null:!targets.includes(t)||!peaks.includes(p))fail('unsupported');
+    if(encodeAcceleration==='h264Hardware'&&((fps!==undefined&&fps!==null&&fps!==30)||(size!==undefined&&!['1280x720','1920x1080'].includes(size))||t!==null))fail('unsupported');
     const settings={format,encodeAcceleration,videoBitrateKbps:v,audioBitrateKbps:a,loudnessTarget:t,loudnessPeak:p};
     if(fps!==undefined||size!==undefined)settings.outputFps=fps??null;
     if(size!==undefined)settings.outputSize=size;
