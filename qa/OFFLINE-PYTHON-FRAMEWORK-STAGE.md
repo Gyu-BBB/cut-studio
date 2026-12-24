@@ -73,3 +73,34 @@ accepted, original native/data files remain unchanged, approval/source-plan
 mismatch rejected before writes, existing destination preserved, and rewrite,
 sign, unexpected signature file or signature symlink failures clean up only
 the new owned stage. Fake signer tests are not real macOS signing proof.
+
+## Inventory mismatch diagnostics (no acceptance change)
+
+A real private framework stage attempt using the accepted exact source plan
+reached post-sign inventory comparison but returned `unexpected file generated
+by framework staging/signing`, exit 1. Its new private destination was cleaned;
+the existing plan/status JSON remained. Read-only inspection of the original
+installed embedded app showed the expected single `Contents/_CodeSignature/CodeResources`
+signature resource. No evidence identified the actual generated/missing path
+in the failed copied stage, so no new signing artifact has been admitted.
+
+The stage now reports `inventoryDiagnostic` on an exact inventory mismatch,
+with fixed phase (`copied-before-signing`, `signed-framework-inventory`, or
+`final-inventory`), expected/observed directory and file counts, and separate
+unexpected/missing path groups. Each path group is bounded to 12 sorted
+safe relative names (at most 160 characters each); unknown root members,
+unusual characters, invalid/absolute paths and long names are redacted,
+additional counts retained. No file contents, original source path or
+private destination prefix is returned. The same inventory equality, strict
+member owner/mode/link checks, signing verification and receipt requirements
+remain in force. An unexpected item still blocks the stage before signature
+verification and receipt creation, and only the new failed destination is
+removed. No automatic retry, artifact allowlist extension or actual copied
+framework stage was performed while preparing this diagnostic. A subsequent
+explicit quiet attempt can identify the actual generated path before any
+separate narrowly justified change is considered.
+
+The focused mock tests now include exact extra/missing signed-artifact
+comparison, path redaction/caps, unchanged exit1 outcome, owned private stage
+cleanup and source byte preservation. These mock results do not establish
+that an additional real signer artifact is safe or valid.
