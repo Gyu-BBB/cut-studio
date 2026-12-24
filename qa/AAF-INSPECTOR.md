@@ -155,3 +155,38 @@ decoding, rendering, browser, MCP and Adobe/Avid host were not newly verified.
 등록 원본 조회 전 거절되며, 입력 AAF 바이트는 변경하지 않았습니다.
 실제 미디어 등록/렌더링, 브라우저/HTTP, MCP 실행 및 Adobe/Avid 호스트는
 이 시험 범위에 포함하지 않습니다.
+
+### Separate guarded native direct AAF HTTP witness candidate
+
+A separate `CUT_STUDIO_QA_GUARDED_AAF_DIRECT_HTTP=1` opt-in selects only
+`qa/guarded_aaf_direct_http.py` and its fixed fixture. The original trailing
+Filler profile and proof fields are unchanged and cannot satisfy the direct
+profile (or vice versa). It uses the same existing private AAF interpreter,
+loopback Seatbelt, owned process group, idle/resource limits, and private
+metadata-only witness catalog. No browser, media registration/decoding,
+render, Adobe/Avid or MCP execution is permitted by this test scope.
+
+The fixture authors a 25fps locator-free AAF independently of the app's
+exporter: direct Picture/Sound SourceClips, fixed synthetic MasterMob and
+SourceMob UMIDs, non-default original slot numbers, distinct source ranges,
+zero relative timeline offsets and a separate NDF origin of 250 frames.
+The native check and approved relink preview must be read-only. Save/reopen
+must retain two exact native clips, reference IDs and slots, and the origin.
+The explicit reference-preserving native export must have the same integer
+clocks and reference chain; a separate typed pyaaf2 oracle checks canonical
+one-item Sequence wrappers, leaf spans and absent locators. Six independently
+authored malformed fade/routing/range/alignment/origin/zero-length variants
+must fail both native check and plan. Input AAFs, source witness and prior/new
+saved project inventory are hash-checked unchanged. Success requires the
+fixed ordered evidence plus verified owned process/temp cleanup.
+
+Pure evidence/geometry/profile/syntax tests (no native, AAF worker, or media
+launch):
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_aaf_http qa.test_guarded_aaf_direct_http
+
+An operator may execute the distinct bounded candidate only from a disposable
+worktree using the existing exact owner-private pyaaf2 interpreter, setting
+`CUT_STUDIO_AAF_PYTHON` and `CUT_STUDIO_QA_GUARDED_AAF_DIRECT_HTTP=1`, then
+`PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_direct_http`. No automatic retry.
+The source/pure tests do not establish an actual HTTP acceptance result.
