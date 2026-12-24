@@ -311,3 +311,36 @@ exit status -6 (`childBlocked`) before Kdenlive native verification. Owned
 process cleanup was confirmed, and private scratch was retained. No Kdenlive
 binary launch, native verify acceptance, rendering, GUI or OTIO import was
 confirmed. No broader policy fallback or retry was performed.
+
+Both captured signature streams were empty. Review of the conventional codesign
+verify invocation and retained policy yielded no concrete invocation defect;
+the cause remains unidentified.
+
+The read-only independent frame schedule test reconstructs the expected
+output marker coordinates directly from the native XML track and
+inclusive source ranges using a separate decimal frame clock. It checks
+six blank timeline frames (black background route), nine video frames
+with the following source/color marker centres in pixels, the exact
+video lane/audio-hide route, and stock composite track binding:
+
+    black black black red288 red384 red480 red576
+    black black black blue192 blue288 blue384 red768 red864
+
+The pure mutation cases reject changed gap/trim, background, lane hiding,
+tractor duration, source image enablement and composite routing. An
+optional explicitly SHA-pinned retained artifact test additionally
+rebuilds the exact native project from the previous independently
+verified source witness through the actual Cut Studio OTIO functions,
+compares native bytes exactly, verifies the predicted marker schedule,
+and rechecks source/witness/project pins. Both tests passed using the
+actual retained synthetic data and exact empty template. The schedule is
+an XML/source-fixture prediction, not a decoded output or Kdenlive
+observation. It neither establishes host acceptance nor closes QA05.
+
+    CUT_STUDIO_QA_KDENLIVE_EMPTY_TEMPLATE="<pinned blank template>" \
+      CUT_STUDIO_QA_KDENLIVE_RETAINED_ROOT="<owned synthetic fixture root>" \
+      CUT_STUDIO_QA_KDENLIVE_RETAINED_RED="<exact SHA>" \
+      CUT_STUDIO_QA_KDENLIVE_RETAINED_BLUE="<exact SHA>" \
+      CUT_STUDIO_QA_KDENLIVE_RETAINED_WITNESS="<exact SHA>" \
+      CUT_STUDIO_QA_KDENLIVE_RETAINED_PROJECT="<exact SHA>" \
+      PYTHONPATH=.:qa python3 -B -m unittest qa.test_kdenlive_native_marker_schedule
