@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -173,6 +174,18 @@ def build(root,target):
 def checked(source):
     if not source.is_file() or source.is_symlink() or not 0<source.stat().st_size<=MAX_TOTAL:
         raise ValueError('Supply a bounded, ordinary source deployment file.')
+    # Preserve existing archive validation while permitting a caller to
+    # validate a single already pinned, immutable bytes snapshot.
+    return _checked_zip(source)
+
+
+def checked_bytes(body):
+    if type(body) is not bytes or not 0<len(body)<=MAX_TOTAL:
+        raise ValueError('Supply a bounded, ordinary source deployment file.')
+    return _checked_zip(io.BytesIO(body))
+
+
+def _checked_zip(source):
     with zipfile.ZipFile(source,'r') as z:
         infos=z.infolist()
         if not 1<=len(infos)<=MAX_ENTRIES or sum(i.file_size for i in infos)>MAX_TOTAL:

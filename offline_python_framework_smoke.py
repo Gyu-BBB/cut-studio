@@ -17,7 +17,7 @@ import offline_python_framework_plan as framework
 import offline_python_framework_stage as stage
 from offline_python_home import MAX_BYTES, MAX_FILES, DYNLOAD
 from offline_runtime_manifest import need, fields, fingerprint, HEX
-from offline_private_runtime_smoke import owned_dir, owned_file, guard_checkpoint, SmokeGuardBlocked
+from offline_private_runtime_smoke import owned_dir, owned_file, guard_checkpoint, SmokeGuardBlocked, evidence_binding
 
 FORMAT='cut-studio.private-cpython-framework-smoke-v1'
 EXECUTABLES=(framework.STUB,framework.APP)
@@ -221,7 +221,7 @@ def smoke(root,plan_file,plan_pin,receipt_pin,denied,*,approve=False):
         need(reports[0]['version']==reports[1]['version'] and reports[0]['origins']==reports[1]['origins'],'copied stub and embedded interpreter runtime differs')
         verify_static(root,plan_file,plan_pin,receipt_pin)
         return {'format':FORMAT,'status':'private_copied_cpython_framework_smoke_verified','pythonVersion':reports[0]['version'],
-                'stub':reports[0],'embedded':reports[1],'nativeImportsVerified':len(NATIVE_MODULES),
+                'evidenceBinding':evidence_binding(plan_pin,receipt_pin,denied,root),'stub':reports[0],'embedded':reports[1],'nativeImportsVerified':len(NATIVE_MODULES),
                 'pinnedFilesUnchanged':True,'legacyRootsDenyPolicy':True,'runtimeExecuted':True,
                 'frameworkPathRuntimeVerified':True,'completeFrameworkBundleSignatureVerified':False,
                 'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}

@@ -54,6 +54,21 @@ class SmokeGuardBlocked(ValueError):
                        'sample':cleaned,'sampleAvailable':cleaned is not None}
 
 
+def evidence_binding(plan_pin,receipt_pin,roots,runtime):
+    """Bind success evidence to exact supplied private records and deny policy.
+
+    This is not a signature; consumers still require an operator-approved
+    exact report digest and fresh independent validation of inputs.
+    """
+    need(all(isinstance(v,str) and HEX.fullmatch(v) for v in (plan_pin,receipt_pin)),'exact evidence pins required')
+    canonical=[str(p) for p in roots]
+    need(1<=len(canonical)<=8 and len(set(canonical))==len(canonical),'explicit legacy deny roots required')
+    digest=hashlib.sha256(json.dumps(sorted(canonical),ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    root=reloc.canonical(runtime)
+    need(root==root.resolve(strict=True),'exact canonical private runtime root required')
+    return {'planSha256':plan_pin,'receiptSha256':receipt_pin,'legacyDenyRootsSha256':digest,
+            'runtimeRootSha256':hashlib.sha256(str(root).encode()).hexdigest()}
+
 def guard_checkpoint(scratch,stage,phase,child=None):
     need(stage in STAGES and phase in GUARD_PHASES,'unknown private smoke guard checkpoint')
     try:sample=guard.sample(scratch,child)
@@ -276,7 +291,7 @@ def smoke(root,plan_file,plan_pin,receipt_pin,legacy_roots,*,approve=False):
         need(outside.read_bytes()==b'owned synthetic unrelated-file sentinel','unrelated witness changed')
         verify_static(root,plan_file,plan_pin,receipt_pin)
         return {'format':FORMAT,'status':'private_copied_ffmpeg_pair_smoke_verified','ffmpegVersion':versions['ffmpeg'][0],
-                'privateGplBuild':True,'version3Build':versions['ffmpeg'][2],'silentVideo':proof,'redPixelDecodeVerified':True,
+                'evidenceBinding':evidence_binding(plan_pin,receipt_pin,roots,root),'privateGplBuild':True,'version3Build':versions['ffmpeg'][2],'silentVideo':proof,'redPixelDecodeVerified':True,
                 'legacyRootsDenyPolicy':True,'unrelatedReadDenied':True,'ownedLoopbackNetworkDenied':True,'noFileWriteAllowedPolicy':True,
                 'relocatedPinsUnchanged':True,'copiedRuntimeExecuted':True,'independentPythonVerified':False,
                 'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}
