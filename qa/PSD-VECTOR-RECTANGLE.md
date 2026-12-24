@@ -197,3 +197,36 @@ source, prior project or inventory. Kernel loopback and owned process/temp
 cleanup were verified. This is only the bounded solid raster plus visible
 editable rectangle pair; browser/render, Photoshop host and broader MCP
 PSD import were not verified.
+
+### Native exact tight raster bounds
+
+The ordinary native vector rectangle route additionally accepts an RGB8
+uncompressed top raster record with its bounds **exactly equal** to the
+whole-pixel document-relative vector path, rather than requiring a
+document-size record. This is enabled in native one-layer and two-layer
+solid-background input only. The strict existing exact MCP reader remains
+full-canvas single-layer only; even a tight file within its byte limit is
+refused. No generic PSD, compressed raster, subpixel/curved vector or
+additional layer-structure acceptance is added.
+
+The top record's channel lengths must match the exact tight rectangle
+area, and all four channels retain the required uncompressed encoding.
+Each plane is expanded into the existing full-canvas image representation
+with zero samples outside the original bounds. The existing opaque
+interior alpha, zero exterior RGB/alpha, vector path constraints and
+whole merged RGB exact equality remain mandatory, including reconstruction
+over the optional uniform opaque base. A shifted raster or vector,
+incorrect channel data, partial interior alpha or a disagreeing merged
+preview is refused. Approval SHA and all-or-nothing asset staging remain
+unchanged.
+
+Pure focused regression checks independently authored tight PSD records
+with alternating rows and channel-varying pixels (one and two layers),
+full-canvas expanded source byte equality, unchanged mask geometry and
+base, whole merged verification and rejection, strict existing MCP
+scope, preview read-only behavior, valid changed input after approval,
+and staged PNG byte equality through the native handler with a
+metadata-only local fake store. No actual HTTP server, browser,
+external file, media/render process or Photoshop host was run.
+
+    PYTHONPATH=. python3 -B -m unittest qa.test_psd_vector_tight_bounds qa.test_psd_vector_pair qa.test_psd_vector_rectangle

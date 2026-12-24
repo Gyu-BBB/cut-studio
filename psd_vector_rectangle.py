@@ -69,9 +69,14 @@ def _read(data,project_size,*,native_pair=False):
     require(count in ((1,2) if native_pair else (1,)))
     records=[]
     for i in range(count):
-        require(info.unpack('iiiiH')==(0,0,h,w,4))
+        top,left,bottom,right,nch=info.unpack('iiiiH')
+        bounds=(top,left,bottom,right)
+        full=(0,0,h,w)
+        require(nch==4 and 0<=top<bottom<=h and 0<=left<right<=w)
+        if i or not native_pair:require(bounds==full)
+        area=(bottom-top)*(right-left)
         channels=[info.unpack('hI') for _ in range(4)]
-        require({k for k,_ in channels}=={-1,0,1,2} and all(n==pixels+2 for _,n in channels))
+        require({k for k,_ in channels}=={-1,0,1,2} and all(n==area+2 for _,n in channels))
         require(info.unpack('4s4sBBBB')==(b'8BIM',b'norm',255,0,0,0))
         extra=info.section()
         require(not extra.section().remaining() and not extra.section().remaining())
@@ -85,15 +90,30 @@ def _read(data,project_size,*,native_pair=False):
             require((signature,key)==(b'8BIM',b'vmsk') and size==8+7*26)
             x0,y0,x1,y1=rectangle(extra.take(size))
             require(not any(extra.take(size%2)))
+            tight=(y0*h//UNIT,x0*w//UNIT,y1*h//UNIT,x1*w//UNIT)
+            # Outside whole-canvas records, allow only a native top record
+            # whose raster bounds exactly equal the vector's document bounds.
+            # No invisible raster sample can exist outside this rectangle.
+            require(bounds==full or (native_pair and bounds==tight))
         require(not extra.remaining())
-        records.append(channels)
+        records.append((bounds,channels))
     decoded=[]
-    for channels in records:
+    for (top,left,bottom,right),channels in records:
         planes={}
         for k,n in channels:
             row=info.take(n)
             require(bytes(row[:2])==bytes(2))
-            planes[k]=bytes(row[2:])
+            samples=bytes(row[2:])
+            if (top,left,bottom,right)!=(0,0,h,w):
+                # Re-expand to document size with zero outside the original
+                # raster, preserving row-major channel values and positions.
+                pitch=right-left
+                plane=bytearray(pixels)
+                for y in range(top,bottom):
+                    offset=(y-top)*pitch
+                    plane[y*w+left:y*w+right]=samples[offset:offset+pitch]
+                samples=bytes(plane)
+            planes[k]=samples
         decoded.append(planes)
     require(info.remaining()<=1 and not any(info.take(info.remaining())))
     planes=decoded[0]
@@ -133,7 +153,7 @@ def read(data,project_size):
 
 
 def read_native(data,project_size):
-    """Native UI only: one editable rectangle, optionally on an opaque fill."""
+    """Native UI only: full or exact tight rectangle, optionally on an opaque fill."""
     mask,overlay,base=_read(data,project_size,native_pair=True)
     rows=[{'name':'Solid raster background','planes':base}] if base is not None else []
     rows.append({'name':'Vector rectangle','planes':overlay,'nativeMask':mask})
