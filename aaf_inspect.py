@@ -296,13 +296,18 @@ def offline_document(aaf2,p,*,bindings=False):
                 check(len(cuts)==2)
                 base['linearDissolveSamples']=dissolve
             if track_gain is not None:base['trackGainPpm']=track_gain
+            # Private reference bindings follow the exact first-use order of
+            # source keys. Expose none unless every reference in both lanes
+            # qualifies. Keep the existing single-source dict wire shape.
+            if (bindings and not paired_stereo and all(
+                all(type(slot) is int and 0<slot<=65535 for slot in (source['slot'],source['sourceSlot']))
+                and all(source[k].startswith('urn:smpte:umid:060a2b34.') for k in ('id','sourceMob'))
+                for source in sources.values())):
+                refs=[{'masterId':source['id'],'masterSlot':source['slot'],'sourceId':source['sourceMob'],
+                       'sourceSlot':source['sourceSlot'],'span':source['sourceTotal']} for source in sources.values()]
+                identity[key]=refs[0] if len(refs)==1 else refs
             if len(sources)==1:
                 source=next(iter(sources.values()))
-                if (bindings and not paired_stereo
-                    and all(type(slot) is int and 0<slot<=65535 for slot in (source['slot'],source['sourceSlot']))
-                    and all(source[k].startswith('urn:smpte:umid:060a2b34.') for k in ('id','sourceMob'))):
-                    identity[key]={'masterId':source['id'],'masterSlot':source['slot'],'sourceId':source['sourceMob'],
-                                   'sourceSlot':source['sourceSlot'],'span':source['sourceTotal']}
                 plain=[{k:v for k,v in x.items() if k!='sourceKey'} for x in cuts]
                 metas[key]={**base,'sourceTotal':source['sourceTotal'],'sourceId':source['id'],
                             **(plain[0] if len(plain)==1 else {'cuts':plain})}

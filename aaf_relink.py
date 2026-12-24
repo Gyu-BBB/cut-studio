@@ -76,8 +76,21 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,
     start=report.get('compositionStartFrame')
     clock={'aafTimecode':{'fps':fps,'startFrame':start}} if start is not None else {}
     identity=report.get('referenceBindings')
-    if identity and registered[mapping['audio-1']].get('aafMonoSource') is True:
-        clock['aafReferenceBinding']={kind:{**meta,'assetId':mapping[kind+'-1']} for kind,meta in identity.items()}
+    if identity and all(registered[mapping[spec['key']]].get('aafMonoSource') is True for spec in specs['audio']):
+        if type(identity) is not dict or identity.keys()!=specs.keys():raise aaf_inspect.InspectorError('structure')
+        bound={}
+        for kind,group in specs.items():
+            lane=identity[kind]
+            if len(group)==1 and type(lane) is dict:refs=[lane]
+            elif len(group)==2 and type(lane) is list and len(lane)==2:refs=lane
+            else:raise aaf_inspect.InspectorError('structure')
+            entries=[]
+            for meta,spec in zip(refs,group,strict=True):
+                if (type(meta) is not dict or meta.keys()!={'masterId','masterSlot','sourceId','sourceSlot','span'}
+                    or meta['span']!=spec['sourceTotal']):raise aaf_inspect.InspectorError('structure')
+                entries.append({**meta,'assetId':mapping[spec['key']]})
+            bound[kind]=entries[0] if len(entries)==1 else entries
+        clock['aafReferenceBinding']=bound
     try:
         out=validate({'version':1,'id':uuid.uuid4().hex,'name':'AAF cuts','width':width,'height':height,'fps':fps,
                       'tracks':tracks,

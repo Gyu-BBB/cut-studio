@@ -78,30 +78,92 @@ def stereo_pcm_source(asset):
     return {'samples':n,'bits':16} if type(n) is int and 0<n<=86_400*RATE else None
 
 
+REFERENCE_FIELDS={'masterId','masterSlot','sourceId','sourceSlot'}
+REFERENCE_ID=re.compile(r'urn:smpte:umid:060a2b34(?:\.[0-9a-f]{8}){7}')
+
+
+def _references(lane):
+    # Preserve the legacy single dict representation. The only new shape
+    # is an ordered two-entry list. Never accept an ambiguous list of one.
+    if type(lane) is dict:return [lane]
+    if type(lane) is list and len(lane)==2:return lane
+    raise ValueError('referenceBinding')
+
+
+def _check_ids(item,serialized):
+    if any(type(item[k]) is not int or not 1<=item[k]<=65535 for k in ('masterSlot','sourceSlot')):
+        raise ValueError('referenceBinding')
+    for key in ('masterId','sourceId'):
+        mob=item[key]
+        if type(mob) is not str or not REFERENCE_ID.fullmatch(mob) or mob in serialized:
+            raise ValueError('referenceBinding')
+        serialized.add(mob)
+
+
 def reference_binding(value,assets):
-    # Private local project metadata derived from explicit manual relinking.
-    # This contains no locator, path, filename or arbitrary extra fields.
+    # Private project metadata from explicit manual relinking, never a
+    # locator/path, and never a media identity inference from equal lengths.
     problem='AAF 원본 식별자 정보 또는 연결된 미디어가 맞지 않아요.'
     if type(value) is not dict or value.keys()!={'video','audio'}:raise ValueError(problem)
-    result={}
-    serialized=set()
-    for kind,item in value.items():
-        if (type(item) is not dict or item.keys()!={'masterId','sourceId','masterSlot','sourceSlot','span','assetId'}
-            or type(item['assetId']) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',item['assetId'])
-            or any(type(item[k]) is not int or not 1<=item[k]<=65535 for k in ('masterSlot','sourceSlot'))
-            or type(item['span']) is not int or not 0<item['span']<=2**31-1):
-            raise ValueError(problem)
-        for key in ('masterId','sourceId'):
-            mob=item[key]
-            if (type(mob) is not str or not re.fullmatch(r'urn:smpte:umid:060a2b34(?:\.[0-9a-f]{8}){7}',mob)
-                    or mob in serialized):raise ValueError(problem)
-            serialized.add(mob)
-        asset=assets.get(item['assetId'])
-        if not asset or asset.get('type')!=kind or (kind=='audio' and asset.get('aafMonoSource') is not True):return None
-        clock=asset.get('rgbVideoSource' if kind=='video' else 'aafPcmSource')
-        if not clock or item['span']!=clock.get('frames' if kind=='video' else 'samples'):raise ValueError(problem)
-        result[kind]=dict(item)
-    if result['video']['assetId']==result['audio']['assetId']:raise ValueError(problem)
+    result={};serialized=set();asset_ids=set()
+    try:
+        for kind,lane in value.items():
+            refs=_references(lane);entries=[]
+            for item in refs:
+                if (type(item) is not dict or item.keys()!=(REFERENCE_FIELDS|{'span','assetId'})
+                    or type(item['assetId']) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',item['assetId'])
+                    or item['assetId'] in asset_ids or type(item['span']) is not int or not 0<item['span']<=2**31-1):
+                    raise ValueError('referenceBinding')
+                _check_ids(item,serialized);asset_ids.add(item['assetId']);entries.append(dict(item))
+            result[kind]=entries[0] if len(entries)==1 else entries
+    except ValueError as exc:raise ValueError(problem) from exc
+    available=True
+    for kind,lane in result.items():
+        for item in _references(lane):
+            asset=assets.get(item['assetId'])
+            if not asset or asset.get('type')!=kind or (kind=='audio' and asset.get('aafMonoSource') is not True):
+                available=False;continue
+            clock=asset.get('rgbVideoSource' if kind=='video' else 'aafPcmSource')
+            span=clock.get('frames' if kind=='video' else 'samples') if type(clock) is dict else None
+            if type(span) is not int or item['span']!=span:raise ValueError(problem)
+    return result if available else None
+
+
+def _writer_bindings(plan):
+    # Low-level generated plan must select an entire two-lane reference
+    # profile or none. A malformed partial/duplicate plan must not mint or
+    # overwrite an identity silently, including in the isolated worker.
+    tracks=plan['tracks']
+    enabled=any('referenceBinding' in spec or 'referenceBindings' in spec for spec in tracks.values())
+    if not enabled:return {}
+    result={};serialized=set()
+    for kind in ('video','audio'):
+        spec=tracks[kind]
+        if spec.get('pairedStereo'):raise ExportError('referenceBinding')
+        totals=spec.get('sourceTotals') if 'sourceTotals' in spec else [spec['sourceTotal']]
+        if len(totals)==1 and 'referenceBinding' in spec and 'referenceBindings' not in spec:
+            refs=[spec['referenceBinding']]
+        elif len(totals)==2 and 'referenceBindings' in spec and 'referenceBinding' not in spec:
+            refs=spec['referenceBindings']
+        else:raise ExportError('referenceBinding')
+        if (type(totals) is not list or any(type(full) is not int or not 0<full<=2**31-1 for full in totals)
+            or type(refs) is not list or len(refs)!=len(totals)):
+            raise ExportError('referenceBinding')
+        # No unused identity or out-of-range source index may be written.
+        # The low-level worker only accepts a complete referenced set.
+        used=set();cuts=spec.get('cuts')
+        if type(cuts) is not list or not cuts:raise ExportError('referenceBinding')
+        for cut in cuts:
+            if type(cut) is not list or not 3<=len(cut)<=5:raise ExportError('referenceBinding')
+            index=cut[3] if len(cut)>=4 else 0
+            if type(index) is not int or not 0<=index<len(totals):raise ExportError('referenceBinding')
+            used.add(index)
+        if used!=set(range(len(totals))):raise ExportError('referenceBinding')
+        for item in refs:
+            if type(item) is not dict or item.keys()!=REFERENCE_FIELDS:raise ExportError('referenceBinding')
+            try:_check_ids(item,serialized)
+            except ValueError as exc:raise ExportError('referenceBinding') from exc
+        result[kind]=refs
     return result
 
 
@@ -156,7 +218,11 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False):
     fps=project['fps']
     answer={'fps':fps,'tracks':{}}
     binding=project.get('aafReferenceBinding')
-    if preserve_references and (paired_stereo or not binding):raise ExportError('referenceBinding')
+    if preserve_references:
+        if paired_stereo or not binding:raise ExportError('referenceBinding')
+        try:binding=reference_binding(binding,assets)
+        except ValueError as exc:raise ExportError('referenceBinding') from exc
+        if not binding:raise ExportError('referenceBinding')
     origin=project.get('aafTimecode')
     if origin:
         start=origin['startFrame']
@@ -230,10 +296,15 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False):
             cuts.append([at,start,length,index]+([gain] if gain!=aaf_gain.SCALE else []))
         answer['tracks'][kind]={'sourceTotals':[full for _,full in sources.values()],'cuts':cuts}
         if preserve_references:
-            meta=binding[kind]
-            if set(sources)!={meta['assetId']} or sources[meta['assetId']][1]!=meta['span']:
+            # Match by explicit registered asset ID, not first-cut order in
+            # the imported AAF. Moving cuts may renumber source keys without
+            # changing the original reference identities.
+            by_asset={meta['assetId']:meta for meta in _references(binding[kind])}
+            if set(sources)!=set(by_asset) or any(full!=by_asset[aid]['span'] for aid,(_,full) in sources.items()):
                 raise ExportError('referenceBinding')
-            answer['tracks'][kind]['referenceBinding']={k:meta[k] for k in ('masterId','masterSlot','sourceId','sourceSlot')}
+            refs=[{k:by_asset[aid][k] for k in ('masterId','masterSlot','sourceId','sourceSlot')} for aid in sources]
+            if len(refs)==1:answer['tracks'][kind]['referenceBinding']=refs[0]
+            else:answer['tracks'][kind]['referenceBindings']=refs
         if kind=='audio' and paired_stereo:
             answer['tracks'][kind]['sourceBits']=[stereo_pcm_source(assets[aid])['bits'] for aid in sources]
     if paired_stereo:
@@ -293,6 +364,7 @@ def export(plan):
 
 def write(aaf2,plan,target):
     fps=plan['fps']
+    bindings=_writer_bindings(plan)
     last=0
     with aaf2.open(target,'w') as f:
         comp=f.create.CompositionMob('Cut Studio offline cuts')
@@ -304,9 +376,8 @@ def write(aaf2,plan,target):
                 continue
             totals=spec['sourceTotals'] if 'sourceTotals' in spec else [spec['sourceTotal']]
             masters=[]
-            binding=spec.get('referenceBinding')
-            if binding is not None and len(totals)!=1:raise ExportError('referenceBinding')
             for index,full in enumerate(totals):
+                binding=bindings[kind][index] if bindings else None
                 key=label if len(totals)==1 else f'{label} {index+1}'
                 source=f.create.SourceMob(key+' essence offline')
                 source.descriptor=f.create.ImportDescriptor()
@@ -331,7 +402,9 @@ def write(aaf2,plan,target):
             for at,start,length,*ref in spec['cuts']:
                 if at>cursor:sequence.components.append(f.create.Filler(medium,at-cursor))
                 if at<cursor:sequence.components.append(aaf_gain.dissolve(f,spec['linearDissolveSamples']))
-                master=masters[ref[0] if ref else 0]
+                index=ref[0] if ref else 0
+                master=masters[index]
+                binding=bindings[kind][index] if bindings else None
                 clip=master.create_source_clip(binding['masterSlot'] if binding else 1,start=start,length=length)
                 sequence.components.append(aaf_gain.wrap(f,clip,ref[1]) if len(ref)==2 else clip)
                 cursor=at+length

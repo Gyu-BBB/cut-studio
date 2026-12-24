@@ -150,12 +150,13 @@ one-frame past 24-hour rollover and a mismatched stored project rate.
 
 ## Optional original package identity on re-export
 
-For a supported ordinary offline AAF with one silent video original and
-one mono PCM16 WAV original, manual relinking can retain the AAF's original
+For a supported ordinary offline AAF with up to two silent video originals
+and up to two mono PCM16 WAV originals, manual relinking can retain the AAF's original
 MasterMob and SourceMob IDs and each referenced slot in app-local project
 metadata. Position, duration, handles and timing stay independent of those
-identifiers. Other source structures (including paired stereo or distinct
-multiple originals) do not enable this option.
+identifiers. Other source structures, including paired stereo, do not enable this option.
+All originally bound sources must still be used: a subset does not silently
+retain identities.
 
 On re-export, **Keep the relinked AAF source identifiers** is initially off.
 Default exports continue to mint new identifiers. Enable it deliberately to
@@ -248,5 +249,41 @@ interpreter (`CUT_STUDIO_AAF_PYTHON`) from an owned disposable worktree, set
 `PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_four_http`. Guard denial or a
 failed proof is not retried automatically. The source tests do not establish
 actual HTTP acceptance. This reference-preserving witness deliberately uses
-one original per lane; the separate typed metadata tests exercise two
-originals per lane without claiming reference-preserving export there.
+one original per lane; those earlier typed metadata tests exercise two
+originals per lane without claiming reference-preserving export there. The
+new multi-original reference scope is documented below.
+
+## 선택형 두 원본 식별자 보존 (ordinary only)
+
+일반 오프라인 영상/모노 WAV 트랙별 원본 최대 두 개의 `MasterMob` 및
+`SourceMob` UMID와 슬롯 번호를 명시적 수동 원본 연결 후 프로젝트에
+유지합니다. 기존 트랙당 한 원본의 저장 형식은 그대로이며, 두 원본인
+트랙은 정확히 두 항목의 목록으로 저장합니다. 영상 2·오디오 1 같은
+혼합 구성도 가능합니다. 로케이터/원본 이름/미디어는 읽지 않으며,
+내용이 같은지 추론하지 않습니다. 최초 확인 보고에는 이 추가적인
+원본 연결 필드가 공개되지 않습니다.
+
+타임라인에서 컷 순서를 바꾸어 최초 등장하는 원본 번호가 바뀌더라도
+사용자가 명시적으로 선택한 **등록 원본 ID**로 연결을 확인하여 각
+UMID·슬롯·원본 범위를 그대로 기록합니다. 동일한 원본 전체 집합이
+계속 사용되어야 하며, 일부 원본을 빼거나 같은 길이의 다른 등록 파일로
+바꾼 경우에도 식별자 보존 출력을 거절합니다. 한 원본이라도 정확한
+참조 조건에 맞지 않으면 부분적으로 보존하지 않습니다. 중복 등록 ID,
+중복 UMID, 불일치 슬롯/원본 길이, 잘못된 목록 구조를 거절하며 생성
+작업기도 참조하지 않는 식별자나 범위 밖 원본 번호를 거절합니다.
+선택란은 여전히 기본적으로 꺼져 있고 일반 내보내기는 새로운 UMID를
+생성합니다. L/R 분리 스테레오 및 좁은 MCP 승인 프로필은 확장하지
+않았습니다.
+
+고정 pyaaf2 1.7.1의 독립 합성 AAF 작성기와 실제 결과의 객체 구조를
+읽는 별도 검사기로 영상/오디오 원본 2+2, 2+1, 1+2, 기존 1+1 구성,
+각 여덟 컷의 정확한 타임라인/원본 좌표와 편집률, 공백, NDF 시작값,
+서로 다른 슬롯 번호와 UMID를 확인했습니다. 컷 순서 변경 후에도
+원본별 참조를 유지하며, 길이가 같은 원본에서는 사용자가 반대로
+지정한 연결을 따릅니다(자동 원본 확인이 아님). 일반 내보내기의 새
+UMID, 중복·선택 오류·부분 보존·대체 원본 거절도 검사했습니다. 이
+시험은 메타데이터와 네이티브 계획/검증기이며 실제 앱 HTTP, 브라우저,
+미디어 등록/디코딩/렌더링, MCP 실행 또는 Adobe/Avid 호스트를 새로
+검증하지 않습니다.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_aaf_multi_reference_binding
