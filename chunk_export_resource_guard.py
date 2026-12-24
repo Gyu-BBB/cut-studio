@@ -20,7 +20,8 @@ MAX_STAGE_FILE_BYTES=16*1024**2
 MIN_NICE=12
 NICE=15
 
-def enforce(sample,starting):
+def violated_field(sample,starting):
+    """First failed field, using the exact existing fail-closed thresholds."""
     checks=(('outsideCPU',lambda v:0<=v<=(START_CPU if starting else ACTIVE_CPU)),
         ('freePercent',lambda v:(START_FREE if starting else ACTIVE_FREE)<=v<=100),
         ('rssMiB',lambda v:0<=v<=MAX_RSS_MIB),('stageBytes',lambda v:0<=v<=MAX_STAGE_BYTES),
@@ -28,10 +29,15 @@ def enforce(sample,starting):
     for key,check in checks:
         value=sample.get(key)
         if type(value) not in (int,float) or not math.isfinite(value) or not check(value):
-            raise ValueError(ERROR)
-    if sample.get('outsideWorkers') is not False:raise ValueError(ERROR)
+            return key
+    if sample.get('outsideWorkers') is not False:return 'outsideWorkers'
     if not starting and sample.get('childNice') is not None:
-        if type(sample['childNice']) is not int or sample['childNice']<MIN_NICE:raise ValueError(ERROR)
+        if type(sample['childNice']) is not int or sample['childNice']<MIN_NICE:return 'childNice'
+    return None
+
+
+def enforce(sample,starting):
+    if violated_field(sample,starting) is not None:raise ValueError(ERROR)
 
 def sample(directory,child=None):
     # Never return process IDs/names or command paths to clients.

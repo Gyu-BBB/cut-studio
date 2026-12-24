@@ -74,3 +74,39 @@ private relocation **metadata-only** compatibility was read: 94 image entries,
 source aliases by the declared original root. No copied executable was
 invoked by this review. Actual isolated copied-runtime smoke is prepared,
 not executed during the concurrent regression. QA04 remains partial.
+
+## Resource denial diagnostics (no guard changes)
+
+A real first copied-runtime smoke attempt returned the existing generic
+`CHUNK_4K_RESOURCE_UNAVAILABLE` and exit 1. Separate pre/post resource probes
+were not the exact in-command samples; therefore neither the failing stage
+nor the violated field was established. Runtime acceptance remained blocked.
+The smoke guard now returns bounded `resourceGuard` evidence only on denial:
+fixed stage (`version-primary`, `version-secondary`, `file-denial`,
+`loopback-denial`, `silent-encode`, `frame-probe`, `pixel-decode`), checkpoint
+(`before-start`, `child-active`, `after-exit`), first violated field, and the
+exact available safe aggregate sample. Missing/failed sampling is reported
+as `sampleUnavailable` without raw process/error data. No PIDs, process
+names, tool arguments, file paths or other private data are included.
+
+The common guard uses the same thresholds and same `ValueError` as before;
+only the pure first-failed-field helper is shared with diagnostic output.
+Checks occur before every child launch, while the child is active, and after
+it exits. A before-start refusal never launches anything; an active refusal
+kills/waits for only its own child. No retries, no unsandboxed fallback, no
+additional resource acceptance. In particular a child that has not reached
+its required nice value yet is still a denial, not a race to waive.
+
+Separate read-only sandbox review: the copied primary tool has declared
+system framework links including AVFoundation, VideoToolbox, Metal,
+CoreImage, AudioToolbox and AppKit. The strict profile's system read allowlist
+is limited to `/usr/lib` and `/System/Library`, and does not grant arbitrary
+Mach-service lookups or extra config/font/plugin paths. The OS shared-cache
+physical location and framework startup services may matter to loader
+startup; successful simpler fixed-native workers under similar profiles do
+not establish that the broader copied tool will start. This remains a
+possible, unverified failure class distinct from resource denial. The
+sandbox profile has not been loosened and no copied command was launched
+while preparing diagnostics. A subsequent quiet guarded attempt can identify
+the actual failure stage without assuming a loader problem or weakening
+policy.

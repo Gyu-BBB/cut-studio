@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,40 @@ FORMAT='cut-studio.private-ffmpeg-smoke-v1'
 ROLE_PATHS={'ffmpeg':'bin/ffmpeg','ffprobe':'bin/ffprobe'}
 CAP=256*1024
 STDERR_CAP=64*1024
+STAGES=frozenset(('version-primary','version-secondary','file-denial','loopback-denial',
+                 'silent-encode','frame-probe','pixel-decode'))
+GUARD_PHASES=frozenset(('before-start','child-active','after-exit'))
+GUARD_FIELDS=('outsideCPU','freePercent','rssMiB','outsideWorkers','childNice','diskGiB','stageBytes','maxStageFileBytes')
+
+
+class SmokeGuardBlocked(ValueError):
+    def __init__(self,stage,phase,sample,field):
+        super().__init__(guard.ERROR)
+        # Only known aggregate fields, fixed stage labels and finite numbers.
+        # No ps rows, PIDs, command arguments, process names, or paths.
+        cleaned=None
+        if type(sample) is dict:
+            cleaned={}
+            for key in GUARD_FIELDS:
+                value=sample.get(key)
+                if key=='outsideWorkers':cleaned[key]=value if type(value) is bool else None
+                elif type(value) in (int,float) and abs(value)<=10**12 and math.isfinite(value):cleaned[key]=value
+                else:cleaned[key]=None
+        self.evidence={'stage':stage if stage in STAGES else 'unknown',
+                       'phase':phase if phase in GUARD_PHASES else 'unknown',
+                       'violatedField':field if field in GUARD_FIELDS else 'sampleUnavailable',
+                       'sample':cleaned,'sampleAvailable':cleaned is not None}
+
+
+def guard_checkpoint(scratch,stage,phase,child=None):
+    need(stage in STAGES and phase in GUARD_PHASES,'unknown private smoke guard checkpoint')
+    try:sample=guard.sample(scratch,child)
+    except (ValueError,OSError,subprocess.SubprocessError):
+        raise SmokeGuardBlocked(stage,phase,None,'sampleUnavailable') from None
+    try:guard.enforce(sample,phase=='before-start')
+    except ValueError:
+        raise SmokeGuardBlocked(stage,phase,sample,guard.violated_field(sample,phase=='before-start')) from None
+
 
 
 def owned_dir(path):
@@ -136,10 +171,10 @@ def profile(runtime,receipt,scratch,roots):
     return '\n'.join(lines)
 
 
-def guarded_command(runtime,receipt,scratch,roots,role,args,*,input_data=b'',timeout=15):
+def guarded_command(runtime,receipt,scratch,roots,role,args,*,stage,input_data=b'',timeout=15):
     need(role in ROLE_PATHS and len(input_data)<=CAP,'bounded copied tool/input required')
     verify_bytes(runtime,receipt)
-    guard.enforce(guard.sample(scratch),True)
+    guard_checkpoint(scratch,stage,'before-start')
     sandbox='/usr/bin/sandbox-exec';need(Path(sandbox).is_file(),'required Seatbelt isolation unavailable')
     env={'PATH':'/usr/bin:/bin','HOME':str(scratch),'TMPDIR':str(scratch),'LC_ALL':'C','LANG':'C'}
     # Pipes rather than regular tempfile output descriptors: the sandbox
@@ -157,7 +192,7 @@ def guarded_command(runtime,receipt,scratch,roots,role,args,*,input_data=b'',tim
         else:proc.stdin.close()
         while selector.get_map() or proc.poll() is None:
             need(time.monotonic()-started<=timeout,'private runtime smoke timeout')
-            if proc.poll() is None:guard.enforce(guard.sample(scratch,proc.pid),False)
+            if proc.poll() is None:guard_checkpoint(scratch,stage,'child-active',proc.pid)
             for key,_ in selector.select(.1):
                 stream=key.fileobj;label=key.data
                 if label=='stdin':
@@ -171,7 +206,7 @@ def guarded_command(runtime,receipt,scratch,roots,role,args,*,input_data=b'',tim
                     if not block:selector.unregister(stream);stream.close();continue
                     data[label].extend(block)
                     need(len(data['stdout'])<=CAP and len(data['stderr'])<=STDERR_CAP,'private smoke output budget exceeded')
-        guard.enforce(guard.sample(scratch),False)
+        guard_checkpoint(scratch,stage,'after-exit')
         return subprocess.CompletedProcess([],proc.returncode,bytes(data['stdout']),bytes(data['stderr']))
     finally:
         if proc.poll() is None:proc.kill();proc.wait()
@@ -218,25 +253,25 @@ def smoke(root,plan_file,plan_pin,receipt_pin,legacy_roots,*,approve=False):
         parent=Path(tmp).resolve();scratch=parent/'scratch';scratch.mkdir(mode=0o700)
         outside=parent/'unrelated-sentinel';outside.write_bytes(b'owned synthetic unrelated-file sentinel')
         def run(role,items,**kwargs):return guarded_command(root,receipt,scratch,roots,role,items,**kwargs)
-        versions={role:version(success(run(role,['-version']),role+' version'),role) for role in ROLE_PATHS}
+        versions={role:version(success(run(role,['-version'],stage=('version-primary' if role=='ffmpeg' else 'version-secondary')),role+' version'),role) for role in ROLE_PATHS}
         need(versions['ffmpeg']==versions['ffprobe'] and versions['ffmpeg'][1],'copied pair version/build flags differ or not expected private GPL build')
         denied_args=['-v','error','-protocol_whitelist','file','-f','mov','-show_streams']
-        require_denied(run('ffprobe',[*denied_args,str(outside)]),'unrelated owned sentinel')
+        require_denied(run('ffprobe',[*denied_args,str(outside)],stage='file-denial'),'unrelated owned sentinel')
         # A test-owned local listener is the only network witness. Even if
         # isolation is unexpectedly absent, no external host can be reached.
         with socket.socket() as listener:
             listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(.2)
             local_url=f'http://127.0.0.1:{listener.getsockname()[1]}/cut-studio-private-smoke'
-            require_denied(run('ffprobe',['-v','error','-protocol_whitelist','http,tcp','-rw_timeout','500000','-f','mov','-show_streams',local_url],timeout=5),'owned loopback network')
+            require_denied(run('ffprobe',['-v','error','-protocol_whitelist','http,tcp','-rw_timeout','500000','-f','mov','-show_streams',local_url],stage='loopback-denial',timeout=5),'owned loopback network')
             try:connection,_=listener.accept()
             except TimeoutError:pass
             else:connection.close();raise ValueError('copied runtime reached the owned network sentinel')
         media=success(run('ffmpeg',['-v','error','-nostdin','-f','lavfi','-i','color=red:s=32x32:r=30',
                                     '-frames:v','3','-an','-c:v','libx264','-threads','1','-bf','0','-g','1','-pix_fmt','yuv420p',
-                                    '-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']),'silent software H264 encode')
+                                    '-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],stage='silent-encode'),'silent software H264 encode')
         need(128<len(media)<=CAP,'silent proof MP4 size outside bound')
-        proof=frame_proof(success(run('ffprobe',['-v','error','-protocol_whitelist','pipe','-f','mov','-show_streams','-show_frames','-of','json','pipe:0'],input_data=media),'silent MP4 decoded frame probe'))
-        rgb=success(run('ffmpeg',['-v','error','-nostdin','-protocol_whitelist','pipe','-f','mov','-i','pipe:0','-frames:v','1','-an','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],input_data=media),'silent MP4 pixel decode')
+        proof=frame_proof(success(run('ffprobe',['-v','error','-protocol_whitelist','pipe','-f','mov','-show_streams','-show_frames','-of','json','pipe:0'],stage='frame-probe',input_data=media),'silent MP4 decoded frame probe'))
+        rgb=success(run('ffmpeg',['-v','error','-nostdin','-protocol_whitelist','pipe','-f','mov','-i','pipe:0','-frames:v','1','-an','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],stage='pixel-decode',input_data=media),'silent MP4 pixel decode')
         need(len(rgb)==32*32*3 and all(rgb[i]>=235 and rgb[i+1]<=20 and rgb[i+2]<=20 for i in range(0,len(rgb),3)),'silent MP4 red pixel proof mismatch')
         need(outside.read_bytes()==b'owned synthetic unrelated-file sentinel','unrelated witness changed')
         verify_static(root,plan_file,plan_pin,receipt_pin)
@@ -251,6 +286,9 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('private_runtime');p.add_argument('plan_file');p.add_argument('plan_sha256');p.add_argument('receipt_sha256')
     p.add_argument('--deny-original-root',action='append',required=True);p.add_argument('--approve-private-ffmpeg-smoke',action='store_true');args=p.parse_args(argv)
     try:result=smoke(args.private_runtime,args.plan_file,args.plan_sha256,args.receipt_sha256,args.deny_original_root,approve=args.approve_private_ffmpeg_smoke)
+    except SmokeGuardBlocked as exc:
+        print(json.dumps({'format':FORMAT,'status':'blocked','reason':str(exc),'resourceGuard':exc.evidence,
+                          'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}));return 1
     except (ValueError,OSError,TypeError,KeyError,subprocess.SubprocessError,RecursionError) as exc:
         print(json.dumps({'format':FORMAT,'status':'blocked','reason':str(exc),'independentEditorRuntimeVerified':False,'cleanMacVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}));return 1
     print(json.dumps(result,indent=2));return 0
