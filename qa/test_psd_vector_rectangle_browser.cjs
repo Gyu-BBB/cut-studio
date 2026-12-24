@@ -3,10 +3,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {launch}=require('./test_audio_meter_browser.cjs');
 const ff=process.env.FFMPEG||'/opt/homebrew/bin/ffmpeg';
 const W=1280,H=720,C=[17,121,233,255],sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+const extended=process.env.CUT_STUDIO_PSD_VECTOR_EXTENDED==='1';
+const [L,T,R,B]=extended?[165,45,965,495]:[W/4,H/4,3*W/4,3*H/4];
+const mid=(L+R)/2;
 function oracle(left,right){
  const buf=Buffer.alloc(W*H*4),row=Buffer.alloc((right-left)*4);
  for(let x=0;x<row.length;x+=4)row.set(C,x);
- for(let y=H/4;y<3*H/4;y++)row.copy(buf,(y*W+left)*4);
+ for(let y=T;y<B;y++)row.copy(buf,(y*W+left)*4);
  return buf;
 }
 (async()=>{
@@ -14,7 +17,7 @@ function oracle(left,right){
  const c=await launch(),p=c.page,id='safe-vector-rectangle';
  try{
   const fixture=path.join(c.store,'synthetic-owned.psd');
-  cp.execFileSync('python3',['-B','-m','qa.test_psd_vector_rectangle','--fixture',fixture]);
+  cp.execFileSync('python3',['-B','-m','qa.test_psd_vector_rectangle',extended?'--extended-fixture':'--fixture',fixture]);
   const bytes=fs.readFileSync(fixture),negative=process.env.CUT_STUDIO_PSD_VECTOR_NEGATIVE;
   assert.equal(sha(fs.readFileSync(negative)),'52e1273b413ac43eab48581e8c1da0bd9c1d4e44eb8dce78be15325aefadb0d3');
   const post=(route,body)=>fetch(c.info+'api/'+route,{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -53,12 +56,12 @@ function oracle(left,right){
    return JSON.parse(fs.readFileSync(path.join(c.store,'projects',id+'.cutstudio.json')));
   };
   let doc=await save(),clip=doc.clips[0];
-  assert.equal(clip.maskShape,'rectangle');assert.equal(clip.maskX,.5);assert.equal(clip.maskY,.5);
-  assert.equal(clip.maskWidth,.5);assert.equal(clip.maskHeight,.5);
+  assert.equal(clip.maskShape,'rectangle');assert.equal(clip.maskX,mid/W);assert.equal(clip.maskY,(T+B)/(2*H));
+  assert.equal(clip.maskWidth,(R-L)/W);assert.equal(clip.maskHeight,(B-T)/H);
   const decode=file=>cp.execFileSync(ff,['-v','error','-threads','1','-i',file,'-frames:v','1','-pix_fmt','rgba','-f','rawvideo','-'],{maxBuffer:W*H*4+65536});
   const registered=path.join(c.store,'media',clip.assetId+'.png');
   const sourceBefore=sha(fs.readFileSync(registered));
-  assert.deepEqual(decode(registered),oracle(W/4,3*W/4));
+  assert.deepEqual(decode(registered),oracle(L,R));
   const session=await p.createCDPSession();
   async function exportFrame(){
    const dir=fs.mkdtempSync(path.join(c.store,'vector-frame-'));
@@ -72,7 +75,7 @@ function oracle(left,right){
   }
   await reopen(1);
   await p.waitForFunction(()=>{const v=document.querySelector('#viewer-canvas'),g=v.getContext('2d'),x=Math.floor(v.width/2),y=Math.floor(v.height/2);return [...g.getImageData(x,y,1,1).data].slice(0,3).join(',')==='17,121,233';});
-  assert.deepEqual(await exportFrame(),oracle(W/4,3*W/4));
+  assert.deepEqual(await exportFrame(),oracle(L,R));
   const px=()=>p.$eval('#viewer-canvas',v=>[...v.getContext('2d').getImageData(Math.floor(v.width*5/16),Math.floor(v.height/2),1,1).data]);
   const visible=await px();assert.deepEqual(visible.slice(0,3),C.slice(0,3));
   await p.$eval('.tl-clip[data-kind=image]',e=>e.focus());await p.keyboard.press('Enter');
@@ -82,7 +85,7 @@ function oracle(left,right){
   await reopen(1);
   await p.waitForFunction(()=>{const v=document.querySelector('#viewer-canvas'),g=v.getContext('2d');return [...g.getImageData(Math.floor(v.width/2),Math.floor(v.height/2),1,1).data].slice(0,3).join(',')==='17,121,233';});
   assert.notDeepEqual(await px(),visible);
-  assert.deepEqual(await exportFrame(),oracle(3*W/8,5*W/8));
+  assert.deepEqual(await exportFrame(),oracle(mid-W/8,mid+W/8));
   assert.equal(sha(fs.readFileSync(registered)),sourceBefore);assert.deepEqual(fs.readFileSync(fixture),bytes);
   assert.deepEqual(c.errors,[]);
   console.log('Mac editable PSD vector-only rectangle: mixed fixture refused, cancel/digest inert, exact source and transparent PNG before/after native mask width edit and reopen.');

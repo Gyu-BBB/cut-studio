@@ -16,7 +16,9 @@ records. The implementation intentionally accepts only:
   untagged color mode/resource sections, no other layer/global data;
 - one `vmsk` v3 flags=0, initial empty fill, even/odd rule, one closed
   subpath of four unlinked corners with coincident handles, each on the
-  exact quarter-grid of the document, axis aligned and non-self-crossing;
+  exact whole-pixel boundaries representable in the signed 8.24 fields
+  (5px horizontally and 45px vertically on this 1280×720 canvas), axis
+  aligned, non-self-crossing, at least 25% of each canvas dimension;
 - RGB and alpha zero outside the rectangle, alpha 255 inside; the
   independent stored raw merged RGB must equal the visible source over
   black byte-for-byte. **Concealed RGB, partial hidden alpha and any
@@ -27,7 +29,7 @@ object semantics. Editing the native rectangle width or position can hide
 existing visible pixels; expanding the rectangle cannot reveal any
 concealed source pixels. It is not a redaction removal feature. The
 source is a single image clip with actual editable native mask fields.
-General Photoshop vector paths, non-quarter-grid coordinates,
+General Photoshop vector paths, subpixel or smaller-than-25% geometry,
 curves, multi-subpath booleans, invert/disable flags, feather/density,
 ICC resources, effects, linked objects, editable text, and PSD vector
 mask re-export are unverified/unsupported in this slice.
@@ -42,6 +44,16 @@ checks the live viewer and full transparent PNG, then shrinks the mask
 from 50% to 25% width, saves/reopens and checks the new viewer/output
 against the independent expected pixels. Imported PNG and source PSD
 bytes remain unchanged. No Photoshop host was run.
+
+The coordinate expansion is tested with independent off-center, asymmetric
+synthetic rectangles, including canvas-edge cases. Their native mask numbers
+are exactly representable and every source pixel center remains classified
+correctly even under the renderer's six-decimal formatting. Subpixel,
+non-representable edges and dimensions below the existing 25% safety
+boundary are refused; no rounding/snapping of the PSD geometry is done.
+The existing browser QA also accepts `CUT_STUDIO_PSD_VECTOR_EXTENDED=1`
+to exercise asymmetric geometry, edit and reopen, and full transparent PNG
+comparison. This expanded browser case is prepared, not yet host-tested.
 
 The already retrieved rights-cleared negative
 [psd-tools fixture](https://github.com/psd-tools/psd-tools/blob/d81735834b00eac7a6bcc631c404ca97cbaff02c/tests/psd_files/masks/mask-feather-user-21-vector-10.psd)

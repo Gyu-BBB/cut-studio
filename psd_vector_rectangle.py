@@ -16,7 +16,7 @@ from psd_layers import Reader,image
 LIMIT=8*1024**2
 DIMS=(1280,720)
 UNIT=1<<24
-GRID={0,UNIT//4,UNIT//2,3*UNIT//4,UNIT}
+MIN_EXTENT=UNIT//4
 ERROR='Unsupported simple PSD vector rectangle or concealed pixel content.'
 ACTIVE=threading.BoundedSemaphore(1)
 
@@ -37,13 +37,19 @@ def rectangle(data):
         selector,*coords=r.unpack('H6i')
         require(selector==2)
         a,b,c,d,e,f=coords
-        require((a,b)==(c,d)==(e,f) and c in GRID and d in GRID)
+        # Native mask coordinates must correspond to exact whole document pixels.
+        # 8.24 PSD coordinates can represent many more edges than a quarter grid;
+        # refuse subpixel geometry rather than round a potentially different mask.
+        w,h=DIMS
+        require((a,b)==(c,d)==(e,f) and 0<=c<=UNIT and 0<=d<=UNIT and
+                (d*w)%UNIT==0 and (c*h)%UNIT==0)
         corners.append((d,c))
     require(not r.remaining())
     xs=sorted({x for x,_ in corners});ys=sorted({y for _,y in corners})
     require(len(xs)==len(ys)==2 and len(set(corners))==4 and
             set(corners)=={(x,y) for x in xs for y in ys})
     require(all((x0==x1) != (y0==y1) for (x0,y0),(x1,y1) in zip(corners,corners[1:]+corners[:1])))
+    require(xs[1]-xs[0]>=MIN_EXTENT and ys[1]-ys[0]>=MIN_EXTENT)
     return xs[0],ys[0],xs[1],ys[1]
 
 
