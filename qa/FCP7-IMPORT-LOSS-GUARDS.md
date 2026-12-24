@@ -182,3 +182,34 @@ No actual browser, media file, external AAF worker, Premiere host,
 render or generic format compatibility is verified by these tests.
 
     PYTHONPATH=.:qa python -B -m unittest qa.test_fcp7_sequence_origin qa.test_fcp7_loss_guards qa.test_exchange qa.test_exchange_preflight
+
+### Metadata-only native HTTP acceptance candidate for the NDF origin
+
+    cd /private/tmp/cut-fcp7-ndf-166
+    CUT_STUDIO_QA_GUARDED_FCP7_NDF_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_fcp7_ndf_http
+
+A separate fixed guard, using the existing unchanged native HTTP runner
+resource and owned-group policy, requires a quiet Mac ARM64 window and
+explicit opt-in. Child and parent process loopback policy proofs, a new
+private root, fixed command, isolated server port, bounded response/stage
+evidence, process cleanup and temp cleanup are mandatory. Unlike the
+earlier media fixture, this one writes exactly two deliberately
+non-playable metadata sentinels and their synthetic registered metadata
+in the fresh private folder only. It never uploads, probes or decodes
+media, launches a browser, starts the normal app, or uses an SDK.
+
+The independently authored XML has a 25fps NDF start of 01:02:03:07
+(93082), two video and two independent audio cuts on different relative
+source and record ranges. Verify exact cut frame positions on native
+HTTP read-only preview, explicit save, HTTP reopen, XML re-export and
+read-only reimport, preserving the exact frame/string/rate. Five
+contradictory timecode declarations and unsupported interchange
+conversion are refused. Whole bounded fixture inventory and digests are
+unchanged by read-only operations/refusals, and explicitly saved prior
+project and input XML are not modified. This candidate only proves
+native metadata handling if it passes. It cannot verify media
+registration, A/V decoded output, linked audio, SDK, external host,
+or renderer support. Preparation used only pure metadata and result
+schema tests; do not claim actual guarded HTTP acceptance until run
+successfully in an exclusive quiet slot.
