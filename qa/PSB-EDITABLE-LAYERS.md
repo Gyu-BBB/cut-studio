@@ -219,3 +219,41 @@ layer counts refuse the new path. No actual browser, renderer, media
 process, SDK or Adobe host was run.
 
     PYTHONPATH=. python3 -B -m unittest qa.test_psb_720_crop qa.test_psb_export qa.test_psb_layers.PsbLayers.test_raw_separate_layers qa.test_psb_layers.PsbLayers.test_incompatible_stack_and_composite_refused
+
+### Exact native 720p cropped PSB guarded HTTP candidate
+
+    cd /private/tmp/cut-psb-720-169
+    CUT_STUDIO_QA_GUARDED_PSB_720_CROP_HTTP=1 PYTHONPATH=. \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_psb_720_crop_http
+
+Dedicated fixed opt-in uses the existing strict kernel loopback profile,
+owner-only isolated stage and process group/recursive inventory cleanup
+with unchanged idle, resource and time limits. No ordinary application,
+external asset, browser, video rendering, SDK or Adobe. Actual native
+registration and re-export necessarily use the existing local ffprobe
+and bounded single-frame PNG decode via FFmpeg on only the two owned
+synthetic stills. No program is launched in the pure candidate tests.
+
+The independent original PSB has an opaque 1280×720 base, tagged trusted
+local sRGB and one 160×160 partially transparent crop at (80,80),
+opacity 191/255. The native exact-crop preview is read-only, explicit
+consent registers the two original-size PNGs (947,200 source pixels),
+native save/reopen retains positions, scale, separate byte opacity and
+asset identities. Native re-export returns a bounded binary PSB; a
+separate witness checks its raw PSB v2 record sizes, coordinates,
+channel order, full source plane bytes, and original merged RGB
+(921,600 pixels), without relying on the app to validate its own
+output. Re-import preview confirms the exact crop route without
+creating any second assets. Nonmatching and tolerated ±1 originals
+retain the separately reported legacy padded preview. Too-small
+capacity, >1 merged discrepancy at preview or confirmation, and
+inexact export position/opacity/rotation refuse with unchanged
+prior project, source PSD hash and complete bounded private inventory.
+The PSB route has the pre-existing explicit consent header rather than
+the vector-PSD server SHA approval; the witness checks original SHA
+before submitting the same bytes and after all operations but does not
+claim a server digest lock.
+
+Only the pure witness, product parser/handler/writer and proof schema
+tests are complete. Actual native HTTP must run in an exclusive quiet
+slot. No Photoshop, SDK, browser or renderer compatibility is claimed.
