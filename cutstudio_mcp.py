@@ -5821,6 +5821,26 @@ class ApprovedFixedVst3CopyArguments(TypedDict):
     source_id:FixedVst3AssetId
     previous_id:FixedVst3AssetId|None
 
+FixedVst3Step=Annotated[int,Field(strict=True,ge=0,le=3)]
+
+class ApprovedFixedVst3ParameterCopyArguments(TypedDict):
+    source_id:FixedVst3AssetId
+    step_index:FixedVst3Step
+    previous_id:FixedVst3AssetId|None
+
+class ApprovedFixedVst3ParameterCopyReceipt(TypedDict):
+    id:FixedVst3AssetId
+    sourceId:FixedVst3AssetId
+    frames:Literal[24000]
+    channels:Literal[2]
+    sampleRate:Literal[48000]
+    bitsPerSample:Literal[24]
+    stepIndex:FixedVst3Step
+    strictSeatbeltRequired:Literal[True]
+    stateVerified:Literal[True]
+    replay:bool
+
+
 class ApprovedFixedVst3CopyReceipt(TypedDict):
     id:FixedVst3AssetId
     sourceId:FixedVst3AssetId
@@ -6409,6 +6429,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PHOTOSHOP_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_visual_preset_batch': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_VISUAL_PRESET_BATCH_ARGUMENTS'),
+        'apply_approved_fixed_vst3_parameter_copy': (TypeAdapter(ApprovedFixedVst3ParameterCopyArguments),
+            ApprovedFixedVst3ParameterCopyArguments.__required_keys__, 'INVALID_FIXED_VST3_PARAMETER_ARGUMENTS'),
         'apply_approved_fixed_vst3_copy': (TypeAdapter(ApprovedFixedVst3CopyArguments),
             ApprovedFixedVst3CopyArguments.__required_keys__, 'INVALID_FIXED_VST3_ARGUMENTS'),
         'apply_approved_strict_frei0r_video_copy': (TypeAdapter(ApprovedFrei0rVideoCopyArguments),
@@ -7061,6 +7083,7 @@ def create_server(
     allow_photoshop_uxp_manifest=False,
     allow_visual_preset_batch=False,
     allow_frei0r_video_capability=False,
+    allow_fixed_vst3_parameter_copy=False,
     allow_fixed_vst3_copy=False,
     allow_strict_frei0r_video_copy=False,
     allow_effect_package_policy=False,
@@ -7380,6 +7403,7 @@ def create_server(
         allow_photoshop_uxp_manifest,
         allow_visual_preset_batch,
         allow_frei0r_video_capability,
+        allow_fixed_vst3_parameter_copy,
         allow_fixed_vst3_copy,
         allow_strict_frei0r_video_copy,
         allow_effect_package_policy,
@@ -7555,6 +7579,7 @@ def create_server(
         'Cut Studio Approved PSD Structure' if allow_psd_structure else
         'Cut Studio Approved Photoshop UXP Manifest' if allow_photoshop_uxp_manifest else
         'Cut Studio Approved Visual Preset Batch Check' if allow_visual_preset_batch else
+        'Cut Studio Approved Fixed VST3 Parameter Copy' if allow_fixed_vst3_parameter_copy else
         'Cut Studio Approved Fixed VST3 Copy' if allow_fixed_vst3_copy else
         'Cut Studio Fixed Frei0r Video Capability' if allow_frei0r_video_capability else
         'Cut Studio Approved Effect Package Policy Preflight' if allow_effect_package_policy else
@@ -7740,6 +7765,18 @@ def create_server(
           + (' One explicitly approved short synthetic MP4 range can be rendered to a private local directory.' if allow_render else '')
           + (' One explicitly approved synthetic source frame can be returned as a small image via the local stdio host.' if allow_thumbnail else ''))
     safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+
+    if allow_fixed_vst3_parameter_copy:
+        from mcp_fixed_vst3_parameter_copy import ApprovedFixedVst3ParameterCopyStore
+        if not isinstance(store,ApprovedFixedVst3ParameterCopyStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=writes)
+        def apply_approved_fixed_vst3_parameter_copy(source_id:FixedVst3AssetId,step_index:FixedVst3Step,previous_id:FixedVst3AssetId|None)->ApprovedFixedVst3ParameterCopyReceipt:
+            """Create one approved PCM24 copy using the exact pre-approved discrete step and isolated app-owned VST3 queue; optional exact previous replay."""
+            try:return store.apply(source_id,step_index,previous_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+        return server
 
     if allow_fixed_vst3_copy:
         from mcp_fixed_vst3_copy import ApprovedFixedVst3CopyStore
@@ -11709,6 +11746,9 @@ def build_argument_parser():
                        help='Inspect one exact staged Photoshop UXP v4/v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-visual-preset-batch',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged native visual preset check bundle with up to six passive entries.')
+    modes.add_argument('--approve-fixed-vst3-parameter-copy',nargs=5,action='append',
+                       metavar=('ASSET_ID','WAV_SHA256','STEP_INDEX','PREVIOUS_ID_OR_DASH','PREVIOUS_WAV_SHA256_OR_DASH'),
+                       help='One exact owner-approved synthetic PCM16 asset and discrete step 0–3, selectable certified VST3 copy only; two dashes for initial copy.')
     modes.add_argument('--approve-fixed-vst3-copy',nargs=4,action='append',
                        metavar=('ASSET_ID','WAV_SHA256','PREVIOUS_ID_OR_DASH','PREVIOUS_WAV_SHA256_OR_DASH'),
                        help='One exact owner-approved synthetic PCM16 asset, fixed certified VST3 gain copy only; use two dashes for initial copy.')
@@ -12578,6 +12618,12 @@ def main():
             from mcp_approved_project_migration import ApprovedProjectMigrationStore
             if len(args.approve_project_migration_summary)!=1:raise ReadFault('INVALID_PROJECT_MIGRATION_APPROVAL')
             store=ApprovedProjectMigrationStore(args.data_root,tuple(args.approve_project_migration_summary[0]))
+        elif args.approve_fixed_vst3_parameter_copy is not None:
+            from mcp_fixed_vst3_parameter_copy import ApprovedFixedVst3ParameterCopyStore
+            if len(args.approve_fixed_vst3_parameter_copy)!=1:raise ReadFault('INVALID_FIXED_VST3_PARAMETER_APPROVAL')
+            aid,digest,step,previous,prior_digest=args.approve_fixed_vst3_parameter_copy[0]
+            if step not in ('0','1','2','3'):raise ReadFault('INVALID_FIXED_VST3_PARAMETER_APPROVAL')
+            store=ApprovedFixedVst3ParameterCopyStore(args.data_root,(aid,digest,int(step),previous,prior_digest))
         elif args.approve_fixed_vst3_copy is not None:
             from mcp_fixed_vst3_copy import ApprovedFixedVst3CopyStore
             if len(args.approve_fixed_vst3_copy)!=1:raise ReadFault('INVALID_FIXED_VST3_APPROVAL')
@@ -13822,6 +13868,7 @@ def main():
                       allow_photoshop_uxp_manifest=args.approve_photoshop_uxp_manifest is not None,
                       allow_visual_preset_batch=args.approve_visual_preset_batch is not None,
                       allow_frei0r_video_capability=args.enable_frei0r_video_capability,
+                      allow_fixed_vst3_parameter_copy=args.approve_fixed_vst3_parameter_copy is not None,
                       allow_fixed_vst3_copy=args.approve_fixed_vst3_copy is not None,
                       allow_strict_frei0r_video_copy=args.approve_strict_frei0r_video_copy is not None,
                       allow_effect_package_policy=args.approve_effect_package_policy is not None,

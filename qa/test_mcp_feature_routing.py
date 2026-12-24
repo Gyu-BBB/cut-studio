@@ -104,6 +104,11 @@ class FeatureRoutingQA(unittest.TestCase):
                 self.assertTrue(vst['requiresExactOperatorApproval']);self.assertTrue(vst['opensMedia'])
                 observed=await inventory(vst['startupFlag'],'1'*32,'2'*64,'-','-')
                 self.assertEqual(set(observed),set(vst['tools'])) # exclusive, no default tools
+                parameter=next(r for r in reports['AUD-10']['routes'] if r['startupFlag']=='--approve-fixed-vst3-parameter-copy')
+                self.assertEqual(parameter['startupArguments'],['ASSET_ID','WAV_SHA256','STEP_INDEX','PREVIOUS_ID_OR_DASH','PREVIOUS_WAV_SHA256_OR_DASH'])
+                self.assertTrue(parameter['requiresExactOperatorApproval']);self.assertTrue(parameter['opensMedia'])
+                observed=await inventory(parameter['startupFlag'],'1'*32,'2'*64,'2','-','-')
+                self.assertEqual(set(observed),set(parameter['tools']))
                 plugin=next(r for r in reports['AUD-10']['routes'] if r['startupFlag']=='--approve-audio-plugin-selection')
                 self.assertEqual(plugin['startupArguments'],['STAGED_TOKEN','FORMAT','BUNDLE_BASENAME','INVENTORY_SHA256'])
                 self.assertTrue(plugin['requiresExactOperatorApproval']);self.assertTrue(plugin['opensMedia'])

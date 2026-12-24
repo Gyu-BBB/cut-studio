@@ -1,0 +1,168 @@
+"""Exact MCP-step guard and native Python verifier/publisher with mocked worker."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import wave
+
+import fixed_vst3_parameter_local as native
+from mcp_fixed_vst3_parameter_copy import ApprovedFixedVst3ParameterCopyStore,ReadFault
+
+SOURCE='a'*32
+PRIOR='b'*32
+FRAMES=native.FRAMES
+
+
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def make_wav(path,bits=16):
+    samples=(i%511-255 for i in range(FRAMES*2))
+    pcm=b''.join(v.to_bytes(bits//8,'little',signed=True) for v in samples)
+    with wave.open(str(path),'wb') as out:
+        out.setnchannels(2);out.setsampwidth(bits//8);out.setframerate(48000);out.writeframes(pcm)
+
+
+def metadata(aid,bits):
+    return {'id':aid,'filename':aid+'.wav','url':'/media/'+aid,'type':'audio','duration':.5,'hasAudio':True,
+            'appleEqPcmSource':{'bits':bits,'frames':FRAMES},'nativeWavSamples':FRAMES}
+
+
+def fake_worker(payload,root,step):
+    return struct.pack('<'+'f'*(FRAMES*2),*(value*(step+1)/4 for value in struct.unpack('<'+'f'*(FRAMES*2),payload)))
+
+
+def fake_store_media(out,aid,name,*,media_dir,source_ext,preview_timeout,private_wav_import):
+    assert source_ext=='.wav' and private_wav_import is True
+    shutil.copyfile(out,media_dir/(aid+'.wav'))
+    row=metadata(aid,24)
+    (media_dir/(aid+'.json')).write_text(json.dumps(row))
+    return row
+
+
+def fake_write_json(path,row):path.write_text(json.dumps(row))
+
+
+class ApprovedParameterCopyQA(unittest.TestCase):
+    def setUp(self):
+        d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup)
+        self.root=Path(d.name);self.media=self.root/'media';self.media.mkdir(mode=0o700)
+        (self.root/'projects').mkdir(mode=0o700)
+        self.source=self.media/(SOURCE+'.wav');make_wav(self.source)
+        self.row=self.media/(SOURCE+'.json');self.row.write_text(json.dumps(metadata(SOURCE,16)))
+        self.digest=sha(self.source)
+        self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        self.server=SimpleNamespace(store_media=fake_store_media,write_json=fake_write_json)
+
+    def store(self,step=2,digest=None,prior='-',prior_digest='-'):
+        s=ApprovedFixedVst3ParameterCopyStore(self.root,(SOURCE,digest or self.digest,step,prior,prior_digest))
+        self.addCleanup(s.close)
+        return s
+
+    def unchanged(self):
+        self.assertEqual({p.name:p.read_bytes() for p in self.media.iterdir()},self.before)
+        self.assertEqual(list((self.root/'projects').iterdir()),[])
+
+    def test_exact_step_and_one_use_success_with_native_verifier(self):
+        s=self.store()
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=fake_worker) as worker,patch.dict('sys.modules',{'server':self.server}):
+            for step in (0,1,3,True,2.0):
+                with self.assertRaisesRegex(ReadFault,'NOT_APPROVED'):s.apply(SOURCE,step,None)
+            with self.assertRaisesRegex(ReadFault,'NOT_APPROVED'):s.apply(PRIOR,2,None)
+            with self.assertRaisesRegex(ReadFault,'NOT_APPROVED'):s.apply(SOURCE,2,PRIOR)
+            self.assertEqual(worker.call_count,0);self.unchanged()
+            result=s.apply(SOURCE,2,None)
+            self.assertEqual(result['stepIndex'],2);self.assertTrue(result['stateVerified'])
+            self.assertEqual(set(result),{'id','sourceId','frames','channels','sampleRate','bitsPerSample','strictSeatbeltRequired','stateVerified','stepIndex','replay'})
+            self.assertEqual(worker.call_count,1)
+            with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
+        added=set(p.name for p in self.media.iterdir())-set(self.before)
+        self.assertEqual(added,{result['id']+'.wav',result['id']+'.json'})
+        self.assertTrue(all((self.media/name).read_bytes()==raw for name,raw in self.before.items()))
+        recipe=json.loads((self.media/(result['id']+'.json')).read_text())['fixedVst3Gain']
+        self.assertEqual(recipe['schema'],native.SCHEMA)
+        self.assertEqual(recipe['stateHex'],native.state(2).hex())
+        self.assertEqual(recipe['stepIndex'],2)
+        self.assertEqual(list((self.root/'projects').iterdir()),[])
+
+    def test_bad_digest_and_worker_failure_or_changed_witness_never_publish(self):
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=AssertionError('must not run wrong source')):
+            with self.assertRaisesRegex(ReadFault,'DIGEST_MISMATCH'):self.store(digest='0'*64).apply(SOURCE,2,None)
+        self.unchanged()
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=ValueError('simulated failure')):
+            with self.assertRaisesRegex(ReadFault,'PROOF_UNAVAILABLE'):self.store().apply(SOURCE,2,None)
+        self.unchanged()
+        # Modify only the own temporary sidecar after staging, before publication.
+        def mutate(out,aid,name,**kw):
+            row=fake_store_media(out,aid,name,**kw)
+            os.utime(self.row,ns=(self.row.stat().st_atime_ns,self.row.stat().st_mtime_ns+1_000_000))
+            return row
+        server=SimpleNamespace(store_media=mutate,write_json=fake_write_json)
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':server}):
+            with self.assertRaisesRegex(ReadFault,'INPUT_CHANGED'):self.store().apply(SOURCE,2,None)
+        self.unchanged()
+
+    def test_registered_pcm_mismatch_refuses_before_publication(self):
+        def altered(out,aid,name,**kw):
+            row=fake_store_media(out,aid,name,**kw)
+            target=kw['media_dir']/(aid+'.wav');data=bytearray(target.read_bytes())
+            data[44]^=1;target.write_bytes(data)
+            return row
+        server=SimpleNamespace(store_media=altered,write_json=fake_write_json)
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':server}):
+            with self.assertRaisesRegex(ReadFault,'OUTPUT_INVALID'):self.store().apply(SOURCE,2,None)
+        self.unchanged()
+
+    def test_prior_requires_same_schema_step_and_exact_recipe(self):
+        # Make a derived, source-bound native recipe using independent fixture
+        # PCM bytes, not an executed worker.
+        original=native.fixed._pcm(self.source,16)
+        values=struct.unpack('<'+'h'*(FRAMES*2),original)
+        raw=b''.join((value*192).to_bytes(3,'little',signed=True) for value in values)
+        prior_file=self.media/(PRIOR+'.wav')
+        with wave.open(str(prior_file),'wb') as out:
+            out.setnchannels(2);out.setsampwidth(3);out.setframerate(48000);out.writeframes(raw)
+        recipe=native.recipe(metadata(SOURCE,16),hashlib.sha256(original).hexdigest(),hashlib.sha256(raw).hexdigest(),2)
+        prior_row=self.media/(PRIOR+'.json')
+        prior_row.write_text(json.dumps(metadata(PRIOR,24)|{'fixedVst3Gain':recipe}))
+        self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
+             patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}):
+            with self.assertRaisesRegex(ReadFault,'DIGEST_MISMATCH'):
+                self.store(prior=PRIOR,prior_digest='0'*64).apply(SOURCE,2,PRIOR)
+            self.unchanged()
+            with self.assertRaisesRegex(ReadFault,'INPUT_INVALID'):
+                self.store(step=1,prior=PRIOR,prior_digest=sha(prior_file)).apply(SOURCE,1,PRIOR)
+            self.unchanged()
+            prior_row.write_text(json.dumps(metadata(PRIOR,24)|{'fixedVst3Gain':recipe|{'schema':'cut-studio.fixed-vst3-gain-copy.v1'}}))
+            with self.assertRaisesRegex(ReadFault,'INPUT_INVALID'):
+                self.store(prior=PRIOR,prior_digest=sha(prior_file)).apply(SOURCE,2,PRIOR)
+            prior_row.write_text(json.dumps(metadata(PRIOR,24)|{'fixedVst3Gain':recipe|{'outputPcmSha256':'0'*64}}))
+            with self.assertRaisesRegex(ReadFault,'PROOF_UNAVAILABLE'):
+                self.store(prior=PRIOR,prior_digest=sha(prior_file)).apply(SOURCE,2,PRIOR)
+            prior_row.write_bytes(self.before[prior_row.name]);self.unchanged()
+            result=self.store(prior=PRIOR,prior_digest=sha(prior_file)).apply(SOURCE,2,PRIOR)
+        self.assertTrue(result['replay'])
+        self.assertEqual((self.media/(result['id']+'.wav')).read_bytes(),prior_file.read_bytes())
+        self.assertTrue(all((self.media/name).read_bytes()==value for name,value in self.before.items()))
+
+    def test_invalid_approval_and_private_root_required(self):
+        for step in (True,2.0,-1,4,'2'):
+            with self.assertRaisesRegex(ReadFault,'INVALID_FIXED_VST3_PARAMETER_APPROVAL'):self.store(step=step)
+        os.chmod(self.media,0o755)
+        with self.assertRaisesRegex(ReadFault,'ROOT_NOT_PRIVATE'):self.store()
+        os.chmod(self.media,0o700);self.unchanged()
+
+
+if __name__=='__main__':unittest.main()

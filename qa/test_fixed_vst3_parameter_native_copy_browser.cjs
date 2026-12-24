@@ -83,6 +83,17 @@ const decode=file=>execFileSync(ff,['-v','error','-nostdin','-i',file,'-vn','-c:
   const repeated=await create(result.id);
   assert.deepEqual(repeated.fixedVst3Gain,result.fixedVst3Gain);
   assert.deepEqual(fs.readFileSync(path.join(dir,repeated.id+'.wav')),fs.readFileSync(resultFile));
+  if(process.env.CUT_STUDIO_QA_FIXED_VST3_PARAMETER_MCP==='1'){
+   for(const folder of ['projects','media'])fs.chmodSync(path.join(c.store,folder),0o700);
+   for(const previous of [null,result.id]){
+    const sdk=JSON.parse(execFileSync(py,['-B','-m','qa.test_mcp_fixed_vst3_parameter_copy',c.store,source.id,'2',...(previous?[previous]:[])],
+      {env:{...process.env,PYTHONPATH:'.:qa'},encoding:'utf8',timeout:120000}));
+    assert.equal(sdk.stepIndex,2);
+    const sdkSidecar=JSON.parse(fs.readFileSync(path.join(dir,sdk.id+'.json')));
+    assert.deepEqual(sdkSidecar.fixedVst3Gain,result.fixedVst3Gain);
+    assert.deepEqual(fs.readFileSync(path.join(dir,sdk.id+'.wav')),fs.readFileSync(resultFile));
+   }
+  }
   // Explicit timeline edit by test user; creation itself never replaced the original.
   await p.$eval('.tl-clip[data-clip-id=audio]',n=>n.focus());await p.keyboard.press('Enter');
   await p.click('#delete-clip');await p.$eval(card+' .asset-add',n=>n.click());
