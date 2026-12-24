@@ -66,3 +66,17 @@ successfully. Even a successful bounded third ordinary render would not
 certify clean-Mac installation, representative real user projects,
 interactive offline editor operation, compatibility with external hosts,
 or redistribution rights.
+
+## Actual third fixed ordinary project (0.165.0)
+
+The private copied-runtime linear-motion fixture passed using the same exact
+already-bound public 0.162 source archive. Six 1280x720 30fps frames passed
+full-frame independent black/white bounds, a 640x360 rectangle starting at
+x=0 and moving 80 pixels per frame, and the bounded eight-pixel seam.
+9,600 presentation stereo samples and 10,240 decoded samples including
+silent AAC padding, exact packet/priming clock, source/runtime pins/static
+signatures and own output/process cleanup were verified. No HTTP started and
+network was denied. Three bounded synthetic ordinary renderer projects now
+pass. This does not certify ordinary interactive editing, a clean Mac install
+or runtime redistribution rights. Private files/reports/binaries are not
+part of the public release.
