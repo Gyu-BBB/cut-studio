@@ -14,7 +14,10 @@ const run=(args,opts={})=>execFileSync(ff,['-v','error','-nostdin','-threads','1
 const codecs=['-c:v','libx264','-threads','1','-preset','ultrafast','-pix_fmt','yuv420p',
  '-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv'];
 const audioOpts=['-c:a','aac','-ar','48000','-ac','2','-b:a','128k'];
-const rgb=file=>run(['-i',file,'-map','0:v:0','-vf','scale=2:2,format=rgb24',
+// Read the same four center pixels in each 720p frame, without resampling.
+ // A measured extreme 1280x720→2x2 scale changed uniform blue to B=174/226
+ // depending on output row, while direct crop measured B=250 on all four.
+const rgb=file=>run(['-i',file,'-map','0:v:0','-vf','crop=2:2:iw/2:ih/2,format=rgb24',
  '-threads','1','-fps_mode','passthrough','-f','rawvideo','-']);
 const pcm=file=>run(['-i',file,'-map','0:a:0','-ac','2','-ar','48000','-f','s16le','-']);
 

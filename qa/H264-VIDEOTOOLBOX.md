@@ -66,8 +66,8 @@ workflow (explicit same 720p raster/30fps, target bitrates), and a
 matched software H.264 range for comparison.
 
 Both final outputs are exactly 18 frames each, if the test passes; the
-expected source frames are 6 red and 12 blue. The test compares every
-small decoded RGB sample, packet presentation time, declared 28,800
+expected source frames are 6 red and 12 blue. The test compares all four
+center RGB pixels per decoded frame (direct crop, no scaling), packet presentation time, declared 28,800
 stereo audio sample-frame extent, decoded PCM equality, both diagnostic
 tone presences, and absence of the proxy tone. It also checks the
 registered source/proxy and saved project hashes. The total media export
@@ -93,3 +93,14 @@ CUT_STUDIO_QA_LOOPBACK_ONLY=1 CUT_STUDIO_QA_H264_AV_ACCEPT=1 node qa/test_h264_v
 This uses disposable local QA stores only, never actual projects or
 media. No automatic retry, fallback, or broad hardware compatibility
 claim follows from this test.
+
+
+A guarded standalone fixture preflight after the first attempt reproduced
+the measurement issue: reducing 1280×720 directly to 2×2 with FFmpeg scale
+produced [0,13,174] and [1,1,226] in the two rows of otherwise uniform blue.
+Center-cropping 2×2 without scaling returned [249,0,0] on all four pixels
+for the first 12 frames and [0,0,250] for all four pixels on the final 18;
+direct center YUV was [62,102,238] and [31,239,117] respectively. The color
+thresholds, expected boundaries, audio checks, and hardware/software RGB
+tolerance remain unchanged. This fixture-only probe did not exercise
+editor export. The modified browser acceptance still needs a real run.
