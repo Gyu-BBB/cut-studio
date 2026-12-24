@@ -70,7 +70,7 @@ wall time/disk cost has not been benchmarked. QA03 remains partial.
 All 50 independently generated 12-second 320x180 synthetic silent-AAC
 source registrations were pinned and the 600-second 3840x2160/30 project
 sealed. One guard-deferred unprepared file was later verified and
-recovered without regeneration. The first two one-second 4K windows were
-separately prepared and committed against exact prior/prospective ledger
-digests. Full 600-window output, final video and continuous audio
+recovered without regeneration. The first seven one-second 4K windows were
+prepared and committed against exact prior/prospective ledger
+digests, including the actual bounded three-window batch. Full 600-window output, final video and continuous audio
 verification remain incomplete; no ordinary product claim.

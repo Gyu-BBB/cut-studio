@@ -81,3 +81,8 @@ PYTHONPATH=.:qa /opt/homebrew/bin/python3 -B -m unittest qa.test_long_fixture_su
 Real aggregate acceptance is **not** verified by those tests. Remain QA03
 partial until all 600 windows, final assembly, independently verified video
 and audio/reference, and delivery have passed their separate actual checks.
+
+Actual private Mac proof (0.162.0): an explicitly bounded three-window
+request from four already committed windows completed all three; seven
+windows are durably pinned, no retries were scheduled, final output remains
+unverified. The fixed frozen harness was unchanged.
