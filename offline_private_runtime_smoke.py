@@ -30,7 +30,7 @@ ROLE_PATHS={'ffmpeg':'bin/ffmpeg','ffprobe':'bin/ffprobe'}
 CAP=256*1024
 STDERR_CAP=64*1024
 STAGES=frozenset(('version-primary','version-secondary','file-denial','loopback-denial',
-                 'silent-encode','frame-probe','pixel-decode'))
+                 'silent-encode','frame-probe','pixel-decode','python-stub','python-embedded'))
 GUARD_PHASES=frozenset(('before-start','child-active','after-exit'))
 GUARD_FIELDS=('outsideCPU','freePercent','rssMiB','outsideWorkers','childNice','diskGiB','stageBytes','maxStageFileBytes')
 
