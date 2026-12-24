@@ -58,3 +58,11 @@ No live-app change or external runtime installation occurred.
 The existing launcher still requires x264. Automatic import preview, long
 proxy timing, WebM, MCP hardware proxy and every other source resolution/
 codec are not provided by this bounded new path. QA04 remains partial.
+
+The integrated follow-up test explicitly binds both UI proxy requests to the
+asset ID in the actual upload response and verifies the corresponding registry
+entry, source bytes, and software HTTP/file cache before the hardware run.
+It checks source, legacy, and hardware clocks independently (18 frames each)
+and checks the hardware receipt against the exact response key. This prevents
+UI row-order ambiguity and labels any future source/legacy/hardware mismatch.
+The fresh integrated native run passed; no product frame tolerance changed.
