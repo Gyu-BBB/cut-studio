@@ -27,9 +27,9 @@ class MulticutTiming(unittest.TestCase):
                     self.assertEqual([[c['offset'],c['sourceStart'],c['length']] for c in got['cuts']],
                                      plan['tracks'][kind]['cuts'])
 
-    def test_standard_three_edit_track_not_silently_truncated(self):
+    def test_standard_five_edit_track_not_silently_truncated(self):
         data=aaf_export.export({'fps':25,'tracks':{
-            'video':{'sourceTotal':120,'cuts':[[0,0,1],[1,3,1],[2,7,1]]},
+            'video':{'sourceTotal':120,'cuts':[[0,0,1],[1,3,1],[2,7,1],[3,10,1],[4,12,1]]},
             'audio':{'sourceTotal':240000,'cuts':[[0,0,1920]]},
         }})
         with self.assertRaisesRegex(aaf_inspect.InspectorError,'offline'):

@@ -24,7 +24,8 @@ MAX_TRACKS=32
 MAX_PARTS=256
 CFBF=b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
 PIN='1.7.1'
-OFFLINE_MAX_CUTS={'video':2,'audio':4}
+OFFLINE_MAX_CUTS={'video':4,'audio':4}
+OFFLINE_PAIRED_MAX_CUTS={'video':2,'audio':4}
 OFFLINE_MAX_SOURCES=2
 LOCK=threading.BoundedSemaphore(1)
 UMID=re.compile(r'urn:smpte:umid:[0-9a-f]{8}(?:\.[0-9a-f]{8}){7}')
@@ -182,6 +183,7 @@ def offline_document(aaf2,p,*,bindings=False):
         slots_list=list(composition.slots)
         picture,sound,tc=slots_list[0],slots_list[1],slots_list[-1]
         paired_stereo=len(slots_list)==4
+        limits=OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
         def check(ok):
             if not ok:raise InspectorError('offline')
         # All offline lanes have the same lossless-cut contract. Native
@@ -217,7 +219,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 parts=[seq]
                 direct.append(key)
             else:
-                check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*OFFLINE_MAX_CUTS[key])
+                check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*limits[key])
                 parts=list(seq.components)
             sources={}
             def source_record(cut,ref):
@@ -266,7 +268,7 @@ def offline_document(aaf2,p,*,bindings=False):
                     item,gain=aaf_gain.unwrap(item,check)
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
                 clean_source_clip(item,kind)
-                check(len(cuts)<OFFLINE_MAX_CUTS[key])
+                check(len(cuts)<limits[key])
                 ref=uid(item.mob_id)
                 if ref not in sources:
                     check(len(sources)<OFFLINE_MAX_SOURCES)

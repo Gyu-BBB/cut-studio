@@ -19,7 +19,8 @@ _stereo_spec.loader.exec_module(aaf_stereo)
 
 FPS=(24,25,30)
 RATE=48_000
-MAX_CUTS={'video':2,'audio':4}
+MAX_CUTS={'video':4,'audio':4}
+PAIRED_MAX_CUTS={'video':2,'audio':4}
 MAX_SOURCES=2
 MAX_BYTES=4*1024**2
 PIN='1.7.1'
@@ -110,11 +111,12 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False):
     fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode','aafReferenceBinding'}
     if set(raw)-fields or raw.get('markers') or raw.get('exportRange'):raise ExportError('unsupported')
     items=raw.get('clips')
-    if not isinstance(items,list) or not 2<=len(items)<=sum(MAX_CUTS.values()) or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
+    limits=PAIRED_MAX_CUTS if paired_stereo else MAX_CUTS
+    if not isinstance(items,list) or not 2<=len(items)<=sum(limits.values()) or any(type(c) is not dict or not isinstance(c.get('trackId'),str) for c in items):
         raise ExportError('scope')
     for kind in ('video','audio'):
         group=[c for c in items if c.get('kind')==kind]
-        if not 1<=len(group)<=MAX_CUTS[kind] or any(type(c.get('assetId')) is not str for c in group):
+        if not 1<=len(group)<=limits[kind] or any(type(c.get('assetId')) is not str for c in group):
             raise ExportError('scope')
         if len({c['trackId'] for c in group})!=1:raise ExportError('scope')
     if any(c.get('kind') not in ('video','audio') or type(c.get('id')) is not str for c in items):
