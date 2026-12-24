@@ -1,0 +1,4 @@
+#pen-pad{box-sizing:border-box;min-height:15rem;width:100%;padding:1rem;display:flex;align-items:center;justify-content:center;border:2px dashed #888;border-radius:.4rem;background:#232a31;text-align:center;touch-action:none;user-select:none}
+#pen-pad[data-recording=true]{border-color:#8ad8a8;background:#18332b}
+#pen-pad p{pointer-events:none}
+#pen-report{overflow:auto;border:1px solid #666;padding:1rem;white-space:pre-wrap;overflow-wrap:anywhere}

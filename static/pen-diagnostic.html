@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>펜 태블릿 입력 진단</title>
+<link rel="stylesheet" href="./nested-workbench.css">
+<link rel="stylesheet" href="./pen-diagnostic.css">
+<script defer src="./brush-tip.js"></script>
+<script defer src="./pen-diagnostic.js"></script>
+</head>
+<body><main>
+<header><h1 data-pen-i18n="title">펜 태블릿 입력 진단</h1>
+<label>언어 / Language <select id="pen-language"><option value="ko">한국어</option><option value="en">English</option></select></label></header>
+<p data-pen-i18n="overview">시작을 누른 뒤 아래 영역에서 펜 접촉을 시험하세요. 집계만 남습니다.</p>
+<p data-pen-i18n="limitation">이 페이지는 실제 태블릿 검수를 인증하지 않습니다.</p>
+<noscript>이 진단은 자바스크립트를 실행할 수 있는 로컬 브라우저가 필요합니다.</noscript>
+<div class="bar">
+<button id="pen-start" type="button" data-pen-i18n="start">시작</button>
+<button id="pen-stop" type="button" disabled data-pen-i18n="stop">종료</button>
+<button id="pen-reset" type="button" data-pen-i18n="clear">초기화</button>
+<button id="pen-download" type="button" disabled data-pen-i18n="save">집계 JSON 저장</button>
+</div>
+<p id="pen-status" role="status" aria-live="polite"></p>
+<div id="pen-pad" data-recording="false"><p data-pen-i18n="pad"></p></div>
+<pre id="pen-report" aria-label="Aggregate diagnostic report"></pre>
+</main></body>
+</html>
