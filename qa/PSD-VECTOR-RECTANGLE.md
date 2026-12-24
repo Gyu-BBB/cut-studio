@@ -276,3 +276,43 @@ source, prior project and inventory unchanged. Kernel loopback and owned
 server/temp cleanup were verified. This is a synthetic still native HTTP
 proof only; Photoshop, browser rendering, general layer support and MCP
 expansion have not been verified.
+
+### Native opaque raster background with a visible-adjacent flat patch
+
+The ordinary native vector rectangle action additionally accepts a
+nonuniform opaque Normal RGB8 base when **every pixel covered by the
+upper rectangle and all available directly adjoining one-pixel perimeter
+samples (including corners) have exactly the same RGB value**. The
+visible exterior outside that patch may vary freely. The native source
+raster is preserved byte-for-byte as RGBA, including the perimeter,
+and the existing full merged RGB reconstruction must match every
+stored pixel. This supports a bounded patterned or illustrated
+background while retaining the prior no-concealed-detail contract:
+a covered uniform color must also be evidenced by the visible adjacent
+region, and varying concealed pixels or an unrelated hidden patch
+are refused even if the stored merged image matches.
+
+Either the original full-canvas or exact native tight raster geometry
+is supported for the upper rectangle. The former globally uniform
+base case remains unchanged (including its existing layer name and
+read-only notice). The patterned visible-exterior case receives a
+distinct localized consent notice and ordinary raster background name.
+The upper native mask geometry, explicit exact approval digest,
+all-or-nothing stage and publication, original opaque base requirements,
+and strict zero exterior alpha/RGB rules remain unchanged. No arbitrary
+hidden-content recovery, image approximation, PSD effects, extra
+channels, generic raster base import, or new MCP support is added.
+
+Pure regression independently authors full/tight top raster bytes and a
+patterned base with a uniform covered patch and same-color visible
+perimeter. Tests compare each registered source plane, distinct
+exterior variation, the visible perimeter evidence, merged RGB from the
+staged PNGs, exact mask geometry, and stale consent. A changed hidden
+pixel and unrelated flat hidden patch are refused despite an unchanged
+merged RGB preview. Disagreeing visible boundary, partial alpha and
+merged quality are also refused. Existing native solid-pair/one-layer
+and exact MCP parser boundaries are tested separately. This is parser
+and native handler acceptance with a fixture store only; no actual
+HTTP, browser, media/render process, SDK or external host was run.
+
+    PYTHONPATH=. python3 -B -m unittest qa.test_psd_vector_raster_base qa.test_psd_vector_tight_bounds qa.test_psd_vector_pair qa.test_psd_vector_rectangle

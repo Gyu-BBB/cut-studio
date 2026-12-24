@@ -73,7 +73,7 @@
       rgb16Button.title=en()?'Convert eligible sRGB or Display P3 layers without changing the source':'원본을 유지하고 지원되는 sRGB 또는 Display P3 레이어를 각각 변환';
       folderButton.textContent=en()?'Import layers from grouped PSD':'폴더가 있는 PSD의 레이어 가져오기';
       vectorMaskButton.textContent=en()?'Import PSD vector rectangle':'PSD 벡터 사각형 가져오기';
-      vectorMaskButton.title=en()?'Simple vector rectangle, optionally above a solid raster background, on a matching blank canvas; no concealed pixels':'같은 크기의 빈 캔버스에서 단순 벡터 사각형과 선택적 단색 래스터 배경, 숨겨진 픽셀 없음';
+      vectorMaskButton.title=en()?'Simple vector rectangle, optionally above an opaque raster with a flat covered patch matching its adjacent pixels; matching blank canvas':'같은 크기의 빈 캔버스에서 단순 벡터 사각형과 선택적 불투명 래스터 배경, 가려진 부분과 인접 경계가 동일한 단색';
       titleCopyButton.textContent=en()?'Copy visible PSD text to native title':'PSD 보이는 문자 제목 사본 만들기';
       titleCopyButton.title=en()?'Experimental synthetic CUT glyph profile only; source raster stays visible, native title starts hidden.':'실험용 CUT 글자 패턴만 지원: 원본 래스터 표시 유지, 새 제목은 처음 숨김';
       smartButton.textContent=en()?'Import PSD embedded PNG':'PSD 내장 PNG 가져오기';

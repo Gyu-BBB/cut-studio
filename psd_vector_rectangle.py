@@ -56,6 +56,25 @@ def rectangle(data):
     return xs[0],ys[0],xs[1],ys[1]
 
 
+def _background_mode(base,l,t,r,b):
+    """No detailed concealed samples: a flat, visible-adjacent patch only."""
+    w,h=DIMS;pixels=w*h
+    require(base[-1]==bytes([255])*pixels)
+    if all(base[k]==base[k][:1]*pixels for k in range(3)):
+        return 'solid'
+    # The complete hidden rectangle plus its available immediate perimeter
+    # must have the very same RGB value. This excludes both hidden detail
+    # and an unrelated hidden constant color. The wider visible exterior
+    # can contain arbitrary RGB variation. No pixel is inferred or changed.
+    require(l>0 or t>0 or r<w or b<h)
+    x0,x1=max(0,l-1),min(w,r+1);y0,y1=max(0,t-1),min(h,b+1)
+    for k in range(3):
+        plane=base[k];sample=plane[t*w+l:t*w+l+1]
+        expected=sample*(x1-x0)
+        require(all(plane[y*w+x0:y*w+x1]==expected for y in range(y0,y1)))
+    return 'raster'
+
+
 def _read(data,project_size,*,native_pair=False):
     require(type(data) is bytes and 0<len(data)<=(NATIVE_LIMIT if native_pair else LIMIT))
     require(project_size==DIMS)
@@ -126,15 +145,15 @@ def _read(data,project_size,*,native_pair=False):
         require(not any(color[:t*w]) and not any(color[b*w:]))
         require(all(not any(color[y*w:y*w+l]) and not any(color[y*w+r:(y+1)*w]) for y in range(t,b)))
     require(root.n('H')==0 and root.remaining()==3*pixels)
-    # On a native two-layer import the underlying layer must be a uniform
-    # opaque RGB fill, not a photograph or any other potentially concealed
-    # detailed content. Reconstruct the exact raw merged RGB independently.
+    # Preserve the existing uniform background scope and admit varying
+    # visible exterior only if the hidden patch and adjoining RGB agree.
+    # Reconstruct the exact raw merged RGB independently.
     base=decoded[1] if count==2 else None
+    base_mode=None
     if base is None:
         require(all(bytes(root.take(pixels))==planes[k] for k in range(3)))
     else:
-        require(base[-1]==bytes([255])*pixels and all(
-            base[k]==base[k][:1]*pixels for k in range(3)))
+        base_mode=_background_mode(base,l,t,r,b)
         for k in range(3):
             expected=bytearray(base[k])
             for y in range(t,b):
@@ -143,19 +162,20 @@ def _read(data,project_size,*,native_pair=False):
             require(bytes(root.take(pixels))==expected)
     mask=dict(maskShape='rectangle',maskX=(x0+x1)/(2*UNIT),maskY=(y0+y1)/(2*UNIT),
               maskWidth=(x1-x0)/UNIT,maskHeight=(y1-y0)/UNIT,maskFeather=0,maskInvert=False)
-    return mask,planes,base
+    return mask,planes,base,base_mode
 
 
 def read(data,project_size):
     """Exact existing one-layer API (including approved MCP)."""
-    mask,planes,_=_read(data,project_size)
+    mask,planes,_,_=_read(data,project_size)
     return mask,planes
 
 
 def read_native(data,project_size):
-    """Native UI only: full or exact tight rectangle, optionally on an opaque fill."""
-    mask,overlay,base=_read(data,project_size,native_pair=True)
-    rows=[{'name':'Solid raster background','planes':base}] if base is not None else []
+    """Native UI only: full/tight rectangle, optionally on a safe opaque raster."""
+    mask,overlay,base,base_mode=_read(data,project_size,native_pair=True)
+    name='Solid raster background' if base_mode=='solid' else 'Raster background'
+    rows=[{'name':name,'planes':base}] if base is not None else []
     rows.append({'name':'Vector rectangle','planes':overlay,'nativeMask':mask})
     return rows
 
@@ -215,8 +235,11 @@ def dispatch(handler,store_media,media):
             require(len(rows)<=capacity)
             digest=hashlib.sha256(body).hexdigest()
             if handler.headers.get('X-PSD-Confirm-Loss')!='1':
+                code=('vector_rectangle_ready' if len(rows)==1 else
+                      'vector_rectangle_pair_ready' if rows[0]['name']=='Solid raster background' else
+                      'vector_rectangle_raster_base_ready')
                 return handler.payload(409,{'digest':digest,'report':{'mode':'RGB','depth':8,'width':DIMS[0],'height':DIMS[1],
-                    'layerCount':len(rows),'issues':[{'code':'vector_rectangle_pair_ready' if len(rows)==2 else 'vector_rectangle_ready','level':'notice'}]}})
+                    'layerCount':len(rows),'issues':[{'code':code,'level':'notice'}]}})
             require(handler.headers.get('X-PSD-Vector-Digest')==digest)
             layers=register_native(rows,store_media,media)
         except (ValueError,TypeError,KeyError,struct.error,OSError,UnicodeError):
