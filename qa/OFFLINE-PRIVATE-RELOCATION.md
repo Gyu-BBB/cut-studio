@@ -125,3 +125,7 @@ relocated runtime root and a guard that denies legacy Homebrew paths to prove
 actual execution, application import/edit/export and exact output. None of
 these independent-runtime phases or redistribution rights are presently
 certified. QA04 remains partial.
+
+### Actual private static relocation confirmation
+
+The authored two-image contextual-rpath native fixture passed. In a separate owner-private temporary stage, the pinned installed FFmpeg/FFprobe graph (94 images, 79,074,272 input bytes) was copied and rewritten; final 94-image output 79,056,512 bytes. Strict ad-hoc signature checks, exact relocated load commands, output hash inventory and full original graph re-discovery passed. The initial noncanonical temp alias was refused without a destination; the exact canonical path succeeded. No copied program was executed. No plan, receipt, installed binary or private path is published; no runtime, clean-Mac, or redistribution certification.
