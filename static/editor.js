@@ -3674,6 +3674,12 @@
       mutate(()=>project.assets.push(asset));return true;
     }
   });
+  window.CutStudioFixedVst3Parameter?.mount({api,json,notify,getProject:()=>project,
+    addAsset:(asset,id)=>{
+      if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
+      mutate(()=>project.assets.push(asset));return true;
+    }
+  });
   window.CutStudioAppleEQ?.mount({api,json,notify,getProject:()=>project,
     addAsset:(asset,id)=>{
       if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;

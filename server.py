@@ -64,7 +64,7 @@ import aaf_export
 import aaf_relink
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, SUPPORTED_EFFECTS, effect_findings
 
-UI_ASSETS = {'pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','marker-placement.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','marker-placement.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
@@ -2512,6 +2512,9 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-160'})
+            if route=='/api/assets/fixed-vst3-parameter-gain':
+                import fixed_vst3_parameter_local
+                return self.payload(200,{'available':fixed_vst3_parameter_local.available()})
             if route=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 return self.payload(200,{'available':fixed_vst3_local.available()})
@@ -3168,6 +3171,33 @@ class Handler(BaseHTTPRequestHandler):
                         or type(req['effect']) is not str or req['effect'] not in apple_au_runtime_probe.PLANS):
                     raise ValueError('실행할 내장 Apple 필터를 선택하고 테스트 실행에 동의하세요.')
                 return self.payload(200,apple_au_runtime_probe.inspect(req['effect']))
+            if self.path=='/api/assets/fixed-vst3-parameter-gain':
+                import fixed_vst3_parameter_local
+                req=json.loads(self.data(1024))
+                if (type(req) is not dict or req.keys() not in ({'assetId','approve','stepIndex'},{'assetId','approve','stepIndex','previousAssetId'})
+                        or req['approve'] is not True or not cleanid(req['assetId'])
+                        or type(req['stepIndex']) is not int or not 0<=req['stepIndex']<=3
+                        or 'previousAssetId' in req and not cleanid(req['previousAssetId'])):
+                    raise ValueError('선택형 VST3 시험 사본의 원본과 게인을 확인하고 생성에 동의하세요.')
+                if not fixed_vst3_parameter_local.available():raise ValueError(fixed_vst3_parameter_local.UNAVAILABLE)
+                source,source_path=read_asset(req['assetId'])
+                previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
+                aid=uuid.uuid4().hex
+                with tempfile.TemporaryDirectory(prefix='.fixed-vst3-parameter-media-',dir=MEDIA) as d:
+                    temp=Path(d);output_wave=temp/'derived.wav'
+                    recipe=fixed_vst3_parameter_local.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
+                    result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
+                                       media_dir=temp,source_ext='.wav')
+                    if result.get('appleEqPcmSource')!={'frames':fixed_vst3_parameter_local.FRAMES,'bits':24}:
+                        raise ValueError(fixed_vst3_parameter_local.FAILED)
+                    item=temp/(aid+'.json');metadata=load(item);metadata['fixedVst3Gain']=recipe
+                    write_json(item,metadata)
+                    output=MEDIA/(aid+'.wav')
+                    os.link(temp/(aid+'.wav'),output)
+                    try:os.link(item,MEDIA/item.name)
+                    except OSError:
+                        output.unlink(missing_ok=True);raise ValueError(fixed_vst3_parameter_local.FAILED) from None
+                return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe}})
             if self.path=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 req=json.loads(self.data(1024))
