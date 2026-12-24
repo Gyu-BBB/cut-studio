@@ -49,3 +49,56 @@ python3 offline_local_assembler.py /canonical/source.zip SOURCE_SHA256 \
 No URL is fetched and no runtime program is executed. The operator supplies both expected SHA-256 digests from their trusted provenance process; the input manifest is not generated for them. The source ZIP is verified by the existing v2 source-deployment checker and extracted to `app/`; the exact archive stays in `SOURCE.zip`. The runtime is statically checked both before and after copying the pinned files and preserving empty loader directories. License, corresponding-source, build-config and all other declared data are retained byte-for-byte under `runtime/`, with the exact `RUNTIME_MANIFEST.json` alongside. The output directory is exclusive mode 0700, files private, Mach-O files executable, ordinary data nonexecutable. Runtime paths must meet the existing launcher requirements (separate Python and adjacent exact `ffmpeg` and `ffprobe` filenames). A deterministic `ASSEMBLY.json` records source revision, both approved digests, relative launcher paths, and static receipt. It explicitly denies claims of independent installation, license verification or authorization to publish. Nothing launches automatically. If a separately authorized operator later validates the actual supplied runtime, the existing app source launcher provides the explicit offline toolchain/workspace commands; this assembler is not that validation and cannot certify absent runtime dependencies, unsupported script permissions, or OS compatibility.
 
 `qa/check_offline_local_assembler.py` is opt-in, reusing the native fixture above and a real committed app source ZIP. It verified two exclusive new private outputs, byte-exact preserved source ZIP, runtime manifest and each runtime artifact, deterministic receipts, and refusal of missing approval, wrong pinned digests, invalid archive, existing output and altered runtime artifact. It never ran the fixture binaries, fetched external files, published, or modified the live editor. QA-04 remains partial.
+
+## Before-runtime check on a stock macOS destination
+
+The private assembly receipt and MCP checker previously required an existing
+Python to inspect anything. To transfer a verified assembly to a destination
+without a prepared Python, a trusted preparation host can make a separate
+integrity index. This rechecks the exact pinned receipt, source ZIP and
+runtime manifest, repeats the static closure audit, and compares the installed
+source/runtime bytes, private file modes and complete inventory. It does not
+execute any staged program. The existing receipt pins files, not otherwise-unused empty runtime directories; the new index captures the full current directory inventory, including empty loader directories. The index is an exclusively created private file
+**outside** the assembly; the existing assembly/MCP receipt layout is unchanged.
+
+```sh
+python3 -B offline_bootstrap_index.py /canonical/private-assembly \
+  APPROVED_ASSEMBLY_JSON_SHA256 /canonical/private/bootstrap.tsv
+```
+
+Keep the reported `index_sha256` through your separate trusted operator
+channel. Save a trusted copy of the release's
+`offline_bootstrap_verify.sh` separately from the assembly; never run a
+verifier supplied by an untrusted archive. On the destination, keep the
+assembly private (0700 directories, 0700 executable files, 0600 other
+files) and the index at 0600. Preserve empty loader directories. Copying
+to a new owner is supported, as all entries must belong to the current user.
+Use canonical absolute paths, including the real path of temporary folders.
+
+```sh
+/bin/zsh -f /trusted/offline_bootstrap_verify.sh \
+  /canonical/private-assembly /canonical/private/bootstrap.tsv TRUSTED_INDEX_SHA256
+```
+
+The stock-system verifier uses zsh, stat and shasum; no Homebrew, Python/Node,
+network, package install or runtime invocation is used. It checks the exact
+approved index hash, canonical relative paths, owner/mode, single-link ordinary
+files, each SHA-256/size, and the complete file and directory inventory
+(including hidden and empty directories). Additional entries, symlinks,
+hardlinks, changed bytes, incorrect modes and index substitutions are refused.
+The assembly directory is never written. This is intended for trusted local,
+stable files, not adversarial concurrent modification, publisher authorization,
+licensing proof, notarization, or dynamic dependency validation. It does not
+launch the app automatically. After a separate operator decision on actual
+runtime provenance and compatibility, the existing explicit offline
+toolchain/workspace launcher remains the way to execute the supplied runtime.
+
+`qa/test_offline_bootstrap_index.py` uses actual stock zsh and system tools
+for positive and negative integrity tests. The opt-in
+`qa/check_offline_bootstrap_native.py` assembles a real committed source ZIP
+plus the existing synthetic tiny Apple Silicon fixture, makes the index and
+checks it using the system-only verifier; no fixture binary is executed.
+Actual native witness: 491 files and eight directories verified, same-size receipt tamper
+and wrong approved receipt SHA both refused.
+QA-04 remains partial until actual independently relocatable Python and media
+runtimes and a clean-host workflow are validated.
