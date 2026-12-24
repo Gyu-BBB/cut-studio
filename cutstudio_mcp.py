@@ -6061,6 +6061,30 @@ class ApprovedOfflineSourceReadiness(TypedDict):
     optionalCompilerForNativeImageWorker: Literal[True]
 
 
+class ApprovedPremiereXmlComparison(TypedDict):
+    kind: Literal['approved_premiere_xml_metadata_comparison']
+    scope: Literal['picture_only_integer_fps_ndf']
+    beforeCutCount: Annotated[int,Field(strict=True,ge=1,le=32)]
+    afterCutCount: Annotated[int,Field(strict=True,ge=1,le=32)]
+    beforeTrackCount: Annotated[int,Field(strict=True,ge=1,le=4)]
+    afterTrackCount: Annotated[int,Field(strict=True,ge=1,le=4)]
+    beforeMarkerCount: Annotated[int,Field(strict=True,ge=0,le=32)]
+    afterMarkerCount: Annotated[int,Field(strict=True,ge=0,le=32)]
+    sequenceFormatMatches: bool
+    sequenceDurationMatches: bool
+    trackLayoutMatches: bool
+    cutTimingMatches: bool
+    sourceAssignmentsMatch: bool
+    sourceMetadataMatches: bool
+    pointMarkersMatch: bool
+    allComparedMetadataMatches: bool
+    hostRunVerified: Literal[False]
+    actualRenderParityVerified: Literal[False]
+    mediaOpened: Literal[False]
+    pathsReturned: Literal[False]
+    projectModified: Literal[False]
+
+
 class ApprovedPremierePresetDiagnostic(TypedDict):
     kind:Literal['approved_premiere_preset_diagnostic']
     presetCount:int
@@ -6324,6 +6348,8 @@ class ScopedToolServer(MCPServer):
         'get_approved_offline_assembly_readiness': (TypeAdapter(ApprovedVideoImportArguments), ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_ASSEMBLY_ARGUMENTS'),
         'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
+        'get_approved_premiere_xml_comparison': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_XML_COMPARISON_ARGUMENTS'),
         'get_approved_premiere_preset_diagnostic': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
@@ -6949,6 +6975,7 @@ def create_server(
     allow_offline_assembly_readiness=False,
     allow_offline_source_readiness=False,
     allow_atn_posterize=False,
+    allow_premiere_xml_comparison=False,
     allow_premiere_preset_diagnostic=False,
     allow_abr_layout=False,
     allow_pat_layout=False,
@@ -7264,6 +7291,7 @@ def create_server(
         allow_offline_assembly_readiness,
         allow_offline_source_readiness,
         allow_atn_posterize,
+        allow_premiere_xml_comparison,
         allow_premiere_preset_diagnostic,
         allow_abr_layout,
         allow_pat_layout,
@@ -8333,6 +8361,16 @@ def create_server(
         def get_approved_offline_source_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineSourceReadiness:
             """Check one approved native v2 source ZIP against current committed source; never install, launch or disclose contents."""
             try:return store.get_approved_offline_source_readiness(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_xml_comparison:
+        from mcp_approved_premiere_xml import ApprovedPremiereXmlStore
+        if not isinstance(store,ApprovedPremiereXmlStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_xml_comparison(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereXmlComparison:
+            """Compare the declared metadata in two exact staged picture-only FCP 7 XML documents; never read media or infer Adobe host success."""
+            try:return store.get_approved_premiere_xml_comparison(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_premiere_preset_diagnostic:
@@ -11558,6 +11596,8 @@ def build_argument_parser():
                        help='Read one exact private assembled package inventory and prior native static receipt; no execution.')
     modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
+    modes.add_argument('--approve-premiere-xml-comparison',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
+                       help='Compare two strict picture-only FCP 7 XML metadata documents in one exact private JSON pair (no host/media access).')
     modes.add_argument('--approve-premiere-preset-diagnostic',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect counts only from one exact private tiny .prfpset file.')
     modes.add_argument('--approve-atn-posterize',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12451,6 +12491,10 @@ def main():
             from mcp_approved_offline_source import ApprovedOfflineSourceStore
             if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
             store=ApprovedOfflineSourceStore(args.data_root,tuple(args.approve_offline_source_readiness[0]))
+        elif args.approve_premiere_xml_comparison is not None:
+            from mcp_approved_premiere_xml import ApprovedPremiereXmlStore
+            if len(args.approve_premiere_xml_comparison)!=1:raise ReadFault('INVALID_PREMIERE_XML_COMPARISON_APPROVAL')
+            store=ApprovedPremiereXmlStore(args.data_root,tuple(args.approve_premiere_xml_comparison[0]))
         elif args.approve_premiere_preset_diagnostic is not None:
             from mcp_approved_premiere_preset import ApprovedPremierePresetStore
             if len(args.approve_premiere_preset_diagnostic)!=1:raise ReadFault('INVALID_PREMIERE_PRESET_APPROVAL')
@@ -13636,6 +13680,7 @@ def main():
                       allow_offline_assembly_readiness=args.approve_offline_assembly_readiness is not None,
                       allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
+                      allow_premiere_xml_comparison=args.approve_premiere_xml_comparison is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,

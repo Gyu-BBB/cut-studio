@@ -31,7 +31,7 @@ class FeatureRoutingQA(unittest.TestCase):
         tool_declarations={node.name for node in ast.walk(tree) if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and
                            any(isinstance(d,ast.Call) and isinstance(d.func,ast.Attribute) and d.func.attr=='tool' for d in node.decorator_list)}
         index=TypeAdapter(FeatureRoutingList).validate_python(feature_index())
-        self.assertEqual(collections.Counter(x['coverage'] for x in index['features']),{'partial':184,'unlinked':4})
+        self.assertEqual(collections.Counter(x['coverage'] for x in index['features']),{'partial':185,'unlinked':3})
         for feat in ids:
             result=TypeAdapter(FeatureRoutingResult).validate_python(feature_route(feat,d))
             self.assertFalse(result['grantsApproval']);self.assertNotEqual(result['coverage'],'full')
