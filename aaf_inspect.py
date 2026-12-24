@@ -184,6 +184,14 @@ def offline_document(aaf2,p,*,bindings=False):
         paired_stereo=len(slots_list)==4
         def check(ok):
             if not ok:raise InspectorError('offline')
+        # All offline lanes have the same lossless-cut contract. Native
+        # relink cannot preserve AAF default fades, clip fades or channel
+        # routing in SourceClip/SourceReference's optional fields.
+        check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit')))
+        check(len({s.slot_id for s in slots_list})==len(slots_list))
+        def clean_source_clip(clip,kind):
+            check(type(clip) is c.SourceClip and clip.media_kind==kind and
+                  all(clip.get(k,allkeys=False) is None for k in aaf_stereo.CHANNEL_FIELDS))
         fps=rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
         check(fps in (24,25,30))
         metas={}
@@ -208,7 +216,8 @@ def offline_document(aaf2,p,*,bindings=False):
                 ms=master.slots[0]
                 check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
                 link=ms.segment
-                check(type(link) is c.SourceClip and link.start==0 and link.media_kind==kind)
+                clean_source_clip(link,kind)
+                check(link.start==0)
                 source=link.mob
                 check(type(source) is m.SourceMob and len(source.slots)==1 and uid(source.mob_id) not in seen)
                 seen.add(uid(source.mob_id))
@@ -245,7 +254,8 @@ def offline_document(aaf2,p,*,bindings=False):
                     check(key=='audio' and dissolve is None)
                     item,gain=aaf_gain.unwrap(item,check)
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
-                check(type(item) is c.SourceClip and item.media_kind==kind and len(cuts)<OFFLINE_MAX_CUTS[key])
+                clean_source_clip(item,kind)
+                check(len(cuts)<OFFLINE_MAX_CUTS[key])
                 ref=uid(item.mob_id)
                 if ref not in sources:
                     check(len(sources)<OFFLINE_MAX_SOURCES)
@@ -279,8 +289,6 @@ def offline_document(aaf2,p,*,bindings=False):
                 metas[key]={**base,'cuts':cuts,'sources':[{k:v for k,v in x.items() if k in ('key','sourceTotal')}
                                                            for x in sources.values()]}
         if paired_stereo:
-            check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit')))
-            check(len({s.slot_id for s in slots_list})==4)
             metas['audio']=aaf_stereo.inspect(slots_list[1:3],fps,seen,check,rate,bounded,uid,aaf_gain.unwrap,aaf_gain.exact_stack,aaf_gain.check_dissolve)
         check(len(seen)==len(f.content.mobs))
         ending=max((cuts[-1]['offset']+cuts[-1]['length'])//v['unit']

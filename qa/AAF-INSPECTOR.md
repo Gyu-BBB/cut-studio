@@ -57,3 +57,17 @@ effects, paired stereo or Adobe/Avid host compatibility.
 
 Focused actual Mac QA: `CUT_STUDIO_QA_LOOPBACK_ONLY=1 node qa/test_mcp_aaf_import_browser.cjs`
 with both official MCP SDK and pinned AAF worker interpreter settings.
+
+#### 오프라인 컷 가져오기 손실 방지
+
+일반 오프라인 AAF의 SourceClip(컴포지션 컷 및 MasterMob 원본 연결)에
+FadeIn/Out 또는 ChannelIDs/MonoSourceSlotIDs 필드가 붙어 있으면 가져오기를
+거절합니다. CompositionMob의 기본 Fade 필드와 중복 슬롯 ID도 동일하게
+거절합니다. 해당 AAF 필드를 현재 타임라인에 보존하지 못하므로 조용히
+삭제하고 일반 컷으로 바꾸지 않습니다. 기존 지원 범위인 별도 표준
+MonoAudioGain 및 MonoAudioDissolve는 그대로입니다.
+
+고정 pyaaf2에서 합성 메타데이터 전용 AAF를 작성·변형하여 일반 컷의
+재연결 계획과 7가지 거절 사례를 확인했습니다. 실패할 경우 등록 원본
+조회나 프로젝트 검증도 시작하지 않습니다. 실제 미디어 렌더나 Adobe/Avid
+호스트 검증을 의미하지 않습니다.
