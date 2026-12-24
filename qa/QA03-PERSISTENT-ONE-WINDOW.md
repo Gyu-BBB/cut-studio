@@ -1,6 +1,6 @@
 # QA03 persistent one-window worker harness
 
-**Prepared only; do not interpret this as a passed actual render.** This
+**One actual window verified; no long final export claim.** This
 opt-in Mac QA harness uses the new long checkpoint worker to test one exact
 range with a genuine 12-second 320×180 motion source and a silent AAC sample
 clock. It creates **one** private native-shaped fixture registration based on
@@ -22,7 +22,7 @@ and derives actual fixture metadata before registration, then exact code/
 tool version configuration, project bytes, registration/media hashes,
 initial manifest SHA and harness fingerprint bind the fixture.
 
-## Explicit execution (NOT yet performed)
+## Explicit execution (one limited fixture verified)
 
 Use the checkout containing **this exact script and worker code**. Before
 each command, ensure the owner is not actively using the Mac (at least 90
@@ -96,3 +96,8 @@ reopen without new encoding. The mocks used tiny plain byte strings and fake
 source metadata; no actual FFmpeg/ffprobe/media/guard sample was executed.
 The real fixed tool syntax, 12-second probe/framemd5, first hardware output
 and resource behavior remain for the explicit actual quiet-window test.
+
+
+### Actual limited validation (2026-12-24)
+
+The exact isolated harness completed all separate actions in quiet windows: create one actual 12-second synthetic source (49 absent planning IDs); prepare-pin 30 certified 4K HEVC frames, 521,419 bytes; separate commit and independent status reopened the same part SHA with one committed segment. No final output or 600-second claim. The integrated worker/harness/plan/store and original guard files were byte-identical to the validated isolated implementations.

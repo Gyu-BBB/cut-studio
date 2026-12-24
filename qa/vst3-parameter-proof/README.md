@@ -54,3 +54,8 @@ PYTHONPATH=.:qa python3 -B -m unittest qa.test_vst3_parameter_proof -v
 Even a passed fixture proof would not verify generic third-party
 AU/VST3 runtime, IEditController, actual editor timeline parameter changes,
 untrusted plugin isolation/capability, or real-time hosting. AUD-10 remains partial.
+
+
+### Actual isolated Mac proof (2026-12-24)
+
+Pinned official SDK header and notice, fresh app-owned compile and ad-hoc verification succeeded in the integrated checkout. Strict isolated fixture proof returned two 1,024-frame stereo runs at 48 kHz, independent exact float PCM, discrete sample-offset queue points, retained gain across no-queue blocks, 14 malformed queues refused without mutation, exact state replay, tamper/error/timeout refusal, strict read/write/network denials. No arbitrary vendor load, controller discovery, native app modification, install, or published binary.
