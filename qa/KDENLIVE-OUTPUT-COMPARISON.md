@@ -112,3 +112,50 @@ copy produce byte-identical decoded full-frame RGBA, including four
 independently calculated flipped/channel-swapped quadrant samples. Incorrect
 approvals, hashes and unsupported XML are refused. This is not a new
 Kdenlive engine, Adobe effect conversion, or arbitrary effect ABI check.
+
+### Source-only bounded native migration candidate (not host-accepted)
+
+The existing documented OTIO import GUI remains unavailable to the approved
+isolated CLI workflow: `--verify-file` is a native-project action, not an OTIO
+import adapter. The earlier benchmark authored two distinct projects, which
+does not establish file migration.
+
+The QA-only `qa/kdenlive_native_migration.py` instead bridges the *actual
+Cut Studio native OTIO export and guarded import staging* into a fixed
+Kdenlive native project candidate using the previously app-generated empty
+horizontal template. It refuses any template bytes other than the pinned
+SHA-256, never interprets an arbitrary incoming XML or URL as media access,
+and never writes or launches a host. The only permitted source names
+are `red.mp4` and `blue.mp4` under one private synthetic root. The fixture is
+1280×720, 30 fps, two twelve-frame silent sources, three plain cuts:
+
+| Source | Half-open timeline frames | Half-open source frames |
+| --- | --- | --- |
+| red | 3–7 | 2–6 |
+| blue | 10–13 | 1–4 |
+| red | 13–15 | 7–9 |
+
+The independent structural readback checks canonical MLT inclusive OUT,
+source path identities, full duration and both gaps [0,3), [7,10), and refuses
+wrong trim, gap, lane or profile. The pure regression exercises the real
+Cut Studio validator and OTIO serializer/importer using exactly declared
+metadata witnesses, not actual decoded media. The optional fourth test
+requires the previously app-generated blank template (read only):
+
+    CUT_STUDIO_QA_KDENLIVE_EMPTY_TEMPLATE="<exact existing synthetic horizontal template>" \
+      PYTHONPATH=.:qa python3 -B -m unittest qa.test_kdenlive_native_migration
+
+A real follow-up requires an approved private scratch root and two independently
+verified silent CFR source files of twelve frames each. Source frames should
+have distinct visual markers so output decoding can distinguish source trims
+rather than proving only the cut color family. The native XML candidate can
+then be built from the real OTIO export/imported plan by
+`export_and_preview()` and `build_native()`, checking exact source and XML
+bytes before/after. Kdenlive's actual native verify/render must use a separately
+reviewed fixed isolated invocation with network denied, exact bundle/system
+read access, owned scratch writes, and existing aggregate resource limits.
+The old broader benchmark sandbox is not sufficient for that test. No
+Kdenlive executable, system media process or GUI was launched in this
+slice. This bridge is not a product native Kdenlive importer/exporter and
+is not evidence of Kdenlive's own OTIO import, application acceptance, rendered
+frame parity, GUI save/reopen, or foreign/user-project migration.
