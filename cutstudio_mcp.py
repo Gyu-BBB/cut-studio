@@ -6079,6 +6079,56 @@ class ApprovedOfflineSourceReadiness(TypedDict):
     optionalCompilerForNativeImageWorker: Literal[True]
 
 
+PremiereTickString = Annotated[str,Field(strict=True,pattern=r'^(0|[1-9][0-9]{0,18})$')]
+PremiereFrameIndex = Annotated[int,Field(strict=True,ge=0,le=1000000000)]
+
+
+class PremiereNativeTimingItem(TypedDict):
+    itemOrdinal: Annotated[int,Field(strict=True,ge=1,le=256)]
+    timelineStartTicks: PremiereTickString
+    timelineEndTicks: PremiereTickString
+    timelineStartFrame: PremiereFrameIndex|None
+    timelineEndFrame: PremiereFrameIndex|None
+    declaredSourceInTicks: PremiereTickString
+    declaredSourceOutTicks: PremiereTickString
+    sourceState: Literal['unresolved_media_object','adjustment_layer_requires_recreation']
+    mediaObjectOrdinal: Annotated[int,Field(strict=True,ge=1,le=10000)]|None
+    timelineOnSequenceAudioSampleGrid: bool|None
+
+
+class PremiereNativeTimingTrack(TypedDict):
+    trackKind: Literal['video','audio']
+    trackOrdinal: Annotated[int,Field(strict=True,ge=1,le=64)]
+    items: Annotated[list[PremiereNativeTimingItem],Field(max_length=256)]
+
+
+class PremiereNativeTimingSequence(TypedDict):
+    sequenceOrdinal: Annotated[int,Field(strict=True,ge=1,le=8)]
+    videoRateNumerator: Annotated[int,Field(strict=True,ge=1,le=60000)]
+    videoRateDenominator: Literal[1,1001]
+    audioRateHz: Literal[32000,44100,48000,88200,96000,192000]|None
+    tracks: Annotated[list[PremiereNativeTimingTrack],Field(max_length=64)]
+
+
+class ApprovedPremiereNativeTiming(TypedDict):
+    kind: Literal['approved_premiere_native_timing']
+    scope: Literal['declared_unit_duration_av_timing_only']
+    projectRevision: Literal[38,40,42,43,45]
+    ticksPerSecond: Literal[254016000000]
+    sequences: Annotated[list[PremiereNativeTimingSequence],Field(min_length=1,max_length=8)]
+    unresolvedMediaItems: Annotated[int,Field(strict=True,ge=0,le=256)]
+    adjustmentLayerItems: Annotated[int,Field(strict=True,ge=0,le=256)]
+    sourceOffsetNormalized: Literal[False]
+    sourceAssignmentsVerified: Literal[False]
+    effectsVerified: Literal[False]
+    hostRunVerified: Literal[False]
+    actualRenderParityVerified: Literal[False]
+    mediaOpened: Literal[False]
+    pathsReturned: Literal[False]
+    nativeImportSupported: Literal[False]
+    projectModified: Literal[False]
+
+
 class ApprovedPremiereNativeInventory(TypedDict):
     kind: Literal['approved_premiere_native_inventory']
     scope: Literal['documented_ordinary_av_membership_only']
@@ -6389,6 +6439,8 @@ class ScopedToolServer(MCPServer):
         'get_approved_offline_assembly_readiness': (TypeAdapter(ApprovedVideoImportArguments), ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_ASSEMBLY_ARGUMENTS'),
         'get_approved_offline_source_readiness': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_OFFLINE_SOURCE_ARGUMENTS'),
+        'get_approved_premiere_native_timing': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_NATIVE_TIMING_ARGUMENTS'),
         'get_approved_premiere_native_inventory': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_NATIVE_INVENTORY_ARGUMENTS'),
         'get_approved_premiere_xml_comparison': (TypeAdapter(ApprovedVideoImportArguments),
@@ -7019,6 +7071,7 @@ def create_server(
     allow_offline_assembly_readiness=False,
     allow_offline_source_readiness=False,
     allow_atn_posterize=False,
+    allow_premiere_native_timing=False,
     allow_premiere_native_inventory=False,
     allow_premiere_xml_comparison=False,
     allow_premiere_preset_diagnostic=False,
@@ -7337,6 +7390,7 @@ def create_server(
         allow_offline_assembly_readiness,
         allow_offline_source_readiness,
         allow_atn_posterize,
+        allow_premiere_native_timing,
         allow_premiere_native_inventory,
         allow_premiere_xml_comparison,
         allow_premiere_preset_diagnostic,
@@ -8420,6 +8474,16 @@ def create_server(
         def get_approved_offline_source_readiness(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedOfflineSourceReadiness:
             """Check one approved native v2 source ZIP against current committed source; never install, launch or disclose contents."""
             try:return store.get_approved_offline_source_readiness(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_native_timing:
+        from mcp_approved_premiere_timing import ApprovedPremiereTimingStore
+        if not isinstance(store,ApprovedPremiereTimingStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_native_timing(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereNativeTiming:
+            """Read declared unit-duration A/V timing and anonymous unresolved media references in one exact staged .prproj. No host, media, source offset, or native import proof."""
+            try:return store.get_approved_premiere_native_timing(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_premiere_native_inventory:
@@ -11667,6 +11731,8 @@ def build_argument_parser():
                        help='Read one exact private assembled package inventory and prior native static receipt; no execution.')
     modes.add_argument('--approve-offline-source-readiness',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Check one exact owner-staged current committed native v2 offline source ZIP; no install or execution.')
+    modes.add_argument('--approve-premiere-native-timing',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Read exact private staged .prproj declared A/V timing with unresolved source references (no media or native import).')
     modes.add_argument('--approve-premiere-native-inventory',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read redacted ordinary A/V membership counts in one exact private staged .prproj (no native import or media).')
     modes.add_argument('--approve-premiere-xml-comparison',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
@@ -12568,6 +12634,10 @@ def main():
             from mcp_approved_offline_source import ApprovedOfflineSourceStore
             if len(args.approve_offline_source_readiness)!=1:raise ReadFault('INVALID_OFFLINE_SOURCE_APPROVAL')
             store=ApprovedOfflineSourceStore(args.data_root,tuple(args.approve_offline_source_readiness[0]))
+        elif args.approve_premiere_native_timing is not None:
+            from mcp_approved_premiere_timing import ApprovedPremiereTimingStore
+            if len(args.approve_premiere_native_timing)!=1:raise ReadFault('INVALID_PREMIERE_NATIVE_TIMING_APPROVAL')
+            store=ApprovedPremiereTimingStore(args.data_root,tuple(args.approve_premiere_native_timing[0]))
         elif args.approve_premiere_native_inventory is not None:
             from mcp_approved_premiere_native import ApprovedPremiereNativeStore
             if len(args.approve_premiere_native_inventory)!=1:raise ReadFault('INVALID_PREMIERE_NATIVE_INVENTORY_APPROVAL')
@@ -13762,6 +13832,7 @@ def main():
                       allow_offline_assembly_readiness=args.approve_offline_assembly_readiness is not None,
                       allow_offline_source_readiness=args.approve_offline_source_readiness is not None,
                       allow_atn_posterize=args.approve_atn_posterize is not None,
+                      allow_premiere_native_timing=args.approve_premiere_native_timing is not None,
                       allow_premiere_native_inventory=args.approve_premiere_native_inventory is not None,
                       allow_premiere_xml_comparison=args.approve_premiere_xml_comparison is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,

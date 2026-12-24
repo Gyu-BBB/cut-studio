@@ -111,3 +111,63 @@ effects, caption/data tracks, media, actual rendered parity, importability,
 host compatibility or any native writer. XCH-04 direct exchange and XCH-15
 native reverse save remain incomplete, without an Adobe host; the inventory
 does not alter any project or the basic-function completion count.
+
+## Optional separately approved declared timing projection
+
+This scope is more informative than the inventory, and therefore uses a
+separate exact staged approval `--approve-premiere-native-timing STAGED_TOKEN
+SOURCE_SHA256` / `get_approved_premiere_native_timing`; the prior
+counts-only mode is unchanged. It returns only numeric sequence/track/item
+ordinals, declared source and timeline ticks as decimal strings, exact
+sequence rational frame rate, audio sample rate, and anonymous unresolved
+media-object ordinals. It never returns source paths, names, IDs or project
+contents and never opens referenced media. Source offsets are not normalized
+to file time; effects and host/render parity are explicitly unverified.
+
+Evidence for the clock and field semantics:
+- Adobe's [XMP Dynamic Media](https://developer.adobe.com/xmp/docs/xmp-namespaces/xmp-data-types/)
+  reference identifies DVATicks as the 254,016,000,000/s clock. Adobe's
+  host [VideoClipTrackItem](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/videocliptrackitem)
+  and [AudioClipTrackItem](https://developer.adobe.com/premiere/uxp/ppro-reference/classes/audiocliptrackitem)
+  APIs distinguish timeline start/end from project-item in/out.
+  These public host API contracts are not claims about native on-disk layout.
+- The exact pinned MIT [field notes](https://github.com/catastrofia/prproj-parser/blob/22bdecd3894b8051850ece45805e15a197bf36a5/docs/prproj-format/06-timing.md)
+  and [reference traversal](https://github.com/catastrofia/prproj-parser/blob/22bdecd3894b8051850ece45805e15a197bf36a5/docs/prproj-format/05-traversal.md)
+  document the corresponding observed raw graph fields. The previously
+  verified 38,177-byte CC0 sample independently contains the same timing and
+  reference chain; its group index 0 actually refers to audio and 1 to video,
+  so group meaning is established by resolved type, never guessed by index.
+- Actual pinned CC0 witness: video rate 8475667200 ticks/frame
+  (30000/1001 fps), audio rate 5760000 ticks/sample (44,100 Hz). Its two
+  video items are **adjustment layers**, not verified media footage, both
+  frame 149–298 with declared source ticks 914456685542400–915719559955200.
+  The ordinary audio item is frame 149–2596, ticks
+  1262874412800–22002832051200; source ticks 0–20739957638400,
+  unresolved media-object ordinal 3. These endpoints are not on the
+  44.1-kHz sequence audio sample grid. No sample rounding or physical
+  source offset assumptions were made. All actual counts and timing fields
+  were independently asserted through the official MCP SDK against the
+  exact pinned sample; temporary bytes were removed, no media was opened.
+- Synthetic project revision 45 uses the documented version-4 TrackItem
+  missing-zero-Start convention. Modern actual host projects were not
+  available and no modern roundtrip or arbitrary source semantics are claimed.
+
+The bounded route is restricted to the known PremiereData graph and
+explicitly enumerated ordinary A/V track membership, up to 8 sequences,
+64 tracks, 256 items. It supports only enumerated video and audio rates,
+valid tick integers, exact equal declared source/timeline duration with no
+non-unit declared playback speed, no observed reverse/remap/transition
+markers, no overlap within one track, and video timeline endpoints aligned
+to the sequence frame clock. Audio endpoints are maintained as raw ticks,
+with a separate grid indicator (frame ordinal is null if off the video
+clock). Ambiguous/missing index or reference hops, unsupported/unknown
+source type including nested sequences, malformed ticks or data/caption
+tracks are refused by generic error. Adjustment layers explicitly need
+recreation, and all other resolved internal Media objects are still
+unmapped and unverified externally. Neither file-media relative source
+start nor actual effects are inferred from this graph.
+
+This is a read-only declared cut-plan aid, **not** native file import,
+source assignment, actual editing, effect reconstruction, native write,
+or Premiere host acceptance. XCH-04 and XCH-15 core requirements remain
+incomplete and the basic feature count is unchanged.
