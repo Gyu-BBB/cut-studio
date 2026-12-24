@@ -133,3 +133,9 @@ always has `nativeMcpGraphExact:false`, `sdkSaveReopen:false`,
 Only the pure guard/result schema, mutation and exact graph helpers have
 been tested here. No actual media generation, server, renderer, Mac
 sandbox, SDK or browser run was performed by this candidate preparation.
+
+Actual isolated native HTTP (0.163.0): four exact reciprocal A/V clips
+saved/reopened, native preview read-only, two moving OUT mismatches and one
+opposed registered alias refused with no change to original or old project
+files. Strict loopback and own process/temp cleanup passed. No new SDK,
+render or Adobe-host claim.
