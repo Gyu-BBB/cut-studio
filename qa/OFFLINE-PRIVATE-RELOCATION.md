@@ -10,24 +10,21 @@ signature or notarization.
 
 ## Current trusted-machine input and exact first scope
 
-The existing `/opt/homebrew/bin/ffmpeg` and `ffprobe` resolve into
-`/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/`; direct external library references
-include `/opt/homebrew/Cellar/ffmpeg/7.1.1_2/lib/libavcodec.61.dylib` and
-`/opt/homebrew/opt/harfbuzz/lib/libharfbuzz.0.dylib`. HarfBuzz, libarchive and
-SDL2 were inspected read-only and have further absolute Homebrew load paths.
-The installed FFmpeg was previously determined to have GPL/version3 enabled;
-its copies are restricted to private local QA, never a public release.
-Upstream source, build settings, dependency notices and licensing analysis
-are still needed separately (see `qa/OFFLINE-RUNTIME-ACQUISITION.md`).
+The previously inspected installed package-manager FFmpeg 7.1.1 pair has
+external absolute loader references and package-level aliases; HarfBuzz,
+libarchive and SDL2 have further absolute dependencies. The local build was
+previously determined to have GPL/version3 enabled. Any actual copies stay
+private local QA only, never a public release. Upstream source, build
+settings, dependency notices and licensing analysis are still needed
+separately (see `qa/OFFLINE-RUNTIME-ACQUISITION.md`).
 
-The installed CPython 3.13.3 entry links an absolute framework at
-`/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/Python`.
-That framework includes absolute `/opt/homebrew/lib` rpath, and the actual
-stdlib is in the framework version's `lib/python3.13`, including `lib-dynload`
-extensions. Flattening a Mach-O graph alone does **not** preserve Python home,
-stdlib, imports, framework structure, site packages, data resources or
-runtime dynamic module lookup. The `python` role in this tool checks only its
-static loader graph; it must not be presented as a runnable Python runtime.
+The installed CPython 3.13.3 entry links an absolute framework library; its
+framework has an absolute package-manager library rpath and the stdlib is in
+its version-specific `lib/python3.13`, including `lib-dynload` extensions.
+Flattening a Mach-O graph alone does **not** preserve Python home, stdlib,
+imports, framework structure, site packages, data resources or runtime
+dynamic module lookup. The `python` role in this tool checks only its static
+loader graph; it must not be presented as a runnable Python runtime.
 FFmpeg can also dynamically load data/plugins or consult configuration/fonts;
 none of that is established by static relocation.
 
@@ -39,25 +36,41 @@ When the Mac is quiet, in a private temporary folder with a restrictive umask:
 umask 077
 stage=$(mktemp -d /private/tmp/cut-runtime-local.XXXXXXXX)
 python3 -B offline_private_relocator.py plan \
-  --root /opt/homebrew/Cellar \
-  --entry ffmpeg=/opt/homebrew/bin/ffmpeg \
-  --entry ffprobe=/opt/homebrew/bin/ffprobe > "$stage/plan.json"
+  --root /absolute/trusted-media-root \
+  --entry ffmpeg=/absolute/trusted-ffmpeg \
+  --entry ffprobe=/absolute/trusted-ffprobe > "$stage/plan.json"
 ```
 
 Inspect the JSON before continuing; no file is copied by `plan`. It resolves
-only absolute Mach-O load names, never arbitrary directory contents, pins the
-canonical source bytes and exact dependency aliases, verifies each source is
-regular owned by root/current user and not group/world writable, accepts only
-ARM64-only slices, and limits the graph to 512 images / 512 MiB. Existing
-`/opt/homebrew/opt` symlinks are accepted only when the resolved real target is
+absolute and contextual Mach-O load names, never arbitrary directory contents,
+pins canonical source bytes and exact aliases, verifies regular ownership and
+modes, and accepts only ARM64-only slices. Caps: 512 images, 512 MiB source
+bytes, 4096 contextual loader traversals, 4 MiB pinned plan. Existing
+package-manager aliases are accepted only if the resolved real target is
 inside the explicitly selected canonical trusted root. OS library/framework
 absolute paths under `/usr/lib` or `/System/Library` remain system dependencies.
-Non-system absolute loads outside the approved roots, contextual `@rpath` or
-`@loader_path` load dependencies, unknown loader commands, missing images or
-budget violations fail before a destination is created. No complete installed
-Homebrew graph was inspected or hashed during the concurrent full test suite.
-This strict plan may reveal a blocker in the actual graph, rather than guess
-how dyld resolves an ambiguous contextual dependency.
+For contextual edges, the planner carries local then inherited ordered rpaths
+from each executable and loader context. Both logical aliases and real-image
+anchors must resolve to the same pinned physical target; every plausible
+rpath hit must agree. Missing, ambiguous, conflicting cross-executable target,
+outside-root or symlink-relative normalization ambiguity refuses. It does not
+assume the first candidate is equivalent. Static plans from the old v1 strict
+absolute-only lane are not accepted as v2 plan pins.
+
+Actual installed pair, first old-v1 read-only probe: blocked at
+the WebP mux library, after 69 metadata-tool calls (1.26 s).
+Its two contextual loads are `@rpath/libwebp.7.dylib` and
+`@rpath/libsharpyuv.0.dylib`, with `LC_RPATH @loader_path/../lib`.
+The new v2 resolver independently accepted the current installed pair in
+3.37 s: **94** ARM64 images, **79,074,272 bytes (75.41 MiB)**, 102 aliases,
+216 loader contexts, 6 unique contextual edges, 20 original rpaths,
+376 non-system and 293 system load edges, largest source image 10,226,704
+bytes, serialized compact/default JSON plan measured 178,179 bytes. All
+source caps passed. The plan was summarized in memory; no runtime binaries
+were copied or executed, and no private plan was published. This is
+eligibility for private copy/rewriting, not proof that `install_name_tool`
+will fit every new path, code signing will succeed or the resulting media
+toolchain will actually start. Those are the next quiet-session tests.
 
 Only after reviewing successful plan JSON, and only for the local-only proof:
 
@@ -67,13 +80,13 @@ python3 -B offline_private_relocator.py relocate "$stage/plan.json" "$pin" \
   "$stage/private-runtime" --approve-private-local-relocation
 ```
 
-The implementation re-discovers the entire source graph against those
+The v2 implementation re-discovers the entire source graph against those
 explicit pins, makes an exclusively new 0700 destination, copies with
 exclusive regular files and rechecked hashes, then changes **only copies**
 using `install_name_tool`. Non-system dependencies use unique short names
 `lib/d0001.dylib` etc. and exact relative `@loader_path` references; dylib IDs
-are local relative names. Old rpaths are removed only because this narrow
-static lane accepts no contextual load dependency. This does not certify
+are local relative names. Old rpaths are removed only after this static
+lane resolves all contextual load dependencies to exact private paths. This does not certify
 future `dlopen`. If install-name growth exceeds available header space or
 any tool fails, the private destination is removed; the plan and trusted
 originals remain untouched, no alternate binary is selected.
@@ -90,17 +103,18 @@ qualified runtime layout. Do not use it as a clean-Mac completion claim.
 
 ## Verification and next step
 
-`python3 -B -m unittest qa.test_offline_private_relocator -v`: four mock
+`python3 -B -m unittest qa.test_offline_private_relocator -v`: seven mock
 fixture tests pass. They ensure exact graph pinning, explicit private approval,
 no replacement of an existing destination, no write tool targets originals,
-absolute alias resolution inside a trusted root, pin mismatch and contextual/
-external edges rejected, failed header rewrite cleanup. They do not execute
+absolute and contextual alias resolution inside a trusted root, local/inherited
+unique rpath success, conflicting cross-executable graph and ambiguous/missing/
+outside dependencies rejected, pin mismatch and failed rewrite cleanup. They do not execute
 real `install_name_tool` or `codesign`.
 
 A future small authored-only actual Mac proof is prepared but not run during
 full QA: `CUT_STUDIO_QA_OFFLINE_RELOCATION_NATIVE=1 python3 -B
 qa/check_offline_private_relocator_native.py`. It compiles two tiny app-owned
-ARM64 C images with a deliberate absolute dylib load and rpath, copies and
+ARM64 C images with a deliberate `@rpath` dylib load and rpath, copies and
 rewrites, verifies code signatures and static paths after a directory move,
 compares original hashes, and never executes either copied image.
 

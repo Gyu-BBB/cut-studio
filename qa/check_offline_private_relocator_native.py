@@ -27,12 +27,13 @@ def main():
         (src/'dependency.c').write_text('int cut_authored_value(void) {return 42;}\n')
         (src/'entry.c').write_text('int cut_authored_value(void); int main(void) {return cut_authored_value()!=42;}\n')
         library=src/'libauthored.dylib';exe=src/'authored-entry'
-        for command in (['/usr/bin/clang','-arch','arm64','-dynamiclib',str(src/'dependency.c'),'-Wl,-headerpad_max_install_names','-install_name',str(library),'-o',str(library)],
+        for command in (['/usr/bin/clang','-arch','arm64','-dynamiclib',str(src/'dependency.c'),'-Wl,-headerpad_max_install_names','-install_name','@rpath/'+library.name,'-o',str(library)],
                         ['/usr/bin/clang','-arch','arm64',str(src/'entry.c'),str(library),'-Wl,-headerpad_max_install_names','-Wl,-rpath,'+str(src),'-o',str(exe)]):
             guard.enforce(guard.sample(empty),True)
             subprocess.run(['/usr/bin/nice','-n','15',*command],check=True,timeout=30)
         originals={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in (library,exe)}
         p=relocate.discover([str(src)],{'ffmpeg':str(exe)})
+        assert p['contextualEdgeCount']==1
         result=relocate.apply(p,out/'private',approve=True)
         moved=out/'moved-private';(out/'private').rename(moved)
         assert len(result['files'])==2
@@ -42,6 +43,6 @@ def main():
             target=moved/record['destination']
             assert relocate.inspect(target)==record['after']
             subprocess.run(['/usr/bin/codesign','--verify','--strict',str(target)],check=True,timeout=10)
-        print('Authored ARM64 static relocation: two real copied Mach-O files, exact rewritten loader graph, ad-hoc signature verification after move, originals unchanged. No copied binary executed.')
+        print('Authored ARM64 static relocation: two real copied Mach-O files, contextual source edge and exact rewritten loader graph, ad-hoc signature verification after move, originals unchanged. No copied binary executed.')
 
 if __name__=='__main__':main()

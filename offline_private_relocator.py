@@ -1,7 +1,7 @@
 """Private ARM64 static load-command relocation of explicitly pinned Mach-O inputs.
 
 No installation, downloads, copied binary execution, or redistribution. This
-first lane supports absolute load commands and no contextual @rpath edges.
+lane resolves only unambiguous pinned absolute or contextual loader paths.
 It is not a Python stdlib/dlopen, FFmpeg data or clean-host runtime installer.
 """
 from __future__ import annotations
@@ -17,12 +17,13 @@ import subprocess
 import sys
 
 from offline_dependency_audit import run, SYSTEM_PREFIXES
-from offline_runtime_manifest import need, unique_fields, HEX, SPECIAL, MAGICS
+from offline_runtime_manifest import need, relative, unique_fields, HEX, SPECIAL, MAGICS
 
-FORMAT='cut-studio.private-arm64-static-relocation-v1'
+FORMAT='cut-studio.private-arm64-static-relocation-v2'
 MAX_FILES=512
 MAX_BYTES=512*1024**2
 MAX_PLAN=4*1024**2
+MAX_CONTEXTS=MAX_FILES*8
 ENTRY_ROLES={'python','ffmpeg','ffprobe'}
 
 
@@ -105,6 +106,55 @@ def system_path(name):
     return name.startswith('/') and name==os.path.normpath(name) and any(name.startswith(prefix) for prefix in SYSTEM_PREFIXES)
 
 
+def anchored_expansions(value,loader_alias,loader_real,exe_alias,exe_real):
+    """Both plausible loader/executable aliases must imply identical targets.
+
+    Retain logical normalized paths for pinning; reject a symlink+dotdot
+    spelling that resolves differently from lexical normalization.
+    """
+    for token,anchors in (('@loader_path',(Path(loader_alias).parent,Path(loader_real).parent)),
+                           ('@executable_path',(Path(exe_alias).parent,Path(exe_real).parent))):
+        if value==token or value.startswith(token+'/'):
+            suffix=value[len(token):].removeprefix('/')
+            need(not suffix.startswith('/') and '@' not in suffix and '\\' not in suffix,'invalid contextual loader suffix')
+            expanded=[]
+            for anchor in anchors:
+                raw=anchor/suffix;logical=Path(os.path.normpath(raw))
+                need(raw.resolve(strict=False)==logical.resolve(strict=False),'ambiguous symlink-relative loader expansion')
+                expanded.append(str(logical))
+            return tuple(expanded)
+    absolute=str(canonical(value))
+    return absolute,absolute
+
+
+def candidate_pair(pair,roots,*,missing_ok=False):
+    """Resolve the alias and canonical expansion, agree or refuse."""
+    resolved=[]
+    for name in pair:
+        if not os.path.lexists(name):resolved.append(None)
+        else:resolved.append(str(resolve_source(name,roots)))
+    if resolved[0] is None and resolved[1] is None and missing_ok:return None
+    need(resolved[0] is not None and resolved[0]==resolved[1],'missing or inconsistent alias/canonical contextual dependency')
+    return resolved[0]
+
+
+def contextual_candidates(name,search,loader_alias,loader_real,exe_alias,exe_real,roots):
+    if name.startswith('@rpath/'):
+        suffix=relative(name[len('@rpath/'):]);hits={}
+        # Preserve the local-then-inherited ordered rpath search. Require a
+        # unique physical target across all plausible hits, never guess first.
+        for pair in search:
+            candidates=tuple(str(Path(base)/suffix) for base in pair)
+            resolved=candidate_pair(candidates,roots,missing_ok=True)
+            if resolved is not None:
+                for alias in candidates:hits[alias]=resolved
+        need(hits and len(set(hits.values()))==1,'missing or ambiguous contextual rpath dependency: '+name)
+        return hits
+    pair=anchored_expansions(name,loader_alias,loader_real,exe_alias,exe_real)
+    target=candidate_pair(pair,roots)
+    return {alias:target for alias in pair}
+
+
 def discover(roots,entries,runner=run):
     roots=trusted_roots(roots)
     need(type(entries) is dict and 1<=len(entries)<=3 and set(entries)<=ENTRY_ROLES,'explicit supported entry roles required')
@@ -112,28 +162,36 @@ def discover(roots,entries,runner=run):
     selected={role:str(resolve_source(path,roots)) for role,path in sorted(entries.items())}
     need(len(set(selected.values()))==len(selected),'entry paths must be distinct')
     aliases={path:str(resolve_source(path,roots)) for path in entries.values()}
-    queue=list(selected.values());queued=set(queue);records={};total=0
+    records={};total=0;contexts=set();contextual_edges=set()
+    queue=[(selected[role],entries[role],selected[role],entries[role],()) for role in sorted(entries)]
+    pending=set(queue)
     while queue:
-        canonical_path=queue.pop(0)
-        if canonical_path in records:continue
-        path=Path(canonical_path);sha,size=fingerprint(path);total+=size
-        need(len(records)<MAX_FILES and total<=MAX_BYTES,'static closure budget exceeded')
-        commands=inspect(path,runner)
-        # Absolute only. Never guess the resolution of @rpath and never alter
-        # the runtime loading of context-relative images without a proof.
+        canonical_path,loader_alias,exe_real,exe_alias,inherited=queue.pop(0)
+        key=(canonical_path,loader_alias,exe_real,exe_alias,inherited)
+        if key in contexts:continue
+        need(len(contexts)<MAX_CONTEXTS,'static contextual traversal limit exceeded');contexts.add(key)
+        if canonical_path not in records:
+            path=Path(canonical_path);sha,size=fingerprint(path);total+=size
+            need(len(records)<MAX_FILES and total<=MAX_BYTES,'static closure budget exceeded')
+            commands=inspect(path,runner)
+            if commands['identity'] is not None:
+                if not any(commands['identity'].startswith(token+'/') for token in ('@loader_path','@executable_path','@rpath')):canonical(commands['identity'])
+            records[canonical_path]={'sourceSha256':sha,'sourceSize':size,'before':commands,'resolvedLoads':{}}
+        record=records[canonical_path];commands=record['before']
+        local=[anchored_expansions(value,loader_alias,canonical_path,exe_alias,exe_real) for value in commands['rpaths']]
+        search=tuple(dict.fromkeys(local+list(inherited)))
         for _,name in commands['loads']:
             if system_path(name):continue
-            target=str(resolve_source(name,roots));aliases[name]=target
-            need(len(aliases)<=MAX_FILES*64,'static alias count limit')
-            if target not in queued:
-                need(len(queued)<MAX_FILES,'static dependency count limit');queued.add(target);queue.append(target)
-        # Existing absolute rpaths can be removed only in this static-only
-        # lane. They may still affect unverified dynamic loading at runtime.
-        for name in commands['rpaths']:
-            if not any(name==token or name.startswith(token+'/') for token in ('@loader_path','@executable_path')):canonical(name)
-        if commands['identity'] is not None:
-            if not any(commands['identity'].startswith(token+'/') for token in ('@loader_path','@executable_path','@rpath')):canonical(commands['identity'])
-        records[canonical_path]={'sourceSha256':sha,'sourceSize':size,'before':commands}
+            hits=contextual_candidates(name,search,loader_alias,canonical_path,exe_alias,exe_real,roots)
+            target=next(iter(hits.values()));old=record['resolvedLoads'].setdefault(name,target)
+            need(old==target,'same image has conflicting contextual dependency: '+name)
+            if name.startswith('@'):contextual_edges.add((canonical_path,name,target))
+            for alias,resolved in hits.items():
+                need(aliases.setdefault(alias,resolved)==resolved,'source alias changed between contexts')
+                need(len(aliases)<=MAX_FILES*64,'static alias count limit')
+                child=(resolved,alias,exe_real,exe_alias,search)
+                if child not in pending:
+                    need(len(pending)<MAX_CONTEXTS,'static contextual traversal limit exceeded');pending.add(child);queue.append(child)
     # Distinct short filenames avoid install-name collisions and excessive
     # header growth. No Homebrew directories are reproduced or exposed.
     destinations={p:'bin/'+role for role,p in selected.items()}
@@ -144,13 +202,14 @@ def discover(roots,entries,runner=run):
         for cmd,name in before['loads']:
             if system_path(name):translated=name
             else:
-                target=destinations[aliases[name]]
+                target=destinations[record['resolvedLoads'][name]]
                 translated='@loader_path/'+os.path.relpath(target,Path(dest).parent)
             after.append([cmd,translated])
         identity='@loader_path/'+Path(dest).name if before['identity'] is not None else None
         record['after']={'loads':after,'rpaths':[],'identity':identity}
     return {'format':FORMAT,'trustedRoots':[str(p) for p in roots],'entryAliases':entries,'entries':selected,
             'resolvedAliases':aliases,'records':records,'sourceBytes':total,'binaryCount':len(records),
+            'loaderContextCount':len(contexts),'contextualEdgeCount':len(contextual_edges),
             'privateOnly':True,'copiedBinaryExecuted':False,'dynamicLoadingVerified':False,
             'independentRuntimeVerified':False,'redistributionRightsVerified':False,'publishingPermitted':False}
 
