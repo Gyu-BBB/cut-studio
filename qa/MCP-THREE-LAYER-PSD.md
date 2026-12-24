@@ -123,3 +123,5 @@ wrapper accepts only the exact positive result including fractionalRefused.
 No actual browser has run on this candidate yet; neither native acceptance nor
 general Photoshop compatibility, arbitrary hidden raster, or XCH-09 completion
 is claimed.
+
+Actual isolated Mac Chrome acceptance (0.161.0): 921,600 visible composite pixels exact; two visible and three total layer records; hidden flag 2, opacity 191 and 14,400 hidden pixels preserved; fractional visible-opacity project refused without a file. Owned group and scratch cleanup verified. No general native PSD or Photoshop host claim.
