@@ -159,3 +159,42 @@ Kdenlive executable, system media process or GUI was launched in this
 slice. This bridge is not a product native Kdenlive importer/exporter and
 is not evidence of Kdenlive's own OTIO import, application acceptance, rendered
 frame parity, GUI save/reopen, or foreign/user-project migration.
+
+### Separate stricter verify-file-only candidate
+
+The opt-in `qa/guarded_kdenlive_native_verify.py` consumes an existing owner
+private mode-0700 root named `/private/tmp/cut-kden-migration-...` containing
+exactly `red.mp4`, `blue.mp4`, and `sources.json` (mode 0600 regular files,
+SHA-256 separately approved). These are independently generated synthetic
+silent CFR sources, not ordinary user files. The source witness format
+is `{"red":{"sha256":"<pin>","probe":{"streams":[...]}},"blue":{...}}`.
+Use exactly the sanitized single-video-stream H.264 1280×720 30/1, 12-frame
+probe fields consumed by the native OTIO gate (no audio, no extra side data).
+Each witness SHA binds its own source; supplying the witness does not count
+as independent decoding by this runner.
+
+The runner first compiles native OTIO export/readback using the actual
+validator and the exact pinned empty template. It checks the installed
+26.12.0 binary, Info.plist and CodeResources pins, verifies the bundle using
+a separate fixed codesign child, and may then launch only the existing pinned
+Kdenlive binary once with `--verify-file`, offscreen/private HOME and XDG.
+The policies deny default/network access; read scope is the bundle, system
+libraries, exact input project/media files and own private profile, with only
+profile writes. No render, no GUI, no general path execution, no fallback to
+the legacy broad policy. Owned process group cleanup and unchanged recursive
+resource thresholds are mandatory. On either outcome the operator's private
+fixture, logs and candidate project are retained for review and must not be
+published. A denied strict Qt/code-signature launch remains blocked.
+
+    CUT_STUDIO_QA_KDENLIVE_NATIVE_VERIFY=1 PYTHONPATH=.:qa python3 -B -m \
+      qa.guarded_kdenlive_native_verify "<owned fixture root>" "<existing bundle>" \
+      "<exact empty template>" "<red SHA256>" "<blue SHA256>" "<witness SHA256>" \
+      --approve-fixed-native-verify
+
+This command has **not** been executed. The two pure tests check exact
+commands and the default-deny policy; they do not prove that Qt will start
+under that policy. Even a future exit-zero verifies only the native
+verify-file acceptance and static compiler readback, not host rendering,
+OTIO adapter, GUI save/reopen, or actual migration of user projects.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_guarded_kdenlive_native_verify
