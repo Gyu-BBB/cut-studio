@@ -73,3 +73,41 @@ DTD/엔터티 선언, 네트워크 URL, 오디오 트랙이나 소스 오디오 
   활성화와 비교 결과, 잘못된 승인 ID/경로 인수/변조/unsafe XML
   거부, 입력 파일 및 기존 프로젝트 무변경 검증.
 - 이 검사는 synthetic XML에 대한 메타데이터 증거뿐입니다.
+
+### Explicit linked A/V metadata comparison (operator CLI only)
+
+The default picture-only comparison and existing MCP route remain unchanged.
+For ordinary connected picture and audio cuts from the same A/V original,
+use a separate explicit comparison mode:
+
+```sh
+python3 qa/premiere_xml_comparison.py --linked-av before.xml after.xml
+```
+
+This strict **metadata-only** scope is one video track plus one audio track,
+up to 32 reciprocal hard-cut pairs, integer 24/25/30/50/60 fps, matching
+source/canvas geometry and NDF clock, declared XML audio sample rate 48 kHz,
+depth 16, one/two source channels and two output channels. Each pair must
+agree on timeline placement, trim, duration and exact source URI label and
+metadata. Every self/peer link must reciprocate with correct media type,
+track and clip ordinal; rewritten incidental IDs or file-reference order
+do not affect a matching result. Optional point markers and descriptive
+labels are compared. Audio edits not exactly paired, extra tracks,
+transitions, filters/gains, unknown fields, unsafe URI/DTD, unavailable
+references or contradictory geometry are refused, not silently omitted.
+
+The report contains only comparison booleans, bounded pair counts and
+scope flags; original names, labels, paths, IDs or media are never returned.
+The two explicitly selected input XML documents are read with the existing
+bounded no-follow CLI reader. No source URI is opened, resolved or fetched.
+The linked graph is verified as declared XML metadata only: this does not
+establish Premiere host execution, native .prproj import/export, media
+identity, actual audio properties or rendered equivalence. Exit status 0
+means the selected metadata matches; 1 means valid but mismatched data;
+2 means invalid, unavailable or unsupported selected scope.
+
+Five compact tests used independently authored XML, native data-only
+serializer and relink cross-check, semantic ID/file declaration rewrites,
+actual metadata differences and malformed/contradictory link cases. No
+host, media, SDK or external process was used for these tests. The default
+picture-only comparator still refuses linked A/V XML and is not broadened.

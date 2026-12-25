@@ -29,11 +29,15 @@ def read_xml(path):
 
 def main(argv=None):
     cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--linked-av',action='store_true',help='Compare a single reciprocal linked picture/audio lane pair; strict metadata only.')
     cli.add_argument('before',type=Path);cli.add_argument('after',type=Path)
     args=cli.parse_args(argv)
-    try:result=compare(read_xml(args.before),read_xml(args.after))
+    if args.linked_av:
+        from premiere_xml_linked_roundtrip import compare as selected_compare
+    else:selected_compare=compare
+    try:result=selected_compare(read_xml(args.before),read_xml(args.after))
     except (ValueError,TypeError,OSError,UnicodeError,RecursionError):
-        print('Metadata comparison unavailable, invalid or outside the supported picture-only XML scope.',file=sys.stderr)
+        print('Metadata comparison unavailable, invalid or outside the supported '+('linked A/V' if args.linked_av else 'picture-only')+' XML scope.',file=sys.stderr)
         return 2
     print(json.dumps(result,indent=2))
     return 0 if result['allComparedMetadataMatches'] else 1
