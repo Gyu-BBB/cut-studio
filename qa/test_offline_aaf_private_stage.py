@@ -103,6 +103,23 @@ class StaticAafStage(unittest.TestCase):
             with self.assertRaises(FileExistsError):s.stage(self.source,self.raw,self.pin,self.dest,approve=True)
             pub.assert_called_once();self.assertEqual(list(self.parent.iterdir()),[])
 
+    def test_post_publication_failure_retains_unverified_destination(self):
+        original=s.validate_output
+        def verify(path,*args):
+            if path==self.dest:raise ValueError('synthetic final verification failure')
+            return original(path,*args)
+        with patch.object(s.private,'rename_exclusive',side_effect=self.publication),patch.object(s,'validate_output',side_effect=verify):
+            with self.assertRaises(s.PublicationUnverified):
+                s.stage(self.source,self.raw,self.pin,self.dest,approve=True)
+        self.assertTrue(self.dest.is_dir())
+        self.assertEqual({p.name for p in self.parent.iterdir()},{self.dest.name})
+
+    def test_fd_read_never_waits_on_fifo_and_rejects_symlink(self):
+        fifo=self.root/'fifo';os.mkfifo(fifo)
+        link=self.root/'alias';link.symlink_to(self.payload)
+        for path in (fifo,link):
+            with self.assertRaises(ValueError):s.static.read(path)
+
     def test_source_mutation_during_copy_refused_before_publication(self):
         real=s.private.write_at;changed=False
         def mutate(fd,name,data):
@@ -113,6 +130,56 @@ class StaticAafStage(unittest.TestCase):
         with patch.object(s.private,'write_at',side_effect=mutate),patch.object(s.private,'rename_exclusive') as pub:
             with self.assertRaises(ValueError):s.stage(self.source,self.raw,self.pin,self.dest,approve=True)
             pub.assert_not_called();self.assertEqual(list(self.parent.iterdir()),[])
+
+
+class StaticClosure(unittest.TestCase):
+    def test_complete_closure_before_any_module_exec_and_no_path_injection(self):
+        from qa import offline_aaf_isolated_launcher as cli
+        import hashlib
+        import sys
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve()
+            names=('offline_aaf_stage_fs','offline_aaf_private_stage')
+            bodies=(b'raise AssertionError("must not execute early")',b'inert alternate body')
+            pins={k:hashlib.sha256(v).hexdigest() for k,v in zip(names,bodies)}
+            for k,v in zip(names,bodies):(root/(k+'.py')).write_bytes(v)
+            original=list(sys.path)
+            with patch.object(cli,'PINS',pins):
+                # Tamper only second file; first is valid but cannot execute.
+                (root/(names[1]+'.py')).write_bytes(b'changed')
+                fake_modules={k:v for k,v in sys.modules.items() if k not in names}
+                with patch.dict(sys.modules,fake_modules,clear=True):
+                    with self.assertRaises(ValueError):cli.load_verified(root)
+                self.assertEqual(sys.path,original)
+                # First-module symlink and FIFO refused by descriptor policy.
+                first=root/(names[0]+'.py');first.unlink();first.symlink_to(root/(names[1]+'.py'))
+                with self.assertRaises(OSError):cli.pinned_sources(root)
+                first.unlink();os.mkfifo(first)
+                with self.assertRaises(ValueError):cli.pinned_sources(root)
+    def test_synthetic_pinned_bodies_resolve_without_any_app_path(self):
+        from qa import offline_aaf_isolated_launcher as cli
+        import hashlib
+        import sys
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve();a='offline_aaf_stage_fs';b='offline_aaf_private_stage'
+            bodies={a:b'proof=17',b:b'import offline_aaf_stage_fs as fs\nproof=fs.proof'}
+            for name,body in bodies.items():(root/(name+'.py')).write_bytes(body)
+            # Neither alternate package nor cache is searched by verified loader.
+            (root/'json.py').write_bytes(b'raise AssertionError("shadow")')
+            (root/'__pycache__').mkdir()
+            (root/'__pycache__'/(a+'.cpython-313.pyc')).write_bytes(b'untrusted cache')
+            pins={k:hashlib.sha256(v).hexdigest() for k,v in bodies.items()}
+            old=list(sys.path);fake={k:v for k,v in sys.modules.items() if k not in pins}
+            with patch.object(cli,'PINS',pins),patch.dict(sys.modules,fake,clear=True):
+                loaded=cli.load_verified(root)
+                self.assertEqual(loaded.proof,17)
+                self.assertTrue(loaded.__cut_aaf_source_verified__)
+                self.assertEqual(sys.path,old)
+
+    def test_real_pins_match_source_only(self):
+        from qa import offline_aaf_isolated_launcher as cli
+        root=Path(__file__).resolve().parents[1]
+        self.assertEqual(set(cli.pinned_sources(root)),set(cli.PINS))
 
 
 if __name__=='__main__':unittest.main()

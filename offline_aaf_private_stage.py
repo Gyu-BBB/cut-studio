@@ -13,8 +13,8 @@ import stat
 import sys
 from uuid import uuid4
 
-import offline_sdk_dependency_plan as static
-import offline_sdk_private_stage as private
+import offline_aaf_stage_fs as static
+private=static
 
 FORMAT='cut-studio.private-aaf-package-plan-v1'
 RECEIPT='cut-studio.private-aaf-package-static-receipt-v1'
@@ -44,9 +44,20 @@ canonical=static.canonical_json
 
 
 def startup():
-    from offline_sdk_startup import require
-    require(Path(__file__).resolve().parent)
-    need(not any(k=='aaf2' or k.startswith('aaf2.') for k in sys.modules),'AAF package not permitted in static tool')
+    # The only supported actual CLI loads the two exact manifest-pinned
+    # module bodies from verified bytes without app sys.path injection.
+    flags=sys.flags
+    prefix=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
+    stdlib=[str(prefix/'lib/python313.zip'),str(prefix/'lib/python3.13'),str(prefix/'lib/python3.13/lib-dynload')]
+    need(sys.platform=='darwin' and os.uname().machine=='arm64' and sys.version_info[:3]==(3,13,3)
+         and flags.isolated==flags.no_site==flags.no_user_site==flags.dont_write_bytecode==flags.ignore_environment==1
+         and flags.safe_path and not flags.optimize and 'site' not in sys.modules and sys.path==stdlib
+         and Path(sys.executable).resolve(strict=True)==prefix/'bin/python3.13'
+         and Path(sys._base_executable).resolve(strict=True)==prefix/'bin/python3.13'
+         and all(Path(v)==prefix for v in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
+         and globals().get('__cut_aaf_source_verified__') is True
+         and getattr(static,'__cut_aaf_source_verified__',False) is True
+         and not any(k=='aaf2' or k.startswith('aaf2.') for k in sys.modules),'isolated AAF static startup required')
 
 
 def dir_stamp(path,*,private_mode=False):
@@ -86,7 +97,7 @@ def rows(record):
     for row in csv.reader(io.StringIO(record.decode('utf-8'),newline='')):
         need(len(row)==3,'invalid AAF RECORD row')
         name,hashval,size=row
-        need(name==static.native.relative(name) and name not in items,'invalid duplicate AAF RECORD path')
+        need(name==static.relative(name) and name not in items,'invalid duplicate AAF RECORD path')
         items[name]=True
         if name==RECORD:
             need(hashval==size=='','invalid RECORD self-row');continue
@@ -146,7 +157,7 @@ def output_parent(destination):
 def check_manifest(raw,pin,approve):
     need(approve is True and type(raw) is bytes and 0<len(raw)<=CAP and
          type(pin) is str and pin==EXPECTED_PLAN_SHA and sha(raw)==pin,'explicit exact AAF plan approval required')
-    value=json.loads(raw,object_pairs_hook=static.native.unique_fields)
+    value=json.loads(raw,object_pairs_hook=static.unique_fields)
     need(type(value) is dict and canonical(value)==raw and value.get('format')==FORMAT
          and value.get('sourceRootSha256')==ROOT_PIN and value.get('recordSha256')==RECORD_PIN,
          'invalid exact AAF plan')
@@ -173,6 +184,9 @@ def validate_output(root,raw,pin):
     current=validate_packages(root/PKG,expected)
     need(static.read(root/RECEIPT_NAME,CAP)==canonical(current),'changed private AAF receipt')
     return current
+
+
+class PublicationUnverified(ValueError):pass
 
 
 def stage(source,raw,pin,destination,*,approve=False):
@@ -216,6 +230,11 @@ def stage(source,raw,pin,destination,*,approve=False):
         need(validate_output(destination,raw,pin)==receipt and build(source)==(actual,before),
              'published AAF stage or original source changed')
         return {**receipt,'staticReceiptSha256':sha(canonical(receipt)),'sourceUnchanged':True,'exclusiveAtomicPublication':True}
+    except (ValueError,TypeError,KeyError,OSError,RuntimeError,UnicodeError,RecursionError):
+        # A successful exclusive rename is not final verification. Retain
+        # any published destination, but never report success or delete it.
+        if published:raise PublicationUnverified('AAF destination present; final verification incomplete') from None
+        raise
     finally:
         if owned and not published:
             try:

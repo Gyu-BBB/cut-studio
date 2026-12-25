@@ -168,3 +168,27 @@ refusal, unexpected source inventory/links/content refusal, wrong
 approval/digest/roots and existing output refusal, no retry on simulated
 publication failure, source mutation refusal before publication. No actual
 launcher, installed package copy or native rename was executed.
+
+### Static launcher hardening
+
+The implemented staging candidate now has a deliberately narrow application
+closure: `offline_aaf_stage_fs.py` (descriptor-bound filesystem primitives)
+and `offline_aaf_private_stage.py` only. All other imports are standard
+library. The CLI checks exact SHA256 for both source files before executing
+either, from bounded nonblocking no-follow directory-relative descriptors;
+it compiles the checked bytes directly, loads only those two modules in
+dependency order and never adds the worktree to sys.path. A modified helper,
+source symlink/FIFO, existing module-name collision, import cache or shadow
+path cannot replace the verified code. No generic SDK/plug-in helper is
+imported. The operator still separately approves the exact entrypoint and
+source closure. File reads also use O_NONBLOCK before fstat so a race
+substituting a FIFO cannot wait at open.
+
+A successful exclusive rename followed by incomplete final revalidation
+is reported as `published_unverified_pending`: the owner-private destination
+is retained and no receipt success is asserted. No automatic deletion or
+retry is permitted; the operator must revalidate separately. Additional
+synthetic tests exercise source closure verification before any source body
+executes, a positive inert dependency load without sys.path injection,
+source FIFO/symlink refusal and retained destination after simulated
+post-publication verification failure. No real package or stage launch.
