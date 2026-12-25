@@ -145,7 +145,7 @@ def read(data,*,exact=False):
     ranges=e.section().d
     if ranges and (exact or len(ranges)>40 or bytes(ranges)!=DEFAULT_RANGE*(len(ranges)//8)):
         raise ValueError(ERROR)
-    n=e.n('B');name=bytes(e.take(n)).decode('mac_roman','replace');pad=e.take((-(n+1))%4)
+    n=e.n('B');pascal=bytes(e.take(n));name=pascal.decode('mac_roman','replace');pad=e.take((-(n+1))%4)
     if exact and any(pad):raise ValueError(ERROR)
     data_tags={}
     while e.remaining()>0:
@@ -155,7 +155,15 @@ def read(data,*,exact=False):
         payload=e.take(size);pad=e.take(size%2);data_tags[tag]=payload
         if exact and any(pad):raise ValueError(ERROR)
         if tag==b'luni':
-            name=text(Reader(payload),80)
+            if exact:
+                # Exact mode consumes the complete Unicode label rather
+                # than stripping NULs or ignoring an opaque trailing payload.
+                label=Reader(payload);count=label.n('I')
+                if not 1<=count<=65 or label.remaining()!=2*count:raise ValueError(ERROR)
+                name=bytes(label.take(2*count)).decode('utf-16-be','strict')
+                if '\0' in name or pascal!=name.encode('mac_roman','replace'):raise ValueError(ERROR)
+            else:
+                name=text(Reader(payload),80)
         elif tag==b'shmd' and (size!=72 or bytes(payload[:len(psb_layers.TIME_PREFIX)])!=psb_layers.TIME_PREFIX or payload[-1]):
             raise ValueError(ERROR)
         elif tag in psb_layers.ANNOTATION_SIZES and size!=psb_layers.ANNOTATION_SIZES[tag]:

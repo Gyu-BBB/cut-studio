@@ -69,6 +69,10 @@ def make(w=W,h=H,*,changed=False,invalid=None):
     item+=struct.pack('>4s4sQB',b'png ',bytes(4),len(png),0)+png+bytes(4)+struct.pack('>dB',0.,0)
     def tag(name,data):return b'8BIM'+name+section(data)+bytes(len(data)%2)
     label=b'Proof smart';extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)+tag(b'PlLd',placed)+tag(b'SoLd',sold)
+    if invalid in ('unicode_tail','unicode_nul','unicode_alias','unicode_valid'):
+        uni='Different' if invalid=='unicode_alias' else 'Proof smart'+'\0' if invalid=='unicode_nul' else 'Proof smart'
+        payload=un(uni)+(b'EXTRA' if invalid=='unicode_tail' else b'')
+        extra+=tag(b'luni',payload)
     planes=[rgba[i::4] for i in range(4)]
     if invalid=='cache':planes[0]=bytes([planes[0][0]^1])+planes[0][1:]
     info=struct.pack('>hiiiiH',1,0,0,h,w,4)+b''.join(struct.pack('>hI',c,w*h+2) for c in (0,1,2,-1))
@@ -121,6 +125,40 @@ class SmartExact(unittest.TestCase):
             with self.subTest(variant=variant),tempfile.TemporaryDirectory() as root:
                 raw,_,_=make(invalid=variant)
                 with self.assertRaises(ValueError):native.verify_document(raw,Path(root)/'source.png')
+    def test_exact_unicode_payload_and_pascal_agreement_only(self):
+        for variant in ('unicode_tail','unicode_nul','unicode_alias'):
+            with self.subTest(variant=variant),tempfile.TemporaryDirectory() as root:
+                raw,_,png=make(invalid=variant);src=Path(root)/'source.png'
+                # The old metadata-only dialect accepted these names.
+                self.assertEqual(legacy.read(raw)[5],png)
+                with self.assertRaises(ValueError):native.verify_document(raw,src)
+                self.assertFalse(src.exists())
+        with tempfile.TemporaryDirectory() as root:
+            raw,rgba,png=make(invalid='unicode_valid');src=Path(root)/'source.png'
+            self.assertEqual(native.verify_document(raw,src),(W,H,'Proof smart'))
+            canonical=native.write(W,H,'한글 Smart',png,rgba)
+            self.assertEqual(native.verify_document(canonical,src),(W,H,'한글 Smart'))
+
+    def test_raw_selected_label_refuses_before_validation_or_asset_reads(self):
+        from unittest.mock import Mock
+        class Out:
+            def __init__(self,p):self.p=p;self.status=None;self.wfile=io.BytesIO()
+            def data(self,n):return json.dumps({'project':self.p,'clipId':'clip'}).encode()
+            def send_response(self,status):self.status=status
+        for name in ('Subject: 01','.Background','...',' trailing','x'*66,'bad\nlabel'):
+            p=graph('original','current');p['tracks'][0]['name']=name
+            validate,read=Mock(),Mock();out=Out(p)
+            with self.assertRaises(ValueError):native.dispatch_export(out,validate,read)
+            validate.assert_not_called();read.assert_not_called()
+            self.assertIsNone(out.status);self.assertEqual(out.wfile.getvalue(),b'')
+        # Even a safe raw label cannot be replaced by a different label
+        # through a validator or a different same-ID track mapping.
+        p=graph('original','current');altered=json.loads(json.dumps(p))
+        altered['tracks'][0]['name']='Different';read=Mock();out=Out(p)
+        with self.assertRaises(ValueError):native.dispatch_export(out,lambda _:altered,read)
+        read.assert_not_called();self.assertIsNone(out.status)
+        self.assertEqual(native.selected_label(p,'clip'),('v','Proof smart'))
+
     def test_digest_atomic_exact_png_and_current_replacement_restore(self):
         raw,rgba,png=make();changed,rgba2,png2=make(changed=True)
         with tempfile.TemporaryDirectory() as root:

@@ -196,9 +196,27 @@ def plan(project,clip_id):
     return w,h,t['name'],c['assetId'],linked['originalId']
 
 
+def selected_label(project,clip_id):
+    # Check the requested *raw draft* label before native normalization.
+    # Ordinary track slug would otherwise silently change a display name.
+    require(type(project) is dict and type(clip_id) is str)
+    tracks=project.get('tracks');clips=project.get('clips')
+    require(type(tracks) is list and 1<=len(tracks)<=16 and all(type(t) is dict for t in tracks)
+        and type(clips) is list and 1<=len(clips)<=180 and all(type(c) is dict for c in clips))
+    matches=[c for c in clips if c.get('id')==clip_id];require(len(matches)==1)
+    tid=matches[0].get('trackId');require(type(tid) is str and tid)
+    matches=[t for t in tracks if t.get('id')==tid];require(len(matches)==1)
+    name=matches[0].get('name');require(exact_label(name))
+    return tid,name
+
+
 def dispatch_export(handler,validate,read_asset):
     req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'project','clipId'})
-    w,h,name,aid,original=plan(validate(req['project']),req['clipId'])
+    selected=selected_label(req['project'],req['clipId'])
+    checked=validate(req['project'])
+    require(selected_label(checked,req['clipId'])==selected)
+    w,h,name,aid,original=plan(checked,req['clipId'])
+    require(name==selected[1])
     require(GATE.acquire(blocking=False))
     try:
         if aid!=original:verify_png(*read_asset(original),w,h)

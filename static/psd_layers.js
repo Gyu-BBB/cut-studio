@@ -108,6 +108,9 @@
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
     toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,titleCopyButton,titleCopyInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput,normalButton,normalInput,nestedButton,nestedInput,ordinaryButton,ordinaryInput,smartExactButton,smartExactInput,smartExactExport);
+    const smartExactLabelOK=value=>typeof value==='string'&&value.length>=1&&value.length<=65&&
+      value.trim()===value&&!/^[.]|[.]$|[\/\\:]/u.test(value)&&
+      [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
     smartExactExport.addEventListener('click',async()=>{
       if(busy)return;
       const clipId=getSelectedClip();
@@ -115,11 +118,16 @@
       busy=true;refresh();
       try{
         const project=getProject();
+        const clips=project.clips.filter(c=>c.id===clipId);
+        const tracks=project.tracks.filter(t=>clips.length===1&&t.id===clips[0].trackId);
+        if(tracks.length!==1||!smartExactLabelOK(tracks[0].name))throw Error();
         const snapshot=JSON.stringify(project);
         const response=await fetch('/api/psd/export-smart-exact',{method:'POST',headers:{
           'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify({project,clipId})});
-        if(!response.ok||JSON.stringify(getProject())!==snapshot)throw Error();
-        const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+        if(!response.ok||JSON.stringify(getProject())!==snapshot||getSelectedClip()!==clipId)throw Error();
+        const blob=await response.blob();
+        if(JSON.stringify(getProject())!==snapshot||getSelectedClip()!==clipId)throw Error();
+        const url=URL.createObjectURL(blob),a=document.createElement('a');
         a.href=url;a.download='cut-studio-embedded-smart-source.psd';a.click();
         setTimeout(()=>URL.revokeObjectURL(url),2000);
         notify(en()?'Saved the selected editable embedded smart PNG source.':'선택한 편집 가능 스마트 PNG 원본을 저장했어요.');
