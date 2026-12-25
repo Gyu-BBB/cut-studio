@@ -20,7 +20,7 @@ import sys
 from xml.dom import minidom, Node
 from xml.parsers.expat import ExpatError
 
-ROOT=Path('/private/tmp/cut-prfpset-reference-mcp-190')
+ROOT=Path('/private/tmp/cut-aaf-prfpset-integrated-191')
 MODE='CUT_STUDIO_QA_PRFPSET_MCP_REFERENCE_DATA'
 APPROVE='--approve-fixed-prfpset-mcp-reference-data'
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')

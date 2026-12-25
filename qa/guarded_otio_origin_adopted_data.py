@@ -21,7 +21,7 @@ SOURCE=Path(__file__).resolve().parents[1]
 ROOT=Path('/private/tmp/cut-fcpxml-origin-media-fixture-explicit-vui-185')
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 MANIFEST='qa/otio_origin_adopted_source_allowlist.json'
-MANIFEST_SHA='07f7da59f0de25c734160a48dc568c3a875d86f10ad3c1fe78359c4182094c0e'
+MANIFEST_SHA='99fe71829b0fde4186dfa59894d901453c982a303d1bc8bb417bd6cfc9f95b6f'
 XML='qa/fixtures/fcpxml-ndf-origin-proof.fcpxml'
 QA_NAMES=frozenset((
     'qa/fcpxml_origin_media_contract.py','qa/fcpxml_origin_probe_contract.py',
@@ -68,7 +68,7 @@ def boundary():
          and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
-         and SOURCE==Path('/private/tmp/cut-psd-nested-compressed-189')
+         and SOURCE==Path('/private/tmp/cut-aaf-prfpset-integrated-191')
          and Path.cwd()==SOURCE and 'site' not in sys.modules)
     expect=startup_environment(os.environ,os.geteuid())
     os.environ.pop(MAC_CF_ENV,None)

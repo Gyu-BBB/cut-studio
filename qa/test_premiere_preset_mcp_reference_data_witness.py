@@ -11,6 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class FixedMcpReferenceWitness(unittest.TestCase):
     def test_pinned_product_projection_and_child_are_exact(self):
+        self.assertEqual(w.ROOT,Path('/private/tmp/cut-aaf-prfpset-integrated-191'))
         raw={name:(ROOT/name).read_bytes() for name in w.PINS}
         for name,pin in w.PINS.items():self.assertEqual(w.digest(raw[name]),pin)
         with patch.object(w.subprocess,'run',side_effect=AssertionError('no child')) as run:
