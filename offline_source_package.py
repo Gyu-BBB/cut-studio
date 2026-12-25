@@ -159,6 +159,12 @@ class LocalPageReferences(HTMLParser):
         super().__init__(convert_charrefs=True);self.required=set()
 
     def handle_starttag(self,tag,attrs):
+        # A browser uses the document's authored base URL to resolve even
+        # apparently local script/stylesheet references. This bounded static
+        # closure assumes the actual page URL, never an alternate base.
+        if tag=='base':
+            if any(key=='href' for key,_ in attrs):raise ValueError('Source HTML must not override its asset base URL.')
+            return  # target-only base does not alter URL resolution
         if tag not in ('script','link'):return
         values={}
         relevant={'src'} if tag=='script' else {'rel','href'}

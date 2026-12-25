@@ -138,6 +138,25 @@ class OfflineSourceContract(unittest.TestCase):
         old={name:self.files[name] for name in package.CORE}
         package.checked(self.archive(old,package.LEGACY_FORMAT))
 
+    def test_authored_base_href_refused_before_check_install_or_build(self):
+        files={**self.files,'static/main.js':b'// local fixture'}
+        script=b'<script src="main.js"></script>'
+        for base in (b'<base href="https://example.invalid/">',b'<base href="./alternate/">',b'<base href="/other/">',
+                     b'<BASE HREF="">',b'<base href>',b'<base href="/" href="./alternate/">'):
+            for page in (base+script,script+base):
+                bad={**files,'static/index.html':page}
+                with self.subTest(page=page):
+                    archive=self.archive(bad)
+                    with self.assertRaises(ValueError):package.checked(archive)
+                    dest=self.root/'refuse'
+                    with self.assertRaises(ValueError):package.install(archive,dest)
+                    self.assertFalse(dest.exists())
+                    with patch.object(package,'tracked_sources',return_value=iter(['a'*40,*bad.items()])),self.assertRaises(ValueError):
+                        package.build(self.root,self.root/'rejected.zip')
+                    self.assertFalse((self.root/'rejected.zip').exists())
+        good={**files,'static/index.html':b'<base target="_self">'+script}
+        package.checked(self.archive(good))
+
     def test_native_allowlist_rejects_binary_unknown_nested_and_traversal(self):
         dest=self.root/'refuse'
         for name in ('native/worker','native/receipt.json','native/invert0r.so',

@@ -316,3 +316,12 @@ own temporary directories; no private offline package, runtime, application,
 SDK, browser or media execution/installation occurred. QA-04 remains partial:
 clean-Mac installation, actual independent interactive runtime, SDK import and
 redistributable license provenance are separate unresolved acceptance gates.
+
+A follow-up closes a static URL-resolution ambiguity: any authored HTML
+`<base href>` is now refused, even if the value is relative, empty, bare,
+duplicated, or appears after a script declaration. Otherwise a local-looking
+`src="main.js"` could resolve against an external or different base despite
+the matching packaged file. `<base target>` without `href` does not override
+URL resolution and remains allowed. The current committed HTML uses no authored
+base href. Ten pure synthetic tests now pass, including rehashed external/local
+base overrides refusing check, install and build before writing a destination.
