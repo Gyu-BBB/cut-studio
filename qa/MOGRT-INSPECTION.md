@@ -190,3 +190,27 @@ Independent synthetic Korean, English, French and Japanese declarations
 exercise the parser and actual pure sequence planner, including
 unsupported controls and unreadable opaque archive members. No browser,
 Adobe host, template execution, SDK or actual render claims.
+
+### Guarded localized native data acceptance candidate
+
+    CUT_STUDIO_QA_GUARDED_MOGRT_LOCALIZED_HTTP=1 PYTHONPATH=.:qa \
+      /opt/homebrew/bin/python3 -B -m qa.guarded_mogrt_localized_http
+
+Run only in an approved quiet disposable worktree. The existing exact
+kernel loopback, idle, CPU/RSS, disk, fixture and process cleanup guard is
+unchanged. The independently generated archive has multilingual Source
+Text variants, an unselected text, unsupported media declaration, inert
+AE payload with corrupt CRC and one opaque swatch. Both ordinary and
+localized routes must be read-only, with the ordinary report exactly
+equal after removing the opt-in locale additions. A plain Node data-only
+witness calls the actual native locale selection helper and native
+sequence planner before native persistence. Explicit Korean and French
+locales (not the defaults) become two exact three-second native title
+clips with LF-normalized text, declaration order and chosen color.
+Ordinary and portrait 4K project graphs save/reopen, existing clip and
+unrelated project stay unchanged. Missing, unselected, case-mismatched
+and unsupported control choices, stale playhead and unavailable tracks
+are refused. Malformed ZIP, duplicate locale and wrong content type
+refuse with zero changes or media/export files. No actual guarded run,
+browser UI, undo/redo, Adobe host, renderer or MCP execution claimed by
+this source-only candidate.
