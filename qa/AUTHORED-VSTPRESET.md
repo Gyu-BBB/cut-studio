@@ -51,3 +51,32 @@ plug-in or media execution occurs during these tests:
 ```
 PYTHONPATH=.:qa python3 -B -m unittest qa.test_authored_vstpreset
 ```
+
+## Optional isolated CLI witness (source-only, not yet run)
+
+In an explicitly approved quiet window, only the exact reviewed local codec
+source SHA-256 `8a49f0f260872a3f0d871418245089526149026a6db7d65aa7c10cdb8cf959a5`
+is read from a canonical owner-controlled disposable worktree. The witness
+launches the fixed trusted local CPython 3.13.3 with `-I -S -B` and embeds the
+verified source bytes directly, rather than reopening a script path in the
+child. It supplies only bounded stdin bytes and fixed CLI arguments; stdout
+and stderr are bounded and checked, no preset files are created. Each of four
+independent literal fixtures must be written and inspected byte-exactly, and
+six refusal cases must emit only the fixed error (missing write/inspect
+approval, wrong input digest, wrong processor ID, mismatched states, trailing
+byte). No SDK imports, third-party modules, plugin, host, project or media.
+The parent checks the pinned source again after all children. This is an
+actual CLI code-path witness, not external serializer/host acceptance.
+
+```sh
+CUT_STUDIO_QA_AUTHORED_VSTPRESET_CLI_WITNESS=1 /opt/homebrew/bin/python3 -I -S -B qa/authored_vstpreset_cli_witness.py --approve-authored-preset-cli-witness
+```
+
+Do not run without separate approval. The compact witness tests mock every
+subprocess and validate exact arguments, fixed fixtures, observation checks
+and approval refusal; they do not launch the CLI. No actual subprocess witness
+has been performed in this source commit.
+
+```sh
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_authored_vstpreset_cli_witness
+```
