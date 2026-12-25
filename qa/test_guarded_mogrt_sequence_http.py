@@ -30,13 +30,22 @@ class MogrtHttpTests(unittest.TestCase):
         graph=fixture.append_plan(base,fixture.expected_plan())
         fixture.exact_graph(graph,base)
         self.assertEqual(len(base['clips']),1)
-        for key,value in [('text','wrong'),('start',3),('duration',4),('color','#000000'),('fontFamily','wrong')]:
+        portrait=fixture.project('d'*32,portrait=True)
+        planned=fixture.node_plan(fixture.plan_args(portrait,report['controls']))
+        self.assertEqual(planned,fixture.expected_plan(portrait=True))
+        portrait_graph=fixture.append_plan(portrait,planned)
+        fixture.exact_graph(portrait_graph,portrait)
+        self.assertEqual([c['fontSize'] for c in portrait_graph['clips'][1:]],[240,240])
+        portrait_graph['clips'][1]['fontSize']=384
+        with self.assertRaises(AssertionError):fixture.exact_graph(portrait_graph,portrait)
+        for key,value in [('text','wrong'),('start',3),('duration',4),('color','#000000'),('fontFamily','wrong'),('fontSize',240)]:
             bad=copy.deepcopy(graph);bad['clips'][1][key]=value
             with self.assertRaises(AssertionError):fixture.exact_graph(bad,base)
 
     def test_proof_flags_and_closed_stage_order(self):
         good='\n'.join([guard.PREFIX+s for s in guard.STAGES]+[guard.PROOF+json.dumps(guard.EXPECTED)])
         self.assertEqual(guard.diagnostic(good)['proof'],guard.EXPECTED)
+        self.assertIsNone(guard.diagnostic(good.replace('"portrait4kTitleFontSize": 240','"portrait4kTitleFontSize": 384'))['proof'])
         for key in ('browserVerified','uiUndoRedoVerified','renderVerified','adobeHostVerified','mcpVerified'):
             self.assertIs(guard.EXPECTED[key],False)
             self.assertIsNone(guard.diagnostic(good.replace('"'+key+'": false','"'+key+'": true'))['proof'])

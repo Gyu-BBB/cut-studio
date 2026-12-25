@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {sequencePlan}=require('../static/mogrt-inspect.js');
+const {sequencePlan,titleFontSize}=require('../static/mogrt-inspect.js');
 const copy=v=>structuredClone(v);
 const controls=[
   {type:6,kind:'text',label:'First',value:'첫 번째\r\n제목'},
@@ -15,7 +15,7 @@ const controls=[
 const track=(id,extra={})=>({id,type:'visual',muted:false,...extra});
 const clip=(trackId,start,duration,extra={})=>({trackId,start,duration,...extra});
 function fixture(){
-  return {context:{id:'p',revision:7,at:2,fps:25},project:{id:'p',fps:25,
+  return {context:{id:'p',revision:7,at:2,fps:25},project:{id:'p',fps:25,height:720,
     tracks:[track('first'),track('top')],clips:[clip('top',0,2),clip('top',11,2)]},
     revision:7,at:2,maxTime:1800,font:'Apple SD Gothic Neo',controls:copy(controls),indices:[4,0,2],colorIndex:3};
 }
@@ -23,9 +23,9 @@ function fixture(){
 test('explicit selected declaration order, LF and emoji, 3 seconds, captured grid, pure',()=>{
   const args=fixture();const before=copy(args);
   assert.deepEqual(sequencePlan(args),{trackId:'top',rows:[
-    {text:'첫 번째\n제목',color:'#e68033',fontFamily:args.font,start:2,duration:3},
-    {text:'Second title',color:'#e68033',fontFamily:args.font,start:5,duration:3},
-    {text:'Third 🌙',color:'#e68033',fontFamily:args.font,start:8,duration:3}
+    {text:'첫 번째\n제목',color:'#e68033',fontFamily:args.font,fontSize:72,start:2,duration:3},
+    {text:'Second title',color:'#e68033',fontFamily:args.font,fontSize:72,start:5,duration:3},
+    {text:'Third 🌙',color:'#e68033',fontFamily:args.font,fontSize:72,start:8,duration:3}
   ]});
   assert.deepEqual(args,before);
   args.colorIndex=null;assert.ok(sequencePlan(args).rows.every(row=>row.color==='#ffffff'));
@@ -78,4 +78,15 @@ test('clip count and exact boundaries fail before any mutation',()=>{
   const args=fixture();args.project.clips=Array.from({length:178},()=>clip('first',20,1));
   const before=copy(args);assert.equal(sequencePlan(args),null);assert.deepEqual(args,before);
   args.project.clips.pop();assert.equal(sequencePlan(args).rows.length,3);
+});
+
+test('native MOGRT font size follows exact saved bounds for both portrait and ordinary height',()=>{
+  const portrait=fixture();portrait.project.height=3840;
+  assert.ok(sequencePlan(portrait).rows.every(r=>r.fontSize===240));
+  assert.equal(titleFontSize(3840),240);assert.equal(titleFontSize(720),72);
+  assert.equal(titleFontSize(2160),216);assert.equal(titleFontSize(100),24);
+  for(const h of [0,-1,NaN,Infinity,'3840',3840.1]){
+    assert.equal(titleFontSize(h),null);
+    const bad=fixture();bad.project.height=h;assert.equal(sequencePlan(bad),null);
+  }
 });

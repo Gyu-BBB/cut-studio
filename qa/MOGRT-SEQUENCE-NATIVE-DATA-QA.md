@@ -28,7 +28,10 @@ inspect result must be read-only; its exposed control values feed the
 Node planner before any title POST. Explicit reverse-order selection of
 declarations 4 and 0 must yield declaration-order titles at seconds 2
 and 5, each 3sec, LF-normalized Korean/English text, opaque #e68033,
-requested font family. The independent Python expected graph verifies
+requested font family, 72px size at 720p. A separate 2160×3840
+portrait 4K project is data-only (never rendered): the planner must
+provide the native maximum 240px before insertion and save/reopen
+must keep that exact value. The independent Python expected graph verifies
 native save and reopen, source input unchanged, no media/exports, old
 clip and separate prior project unchanged. The same exact planner must
 refuse stale playhead and the fully occupied/locked track-capacity case.

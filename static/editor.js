@@ -3203,6 +3203,8 @@
     context:()=>({id:project.id,at:frame(playhead),revision,fps:project.fps}),
     add:({id,at},value,color='#ffffff')=>{
       const duration=3;
+      const fontSize=window.CutStudioMogrtSequencePlan?.titleFontSize(project.height);
+      if(fontSize==null)return false;
       if(!/^#[0-9a-fA-F]{6}$/.test(color))return false;
       if(id!==project.id||project.clips.length>=180||at<0||at+duration>UPPER_TIME+1e-8)return false;
       const t=[...project.tracks].reverse().find(row=>row.type==='visual'&&row.role!=='caption'&&!row.muted&&!row.locked&&
@@ -3213,7 +3215,7 @@
         const track=t??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported title':'가져온 제목',muted:false};
         if(!t)project.tracks.push(track);
         const clip=normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',start:at,duration,text:value,
-          fontFamily:availableTitleFonts[0],fontSize:Math.max(24,Math.round(project.height*.10)),color});
+          fontFamily:availableTitleFonts[0],fontSize,color});
         project.clips.push(clip);selected=clip.id;activeTrack=track.id;
       });
       notify(locale()==='en-US'?'Added the source text as a plain title.':'소스 텍스트를 일반 제목으로 추가했어요.');
@@ -3229,8 +3231,8 @@
       if(plan.trackId!==null&&!existing)return false;
       const track=existing??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported titles':'가져온 제목들',muted:false};
       const clips=plan.rows.map(row=>normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',
-        ...row,fontSize:Math.max(24,Math.round(project.height*.10))}));
-      if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text))return false;
+        ...row}));
+      if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text||c.fontSize!==plan.rows[i].fontSize))return false;
       stop();
       mutate(()=>{
         if(!existing)project.tracks.push(track);

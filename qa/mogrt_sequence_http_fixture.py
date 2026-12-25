@@ -183,9 +183,9 @@ def archive():
     return bytes(raw)
 
 
-def project(pid,blocked=False):
+def project(pid,blocked=False,*,portrait=False):
     track={'id':'visual','type':'visual','name':'Existing title rail','muted':False,'locked':False}
-    return {'version':1,'id':pid,'name':pid,'width':1280,'height':720,'fps':30,'assets':[],
+    return {'version':1,'id':pid,'name':pid,'width':2160 if portrait else 1280,'height':3840 if portrait else 720,'fps':30,'assets':[],
             'tracks':[track]+([{'id':'lock-'+str(i),'type':'visual','name':'Locked rail '+str(i),
                                 'muted':False,'locked':True} for i in range(15)] if blocked else []),
             'clips':[{'id':'existing','trackId':'visual','kind':'text','start':0,'sourceIn':0,
@@ -193,9 +193,10 @@ def project(pid,blocked=False):
                       'fontFamily':FONT,'fontSize':72}]}
 
 
-def expected_plan():
-    return {'trackId':'visual','rows':[{'text':TITLE1,'color':SWATCH,'fontFamily':FONT,'start':2,'duration':3},
-                                     {'text':TITLE3,'color':SWATCH,'fontFamily':FONT,'start':5,'duration':3}]}
+def expected_plan(*,portrait=False):
+    font_size=240 if portrait else 72
+    return {'trackId':'visual','rows':[{'text':TITLE1,'color':SWATCH,'fontFamily':FONT,'fontSize':font_size,'start':2,'duration':3},
+                                     {'text':TITLE3,'color':SWATCH,'fontFamily':FONT,'fontSize':font_size,'start':5,'duration':3}]}
 
 
 def plan_args(p,controls):
@@ -214,11 +215,11 @@ def node_plan(args):
 
 def append_plan(baseline,plan):
     import copy
-    assert plan==expected_plan()
+    assert plan==expected_plan(portrait=baseline['height']==3840)
     result=copy.deepcopy(baseline)
     for i,row in enumerate(plan['rows']):
         result['clips'].append({'id':'native-title-'+str(i),'trackId':plan['trackId'],
-                                'kind':'text','sourceIn':0,'fontSize':72,**row})
+                                'kind':'text','sourceIn':0,**row})
     return result
 
 
@@ -226,10 +227,10 @@ def exact_graph(actual,baseline):
     for key in ('assets','tracks','id','width','height','fps','name'):
         assert actual[key]==baseline[key]
     assert len(actual['clips'])==3 and actual['clips'][0]==baseline['clips'][0]
-    for i,(clip,row) in enumerate(zip(actual['clips'][1:],expected_plan()['rows'])):
+    for i,(clip,row) in enumerate(zip(actual['clips'][1:],expected_plan(portrait=baseline['height']==3840)['rows'])):
         assert all(clip.get(k)==v for k,v in row.items())
         assert clip['id']=='native-title-'+str(i) and clip['kind']=='text' and clip['trackId']=='visual'
-        assert clip['sourceIn']==0 and clip['fontSize']==72
+        assert clip['sourceIn']==0 and clip['fontSize']==(240 if baseline['height']==3840 else 72)
 
 
 def fixture(directory):
@@ -244,13 +245,14 @@ def fixture(directory):
     input_file=directory/'source.mogrt'
     with input_file.open('xb') as f:f.write(body)
     data=directory/'data';data.mkdir(mode=0o700)
-    prior='a'*32;created='b'*32;blocked='c'*32
+    prior='a'*32;created='b'*32;blocked='c'*32;portrait='d'*32
     stage('server')
     with endpoint(directory) as api:
         assert api.get('/api/health')['ok'] is True
         prior_base=api.post('/api/save',project(prior))['project']
         baseline=api.post('/api/save',project(created))['project']
         blocked_base=api.post('/api/save',project(blocked,True))['project']
+        portrait_base=api.post('/api/save',project(portrait,portrait=True))['project']
         initial=inventory(data)
         stage('preview')
         report=api.post(ROUTE,body)
@@ -264,15 +266,20 @@ def fixture(directory):
         stage('node-plan')
         args=plan_args(baseline,controls)
         planned=node_plan(args);assert planned==expected_plan()
+        portrait_plan=node_plan(plan_args(portrait_base,controls));assert portrait_plan==expected_plan(portrait=True)
         assert inventory(data)==initial
         stage('native')
         saved=api.post('/api/save',append_plan(baseline,planned))['project']
         exact_graph(saved,baseline)
         opened=api.get('/api/project/'+created)['project'];assert opened==saved
         exact_graph(opened,baseline)
-        final=inventory(data);target='projects/'+created+'.cutstudio.json'
-        assert final.keys()==initial.keys() and final[target]!=initial[target]
-        assert all(final[k]==v for k,v in initial.items() if k!=target)
+        # Portrait 4K is only draft metadata; no image capture or render.
+        portrait_saved=api.post('/api/save',append_plan(portrait_base,portrait_plan))['project']
+        exact_graph(portrait_saved,portrait_base)
+        assert api.get('/api/project/'+portrait)['project']==portrait_saved
+        final=inventory(data);targets={'projects/'+pid+'.cutstudio.json' for pid in (created,portrait)}
+        assert final.keys()==initial.keys() and all(final[k]!=initial[k] for k in targets)
+        assert all(final[k]==v for k,v in initial.items() if k not in targets)
         assert api.get('/api/project/'+prior)['project']==prior_base
         stage('refusals')
         assert node_plan({**args,'at':3}) is None
@@ -282,6 +289,7 @@ def fixture(directory):
         api.post(ROUTE,body,415,content_type='application/json')
         assert api.get('/api/project/'+blocked)['project']==blocked_base
         assert api.get('/api/project/'+created)['project']==saved
+        assert api.get('/api/project/'+portrait)['project']==portrait_saved
         assert inventory(data)==final and input_file.read_bytes()==body
         assert not list((data/'media').iterdir()) and not list((data/'exports').iterdir())
     stage('cleanup')

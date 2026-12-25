@@ -5,6 +5,9 @@
     return clean.trim()&&clean.length<=240&&clean.split('\n').length<=16&&
       !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(clean)?clean:null;
   };
+  // Match the persisted native title bound (title_size_edit.FONT_SIZE_MAX).
+  // Retain the existing 24px minimum and 10%-of-canvas size where it fits.
+  const titleFontSize=height=>Number.isSafeInteger(height)&&height>0?Math.min(240,Math.max(24,Math.round(height*.10))):null;
   // Data-only plan: selected manifest text becomes ordinary titles at
   // explicitly chosen 3s intervals, never inferred template timing.
   function sequencePlan({context,project,revision,at,controls,indices,colorIndex=null,maxTime=1800,font}){
@@ -16,6 +19,8 @@
        new Set(indices).size!==indices.length||indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=controls.length)||
        !Array.isArray(project.clips)||!Array.isArray(project.tracks)||project.tracks.length>16||
        project.clips.length+indices.length>180)return null;
+    const fontSize=titleFontSize(project.height);
+    if(fontSize===null)return null;
     let color='#ffffff';
     if(colorIndex!==null){
       if(!Number.isSafeInteger(colorIndex)||colorIndex<0||colorIndex>=controls.length)return null;
@@ -39,10 +44,10 @@
       !project.clips.some(c=>c.trackMatte?.track===t.id||c.trackId===t.id&&
         frameCount(c.start)<end&&frameCount(c.start)+frameCount(c.duration)>start));
     if(!track&&project.tracks.length>=16)return null;
-    return {trackId:track?.id??null,rows:values.map((value,i)=>({text:value,color,fontFamily:font,start:(start+i*duration)/fps,duration:3}))};
+    return {trackId:track?.id??null,rows:values.map((value,i)=>({text:value,color,fontFamily:font,fontSize,start:(start+i*duration)/fps,duration:3}))};
   }
-  if(typeof module==='object'&&module.exports){module.exports={sequencePlan};return;}
-  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan});
+  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,titleFontSize};return;}
+  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,titleFontSize});
   const by=id=>document.getElementById(id);
   const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
   if(!dialog||!picker||!notice||!report)return;
