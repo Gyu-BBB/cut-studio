@@ -34,7 +34,7 @@ def string(value, limit=100):
     return value
 
 
-def localized(value, limit):
+def localized_rows(value, limit):
     if type(value) is not dict or type(rows := value.get('strDB')) is not list or not 1 <= len(rows) <= 32:
         reject()
     texts = {}
@@ -45,6 +45,11 @@ def localized(value, limit):
         if not re.fullmatch(r'[A-Za-z0-9_-]+', locale) or locale in texts:
             reject()
         texts[locale] = string(row.get('str'), limit)
+    return texts
+
+
+def localized(value, limit):
+    texts=localized_rows(value,limit)
     return texts.get('en_US', next(iter(texts.values())))
 
 
@@ -60,7 +65,7 @@ def number(v):
     return v
 
 
-def inspect(raw):
+def inspect(raw,*,localized_values=False):
     if not (0 < len(raw) <= MAX_BYTES and raw.startswith(b'PK\x03\x04')):
         reject()
     try:
@@ -104,7 +109,12 @@ def inspect(raw):
         ids.add(control_id)
         name = localized(row.get('uiName'), 160)
         if k == 6:
-            rows.append({'label': name, 'type': k, 'kind': 'text', 'value': localized(row.get('value'), 8192)})
+            texts=localized_rows(row.get('value'),8192)
+            default='en_US' if 'en_US' in texts else next(iter(texts))
+            item={'label':name,'type':k,'kind':'text','value':texts[default]}
+            if localized_values:
+                item.update(defaultLocale=default,localizations=[{'locale':locale,'text':text} for locale,text in texts.items()])
+            rows.append(item)
         elif k == 4 and version == '1.7':
             raw_value=row.get('value')
             if type(raw_value) is not list or len(raw_value)!=4:

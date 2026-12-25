@@ -163,3 +163,30 @@ editor structure, not yet a browser-proven claim. No Adobe host or
 full MOGRT support is implied.
 
     node --test qa/test_mogrt_sequence_plan.cjs
+
+## Exact declared locale → native title (opt-in)
+
+The default inspection keeps its existing English (en_US) or first
+declared fallback, including the existing MCP count-only projection.
+For multilingual templates select **Select declared Source Text locales**
+before choosing the file. A separate loopback read-only route
+/api/exchange/mogrt/inspect-localized returns only the already known
+type-6 Source Text strDB locale keys and literal strings in declaration
+order. Unsupported control values, AE project and thumbnails are never
+read or exposed by this route. No text translation, language inference,
+font installation or authored timing/layout is supplied.
+
+Choose an exact locale for each exposed text. No title is enabled before
+that explicit choice, nor for absent/ambiguous language keys or strings
+outside the native title constraints. Each selected literal can become
+one ordinary native title or participate in the existing explicit
+2–8-title sequence. Missing locales do not fall back to another language
+in opt-in mode. LF normalization, explicit opaque swatch, existing
+native font/geometry and atomic sequence transaction rules remain.
+Changing the opt-in resets the report and requires selecting the file
+again. Default inspection and MCP do not return the locale variants.
+
+Independent synthetic Korean, English, French and Japanese declarations
+exercise the parser and actual pure sequence planner, including
+unsupported controls and unreadable opaque archive members. No browser,
+Adobe host, template execution, SDK or actual render claims.

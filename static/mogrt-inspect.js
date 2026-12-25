@@ -5,6 +5,28 @@
     return clean.trim()&&clean.length<=240&&clean.split('\n').length<=16&&
       !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(clean)?clean:null;
   };
+  // A localized selection is a literal, exact strDB locale key, not a
+  // language inference, translation or fallback. Never accept other control types.
+  function localizedText(control,locale){
+    if(control?.kind!=='text'||control.type!==6||typeof locale!=='string'||!Array.isArray(control.localizations)||
+       control.localizations.length<1||control.localizations.length>32)return null;
+    const seen=new Set();
+    for(const row of control.localizations){
+      if(!row||typeof row.locale!=='string'||!row.locale.length||row.locale.length>24||/[^A-Za-z0-9_-]/.test(row.locale)||seen.has(row.locale)||
+         typeof row.text!=='string'||row.text.length>16384)return null;
+      seen.add(row.locale);
+    }
+    if(!seen.has(control.defaultLocale)||control.localizations.find(r=>r.locale===control.defaultLocale)?.text!==control.value)return null;
+    const value=nativeText(control.localizations.find(r=>r.locale===locale)?.text);
+    return value===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value)?null:value;
+  }
+  function localizedControls(controls,selections){
+    if(!Array.isArray(controls)||!(selections instanceof Map))return null;
+    for(const [i,locale] of selections){
+      if(!Number.isSafeInteger(i)||i<0||i>=controls.length||controls[i]?.kind!=='text'||controls[i]?.type!==6||typeof locale!=='string')return null;
+    }
+    return controls.map((row,i)=>row?.kind==='text'?{...row,value:localizedText(row,selections.get(i))}:row);
+  }
   // Match the persisted native title bound (title_size_edit.FONT_SIZE_MAX).
   // Retain the existing 24px minimum and 10%-of-canvas size where it fits.
   const titleFontSize=height=>Number.isSafeInteger(height)&&height>0?Math.min(240,Math.max(24,Math.round(height*.10))):null;
@@ -46,7 +68,7 @@
     if(!track&&project.tracks.length>=16)return null;
     return {trackId:track?.id??null,rows:values.map((value,i)=>({text:value,color,fontFamily:font,fontSize,start:(start+i*duration)/fps,duration:3}))};
   }
-  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,titleFontSize};return;}
+  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,titleFontSize,localizedText,localizedControls};return;}
   window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,titleFontSize});
   const by=id=>document.getElementById(id);
   const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
@@ -54,6 +76,9 @@
   const en=()=>by('ui-language')?.value==='en';
   const lang=(ko,english)=>en()?english:ko;
   let request,getContext,addTitle,addSequence,context;
+  const localeOption=document.createElement('label'), localeToggle=document.createElement('input'), localeLabel=document.createElement('span');
+  localeToggle.type='checkbox';localeToggle.id='mogrt-localized-text';localeOption.append(localeToggle,localeLabel);
+  picker.closest('label').after(localeOption);
   window.CutStudioMogrtText={mount:({context,add,sequence})=>{getContext=context;addTitle=add;addSequence=sequence;}};
   const abort=()=>{request?.abort();request=null;};
   const text=(tag,label,parent)=>{
@@ -66,20 +91,22 @@
     context=getContext?.();
     by('mogrt-label').textContent=lang('MOGRT 파일','MOGRT file');
     by('mogrt-close').setAttribute('aria-label',lang('닫기','Close'));
+    localeToggle.checked=false;localeLabel.textContent=lang(' 선언된 언어별 소스 텍스트 선택',' Select declared Source Text locales');
     picker.value='';notice.textContent='';report.replaceChildren();dialog.showModal();
   });
   by('mogrt-close').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',()=>{if(!dialog.open)abort();});
+  localeToggle.addEventListener('change',()=>{abort();picker.value='';report.replaceChildren();notice.textContent=lang('MOGRT 파일을 다시 선택하세요.','Select the MOGRT file again.');});
   picker.addEventListener('change',async()=>{
     abort();report.replaceChildren();const file=picker.files[0];picker.value='';
     if(!file)return;
     if(!/\.mogrt$/i.test(file.name)||file.size>16*1024**2){
       notice.textContent=lang('16 MiB 이하의 .mogrt 파일만 검사할 수 있어요.','Select a .mogrt file up to 16 MiB.');return;
     }
-    const current=request=new AbortController();
+    const current=request=new AbortController(), localized=localeToggle.checked;
     notice.textContent=lang('정의를 검사 중…','Inspecting definition…');
     try{
-      const response=await fetch('/api/exchange/mogrt/inspect',{method:'POST',headers:{
+      const response=await fetch(localized?'/api/exchange/mogrt/inspect-localized':'/api/exchange/mogrt/inspect',{method:'POST',headers:{
         'Content-Type':'application/octet-stream','X-Cut-Studio':'local'},body:file,signal:current.signal});
       if(!response.ok)throw Error();
       const data=await response.json();if(request!==current||!dialog.open)return;
@@ -87,9 +114,12 @@
       const list=text('dl','',report);
       // Manual selection only. An exposed color is not automatically related to
       // any particular source text, font, animation or other authored control.
+      const selections=new Map();
+      const hasEligible=c=>c.kind==='text'&&(localized?Array.isArray(c.localizations)&&c.localizations.some(r=>localizedText(c,r.locale)!==null):nativeText(c.value)!==null);
+      const currentText=(c,i)=>localized?localizedText(c,selections.get(i)):nativeText(c.value);
       const swatches=data.controls.filter(c=>c.kind==='declared-color'&&c.rgba[3]===1&&/^#[a-f0-9]{6}$/.test(c.swatch));
       let chooseColor;
-      if(swatches.length&&data.controls.some(c=>c.kind==='text'&&nativeText(c.value))){
+      if(swatches.length&&data.controls.some(hasEligible)){
         const label=text('label',lang('새 제목의 글자색을 직접 선택: ','Manually choose the new title color: '),report);
         chooseColor=document.createElement('select');chooseColor.id='mogrt-title-swatch';label.append(chooseColor);
         chooseColor.append(new Option(lang('흰색 기본값','Default white'),''));
@@ -97,7 +127,7 @@
         list.before(label);
       }
       const checkboxes=[];
-      const eligible=data.controls.filter(c=>c.kind==='text'&&nativeText(c.value)).length;
+      const eligible=data.controls.filter(hasEligible).length;
       const batchAvailable=eligible>=2&&context&&addSequence;
       let batch,selectionCount;
       function refreshBatch(){
@@ -108,7 +138,7 @@
       }
       for(const [controlIndex,c] of data.controls.entries()){
         text('dt',c.label||lang('이름 없음','Unnamed control'),list);
-        const row=text('dd',c.kind==='text'?c.value:c.kind==='slider'?
+        const row=text('dd',c.kind==='text'?(localized?'':c.value):c.kind==='slider'?
           lang('슬라이더','Slider')+' '+c.value+' ('+c.min+'–'+c.max+')':
           c.kind==='declared-color'?lang('선언 색 ','Declared color ')+c.swatch+' · '+lang('알파 ','alpha ')+c.rgba[3]:
           lang('미지원 타입 ','Unsupported type ')+c.type,list);
@@ -116,21 +146,38 @@
           const chip=text('span',' ■',row);chip.style.color=c.swatch;chip.style.opacity=String(c.rgba[3]);chip.setAttribute('aria-hidden','true');
           row.title='RGBA: '+c.rgba.join(', ');
         }
-        const value=c.kind==='text'?nativeText(c.value):null;
-        if(value&&batchAvailable){
+        let updateLocale, input, action;
+        if(localized&&c.kind==='text'){
+          const localeSelect=document.createElement('select');localeSelect.dataset.mogrtSourceLocale=String(controlIndex);
+          localeSelect.append(new Option(lang('언어를 직접 선택','Choose exact locale'),''));
+          for(const variant of c.localizations||[])localeSelect.append(new Option(variant.locale,variant.locale));
+          const label=text('label',lang('소스 텍스트 언어: ','Source Text locale: '),row);label.append(localeSelect);
+          const preview=text('p',lang('언어 선택 전에는 제목을 추가하지 않아요.','Choose a locale before adding a title.'),row);
+          updateLocale=()=>{
+            if(!dialog.open||request!==current)return;
+            selections.set(controlIndex,localeSelect.value);
+            const value=currentText(c,controlIndex);
+            preview.textContent=value??lang('선택한 언어는 제목으로 사용할 수 없어요.','The selected locale is not eligible for a title.');
+            if(input){input.disabled=value===null;if(value===null)input.checked=false;refreshBatch();}
+            if(action)action.disabled=value===null;
+          };
+          localeSelect.addEventListener('change',updateLocale);
+        }
+        if(hasEligible(c)&&batchAvailable){
           const choice=text('label',lang(' 제목 시퀀스에 선택',' Select for title sequence'),row);
-          const input=document.createElement('input');input.type='checkbox';
+          input=document.createElement('input');input.type='checkbox';input.disabled=localized;
           input.dataset.mogrtSequenceIndex=String(controlIndex);
           choice.prepend(input);checkboxes.push(input);input.addEventListener('change',refreshBatch);
         }
-        if(value&&context&&addTitle){
-          const action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
-          action.type='button';action.dataset.mogrtPlainTitle='1';
+        if(hasEligible(c)&&context&&addTitle){
+          action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
+          action.type='button';action.disabled=localized;action.dataset.mogrtPlainTitle='1';
           action.title=lang('텍스트와 직접 선택한 글자색만 사용해요. 디자인, 글꼴, 애니메이션, 효과는 가져오지 않아요.',
             'Uses the text and any manually chosen swatch. Template layout, font, animation, and effects are not carried over.');
           action.addEventListener('click',()=>{
             if(!dialog.open||request!==current)return;
             const swatch=chooseColor?.value?swatches[Number(chooseColor.value)]?.swatch:undefined;
+            const value=currentText(c,controlIndex);if(value===null||action.disabled)return;
             if(addTitle(context,value,swatch))dialog.close();
             else notice.textContent=lang('프로젝트가 바뀌었거나 제목을 넣을 자리가 없어요.','The project changed or has no room for this title.');
           });
@@ -149,7 +196,9 @@
           const selectedColor=chooseColor?.value?swatches[Number(chooseColor.value)]:null;
           const colorIndex=selectedColor?data.controls.indexOf(selectedColor):null;
           if(chooseColor?.value&&!selectedColor)return;
-          if(addSequence(context,data.controls,indices,colorIndex))dialog.close();
+          const controls=localized?localizedControls(data.controls,selections):data.controls;
+          if(!controls)return;
+          if(addSequence(context,controls,indices,colorIndex))dialog.close();
           else notice.textContent=lang('프로젝트 또는 재생 위치가 바뀌었거나 제목 시퀀스를 넣을 자리가 없어요. 아무 제목도 추가하지 않았어요.',
             'The project or playhead changed, or there is no room for this sequence. No titles were added.');
         });

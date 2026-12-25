@@ -21,9 +21,9 @@ PY='/opt/homebrew/bin/python3'
 PREFIX='MOGRT_SEQUENCE HTTP stage: '
 MATCH='MOGRT_SEQUENCE HTTP mismatch: '
 PROOF='MOGRT_SEQUENCE HTTP proof: '
-PRODUCT_PINS={'server.py':'adce0c1c46f5d3c53256407209f7af121f2c5c7cfce0c15c657bee6eeed39db1',
-              'static/mogrt-inspect.js':'a6db8ba2168052f6039b0bcc95f1bb4c44e8918c96fe956bf7edb92737255302',
-              'mogrt_inspect.py':'4ed6224f3b682fe6fedb0d87ae3c77abda289ac0a77892e7a8165c271bdaf015'}
+PRODUCT_PINS={'server.py':'f658a81c8161981101eab893cb82a7f09008b650bf46505f02648ecc6d5a0c57',
+              'static/mogrt-inspect.js':'4296d82ba1e79b1aaca925ed2a7db1fad3b144558b9760159c93da88611a532d',
+              'mogrt_inspect.py':'0f337f0d58e0c34a237c11cb31985b071b10649d37b31ba76580e8345c760e4e'}
 STAGES=('policy','server','preview','node-plan','native','refusals','cleanup','accepted')
 EXPECTED={'nativeInspectReadOnly':True,'exactNodeSequencePlan':True,'nativeSaveReopen':True,
           'selectedTexts':2,'declaredTextControls':3,'exactDeclarationOrder':True,

@@ -2832,7 +2832,7 @@ class Handler(BaseHTTPRequestHandler):
                         source_map=self.headers.get('X-AAF-Sources'))
                     return self.payload(200,{'project':draft})
                 except aaf_inspect.InspectorError as exc:return self.payload(422,{'reason':str(exc)})
-            if self.path=='/api/exchange/mogrt/inspect':
+            if self.path in ('/api/exchange/mogrt/inspect','/api/exchange/mogrt/inspect-localized'):
                 import mogrt_inspect
                 if self.headers.get('Content-Type')!='application/octet-stream':
                     self.close_connection=True
@@ -2840,7 +2840,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0<int(self.headers.get('Content-Length','0'))<=mogrt_inspect.MAX_BYTES:
                     self.close_connection=True
                     return self.payload(413,{'reason':'limit'})
-                return self.payload(200,mogrt_inspect.inspect(self.data(mogrt_inspect.MAX_BYTES)))
+                return self.payload(200,mogrt_inspect.inspect(self.data(mogrt_inspect.MAX_BYTES),
+                    localized_values=self.path=='/api/exchange/mogrt/inspect-localized'))
             if self.path=='/api/exchange/aaf/inspect':
                 if self.headers.get('Content-Type')!='application/octet-stream':
                     self.close_connection=True
