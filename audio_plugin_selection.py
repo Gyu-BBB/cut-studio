@@ -117,8 +117,9 @@ def inventory(bundlefd, expected=None, *, private=False):
     return records, stamps, files, total
 
 
-def prepare_at(rootfd, kind, name, expected=None, *, private=False):
+def prepare_at(rootfd, kind, name, expected=None, *, private=False, static_loader=False):
     need(type(kind) is str and kind in preflight.FORMATS and (expected is None or type(expected) is str and SHA.fullmatch(expected)))
+    need(type(static_loader) is bool and (not static_loader or private is True and expected is not None and kind == "vst3"))
     folder, suffix = preflight.FORMATS[kind]
     name = preflight._component(name)
     need(name.lower().endswith(suffix))
@@ -134,10 +135,18 @@ def prepare_at(rootfd, kind, name, expected=None, *, private=False):
             metadata = preflight._inspect_at(rootfd, kind, name)
             need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before)
             need(stamp(os.stat(folder, dir_fd=rootfd, follow_symlinks=False)) == stamp(os.fstat(parent)))
-            inventory(bundle, stamps, private=private)
-            need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before)
             contents = hashlib.sha256(canonical({"schema": SCHEMA, "format": kind,
                                                 "bundle": name, "entries": records})).hexdigest()
+            loader_report = None
+            if static_loader:
+                # Never dispatch additional loader reads before the exact
+                # prior operator-approved private package inventory matches.
+                need(expected == contents)
+                from audio_plugin_static_loader import audit_selected
+                loader_report = audit_selected(bundle, records, stamps, kind)
+            inventory(bundle, stamps, private=private)
+            need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before)
+            need(stamp(os.stat(folder, dir_fd=rootfd, follow_symlinks=False)) == stamp(os.fstat(parent)))
         finally:
             os.close(bundle)
     finally:
@@ -152,6 +161,7 @@ def prepare_at(rootfd, kind, name, expected=None, *, private=False):
         "state": "prepared" if expected is None else "matched" if expected == contents else "changed",
         "hosting": "not-tested-or-enabled", "workerExecuted": False, "signatureVerified": False,
         "runtimeDependenciesVerified": False, "extendedAttributesIncluded": False,
+        **({"staticLoader": loader_report} if static_loader else {}),
     }
 
 

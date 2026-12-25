@@ -39,10 +39,10 @@ def _header(fd, offset, length):
     return cpu
 
 
-def _architectures(fd, size):
+def _slices(fd, size, *, match_subtype=False):
     prefix = os.pread(fd, 8, 0)
     if prefix[:4] == b"\xcf\xfa\xed\xfe":
-        return [ARCHITECTURES[_header(fd, 0, size)]]
+        return [(_header(fd, 0, size), 0, size)]
     if len(prefix) != 8 or prefix[:4] not in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
         raise ValueError(ERROR)
     count = struct.unpack_from(">I", prefix, 4)[0]
@@ -53,16 +53,25 @@ def _architectures(fd, size):
     records = os.pread(fd, table_end - 8, 8)
     if len(records) != table_end - 8:
         raise ValueError(ERROR)
-    found, spans = set(), []
-    for cpu, _, offset, length, align, *_ in entry.iter_unpack(records):
+    found, spans, slices = set(), [], []
+    for cpu, subtype, offset, length, align, *reserved in entry.iter_unpack(records):
         if (cpu in found or align > 30 or offset % (1 << align)
                 or offset < table_end or length < 32 or length > size - offset
                 or any(offset < last and offset + length > first for first, last in spans)
                 or _header(fd, offset, length) != cpu):
             raise ValueError(ERROR)
+        if match_subtype:
+            inner = os.pread(fd, 12, offset)
+            if len(inner) != 12 or struct.unpack_from("<I", inner, 8)[0] != subtype or any(reserved):
+                raise ValueError(ERROR)
         found.add(cpu)
         spans.append((offset, offset + length))
-    return sorted(ARCHITECTURES[cpu] for cpu in found)
+        slices.append((cpu, offset, length))
+    return slices
+
+
+def _architectures(fd, size):
+    return sorted(ARCHITECTURES[cpu] for cpu, _, _ in _slices(fd, size))
 
 
 def _inspect_at(rootfd, kind, name):

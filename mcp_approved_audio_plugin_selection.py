@@ -5,6 +5,7 @@ import sys
 from xml.parsers.expat import ExpatError
 
 import audio_plugin_selection as native
+from audio_plugin_static_loader import StaticLoaderFault
 from mcp_approved_render import _private
 from mcp_approved_video_import import DIGEST, TOKEN
 from mcp_read_store import DIR_FLAGS, ProjectStore, ReadFault
@@ -36,6 +37,13 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
             raise ReadFault("AUDIO_PLUGIN_SELECTION_INVALID_OR_CHANGED")
 
     def assess(self, approval_id):
+        return self._assess(approval_id, static_loader=False)
+
+    def assess_static_loader(self, approval_id):
+        """Local explicit CLI only; not a new MCP route or host approval."""
+        return self._assess(approval_id, static_loader=True)
+
+    def _assess(self, approval_id, *, static_loader):
         token, kind, name, digest = self._approval
         if approval_id != token:
             raise ReadFault("AUDIO_PLUGIN_SELECTION_NOT_APPROVED")
@@ -54,7 +62,11 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
                     try:
                         package_stamp = native.stamp(os.fstat(package))
                         self._require(_private(package) and os.listdir(package) == [name])
-                        receipt = native.prepare_at(stage, kind, name, digest, private=True)
+                        if static_loader:
+                            self._require(kind == "vst3")
+                            receipt = native.prepare_at(stage, kind, name, digest, private=True, static_loader=True)
+                        else:
+                            receipt = native.prepare_at(stage, kind, name, digest, private=True)
                         self._require(receipt["state"] == "matched")
                         self._require(native.stamp(os.stat(folder,dir_fd=stage,follow_symlinks=False)) == package_stamp)
                         self._require(native.stamp(os.stat(stage_name,dir_fd=self._media_import_fd,follow_symlinks=False)) == stage_stamp)
@@ -62,6 +74,9 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
                         os.close(package)
                 finally:
                     os.close(stage)
+                if static_loader:
+                    return {**receipt["staticLoader"], "inventoryMatched": True,
+                            "privateStaging": True, "format": kind}
                 return {
                     "kind": "approved_audio_plugin_selection",
                     "format": kind,
@@ -80,6 +95,8 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
                 }
             except ReadFault:
                 raise
+            except StaticLoaderFault as exc:
+                raise ReadFault(str(exc)) from None
             except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError,
                     UnicodeError, plistlib.InvalidFileException, ExpatError):
                 raise ReadFault("AUDIO_PLUGIN_SELECTION_INVALID_OR_CHANGED") from None
