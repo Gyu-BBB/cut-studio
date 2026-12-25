@@ -36,7 +36,7 @@ def plan(project,frame):
     for c in clips:
         t=project['tracks'][order[c['trackId']]]
         origin=t.get('psdRaster')
-        if (t['type']!='visual' or t.get('role')=='caption' or not origin or not name_ok(t['name'])
+        if (t['type']!='visual' or t.get('role')=='caption' or not origin or 'folderPath' in origin or not name_ok(t['name'])
             or c['kind']!='image' or (c['x'],c['y'])!=(.5,.5)
             or any(c.get(k,v)!=v for k,v in NEUTRAL.items() if k!='opacity')
             or any(c.get(k) for k in UNSUPPORTED) or c.get('freezeAt') is not None):

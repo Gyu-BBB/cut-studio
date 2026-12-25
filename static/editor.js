@@ -129,6 +129,27 @@
       name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
       const state=el('span','layer-state',[t.locked?tr('잠김'):tr('잠금 해제'),t.muted?tr('숨김'):tr('표시')].join(' · '));
       entry.append(check,name,state);
+      const path=t.psdRaster?.folderPath;
+      if(Array.isArray(path)){
+        entry.append(el('span','layer-state',path.map(f=>f.name).join(' / ')));
+        for(const folder of path){
+          if(shownFolders.has(folder.id))continue;
+          shownFolders.add(folder.id);
+          const input=el('input','layer-name');input.type='text';input.dataset.psdFolderName=folder.id;
+          input.maxLength=80;input.value=folder.name;input.setAttribute('aria-label',tr('PSD 폴더 이름: {0}',folder.name));
+          const members=layerTracks().filter(x=>x.psdRaster?.folderPath?.some(f=>f.id===folder.id));
+          input.disabled=members.some(x=>x.locked);
+          input.addEventListener('change',()=>{
+            const value=input.value.trim();
+            if(!value||value===folder.name||/\p{C}/u.test(value)||value.length>80){input.value=folder.name;return;}
+            if(members.some(x=>x.locked))return;
+            mutate(()=>{for(const track of members)for(const f of track.psdRaster.folderPath)if(f.id===folder.id)f.name=value;});
+            layerStatus('PSD 폴더 이름을 바꿨어요.');
+          });
+          input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}});
+          entry.append(input);
+        }
+      }
       const folder=t.psdRaster?.folder;
       if(folder){
         if(shownFolders.has(folder.id)){
@@ -187,7 +208,7 @@
   }
   function layerActions(){
     const tracks=layerSelected(), none=!tracks.length;
-    $('layers-duplicate').disabled=none;$('layers-lock').disabled=none;$('layers-visibility').disabled=none;
+    $('layers-duplicate').disabled=none||tracks.some(t=>Array.isArray(t.psdRaster?.folderPath));$('layers-lock').disabled=none;$('layers-visibility').disabled=none;
     $('layers-lock').textContent=tr(!none&&tracks.every(t=>t.locked)?'선택 그룹 잠금 해제':'선택 그룹 잠금');
     $('layers-visibility').textContent=tr(!none&&tracks.every(t=>t.muted)?'선택 그룹 표시':'선택 그룹 숨기기');
   }
@@ -214,6 +235,7 @@
   button('layers-duplicate',()=>{
     const tracks=layerSelected();
     if(!tracks.length)return;
+    if(tracks.some(t=>Array.isArray(t.psdRaster?.folderPath)))return;
     if(tracks.some(t=>t.locked)){layerStatus('잠긴 레이어 그룹은 복제할 수 없어요.');return;}
     const trackIds=new Set(tracks.map(t=>t.id));
     const originals=project.clips.filter(c=>trackIds.has(c.trackId));
@@ -1497,7 +1519,7 @@
     for(const t of [...project.tracks].reverse()){
       const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
       const head=el('div','tl-label');
-      const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
+      const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folderPath?.length?tr('PSD 폴더: {0}',t.psdRaster.folderPath.map(f=>f.name).join(' / ')):t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
       const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
       head.append(name,mute); const track=el('div','tl-line');
       track.style.setProperty('--second',zoom+'px');
@@ -3757,7 +3779,7 @@
   });
   window.CutStudioPSDLayers?.mount({api,notify,
     getSelectedClip:()=>selected,
-    getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment),stillWorkingColor:project.stillWorkingColor}),
+    getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment),stillWorkingColor:project.stillWorkingColor,hasPsdRaster:project.tracks.some(t=>t.psdRaster),hasNestedPsd:project.tracks.some(t=>Array.isArray(t.psdRaster?.folderPath))}),
     getProject:()=>project,
     addComposite:(asset,pid)=>{
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
@@ -3801,7 +3823,17 @@
       }
       if(mode==='psb-layers'&&(project.clips.length||layers.length>(sparse&&project.width!==1280?8:3)||!layers.every((l,i)=>l?.visible===true&&!l.matteAsset&&
           (sparse?validSparse(l,i):l.asset?.width===layers[0].asset.width&&l.asset?.height===layers[0].asset.height))))return false;
-      if(mode==='folder-children'&&(project.clips.length||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
+      if(mode==='nested-folders'){
+        if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
+          project.tracks.some(t=>t.psdRaster)||layers.length<3||layers.length>5||
+          !layers.every(l=>l?.visible===true&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
+            Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10&&l.asset?.width===project.width&&l.asset?.height===project.height&&
+            Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&l.psdRaster.bounds.every(Number.isSafeInteger)&&
+            Array.isArray(l.psdRaster?.folderPath)&&l.psdRaster.folderPath.length<=2&&
+            l.psdRaster.folderPath.every(f=>f&&typeof f.id==='string'&&typeof f.name==='string'&&typeof f.closed==='boolean'))||
+          layers[0].psdRaster.folderPath.length||Math.max(...layers.map(l=>l.psdRaster.folderPath.length))!==2)return false;
+      }
+      if(mode==='folder-children'&&(project.clips.length||project.tracks.some(t=>Array.isArray(t.psdRaster?.folderPath))||!layers.every(l=>l?.visible===true&&!l.matteAsset&&
           Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&
           l.asset?.width===project.width&&l.asset?.height===project.height)))return false;
       if(mode==='normal-matte'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||layers.length!==2||layers[0]?.opacity!==1||
@@ -3823,6 +3855,11 @@
         const folders=new Map();
         for(const l of layers){
           const t={id:uid(),name:l.name.slice(0,80),type:'visual',muted:l.visible===false};
+          if(mode==='nested-folders'){
+            const path=l.psdRaster.folderPath;
+            for(const f of path)if(!folders.has(f.id))folders.set(f.id,uid());
+            t.psdRaster={bounds:l.psdRaster.bounds,folderPath:path.map(f=>({...f,id:folders.get(f.id)}))};
+          }
           if(mode==='folder-children'){
             const folder=l.psdRaster.folder;
             if(folder&&!folders.has(folder.id))folders.set(folder.id,uid());

@@ -903,6 +903,8 @@ def validate(d, *, isolated_assets=None):
             gain=round(number(t.get('audioGainDb'),0,MIN_GAIN_DB,MAX_GAIN_DB),1)
             if gain:tracks[t['id']]['audioGainDb']=gain
             if t.get('audioSolo') is True:tracks[t['id']]['audioSolo']=True
+    from psd_folder_spec import validate_nested_tracks
+    validate_nested_tracks(list(tracks.values()))
     assets={}
     raw_assets=d.get('assets',[])
     if not isinstance(raw_assets,list) or len(raw_assets)>MAX_ASSETS: raise ValueError('미디어는 최대 500개까지 사용할 수 있어요.')
@@ -2971,6 +2973,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
+            if self.path=='/api/psd/nested-folders':
+                import psd_nested_folders
+                return psd_nested_folders.dispatch_import(self,store_media,MEDIA)
+            if self.path=='/api/psd/export-nested-folders':
+                import psd_nested_folders
+                return psd_nested_folders.dispatch_export(self,validate,read_asset)
             if self.path=='/api/psd/normal-matte':
                 import psd_normal_matte
                 return psd_normal_matte.dispatch_import(self,store_media,MEDIA)

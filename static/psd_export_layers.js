@@ -173,6 +173,26 @@
       });
     }
     if(getMatteRequest){
+      const nested=document.createElement('button');nested.type='button';nested.id='psd-nested-folders-export';viewer.append(nested);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{nested.textContent=en()?'Nested folder PSD':'PSD 중첩 폴더 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      nested.addEventListener('click',async()=>{
+        if(nested.disabled)return;
+        nested.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-nested-folders',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-nested-folders.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved editable nested folder hierarchy and raster layers.':'편집 가능한 중첩 폴더와 레이어를 저장했어요.');
+        }catch{notify(en()?'Requires the exact visible nested folder raster project.':'원본 레이어를 유지하는 중첩 폴더 프로젝트만 지원해요.',true);}
+        finally{nested.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();
