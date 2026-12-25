@@ -193,6 +193,27 @@
       });
     }
     if(getMatteRequest){
+      const standard=document.createElement('button');standard.type='button';standard.id='psd-standard-nested-export';viewer.append(standard);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{standard.textContent=en()?'Standard-order nested PSD':'표준 순서 PSD 중첩 폴더 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      standard.addEventListener('click',async()=>{
+        if(standard.disabled)return;
+        standard.disabled=true;
+        try{
+          const request={...getMatteRequest(),standardLayerOrder:true};
+          const response=await fetch('/api/psd/export-nested-folders',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-nested-folders-top-down.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved top-down PSD layer records and editable folder hierarchy.':'위-아래 순서 PSD 레이어 기록과 편집 가능한 중첩 폴더를 저장했어요.');
+        }catch{notify(en()?'Requires the exact visible nested folder raster project.':'원본 레이어를 유지하는 중첩 폴더 프로젝트만 지원해요.',true);}
+        finally{standard.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const nested=document.createElement('button');nested.type='button';nested.id='psb-nested-folders-export';viewer.append(nested);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{nested.textContent=en()?'Nested folder PSB':'PSB 중첩 폴더 저장';};labels();

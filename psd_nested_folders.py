@@ -112,9 +112,9 @@ def validate_pixels(rows,w,h):
                 require(not any(c for c,a in zip(planes[k],alpha,strict=True) if a==0))
 
 
-def read(data,capacity,geometry,*,version=1):
+def read(data,capacity,geometry,*,version=1,standard_order=False):
     require(type(data) is bytes and 0<len(data)<=MAX_BYTES and type(capacity) is int and capacity>=3)
-    require(version in (1,2))
+    require(version in (1,2) and type(standard_order) is bool and (version==1 or not standard_order))
     if version==1:w,h=psd_layers.inspect_psd(data)
     else:
         _,_,_,_,h,w,_,_=HEADER.unpack(psd_layers.Reader(data).take(HEADER.size))
@@ -132,9 +132,10 @@ def read(data,capacity,geometry,*,version=1):
     require(lm.n('I')==0 and not lm.remaining())
     n=info.n('h');require(7<=n<=MAX_LEAVES+2*MAX_FOLDERS)
     records=[record(info,w,h,version=version) for _ in range(n)]
-    # PSB v2 opt-in uses explicit top-down record order. Existing PSD v1
-    # canonical dialect remains unchanged. Read planes in wire order.
-    rows=hierarchy(records if version==1 else list(reversed(records)));require(len(rows)<=capacity)
+    # Standard PSD v1 opt-in and PSB v2 use explicit top-down record
+    # order. Existing PSD v1 canonical dialect remains unchanged. Plane
+    # data always follows the parsed records in original wire order.
+    rows=hierarchy(list(reversed(records)) if version==2 or standard_order else records);require(len(rows)<=capacity)
     if version==2:require(w*h*(4*len(rows)+3)<=MAX_DECODED_BYTES)
     for r in records:
         if r.get('marker'):
@@ -193,15 +194,18 @@ def dispatch_import(handler,store_media,media,*,version=1):
     try:
         try:
             body=handler.data(MAX_BYTES)
+            order=handler.headers.get('X-PSD-Standard-Layer-Order')
+            require(order in (None,'1') and (version==1 or order is None))
+            standard_order=order=='1'
             w,h,rows=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),
-                tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')),version=version)
+                tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')),version=version,standard_order=standard_order)
             digest=hashlib.sha256(body).hexdigest()
             consent=handler.headers.get('X-PSD-Confirm-Loss')
-            if version==2:require(consent in (None,'1'))
+            if version==2 or standard_order:require(consent in (None,'1'))
             if consent!='1':
                 return handler.payload(409,{'digest':digest,'report':{'width':w,'height':h,'mode':'RGB','depth':8,
                     'layerCount':len(rows),'iccProfile':{'state':'srgb'},**({'format':'PSB'} if version==2 else {}),
-                    'issues':[{'code':'nested_folder_ready','level':'notice'}]}})
+                    'issues':[{'code':'nested_standard_order_ready' if standard_order else 'nested_folder_ready','level':'notice'}]}})
             require(handler.headers.get('X-PSD-Nested-Folder-Digest' if version==1 else 'X-PSB-Nested-Folder-Digest')==digest)
             result=registration(w,h,rows,store_media,media)
             return handler.payload(201,{'layers':result,'mode':'nested-folders'})
@@ -235,24 +239,25 @@ def plan(project,frame):
     return w,h,active
 
 
-def write(out,w,h,rows,*,version=1):
+def write(out,w,h,rows,*,version=1,standard_order=False):
     # Exact native raw layer planes. Prefix transitions open boundaries,
     # close deepest first, then emit enclosing open/closed divider names.
     require(type(w) is int and type(h) is int and 1<=w*h<=MAX_PIXELS and min(w,h)>0 and 3<=len(rows)<=MAX_LEAVES)
-    require(version in (1,2))
+    require(version in (1,2) and type(standard_order) is bool and (version==1 or not standard_order))
     if version==2:require(max(w,h)<=8192 and w*h*(4*len(rows)+3)<=MAX_DECODED_BYTES)
+    if standard_order:require(max(w,h)<=8192)
     validate_nested_tracks([{'psdRaster':normalize({'bounds':list(r['bounds']),'folderPath':r['folderPath']},w,h)} for r in rows])
     require(max(len(r['folderPath']) for r in rows)==2)
     validate_pixels(rows,w,h)
     profile=psd_icc.srgb();require(profile)
-    def header(name,bounds,op,flag,tag=b''):
+    def header(name,bounds,op,flag,tag=b'',blend=b'norm'):
         l,t,sw,sh=bounds
         extra=bytes(8)+label_bytes(name)+tag
         return (struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hI' if version==1 else '>hQ',k,sw*sh+2) for k in (0,1,2,-1))
-            +b'8BIMnorm'+bytes((op,0,flag,0))+section(extra))
+            +b'8BIM'+blend+bytes((op,0,flag,0))+section(extra))
     def marker(name,kind):
         trail=b'' if kind==3 else b'8BIMpass'
-        return (header(name,(0,0,0,0),255,24,b'8BIMlsct'+section(struct.pack('>I',kind)+trail)),None)
+        return (header(name,(0,0,0,0),255,24,b'8BIMlsct'+section(struct.pack('>I',kind)+trail),b'pass' if standard_order and kind!=3 else b'norm'),None)
     entries=[];old=[]
     for row in rows:
         path=row['folderPath'];common=0
@@ -262,7 +267,7 @@ def write(out,w,h,rows,*,version=1):
         entries.append((header(row['name'],row['bounds'],row['opacity'],8),row['channels']))
         old=path
     entries.extend(marker(f['name'],2 if f['closed'] else 1) for f in reversed(old))
-    if version==2:entries.reverse()
+    if version==2 or standard_order:entries.reverse()
     info=struct.pack('>h',len(entries))+b''.join(h for h,_ in entries)
     n=len(info)+sum(8+sum(map(len,p.values())) if p is not None else 8 for _,p in entries)
     pad=(-n)%(2 if version==1 else 4)
@@ -272,11 +277,13 @@ def write(out,w,h,rows,*,version=1):
         for k in (0,1,2,-1):out.write(bytes(2)+(bytes(p[k]) if p is not None else b''))
     out.write(bytes(pad+4+2))
     for rgb in composite_rows(rows,w,h):out.write(rgb)
-    if version==2:require(out.tell()<=MAX_BYTES)
+    if version==2 or standard_order:require(out.tell()<=MAX_BYTES)
 
 
 def dispatch_export(handler,validate,read_asset,*,version=1):
-    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'project','frame'})
+    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys() in ({'project','frame'},{'project','frame','standardLayerOrder'}))
+    standard_order='standardLayerOrder' in req
+    require(not standard_order or version==1 and req['standardLayerOrder'] is True)
     w,h,stack=plan(validate(req['project']),req['frame'])
     if version==2:require(max(w,h)<=8192 and w*h*(4*len(stack)+3)<=MAX_DECODED_BYTES)
     require(GATE.acquire(blocking=False))
@@ -287,11 +294,12 @@ def dispatch_export(handler,validate,read_asset,*,version=1):
             rows.append({'name':name,'bounds':bounds,'opacity':op,'folderPath':path,
                          'channels':{k:rgba[i::4] for i,k in enumerate((0,1,2,-1))}})
         with tempfile.TemporaryFile(prefix='cut-psd-nested-') as out:
-            write(out,w,h,rows,version=version)
+            write(out,w,h,rows,version=version,standard_order=standard_order)
             size=out.tell();out.seek(0)
             handler.send_response(200);handler.safety()
             handler.send_header('Content-Type',PSD_MIME)
-            handler.send_header('Content-Disposition','attachment; filename="cut-studio-nested-folders.'+('psd' if version==1 else 'psb')+'"')
+            name='cut-studio-nested-folders-top-down.psd' if standard_order else 'cut-studio-nested-folders.'+('psd' if version==1 else 'psb')
+            handler.send_header('Content-Disposition',f'attachment; filename="{name}"')
             handler.send_header('Content-Length',str(size));handler.end_headers()
             shutil.copyfileobj(out,handler.wfile,length=1024**2)
     finally:GATE.release()

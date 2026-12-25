@@ -41,6 +41,7 @@
       ordinary_hidden_exact_ready:'숨은 레이어 1개의 원본 픽셀도 보관합니다. 화면에는 숨김 상태를 유지하지만 나중에 표시할 수 있습니다.',
       ordinary_exact_block:'정확한 합성 이미지가 있는 일반 RGB8 레이어 3~5개만 지원합니다.',
       nested_folder_ready:'원본 픽셀·레이어 불투명도·최대 두 단계 폴더를 그대로 가져옵니다.',
+      nested_standard_order_ready:'표준 위-아래 PSD 기록 순서를 해석해 원본 픽셀과 최대 두 단계 폴더를 보존합니다.',
       nested_folder_block:'불투명한 기본 레이어와 최대 두 단계 통과 혼합 폴더, 정상 픽셀 합성만 지원합니다.',
       normal_matte_ready:'두 원본 레이어, 부분 알파 매트, 불투명도를 별도로 가져옵니다.',
       normal_matte_block:'불투명한 전체 레이어 두 장과 부분 매트, 위 레이어의 부분 불투명도만 지원합니다.',
@@ -111,6 +112,7 @@
       ordinary_hidden_exact_ready:'Retains one recoverable hidden source raster. It stays hidden on the canvas but can be shown later.',
       ordinary_exact_block:'Requires three to five ordinary RGB8 raster layers and an exact composite.',
       nested_folder_ready:'Preserve original pixels, layer opacity and up to two levels of folders.',
+      nested_standard_order_ready:'Interpret standard top-down PSD record order; preserve original pixels and up to two levels of folders.',
       nested_folder_block:'Requires an opaque base, up to two Pass Through levels and exact raster composite.',
       normal_matte_ready:'Preserve both opaque raster sources, a partial alpha matte and the independent upper opacity.',
       normal_matte_block:'Requires two opaque full-canvas layers, fractional upper opacity and an everywhere-partial matte.',
@@ -211,7 +213,7 @@
       try{d.showModal();}catch(e){d.remove();resolve('cancel');}
     });
   }
-  async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false){
+  async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false, standardLayerOrder=false){
     let consent=false,vectorDigest=null,blendDigest=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
@@ -220,6 +222,7 @@
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
       if(mode==='ordinary-exact'&&includeHidden)headers['X-PSD-Include-Hidden']='1';
+      if(mode==='nested-folders'&&standardLayerOrder)headers['X-PSD-Standard-Layer-Order']='1';
       if(mode==='rgb16-copy'){
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
@@ -230,6 +233,7 @@
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
         if(mode==='ordinary-exact'&&includeHidden&&!blocked(body.report)&&!body.report.issues.some(i=>i.code==='ordinary_hidden_exact_ready'))throw Error('Invalid hidden PSD report');
+        if(mode==='nested-folders'&&standardLayerOrder&&!blocked(body.report)&&!body.report.issues.some(i=>i.code==='nested_standard_order_ready'))throw Error('Invalid standard PSD report');
         const choice=await dialog(body.report,mode);
         if(choice==='cancel')return null;
         if(beforeApply&&!beforeApply())return {mode:'changed'};

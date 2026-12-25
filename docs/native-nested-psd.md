@@ -47,3 +47,40 @@ in this proof are via project data, not an exercised browser control.
 For the exact 3–5-layer nested raster profile, the Layers dialog offers Up/Down on a folder. A move swaps the entire contiguous folder subtree with its adjacent sibling block under the same parent, preserving the internal paint order, current folder IDs/names/open state, clip and asset identities, and raster geometry. It cannot move the bottom loose PSD base, cross a parent boundary, mix active nonvisual/incompatible tracks, or move locked members. Empty non-PSD tracks outside the contiguous raster block stay untouched (including the pre-existing tracks that the importer leaves in place). Affected clips must have opacity strictly between zero and one: without reading source pixels this conservatively avoids introducing completely concealed source detail behind an opaque raster. The existing individual track controls retain their separate behavior. One move is one undoable editor mutation.
 
 Pure DOM callback tests exercise actual editor handlers and stale/locked/invalid/base/opaque refusals. A separately authored six-by-four PSD fixture confirms exact native export-plan order, unchanged source planes/opacity/bounds and folder labels/hierarchy, and an independently computed, changed composite after both outer and inner moves. These tests are not actual browser, Photoshop, or other host acceptance; guarded end-to-end editor/saved-project/reopen/export validation of the new move remains necessary. No new descriptor, media access, or interoperability claim is introduced.
+
+### Standard top-down PSD v1 folder record order
+
+The existing nested PSD v1 pathway deliberately keeps its original
+bottom-to-top record/section-divider dialect for backward compatibility.
+**Import standard-order nested PSD** instead explicitly selects a document
+whose wire records are top-to-bottom: each open/closed Pass Through folder
+record precedes its children and its end-divider follows them; the loose
+opaque base is last. The reader reverses record references for native
+bottom-up paint traversal, but consumes channel data strictly in the original
+wire order. This prevents pixels or folder membership being misassigned.
+Both preview and digest-bound confirmed import use the explicit
+`X-PSD-Standard-Layer-Order: 1` selection; the old route cannot silently
+reinterpret the other order.
+
+**Standard-order nested PSD** exports the same native editable folder graph
+with top-down record and channel order, PSD v1 32-bit section lengths, and
+Pass Through folder blend records and section dividers. The JSON request
+explicitly selects `standardLayerOrder: true`; existing PSD and PSB export
+payloads unchanged. The separate filename identifies the standard order.
+Layer/folder names, group membership and open/closed state, raster bounds,
+byte opacity, immutable registered source pixels and independently verified
+merged RGB are still preserved. All existing constraints remain: RAW sRGB
+RGB8+A, visible 3–5 leaves, loose opaque base, up to two Pass Through levels,
+no unsupported opacity/blend/mask/effects/clipped/hidden metadata or
+concealed source pixels. This does not enable arbitrary Photoshop PSD files.
+
+Independent compact synthetic standard-order wire fixtures include sibling
+and nested folders, punctuation and Unicode labels, group marker order,
+source channel and merged byte checks, malformed/order refusal, and actual
+tiny registration through the data-only native function with owned local
+fixtures. Pure native validator and mocked real UI callbacks check save/reopen
+metadata preservation, explicit preview/apply flags, cancellation, and export
+route separation. A future actual native HTTP proof must use a separately
+reviewed fixed synthetic standard-order source, independent top-down parser
+and exact source/merged PNG checks in the existing resource and process
+restrictions; actual host/renderer/browser/MCP acceptance remains unverified.
