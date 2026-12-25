@@ -2513,7 +2513,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(200,{'project':fractional_project.open_project(DATA,match[1])})
             if route=='/':return self.file(STATIC/'index.html')
             if route[1:] in UI_ASSETS:return self.file(STATIC/route[1:])
-            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-174'})
+            if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-175'})
             if route=='/api/assets/fixed-vst3-parameter-gain':
                 import fixed_vst3_parameter_local
                 return self.payload(200,{'available':fixed_vst3_parameter_local.available()})
