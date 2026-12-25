@@ -153,7 +153,11 @@ the exact token, digest, ownership, permission bits, complete selected
 inventory and absence of sibling packages. Additional loader reads are not
 dispatched before the approved SHA matches. Existing MCP startup mode/tool
 and static selection response are unchanged; the new command is local only,
-not a host or MCP execution route.
+not a host or MCP execution route. The metadata-only adapter does not import
+the optional diagnostic during its normal path. The offline source archive
+whitelist includes the new top-level Python module; v2 validates its direct
+source closure when the optional CLI is present, preserving older metadata-only
+archives.
 
 The descriptor-relative verifier reuses the current bounded Mach-O slice
 parser and the offline runtime verifier's existing lexical `@loader_path`

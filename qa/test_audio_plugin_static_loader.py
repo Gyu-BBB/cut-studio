@@ -1,4 +1,5 @@
 """Local temporary non-executable byte fixtures; no SDK, media, or subprocess."""
+import builtins
 import contextlib
 import io
 import json
@@ -103,7 +104,13 @@ class StaticLoaderTest(unittest.TestCase):
         store = self.store()
         with mock.patch('subprocess.Popen', side_effect=AssertionError('no process launch')), \
              mock.patch('offline_runtime_manifest.inspect', side_effect=AssertionError('no developer tool')):
-            old = store.assess(TOKEN)
+            original_import = builtins.__import__
+            def without_optional(name, *args, **kwargs):
+                if name == 'audio_plugin_static_loader':
+                    raise ImportError('optional diagnostic absent')
+                return original_import(name, *args, **kwargs)
+            with mock.patch('builtins.__import__', side_effect=without_optional):
+                old = store.assess(TOKEN)
             result = store.assess_static_loader(TOKEN)
         self.assertNotIn('staticLoader', old)
         self.assertEqual(result, {'schema':loader.SCHEMA,'declaredMachOBinaries':2,'bundleLocalLoadEdges':1,

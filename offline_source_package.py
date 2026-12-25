@@ -60,6 +60,16 @@ ADAPTER_BROWSER_SOURCES={
     'mcp_workspace_plan.py':{'static/workspace-plan.js'},
     'mcp_workspace_panel.py':{'static/panel-sizing.js','static/workspace-plan.js'},
 }
+# Explicit direct source closure for the optional local staged VST3 diagnostic.
+# Existing archives with the metadata-only MCP selection adapter but no new
+# CLI remain readable; that existing adapter's loader import is opt-in only.
+AUDIO_STATIC_LOADER_ENTRY='audio_plugin_static_loader.py'
+AUDIO_STATIC_LOADER_SOURCES={
+    AUDIO_STATIC_LOADER_ENTRY, 'audio_plugin_preflight.py', 'audio_plugin_selection.py',
+    'offline_runtime_manifest.py', 'offline_dependency_audit.py', 'media_toolchain.py',
+    'mcp_approved_audio_plugin_selection.py', 'mcp_read_store.py',
+    'mcp_approved_render.py', 'mcp_approved_video_import.py',
+}
 GUARD=b'OFFLINE_SOURCE_MANIFEST.json'
 TEXT=r'''# Cut Studio local offline source deployment
 
@@ -110,6 +120,8 @@ def required_sources(format_id,names):
     for entry,helper in NATIVE_ADAPTERS.items():
         if entry in names or helper in names:
             required=required|{entry,helper}|ADAPTER_BROWSER_SOURCES[entry]
+    if AUDIO_STATIC_LOADER_ENTRY in names:
+        required=required|AUDIO_STATIC_LOADER_SOURCES
     if "mcp_workspace_topology.py" in names:
         required=required|{"static/styles.css","mcp_workspace_plan.py","native/workspace-plan.cjs","static/workspace-plan.js",
                            "mcp_locale_catalog.py","native/locale-catalog.cjs","static/locale.js"}

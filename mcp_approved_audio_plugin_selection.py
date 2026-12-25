@@ -5,7 +5,6 @@ import sys
 from xml.parsers.expat import ExpatError
 
 import audio_plugin_selection as native
-from audio_plugin_static_loader import StaticLoaderFault
 from mcp_approved_render import _private
 from mcp_approved_video_import import DIGEST, TOKEN
 from mcp_read_store import DIR_FLAGS, ProjectStore, ReadFault
@@ -64,7 +63,13 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
                         self._require(_private(package) and os.listdir(package) == [name])
                         if static_loader:
                             self._require(kind == "vst3")
-                            receipt = native.prepare_at(stage, kind, name, digest, private=True, static_loader=True)
+                            # Keep the existing metadata-only MCP path usable
+                            # independently of the optional static CLI module.
+                            from audio_plugin_static_loader import StaticLoaderFault
+                            try:
+                                receipt = native.prepare_at(stage, kind, name, digest, private=True, static_loader=True)
+                            except StaticLoaderFault as exc:
+                                raise ReadFault(str(exc)) from None
                         else:
                             receipt = native.prepare_at(stage, kind, name, digest, private=True)
                         self._require(receipt["state"] == "matched")
@@ -95,8 +100,6 @@ class ApprovedAudioPluginSelectionStore(ProjectStore):
                 }
             except ReadFault:
                 raise
-            except StaticLoaderFault as exc:
-                raise ReadFault(str(exc)) from None
             except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError,
                     UnicodeError, plistlib.InvalidFileException, ExpatError):
                 raise ReadFault("AUDIO_PLUGIN_SELECTION_INVALID_OR_CHANGED") from None

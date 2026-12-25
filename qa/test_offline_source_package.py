@@ -69,6 +69,21 @@ class OfflineSourceContract(unittest.TestCase):
                     with self.assertRaises(ValueError):package.install(self.archive(files),dest)
                     self.assertFalse(dest.exists())
 
+    def test_optional_staged_audio_loader_direct_source_closure(self):
+        # Top-level Python source is already included by the existing
+        # source whitelist; the optional CLI now has a conditional closure.
+        for name in package.AUDIO_STATIC_LOADER_SOURCES:
+            self.assertTrue(package.safe_name(name))
+        previous={**self.files,'mcp_approved_audio_plugin_selection.py':b'old metadata only'}
+        package.checked(self.archive(previous))
+        good={**self.files,**{n:b'fixture python' for n in package.AUDIO_STATIC_LOADER_SOURCES}}
+        package.checked(self.archive(good))
+        for missing in package.AUDIO_STATIC_LOADER_SOURCES-{package.AUDIO_STATIC_LOADER_ENTRY}:
+            with self.subTest(missing=missing):
+                files={k:v for k,v in good.items() if k!=missing}
+                with self.assertRaises(ValueError):
+                    package.checked(self.archive(files))
+
     def test_native_allowlist_rejects_binary_unknown_nested_and_traversal(self):
         dest=self.root/'refuse'
         for name in ('native/worker','native/receipt.json','native/invert0r.so',
