@@ -165,3 +165,21 @@ existing native validator tests verify explicit inputs, refusal without
 confirmation, exact source/merged data and preserved muted state.
 Actual guarded native HTTP, Photoshop interoperability, browser rendering and
 MCP use remain unverified at this source-only stage.
+
+The hidden-layer profile has its own separate fixed synthetic proof selection:
+
+    CUT_STUDIO_QA_GUARDED_PSD_ORDINARY_EXACT_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_ordinary_exact_http --hidden
+
+Run only in a separately approved quiet window, with the existing idle,
+resource, inventory, process-ownership, loopback, file-size and wall caps.
+The test uses a fresh owned directory and one synthetic 720p source
+with four top-down ordinary layers, one hidden upper raster. It checks
+default preview/confirmation refusal without registration, explicit preview and
+digest confirmation, expanded registered PNGs and exact native save/reopen,
+default export refusal and explicit canonical RAW export/reimport against an
+independent wire oracle. A separate saved project with the same layer shown
+must return the all-visible default export. Six malformed hidden profiles
+must refuse both preview and correct-digest confirmation. The original source,
+prior project and already registered artifacts remain unchanged. This is
+a separate proof schema, not a browser, renderer, MCP or Adobe host proof.
+No actual guarded HTTP execution has been performed for this selection.

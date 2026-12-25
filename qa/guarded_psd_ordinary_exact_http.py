@@ -47,6 +47,16 @@ ZIP_EXPECTED={'zipPreviewModes':3,'zipMixedAllLayerCodesVerified':True,
     'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
 
 
+HIDDEN_EXPECTED={'hiddenPreviewReadOnly':True,'hiddenExplicitRegistrationExact':True,
+    'hiddenRegisteredPngPixelsExact':3686400,'hiddenSourceRasterPixelsExact':1267200,
+    'hiddenVisibleMergedRgbPixelsExact':921600,'hiddenNativeSaveReopen':True,
+    'hiddenExplicitRawReexportReimportExact':True,'hiddenUnmutedDefaultExportExact':True,
+    'hiddenMalformedRefused':6,'hiddenWithoutConsentRefused':True,
+    'hiddenRefusalsUnchanged':True,'inputAndPriorProjectUnchanged':True,
+    'kernelLoopbackVerified':True,'ownedServerCleanup':True,'syntheticStillsOnly':True,
+    'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
+
+
 def unique(pairs):
     d={}
     for k,v in pairs:
@@ -55,8 +65,9 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log,*,zip_mode=False):
-    expected=ZIP_EXPECTED if zip_mode else EXPECTED
+def diagnostic(log,*,zip_mode=False,hidden_mode=False):
+    if zip_mode and hidden_mode:raise ValueError('one fixed proof mode required')
+    expected=HIDDEN_EXPECTED if hidden_mode else ZIP_EXPECTED if zip_mode else EXPECTED
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -95,9 +106,10 @@ def environment(owned):
             'PYTHONDONTWRITEBYTECODE':'1'}
 
 
-def command(owned,*,zip_mode=False):
+def command(owned,*,zip_mode=False,hidden_mode=False):
+    if zip_mode and hidden_mode:raise ValueError('one fixed proof mode required')
     return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_ordinary_exact_http_fixture.py'),
-            '--zip-fixture' if zip_mode else '--fixture',str(owned)]
+            '--hidden-fixture' if hidden_mode else '--zip-fixture' if zip_mode else '--fixture',str(owned)]
 
 
 def quiet():
@@ -163,8 +175,9 @@ def checkpoint(scratch,owned,phase,child=None):
     except ValueError:raise runner.Blocked(phase,runner.guard.violated_field(sample,phase=='before-start'),sample) from None
 
 
-def run(scratch,owned,*,zip_mode=False):
-    report={'stage':'native-psd-ordinary-exact-zip-http-only' if zip_mode else 'native-psd-ordinary-exact-http-only',
+def run(scratch,owned,*,zip_mode=False,hidden_mode=False):
+    if zip_mode and hidden_mode:raise ValueError('one fixed proof mode required')
+    report={'stage':'native-psd-ordinary-exact-hidden-http-only' if hidden_mode else 'native-psd-ordinary-exact-zip-http-only' if zip_mode else 'native-psd-ordinary-exact-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -177,7 +190,7 @@ def run(scratch,owned,*,zip_mode=False):
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,zip_mode=zip_mode)],
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,zip_mode=zip_mode,hidden_mode=hidden_mode)],
                 cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except OSError:report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
@@ -194,7 +207,7 @@ def run(scratch,owned,*,zip_mode=False):
                 checkpoint(scratch,owned,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),zip_mode=zip_mode)
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),zip_mode=zip_mode,hidden_mode=hidden_mode)
             checkpoint(scratch,owned,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -213,14 +226,14 @@ def run(scratch,owned,*,zip_mode=False):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),zip_mode=zip_mode)
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),zip_mode=zip_mode,hidden_mode=hidden_mode)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
 def main():
-    if sys.argv[1:] not in ([],['--zip']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] not in ([],['--zip'],['--hidden']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 PSD_ORDINARY_EXACT acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
@@ -233,7 +246,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='psd-ordinary-exact-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='psd-ordinary-exact-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned,zip_mode=sys.argv[1:]==['--zip'])
+            report=run(Path(scratch),owned,zip_mode=sys.argv[1:]==['--zip'],hidden_mode=sys.argv[1:]==['--hidden'])
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False

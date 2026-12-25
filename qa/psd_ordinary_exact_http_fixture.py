@@ -30,7 +30,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--zip-fixture','--serve')
+    assert mode in ('--fixture','--zip-fixture','--hidden-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -41,7 +41,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode in ('--fixture','--zip-fixture'):
+    if mode in ('--fixture','--zip-fixture','--hidden-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -102,8 +102,9 @@ class Api:
         assert type(port) is int and 1024<port<=65535 and port!=8768
         self.port=port
 
-    def call(self,method,route,status,body=None,*,digest=None,capacity=4):
-        headers={'X-Cut-Studio':'local'}
+    def call(self,method,route,status,body=None,*,digest=None,capacity=4,include_hidden=False):
+        headers={'X-Cut-Studio':'local'};filename='cut-studio-ordinary-exact.psd'
+        assert type(include_hidden) is bool and (not include_hidden or route=='/api/psd/ordinary-exact' and method=='POST')
         assert route in ('/api/health','/api/save','/api/psd/ordinary-exact','/api/psd/export-ordinary-exact','/api/psd/export-folders') or re.fullmatch(r'/api/project/[0-9a-f]{32}',route)
         assert method in ('GET','POST')
         if method=='POST':
@@ -112,12 +113,14 @@ class Api:
                 assert type(capacity)is int and 1<=capacity<=16
                 headers.update({'Content-Type':'application/octet-stream','X-PSD-Max-Layers':str(capacity),
                     'X-PSD-Project-Width':'1280','X-PSD-Project-Height':'720'})
+                if include_hidden:headers['X-PSD-Include-Hidden']='1'
                 if digest is not None:
                     assert re.fullmatch(r'[0-9a-f]{64}',digest)
                     headers.update({'X-PSD-Confirm-Loss':'1','X-PSD-Ordinary-Exact-Digest':digest})
             elif route in ('/api/psd/export-ordinary-exact','/api/psd/export-folders'):
                 if route=='/api/psd/export-folders':assert status==400
                 assert type(body)is dict and digest is None
+                if body.get('includeHidden') is True:filename='cut-studio-ordinary-exact-includes-hidden.psd'
                 body=json.dumps(body,separators=(',',':')).encode()
                 headers['Content-Type']='application/json'
             else:
@@ -137,7 +140,7 @@ class Api:
                 if binary:
                     assert resp.getheader('Content-Type')=='image/vnd.adobe.photoshop'
                     assert int(resp.getheader('Content-Length','0'))==len(data)
-                    assert resp.getheader('Content-Disposition')=='attachment; filename="cut-studio-ordinary-exact.psd"'
+                    assert resp.getheader('Content-Disposition')==f'attachment; filename="{filename}"'
                     return data
                 assert resp.getheader('Content-Type','').startswith('application/json')
                 return json.loads(data)
@@ -208,13 +211,13 @@ def pixels(w,h):
 
 
 @lru_cache(maxsize=4)
-def merged(w,h,op=OPS):
+def merged(w,h,op=OPS,hidden=()):
     boxes=bounds(w,h)
     edges=sorted({0,w,*[x for l,t,sw,sh in boxes for x in (l,l+1,l+sw-1,l+sw)]})
     def color(x,y):
         rgb=list(sample(0,x,y,w,h)[:3])
         for i,(l,t,sw,sh) in enumerate(boxes[1:],1):
-            if l<=x<l+sw and t<=y<t+sh:
+            if i not in hidden and l<=x<l+sw and t<=y<t+sh:
                 f=sample(i,x-l,y-t,sw,sh);a=f[3]/255*op[i]/255
                 rgb=[round(b*(1-a)+v*a) for b,v in zip(rgb,f)]
         return (*rgb,255)
@@ -312,9 +315,11 @@ RGB_CASES=('rgbOnlyUpper','rgbBaseCropped','rgbBaseFractional','badMerged')
 RGB_MODES=('raw','rle','mixed')
 
 
-def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base=False):
+def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base=False,hidden=()):
     import psd_icc
-    sources=pixels(w,h);rects=bounds(w,h);rgb=merged(w,h,op)
+    sources=pixels(w,h);rects=bounds(w,h);rgb=merged(w,h,op,hidden)
+    if invalid=='hiddenConcealed':
+        sources=tuple(b'\x01'+p[1:] if i==2 else p for i,p in enumerate(sources))
     if invalid=='badMerged':rgb=bytes([rgb[0]^1])+rgb[1:]
     entries=[]
     for i in range(3,-1,-1):
@@ -340,7 +345,8 @@ def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base
         extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)
         rec=struct.pack('>iiiiH',t,l,t+sh,l+sw,len(keys))+b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)
         opacity=191 if i==0 and invalid=='rgbBaseFractional' else op[i]
-        entries.append((rec+b'8BIMnorm'+bytes((opacity,0,0,0))+section(extra),b''.join(p for _,p in planes)))
+        flags=(3 if invalid=='hiddenFlag' else 2) if i in hidden else 0
+        entries.append((rec+b'8BIMnorm'+bytes((opacity,0,flags,0))+section(extra),b''.join(p for _,p in planes)))
     info=struct.pack('>h',4)+b''.join(r for r,_ in entries)+b''.join(p for _,p in entries)
     info+=bytes(len(info)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
@@ -356,7 +362,7 @@ def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base
         section(section(info)+bytes(4))+comp)
 
 
-def inspect_input(raw,*,rgb_only_base=False):
+def inspect_input(raw,*,rgb_only_base=False,hidden=()):
     # Independently inspect record order, compression codes & table locations,
     # so acceptance cannot mistakenly exercise only uncompressed input.
     f=memoryview(raw);pos=26
@@ -372,7 +378,7 @@ def inspect_input(raw,*,rgb_only_base=False):
         layout=[unpack('hI') for _ in range(n)]
         assert [k for k,_ in layout]==([0,1,2] if n==3 else [0,1,2,-1])
         layouts.append(layout)
-        take(12);take(unpack('I')[0])
+        assert take(12)[10]==(2 if 3-index in hidden else 0);take(unpack('I')[0])
     codes=[]
     for layout in layouts:
         for _,n in layout:
@@ -382,14 +388,14 @@ def inspect_input(raw,*,rgb_only_base=False):
     return rects,codes,unpack('H')[0]
 
 
-def exact_pixels(media,layers,*,op=OPS):
+def exact_pixels(media,layers,*,op=OPS,hidden=()):
     from qa.test_psb_720_crop import png
     import psd_icc
     ids=[];assert len(layers)==4
     labels=EDIT_NAMES if op==EDIT else NAMES
     titles=EDIT_ASSET_NAMES if op==EDIT else ASSET_NAMES
-    for row,name,title,opacity,box,raw in zip(layers,labels,titles,op,bounds(W,H),pixels(W,H),strict=True):
-        assert (row['name'],row['opacity'],row['visible'])==(name,opacity/255,True)
+    for i,(row,name,title,opacity,box,raw) in enumerate(zip(layers,labels,titles,op,bounds(W,H),pixels(W,H),strict=True)):
+        assert (row['name'],row['opacity'],row['visible'])==(name,opacity/255,i not in hidden)
         assert row['psdRaster']=={'bounds':list(box),'ordinaryExact':True}
         a=row['asset'];aid=a['id'];assert ID.fullmatch(aid);ids.append(aid)
         assert a['type']=='image' and a['hasAudio'] is False and (a['width'],a['height'])==(W,H)
@@ -402,18 +408,18 @@ def exact_pixels(media,layers,*,op=OPS):
     return ids
 
 
-def project(pid,layers=None,op=OPS):
+def project(pid,layers=None,op=OPS,hidden=()):
     tracks=[dict(id='empty',type='visual',name='Empty',muted=False)];clips=[];assets=[]
     for i,row in enumerate(layers or []):
         aid=row['asset']['id'];assets.append(dict(id=aid));tid=f'layer-{i}'
-        tracks.append(dict(id=tid,type='visual',name=(EDIT_NAMES if op==EDIT else NAMES)[i],muted=False,
+        tracks.append(dict(id=tid,type='visual',name=(EDIT_NAMES if op==EDIT else NAMES)[i],muted=i in hidden,
             psdRaster={'bounds':list(row['psdRaster']['bounds']),'ordinaryExact':True}))
         clips.append(dict(id=f'clip-{i}',kind='image',trackId=tid,assetId=aid,start=0,sourceIn=0,duration=4,x=.5,y=.5,scale=1,opacity=op[i]/255))
     return dict(version=1,id=pid,name='Owned ordinary exact PSD',width=W,height=H,fps=30,tracks=tracks,assets=assets,clips=clips)
 
 
-def exact_graph(actual,layers,op=OPS):
-    expected=project(actual['id'],layers,op)
+def exact_graph(actual,layers,op=OPS,hidden=()):
+    expected=project(actual['id'],layers,op,hidden)
     assert (actual['width'],actual['height'],actual['fps'])==(W,H,30)
     assert len(actual['tracks'])==5 and len(actual['clips'])==4 and len(actual['assets'])==4
     assert [a['id'] for a in actual['assets']]==[a['id'] for a in expected['assets']]
@@ -424,7 +430,7 @@ def exact_graph(actual,layers,op=OPS):
     return [c['opacity'] for c in actual['clips']]
 
 
-def exact_export(raw,*,w=W,h=H,op=OPS):
+def exact_export(raw,*,w=W,h=H,op=OPS,hidden=()):
     import psd_icc
     f=memoryview(raw);pos=0
     def take(n):
@@ -441,7 +447,7 @@ def exact_export(raw,*,w=W,h=H,op=OPS):
         l,t,sw,sh=rects[i]
         assert unpack('iiiiH')==(t,l,t+sh,l+sw,4)
         assert [unpack('hI') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
-        assert unpack('4s4sBBBB')==(b'8BIM',b'norm',op[i],0,0,0)
+        assert unpack('4s4sBBBB')==(b'8BIM',b'norm',op[i],0,2 if i in hidden else 0,0)
         extra=memoryview(sized());assert extra[:8]==bytes(8)
         offset=8;size=extra[offset];offset+=1
         name=bytes(extra[offset:offset+size]).decode('mac_roman');offset+=size;offset+=(-(size+1))%4
@@ -458,7 +464,7 @@ def exact_export(raw,*,w=W,h=H,op=OPS):
             assert unpack('H')==(0,) and bytes(take(sw*sh))==planes[i][k::4]
     assert 0<=info_end-pos<=1 and not any(take(info_end-pos))
     assert unpack('I')==(0,) and pos==end and unpack('H')==(0,)
-    expected=merged(w,h,op)
+    expected=merged(w,h,op,hidden)
     assert bytes(take(3*w*h))==b''.join(expected[k::4] for k in range(3)) and pos==len(f)
     return len(raw)
 
@@ -585,6 +591,97 @@ def zip_fixture(directory):
     print('PSD_ORDINARY_EXACT HTTP proof: '+json.dumps(ZIP_EXPECTED,sort_keys=True),flush=True)
 
 
+HIDDEN_CASES=(((),None),((0,),None),((1,2),None),((2,),'badMerged'),
+              ((2,),'hiddenConcealed'),((2,),'hiddenFlag'))
+
+
+def hidden_refusals(api,data,saved,*,w=W,h=H):
+    route='/api/psd/ordinary-exact'
+    for layers,bad in HIDDEN_CASES:
+        malformed=build(w,h,hidden=layers,invalid=bad);pin=digest(malformed)
+        for approval in (None,pin):
+            denied=api.post(route,malformed,422,digest=approval,include_hidden=True)
+            assert denied['report']['issues']==[dict(code='ordinary_exact_block',level='block')]
+            assert not set(denied)&{'digest','asset','layers'}
+            assert inventory(data)==saved and digest(malformed)==pin
+    return len(HIDDEN_CASES)
+
+
+def hidden_fixture(directory):
+    owned('--hidden-fixture',directory)
+    from seatbelt_loopback_child import loopback_ok,reserved_denied
+    from qa.guarded_psd_ordinary_exact_http import HIDDEN_EXPECTED
+    stage('policy');loopback_ok();reserved_denied()
+    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
+                   check=True,timeout=4,stdin=subprocess.DEVNULL)
+    hidden=(2,);route='/api/psd/ordinary-exact';out='/api/psd/export-ordinary-exact';created='b'*32;shown='c'*32
+    body=build(hidden=hidden);pin=digest(body)
+    assert inspect_input(body,hidden=hidden)[1:]==([int((i+j)%2==0) for i in range(3,-1,-1) for j in range(4)],1)
+    source=directory/'source.psd';source.write_bytes(body)
+    data=directory/'data';data.mkdir(mode=0o700)
+    stage('server')
+    with endpoint(directory) as api:
+        assert api.get('/api/health')['ok'] is True
+        api.post('/api/save',project('a'*32));initial=inventory(data)
+        stage('preview')
+        for approval in (None,pin):
+            assert api.post(route,body,422,digest=approval)['report']['issues'][0]['level']=='block'
+            assert inventory(data)==initial
+        pre=api.post(route,body,409,include_hidden=True)
+        assert pre['digest']==pin and pre['report']['issues']==[dict(code='ordinary_hidden_exact_ready',level='notice')]
+        assert inventory(data)==initial
+        assert api.post(route,body,422,digest='0'*64,include_hidden=True)['report']['issues'][0]['level']=='block'
+        assert inventory(data)==initial
+        stage('native')
+        r=api.post(route,body,201,digest=pin,include_hidden=True);assert r['mode']=='ordinary-exact'
+        layers=r['layers'];ids=exact_pixels(data/'media',layers,hidden=hidden)
+        registered=inventory(data)
+        assert set(registered)==set(initial)|{'media/'+aid+ext for aid in ids for ext in ('.png','.json')}
+        assert all(registered[k]==v for k,v in initial.items())
+        p=project(created,layers,hidden=hidden);api.post('/api/save',p);snap=inventory(data)
+        assert set(snap)==set(registered)|{'projects/'+created+'.cutstudio.json'}
+        assert all(snap[k]==v for k,v in registered.items())
+        reopened=api.get('/api/project/'+created)['project']
+        assert exact_graph(reopened,layers,hidden=hidden)==exact_graph(p,layers,hidden=hidden) and inventory(data)==snap
+        stage('reexport')
+        for extra in ({},{'includeHidden':False},{'includeHidden':1}):
+            assert api.post(out,dict(project=reopened,frame=1)|extra,400)['error'] and inventory(data)==snap
+        exported=api.post(out,dict(project=reopened,frame=1,includeHidden=True))
+        assert exact_export(exported,hidden=hidden)>0 and inspect_input(exported,hidden=hidden)[1:]==([0]*16,0)
+        assert inventory(data)==snap
+        for approval in (None,digest(exported)):
+            assert api.post(route,exported,422,digest=approval)['report']['issues'][0]['level']=='block'
+            assert inventory(data)==snap
+        assert api.post(route,exported,409,include_hidden=True)['digest']==digest(exported)
+        assert inventory(data)==snap
+        r2=api.post(route,exported,201,digest=digest(exported),include_hidden=True)
+        assert r2['mode']=='ordinary-exact';ids2=exact_pixels(data/'media',r2['layers'],hidden=hidden)
+        assert set(ids).isdisjoint(ids2)
+        next_snap=inventory(data)
+        assert set(next_snap)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
+        assert all(next_snap[k]==v for k,v in snap.items())
+        # Open the same registered sources with visibility restored, save
+        # under another owned project, and prove the default route returns
+        # every source plane plus the different all-visible merged RGB.
+        show=project(shown,layers);api.post('/api/save',show);saved=inventory(data)
+        assert set(saved)==set(next_snap)|{'projects/'+shown+'.cutstudio.json'}
+        assert all(saved[k]==v for k,v in next_snap.items())
+        show_reopened=api.get('/api/project/'+shown)['project']
+        assert exact_graph(show_reopened,layers)==exact_graph(show,layers) and inventory(data)==saved
+        assert api.post(out,dict(project=show_reopened,frame=1,includeHidden=True),400)['error']
+        assert inventory(data)==saved
+        visible=api.post(out,dict(project=show_reopened,frame=1))
+        assert exact_export(visible)>0 and inspect_input(visible)[1:]==([0]*16,0) and visible!=exported
+        assert inventory(data)==saved
+        stage('refusals')
+        assert hidden_refusals(api,data,saved)==HIDDEN_EXPECTED['hiddenMalformedRefused']
+        assert all(saved[k]==v for k,v in initial.items())
+        assert exact_pixels(data/'media',layers,hidden=hidden)==ids
+        assert source.read_bytes()==body and digest(source.read_bytes())==pin and inventory(data)==saved
+    stage('cleanup');stage('accepted')
+    print('PSD_ORDINARY_EXACT HTTP proof: '+json.dumps(HIDDEN_EXPECTED,sort_keys=True),flush=True)
+
+
 def fixture(directory):
     owned('--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
@@ -658,5 +755,6 @@ if __name__=='__main__':
     mode,directory=sys.argv[1],Path(sys.argv[2])
     if mode=='--fixture':fixture(directory)
     elif mode=='--zip-fixture':zip_fixture(directory)
+    elif mode=='--hidden-fixture':hidden_fixture(directory)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)

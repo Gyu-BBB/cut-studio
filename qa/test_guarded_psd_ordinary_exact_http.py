@@ -79,6 +79,52 @@ class GuardedOrdinaryExact(unittest.TestCase):
             self.assertEqual(pre.kwargs,{'digest':None})
             self.assertEqual(confirm.args,pre.args);self.assertEqual(confirm.kwargs,{'digest':witness.digest(bad)})
 
+    def test_hidden_proof_separate_from_both_prior_modes(self):
+        hidden=good(guard.HIDDEN_EXPECTED)
+        self.assertEqual(guard.diagnostic(hidden,hidden_mode=True)['proof'],guard.HIDDEN_EXPECTED)
+        self.assertIsNone(guard.diagnostic(hidden)['proof'])
+        self.assertIsNone(guard.diagnostic(hidden,zip_mode=True)['proof'])
+        self.assertIsNone(guard.diagnostic(good(),hidden_mode=True)['proof'])
+        self.assertIsNone(guard.diagnostic(good(guard.ZIP_EXPECTED),hidden_mode=True)['proof'])
+        for key in ('hiddenExplicitRegistrationExact','hiddenNativeSaveReopen','hiddenExplicitRawReexportReimportExact','hiddenUnmutedDefaultExportExact','hiddenWithoutConsentRefused','hiddenRefusalsUnchanged'):
+            self.assertIsNone(guard.diagnostic(good({**guard.HIDDEN_EXPECTED,key:False}),hidden_mode=True)['proof'])
+        owned=Path('/private/tmp/psd-ordinary-exact-http-owned-mock')
+        self.assertEqual(guard.command(owned,hidden_mode=True),guard.command(owned)[:-2]+['--hidden-fixture',str(owned)])
+        with self.assertRaises(ValueError):guard.command(owned,hidden_mode=True,zip_mode=True)
+        with self.assertRaises(ValueError):guard.diagnostic(hidden,hidden_mode=True,zip_mode=True)
+        self.assertEqual(guard.runner.WALL,75)
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_hidden_fixture_independent_wire_and_refusal_oracle(self):
+        w,h=32,24;hidden=(2,)
+        raw=witness.build(w,h,hidden=hidden)
+        self.assertEqual(witness.inspect_input(raw,hidden=hidden)[1:],([int((i+j)%2==0) for i in range(3,-1,-1) for j in range(4)],1))
+        self.assertNotEqual(witness.merged(w,h,hidden=hidden),witness.merged(w,h))
+        _,_,rows=native.read(raw,4,(str(w),str(h)),include_hidden=True)
+        self.assertEqual([r['visible'] for r in rows],[True,True,False,True])
+        out=io.BytesIO();native.write(out,w,h,rows,include_hidden=True)
+        hidden_raw=out.getvalue()
+        self.assertEqual(witness.exact_export(hidden_raw,w=w,h=h,hidden=hidden),len(hidden_raw))
+        self.assertEqual(witness.inspect_input(hidden_raw,hidden=hidden)[1:],([0]*16,0))
+        with self.assertRaises(AssertionError):witness.exact_export(hidden_raw,w=w,h=h)
+        rows[2]['visible']=True
+        out=io.BytesIO();native.write(out,w,h,rows)
+        self.assertEqual(witness.exact_export(out.getvalue(),w=w,h=h),len(out.getvalue()))
+        self.assertNotEqual(hidden_raw,out.getvalue())
+        api=Mock();prior={'kept':True}
+        api.post.return_value={'error':'fixed','report':{'issues':[dict(code='ordinary_exact_block',level='block')]}}
+        with patch.object(witness,'inventory',return_value=prior):
+            self.assertEqual(witness.hidden_refusals(api,None,prior,w=w,h=h),6)
+        self.assertEqual(api.post.call_count,12)
+        for i,(hidden,bad) in enumerate(witness.HIDDEN_CASES):
+            raw=witness.build(w,h,hidden=hidden,invalid=bad)
+            with self.assertRaises(ValueError):native.read(raw,4,(str(w),str(h)),include_hidden=True)
+            pre,confirm=api.post.call_args_list[2*i:2*i+2]
+            self.assertEqual(pre.args,('/api/psd/ordinary-exact',raw,422))
+            self.assertEqual(pre.kwargs,{'digest':None,'include_hidden':True})
+            self.assertEqual(confirm.args,pre.args)
+            self.assertEqual(confirm.kwargs,{'digest':witness.digest(raw),'include_hidden':True})
+
     def test_zip_proof_cannot_be_substituted_for_existing_proof(self):
         self.assertEqual(guard.diagnostic(good(guard.ZIP_EXPECTED),zip_mode=True)['proof'],guard.ZIP_EXPECTED)
         self.assertIsNone(guard.diagnostic(good(guard.ZIP_EXPECTED))['proof'])
