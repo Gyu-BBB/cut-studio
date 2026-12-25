@@ -29,7 +29,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--serve')
+    assert mode in ('--fixture','--compressed-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -40,7 +40,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode=='--fixture':
+    if mode in ('--fixture','--compressed-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -219,15 +219,16 @@ def merged(w,h,default,op=OP,changed=False):
 def section(data):return struct.pack('>I',len(data))+data
 
 
-def build(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None,label=NAME):
+def build(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None,label=NAME,compression=((0,0,0,0,0),0)):
     import psd_icc
+    from qa.positioned_psd_wire import channels
     l,t,sw,sh=rect(w,h);base,mask,coverage=pixels(w,h,default,changed);rgb=merged(w,h,default,op,changed)
     if invalid=='wrongMerged':rgb=bytes([rgb[0]^1])+rgb[1:]
     if invalid=='hiddenRgb':
         i=coverage.index(0);base=base[:4*i]+b'\x01'+base[4*i+1:]
     if invalid=='concealedAlpha':
         i=coverage.index(0);base=base[:4*i+3]+b'\xff'+base[4*i+4:]
-    planes=[bytes(2)+base[k::4] for k in range(4)]+[bytes(2)+mask]
+    planes,merged_wire=channels(base,mask,rgb,w,h,sw,sh,compression,invalid)
     if invalid=='maskTrunc':planes[-1]=planes[-1][:-1]
     mask_info=struct.pack('>iiiiBBH',t,l,t+sh,l+sw,128 if invalid=='default' else default,2 if invalid=='flag' else 0,0)
     name=label.encode('ascii');extra=section(mask_info)+bytes(4)+bytes([len(name)])+name+bytes((-(len(name)+1))%4)
@@ -240,7 +241,31 @@ def build(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None,label=NAME):
     info+=bytes(len(info)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
     return (struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+section(icc)+
-        section(section(info)+bytes(4))+bytes(2)+rgb)
+        section(section(info)+bytes(4))+merged_wire)
+
+
+def input_codes(raw,w,h):
+    # An independent framing check proves the accepted source really used
+    # each declared compression mode, not a generator silently writing RAW.
+    f=memoryview(raw);pos=0
+    def take(n):
+        nonlocal pos
+        assert type(n)is int and 0<=n<=len(f)-pos
+        value=f[pos:pos+n];pos+=n;return value
+    def unpack(fmt):return struct.unpack('>'+fmt,take(struct.calcsize('>'+fmt)))
+    assert unpack('4sH6sHIIHH')==(b'8BPS',1,bytes(6),3,h,w,8,3)
+    assert unpack('I')==(0,);take(unpack('I')[0])
+    outer=unpack('I')[0];end=pos+outer;length=unpack('I')[0];info_end=pos+length
+    assert unpack('hiiiiH')==(1,0,0,h,w,5)
+    layout=[unpack('hI') for _ in range(5)]
+    assert [k for k,_ in layout]==[0,1,2,-1,-2] and all(n>=2 for _,n in layout)
+    take(12);take(unpack('I')[0])
+    codes=[]
+    for _,n in layout:
+        codes.append(unpack('H')[0]);take(n-2)
+    assert 0<=info_end-pos<=1 and not any(take(info_end-pos))
+    assert unpack('I')==(0,) and pos==end
+    return tuple(codes),unpack('H')[0]
 
 
 def exact_pixels(media,row,default,*,op=OP,changed=False,label=NAME):
@@ -328,17 +353,25 @@ def exact_export(raw,*,w=W,h=H,default=255,changed=False,op=OP,label=NAME):
     return len(raw)
 
 
-def fixture(directory):
-    owned('--fixture',directory)
+def fixture(directory,*,compressed=False):
+    owned('--compressed-fixture' if compressed else '--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
-    from qa.guarded_psd_positioned_mask_http import EXPECTED
+    from qa.guarded_psd_positioned_mask_http import EXPECTED,COMPRESSED_EXPECTED
+    from qa.positioned_psd_wire import RAW,PROFILES,COMPRESSED_CASES
     stage('policy');loopback_ok();reserved_denied()
     subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
                    check=True,timeout=4,stdin=subprocess.DEVNULL)
     specs=((0,False),(255,False),(255,True));sources=[]
     for i,(default,changed) in enumerate(specs):
-        raw=build(default=default,changed=changed,label=LABELS[i]);path=directory/f'source-{i}.psd';path.write_bytes(raw)
+        compression=PROFILES[i] if compressed else RAW
+        raw=build(default=default,changed=changed,label=LABELS[i],compression=compression)
+        assert input_codes(raw,W,H)==compression
+        path=directory/f'source-{i}.psd';path.write_bytes(raw)
         sources.append((raw,path,digest(raw)))
+    if compressed:
+        declared=[input_codes(raw,W,H) for raw,_,_ in sources]
+        assert {k for codes,_ in declared for k in codes}=={0,1,2,3}
+        assert {codes[-1] for codes,_ in declared}=={1,2,3}=={code for _,code in declared}
     assert len({s[2] for s in sources})==3
     data=directory/'data';data.mkdir(mode=0o700);route='/api/psd/positioned-mask';out='/api/psd/export-positioned-mask'
     prior='a'*32;created0='b'*32;created255='c'*32;edited='d'*32
@@ -380,9 +413,18 @@ def fixture(directory):
         assert all(saved[k]==v for k,v in snap.items())
         stage('refusals')
         for case in CASES:
-            bad=build(invalid=case)
+            bad=build(invalid=case,compression=PROFILES[1] if compressed else RAW)
             denied=api.post(route,bad,422)
             assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
+            if compressed:
+                denied=api.post(route,bad,422,digest=digest(bad))
+                assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
+        if compressed:
+            for case in COMPRESSED_CASES:
+                bad=build(invalid=case)
+                for confirmation in (None,digest(bad)):
+                    denied=api.post(route,bad,422,digest=confirmation)
+                    assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
         for case in ('alias','crop','outsideDefault','opacity','shortSpan','rawLabel','rawControl','legacy'):
             p=project(created255,rows[1])
             if case=='alias':p['clips'][1]['assetId']=p['clips'][0]['assetId']
@@ -398,12 +440,13 @@ def fixture(directory):
         for row,(d,changed),label in zip(rows,specs,LABELS):exact_pixels(data/'media',row,d,changed=changed,label=label)
         assert inventory(data)==saved
     stage('cleanup');stage('accepted')
-    print('PSD_POSITIONED_MASK HTTP proof: '+json.dumps(EXPECTED,sort_keys=True),flush=True)
+    print('PSD_POSITIONED_MASK HTTP proof: '+json.dumps(COMPRESSED_EXPECTED if compressed else EXPECTED,sort_keys=True),flush=True)
 
 
 if __name__=='__main__':
     assert len(sys.argv)==3
     mode,directory=sys.argv[1],Path(sys.argv[2])
     if mode=='--fixture':fixture(directory)
+    elif mode=='--compressed-fixture':fixture(directory,compressed=True)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)

@@ -53,3 +53,22 @@ safe display-derived registered PNG names. Malformed untrimmed and control
 labels, contradictory label encodings, mask extents, hidden source and invalid
 exports must leave the owned inventory unchanged. There is no browser UI or
 general Photoshop host assertion.
+
+
+Explicit independent compressed-input acceptance candidate (same guarded
+policy, time and resource bounds, not an already executed test):
+
+    CUT_STUDIO_QA_GUARDED_PSD_POSITIONED_MASK_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_positioned_mask_http --compressed
+
+This mode separately authors three 720p stills with PackBits, ZIP, and mixed
+RAW/RLE/ZIP/prediction layer channels. The cropped -2 mask uses RLE, ZIP, and
+prediction respectively; the merged planar stream uses each compressed form.
+An independent framing parser verifies the input codes before registration.
+The existing native exact source/matte/opacity/label/rectangle/default,
+save/reopen, replacement, canonical RAW re-export/reimport and immutable
+inventory checks all remain. The compressed proof adds 12 malformed stream
+cases (wrong length/table/row, incomplete or extra ZIP data, invalid
+compression, invalid merged prediction) refused at both preview and
+digest-confirmed import, plus both phases of the original nine malformed
+conditions. The original RAW mode and proof schema remain distinct. No
+Photoshop host, browser, rendered pixel or MCP acceptance is asserted.
