@@ -107,3 +107,31 @@ source test for exact lexical and structural comparison, malformed graph
 refusal, output cap, private-data omission, the original count-only schema,
 and mounted asynchronous callbacks (baseline change, close, malformed
 comparison). It does not open a browser, native host or actual source file.
+
+### Separate fixed synthetic XML data-only witness (not yet run)
+
+`qa/premiere_preset_reference_data_witness.py` is a separately reviewable,
+explicitly opted-in data-only proof path. It pins the committed harmless
+synthetic preset, the exact app inspector source bytes and the known local
+ARM64 Node 23.11.0 executable. The prior count-only diagnostic XML decoder
+predicate is unchanged; its AST is checked by a pure test. The runner reads
+only those fixed source inputs using stable owner/file descriptors, constructs
+six bounded comparisons and a malformed reference case from the checked-in
+sample, and refuses two declaration variants before any worker. The fixed
+source executes in-memory in a single child with only these synthetic data
+objects on stdin, no dynamic import/eval, arbitrary file input, actual
+browser, Adobe, host, media, project data, SDK or MCP. It checks the exact
+independently declared complete comparison results, including raw decimal
+precision, exact anchor and all keyframe tokens, unchanged represented fields
+after object-ID renumbering, private/unknown inconclusive results, malformed
+reference refusal and source/tool immutability. No OS sandbox or actual
+browser XML DOM/host equivalence is asserted.
+
+After separate review and approval, use the exact isolated checkout
+`/private/tmp/cut-prfpset-reference-188`, existing resource/idle gates,
+fixed trusted CPython 3.13.3 `-I -S -B`, environment
+`PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_PRFPSET_REFERENCE_DATA=1`
+and argument `--approve-fixed-prfpset-reference-data`. Source pins and
+runtime path must remain unchanged; if the gate refuses, do not launch or
+retry in the same wake. The normal regression suite runs only the pure
+contract tests and never runs this witness.
