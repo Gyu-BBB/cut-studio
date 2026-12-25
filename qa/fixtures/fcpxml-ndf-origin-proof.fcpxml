@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+ <resources>
+  <format id="r1" frameDuration="1/25s" width="1280" height="720"/>
+  <asset id="r2" name="Origin Picture.mp4" start="0s" duration="4s" hasVideo="1" hasAudio="0" format="r1">
+   <media-rep kind="original-media" src="file:///fixture/Origin%20Picture.mp4"/>
+  </asset>
+  <asset id="r3" name="Origin Sound.wav" start="0s" duration="1s" hasVideo="0" hasAudio="1" audioRate="48000" audioSources="1" audioChannels="2">
+   <media-rep kind="original-media" src="file:///fixture/Origin%20Sound.wav"/>
+  </asset>
+ </resources>
+ <library><event name="Independent fixture"><project name="NDF and PCM witness">
+  <sequence format="r1" duration="50/25s" tcStart="3600s" tcFormat="NDF">
+   <spine>
+    <gap name="Gap" offset="3600s" start="0s" duration="3/25s"/>
+    <asset-clip ref="r2" name="First" offset="90003/25s" start="7/25s" duration="19/25s" srcEnable="video">
+     <asset-clip ref="r3" name="Voice" lane="-1" offset="10/25s" start="8/25s" duration="6/25s" srcEnable="audio" audioRole="dialogue"/>
+    </asset-clip>
+    <gap name="Gap" offset="90022/25s" start="0s" duration="11/25s"/>
+    <asset-clip ref="r2" name="Second" offset="90033/25s" start="53/25s" duration="17/25s" srcEnable="video"/>
+   </spine>
+  </sequence>
+ </project></event></library>
+</fcpxml>

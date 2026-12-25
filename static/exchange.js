@@ -592,7 +592,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const checkBody=document.createElement('div');checkBody.className='exchange-preflight-body';
   const checkLabel=document.createElement('label');checkLabel.htmlFor='exchange-preflight-format';
   const checkFormat=document.createElement('select');checkFormat.id='exchange-preflight-format';
-  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['xml','FCP 7 XML'],['edl','CMX3600 EDL'],['otio','OpenTimelineIO'],['aaf','AAF'],['aaf-stereo','AAF · L/R'],['aaf-audio-only','AAF · Audio only']])
+  for(const [key,label] of [['fcpxml','Final Cut FCPXML'],['fcpxml-with-wav','Final Cut FCPXML + WAV'],['fcpxml-origin','Final Cut FCPXML + NDF origin'],['fcpxml-origin-with-wav','Final Cut FCPXML + WAV + NDF origin'],['xml','FCP 7 XML'],['edl','CMX3600 EDL'],['otio','OpenTimelineIO'],['aaf','AAF'],['aaf-stereo','AAF · L/R'],['aaf-audio-only','AAF · Audio only']])
     checkFormat.append(new Option(label,key));
   const checkNote=document.createElement('p');
   const checkRun=document.createElement('button');checkRun.type='button';checkRun.id='exchange-preflight-run';
@@ -607,6 +607,11 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     checkNote.textContent=tr('현재 프로젝트와 로컬 원본을 점검할 뿐, 파일을 만들거나 다른 편집기 호환을 확인하지는 않습니다.',
       'Checks the current project and local source media. It creates no file and does not verify compatibility in another editor.');
     checkRun.textContent=tr('점검 시작','Run check');
+    for(const [key,ko,en] of [
+      ['fcpxml-with-wav','Final Cut FCPXML + WAV','Final Cut FCPXML + WAV'],
+      ['fcpxml-origin','Final Cut FCPXML + NDF 시작점','Final Cut FCPXML + NDF origin'],
+      ['fcpxml-origin-with-wav','Final Cut FCPXML + WAV + NDF 시작점','Final Cut FCPXML + WAV + NDF origin']])
+      Array.from(checkFormat.options).find(o=>o.value===key).textContent=tr(ko,en);
     Array.from(checkFormat.options).find(o=>o.value==='aaf-audio-only').textContent=tr('AAF · 음성 전용','AAF · Audio only');
   }
   const aafReasons={
@@ -645,7 +650,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       const result=await json('/api/exchange/preflight',{format:checkFormat.value,project});
       if(!current())return;
       if(result.format==='aaf'||result.format==='aaf-stereo'||result.format==='aaf-audio-only'){showAafCheck(result);return;}
-      const cuts=Number.isInteger(result.cuts)?' · '+tr('영상 컷 ','Video cuts: ')+result.cuts:'';
+      const cuts=(Number.isInteger(result.cuts)?' · '+tr('영상 컷 ','Video cuts: ')+result.cuts:'')+
+        (Number.isInteger(result.audioCuts)?' · '+tr('연결 WAV 컷: ','Connected WAV cuts: ')+result.audioCuts:'');
       if(result.status==='blocked'){
         checkStatus.textContent=tr('내보낼 수 없어요: ','Cannot export: ')+(window.CutStudioLocale?.error(result.issue)??result.issue);return;
       }

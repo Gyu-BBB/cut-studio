@@ -40,3 +40,41 @@ day overflow, invalid marker and lost validator marker refuse. Default
 import rebase and legacy serializer zero-origin output remain unchanged.
 No actual media probe, native HTTP/browser/app or Final Cut/Adobe host
 was launched; all media metadata was synthetic.
+
+
+## Matching read-only preflight and independent acceptance contract
+
+Preflight explicitly selects the same native serializer as the export:
+`fcpxml-with-wav`, `fcpxml-origin`, or `fcpxml-origin-with-wav`.
+The old `fcpxml` default request/response and legacy native rejection of a
+saved nonzero origin are unchanged. The two WAV preflights report connected
+WAV cut count; warnings retain the existing omission categories. No XML,
+media URI or new file is returned. The bilingual format choices are separate
+from export and do not imply an actual host compatibility test.
+
+Fixed independent fixture `fixtures/fcpxml-ndf-origin-proof.fcpxml` is a
+data-only specification, not runnable media or a launch instruction.
+It uses synthetic named asset references, 25fps NDF record origin 90000
+(01:00:00:00), 50 relative frames, leading gap 3, first picture trim 7
+length 19, gap 11, second picture trim 53 length 17. A connected stereo
+48 kHz PCM16 WAV has record position 6, source trim 8, length 6 frames
+(11520 samples), parent source-clock anchor 10/25s. Independent
+fixture probe declarations are 1280x720 progressive square-pixel 25fps
+100-frame video and 48000-sample PCM16 stereo. Pure tests exercise the real
+native validator and export dispatcher but substitute **all** asset/probe
+reads with those fixed metadata declarations; they validate exact clocks,
+JSON save/reopen projection, export warning scope, reimport, wrong-probe
+and day-overflow refusal, and unchanged input object.
+
+Actual native acceptance remains pending. The checked-in FCP7 NDF
+metadata-only runner is not a proof lane for FCPXML's FFprobe call;
+no separate previously approved exact media-byte and FFprobe binary pin
+for this fixture was established from tracked evidence. A future separately
+approved actual run must use only fixed prior-authorized generated media,
+verify their bytes and exact FFprobe path/hash, verify actual source metadata
+against the declared contract, perform the selected HTTP preflight/import/
+save/reopen/re-export routes in exclusively owned scratch, compare source and
+project inventories before/after, refuse mismatches, and use existing resource,
+network, executable and owned-cleanup constraints. No broader guard or
+automatic launch was added; metadata fixtures do not establish physical
+source identity, actual media read or Final Cut/Adobe host compatibility.

@@ -3,7 +3,8 @@ import re
 import subprocess
 
 AAF_FORMATS=frozenset(('aaf','aaf-stereo','aaf-audio-only'))
-FORMATS=frozenset(('xml','edl','fcpxml','otio'))
+FCPXML_VARIANTS=frozenset(('fcpxml-with-wav','fcpxml-origin','fcpxml-origin-with-wav'))
+FORMATS=frozenset(('xml','edl','fcpxml','otio'))|FCPXML_VARIANTS
 BAD_REQUEST='점검할 프로젝트와 교환 형식을 선택하세요.'
 CHECK_FAILED='원본을 확인하지 못했어요. 파일과 접근 권한을 확인한 뒤 다시 시도하세요.'
 MISSING='원본 미디어가 없어요. 원본을 다시 연결하세요.'
@@ -45,8 +46,10 @@ def check(request,export,aaf=None):
     if form=='xml':
         pairs=((code,count) for code,count in result.get('omittedItems',{}).items() if code in XML_CODES)
     else:
-        pairs=((code,result.get(key)) for key,code in VIDEO_WARNINGS[form])
+        pairs=((code,result.get(key)) for key,code in VIDEO_WARNINGS['fcpxml' if form in FCPXML_VARIANTS else form])
     warnings=[{'code':code,'count':int(count)} for code,count in pairs if type(count) in (int,bool) and count>0]
     reply={'status':'review' if warnings else 'ready','format':form,'warnings':warnings}
     if type(result.get('cuts')) is int:reply['cuts']=result['cuts']
+    if form in ('fcpxml-with-wav','fcpxml-origin-with-wav') and type(result.get('audioCuts')) is int:
+        reply['audioCuts']=result['audioCuts']
     return reply
