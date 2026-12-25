@@ -127,6 +127,9 @@ def pinned_template(raw):
 
 def build_native(template_bytes, root, project):
     """Build a fixed native candidate from *imported* OTIO plan."""
+    # The fixed Kdenlive zero-origin bridge does not represent this native
+    # clock. It must never silently discard a newly imported OTIO origin.
+    need('aafTimecode' not in project, 'fixed Kdenlive bridge requires zero sequence origin')
     sources = fixture_sources(root)
     rows = authored_rows(project)
     # Recognize native edit semantics again. A modified plan cannot quietly

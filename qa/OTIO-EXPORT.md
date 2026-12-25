@@ -78,3 +78,27 @@ source metadata. No actual OTIO SDK, media probing, GUI save/reopen, renderer,
 MCP, Kdenlive, or Adobe host acceptance is claimed by these tests.
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_otio_sequence_origin
+
+The independent retained-source clock contract additionally defines a distinct
+three-cut, three-gap, 16-frame edit using the existing 30 fps / 12-frame silent
+red/blue synthetic pair and an independently authored 01:02:03:07 global clock.
+It validates native project timing without the product clock reader, real
+native validation/re-validation, canonical OTIO time ranges and registered
+source URL declarations, re-export/re-import, and four invalid clock refusals
+before media access. The previously approved optional retained-source
+Kdenlive marker-schedule test can invoke it only with the exact existing
+four pins and source root after its unchanged source metadata/bytes check;
+its unchanged final pin check remains. The pure contract itself never opens
+files, probes, starts an app or calls an SDK. That optional data-path witness
+is not actual HTTP registration or decoding. The fixed zero-origin Kdenlive
+bridge refuses a nonzero native clock rather than claiming unsupported
+sequence-origin preservation.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_otio_origin_retained_contract
+
+No current exact default-deny native HTTP lane composes the required real
+FFprobe source gate with an isolated native server. Existing FCP7 metadata-only
+HTTP sentinels are intentionally nonplayable and cannot prove that path;
+the network-only client/server profile is not an authorization to add native
+media execution. The actual HTTP, browser, decoder, SDK, MCP and host checks
+remain pending; no guard or execution policy is changed by this contract.

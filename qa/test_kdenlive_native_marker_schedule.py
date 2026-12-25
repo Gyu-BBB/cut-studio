@@ -114,5 +114,11 @@ class NativeMarkerSchedule(unittest.TestCase):
         native=verification.checked_file(root/'proof/fixture.kdenlive',pins[3],cap=64*1024)
         self.assertEqual(bridge.build_native(template,root,project),native)
         self.assertEqual(predicted_schedule(native,root),EXPECTED)
+        # Reuse only this already-pinned synthetic source pair and its
+        # existing metadata witness. No new filesystem reads or processes.
+        from qa import otio_origin_retained_contract as origin
+        if origin.bound_request(root,pins):
+            self.assertEqual(origin.verify(root,pins,refs,probes,
+                                  lambda p:validate(p,isolated_assets=refs)),origin.EXPECTED)
         verification.state(root,*pins[:3],initial=False)
         self.assertEqual(verification.checked_file(root/'proof/fixture.kdenlive',pins[3],cap=64*1024),native)
