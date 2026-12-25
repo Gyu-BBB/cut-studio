@@ -248,3 +248,33 @@ mapped PCM LinkedSlotID. No actual AAF worker/strict native lane was
 executed; actual typed descriptor validation remains held until an
 authorized existing strict execution lane is available. These checks
 prevent loss; they do not expand compatibility or assert host behavior.
+
+
+### Fixed trusted synthetic graph proof (not a typed AAF proof)
+
+The exact graph-only witness binds the seven known product/test sources,
+reads stable owner regular files by no-follow descriptors, and verifies
+whole-file SHA-256 before and after the run. It loads those bytes into
+memory with only the two literal product sibling spec calls authorized;
+no worktree or SDK/package search path is added. Its trusted Python audit
+disallows process, socket, write and arbitrary file reads, including an
+unexpected real aaf2 import. It performs native inspect/check/relink over
+a fake object graph and a fixed literal sentinel (not an AAF byte
+stream), synthetic selected metadata and identity validator, no media,
+file parser, typed writer or actual registration.
+
+Closed proof: four ordinary canonical profiles (both audio-only/AV, with
+absent/empty optional descriptor vectors), 52 ordinary inspector plus 52
+relink refusal cases before any asset/read/validator/post-check callback,
+four paired canonical PCM16/24 profiles, 108 paired PCM authored-field
+refusals, six parent descriptor refusals, two wrong LinkedSlotID
+refusals and 48 paired slot-state refusals. The explicit graph oracle
+tests both lanes and both bit depths; it does not derive its case list
+from the product refusal set. Output explicitly leaves typed
+serialization, actual worker, actual project validation/registration,
+host, browser, MCP and OS containment false.
+
+Candidate source-only; a separate approved quiet-window run on the
+exact reviewed worktree is required. The old failed native typed lane
+has not been retried. Do not substitute this data-only result for a
+typed proof. No automatic retry or general SDK entrypoint.
