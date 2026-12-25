@@ -11,10 +11,10 @@ import subprocess
 import sys
 import tempfile
 
-from qa.test_premiere_xml_linked_roundtrip import author,edited,PRIVATE,SOURCE_NAMES
-
 ROOT=Path(__file__).resolve().parents[1]
 PY='/opt/homebrew/bin/python3'
+PY_PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
+PY_EXE=PY_PREFIX/'bin/python3.13'
 MODE='CUT_STUDIO_QA_PREMIERE_LINKED_XML_CLI'
 MAX_OUTPUT=4096
 ERROR_PREFIX='Metadata comparison unavailable, invalid or outside the supported '
@@ -26,6 +26,62 @@ NAMES=('before.xml','rewritten.xml','changed.xml','invalid.xml')
 
 def need(ok):
     if not ok:raise ValueError('FIXED_LINKED_XML_CLI_WITNESS_REFUSED')
+
+
+def checked_project():
+    need(ROOT.parent==Path('/private/tmp') and Path.cwd().resolve(strict=True)==ROOT)
+    for d in (ROOT,ROOT/'qa'):
+        st=d.stat(follow_symlinks=False)
+        need(d==d.resolve(strict=True) and stat.S_ISDIR(st.st_mode) and
+             st.st_uid==os.geteuid() and not st.st_mode&0o022)
+    for name in ('qa/premiere_linked_xml_cli_witness.py','qa/premiere_xml_comparison.py',
+                 'premiere_xml_roundtrip.py','premiere_xml_linked_roundtrip.py',
+                 'qa/test_premiere_xml_linked_roundtrip.py','exchange.py','marker_placement.py','edit_preflight.py'):
+        p=ROOT/name;s=p.stat(follow_symlinks=False)
+        need(p==p.resolve(strict=True) and stat.S_ISREG(s.st_mode) and s.st_nlink==1 and
+             s.st_uid==os.geteuid() and not s.st_mode&0o022)
+    # If the QA namespace is an ordinary package, its initializer must be
+    # one of the same exact trusted source paths too.
+    qa_init=ROOT/'qa/__init__.py'
+    if qa_init.exists() or qa_init.is_symlink():
+        st=qa_init.stat(follow_symlinks=False)
+        need(qa_init==qa_init.resolve(strict=True) and stat.S_ISREG(st.st_mode) and
+             st.st_uid==os.geteuid() and st.st_nlink==1 and not st.st_mode&0o022)
+
+
+def trusted_stdlib_paths(entries):
+    expected={PY_PREFIX/'lib/python313.zip',PY_PREFIX/'lib/python3.13',
+              PY_PREFIX/'lib/python3.13/lib-dynload'}
+    need(all(type(p) is str and p and Path(p).is_absolute() for p in entries))
+    paths={Path(p).resolve() for p in entries}
+    need(PY_PREFIX/'lib/python3.13' in paths and paths<=expected and len(paths)==len(entries))
+
+
+def isolated_startup():
+    # This runs before importing any project module; exact stdlib paths only,
+    # site startup disabled, no environment-provided module search path.
+    need(sys.argv[1:]==[] and os.environ.get(MODE)=='1' and
+         sys.platform=='darwin' and os.uname().machine=='arm64' and
+         sys.version_info[:3]==(3,13,3) and sys.flags.isolated and sys.flags.no_site and
+         sys.flags.ignore_environment and sys.flags.dont_write_bytecode and sys.flags.safe_path)
+    need(Path(sys.executable).resolve(strict=True)==Path(PY).resolve(strict=True)==PY_EXE and
+         Path(sys.base_prefix).resolve(strict=True)==PY_PREFIX and
+         Path(sys.base_exec_prefix).resolve(strict=True)==PY_PREFIX)
+    trusted_stdlib_paths(sys.path)
+    checked_project()
+    sys.path.insert(0,str(ROOT))
+
+
+if __name__=='__main__':
+    try:isolated_startup()
+    except (ValueError,OSError,TypeError):
+        raise SystemExit('Fixed isolated linked A/V CLI witness opt-in required.') from None
+
+try:
+    from qa.test_premiere_xml_linked_roundtrip import author,edited,PRIVATE,SOURCE_NAMES
+except (ImportError,OSError,ValueError,RuntimeError):
+    if __name__=='__main__':raise SystemExit('Fixed linked A/V CLI fixture unavailable.') from None
+    raise
 
 
 def fixture_bytes():
@@ -65,7 +121,7 @@ def command(owned,variant):
            'symlink':('link.xml',True)}
     need(type(variant) is str and variant in fixed)
     target,linked=fixed[variant]
-    return [PY,'-I','-B',str(ROOT/'qa/premiere_xml_comparison.py'),
+    return [PY,'-I','-S','-B',str(ROOT/'qa/premiere_xml_comparison.py'),
             *(['--linked-av'] if linked else []),str(owned/'before.xml'),str(owned/target)]
 
 
@@ -139,16 +195,11 @@ def run(owned):
 def main():
     if (sys.argv[1:] or os.environ.get(MODE)!='1' or sys.platform!='darwin' or os.uname().machine!='arm64'):
         raise SystemExit('Explicit fixed linked A/V CLI witness opt-in required.')
-    need(ROOT.parent==Path('/private/tmp') and ROOT.stat().st_uid==os.geteuid() and
-         Path(sys.executable).resolve(strict=True)==Path(PY).resolve(strict=True) and sys.version_info[:3]==(3,13,3))
-    for name in ('qa/premiere_xml_comparison.py','premiere_xml_roundtrip.py','premiere_xml_linked_roundtrip.py',
-                 'qa/test_premiere_xml_linked_roundtrip.py'):
-        p=ROOT/name;s=p.stat(follow_symlinks=False)
-        need(p==p.resolve(strict=True) and stat.S_ISREG(s.st_mode) and s.st_nlink==1 and
-             s.st_uid==os.geteuid() and not s.st_mode&0o022)
     old=os.umask(0o077)
     try:
         try:
+            need(sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode)
+            checked_project()
             with tempfile.TemporaryDirectory(prefix='cut-premiere-linked-cli-',dir='/private/tmp') as d:
                 result=run(Path(d))
         except (ValueError,TypeError,OSError,subprocess.SubprocessError):

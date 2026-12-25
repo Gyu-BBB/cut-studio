@@ -17,9 +17,17 @@ class WitnessPure(unittest.TestCase):
         with self.assertRaises(ValueError):
             linked.compare(values['before.xml'].decode(),values['invalid.xml'].decode())
 
+    def test_parent_stdlib_path_allowlist_rejects_site_and_project_injection(self):
+        prefix=w.PY_PREFIX
+        safe=[str(prefix/'lib/python313.zip'),str(prefix/'lib/python3.13'),str(prefix/'lib/python3.13/lib-dynload')]
+        w.trusted_stdlib_paths(safe)
+        for bad in (safe+[''],safe+['relative'],safe+[str(w.ROOT)],safe+[str(prefix/'lib/python3.13/site-packages')],
+                    safe+['/private/tmp/injected'],safe+[safe[1]],safe[:1]):
+            with self.assertRaises(ValueError):w.trusted_stdlib_paths(bad)
+
     def test_fixed_cli_only_variants_and_private_output(self):
         owned=Path('/private/tmp/cut-premiere-linked-cli-test')
-        self.assertEqual(w.command(owned,'same'),[w.PY,'-I','-B',str(w.ROOT/'qa/premiere_xml_comparison.py'),
+        self.assertEqual(w.command(owned,'same'),[w.PY,'-I','-S','-B',str(w.ROOT/'qa/premiere_xml_comparison.py'),
             '--linked-av',str(owned/'before.xml'),str(owned/'rewritten.xml')])
         self.assertNotIn('--linked-av',w.command(owned,'ordinary'))
         with self.assertRaises(ValueError):w.command(owned,'external')

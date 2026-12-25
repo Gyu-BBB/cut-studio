@@ -120,12 +120,15 @@ A separate, tiny CLI subprocess witness is prepared for the fixed owned Mac
 checkout (not an actual host/SDK test):
 
 ```sh
-CUT_STUDIO_QA_PREMIERE_LINKED_XML_CLI=1 PYTHONPATH=. \
-/opt/homebrew/bin/python3 -B -m qa.premiere_linked_xml_cli_witness
+CUT_STUDIO_QA_PREMIERE_LINKED_XML_CLI=1 \
+/opt/homebrew/bin/python3 -I -S -B qa/premiere_linked_xml_cli_witness.py
 ```
 
 It authors four independent synthetic XML files in a new owner-only
-`/private/tmp` directory and invokes the exact local CLI five times:
+`/private/tmp` directory and invokes the exact local CLI five times. Parent and each CLI
+child use isolated Python with site loading and bytecode writes disabled
+(`-I -S -B`); only the exact owned project root is added to the trusted
+stdlib search path. No PYTHONPATH or ambient site startup is used. Cases:
 semantic ID rewrite (exit 0), valid metadata mismatch (exit 1),
 contradictory link (exit 2), default picture-only mode refusal (exit 2),
 and an owned symlink input refusal (exit 2). It verifies the complete
