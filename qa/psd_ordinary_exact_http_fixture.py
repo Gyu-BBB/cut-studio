@@ -164,7 +164,10 @@ def inventory(data):
 
 W,H=1280,720
 P=W*H
-NAMES=('Base','L'*80,'Cropped subject','Accent')
+NAMES=('Subject: 01','L'*80,'.Background','...')
+EDIT_NAMES=('Subject: 02','L'*80,'.Background / changed','A/B\\C')
+ASSET_NAMES=('Subject_ 01.png','L'*76+'.png','Background.png','Layer.png')
+EDIT_ASSET_NAMES=('Subject_ 02.png','L'*76+'.png','Background _ changed.png','A_B_C.png')
 OPS=(255,191,223,128)
 EDIT=(255,191,155,128)
 
@@ -327,14 +330,16 @@ def exact_pixels(media,layers,*,op=OPS):
     from qa.test_psb_720_crop import png
     import psd_icc
     ids=[];assert len(layers)==4
-    for row,name,opacity,box,raw in zip(layers,NAMES,op,bounds(W,H),pixels(W,H),strict=True):
+    labels=EDIT_NAMES if op==EDIT else NAMES
+    titles=EDIT_ASSET_NAMES if op==EDIT else ASSET_NAMES
+    for row,name,title,opacity,box,raw in zip(layers,labels,titles,op,bounds(W,H),pixels(W,H),strict=True):
         assert (row['name'],row['opacity'],row['visible'])==(name,opacity/255,True)
         assert row['psdRaster']=={'bounds':list(box),'ordinaryExact':True}
         a=row['asset'];aid=a['id'];assert ID.fullmatch(aid);ids.append(aid)
         assert a['type']=='image' and a['hasAudio'] is False and (a['width'],a['height'])==(W,H)
-        assert a['name']==name[:76]+'.png' and a['url']=='/media/'+aid and not ({'previewFilename','previewUrl'}&a.keys())
+        assert a['name']==title and a['url']=='/media/'+aid and not ({'previewFilename','previewUrl'}&a.keys())
         meta=json.loads((media/(aid+'.json')).read_text())
-        assert meta['filename']==aid+'.png' and meta['id']==aid and meta['type']=='image'
+        assert meta['filename']==aid+'.png' and meta['id']==aid and meta['type']=='image' and meta['name']==title
         dims,rgba,icc=png(media/(aid+'.png'))
         assert dims==(W,H) and rgba==expanded(W,H,box,raw) and icc==psd_icc.srgb()
     assert len(set(ids))==4
@@ -345,7 +350,7 @@ def project(pid,layers=None,op=OPS):
     tracks=[dict(id='empty',type='visual',name='Empty',muted=False)];clips=[];assets=[]
     for i,row in enumerate(layers or []):
         aid=row['asset']['id'];assets.append(dict(id=aid));tid=f'layer-{i}'
-        tracks.append(dict(id=tid,type='visual',name=row['name'],muted=False,
+        tracks.append(dict(id=tid,type='visual',name=(EDIT_NAMES if op==EDIT else NAMES)[i],muted=False,
             psdRaster={'bounds':list(row['psdRaster']['bounds']),'ordinaryExact':True}))
         clips.append(dict(id=f'clip-{i}',kind='image',trackId=tid,assetId=aid,start=0,sourceIn=0,duration=4,x=.5,y=.5,scale=1,opacity=op[i]/255))
     return dict(version=1,id=pid,name='Owned ordinary exact PSD',width=W,height=H,fps=30,tracks=tracks,assets=assets,clips=clips)
@@ -390,7 +395,7 @@ def exact_export(raw,*,w=W,h=H,op=OPS):
             value=bytes(extra[offset:offset+size]);offset+=size+size%2
             count=struct.unpack_from('>I',value)[0];assert count*2==len(value)-4
             name=value[4:].decode('utf-16-be')
-        assert offset==len(extra) and name==NAMES[i]
+        assert offset==len(extra) and name==(EDIT_NAMES if op==EDIT else NAMES)[i]
     for i in range(3,-1,-1):
         _,_,sw,sh=rects[i]
         for k in range(4):
@@ -457,6 +462,10 @@ def fixture(directory):
             elif case=='rotation':p['clips'][2]['rotation']=3
             denied=api.post('/api/psd/export-folders' if case=='legacy' else out,dict(project=p,frame=1),400)
             assert denied['error'] and inventory(data)==saved
+        # Invalid label edits must not be normalized to some other name.
+        invalid_label=project(created,layers);invalid_label['tracks'][1]['name']=' leading'
+        denied=api.post('/api/save',invalid_label,400)
+        assert denied['error'] and inventory(data)==saved
         assert exact_pixels(data/'media',layers)==ids
         assert source.read_bytes()==body and digest(source.read_bytes())==sha and inventory(data)==saved
     stage('cleanup');stage('accepted')

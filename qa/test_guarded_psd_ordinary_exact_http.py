@@ -19,7 +19,7 @@ class GuardedOrdinaryExact(unittest.TestCase):
         self.assertEqual(guard.diagnostic(good())['proof'],guard.EXPECTED)
         for f in ('browserVerified','renderVerified','adobeHostVerified','mcpVerified'):
             self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,f:True}))['proof'])
-        for f in ('mixedRawRleLayerInput','rleMergedInput','authoredTransparentBorderExact','editedOpacityExportExact'):
+        for f in ('mixedRawRleLayerInput','rleMergedInput','authoredTransparentBorderExact','editedOpacityExportExact','editedTrackLabelsExact','invalidLabelSaveRefused'):
             self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,f:False}))['proof'])
         self.assertIsNone(guard.diagnostic(good().replace(guard.PREFIX+'reexport\n',''))['proof'])
         owned=Path('/private/tmp/psd-ordinary-exact-http-owned-mock')
@@ -38,7 +38,8 @@ class GuardedOrdinaryExact(unittest.TestCase):
         self.assertEqual([r['bounds'] for r in rows],list(witness.bounds(w,h)))
         self.assertEqual([r['name'] for r in rows],list(witness.NAMES))
         for op in (witness.OPS,witness.EDIT):
-            for row,v in zip(rows,op):row['opacity']=v
+            for row,v,name in zip(rows,op,witness.EDIT_NAMES if op==witness.EDIT else witness.NAMES):
+                row['opacity']=v;row['name']=name
             out=io.BytesIO();native.write(out,w,h,rows);raw=out.getvalue()
             self.assertEqual(witness.exact_export(raw,w=w,h=h,op=op),len(raw))
             self.assertEqual(witness.inspect_input(raw)[1:],([0]*16,0))
@@ -52,6 +53,8 @@ class GuardedOrdinaryExact(unittest.TestCase):
             for i,(name,op,box) in enumerate(zip(witness.NAMES,witness.OPS,witness.bounds(witness.W,witness.H)))]
         p=witness.project('a'*32,layers,witness.EDIT)
         self.assertEqual(witness.exact_graph(p,layers,witness.EDIT),[v/255 for v in witness.EDIT])
+        self.assertEqual(tuple(t['name'] for t in p['tracks'][1:]),witness.EDIT_NAMES)
+        self.assertEqual(guard.EXPECTED['punctuationTrackLabelsExact'],3)
         bad=copy.deepcopy(p);bad['tracks'][3]['psdRaster']['bounds'][0]+=1
         with self.assertRaises(AssertionError):witness.exact_graph(bad,layers,witness.EDIT)
         bad=copy.deepcopy(p);bad['clips'][2]['opacity']=1
