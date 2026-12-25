@@ -42,3 +42,27 @@ not accepted as a new generic relink replacement, because its original
 binding may be a missing ID (and not part of the destination project).
 If both canonical metadata and saved receipt are absent, former provenance
 cannot be identified; ordinary relink is retained without a recovery claim.
+
+An opt-in independent **native data-only** acceptance source is
+`qa/audio_copy_interchange_data_witness.py`. It creates a fresh owner-private
+/private/tmp fixture tree with six authored silent 0.5-second stereo WAVs
+(two PCM16 originals/replacements and four PCM24 synthetic receipt rows).
+It exercises actual native read_asset and receipt lookup, actual in-process
+Handler save/project GET/migration/relink dispatch, direct package export and
+exchange guard. No HTTP listener, socket, media probe, AU/VST3 execution,
+SDK, host or render. The ordinary ZIP has independently checked bytes;
+all refused routes assert unchanged fixture inventory. Exact recipe rows are
+synthetic author metadata, not certified worker output. A Python audit hook
+denies process/socket/ctypes attempts and unrelated file opens; it is a QA
+assertion, **not** an OS sandbox or approval to relax an existing guard.
+
+Only after separate parent-authorized resource/ownership preflight on this
+exact isolated checkout, the proposed command is:
+
+    cd /tmp/cut-au-copy-loss-181
+    env -i PATH=/usr/bin:/bin CUT_STUDIO_QA_AUDIO_COPY_INTERCHANGE_DATA_WITNESS=1 /opt/homebrew/bin/python3 -I -S -B qa/audio_copy_interchange_data_witness.py --approve-private-data-only-audio-interchange
+
+This is a source candidate, not executed here. Pure construction tests
+`PYTHONPATH=.:qa python3 -B -m unittest qa.test_audio_copy_interchange_data_witness`
+do not invoke actual Handler or create any file. Actual witness status
+is false until independently authorized execution and exact proof verification.
