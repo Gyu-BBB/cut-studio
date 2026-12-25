@@ -5,7 +5,33 @@ TRACKS=(1,2)
 MAX_SOURCES=2
 MAX_CUTS=4
 LOCATOR='Locator'
+SLOT_EDIT_FIELDS=('MarkIn','MarkOut','UserPos')
 CHANNEL_FIELDS=('ChannelIDs','MonoSourceSlotIDs','FadeInLength','FadeInType','FadeOutLength','FadeOutType')
+
+
+def check_slot_state(slot,check,*,physical_track=None):
+    # TimelineMobSlot marks/playhead and MobSlot physical routing are
+    # authored AAF properties, not arbitrary descriptive labels. Native
+    # offline cut relink does not preserve per-slot selection or routing.
+    # Canonical ordinary slots omit these properties; matched stereo is
+    # the one supported explicit physical channel mapping.
+    check(all(slot.get(k,allkeys=False) is None for k in SLOT_EDIT_FIELDS))
+    if physical_track is None:
+        check(slot.get('PhysicalTrackNumber',allkeys=False) is None)
+    else:
+        value=slot.getvalue('PhysicalTrackNumber')
+        check(type(value) is int and value==physical_track)
+
+
+def check_offline_descriptor(descriptor,check):
+    # ImportDescriptor/PCMDescriptor/MultipleDescriptor can carry
+    # additional essence descriptors even when no Locator or essence
+    # bytes are present. The native offline writer does not serialize
+    # those nested declarations, including possible channel labeling.
+    # Empty optional vectors have the same offline meaning as absence.
+    for field in (LOCATOR,'SubDescriptors'):
+        prop=descriptor.get(field,allkeys=False)
+        check(prop is None or len(prop)==0)
 
 
 def write(f,comp,spec,wrap_gain,write_dissolve):
@@ -59,14 +85,11 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
     unit=CLOCK//fps
     common=None
     def timeline(s,lane):
-        check(type(s) is slots.TimelineMobSlot and s.origin==0 and rate(s.edit_rate)==[CLOCK,1] and
-              s.getvalue('PhysicalTrackNumber')==lane)
+        check(type(s) is slots.TimelineMobSlot and s.origin==0 and rate(s.edit_rate)==[CLOCK,1])
+        check_slot_state(s,check,physical_track=lane)
     def clean_link(link):
         check(type(link) is c.SourceClip and link.media_kind=='Sound' and
               all(link.get(k,allkeys=False) is None for k in CHANNEL_FIELDS))
-    def no_locator(o):
-        prop=o.get(LOCATOR,allkeys=False)
-        check(prop is None or len(prop)==0)
     for lane,slot in zip(TRACKS,lanes,strict=True):
         timeline(slot,lane)
         seq=slot.segment
@@ -116,11 +139,11 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
             multi=source.descriptor
             check(type(multi) is e.MultipleDescriptor and multi.length==length and rate(multi['SampleRate'].value)==[CLOCK,1] and
                   len(multi['FileDescriptors'])==2)
-            no_locator(multi)
+            check_offline_descriptor(multi,check)
             bits=None
             for channel,descriptor in zip(TRACKS,multi['FileDescriptors'],strict=True):
                 check(type(descriptor) is e.PCMDescriptor)
-                no_locator(descriptor)
+                check_offline_descriptor(descriptor,check)
                 channel_bits=descriptor.getvalue('QuantizationBits')
                 check(type(channel_bits) is int and channel_bits in (16,24) and bits in (None,channel_bits))
                 bits=channel_bits

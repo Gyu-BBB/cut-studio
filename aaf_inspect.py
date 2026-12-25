@@ -209,9 +209,10 @@ def offline_document(aaf2,p,*,bindings=False):
             if kinds!=['Picture','Sound','Timecode']:
                 order=[k.lower() for k in kinds]
         # All offline lanes have the same lossless-cut contract. Native
-        # relink cannot preserve AAF default fades, clip fades or channel
-        # routing in SourceClip/SourceReference's optional fields.
-        check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit')))
+        # relink cannot preserve AAF default fades, alternate rendering,
+        # clip fades or channel routing. A rendering reference is not
+        # substituted for the explicit composition cut graph.
+        check(all(composition.get(k,allkeys=False) is None for k in ('DefaultFadeLength','DefFadeType','DefFadeEditUnit','Rendering')))
         check(len({s.slot_id for s in slots_list})==len(slots_list))
         def clean_source_clip(clip,kind):
             check(type(clip) is c.SourceClip and clip.media_kind==kind and
@@ -229,6 +230,7 @@ def offline_document(aaf2,p,*,bindings=False):
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
         for slot,key,kind,clock in lanes:
             check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
+            aaf_stereo.check_slot_state(slot,check)
             seq=slot.segment
             track_gain=None
             if type(seq) is c.OperationGroup:
@@ -270,6 +272,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 seen.add(uid(master.mob_id))
                 ms=master.slots[0]
                 check(type(ms) is slots.TimelineMobSlot and cut.slot_id==ms.slot_id and ms.origin==0 and rate(ms.edit_rate)==[clock,1])
+                aaf_stereo.check_slot_state(ms,check)
                 source_key=f'{key}-{len(sources)+1}'
                 link=source_segment(ms.segment,c.SourceClip,'master',source_key)
                 clean_source_clip(link,kind)
@@ -280,9 +283,9 @@ def offline_document(aaf2,p,*,bindings=False):
                 ss=source.slots[0]
                 desc=source.descriptor
                 check(type(desc) is e.ImportDescriptor)
-                prop=desc.get('Locator')
-                check(prop is None or len(prop)==0)
+                aaf_stereo.check_offline_descriptor(desc,check)
                 check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
+                aaf_stereo.check_slot_state(ss,check)
                 terminal=source_segment(ss.segment,c.Filler,'source',source_key)
                 check(type(terminal) is c.Filler and terminal.media_kind==kind)
                 if audio_only:check(set(terminal.keys())<={'ObjClass','DataDefinition','Length'})
@@ -366,6 +369,7 @@ def offline_document(aaf2,p,*,bindings=False):
                    for v in metas.values() for cuts in [v.get('cuts',[v])])
         check(all(item['endFrame']<=ending for item in trailing.values()))
         check(0<ending<=1800*fps and type(tc) is slots.TimelineMobSlot and tc.origin==0 and rate(tc.edit_rate)==[fps,1])
+        aaf_stereo.check_slot_state(tc,check)
         stamp=tc.segment
         check(type(stamp) is c.Timecode and stamp.fps==fps and stamp.drop is False and stamp.length==ending)
         start=bounded(stamp.start)

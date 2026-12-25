@@ -190,3 +190,43 @@ worktree using the existing exact owner-private pyaaf2 interpreter, setting
 `CUT_STUDIO_AAF_PYTHON` and `CUT_STUDIO_QA_GUARDED_AAF_DIRECT_HTTP=1`, then
 `PYTHONPATH=.:qa python3 -B -m qa.guarded_aaf_direct_http`. No automatic retry.
 The source/pure tests do not establish an actual HTTP acceptance result.
+
+### Authored slot state and auxiliary descriptor loss refusal
+
+The pinned local pyaaf2 1.7.1 AAF class model (MobSlot,
+TimelineMobSlot, EssenceDescriptor, CompositionMob) declares
+optional physical track routing, per-slot MarkIn/MarkOut/UserPos,
+SubDescriptors and an alternate composition Rendering reference. The
+ordinary offline writer does not serialize these declarations and relink
+does not model their semantics; they must not be silently discarded.
+Ordinary picture/mono and audio-only profiles now refuse explicitly
+authored physical track numbers or slot edit state on composition,
+master, source and timecode slots. Canonical absent properties remain
+accepted. The supported paired stereo profile retains its exact explicit
+physical L/R 1/2 requirement, but refuses extra slot edit state. This does
+not reject descriptive slot names or alter ordinary timing.
+
+Offline ImportDescriptor and paired MultipleDescriptor/PCMDescriptor
+continue to refuse nonempty Locators and now also refuse nonempty
+SubDescriptors, including unrepresented nested essence/channel
+declarations. Empty optional vectors remain acceptable. An authored
+alternate composition Rendering reference is refused rather than
+substituted for the cut graph.
+
+Pure mock graph tests cover actual ordinary/audio-only inspector traversal
+at every composition/master/source/timecode position, canonical absence and
+empty vectors, and exact paired stereo physical declaration/refusal helpers.
+This prevents silent data loss; it is not expanded AAF host compatibility.
+No actual worker, media, SDK or host was launched for the light tests.
+A small optional typed metadata-only witness is prepared for later
+resource-permitted execution against the existing pinned worker:
+
+    CUT_STUDIO_AAF_PYTHON=/private/tmp/cut-aaf-qa.<existing-owned-id>/venv/bin/python \
+    CUT_STUDIO_QA_AAF_SLOT_STATE_TYPED=1 PYTHONPATH=. \
+    /opt/homebrew/bin/python3 -B -m unittest qa.test_aaf_slot_state_loss.SlotLossTypedWitness
+
+This separately authors and mutates offline metadata bytes for ordinary
+and audio-only profiles and verifies refusal before any asset selection.
+It is not asserted to have run as part of the pure source checks. The
+auxiliary descriptor and paired stereo integration checks also require
+separate typed validation before claiming these are host-tested.
