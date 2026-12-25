@@ -160,3 +160,26 @@ explicit non-equivalence/non-application flags. The independent original
 one-file count-only inspector and its arguments remain intact. This is a
 read-only, partial source route, not verified SDK execution or a claim of
 Premiere effect application, export, units, host or whole-preset equivalence.
+
+Separate fixed synthetic MCP adapter data-only witness (not run):
+`qa/premiere_preset_mcp_reference_data_witness.py` pins the existing product
+pair/result source, fixed native adapter, static inspector, known harmless
+synthetic XML and exact ARM64 Node executable. It projects only the pinned
+product's pure pair-decoder/result functions in memory (no imports of MCP SDK
+or data store), uses independently authored fixture differences and validates
+the same bounded aggregate contract. The exact adapter's one known static
+source require is substituted with the same pinned app source in memory, with
+fixed `--reference` arguments and synthetic pair trees via stdin. No arbitrary
+paths, source, real user files, effect or host are admitted. Six exact aggregate
+results, a malformed graph refusal and four pair/declaration refusals before
+launch are required, with exact source/tool pre/post identity. This verifies
+shared data computation only, not actual operator staging, SDK, browser,
+Premiere, effect application or operating-system containment. The normal
+regression suite only runs pure mocked tests.
+
+After separate review and approval, use the exact isolated checkout
+`/private/tmp/cut-prfpset-reference-mcp-190`, existing resource/idle gates,
+fixed trusted CPython 3.13.3 `-I -S -B`, environment
+`PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_PRFPSET_MCP_REFERENCE_DATA=1`
+and argument `--approve-fixed-prfpset-mcp-reference-data`. No guard bypass or
+same-wake retry on resource deferral. No actual run is claimed here.
