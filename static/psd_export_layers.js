@@ -193,6 +193,26 @@
       });
     }
     if(getMatteRequest){
+      const nested=document.createElement('button');nested.type='button';nested.id='psb-nested-folders-export';viewer.append(nested);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{nested.textContent=en()?'Nested folder PSB':'PSB 중첩 폴더 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      nested.addEventListener('click',async()=>{
+        if(nested.disabled)return;
+        nested.disabled=true;
+        try{
+          const response=await fetch('/api/psb/export-nested-folders',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-nested-folders.psb';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved editable nested folder hierarchy and raster layers.':'편집 가능한 중첩 폴더와 레이어를 저장했어요.');
+        }catch{notify(en()?'Requires the exact visible nested folder raster project.':'원본 레이어를 유지하는 중첩 폴더 프로젝트만 지원해요.',true);}
+        finally{nested.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const exact=document.createElement('button');exact.type='button';exact.id='psd-ordinary-exact-export';viewer.append(exact);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{exact.textContent=en()?'Exact multilayer PSD':'정밀 PSD 레이어 저장';};labels();

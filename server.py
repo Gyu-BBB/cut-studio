@@ -3014,6 +3014,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-ordinary-exact':
                 import psd_ordinary_exact
                 return psd_ordinary_exact.dispatch_export(self,validate,read_asset)
+            if self.path=='/api/psb/nested-folders':
+                import psd_nested_folders
+                return psd_nested_folders.dispatch_import(self,store_media,MEDIA,version=2)
+            if self.path=='/api/psb/export-nested-folders':
+                import psd_nested_folders
+                return psd_nested_folders.dispatch_export(self,validate,read_asset,version=2)
             if self.path=='/api/psd/nested-folders':
                 import psd_nested_folders
                 return psd_nested_folders.dispatch_import(self,store_media,MEDIA)
