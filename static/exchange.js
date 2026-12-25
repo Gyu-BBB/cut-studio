@@ -107,9 +107,10 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     try{
       const reply=await json('/api/exchange/otio/export',p);
       if(getProject().id!==p.id)return;
+      const origin=originLabel(p);
       if(!window.confirm(tr(
         'OTIO는 단일 무음 영상 트랙의 컷과 이 컴퓨터의 원본 파일 경로를 포함합니다. 다른 컴퓨터에서는 원본을 다시 연결해야 할 수 있어요. 파일을 저장할까요?',
-        'OTIO includes cuts from one silent video track and original file paths on this computer. Another computer may need relinking. Save the file?')))return;
+        'OTIO includes cuts from one silent video track and original file paths on this computer. Another computer may need relinking. Save the file?')+(origin?'\n'+origin:'')))return;
       const url=URL.createObjectURL(new Blob([reply.otio],{type:'application/json;charset=utf-8'}));
       const link=document.createElement('a');link.download=safeFilename(p.name)+'-cuts.otio';link.href=url;link.click();
       setTimeout(()=>URL.revokeObjectURL(url),5000);
@@ -137,7 +138,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
         'Import one silent video track as a new project? The original will not be overwritten.');
       const details=tr('컷 / 공백 / 전체 프레임: ','Cuts / gaps / total frames: ')+
         [reply.cuts,reply.gaps,reply.frames].join(' / ')+' ('+reply.project.fps+' FPS)';
-      if(!window.confirm(summary+'\n'+details)||!safeToChange())return;
+      const origin=originLabel(reply.project);
+      if(!window.confirm(summary+'\n'+details+(origin?'\n'+origin:''))||!safeToChange())return;
       const saved=await json('/api/save',reply.project);loadProject(saved.project);
       notify(tr('OTIO 영상 컷을 새 프로젝트로 가져왔어요.','Imported OTIO video cuts as a new project.'));
     }catch(e){handleError(e);}

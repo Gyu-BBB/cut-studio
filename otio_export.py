@@ -2,11 +2,13 @@
 import json
 import math
 from pathlib import Path
+from exchange import _project_origin
 
 TRACKS='OTIO는 효과와 오디오가 없는 단일 영상 트랙의 하드 컷만 지원해요.'
 FX='OTIO에서 효과·크기·위치·마커·범위 또는 트랙 설정을 보존할 수 없어요.'
 MEDIA='OTIO는 프로젝트와 해상도·정수 FPS가 같은 무음 로컬 MP4/MOV 원본만 지원해요.'
 INTERVAL='OTIO에서 컷이 겹치거나 소스 프레임 범위를 넘을 수 없어요.'
+ORIGIN='OTIO 시퀀스 시작 프레임은 같은 날의 24/25/30fps 정수 논드롭 범위만 보존할 수 있어요.'
 PLAIN_KEYS={'id','trackId','kind','start','duration','sourceIn','assetId'}
 DEFAULTS={
     'x':.5,'y':.5,'opacity':1,'scale':1,'rotation':0,'brightness':0,'volume':1,
@@ -33,6 +35,15 @@ def _frame(seconds,fps):
     if abs(frames-seconds*fps)>1e-5:
         raise ValueError(INTERVAL)
     return frames
+
+def _origin(project, duration):
+    # Match the native sequence-clock contract shared with FCP7/AAF. A nonzero
+    # global_start_time is metadata; it never shifts timeline/trim ranges.
+    try:
+        return _project_origin(project,duration)
+    except ValueError:
+        raise ValueError(ORIGIN) from None
+
 
 def _source(asset,path,probe,fps,width,height):
     path=Path(path)
@@ -75,10 +86,16 @@ def export_otio(project,read_asset,probe):
     if any(set(c)-PLAIN_KEYS-DEFAULTS.keys() or any(c.get(k,v)!=v for k,v in DEFAULTS.items()) for c in clips):
         raise ValueError(FX)
     if len({c['assetId'] for c in clips})>24:raise ValueError(MEDIA)
-    children=[];sources={};cursor=0
+    # Validate the entire record range and same-day origin before media lookup.
+    timed=[];cursor=0
     for clip in sorted(clips,key=lambda c:c['start']):
         start,length,source=(_frame(clip[key],fps) for key in ('start','duration','sourceIn'))
         if start<cursor or length<1:raise ValueError(INTERVAL)
+        timed.append((clip,start,length,source))
+        cursor=start+length
+    origin=_origin(project,cursor)
+    children=[];sources={};cursor=0
+    for clip,start,length,source in timed:
         aid=clip['assetId']
         if aid not in sources:
             asset,path=read_asset(aid)
@@ -91,6 +108,6 @@ def export_otio(project,read_asset,probe):
                              media_references={'DEFAULT_MEDIA':ref},active_media_reference_key='DEFAULT_MEDIA'))
         cursor=start+length
     video=_item('Track.1',track.get('name','V1'),children=children,kind='Video')
-    timeline={'OTIO_SCHEMA':'Timeline.1','metadata':{},'name':project['name'],'global_start_time':_time(0,fps),
+    timeline={'OTIO_SCHEMA':'Timeline.1','metadata':{},'name':project['name'],'global_start_time':_time(origin,fps),
               'tracks':_item('Stack.1','tracks',children=[video])}
     return {'otio':json.dumps(timeline,ensure_ascii=False,allow_nan=False),'cuts':len(clips),'localPaths':True}

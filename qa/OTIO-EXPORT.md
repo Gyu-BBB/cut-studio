@@ -55,3 +55,23 @@ are unchanged. Pure tests compare the actual serializer and require no
 media lookup on these refusals. This is not an external editor acceptance test.
 
     PYTHONPATH=.:qa python3 -B -m unittest qa.test_otio_track_loss
+
+### Sequence start clock (native single-lane subset)
+
+For the same supported plain silent video track, a nonzero OTIO
+`global_start_time` at integer 24, 25 or 30 fps is retained in the existing
+native `aafTimecode` sequence-origin field (the same field used by FCP7 XML).
+The cut positions, gaps and source trims remain relative; the origin is not
+added to the record or media ranges. A start or sequence end beyond the same
+24-hour interval, fractional/mismatched frame rates, invalid marker fields
+or loss of the marker during native validation is refused. Zero, omitted and
+null start values retain the existing zero-based behavior. The confirmation
+shows the retained non-drop sequence clock where present.
+
+Data-only tests use an independently authored OTIO-shaped synthetic input,
+the actual native project validator, re-validation, re-export and re-import,
+plus the actual native export route and preflight with mocked registered
+source metadata. No actual OTIO SDK, media probing, GUI save/reopen, renderer,
+MCP, Kdenlive, or Adobe host acceptance is claimed by these tests.
+
+    PYTHONPATH=.:qa python3 -B -m unittest qa.test_otio_sequence_origin

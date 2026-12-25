@@ -349,7 +349,7 @@ SEQUENCE_CLOCK_ERROR='XML 시퀀스 프레임 속도가 지원 범위와 맞지 
 SEQUENCE_GEOMETRY_ERROR='XML 시퀀스 해상도, 픽셀 비율 또는 필드 설정을 정확히 유지할 수 없어요.'
 SEQUENCE_ORIGIN_ERROR='XML 시퀀스의 시작 타임코드를 정확히 유지할 수 없어요. 24/25/30fps 논드롭 시작값만 지원해요.'
 SEQUENCE_LENGTH_ERROR='XML 시퀀스의 선언 길이와 유지되는 컷 또는 시작 타임코드가 맞지 않아요.'
-ORIGIN_EXPORT_OTHER_ERROR='시작 타임코드를 이 교환 형식에 보존할 수 없어요. FCP 7 XML 또는 오프라인 AAF를 사용하세요.'
+ORIGIN_EXPORT_OTHER_ERROR='시작 타임코드를 이 교환 형식에 보존할 수 없어요. FCP 7 XML, 지원되는 OTIO 또는 오프라인 AAF를 사용하세요.'
 NDF_ORIGIN_FPS=(24,25,30)
 
 

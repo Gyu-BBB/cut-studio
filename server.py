@@ -714,7 +714,7 @@ def run_exchange_export(kind,raw):
         # unavailable. Refuse the new origin-preserving route before it
         # silently loses that identity; ordinary zero-clock routes unchanged.
         raise ValueError(fcpxml_export.ORIGIN_BINDING)
-    project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked','fcpxml-origin','fcpxml-origin-with-wav'))
+    project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked','fcpxml-origin','fcpxml-origin-with-wav','otio'))
     if kind in ('fcpxml','fcpxml-with-wav','fcpxml-origin','fcpxml-origin-with-wav'):
         deadline=time.monotonic()+15
         return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind in ('fcpxml-with-wav','fcpxml-origin-with-wav'),

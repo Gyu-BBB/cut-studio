@@ -190,7 +190,7 @@ class Fcp7SequenceScope(unittest.TestCase):
             self.assertEqual(server.exchange_project(raw,preserve_ndf_origin=True)['aafTimecode'],raw['aafTimecode'])
             with self.assertRaisesRegex(ValueError,exchange.ORIGIN_EXPORT_OTHER_ERROR):
                 server.exchange_project(raw)
-            for form in ('edl','fcpxml','fcpxml-with-wav','otio'):
+            for form in ('edl','fcpxml','fcpxml-with-wav'):
                 with self.subTest(form=form),self.assertRaisesRegex(ValueError,exchange.ORIGIN_EXPORT_OTHER_ERROR):
                     server.run_exchange_export(form,raw)
 

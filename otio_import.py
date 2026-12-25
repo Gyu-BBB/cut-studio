@@ -2,7 +2,7 @@
 import json
 import re
 
-from otio_export import MEDIA, _source
+from otio_export import MEDIA, ORIGIN, _origin, _source
 
 FORMAT = 'OTIO 가져오기는 효과·마커·전환이 없는 단일 무음 영상 트랙만 지원해요.'
 MATCH = 'OTIO 원본을 현재 프로젝트의 미디어에서 찾을 수 없어요. 같은 컴퓨터의 동일한 원본을 선택하세요.'
@@ -79,8 +79,10 @@ def preview(payload, read_asset, probe, validate):
         raise ValueError(FORMAT) from None
     _object(timeline,'Timeline.1',{'metadata','name','global_start_time','tracks'})
     _descriptive(timeline)
-    if timeline.get('global_start_time') is not None and _frame(timeline['global_start_time'],fps)!=0:
-        raise ValueError(RANGE)
+    start_time=timeline.get('global_start_time')
+    origin=_frame(start_time,fps) if start_time is not None else 0
+    if origin>=86400*fps:raise ValueError(ORIGIN)
+    clock={'aafTimecode':{'fps':fps,'startFrame':origin}} if origin else {}
     stack = _item(timeline.get('tracks'),'Stack.1',{'children'})
     children = stack.get('children')
     if stack.get('source_range') is not None or not isinstance(children,list) or len(children)!=1:
@@ -122,6 +124,8 @@ def preview(payload, read_asset, probe, validate):
     # A trailing gap would not survive Cut Studio's project-duration calculation.
     if not 1<=len(cuts)<=180 or len(urls)>24 or cuts[-1][0]+cuts[-1][2]!=cursor:
         raise ValueError(FORMAT)
+    # Do not read registered media before verifying the entire same-day clock.
+    _origin({'fps':fps,**clock},cursor)
     assets = {}
     for aid in ids:
         try:
@@ -150,7 +154,9 @@ def preview(payload, read_asset, probe, validate):
                           start=record/fps,sourceIn=source/fps,duration=length/fps))
     project = validate(dict(version=1,name=timeline.get('name'),width=w,height=h,fps=fps,
         tracks=[dict(id='v1',name=track.get('name','V1'),type='visual')],clips=clips,
-        assets=[dict(id=aid) for aid,_,_ in assets.values()]))
+        assets=[dict(id=aid) for aid,_,_ in assets.values()],**clock))
+    if _origin(project,cursor)!=origin:
+        raise ValueError(ORIGIN)
     if ((project['width'],project['height'],project['fps'])!=(w,h,fps)
             or any(any(after[k]!=before[k] for k in ('start','sourceIn','duration','assetId'))
                    for before,after in zip(clips,project['clips'],strict=True))):
