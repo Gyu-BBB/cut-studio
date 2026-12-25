@@ -50,6 +50,20 @@ class DeclaredFloor(unittest.TestCase):
                      legacy().replace('MACOSX','IPHONEOS')):
             with self.subTest(text=text),self.assertRaises(ValueError):p.minimum(text)
 
+    def test_malformed_duplicate_relevant_fields_cannot_hide(self):
+        for text in (modern().replace('cmd LC_BUILD_VERSION','cmd LC_BUILD_VERSION\n cmd LC_UUID extra'),
+                     modern().replace('cmd LC_BUILD_VERSION','cmd LC_BUILD_VERSION\n cmd'),
+                     modern().replace('platform MACOS','platform MACOS\n platform IOS extra'),
+                     modern().replace('platform MACOS','platform MACOS\n platform'),
+                     modern().replace('minos 12.4','minos 12.4\n minos 99.0 extra'),
+                     modern().replace('minos 12.4','minos 12.4\n minos'),
+                     legacy().replace('version 11.0','version 11.0\n version 99.0 extra'),
+                     legacy().replace('version 11.0','version 11.0\n version')):
+            with self.subTest(text=text),self.assertRaises(ValueError):p.minimum(text)
+        # Modern LC_BUILD_VERSION may include legitimate tool version lines;
+        # they are not LC_VERSION_MIN_MACOSX deployment declarations.
+        self.assertEqual(p.minimum(modern().replace('sdk 15.0','sdk 15.0\n tool LD\n version 1000.0')),(12,4,0))
+
     def test_missing_extra_and_wrong_identity_refuse(self):
         for variant in ('missing','extra','digest','arch','manifest'):
             m,o=fixture()

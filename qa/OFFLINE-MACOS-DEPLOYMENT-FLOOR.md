@@ -50,5 +50,8 @@ copied library/SDK behavior are separate, and the destination may not have the
 declared OS/version/architecture. This data-only contract does not establish
 actual artifact bytes, static closure, runtime execution, destination host,
 clean Mac installation, or redistribution rights. All those flags remain
-false. Existing editor source archive and install/assembly receipt formats,
+false. This projection requires a separately validated manifest and intentionally
+does not revalidate component declarations, system roots or additional entry
+scope. Relevant load-command field occurrences are counted before exact value
+extraction, so malformed duplicates cannot hide a competing declaration. Existing editor source archive and install/assembly receipt formats,
 runtime guards and product execution are unchanged; QA-04 remains partial.

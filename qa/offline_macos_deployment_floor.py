@@ -61,18 +61,23 @@ def minimum(listing):
     for index in range(1,len(parts),2):
         need(parts[index]==str((index-1)//2))
         fragment=parts[index+1]
-        cmds=re.findall(r'^\s*cmd (LC_\w+)\s*$',fragment,flags=re.M)
-        need(len(cmds)==1)
-        command=cmds[0]
+        def field(key,pattern):
+            # Count every occurrence before extracting the one exact value.
+            # Otherwise a malformed duplicate is silently ignored by findall.
+            lines=[line for line in fragment.splitlines()
+                   if re.match(r'[ \t]*'+key+r'(?=[ \t]|$)',line)]
+            need(len(lines)==1)
+            match=re.fullmatch(r'[ \t]*'+key+r'[ \t]+('+pattern+r')[ \t]*',lines[0])
+            need(match is not None)
+            return match[1]
+        command=field('cmd',r'LC_\w+')
         if command=='LC_BUILD_VERSION':
-            platforms=re.findall(r'^\s*platform (\S+)\s*$',fragment,flags=re.M)
-            minos=re.findall(r'^\s*minos (\S+)\s*$',fragment,flags=re.M)
-            need(len(platforms)==len(minos)==1 and platforms[0] in ('MACOS','macos','1'))
-            targets.append(version(minos[0]))
+            platform=field('platform',r'\S+')
+            minos=field('minos',r'\S+')
+            need(platform in ('MACOS','macos','1'))
+            targets.append(version(minos))
         elif command=='LC_VERSION_MIN_MACOSX':
-            versions=re.findall(r'^\s*version (\S+)\s*$',fragment,flags=re.M)
-            need(len(versions)==1)
-            targets.append(version(versions[0]))
+            targets.append(version(field('version',r'\S+')))
         elif command.startswith('LC_VERSION_MIN_'):
             need(False)
     need(len(targets)==1)
@@ -80,6 +85,13 @@ def minimum(listing):
 
 
 def review(manifest_raw,manifest_sha,report_raw,report_sha,destination):
+    """Project the deployment floor from an independently validated manifest.
+
+    Only its artifact identity/kind and three required entrypoint references
+    matter here. Component declarations, system roots and additional entry
+    scope are deliberately outside this projection. This cannot replace the
+    actual runtime manifest validator or supply execution/inspection authority.
+    """
     manifest=read_data(manifest_raw,manifest_sha,MAX_MANIFEST)
     report=read_data(report_raw,report_sha,MAX_REPORT)
     need(type(manifest) is dict and set(manifest)=={'format','files','entries','components','system_roots'}
