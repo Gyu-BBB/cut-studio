@@ -61,3 +61,29 @@ not a browser/UI proof. Ten malformed imports, two legacy import-route
 denials and six invalid exports refuse without publication, alongside stale
 digest and disjoint folder save refusal. No actual native launch, media
 rendering, browser, SDK/MCP or Photoshop host was performed in pure tests.
+
+## Fixed compressed PSB proof candidate (not yet run)
+
+```sh
+CUT_STUDIO_QA_GUARDED_PSB_NESTED_FOLDERS_HTTP=1 PYTHONPATH=. \
+  /opt/homebrew/bin/python3 -B -m qa.guarded_psb_nested_folders_http --compressed
+```
+
+Same owned quiet fixture, kernel-loopback policy, exact process group,
+resource checkpoints, wall limit and cleanup. This mode independently
+encodes and checks three 1280×720 PSB inputs: RLE with uint32 scanline tables,
+ZIP, and mixed RAW/RLE/ZIP/prediction layer planes with predicted merged
+RGB. Empty marker planes are RAW. All three are read-only previewed; only
+the digest-confirmed mixed input is registered. It checks 3,686,400
+registered PNG pixels, 1,068,800 authored source pixels, 921,600 merged
+RGB pixels, exact source and closed folder metadata, original/renamed
+save/reopen, canonical RAW export and reimport. Sixteen malformed
+compression cases (including PSD-width versus PSB-width RLE tables,
+overlarge declared row lengths, short rows, raw/ZIP trailing data,
+invalid ZIP length or member, wrong predictor reset and compressed empty
+folder marker) and ten existing malformed inputs are refused in both
+preview and digest-confirmed phases. Existing two legacy import and six
+export refusals, changed digest refusal and input/prior inventory checks
+remain. Default RAW proof uses its original separate evidence mode; the
+actual compressed proof is not implied by the pure tests. No browser,
+render, external Photoshop host or MCP compatibility claim.

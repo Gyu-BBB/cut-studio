@@ -30,6 +30,9 @@ EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExp
           'refusalsUnchanged':True,'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,
           'ownedServerCleanup':True,'syntheticStillsOnly':True,
           'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
+COMPRESSED_EXPECTED={**EXPECTED,'compressedPreviewProfilesExact':3,'compressedRegisteredMixedChannelsExact':4,
+    'compressedMergedEncodingsExact':3,'psbRleUint32Exact':True,'compressedMarkerPlanesRawExact':True,
+    'compressedCanonicalRawExportExact':True,'compressedMalformedRefusedBoth':16,'existingMalformedRefusedBoth':10}
 
 
 def unique(pairs):
@@ -40,8 +43,9 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log):
-    expected=EXPECTED
+def diagnostic(log,*,compressed=False):
+    assert type(compressed) is bool
+    expected=COMPRESSED_EXPECTED if compressed else EXPECTED
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -80,8 +84,9 @@ def environment(owned):
             'PYTHONDONTWRITEBYTECODE':'1'}
 
 
-def command(owned):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psb_nested_folders_http_fixture.py'),'--fixture',str(owned)]
+def command(owned,*,compressed=False):
+    assert type(compressed) is bool
+    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psb_nested_folders_http_fixture.py'),'--compressed-fixture' if compressed else '--fixture',str(owned)]
 
 
 def quiet():
@@ -147,8 +152,9 @@ def checkpoint(scratch,owned,phase,child=None):
     except ValueError:raise runner.Blocked(phase,runner.guard.violated_field(sample,phase=='before-start'),sample) from None
 
 
-def run(scratch,owned):
-    report={'stage':'native-psb-nested-folders-http-only',
+def run(scratch,owned,*,compressed=False):
+    assert type(compressed) is bool
+    report={'stage':'native-psb-compressed-nested-folders-http-only' if compressed else 'native-psb-nested-folders-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -161,7 +167,7 @@ def run(scratch,owned):
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned)],
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,compressed=compressed)],
                 cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except OSError:report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
@@ -178,7 +184,7 @@ def run(scratch,owned):
                 checkpoint(scratch,owned,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),compressed=compressed)
             checkpoint(scratch,owned,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -197,14 +203,14 @@ def run(scratch,owned):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),compressed=compressed)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
 def main():
-    if sys.argv[1:] or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] not in ([],['--compressed']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 PSB_NESTED_FOLDERS acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
@@ -217,7 +223,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='psb-nested-folders-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='psb-nested-folders-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned)
+            report=run(Path(scratch),owned,compressed=sys.argv[1:]==['--compressed'])
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False

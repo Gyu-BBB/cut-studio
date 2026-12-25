@@ -28,7 +28,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--serve')
+    assert mode in ('--fixture','--compressed-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -39,7 +39,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode=='--fixture':
+    if mode in ('--fixture','--compressed-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -387,14 +387,18 @@ def exact_export(raw,*,w=W,h=H,renamed=False,input_wire=False,compression=((0,0,
     return len(raw)
 
 
-def fixture(directory):
-    owned('--fixture',directory)
+def fixture(directory,*,compressed=False):
+    assert type(compressed) is bool
+    owned('--compressed-fixture' if compressed else '--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
-    from qa.guarded_psb_nested_folders_http import EXPECTED
+    from qa.guarded_psb_nested_folders_http import EXPECTED,COMPRESSED_EXPECTED
+    from qa.nested_psb_compression_wire import RAW,PROFILES,CASES
     stage('policy');loopback_ok();reserved_denied()
     subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
                    check=True,timeout=4,stdin=subprocess.DEVNULL)
-    body=build();changed=build(changed=True)
+    profile=PROFILES[-1] if compressed else RAW
+    body=build(compression=profile);changed=build(changed=True,compression=profile)
+    if compressed:assert exact_export(body,input_wire=True,compression=profile)==len(body)
     assert body!=changed and len(body)<=PSB_CAP and len(changed)<=PSB_CAP
     source=directory/'source.psb';source.write_bytes(body);sha=digest(body)
     data=directory/'data';data.mkdir(mode=0o700);route='/api/psb/nested-folders';out='/api/psb/export-nested-folders'
@@ -404,6 +408,19 @@ def fixture(directory):
         assert api.get('/api/health')['ok'] is True
         api.post('/api/save',project(prior));initial=inventory(data)
         stage('preview')
+        if compressed:
+            # Independently bound and verify each complete v2 wire before
+            # entering its read-only preview. The selected mixed profile is
+            # registered only after its exact digest is confirmed.
+            seen=set()
+            for candidate in PROFILES:
+                raw=body if candidate==profile else build(compression=candidate)
+                assert exact_export(raw,input_wire=True,compression=candidate)==len(raw)
+                seen.add(digest(raw))
+                report=api.post(route,raw,409)
+                assert report['report']['issues']==[dict(code='nested_folder_ready',level='notice')]
+                assert report['digest']==digest(raw) and inventory(data)==initial
+            assert len(seen)==3 and set(profile[0])=={0,1,2,3} and {c[1] for c in PROFILES}=={1,2,3}
         report=api.post(route,body,409)
         assert report['report']['issues']==[dict(code='nested_folder_ready',level='notice')]
         assert report['digest']==sha and inventory(data)==initial
@@ -435,9 +452,18 @@ def fixture(directory):
         saved=inventory(data);assert set(saved)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
         assert all(saved[k]==v for k,v in snap.items())
         stage('refusals')
-        for case in ('wrong','concealed','opaque','unclosed','thirdDepth','untagged','wrongOrder','wideLength','pad','fallback'):
-            denied=api.post(route,build(invalid=case),422)
-            assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
+        original_cases=('wrong','concealed','opaque','unclosed','thirdDepth','untagged','wrongOrder','wideLength','pad','fallback')
+        if compressed:
+            for case in (*original_cases,*CASES):
+                raw=build(invalid=case,compression=RAW if case in CASES else profile)
+                for approval in (None,digest(raw)):
+                    denied=api.post(route,raw,422,digest=approval)
+                    assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
+            assert len(original_cases)==10 and len(CASES)==16
+        else:
+            for case in original_cases:
+                denied=api.post(route,build(invalid=case),422)
+                assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
         for old in ('/api/psd/nested-folders','/api/psb/editable-layers'):
             denied=api.post(old,body,422)
             assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
@@ -459,12 +485,12 @@ def fixture(directory):
         assert exact_pixels(data/'media',layers)==ids
         assert source.read_bytes()==body and digest(source.read_bytes())==sha and inventory(data)==saved
     stage('cleanup');stage('accepted')
-    print('PSB_NESTED_FOLDERS HTTP proof: '+json.dumps(EXPECTED,sort_keys=True),flush=True)
+    print('PSB_NESTED_FOLDERS HTTP proof: '+json.dumps(COMPRESSED_EXPECTED if compressed else EXPECTED,sort_keys=True),flush=True)
 
 
 if __name__=='__main__':
     assert len(sys.argv)==3
     mode,directory=sys.argv[1],Path(sys.argv[2])
-    if mode=='--fixture':fixture(directory)
+    if mode in ('--fixture','--compressed-fixture'):fixture(directory,compressed=mode=='--compressed-fixture')
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)
