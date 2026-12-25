@@ -17,6 +17,7 @@ import zlib
 
 import psd_icc
 import psd_layers
+import track_matte
 from psd_export_layers import label_bytes
 from psd_io import HEADER, PSD_MIME
 from srgb_still import NEUTRAL, UNSUPPORTED
@@ -109,22 +110,29 @@ def register(w,h,base,upper,store_media,media):
     profile=psd_icc.srgb()
     with tempfile.TemporaryDirectory(prefix='cut-psd-normal-matte-',dir=media.parent) as temp:
         tmp=Path(temp);stage=tmp/'stage';stage.mkdir(mode=0o700);files=[]
-        def put(index,name,planes):
+        def put(index,name,planes,*,matte=False):
             src=tmp/f'{index}.png'
             psd_layers.image(src,w,h,{'bounds':(0,0,w,h),'opacity':255},planes,profile)
             ident=uuid.uuid4().hex
-            asset=store_media(src,ident,name+'.png',media_dir=stage,source_ext='.png',
+            # Track labels keep the complete PSD name. Registered asset
+            # names must retain the literal .png suffix after server.slug's
+            # 80-character limit: the actual timeline matte resolver relies
+            # on that suffix, not only on the stored file extension.
+            suffix=' matte' if matte else ''
+            stem=name.strip(' .')[:76-len(suffix)].rstrip(' .') or 'Layer'
+            asset=store_media(src,ident,stem+suffix+'.png',media_dir=stage,source_ext='.png',
                 private_png_import=True,preview_timeout=8)
             png,meta=stage/(ident+'.png'),stage/(ident+'.json')
             require(type(asset) is dict and asset.get('id')==ident and asset.get('type')=='image'
                 and asset.get('hasAudio') is False and (asset.get('width'),asset.get('height'))==(w,h)
-                and asset.get('url')=='/media/'+ident and not set(asset)&{'previewFilename','previewUrl'}
+                and asset.get('url')=='/media/'+ident and png_name(asset)
+                and not set(asset)&{'previewFilename','previewUrl'}
                 and png.is_file() and not png.is_symlink() and meta.is_file() and not meta.is_symlink()
                 and png.stat().st_size==src.stat().st_size and png.read_bytes()==src.read_bytes()
                 and 0<meta.stat().st_size<=64*1024)
             row=json.loads(meta.read_text())
             require(type(row) is dict and row.get('filename')==png.name
-                and all(row.get(k)==asset.get(k) for k in ('id','type','hasAudio','width','height','url'))
+                and all(row.get(k)==asset.get(k) for k in ('id','type','hasAudio','width','height','url','name'))
                 and not set(row)&{'previewFilename','previewUrl'})
             files.extend((png.name,meta.name));return asset
         result=[]
@@ -133,7 +141,7 @@ def register(w,h,base,upper,store_media,media):
                    'opacity':row['opacity']/255,'asset':put(i,row['name'],row['planes'])}
             if i:
                 zeros=bytes(w*h)
-                entry['matteAsset']=put(2,row['name']+' matte',{0:zeros,1:zeros,2:zeros,-1:row['planes'][-2]})
+                entry['matteAsset']=put(2,row['name'],{0:zeros,1:zeros,2:zeros,-1:row['planes'][-2]},matte=True)
             result.append(entry)
         require({p.name for p in stage.iterdir()}==set(files))
         linked=[]
@@ -165,6 +173,11 @@ def dispatch_import(handler,store_media,media):
     finally:GATE.release()
 
 
+def png_name(asset):
+    value=asset.get('name')
+    return type(value) is str and value.lower().endswith('.png')
+
+
 def plan(project,frame):
     w,h,fps=(project[k] for k in ('width','height','fps'))
     require(type(frame) is int and frame>=0 and 1<=w*h<=MAX_PIXELS
@@ -183,6 +196,10 @@ def plan(project,frame):
     matte=choices[0]
     require(len({c['assetId'] for c in (base,upper,matte)})==3
         and len(project['clips'])==3 and upper['trackMatte']=={'track':matte_id,'mode':'alpha'})
+    # Use the same registered PNG and entire-target span rules as ordinary
+    # timeline preview/render, not merely present-at-export-frame coverage.
+    refs,source_ids=track_matte.sources(project)
+    require(refs=={matte_id} and source_ids=={upper['id']:matte['assetId']})
     for c in (base,upper,matte):
         require(tracks[c['trackId']]['type']=='visual' and not tracks[c['trackId']].get('role')
             and not tracks[c['trackId']].get('psdRaster') and c['kind']=='image' and (c.get('x'),c.get('y'))==(.5,.5)
@@ -236,7 +253,9 @@ def dispatch_export(handler,validate,read_asset):
     w,h,names,ids,op=plan(validate(req['project']),req['frame'])
     require(GATE.acquire(blocking=False))
     try:
-        base,upper,matte=(decode(*read_asset(i),w,h) for i in ids)
+        sources=[read_asset(i) for i in ids]
+        require(png_name(sources[2][0]))
+        base,upper,matte=(decode(*source,w,h) for source in sources)
         require(not any(matte[k] for k in range(len(matte)) if k%4!=3))
         with tempfile.TemporaryFile(prefix='cut-psd-normal-matte-') as out:
             encode(out,w,h,names,base,upper,matte[3::4],op,psd_icc.srgb())

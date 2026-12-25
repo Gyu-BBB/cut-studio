@@ -27,19 +27,19 @@ def oracle(base,upper,mask,op):
 
 
 def fixture(*,mask=MASK,op=OP,base=BASE,upper=UPPER,bad_merge=False,mode=b'norm',flags=0,count=2,
-             untagged=False,default=0,crop=False):
+             untagged=False,default=0,crop=False,names=('row','row')):
     pixels=W*H
-    def record(raw,blend,opacity,hidden,m=None):
+    def record(raw,blend,opacity,hidden,m=None,*,name):
         keys=[0,1,2,-1];planes=[raw[k::4] for k in range(4)]
         extra=bytes(4)
         if m is not None:
             keys.append(-2);planes.append(m)
             extra=section(struct.pack('>iiiiBBH',0,0,H,W,default,0,0))
-        extra+=bytes(4)+b'\x03row'
+        label=name.encode('ascii');extra+=bytes(4)+bytes((len(label),))+label+bytes((-(len(label)+1))%4)
         bounds=(0,0,H,W-1 if crop and m is not None else W)
         rec=struct.pack('>iiiiH',*bounds,len(keys))+b''.join(struct.pack('>hI',k,pixels+2) for k in keys)
         return rec+b'8BIM'+blend+bytes((opacity,0,hidden,0))+section(extra),b''.join(bytes(2)+p for p in planes)
-    t,tp=record(upper,mode,op,flags,mask);b,bp=record(base,b'norm',255,0)
+    t,tp=record(upper,mode,op,flags,mask,name=names[1]);b,bp=record(base,b'norm',255,0,name=names[0])
     layers=struct.pack('>h',count)+t+b+tp+bp;layers+=bytes(len(layers)%2)
     merged=b''.join(oracle(base[k::4],upper[k::4],mask,op) for k in range(3))
     if bad_merge:merged=bytes((merged[0]^1,))+merged[1:]
@@ -108,16 +108,52 @@ class NormalMatte(unittest.TestCase):
                 self.assertEqual(png(path),((W,H),src,psd_icc.srgb()))
                 self.assertEqual(native.decode(a,path,W,H),src)
             self.assertEqual(len(set(media.iterdir())),7);self.assertEqual(prior.read_bytes(),b'prior')
+    def test_long_layer_label_and_actual_png_matte_name(self):
+        from server import slug
+        names=('B'*80,'U'*80)
+        raw=fixture(names=names)
+        with tempfile.TemporaryDirectory() as t:
+            media=Path(t)/'media';media.mkdir()
+            def store(path,ident,name,**kwargs):
+                return fake_store(path,ident,slug(name),**kwargs)
+            status,result=native.dispatch_import(handler(raw,True,hashlib.sha256(raw).hexdigest()),store,media)
+            self.assertEqual(status,201)
+            base,upper=result['layers']
+            self.assertEqual((base['name'],upper['name']),names)
+            for asset in (base['asset'],upper['asset'],upper['matteAsset']):
+                self.assertTrue(asset['name'].endswith('.png'))
+                self.assertLessEqual(len(asset['name']),80)
+                stored=json.loads((media/(asset['id']+'.json')).read_text())
+                self.assertEqual(stored['name'],asset['name'])
+            self.assertTrue(upper['matteAsset']['name'].endswith(' matte.png'))
+            # Preserve the full PSD track label, rather than truncating it
+            # to match the asset name or dropping the matte suffix.
+            out=io.BytesIO();native.encode(out,W,H,list(names),BASE,UPPER,MASK,OP,psd_icc.srgb())
+            _,_,b,u=native.read(out.getvalue(),3,(str(W),str(H)))
+            self.assertEqual((b['name'],u['name']),names)
+            def bad_store(path,ident,name,**kwargs):
+                return fake_store(path,ident,'missing-extension',**kwargs)
+            before=set(media.iterdir())
+            self.assertEqual(native.dispatch_import(handler(raw,True,hashlib.sha256(raw).hexdigest()),bad_store,media)[0],422)
+            self.assertEqual(set(media.iterdir()),before)
+
     def test_export_plan_preserves_fractional_opacity_and_refuses_shape_changes(self):
         def make():
             tracks=[dict(id=i,name=i,type='visual',muted=i=='matte') for i in ('base','upper','matte')]
-            clips=[dict(NEUTRAL,kind='image',trackId=t['id'],assetId=t['id'],x=.5,y=.5,start=0,duration=4) for t in tracks]
+            clips=[dict(NEUTRAL,id=t['id'],kind='image',trackId=t['id'],assetId=t['id'],x=.5,y=.5,start=0,duration=4) for t in tracks]
             clips[1].update(opacity=OP/255,trackMatte={'mode':'alpha','track':'matte'})
-            return dict(width=W,height=H,fps=30,tracks=tracks,clips=clips)
+            return dict(width=W,height=H,fps=30,tracks=tracks,clips=clips,assets=[dict(id=t['id'],name=t['id']+'.png',width=W,height=H) for t in tracks])
         project=make();self.assertEqual(native.plan(project,1),(W,H,['base','upper'],['base','upper','matte'],OP))
         for field,val in (('opacity',.5),('blendMode','multiply'),('rotation',5),('x',.4),('trackMatte',{'mode':'luma','track':'matte'})):
             project=make();project['clips'][1][field]=val
             with self.assertRaises(ValueError):native.plan(project,1)
+        for changes,frame in (({'duration':1},1),({'start':1,'duration':3},40)):
+            project=make();project['clips'][2].update(changes)
+            with self.assertRaises(ValueError):native.plan(project,frame)
+        project=make();project['assets'][2]['name']='matte-without-png'
+        with self.assertRaises(ValueError):native.plan(project,1)
+        project=make();project['clips'][2]['duration']=5
+        self.assertEqual(native.plan(project,1),(W,H,['base','upper'],['base','upper','matte'],OP))
 
     def test_native_export_handler_and_mutated_matte_rejection(self):
         class Out:
@@ -134,14 +170,22 @@ class NormalMatte(unittest.TestCase):
             self.assertEqual(status,201);base,upper=result['layers']
             items=[base['asset'],upper['asset'],upper['matteAsset']]
             tracks=[dict(id=i,name=i,type='visual',muted=i=='matte') for i in ('base','upper','matte')]
-            clips=[dict(NEUTRAL,kind='image',trackId=t['id'],assetId=a['id'],x=.5,y=.5,start=0,duration=4) for t,a in zip(tracks,items)]
+            clips=[dict(NEUTRAL,id=t['id'],kind='image',trackId=t['id'],assetId=a['id'],x=.5,y=.5,start=0,duration=4) for t,a in zip(tracks,items)]
             clips[1].update(opacity=OP/255,trackMatte={'mode':'alpha','track':'matte'})
-            project=dict(width=W,height=H,fps=30,tracks=tracks,clips=clips)
+            project=dict(width=W,height=H,fps=30,tracks=tracks,clips=clips,assets=items)
             lookup={a['id']:a for a in items}
             read=lambda aid:(lookup[aid],media/(aid+'.png'))
             out=Out(project);native.dispatch_export(out,lambda p:p,read)
             self.assertEqual(out.status,200)
             self.assertEqual(out.wfile.getvalue()[-3*W*H:],raw[-3*W*H:])
+            # The validated metadata must also agree with the actual asset
+            # read at export, even if the name changed since validation.
+            def changed_name(aid):
+                asset,path=read(aid)
+                return ({**asset,'name':'no-longer-png'},path) if aid==items[2]['id'] else (asset,path)
+            out=Out(project)
+            with self.assertRaises(ValueError):native.dispatch_export(out,lambda p:p,changed_name)
+            self.assertIsNone(out.status);self.assertEqual(out.wfile.getvalue(),b'')
             path=read(items[2]['id'])[1];path.unlink()
             import psd_layers
             psd_layers.image(path,W,H,dict(bounds=(0,0,W,H),opacity=255),
