@@ -35,3 +35,18 @@ No generalized Photoshop host, browser pixel parity, arbitrary PSD masks,
 mask pixel painting, or expanded MCP coverage are claimed. Replacement of the
 matte can be verified via native project data before a later actual browser
 interaction test.
+
+Approved quiet isolated native HTTP witness (exact disposable worktree only):
+
+    CUT_STUDIO_QA_GUARDED_PSD_POSITIONED_MASK_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_positioned_mask_http
+
+The independent 720p source is authored for both outside defaults, with exact
+original source and cropped mask data, three input documents including a changed
+matte, and independently computed opaque RGB. The native witness saves and
+reopens the two defaults and a project-data replacement matte/opacity/target-name
+edit; checks actual native PSD output with a separate wire parser and reimports
+the edited export. Printable punctuation/dot labels are checked separately from
+safe display-derived registered PNG names. Malformed untrimmed and control
+labels, contradictory label encodings, mask extents, hidden source and invalid
+exports must leave the owned inventory unchanged. There is no browser UI or
+general Photoshop host assertion.
