@@ -28,7 +28,7 @@ FRAMES=24000
 RATE=48000
 ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-migration/copy'}
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
-ALLOWLIST_SHA='1d6027d511dbbdb5185f3a391e9c91ffa566b50e039d790b9f52d3b7b0788ad8'
+ALLOWLIST_SHA='6a918cd74d727246e52aa1e376cc1afa36d5d59bc3d6cb2d909273ab3be91e5a'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
 MAC_CF_ENV='__CF_USER_TEXT_ENCODING'
 
@@ -102,7 +102,7 @@ def boundary():
          and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
-         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-aaf-prfpset-integrated-191'
+         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-psb-floor-integrated-193'
          and Path.cwd()==SOURCE and 'site' not in sys.modules)
     expected=startup_environment(os.environ,os.geteuid())
     os.environ.pop(MAC_CF_ENV,None)

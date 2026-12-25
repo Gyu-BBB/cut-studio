@@ -8,7 +8,7 @@ import stat
 import sys
 import types
 
-ROOT=Path('/private/tmp/cut-offline-macos-floor-190')
+ROOT=Path('/private/tmp/cut-psb-floor-integrated-193')
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 MODE='CUT_STUDIO_QA_MACOS_FLOOR_DATA'
 APPROVE='--approve-fixed-macos-floor-data'

@@ -128,7 +128,7 @@ reference refusal and source/tool immutability. No OS sandbox or actual
 browser XML DOM/host equivalence is asserted.
 
 After separate review and approval, use the exact isolated checkout
-`/private/tmp/cut-aaf-prfpset-integrated-191`, existing resource/idle gates,
+`/private/tmp/cut-psb-floor-integrated-193`, existing resource/idle gates,
 fixed trusted CPython 3.13.3 `-I -S -B`, environment
 `PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_PRFPSET_REFERENCE_DATA=1`
 and argument `--approve-fixed-prfpset-reference-data`. Source pins and
@@ -178,7 +178,7 @@ Premiere, effect application or operating-system containment. The normal
 regression suite only runs pure mocked tests.
 
 After separate review and approval, use the exact isolated checkout
-`/private/tmp/cut-aaf-prfpset-integrated-191`, existing resource/idle gates,
+`/private/tmp/cut-psb-floor-integrated-193`, existing resource/idle gates,
 fixed trusted CPython 3.13.3 `-I -S -B`, environment
 `PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_PRFPSET_MCP_REFERENCE_DATA=1`
 and argument `--approve-fixed-prfpset-mcp-reference-data`. No guard bypass or

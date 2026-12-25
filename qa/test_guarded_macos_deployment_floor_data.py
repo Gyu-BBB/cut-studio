@@ -1,11 +1,13 @@
 """Pure in-memory witness shape/independent expected oracle, no main or audit."""
 import unittest
+from pathlib import Path
 from qa import guarded_macos_deployment_floor_data as witness
 from qa import offline_macos_deployment_floor as product
 
 
 class FixedFloorWitness(unittest.TestCase):
     def test_fixed_oracle_and_no_runtime_claim(self):
+        self.assertEqual(witness.ROOT,Path("/private/tmp/cut-psb-floor-integrated-193"))
         proof=witness.observe(product)
         self.assertEqual(proof,witness.EXPECTED)
         self.assertEqual(proof['maximumFloor'],'13.3.1')

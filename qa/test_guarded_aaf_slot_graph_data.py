@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class FixedSlotGraphGuard(unittest.TestCase):
     def test_exact_source_contract(self):
-        self.assertEqual(guard.FIXED_ROOT,Path('/private/tmp/cut-aaf-prfpset-integrated-191'))
+        self.assertEqual(guard.FIXED_ROOT,Path('/private/tmp/cut-psb-floor-integrated-193'))
         self.assertEqual(guard.PREFIX,prior.PREFIX)
         self.assertEqual(set(guard.PINS),{'aaf_inspect.py','aaf_stereo.py','aaf_export.py',
             'aaf_relink.py','aaf_gain.py','qa/test_aaf_slot_state_loss.py','qa/test_aaf_paired_descriptor_loss.py'})
@@ -26,7 +26,7 @@ class FixedSlotGraphGuard(unittest.TestCase):
         for name in ('need','sha','stamp','startup_environment','read_bound'):
             self.assertEqual(inspect.getsource(getattr(guard,name)),inspect.getsource(getattr(prior,name)))
         before=inspect.getsource(prior.boundary)
-        old="SOURCE==Path('/private/tmp/cut-aaf-prfpset-integrated-191')"
+        old="SOURCE==Path('/private/tmp/cut-psb-floor-integrated-193')"
         self.assertEqual(before.count(old),1)
         self.assertEqual(before.replace(old,'SOURCE==FIXED_ROOT',1),inspect.getsource(guard.boundary))
         self.assertEqual(guard.startup_environment(guard.ENV,1),guard.ENV)
