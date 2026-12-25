@@ -92,7 +92,11 @@ agree on timeline placement, trim, duration and exact source URI label and
 metadata. Every self/peer link must reciprocate with correct media type,
 track and clip ordinal; rewritten incidental IDs or file-reference order
 do not affect a matching result. Optional point markers and descriptive
-labels are compared. Audio edits not exactly paired, extra tracks,
+labels are compared. An authored outer project-wrapper name is compared
+separately (including present versus absent), without returning the label.
+A direct root sequence and an unnamed project wrapper are equivalent;
+incidental wrapper IDs remain ignored. The default picture-only projection
+is unchanged. Audio edits not exactly paired, extra tracks,
 transitions, filters/gains, unknown fields, unsafe URI/DTD, unavailable
 references or contradictory geometry are refused, not silently omitted.
 

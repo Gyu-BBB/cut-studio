@@ -135,6 +135,26 @@ class LinkedAvComparison(unittest.TestCase):
                 for edge in reversed(edges):c.append(edge)
         self.assertTrue(linked.compare(BASE,edited(change))['allComparedMetadataMatches'])
 
+    def test_authored_project_wrapper_label_is_compared_privately(self):
+        def wrapped(name):
+            root=ET.fromstring(BASE);sequence=root.find('sequence');root.remove(sequence)
+            wrapper=element(root,'project',id='project-independent')
+            if name is not None:element(wrapper,'name',name)
+            element(wrapper,'children').append(sequence)
+            return ET.tostring(root,encoding='unicode')
+        name='private authored project wrapper'
+        canonical=wrapped(None);named=wrapped(name)
+        self.assertTrue(linked.compare(BASE,canonical)['allComparedMetadataMatches'])
+        self.assertTrue(linked.compare(named,named)['projectWrapperLabelMatches'])
+        for a,b in ((BASE,named),(named,canonical),(named,wrapped(name+' changed'))):
+            report=linked.compare(a,b)
+            self.assertFalse(report['projectWrapperLabelMatches'])
+            self.assertFalse(report['allComparedMetadataMatches'])
+            self.assertTrue(report['sequenceFormatMatches'])
+            self.assertNotIn(name,json.dumps(report))
+        # Invalid blank names are outside the inherited XML grammar.
+        with self.assertRaises(ValueError):linked.compare(BASE,wrapped(' '))
+
     def test_valid_changes_detected_without_paths_or_labels(self):
         def pair_trim(root):
             for kind in ('video','audio'):

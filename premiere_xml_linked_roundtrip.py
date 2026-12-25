@@ -32,6 +32,10 @@ def _av_file(node,fps,dimensions):
 def project(text):
     """Private exact projection with path labels, never returned publicly."""
     root=_parse(text);seq=_sequence(root)
+    # A direct sequence and unnamed project wrapper are equivalent, but
+    # an authored wrapper label is separate metadata and must compare.
+    wrapper=root.find('project')
+    wrapper_name=_label(wrapper.find('name')) if wrapper is not None and wrapper.find('name') is not None else None
     _shape(seq,('name','duration','rate','timecode','media'),repeated=('marker',),attrs=('id',))
     if 'id' in seq.attrib:_identity(seq)
     name=_label(seq.find('name'));fps=_rate(seq.find('rate'))
@@ -108,7 +112,7 @@ def project(text):
     _require(len(markers)<=MAX_MARKERS)
     # Compare canonical track/timing order, not incidental XML IDs or child
     # declaration order. The exact reciprocal graph was already validated.
-    return {'format':(name,w,h,fps,origin,*audio_fmt,channels),'duration':duration,
+    return {'format':(name,w,h,fps,origin,*audio_fmt,channels),'duration':duration,'wrapperLabel':wrapper_name,
             'tracks':tuple(track_state[k] for k in ('video','audio')),
             'videoTiming':tuple(row[:4] for row in rows['video']),
             'audioTiming':tuple(row[:4] for row in rows['audio']),
@@ -122,7 +126,7 @@ def project(text):
 def compare(before,after):
     a,b=project(before),project(after)
     fields={'sequenceFormatMatches':'format','sequenceDurationMatches':'duration',
-            'trackLayoutMatches':'tracks','pictureCutTimingMatches':'videoTiming',
+            'projectWrapperLabelMatches':'wrapperLabel','trackLayoutMatches':'tracks','pictureCutTimingMatches':'videoTiming',
             'audioCutTimingMatches':'audioTiming','pictureSourceAssignmentsMatch':'videoAssignments',
             'audioSourceAssignmentsMatch':'audioAssignments','linkedPairTimingMatches':'pairGeometry',
             'sourceMetadataMatches':'sources','pointMarkersMatch':'points'}
