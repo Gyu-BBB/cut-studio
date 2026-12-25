@@ -16,6 +16,24 @@ def transcript(value):
 
 
 class FolderMoveWitness(unittest.TestCase):
+    def legacy_nested_run_source(self,source):
+        # Undo only the five exact mode-selection edits (one signature,
+        # stage label, command selector and two evidence-parser calls).
+        # Everything else must remain byte-for-byte equal to the move guard.
+        replacements=(
+            ('def run(scratch,owned,*,standard_order=False):',
+             'def run(scratch,owned):',1),
+            ("'stage':'native-psd-standard-nested-folders-http-only' if standard_order else 'native-psd-nested-folders-http-only'",
+             "'stage':'native-psd-nested-folders-http-only'",1),
+            ('*command(owned,standard_order=standard_order)', '*command(owned)',1),
+            ("diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order)",
+             "diagnostic(out.read(runner.CAP).decode(errors='replace'))",2),
+        )
+        for before,after,count in replacements:
+            self.assertEqual(source.count(before),count,before)
+            source=source.replace(before,after,count)
+        return source
+
     def test_guard_scope_and_evidence(self):
         self.assertEqual(guard.diagnostic(transcript(guard.EXPECTED))['proof'],guard.EXPECTED)
         for k in ('browserVerified','editorCallbackVerified','renderVerified','adobeHostVerified','mcpVerified'):
@@ -27,9 +45,23 @@ class FolderMoveWitness(unittest.TestCase):
         self.assertEqual(guard.runner,old.runner)
         # Identical guarded runtime limits and ownership/kernel checks.
         import inspect
-        for f in ('quiet','owned_sizes','checkpoint','run'):
-            left=inspect.getsource(getattr(guard,f)).replace('native-psd-folder-move-http-only','native-psd-nested-folders-http-only')
-            self.assertEqual(left,inspect.getsource(getattr(old,f)))
+        for f in ('quiet','owned_sizes','checkpoint'):
+            self.assertEqual(inspect.getsource(getattr(guard,f)),inspect.getsource(getattr(old,f)))
+        move_run=inspect.getsource(guard.run)
+        self.assertEqual(move_run.count("'stage':'native-psd-folder-move-http-only'"),1)
+        left=move_run.replace("'stage':'native-psd-folder-move-http-only'","'stage':'native-psd-nested-folders-http-only'",1)
+        nested_run=inspect.getsource(old.run)
+        self.assertEqual(left,self.legacy_nested_run_source(nested_run))
+        # The narrow inverse must not conceal changes to resource or cleanup checks.
+        for before,after in (("runner.WALL:","runner.WALL*2:"),
+                             ("checkpoint(scratch,owned,'child-active',proc.pid)","pass"),
+                             ("runner.cleanup(proc,group)","True")):
+            self.assertEqual(nested_run.count(before),1)
+            changed=nested_run.replace(before,after,1)
+            with self.assertRaises(AssertionError):
+                self.assertEqual(left,self.legacy_nested_run_source(changed))
+        with self.assertRaises(AssertionError):
+            self.legacy_nested_run_source(nested_run.replace('*,standard_order=False','',1))
         env=guard.environment(root);self.assertEqual(set(env),set(old.environment(root))-{old.OPT}|{guard.OPT})
         for k in ('CUT_STUDIO_DATA','PYTHONPATH','DYLD_LIBRARY_PATH','HTTP_PROXY'):self.assertNotIn(k,env)
 
