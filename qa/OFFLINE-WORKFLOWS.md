@@ -277,3 +277,42 @@ Frameworks 등이 필요할 수 있음), ARM64 누락 및 nonfree 플래그를
 자체 라이선스 출력도 재배포할 수 없음을 명시합니다. 이 번들
 바이너리를 배포하지 않으며, 기존 로컬 실행 성공만으로 QA-04를
 완료 처리하지 않습니다.
+
+## Portable source archive manifest and HTML dependency floor
+
+The source-only v1/v2 archive integrity checker and builder now reject names
+which collide after Unicode normalization and case-folding, even on a
+case-sensitive build volume (commonly case-insensitive target macOS volumes
+otherwise disagree). This occurs before creating a destination or archive. ZIP
+member names which the ZIP parser truncates (e.g. embedded NUL) are also
+refused. The manifest parser rejects duplicate keys at every JSON nesting
+level, and the revision must be an actual lowercase hexadecimal string, not
+a numeric value coerced into one. No archive format identifier or existing
+valid source digest has changed; this is a fail-closed integrity check, not a
+publisher signature or authentication of the source.
+
+For v2, actual local script `src` and stylesheet `link href` dependencies
+declared in each included static HTML page must have matching exact packaged
+members. The checker parses source HTML without loading a browser or executing
+any script. Absolute local `/...`, page-relative `./...` and plain local names
+are supported; query/fragment cache hints don't change the required member.
+External, traversal/unsupported paths, missing or ambiguous script/stylesheet
+references refuse. This closes the specific case where a missing JS/CSS was
+removed and the remaining archive digests recomputed, yet `check`/`install`
+previously treated the archive as complete. v1 remains readable without this
+new page-closure floor. The check is deliberately limited to actual HTML
+references, not every optional server route name, dynamic JavaScript import,
+CSS URL, package import, runtime dependency or full UI behavior. At .180,
+`icon.svg` and `timeline.css` are stale optional server allowlist entries not
+referenced by any included HTML, and are not used to invent a missing asset.
+All seven committed static HTML pages pass the new source-only lint.
+
+Nine synthetic source-package unit tests passed, including valid v1/v2,
+rehashed missing required assets, duplicate top-level/nested manifest keys,
+case-equivalent names at check/install/build, embedded NUL aliases, invalid
+revision type, nonlocal/ambiguous HTML references, and existing native helper
+scope. These tests create only tiny synthetic source archive fixtures in their
+own temporary directories; no private offline package, runtime, application,
+SDK, browser or media execution/installation occurred. QA-04 remains partial:
+clean-Mac installation, actual independent interactive runtime, SDK import and
+redistributable license provenance are separate unresolved acceptance gates.

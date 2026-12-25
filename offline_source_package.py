@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 from pathlib import Path
@@ -11,7 +12,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import unicodedata
 import zipfile
+from urllib.parse import urlsplit
 
 LEGACY_FORMAT='cut-studio-offline-source-v1'
 FORMAT='cut-studio-offline-source-v2'
@@ -128,6 +131,69 @@ def required_sources(format_id,names):
     return required
 
 
+def portable_name(name):
+    # The source ZIP installs on common case- and normalization-insensitive
+    # macOS volumes, independent of the build host's filesystem semantics.
+    return unicodedata.normalize('NFD',name).casefold()
+
+
+def portable_inventory(names):
+    seen=set()
+    for name in names:
+        key=portable_name(name)
+        if key in seen:raise ValueError('Source archive contains colliding portable names.')
+        seen.add(key)
+
+
+def unique_manifest_fields(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:raise ValueError('Source manifest contains duplicate fields.')
+        result[key]=value
+    return result
+
+
+class LocalPageReferences(HTMLParser):
+    """Static dependency floor, not browser execution or JS import discovery."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True);self.required=set()
+
+    def handle_starttag(self,tag,attrs):
+        if tag not in ('script','link'):return
+        values={}
+        relevant={'src'} if tag=='script' else {'rel','href'}
+        for key,value in attrs:
+            if key not in relevant:continue
+            if key in values:raise ValueError('Ambiguous source HTML asset reference.')
+            values[key]=value
+        if tag=='script':
+            if 'src' not in values:return  # inline script, not a separate asset
+            url=values['src'];extension='.js'
+        else:
+            if 'stylesheet' not in (values.get('rel') or '').lower().split():return
+            url=values.get('href');extension='.css'
+        if not isinstance(url,str) or not url or url!=url.strip() or any(ord(ch)<32 or ord(ch)==127 for ch in url):
+            raise ValueError('Invalid source HTML asset reference.')
+        parsed=urlsplit(url)
+        if parsed.scheme or parsed.netloc:raise ValueError('Source HTML requires a nonlocal asset.')
+        name=parsed.path
+        if name.startswith('./'):name=name[2:]
+        elif name.startswith('/'):name=name[1:]
+        member='static/'+name
+        if not safe_name(member) or not name.endswith(extension):raise ValueError('Unsupported source HTML asset reference.')
+        self.required.add(member)
+
+
+def check_page_references(files,format_id):
+    # Keep legacy v1 readable. v2 closure covers actual script/stylesheet
+    # references, not every optional server route or dynamically loaded asset.
+    if format_id!=FORMAT:return
+    for name,body in files.items():
+        if not name.startswith('static/') or not name.endswith('.html'):continue
+        parser=LocalPageReferences();parser.feed(body.decode('utf-8'));parser.close()
+        if not parser.required<=files.keys():raise ValueError('Source HTML references a missing local script or stylesheet.')
+
+
 def run_git(root,*args):
     return subprocess.run(['git','-C',str(root),*args],capture_output=True,check=True,timeout=10).stdout
 
@@ -164,6 +230,8 @@ def build(root,target):
             raise ValueError('Source tree exceeds deployment limits.')
         files[name]=data
     files[README]=TEXT
+    portable_inventory((*files,MANIFEST))
+    check_page_references(files,FORMAT)
     if not required_sources(FORMAT,files)<=files.keys() or GUARD not in files[LAUNCHER]:
         raise ValueError('This committed tree lacks a required portable source, native helper or offline-only launcher guard.')
     manifest={'format':FORMAT,'revision':revision,'files':{k:sha(v) for k,v in files.items()}}
@@ -203,9 +271,10 @@ def _checked_zip(source):
         if not 1<=len(infos)<=MAX_ENTRIES or sum(i.file_size for i in infos)>MAX_TOTAL:
             raise ValueError('Archive exceeds deployment limits.')
         files={}
+        portable_inventory(entry.filename for entry in infos)
         for entry in infos:
             name=entry.filename
-            if ((name!=MANIFEST and not safe_name(name)) or name in files or entry.is_dir()
+            if ((name!=MANIFEST and not safe_name(name)) or entry.orig_filename!=name or name in files or entry.is_dir()
                     or stat.S_IFMT(entry.external_attr>>16)!=stat.S_IFREG
                     or not 0<entry.file_size<=MAX_FILE or entry.flag_bits&1
                     or entry.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)):
@@ -213,14 +282,15 @@ def _checked_zip(source):
             files[name]=z.read(entry)
     if not CORE|{MANIFEST}<=files.keys() or GUARD not in files[LAUNCHER]:
         raise ValueError('Required portable source or offline guard is missing.')
-    manifest=json.loads(files[MANIFEST].decode('utf-8'))
+    manifest=json.loads(files[MANIFEST].decode('utf-8'),object_pairs_hook=unique_manifest_fields)
     if (type(manifest) is not dict or set(manifest)!={'format','revision','files'}
             or manifest['format'] not in (LEGACY_FORMAT,FORMAT)
             or not required_sources(manifest['format'],files)<=files.keys()
             or manifest['format']==LEGACY_FORMAT and any(n.startswith('native/') for n in files)
-            or not re.fullmatch(r'[a-f0-9]{40,64}',str(manifest['revision']))
+            or type(manifest['revision']) is not str or not re.fullmatch(r'[a-f0-9]{40,64}',manifest['revision'])
             or manifest['files']!={name:sha(data) for name,data in files.items() if name!=MANIFEST}):
         raise ValueError('Source and deployment manifest do not match.')
+    check_page_references(files,manifest['format'])
     return manifest,files
 
 

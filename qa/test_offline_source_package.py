@@ -5,6 +5,7 @@ import stat
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 import offline_source_package as package
 
@@ -17,11 +18,11 @@ class OfflineSourceContract(unittest.TestCase):
         self.files={name:b'fixture' for name in package.required_sources(package.FORMAT,{})}
         self.files[package.LAUNCHER]=b'#!/bin/zsh\n'+package.GUARD+b'\n'
 
-    def archive(self,files,format_id=package.FORMAT,symlink=None):
+    def archive(self,files,format_id=package.FORMAT,symlink=None,manifest_bytes=None):
         output=self.root/'fixture.zip'
         metadata={'format':format_id,'revision':'a'*40,
                   'files':{k:package.sha(v) for k,v in files.items()}}
-        members={**files,package.MANIFEST:json.dumps(metadata).encode()}
+        members={**files,package.MANIFEST:json.dumps(metadata).encode() if manifest_bytes is None else manifest_bytes}
         with zipfile.ZipFile(output,'w') as target:
             for name,body in members.items():
                 info=zipfile.ZipInfo(name)
@@ -83,6 +84,59 @@ class OfflineSourceContract(unittest.TestCase):
                 files={k:v for k,v in good.items() if k!=missing}
                 with self.assertRaises(ValueError):
                     package.checked(self.archive(files))
+
+    def test_manifest_duplicate_fields_and_nonstring_revision_refused(self):
+        files=self.files;metadata={'format':package.FORMAT,'revision':'a'*40,'files':{k:package.sha(v) for k,v in files.items()}}
+        raw=json.dumps(metadata).encode();first=next(iter(files));key=json.dumps(first).encode();value=json.dumps(package.sha(files[first])).encode()
+        nested=raw.replace(b'"files": {',b'"files": {'+key+b': '+value+b', ',1)
+        for corrupt in (raw[:-1]+b', "revision": "'+b'a'*40+b'"}',nested,
+                        json.dumps({**metadata,'revision':int('1'*40)}).encode()):
+            with self.subTest(corrupt=corrupt[:24]),self.assertRaises(ValueError):
+                package.install(self.archive(files,manifest_bytes=corrupt),self.root/'refuse')
+            self.assertFalse((self.root/'refuse').exists())
+
+    def test_portable_case_collision_refused_before_install_or_build(self):
+        for a,b in (('static/asset.js','static/ASSET.js'),('Alpha.py','alpha.py')):
+            files={**self.files,a:b'fixture',b:b'fixture'}
+            with self.subTest(a=a),self.assertRaises(ValueError):package.install(self.archive(files),self.root/'refuse')
+            self.assertFalse((self.root/'refuse').exists())
+            with patch.object(package,'tracked_sources',return_value=iter(['a'*40,*files.items()])),self.assertRaises(ValueError):
+                package.build(self.root,self.root/'rejected.zip')
+            self.assertFalse((self.root/'rejected.zip').exists())
+        old={name:self.files[name] for name in package.CORE}
+        with self.assertRaises(ValueError):package.checked(self.archive({**old,'static/a.js':b'a','static/A.js':b'b'},package.LEGACY_FORMAT))
+
+    def test_zip_embedded_nul_name_refused_even_if_truncated_name_has_digest(self):
+        # zipfile exposes a normalized filename truncated at NUL; the raw
+        # member name must not be silently interpreted as the valid alias.
+        files={**self.files,'static/main.jsX':b'fixture'}
+        expected={**self.files,'static/main.js':b'fixture'}
+        manifest=json.dumps({'format':package.FORMAT,'revision':'a'*40,
+                             'files':{k:package.sha(v) for k,v in expected.items()}}).encode()
+        raw=self.archive(files,manifest_bytes=manifest).read_bytes()
+        self.assertEqual(raw.count(b'static/main.jsX'),2)
+        corrupted=raw.replace(b'static/main.jsX',b'static/main.js\x00')
+        with self.assertRaises(ValueError):package.checked_bytes(corrupted)
+
+    def test_actual_local_html_script_and_stylesheet_floor(self):
+        files={**self.files,'static/index.html':b'<link rel="stylesheet" href="/style.css"><script defer src="./main.js?v=1"></script>',
+               'static/workbench.html':b'<script src="tool.js"></script><script>/* inline */</script>',
+               'static/style.css':b'body{}','static/main.js':b'// main','static/tool.js':b'// tool'}
+        package.checked(self.archive(files))
+        for missing in ('static/style.css','static/main.js','static/tool.js'):
+            bad={k:v for k,v in files.items() if k!=missing}
+            # Recomputed manifest is still not proof of complete page assets.
+            with self.subTest(missing=missing),self.assertRaises(ValueError):package.install(self.archive(bad),self.root/'refuse')
+            self.assertFalse((self.root/'refuse').exists())
+        broken={k:v for k,v in files.items() if k!='static/main.js'}
+        with patch.object(package,'tracked_sources',return_value=iter(['a'*40,*broken.items()])),self.assertRaises(ValueError):
+            package.build(self.root,self.root/'broken.zip')
+        self.assertFalse((self.root/'broken.zip').exists())
+        for html in (b'<script src="https://example.invalid/main.js"></script>',b'<script src="../main.js"></script>',
+                     b'<script src="main.js" src="tool.js"></script>',b'<link rel="stylesheet">'):
+            with self.assertRaises(ValueError):package.checked(self.archive({**files,'static/index.html':html}))
+        old={name:self.files[name] for name in package.CORE}
+        package.checked(self.archive(old,package.LEGACY_FORMAT))
 
     def test_native_allowlist_rejects_binary_unknown_nested_and_traversal(self):
         dest=self.root/'refuse'
