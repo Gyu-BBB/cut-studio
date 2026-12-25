@@ -102,3 +102,36 @@ HTTP sentinels are intentionally nonplayable and cannot prove that path;
 the network-only client/server profile is not an authorization to add native
 media execution. The actual HTTP, browser, decoder, SDK, MCP and host checks
 remain pending; no guard or execution policy is changed by this contract.
+
+## Adopted independent measured-source data lane
+
+The new read-free `qa/otio_origin_adopted_data_contract.py` adopts the same
+fixed successful explicit-VUI FCPXML synthetic source receipt and exact raw
+probe/source/PCM predicates, without rerunning FFprobe. It independently
+authors a 25fps silent picture timeline at NDF frame 91357, with three
+relative cuts (record 2,10,23; trim 12,53,93; length 5,9,7), three gaps
+and 30 relative frames. The final cut ends at measured source frame 100.
+The native validator, native serializer and matching preflight are exercised
+using isolated read/probe adapters; exact source URL, native marker,
+record/trim ranges, available source range, in-memory JSON revalidation and
+export/reimport are compared with an independent wire oracle. The legacy
+zero, missing and null origin profiles retain their zero-start output.
+Four malformed input clocks, an invalid sequence end and three AAF-binding
+handoff operations must refuse before media lookup/probe as applicable.
+Source data and project data remain unchanged.
+
+The separate `guarded_otio_origin_adopted_data.py` candidate has the exact
+same five successful evidence file pins, descriptor rules, fixed owned
+inventory, root, CPython startup/prefix and read-only trusted-source audit
+boundary as the prior FCPXML data guard. It pins its own exact 416-source
+manifest (411 root Python/VERSION plus five proof files). Separately reviewed
+execution may use the exact fixed root `/private/tmp/cut-otio-ndf-adopted-187`,
+existing resource and input-idle checks, exact trusted CPython `-I -S -B`,
+`CUT_STUDIO_QA_OTIO_ORIGIN_ADOPTED_DATA=1`, and
+`--approve-fixed-adopted-otio-data`, within the same narrow process wrapper.
+Tests use only independent synthetic sentinel bytes and mocked pins; they do
+not read the retained evidence. This prospective data-only lane does not
+verify a live probe, actual registration, disk save/reopen, HTTP listener,
+renderer, SDK, OS sandbox, MCP or external editor host. It adds no launch to
+the normal regression suite. Prior FCPXML/AUD/MOGRT exact integrated pins
+must be rebound after any future release integration.
