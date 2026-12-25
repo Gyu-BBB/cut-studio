@@ -33,3 +33,15 @@ exact tracks is disabled pending copy semantics.
 This is an independently tested native data-only raster subset; no general
 Photoshop/PSB host, arbitrary externally authored documents, browser render
 parity, or expanded MCP coverage are claimed.
+
+Approved quiet isolated native HTTP witness (exact disposable worktree only):
+
+    CUT_STUDIO_QA_GUARDED_PSD_ORDINARY_EXACT_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_ordinary_exact_http
+
+The independent synthetic 720p source uses mixed RAW/RLE layer planes, a
+PackBits merged RGB stream, standard top-down records, zero-alpha authored
+crop borders, and an 80-character track name. The native proof checks all
+registered source pixels, save/reopen and a data-only opacity edit, canonical
+raw export with separate binary parser, reimport of that edited output, and
+malformed compression/refusal inventory invariance. It does not exercise a
+browser UI or media playback.
