@@ -152,10 +152,14 @@
   // raster profile. It never moves the mandatory loose base or modifies
   // folderPath, source clips, asset references, or unrelated tracks.
   function nestedFolderMovePlan(project,folderId,direction){
+    if(!project||typeof project!=='object'||project.stillWorkingColor||project.trackAdjustment||project.trackColorAdjustment||
+      !Number.isInteger(project.width)||!Number.isInteger(project.height)||project.width<1||project.height<1)return null;
     const tracks=project.tracks,clips=project.clips;
     if(!Array.isArray(tracks)||!Array.isArray(clips)||![-1,1].includes(direction)||
       tracks.length<3||tracks.length>5||clips.length!==tracks.length||
-      new Set(tracks.map(t=>t.id)).size!==tracks.length)return null;
+      tracks.some(t=>!t||typeof t.id!=='string'||!t.id)||
+      clips.some(c=>!c||typeof c.id!=='string'||!c.id)||
+      new Set(tracks.map(t=>t.id)).size!==tracks.length||new Set(clips.map(c=>c.id)).size!==clips.length)return null;
     if(!tracks.every(t=>t.type==='visual'&&!t.role&&!t.muted&&nestedPsdTrack(t)&&nestedPsdNameOK(t.name)&&
       Object.keys(t.psdRaster).sort().join(',')==='bounds,folderPath'&&
       Array.isArray(t.psdRaster.bounds)&&t.psdRaster.bounds.length===4&&
@@ -169,10 +173,22 @@
     if(paths[0].length||Math.max(...paths.map(p=>p.length))!==2||
       tracks[0].psdRaster.bounds.join(',')!==[0,0,project.width,project.height].join(',')||
       !nestedTrackLayoutOK(tracks))return null;
+    // Mirror native.plan's neutral still metadata. This remains a topology
+    // edit, not a source-pixel or selected-frame export validator.
+    const neutral={scale:1,rotation:0,brightness:0,contrast:1,saturation:1,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,
+      maskShape:'none',fadeIn:0,fadeOut:0,maskFeather:0,maskInvert:false,endX:null,endY:null};
+    const unsupported=['effects','transition','motionKeys','transformKeys','maskCompound','maskKeys','maskSimilarity',
+      'maskFrameEdits','frei0rStillInvert','frei0rVideoInvert','trackMatte','stabilization','layerShadow','layerOutline','layerGloss',
+      'stampDocument','linkedSource','fillDocument','brushDocument','vectorDocument','regionDocument',
+      'lutId','ratePercent','reverseVideo','speedCurve','frameInterpolation','maskPath','sourceIn'];
+    const present=v=>Array.isArray(v)?v.length>0:v&&typeof v==='object'?Object.keys(v).length>0:!!v;
     const byTrack=new Map();
     for(const c of clips){
       if(c.kind!=='image'||!tracks.some(t=>t.id===c.trackId)||byTrack.has(c.trackId)||
-         typeof c.assetId!=='string'||!Number.isFinite(c.opacity))return null;
+         typeof c.assetId!=='string'||!c.assetId||!Number.isFinite(c.opacity)||c.opacity<=0||c.opacity>1||
+         Math.abs(Math.round(c.opacity*255)/255-c.opacity)>1e-10||c.x!==.5||c.y!==.5||
+         Object.entries(neutral).some(([k,v])=>Object.hasOwn(c,k)&&c[k]!==v)||
+         unsupported.some(k=>present(c[k]))||(c.blendMode!=null&&c.blendMode!=='normal')||c.freezeAt!=null)return null;
       byTrack.set(c.trackId,c);
     }
     if(new Set(clips.map(c=>c.assetId)).size!==clips.length||byTrack.get(tracks[0].id)?.opacity!==1)return null;
@@ -255,10 +271,10 @@
             const button=el('button','psd-folder-shift',tr(direction===1?'위로':'아래로'));
             button.type='button';button.dataset.psdFolderMove=folder.id;button.dataset.direction=String(direction);
             const caption=tr(message,folder.name);button.setAttribute('aria-label',caption);button.title=caption;
-            const snapshot=project,order=project.tracks.slice(),snapshotPlan=nestedFolderMovePlan(project,folder.id,direction);
+            const snapshot=project,rev=revision,order=project.tracks.slice(),snapshotPlan=nestedFolderMovePlan(project,folder.id,direction);
             button.disabled=!snapshotPlan;
             button.addEventListener('click',()=>{
-              if(button.disabled||!layerDialog.open||project!==snapshot||
+              if(button.disabled||!layerDialog.open||project!==snapshot||revision!==rev||
                 project.tracks.length!==order.length||order.some((track,i)=>track!==project.tracks[i]))return;
               const next=nestedFolderMovePlan(project,folder.id,direction);
               if(!next||next.some((track,i)=>track!==snapshotPlan[i]))return;

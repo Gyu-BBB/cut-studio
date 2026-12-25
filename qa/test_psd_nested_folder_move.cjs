@@ -20,10 +20,10 @@ const outer=node('outer'),inner=node('inner',true),sibling=node('sibling');
 const track=(id,folderPath)=>({id,name:id,type:'visual',psdRaster:{folderPath:structuredClone(folderPath),bounds:[0,0,6,4]}});
 function graph(){
   const tracks=[track('base',[]),track('lower',[outer]),track('leaf',[outer,inner]),track('upper',[outer]),track('other',[sibling])];
-  return {width:6,height:4,tracks,clips:tracks.map((t,i)=>({id:'c'+i,trackId:t.id,assetId:'a'+i,kind:'image',opacity:i?0.5:1,start:0})),assets:tracks.map((_,i)=>({id:'a'+i}))};
+  return {width:6,height:4,tracks,clips:tracks.map((t,i)=>({id:'c'+i,trackId:t.id,assetId:'a'+i,kind:'image',opacity:i?128/255:1,start:0,x:.5,y:.5})),assets:tracks.map((_,i)=>({id:'a'+i}))};
 }
-const env={project:graph(),$,el:(...args)=>new Element(...args),tr:(x,...args)=>x.replace('{0}',args[0]??''),timecode:()=>'',label:c=>c.id,
-  mutate:fn=>{mutations++;fn();env.render();}};
+const env={project:graph(),revision:0,$,el:(...args)=>new Element(...args),tr:(x,...args)=>x.replace('{0}',args[0]??''),timecode:()=>'',label:c=>c.id,
+  mutate:fn=>{mutations++;fn();env.revision++;env.render();}};
 vm.createContext(env);
 vm.runInContext(code.slice(a,b)+'\nthis.render=renderLayerGroups;this.plan=nestedFolderMovePlan;',env);
 const ids=()=>Array.from(env.project.tracks,t=>t.id);
@@ -52,5 +52,13 @@ reset();env.project.tracks[1].psdRaster.folderPath=[sibling];no('outer',1);
 reset();env.project.tracks[0].psdRaster.bounds=[1,0,5,4];no('outer',-1);
 reset();env.project.tracks[1].psdRaster.folderPath=[outer,outer];no('outer',1);
 reset();env.project.tracks[4].psdRaster.folderPath=[{...sibling,unknown:true}];no('outer',1);
+reset();const revOld=button('outer',1);env.project.clips[1].start=1;env.revision++;revOld.listeners.click();assert.equal(mutations,n);
+for(const [key,value] of [['opacity',.999],['rotation',1],['x',.2],['effects',[{}]],['maskPath',[{}]],['ratePercent',200],['freezeAt',0]]){
+  reset();env.project.clips[1][key]=value;no('outer',1);
+}
+reset();env.project.trackAdjustment={enabled:true};no('outer',1);
+reset();env.project.stillWorkingColor='p3';no('outer',1);
+reset();env.project.tracks[3]=null;no('outer',1);
+reset();env.project.clips[3]=null;no('outer',1);
 reset();const old=button('outer',1);env.project=graph();old.listeners.click();assert.equal(mutations,n);
 console.log('Whole-folder PSD controls: atomic sibling block order, identical objects/assets/clips, inner and outer move, stale/locked/invalid/opaque/base refusals.');
