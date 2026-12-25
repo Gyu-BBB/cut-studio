@@ -73,7 +73,7 @@ def compressed(rows,rle,invalid=None):
     return data
 
 
-def fixture(w=W,h=H,*,count=4,mode='mixed',changed=False,invalid=None,labels=None):
+def fixture(w=W,h=H,*,count=4,mode='mixed',changed=False,invalid=None,labels=None,rgb_only_base=False):
     rows=source_rows(w,h,count);preview=merged(rows,w,h)
     if labels is not None:
         for row,name in zip(rows,labels,strict=True):row['name']=name
@@ -83,17 +83,23 @@ def fixture(w=W,h=H,*,count=4,mode='mixed',changed=False,invalid=None,labels=Non
         r=rows[1];r['opacity']=255;r['rgba']=b''.join(r['rgba'][i:i+3]+b'\xff' for i in range(0,len(r['rgba']),4))
     if invalid=='badMerged':preview=bytes([preview[0]^1])+preview[1:]
     if changed:rows[0]['name']='New base'
+    if invalid=='rgbBaseFractional':rows[0]['opacity']=191
+    if invalid=='rgbBaseCropped':
+        row=rows[0];row['bounds']=(0,0,w-1,h)
+        row['rgba']=b''.join(row['rgba'][4*y*w:4*(y*w+w-1)] for y in range(h))
     records=[]
     for i,row in reversed(list(enumerate(rows))):
         l,t,sw,sh=row['bounds'];planes=[]
-        for j,k in enumerate((0,1,2,-1)):
+        rgb_only=rgb_only_base and i==0 or invalid=='rgbOnlyUpper' and i==2
+        keys=(0,1,2) if rgb_only else (0,1,2,-1)
+        for j,k in enumerate(keys):
             flat=row['rgba'][j::4];scan=[flat[y*sw:(y+1)*sw] for y in range(sh)]
             use_rle=mode=='rle' or mode=='mixed' and (i+j)%2==0
             variant=invalid if i==2 and j==0 and invalid in ('rowOverflow','literalTruncated','rowZero','rowLength','trailing','truncated','zip') else None
             planes.append((k,compressed(scan,use_rle,variant)))
         label=row['name'].encode('ascii');extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)
         flags=2 if invalid=='hidden' and i==2 else 0
-        rect=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)
+        rect=struct.pack('>iiiiH',t,l,t+sh,l+sw,len(keys))
         rec=rect+b''.join(struct.pack('>hI',key,len(p)) for key,p in planes)+b'8BIMnorm'+bytes((row['opacity'],0,flags,0))+section(extra)
         records.append((rec,b''.join(p for _,p in planes)))
     info=struct.pack('>h',-len(records) if invalid=='negativeCount' else len(records))+b''.join(r for r,_ in records)+b''.join(p for _,p in records)

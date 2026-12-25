@@ -47,3 +47,23 @@ registered source pixels, save/reopen and a data-only opacity edit, canonical
 raw export with separate binary parser, reimport of that edited output, and
 malformed compression/refusal inventory invariance. It does not exercise a
 browser UI or media playback.
+
+### Standard RGB-only opaque background
+
+The bottom full-canvas ordinary layer may now have exactly channels 0, 1
+and 2, with no authored transparency channel. Its layer opacity must be
+255. The importer materializes the implied all-255 alpha into the native
+raster; existing RAW/PackBits plane and independently checked merged RGB
+constraints remain. Canonical PSD export writes an explicit opaque alpha
+channel. This retains exact pixel/opacity semantics, not the absence of
+an alpha channel in the original wire record. Upper layers still require
+all four channels, and cropped/fractionally opaque RGB-only backgrounds
+are refused. Existing explicit-alpha behavior is unchanged.
+
+Pure independent fixtures cover RAW, RLE and mixed RGB-only background
+planes, full canonical re-export/re-read pixel equality, stored merged RGB,
+and rejection of missing upper alpha, cropping, fractional base opacity
+and inconsistent merged RGB. The native preview and malformed confirmed
+import entry points were exercised without registration. Actual native HTTP,
+Photoshop host and physical media acceptance remain unverified for this
+new profile.

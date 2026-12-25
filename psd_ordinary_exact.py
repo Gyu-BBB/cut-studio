@@ -75,14 +75,20 @@ def read(data,capacity,geometry):
     lm=root.section();info=lm.section();require(lm.n('I')==0 and not lm.remaining())
     n=info.n('h');require(3<=n<=min(MAX_LAYERS,capacity))
     records=[]
-    for _ in range(n):
+    for index in range(n):
         t,l,b,r,nc=info.unpack('iiiiH');sw,sh=r-l,b-t
-        require(nc==4 and 0<=l<r<=w and 0<=t<b<=h)
+        implicit_base=nc==3 and index==n-1
+        require((nc==4 or implicit_base) and 0<=l<r<=w and 0<=t<b<=h)
         layout=[info.unpack('hI') for _ in range(nc)]
         max_bytes=2+2*sh+sh*(2*sw+16)
-        require({k for k,_ in layout}=={0,1,2,-1} and all(2<len_<=max_bytes for _,len_ in layout))
+        require({k for k,_ in layout}==({0,1,2} if implicit_base else {0,1,2,-1})
+                and all(2<len_<=max_bytes for _,len_ in layout))
         sig,blend,op,clip,flags,pad=info.unpack('4s4sBBBB')
         require((sig,blend,clip,pad)==(b'8BIM',b'norm',0,0) and flags in (0,8) and 1<=op<=255)
+        # A standard RGB-only bottom background has implicit opaque
+        # coverage. Refuse any cropped/fractional alternative before
+        # constructing its native RGBA plane, no upper layer widening.
+        require(not implicit_base or ((l,t,r,b)==(0,0,w,h) and op==255))
         name,divider=extra_name(info.section())
         require(divider is None and label_ok(name))
         records.append({'name':name,'bounds':(l,t,sw,sh),'opacity':op,'layout':layout,'folderPath':[]})
@@ -92,6 +98,10 @@ def read(data,capacity,geometry):
         for key,len_ in row['layout']:
             plane=Reader(info.take(len_))
             planes[key]=b''.join(rasters(plane,sw,sh))
+        if -1 not in planes:
+            # Canonical output has an explicit all-255 alpha plane; this
+            # is equivalent to the authored absent transparency channel.
+            planes[-1]=b'\xff'*(sw*sh)
         row['channels']=planes
     require(info.remaining()<=1 and not any(info.take(info.remaining())))
     rows=list(reversed(records))
