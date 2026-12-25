@@ -55,3 +55,29 @@ does not revalidate component declarations, system roots or additional entry
 scope. Relevant load-command field occurrences are counted before exact value
 extraction, so malformed duplicates cannot hide a competing declaration. Existing editor source archive and install/assembly receipt formats,
 runtime guards and product execution are unchanged; QA-04 remains partial.
+
+## Separate fixed synthetic data witness (not executed here)
+
+`qa/guarded_macos_deployment_floor_data.py` uses the exact pinned pure QA
+source, trusted CPython3.13.3 `-I -S -B`, exact isolated worktree and
+environment, no file writes, socket, subprocess, ctypes or runtime import.
+The only post-startup source read is one descriptor- and SHA-pinned QA module.
+The Python audit assertion refuses subsequent opens and process/network/
+filesystem operations; this is not syscall-level OS containment.
+All fixture inputs are authored in memory. Independent literal oracle requires
+four ARM64 artifact observations, maximum 13.3.1 from a dylib rather than the
+entrypoints, five destination boundaries, valid legacy/modern formats, sixteen
+malformed declaration refusals and seven pin/inventory binding refusals.
+The actual binary observation collector remains held.
+
+Future fresh separately approved invocation (source-only candidate; do not
+run before independent exact clean commit/worktree/source/interpreter/resource
+preflight):
+
+    cd /private/tmp/cut-offline-macos-floor-190
+    env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_MACOS_FLOOR_DATA=1 /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -I -S -B qa/guarded_macos_deployment_floor_data.py --approve-fixed-macos-floor-data
+
+The normal pure tests exercise the fixed in-memory fixture/oracle directly,
+not this startup boundary or actual witness main. An eventual pass proves
+synthetic data semantics only; actual observed binaries and host remain
+unverified. No SDK installation or execution permitted by this proof.
