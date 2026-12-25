@@ -95,6 +95,46 @@ class PreflightOrigin(unittest.TestCase):
             self.assertNotEqual(qc.check({'format':'fcpxml-origin','project':p},run_exchange_export)['status'],'blocked')
         self.assertEqual(before,p)
 
+    def test_preserved_origin_and_aaf_identity_cannot_be_silently_lost(self):
+        import server
+        import fcpxml_export as ex
+        local=copy.deepcopy(ASSETS)
+        local['v'][0]['rgbVideoSource']={'fps':25,'frames':100}
+        local['s']=({'id':'s','type':'audio','name':'s.wav','width':0,'height':0,
+                     'duration':1,'hasAudio':True,'aafMonoSource':True,
+                     'aafPcmSource':{'samples':48000}},Path('/fixture/s.wav'))
+        def umid(n):return 'urn:smpte:umid:060a2b34'+'.00000000'*6+f'.{n:08x}'
+        binding={kind:dict(assetId=aid,span=span,masterId=umid(n),sourceId=umid(n+1),masterSlot=1,sourceSlot=1)
+                 for kind,aid,span,n in (('video','v',100,1),('audio','s',48000,3))}
+        native=lambda p:validate(p,isolated_assets=local)
+        v=imported();v['assets'].append({'id':'s'});v['aafReferenceBinding']=binding
+        v=native(v)
+        self.assertEqual(v['aafReferenceBinding'],binding)
+        for include in (False,True):
+            read,probe=Mock(),Mock()
+            with self.assertRaisesRegex(ValueError,ex.ORIGIN_BINDING):
+                ex.export_fcpxml(v,read,probe,include_wav=include,preserve_ndf_origin=True)
+            read.assert_not_called();probe.assert_not_called()
+        absent=copy.deepcopy(v);absent['assets']=[a for a in absent['assets'] if a['id']!='s']
+        self.assertNotIn('aafReferenceBinding',native(absent))
+        for raw in (v,absent):
+            before=copy.deepcopy(raw)
+            with patch.object(server,'validate') as validator,patch.object(server,'read_asset') as lookup,patch.object(
+                    server,'inspect_fcpxml_asset') as inspector:
+                for form in ('fcpxml-origin','fcpxml-origin-with-wav'):
+                    with self.assertRaisesRegex(ValueError,ex.ORIGIN_BINDING):server.run_exchange_export(form,raw)
+                    self.assertEqual(qc.check({'format':form,'project':raw},server.run_exchange_export),
+                                     {'status':'blocked','format':form,'issue':ex.ORIGIN_BINDING})
+                validator.assert_not_called();lookup.assert_not_called();inspector.assert_not_called()
+            self.assertEqual(raw,before)
+        # Preserve legacy zero-origin handoff semantics; this prevents only
+        # the newly admitted origin-preserving AAF-identity combination.
+        zero=copy.deepcopy(v);zero.pop('aafTimecode')
+        with patch.object(server,'validate',side_effect=native),patch.object(server,'read_asset',side_effect=local.__getitem__),patch.object(
+                server,'inspect_fcpxml_asset',side_effect=lambda path,_:copy.deepcopy(PROBES[path])):
+            for form in ('fcpxml','fcpxml-with-wav','fcpxml-origin','fcpxml-origin-with-wav'):
+                self.assertEqual(ET.fromstring(server.run_exchange_export(form,zero)['xml']).find('.//sequence').get('tcStart'),'0s')
+
     def test_bad_registered_probe_refuses_wav_variant_only(self):
         p=imported();before=copy.deepcopy(p)
         def wrong(path,_):

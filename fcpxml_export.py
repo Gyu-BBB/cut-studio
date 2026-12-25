@@ -14,6 +14,7 @@ PCM_SCOPE=('FCPXML 영상 + WAV는 같은 영상 컷 안에 완전히 들어오�
            '오디오 트랙 하나, 영상 컷마다 겹치지 않는 WAV 최대 두 개, 효과·페이드·솔로·게인 변경 없는 음원만 내보내요.')
 MAX_CUTS=180
 MAX_TIME=1800
+ORIGIN_BINDING='시작 타임코드와 AAF 원본 식별자가 함께 있는 프로젝트는 이 FCPXML 형식에 정확히 보존할 수 없어요.'
 
 def _label(value,fallback):
     text=''.join(c for c in str(value or '') if (32<=ord(c)<=55295 or 57344<=ord(c)<=65533 or 65536<=ord(c)<=1114111))
@@ -119,6 +120,9 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=
         if offline_source is not None:raise ValueError('FCPXML NDF origin is not an offline timing-only export.')
         from exchange import _project_origin
         origin=_project_origin(project,last)
+        # The FCPXML resource represents local URLs, not authored AAF
+        # material/source identity, even when a bound asset is unused here.
+        if origin and 'aafReferenceBinding' in project:raise ValueError(ORIGIN_BINDING)
     version=PCM_VERSION if include_wav else VERSION
     root=ET.Element('fcpxml',version=version)
     res=ET.SubElement(root,'resources')

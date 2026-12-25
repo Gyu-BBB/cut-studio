@@ -78,3 +78,11 @@ project inventories before/after, refuse mismatches, and use existing resource,
 network, executable and owned-cleanup constraints. No broader guard or
 automatic launch was added; metadata fixtures do not establish physical
 source identity, actual media read or Final Cut/Adobe host compatibility.
+
+A nonzero-origin handoff must refuse a coexisting authored AAF source
+identity: the FCPXML local URL format does not preserve those IDs. Both
+origin-preserving native export and preflight refuse the raw pair of
+markers before validation/asset lookup (validation can drop a binding
+to an unavailable source), while the direct serializer refuses the
+validated binding before probe or I/O. Existing ordinary zero-origin
+output is unchanged.

@@ -709,6 +709,11 @@ def exchange_project(raw, *, linked_xml=False,preserve_ndf_origin=False):
     return project
 
 def run_exchange_export(kind,raw):
+    if kind in ('fcpxml-origin','fcpxml-origin-with-wav') and isinstance(raw,dict) and 'aafTimecode' in raw and 'aafReferenceBinding' in raw:
+        # Validation may discard an AAF binding whose original asset is
+        # unavailable. Refuse the new origin-preserving route before it
+        # silently loses that identity; ordinary zero-clock routes unchanged.
+        raise ValueError(fcpxml_export.ORIGIN_BINDING)
     project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked','fcpxml-origin','fcpxml-origin-with-wav'))
     if kind in ('fcpxml','fcpxml-with-wav','fcpxml-origin','fcpxml-origin-with-wav'):
         deadline=time.monotonic()+15
