@@ -60,3 +60,29 @@ network, filesystem output, downloaded artifact or user data was exercised.
 ```
 PYTHONPATH=.:qa python3 -B -m unittest qa.test_audio_plugin_parameter_snapshot
 ```
+
+## Optional isolated CLI witness candidate (not yet executed)
+
+Separate explicit quiet-window check uses only the exact trusted local CPython
+3.13.3 isolated `-I -S -B` parent and child. The app-owned declaration planner
+and new snapshot source SHA pins are checked before and after; embedded verified
+source bytes compile in the child without adding a source or SDK directory to
+its import path. No file output or caller path is supplied, all input is fixed
+synthetic declaration/class/value JSON, not actual plug-in metadata. Independent
+canonical expectations bind both snapshot digests, transfer hash and exact
+rational edits. Two writes, two comparisons (including no-op) and nine refusal
+cases (approval, class, coverage, stale digest, read-only, noncanonical bytes,
+edit cap) require exact exit code, stdout and stderr.
+
+```
+CUT_STUDIO_QA_VST3_SNAPSHOT_CLI_WITNESS=1 /opt/homebrew/bin/python3 -I -S -B qa/vst3_parameter_snapshot_cli_witness.py --approve-vst3-snapshot-cli-witness
+```
+
+Thirteen tiny serial subprocesses with 3-second individual deadlines; run only
+in a separate approved resource slot. The source-only tests mock all subprocess
+calls; no actual process witness, plugin, host, network or media activity has
+been performed in this commit.
+
+```
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_vst3_parameter_snapshot_cli_witness qa.test_audio_plugin_parameter_snapshot
+```
