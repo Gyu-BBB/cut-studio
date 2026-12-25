@@ -31,3 +31,14 @@ Uses synthetic metadata, real native validate / interchange planner functions
 with registered assets mocked, and no actual archive/media write, AU/VST3
 execution, FFprobe/FFmpeg, AAF SDK or browser. Runtime/editable project exchange
 acceptance and generic plugin support remain unverified.
+
+Missing media is not necessarily missing registration. Before relink,
+a mapped missing asset's exact canonical ID.json is read in a bounded,
+owner-regular, no-follow metadata-only check, with ID/filename validation.
+A surviving receipt refuses relink even if the saved project omitted it.
+Malformed/inaccessible registrations refuse rather than being treated as
+absent. No missing WAV is read. A currently registered derived copy is
+not accepted as a new generic relink replacement, because its original
+binding may be a missing ID (and not part of the destination project).
+If both canonical metadata and saved receipt are absent, former provenance
+cannot be identified; ordinary relink is retained without a recovery claim.

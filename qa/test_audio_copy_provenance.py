@@ -54,7 +54,7 @@ class LossGuards(unittest.TestCase):
             def read(aid):
                 if aid==missing:raise FileNotFoundError
                 return registry[aid],Path('/NEVER-OPEN.wav')
-            with patch.object(server,'project_for_relink',return_value=copy.deepcopy(raw)),patch.object(server,'read_asset',side_effect=read):
+            with patch.object(server,'project_for_relink',return_value=copy.deepcopy(raw)),patch.object(server,'read_asset',side_effect=read),patch.object(server,'read_relink_asset_metadata',return_value=None):
                 with self.assertRaisesRegex(ValueError,'Apple EQ'):
                     server.relink_copy(dict(id='fixture',mapping={missing:'replacement'}))
         # Missing source with stripped raw metadata but intact registered
@@ -63,7 +63,7 @@ class LossGuards(unittest.TestCase):
             if aid=='source':raise FileNotFoundError
             return registry[aid],Path('/NEVER-OPEN.wav')
         stripped=copy.deepcopy(BASE);before=copy.deepcopy(stripped)
-        with patch.object(server,'project_for_relink',return_value=stripped),patch.object(server,'read_asset',side_effect=read):
+        with patch.object(server,'project_for_relink',return_value=stripped),patch.object(server,'read_asset',side_effect=read),patch.object(server,'read_relink_asset_metadata',return_value=None):
             with self.assertRaisesRegex(ValueError,'Apple EQ'):
                 server.relink_copy(dict(id='fixture',mapping={'source':'replacement'}))
         self.assertEqual(stripped,before)
@@ -117,3 +117,55 @@ class LossGuards(unittest.TestCase):
         self.assertEqual(aaf_export.ready(raw,native,paired_stereo=True),plan)
         with patch.object(server,'read_asset',side_effect=lambda aid:(available[aid][0],Path('/NEVER-OPEN.wav'))):
             self.assertEqual(server.exchange_project(raw)['assets'],native(raw)['assets'])
+
+    def test_missing_derived_metadata_and_derived_replacement_refused(self):
+        import server
+        raw=copy.deepcopy(BASE);before=copy.deepcopy(raw)
+        for key in p.KEYS:
+            marked=DERIVED|{key:dict(RECIPE)}
+            def read(aid):
+                if aid=='derived':raise FileNotFoundError
+                if aid=='source':return SOURCE,Path('/NEVER-OPEN.wav')
+                self.fail('replacement must not be read')
+            with patch.object(server,'project_for_relink',return_value=raw),patch.object(server,'read_asset',side_effect=read),patch.object(server,'read_relink_asset_metadata',return_value=marked) as receipt:
+                with self.assertRaises(ValueError):server.relink_copy(dict(id='fixture',mapping={'derived':'replacement'}))
+                receipt.assert_called_once_with('derived')
+            self.assertEqual(raw,before)
+            # Missing original's replacement must not itself be a derived
+            # registration, even when the raw project has no recipe marker.
+            def read2(aid):
+                if aid=='source':raise FileNotFoundError
+                if aid=='derived':return DERIVED,Path('/NEVER-OPEN.wav')
+                return SOURCE|{'id':'replacement',key:dict(RECIPE)},Path('/NEVER-OPEN.wav')
+            with patch.object(server,'project_for_relink',return_value=raw),patch.object(server,'read_asset',side_effect=read2),patch.object(server,'read_relink_asset_metadata',return_value=None):
+                with self.assertRaises(ValueError):server.relink_copy(dict(id='fixture',mapping={'source':'replacement'}))
+            self.assertEqual(raw,before)
+        # Ordinary relink with no surviving canonical receipt remains possible.
+        def plain(aid):
+            if aid=='source':raise FileNotFoundError
+            return (DERIVED if aid=='derived' else SOURCE|{'id':aid}),Path('/NEVER-OPEN.wav')
+        with patch.object(server,'project_for_relink',return_value=copy.deepcopy(raw)),patch.object(server,'read_asset',side_effect=plain),patch.object(server,'read_relink_asset_metadata',return_value=None):
+            self.assertEqual(server.relink_copy(dict(id='fixture',mapping={'source':'replacement'}))['assets'][0]['id'],'replacement')
+
+    def test_metadata_only_exact_id_bounded_nofollow_lookup(self):
+        import server,io,os,stat,types
+        class File(io.BytesIO):
+            def fileno(self):return 19
+        row=DERIVED|{'filename':'derived.wav','appleEq':dict(RECIPE)}
+        for raw,accepted in [(json.dumps(row).encode(),True),
+                             (json.dumps(row|{'filename':'../elsewhere.wav'}).encode(),False),
+                             (json.dumps(row|{'id':'other'}).encode(),False),
+                             (b'{"id":"derived","id":"other","filename":"derived.wav"}',False)]:
+            meta=types.SimpleNamespace(st_dev=1,st_ino=2,st_uid=os.geteuid(),st_mode=stat.S_IFREG|0o600,
+                                       st_size=len(raw),st_mtime_ns=1,st_ctime_ns=2)
+            with patch.object(server.os,'open',return_value=19) as opened,patch.object(server.os,'fdopen',return_value=File(raw)),patch.object(server.os,'fstat',return_value=meta),patch.object(Path,'lstat',return_value=meta):
+                if accepted:self.assertEqual(server.read_relink_asset_metadata('derived'),row)
+                else:
+                    with self.assertRaises(ValueError):server.read_relink_asset_metadata('derived')
+                opened.assert_called_once_with(server.MEDIA/'derived.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with patch.object(server.os,'open',side_effect=FileNotFoundError):
+            self.assertIsNone(server.read_relink_asset_metadata('derived'))
+        with patch.object(server.os,'open',side_effect=OSError('refused')):
+            with self.assertRaises(ValueError):server.read_relink_asset_metadata('derived')
+        with patch.object(server.os,'open',side_effect=AssertionError('invalid ID must not open')):
+            with self.assertRaises(ValueError):server.read_relink_asset_metadata('../derived')

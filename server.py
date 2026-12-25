@@ -161,11 +161,48 @@ def draft_path(id_):
     if not re.fullmatch(r'[0-9a-f]{32}-[A-Za-z0-9_-]{1,64}',id_ or ''):raise ValueError('복구 사본을 읽지 못했어요.')
     return RECOVERY/(id_+'.json')
 
+def validate_asset_record(id_,asset):
+    if (type(asset) is not dict or asset.get('id')!=id_ or not isinstance(asset.get('filename'),str)
+            or Path(asset['filename']).name!=asset['filename']):
+        raise ValueError('미디어 목록이 손상됐어요.')
+    return asset
+
+def read_relink_asset_metadata(id_):
+    # A missing WAV may still have an exact canonical registration receipt.
+    # Read only that ID's bounded JSON, never the missing media path.
+    import stat
+    if not cleanid(id_):raise ValueError('미디어 ID가 잘못됐어요.')
+    error='미디어 목록이 손상됐어요.'
+    path=MEDIA/(id_+'.json')
+    cap=2*1024**2
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None  # Registration itself absent; only saved metadata remains.
+    except OSError as exc:
+        raise ValueError(error) from exc
+    try:
+        with os.fdopen(fd,'rb') as f:
+            before=os.fstat(f.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_uid!=os.geteuid() or not 0<before.st_size<=cap:
+                raise ValueError(error)
+            raw=f.read(cap+1)
+            after=os.fstat(f.fileno())
+            stamp=lambda st:(st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+            if len(raw)!=before.st_size or stamp(before)!=stamp(after) or stamp(before)!=stamp(path.lstat()):
+                raise ValueError(error)
+        def unique(rows):
+            value=dict(rows)
+            if len(value)!=len(rows):raise ValueError(error)
+            return value
+        asset=json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError(error)))
+        return validate_asset_record(id_,asset)
+    except (OSError,ValueError,TypeError,RecursionError) as exc:
+        raise ValueError(error) from exc
+
 def read_asset(id_):
     if not cleanid(id_): raise ValueError('미디어 ID가 잘못됐어요.')
-    asset=load(MEDIA/(id_+'.json'))
-    if asset.get('id')!=id_ or Path(asset.get('filename','')).name!=asset.get('filename'):
-        raise ValueError('미디어 목록이 손상됐어요.')
+    asset=validate_asset_record(id_,load(MEDIA/(id_+'.json')))
     path=MEDIA/asset['filename']
     if path.is_symlink(): raise ValueError('링크 파일은 읽지 않아요.')
     if not path.is_file(): raise FileNotFoundError('미디어 파일이 없어요.')
@@ -357,12 +394,18 @@ def relink_copy(q):
     # Saved metadata may be incomplete; use the canonical available records
     # to protect the source endpoint of any registered derived copy as well.
     for a in p['assets']:
-        if a['id'] in mapping:continue
-        real,_=read_asset(a['id'])
-        audio_copy_provenance.reject_relink([real],mapping)
+        if a['id'] in mapping:
+            receipt=read_relink_asset_metadata(a['id'])
+            if receipt is not None:audio_copy_provenance.reject_relink([receipt],mapping)
+        else:
+            real,_=read_asset(a['id'])
+            audio_copy_provenance.reject_relink([real],mapping)
     for aid,replacement in mapping.items():
         old=missing[aid]
         new,_=read_asset(replacement)
+        # Do not use a derived copy as a generic relink replacement: its
+        # original reference may be the very missing ID being replaced.
+        audio_copy_provenance.reject_move([new])
         if new['type']!=old['type'] or (new['width'],new['height'],new['hasAudio'])!=(old['width'],old['height'],old['hasAudio']):
             raise ValueError('대체 파일의 미디어 유형·크기·오디오 구성이 원본과 달라요.')
         if old['type'] in ('video','audio'):
