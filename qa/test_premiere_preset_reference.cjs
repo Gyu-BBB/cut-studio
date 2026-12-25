@@ -143,3 +143,39 @@ test('mounted local comparison resets on baseline replacement, panel close and s
   ids.close.onclick();assert.ok(ids['compare-file'].disabled);assert.equal(ids['compare-status'].textContent,'');
   ids.open.onclick();assert.ok(ids['compare-file'].disabled);
 });
+
+
+// Pure wrapper execution in a VM with a mock stdin/stdout and fixed shared
+// source lookup. No worker launch, SDK, actual browser or filesystem access
+// inside the adapter. The only read is its checked-in trusted source.
+test('approved fixed native reference adapter sends aggregate only, legacy counts unchanged',()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const source=fs.readFileSync(path.resolve(__dirname,'../native/premiere-preset-diagnostic.cjs'),'utf8');
+  function encode(node){return {tag:node.tagName,ns:node.namespaceURI,attrs:Object.fromEntries(node.attributes.map(k=>[k,node.getAttribute(k)])),text:node.textContent,children:node.children.map(encode)};}
+  function call(data,args){
+    const callbacks={},chunks=[];let context;
+    const process={argv:['node','adapter',...args],stdin:{on:(k,f)=>{callbacks[k]=f;},destroy(){throw Error('limit');}},stdout:{write:x=>chunks.push(x)},exit(){throw Error('exit');}};
+    context=vm.createContext({process,Buffer,require:name=>{
+      assert.equal(name,'../static/premiere-preset-inspect.js');context.window.CutStudioPremierePreset=api;
+    }});
+    vm.runInContext(source,context);callbacks.data(Buffer.from(JSON.stringify(data)));callbacks.end();
+    return {output:chunks.join(''),exitCode:process.exitCode};
+  }
+  const clean=document(),other=document({value:'0.123456789012345679',opaque:'PRIVATE_OPAQUE'});
+  const ref=call([encode(clean),encode(other)],['--reference']);assert.equal(ref.exitCode,undefined);
+  const direct=api.compareTrees(clean,other),record=JSON.parse(ref.output);
+  assert.equal(record.kind,'approved_premiere_preset_reference');assert.equal(record.status,direct.status);
+  assert.equal(record.differenceCount,direct.differenceCount);assert.deepEqual(record.beforeCoverage,direct.beforeCoverage);
+  assert.deepEqual(record.afterCoverage,direct.afterCoverage);assert.equal(record.unrepresentedContent,true);
+  assert.equal(record.valuesReturned,false);assert.equal(record.pathsReturned,false);assert.equal(record.actualHostVerified,false);
+  assertNoEquivalence(record);assert.doesNotMatch(ref.output,/PRIVATE_OPAQUE|Rotation|Reference preset|0\.123456789012345679|differences/);
+  for(const [a,b,status] of [[document(),document({renumber:100}),'recorded-match'],[other,other,'inconclusive']]){
+    const result=JSON.parse(call([encode(a),encode(b)],['--reference']).output);
+    assert.equal(result.status,status);assert.equal(result.differenceCount,0);assertNoEquivalence(result);
+  }
+  const old=call(encode(other),[]);assert.deepEqual(JSON.parse(old.output),api.summarize(api.parseTree(other)));
+  for(const malformed of [[encode(clean)],encode(clean),[encode(clean),encode(document({dangling:true}))]]){
+    const result=call(malformed,['--reference']);assert.equal(result.exitCode,1);assert.equal(result.output,'');
+  }
+  assert.throws(()=>call(encode(clean),['--unknown']),/exit/);
+});

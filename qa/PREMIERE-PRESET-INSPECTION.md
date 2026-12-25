@@ -135,3 +135,28 @@ and argument `--approve-fixed-prfpset-reference-data`. Source pins and
 runtime path must remain unchanged; if the gate refuses, do not launch or
 retry in the same wake. The normal regression suite runs only the pure
 contract tests and never runs this witness.
+
+### Explicit local MCP comparison approval (PST-03 remains partial)
+
+The original `--approve-premiere-preset-diagnostic` remains unchanged. A
+mutually exclusive local startup mode
+`--approve-premiere-preset-reference STAGED_TOKEN PAIR_SHA256` makes only the
+new `get_approved_premiere_preset_reference(approval_id)` comparison available
+in addition to the normal read-only baseline. The operator stages a private
+`mcp-media-import/<token>.json` file in the selected private data root, with
+mode 0600 and an exact SHA-256 approval of the whole file. The closed pair
+schema contains exactly `schema: "cut-studio-premiere-preset-reference-v1"`,
+`beforeBase64` and `afterBase64` (canonical base64 encodings of each original
+UTF-8 XML byte stream, at most 16 KiB each, pair at most 48 KiB). The tool takes
+only its preapproved token, not a path or file value. Existing pinned owner,
+file-descriptor, regular-file and byte-digest checks apply to the whole pair.
+Both decoded files use the unchanged bounded XML tree decoder and the same
+actual native JavaScript `compareTrees` engine as the local inspector.
+Unsupported or private elements are counted, and agreement with unrepresented
+content remains inconclusive. The MCP result deliberately removes every
+recorded label, value, field path and object ID: it returns only status, total
+recorded-field difference count and four coverage counts for each input, plus
+explicit non-equivalence/non-application flags. The independent original
+one-file count-only inspector and its arguments remain intact. This is a
+read-only, partial source route, not verified SDK execution or a claim of
+Premiere effect application, export, units, host or whole-preset equivalence.

@@ -6232,6 +6232,29 @@ class ApprovedPremierePresetDiagnostic(TypedDict):
     applied:Literal[False]
 
 
+class ApprovedPremierePresetReferenceCoverage(TypedDict):
+    unrepresentedNodes:Annotated[int,Field(strict=True,ge=0,le=4096)]
+    unrepresentedFields:Annotated[int,Field(strict=True,ge=0,le=4096)]
+    unsupportedKinds:Annotated[int,Field(strict=True,ge=0,le=4096)]
+    opaqueEffects:Annotated[int,Field(strict=True,ge=0,le=4096)]
+
+
+class ApprovedPremierePresetReference(TypedDict):
+    kind:Literal['approved_premiere_preset_reference']
+    status:Literal['recorded-different','recorded-match','inconclusive']
+    differenceCount:Annotated[int,Field(strict=True,ge=0,le=8192)]
+    beforeCoverage:ApprovedPremierePresetReferenceCoverage
+    afterCoverage:ApprovedPremierePresetReferenceCoverage
+    unrepresentedContent:bool
+    recordedFieldsOnly:Literal[True]
+    wholePresetEquivalenceVerified:Literal[False]
+    rawUnitsUnverified:Literal[True]
+    applied:Literal[False]
+    valuesReturned:Literal[False]
+    pathsReturned:Literal[False]
+    actualHostVerified:Literal[False]
+
+
 class ApprovedATNPosterize(TypedDict):
     kind: Literal['approved_atn_posterize_preflight']
     version: Literal[16]
@@ -6491,6 +6514,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_XML_COMPARISON_ARGUMENTS'),
         'get_approved_premiere_preset_diagnostic': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_ARGUMENTS'),
+        'get_approved_premiere_preset_reference': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_REFERENCE_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_ATN_POSTERIZE_ARGUMENTS'),
         'get_approved_abr_layout': (TypeAdapter(ApprovedVideoImportArguments),
@@ -7123,6 +7148,7 @@ def create_server(
     allow_premiere_native_inventory=False,
     allow_premiere_xml_comparison=False,
     allow_premiere_preset_diagnostic=False,
+    allow_premiere_preset_reference=False,
     allow_abr_layout=False,
     allow_pat_layout=False,
     allow_ase_palette=False,
@@ -7444,6 +7470,7 @@ def create_server(
         allow_premiere_native_inventory,
         allow_premiere_xml_comparison,
         allow_premiere_preset_diagnostic,
+        allow_premiere_preset_reference,
         allow_abr_layout,
         allow_pat_layout,
         allow_ase_palette,
@@ -8578,6 +8605,16 @@ def create_server(
         def get_approved_premiere_preset_diagnostic(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremierePresetDiagnostic:
             """Count known identifiers and unsupported kinds in one exact tiny staged preset, never apply or infer units."""
             try:return store.get_approved_premiere_preset_diagnostic(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_preset_reference:
+        from mcp_approved_premiere_preset import ApprovedPremierePresetReferenceStore
+        if not isinstance(store,ApprovedPremierePresetReferenceStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_preset_reference(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremierePresetReference:
+            """Compare recorded fields in one exact approved pair of tiny presets; aggregate counts only, not whole equivalence or effect application."""
+            try:return store.get_approved_premiere_preset_reference(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_atn_posterize:
@@ -11823,6 +11860,8 @@ def build_argument_parser():
                        help='Compare two strict picture-only FCP 7 XML metadata documents in one exact private JSON pair (no host/media access).')
     modes.add_argument('--approve-premiere-preset-diagnostic',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect counts only from one exact private tiny .prfpset file.')
+    modes.add_argument('--approve-premiere-preset-reference',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
+                       help='Read aggregate recorded-field comparison from one exact private JSON pair of tiny presets; no values or effect application.')
     modes.add_argument('--approve-atn-posterize',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only one exact private staged tiny native ATN posterize translation.')
     modes.add_argument('--approve-abr-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12741,6 +12780,10 @@ def main():
             from mcp_approved_premiere_preset import ApprovedPremierePresetStore
             if len(args.approve_premiere_preset_diagnostic)!=1:raise ReadFault('INVALID_PREMIERE_PRESET_APPROVAL')
             store=ApprovedPremierePresetStore(args.data_root,tuple(args.approve_premiere_preset_diagnostic[0]))
+        elif args.approve_premiere_preset_reference is not None:
+            from mcp_approved_premiere_preset import ApprovedPremierePresetReferenceStore
+            if len(args.approve_premiere_preset_reference)!=1:raise ReadFault('INVALID_PREMIERE_PRESET_REFERENCE_APPROVAL')
+            store=ApprovedPremierePresetReferenceStore(args.data_root,tuple(args.approve_premiere_preset_reference[0]))
         elif args.approve_atn_posterize is not None:
             from mcp_approved_atn_posterize import ApprovedATNPosterizeStore
             if len(args.approve_atn_posterize)!=1:raise ReadFault('INVALID_ATN_POSTERIZE_APPROVAL')
@@ -13935,6 +13978,7 @@ def main():
                       allow_premiere_native_inventory=args.approve_premiere_native_inventory is not None,
                       allow_premiere_xml_comparison=args.approve_premiere_xml_comparison is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
+                      allow_premiere_preset_reference=args.approve_premiere_preset_reference is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,

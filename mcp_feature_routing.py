@@ -68,7 +68,7 @@ ROUTE_GROUPS={
   'approve-aaf-offline-import','approve-aaf-offline-export','approve-edl-export','approve-offline-fcpxml-export','',
   'approve-psb-composite-import','approve-psd16-source-layer','approve-title-font-availability'),
  'PST':(
-  'approve-native-visual-preset-import-copy','approve-native-visual-preset-release','approve-premiere-preset-diagnostic','',
+  'approve-native-visual-preset-import-copy','approve-native-visual-preset-release','approve-premiere-preset-diagnostic approve-premiere-preset-reference','',
   'approve-mogrt-declarations','approve-abr-layout','approve-atn-posterize','approve-grd-preview','approve-pat-layout',
   'approve-ase-palette','approve-cube-diagnostics','approve-visual-preset-batch'),
  'PLG':(
