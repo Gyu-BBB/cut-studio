@@ -115,3 +115,24 @@ Existing idle/resource/time/owned-process, loopback policy, file and inventory
 caps are identical. Proof schemas are distinct; no actual host, browser,
 renderer or MCP claims. Source-only pure tests have passed; this new actual
 guarded proof has not yet run.
+
+
+A separate fixed standard-compressed proof selection is prepared (actual
+execution not yet performed):
+
+    CUT_STUDIO_QA_GUARDED_PSD_NESTED_FOLDERS_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_nested_folders_http --standard-compressed
+
+The 720p candidate independently authors standard top-down hierarchy inputs
+with PackBits, ZIP and mixed RAW/RLE/ZIP/prediction leaf streams and with all
+three compressed merged forms. A separate wire parser compares the actual
+record framing, ordered channel bytes and empty RAW group marker channels.
+Preview validates all three profiles without registration; only the mixed
+file is digest-confirmed and registered, keeping the previous PNG/inventory
+and resource bounds. The earlier exact original/renamed folder save/reopen,
+pixel/crop/opacity/name/group checks, canonical RAW standard export and
+reimport, and exact default legacy RAW export remain. Compressed reverse
+order is refused by both import modes; thirteen new compressed malformations
+plus the eight prior malformed structural conditions refuse both preview and
+valid-digest confirmation. The original RAW standard and legacy proof
+schemas remain separate. No Photoshop host, browser, rendered pixel or MCP
+acceptance is asserted.

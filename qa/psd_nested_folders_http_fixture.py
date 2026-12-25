@@ -28,7 +28,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--standard-fixture','--serve')
+    assert mode in ('--fixture','--standard-fixture','--standard-compressed-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -39,7 +39,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode in ('--fixture','--standard-fixture'):
+    if mode in ('--fixture','--standard-fixture','--standard-compressed-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -233,8 +233,9 @@ def expanded(w,h,box,raw):
 def section(data):return struct.pack('>I',len(data))+data
 
 
-def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=False):
+def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=False,compression=((0,0,0,0),0)):
     import psd_icc
+    from qa.nested_psd_compression_wire import leaf_streams,merged_stream
     raw=pixels(w,h);boxes=bounds(w,h);rgb=merged(w,h)
     if invalid=='wrong':rgb=bytes([rgb[0]^1])+rgb[1:]
     if invalid=='concealed':
@@ -243,20 +244,24 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=Fals
         # Change only the outer folder name; all source pixels remain valid.
         outer='Another outer'
     else:outer=RENAME if renamed else OUTER[0]
-    def make(name,box,data,opacity,marker=None):
+    def make(name,box,data,opacity,marker=None,*,bad_leaf=None):
         l,t,sw,sh=box;n=name.encode('mac_roman','replace')
         labels=bytes([len(n)])+n+bytes((-(len(n)+1))%4)
         if name!=n.decode('mac_roman'):
             uni=name.encode('utf-16-be');labels+=b'8BIMluni'+section(struct.pack('>I',len(uni)//2)+uni)
         if marker is not None:
             labels+=b'8BIMlsct'+section(struct.pack('>I',marker)+(b'' if marker==3 else b'8BIMpass'))
-        planes=[bytes(2)+data[k::4] for k in range(4)]
+        if marker is not None:
+            planes=[bytes(2)]*4
+            if invalid=='groupCompressed' and marker==2:planes[0]=b'\x00\x01'
+        else:
+            planes=leaf_streams(data,sw,sh,compression[0],invalid=bad_leaf)
         record=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hI',k,len(p)) for k,p in zip((0,1,2,-1),planes))
         blend=b'pass' if standard_order and marker in (1,2) else b'norm'
         if standard_order and invalid=='groupBlend' and marker==2:blend=b'mul '
         if standard_order and invalid=='groupOpacity' and marker==2:opacity=254
         return record+b'8BIM'+blend+bytes((opacity,0,24 if marker is not None else 8,0))+section(bytes(8)+labels),b''.join(planes)
-    leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
+    leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op,bad_leaf=invalid if i==2 else None) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
     def boundary():return make('Boundary',(0,0,0,0),b'',255,3)
     def folder(name,closed):return make(name,(0,0,0,0),b'',255,2 if closed else 1)
     if standard_order:
@@ -274,7 +279,7 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=Fals
     layer+=bytes(len(layer)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
     return (struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+
-        section(b'' if invalid=='untagged' else icc)+section(section(layer)+bytes(4))+bytes(2)+b''.join(rgb[k::4] for k in range(3)))
+        section(b'' if invalid=='untagged' else icc)+section(section(layer)+bytes(4))+merged_stream(b''.join(rgb[k::4] for k in range(3)),w,h,compression[1],invalid=invalid))
 
 
 def expected_paths(renamed=False):
@@ -335,9 +340,14 @@ def exact_graph(actual,layers,*,renamed=False):
     return paths(actual['tracks'][1:],renamed)
 
 
-def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=False):
-    # Strict independent parser for regular records/markers/planes.
+def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=False,compression=((0,0,0,0),0)):
+    # Strict independent parser for regular records/markers/planes. For
+    # authored compressed inputs compare independently encoded streams, not
+    # a product decoder. Canonical export is still independently checked RAW.
     import psd_icc
+    from qa.nested_psd_compression_wire import RAW,PROFILES,leaf_streams,merged_stream
+    compressed_input=compression!=RAW
+    assert not compressed_input or (input_wire and standard_order and compression in PROFILES)
     f=memoryview(raw);pos=0
     def take(n):
         nonlocal pos
@@ -351,6 +361,7 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
     assert unpack('h')==(8,)
     boxes=bounds(w,h);plane_rows=pixels(w,h)
     expected=['outer',3,'inner',2,'boundary',1,'boundary',0] if standard_order else [0,'boundary',1,'boundary',2,'inner',3,'outer']
+    encoded=[]
     for item in expected:
         if type(item)is int:
             l,t,sw,sh=boxes[item];op=OPS[item];marker=None;flag=8;name=NAMES[item]
@@ -359,7 +370,12 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
             marker={'boundary':3,'inner':2,'outer':1}[item]
             name={'boundary':'Boundary' if input_wire else '</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
         assert unpack('iiiiH')==(t,l,t+sh,l+sw,4)
-        assert [unpack('hI') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
+        if compressed_input:
+            streams=leaf_streams(plane_rows[item],sw,sh,compression[0]) if type(item)is int else [bytes(2)]*4
+            assert [unpack('hI') for _ in range(4)]==[(k,len(plane)) for k,plane in zip((0,1,2,-1),streams,strict=True)]
+            encoded.extend(streams)
+        else:
+            assert [unpack('hI') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
         assert unpack('4s4sBBBB')==(b'8BIM',b'pass' if standard_order and marker in (1,2) else b'norm',op,0,flag,0)
         extra=memoryview(sized());assert extra[:8]==bytes(8)
         a=8;n=extra[a];a+=1
@@ -375,13 +391,21 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
             else:assert key==b'lsct' and tag is None;tag=value
         assert a==len(extra) and label==name
         assert tag==(None if marker is None else struct.pack('>I',marker)+(b'' if marker==3 else b'8BIMpass'))
-    for item in expected:
-        for k in range(4):
-            assert unpack('H')==(0,)
-            if type(item)is int:assert bytes(take(boxes[item][2]*boxes[item][3]))==plane_rows[item][k::4]
+    if compressed_input:
+        for plane in encoded:assert bytes(take(len(plane)))==plane
+    else:
+        for item in expected:
+            for k in range(4):
+                assert unpack('H')==(0,)
+                if type(item)is int:assert bytes(take(boxes[item][2]*boxes[item][3]))==plane_rows[item][k::4]
     assert 0<=info_end-pos<=1 and not any(take(info_end-pos))
-    assert unpack('I')==(0,) and pos==end and unpack('H')==(0,)
-    rgb=merged(w,h);assert bytes(take(3*w*h))==b''.join(rgb[k::4] for k in range(3))
+    assert unpack('I')==(0,) and pos==end
+    rgb=merged(w,h)
+    if compressed_input:
+        compressed_merged=merged_stream(b''.join(rgb[k::4] for k in range(3)),w,h,compression[1])
+        assert bytes(take(len(compressed_merged)))==compressed_merged
+    else:
+        assert unpack('H')==(0,) and bytes(take(3*w*h))==b''.join(rgb[k::4] for k in range(3))
     assert pos==len(f)
     return len(raw)
 
@@ -389,29 +413,35 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
 STANDARD_CASES=('wrong','concealed','opaque','unclosed','thirdDepth','untagged','groupBlend','groupOpacity')
 
 
-def standard_refusals(api,data,saved,*,w=W,h=H):
+def standard_refusals(api,data,saved,*,w=W,h=H,compressed=False):
+    from qa.nested_psd_compression_wire import RAW,PROFILES,COMPRESSED_CASES
     route='/api/psd/nested-folders'
-    for case in STANDARD_CASES:
-        malformed=build(w,h,invalid=case,standard_order=True);pin=digest(malformed)
+    cases=(*STANDARD_CASES,*COMPRESSED_CASES) if compressed else STANDARD_CASES
+    for case in cases:
+        malformed=build(w,h,invalid=case,standard_order=True,
+                        compression=PROFILES[1] if compressed and case in STANDARD_CASES else RAW);pin=digest(malformed)
         for approval in (None,pin):
             denied=api.post(route,malformed,422,digest=approval,standard_order=True)
             assert denied['report']['issues']==[dict(code='nested_folder_block',level='block')]
             assert not set(denied)&{'digest','asset','layers'}
             assert inventory(data)==saved and digest(malformed)==pin
-    return len(STANDARD_CASES)
+    return len(cases)
 
 
-def standard_fixture(directory):
-    owned('--standard-fixture',directory)
+def standard_fixture(directory,*,compressed=False):
+    owned('--standard-compressed-fixture' if compressed else '--standard-fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
-    from qa.guarded_psd_nested_folders_http import STANDARD_EXPECTED
+    from qa.guarded_psd_nested_folders_http import STANDARD_EXPECTED,STANDARD_COMPRESSED_EXPECTED
+    from qa.nested_psd_compression_wire import RAW,PROFILES
     stage('policy');loopback_ok();reserved_denied()
     subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
                    check=True,timeout=4,stdin=subprocess.DEVNULL)
     route='/api/psd/nested-folders';out='/api/psd/export-nested-folders'
-    body=build(standard_order=True);changed=build(standard_order=True,changed=True);pin=digest(body)
+    compression=PROFILES[-1] if compressed else RAW
+    body=build(standard_order=True,compression=compression)
+    changed=build(standard_order=True,changed=True,compression=compression);pin=digest(body)
     assert body!=changed and max(len(body),len(changed))<=PSD_CAP
-    assert exact_export(body,standard_order=True,input_wire=True)==len(body)
+    assert exact_export(body,standard_order=True,input_wire=True,compression=compression)==len(body)
     source=directory/'source.psd';source.write_bytes(body)
     prior='a'*32;created='b'*32;edited='c'*32
     data=directory/'data';data.mkdir(mode=0o700)
@@ -429,6 +459,26 @@ def standard_fixture(directory):
         assert inventory(data)==initial
         assert api.post(route,changed,422,digest=pin,standard_order=True)['report']['issues'][0]['level']=='block'
         assert inventory(data)==initial
+        if compressed:
+            # Preview validates every source plane and the embedded merged
+            # stream. Register only the mixed fixture to retain prior asset
+            # inventory and file-size bounds.
+            for candidate in PROFILES[:2]:
+                other=build(standard_order=True,compression=candidate)
+                assert len(other)<=PSD_CAP and exact_export(other,standard_order=True,input_wire=True,compression=candidate)==len(other)
+                notice=api.post(route,other,409,standard_order=True)
+                assert notice['digest']==digest(other) and notice['report']['issues']==[dict(code='nested_standard_order_ready',level='notice')]
+                assert inventory(data)==initial
+            reverse=build(compression=compression)
+            reverse_pin=digest(reverse)
+            # A correctly authored bottom-to-top compressed source remains
+            # refused both by old RAW-only mode and the explicit top-down mode.
+            for order in (False,True):
+                for approval in (None,reverse_pin):
+                    assert api.post(route,reverse,422,digest=approval,standard_order=order)['report']['issues'][0]['level']=='block'
+                    assert inventory(data)==initial
+            assert {k for codes,_ in PROFILES for k in codes}=={0,1,2,3}
+            assert {c for _,c in PROFILES}=={1,2,3}
         stage('native')
         r=api.post(route,body,201,digest=pin,standard_order=True);assert r['mode']=='nested-folders'
         layers=r['layers'];ids=exact_pixels(data/'media',layers)
@@ -473,14 +523,15 @@ def standard_fixture(directory):
             assert api.post(route,legacy,422,digest=approval,standard_order=True)['report']['issues'][0]['level']=='block'
             assert inventory(data)==saved
         stage('refusals')
-        assert standard_refusals(api,data,saved)==STANDARD_EXPECTED['standardMalformedRefused']
+        refused=standard_refusals(api,data,saved,compressed=compressed)
+        assert refused==STANDARD_EXPECTED['standardMalformedRefused']+(STANDARD_COMPRESSED_EXPECTED['compressedMalformedRefusedBoth'] if compressed else 0)
         for value in (False,1,'true'):
             denied=api.post(out,dict(project=p,frame=1,standardLayerOrder=value),400)
             assert denied['error'] and inventory(data)==saved
         assert exact_pixels(data/'media',layers)==ids
         assert source.read_bytes()==body and digest(source.read_bytes())==pin and inventory(data)==saved
     stage('cleanup');stage('accepted')
-    print('PSD_NESTED_FOLDERS HTTP proof: '+json.dumps(STANDARD_EXPECTED,sort_keys=True),flush=True)
+    print('PSD_NESTED_FOLDERS HTTP proof: '+json.dumps(STANDARD_COMPRESSED_EXPECTED if compressed else STANDARD_EXPECTED,sort_keys=True),flush=True)
 
 
 def fixture(directory):
@@ -560,5 +611,6 @@ if __name__=='__main__':
     mode,directory=sys.argv[1],Path(sys.argv[2])
     if mode=='--fixture':fixture(directory)
     elif mode=='--standard-fixture':standard_fixture(directory)
+    elif mode=='--standard-compressed-fixture':standard_fixture(directory,compressed=True)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)

@@ -95,6 +95,60 @@ class GuardedNestedFolders(unittest.TestCase):
             self.assertEqual(confirm.args,pre.args)
             self.assertEqual(confirm.kwargs,{'digest':witness.digest(raw),'standard_order':True})
 
+    def test_compressed_explicit_proof_selection_and_mode_separation(self):
+        value=guard.STANDARD_COMPRESSED_EXPECTED
+        self.assertEqual(guard.diagnostic(good(value),standard_order=True,compressed=True)['proof'],value)
+        self.assertIsNone(guard.diagnostic(good(value),standard_order=True)['proof'])
+        self.assertIsNone(guard.diagnostic(good(guard.STANDARD_EXPECTED),standard_order=True,compressed=True)['proof'])
+        self.assertIsNone(guard.diagnostic(good(value))['proof'])
+        for field,v in value.items():
+            bad=not v if type(v)is bool else v+1
+            self.assertIsNone(guard.diagnostic(good({**value,field:bad}),standard_order=True,compressed=True)['proof'])
+        owned=Path('/private/tmp/psd-nested-folders-http-owned-mock')
+        self.assertEqual(guard.command(owned,standard_order=True,compressed=True),[guard.MAC,'-p',guard.FILTER,guard.PY,'-I','-B',
+            str(guard.ROOT/'qa/psd_nested_folders_http_fixture.py'),'--standard-compressed-fixture',str(owned)])
+        with self.assertRaises(AssertionError):guard.command(owned,compressed=True)
+        with self.assertRaises(AssertionError):guard.diagnostic(good(value),compressed=True)
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_compact_independent_compressed_wire_and_canonical_raw(self):
+        from qa.nested_psd_compression_wire import PROFILES
+        w,h=32,24
+        rawplanes=witness.pixels(w,h)
+        for compression in PROFILES:
+            raw=witness.build(w,h,standard_order=True,compression=compression)
+            self.assertEqual(witness.exact_export(raw,w=w,h=h,standard_order=True,input_wire=True,compression=compression),len(raw))
+            with self.assertRaises(AssertionError):
+                witness.exact_export(raw+b'\x00',w=w,h=h,standard_order=True,input_wire=True,compression=compression)
+            _,_,rows=native.read(raw,4,(str(w),str(h)),standard_order=True)
+            self.assertEqual(tuple(r['name'] for r in rows),witness.NAMES)
+            self.assertEqual(tuple(r['bounds'] for r in rows),witness.bounds(w,h))
+            for r,p in zip(rows,rawplanes,strict=True):
+                self.assertEqual([r['channels'][k] for k in (0,1,2,-1)],[p[k::4] for k in range(4)])
+            out=io.BytesIO();native.write(out,w,h,rows,standard_order=True)
+            self.assertEqual(witness.exact_export(out.getvalue(),w=w,h=h,standard_order=True),len(out.getvalue()))
+            reverse=witness.build(w,h,compression=compression)
+            for order in (False,True):
+                with self.assertRaises(ValueError):native.read(reverse,4,(str(w),str(h)),standard_order=order)
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_compressed_malformed_preview_and_digest_contract(self):
+        from qa.nested_psd_compression_wire import RAW,PROFILES,COMPRESSED_CASES
+        w,h=32,24;api=Mock();prior={'kept':True}
+        api.post.return_value={'error':'fixed','report':{'issues':[dict(code='nested_folder_block',level='block')]}}
+        with patch.object(witness,'inventory',return_value=prior):
+            self.assertEqual(witness.standard_refusals(api,None,prior,w=w,h=h,compressed=True),21)
+        self.assertEqual(api.post.call_count,42)
+        for i,bad in enumerate((*witness.STANDARD_CASES,*COMPRESSED_CASES)):
+            raw=witness.build(w,h,invalid=bad,standard_order=True,compression=PROFILES[1] if bad in witness.STANDARD_CASES else RAW)
+            with self.subTest(case=bad):
+                with self.assertRaises(ValueError):native.read(raw,4,(str(w),str(h)),standard_order=True)
+                pre,confirm=api.post.call_args_list[2*i:2*i+2]
+                self.assertEqual(pre.args,('/api/psd/nested-folders',raw,422))
+                self.assertEqual(pre.kwargs,{'digest':None,'standard_order':True})
+                self.assertEqual(confirm.args,pre.args)
+                self.assertEqual(confirm.kwargs,{'digest':witness.digest(raw),'standard_order':True})
+
     def test_exact_saved_path_members_and_names(self):
         layers=[]
         for i,(name,op,box,path) in enumerate(zip(witness.NAMES,witness.OPS,witness.bounds(witness.W,witness.H),witness.PATHS)):

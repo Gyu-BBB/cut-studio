@@ -21,12 +21,12 @@ class FolderMoveWitness(unittest.TestCase):
         # stage label, command selector and two evidence-parser calls).
         # Everything else must remain byte-for-byte equal to the move guard.
         replacements=(
-            ('def run(scratch,owned,*,standard_order=False):',
+            ('def run(scratch,owned,*,standard_order=False,compressed=False):',
              'def run(scratch,owned):',1),
-            ("'stage':'native-psd-standard-nested-folders-http-only' if standard_order else 'native-psd-nested-folders-http-only'",
+            ("'stage':'native-psd-standard-compressed-nested-folders-http-only' if compressed else 'native-psd-standard-nested-folders-http-only' if standard_order else 'native-psd-nested-folders-http-only'",
              "'stage':'native-psd-nested-folders-http-only'",1),
-            ('*command(owned,standard_order=standard_order)', '*command(owned)',1),
-            ("diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order)",
+            ('*command(owned,standard_order=standard_order,compressed=compressed)', '*command(owned)',1),
+            ("diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order,compressed=compressed)",
              "diagnostic(out.read(runner.CAP).decode(errors='replace'))",2),
         )
         for before,after,count in replacements:

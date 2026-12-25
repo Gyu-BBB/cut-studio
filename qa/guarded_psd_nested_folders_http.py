@@ -44,6 +44,12 @@ STANDARD_EXPECTED={'standardInputTopDownExact':True,'standardTopDownPreviewReadO
     'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
 
 
+STANDARD_COMPRESSED_EXPECTED={**STANDARD_EXPECTED,'compressedPreviewProfilesExact':3,
+    'compressedRegisteredMixedChannelsExact':4,'compressedMergedEncodingsExact':3,
+    'compressedMarkerPlanesRawExact':True,'compressedCanonicalRawExportExact':True,
+    'compressedMalformedRefusedBoth':13,'legacyCompressedWrongModeRefusedBoth':True}
+
+
 def unique(pairs):
     d={}
     for k,v in pairs:
@@ -52,8 +58,9 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log,*,standard_order=False):
-    expected=STANDARD_EXPECTED if standard_order else EXPECTED
+def diagnostic(log,*,standard_order=False,compressed=False):
+    assert type(standard_order)is bool and type(compressed)is bool and (not compressed or standard_order)
+    expected=STANDARD_COMPRESSED_EXPECTED if compressed else STANDARD_EXPECTED if standard_order else EXPECTED
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -92,8 +99,9 @@ def environment(owned):
             'PYTHONDONTWRITEBYTECODE':'1'}
 
 
-def command(owned,*,standard_order=False):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_nested_folders_http_fixture.py'),'--standard-fixture' if standard_order else '--fixture',str(owned)]
+def command(owned,*,standard_order=False,compressed=False):
+    assert type(standard_order)is bool and type(compressed)is bool and (not compressed or standard_order)
+    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_nested_folders_http_fixture.py'),'--standard-compressed-fixture' if compressed else '--standard-fixture' if standard_order else '--fixture',str(owned)]
 
 
 def quiet():
@@ -159,8 +167,8 @@ def checkpoint(scratch,owned,phase,child=None):
     except ValueError:raise runner.Blocked(phase,runner.guard.violated_field(sample,phase=='before-start'),sample) from None
 
 
-def run(scratch,owned,*,standard_order=False):
-    report={'stage':'native-psd-standard-nested-folders-http-only' if standard_order else 'native-psd-nested-folders-http-only',
+def run(scratch,owned,*,standard_order=False,compressed=False):
+    report={'stage':'native-psd-standard-compressed-nested-folders-http-only' if compressed else 'native-psd-standard-nested-folders-http-only' if standard_order else 'native-psd-nested-folders-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -173,7 +181,7 @@ def run(scratch,owned,*,standard_order=False):
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,standard_order=standard_order)],
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,standard_order=standard_order,compressed=compressed)],
                 cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except OSError:report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
@@ -190,7 +198,7 @@ def run(scratch,owned,*,standard_order=False):
                 checkpoint(scratch,owned,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order)
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order,compressed=compressed)
             checkpoint(scratch,owned,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -209,14 +217,14 @@ def run(scratch,owned,*,standard_order=False):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order)
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),standard_order=standard_order,compressed=compressed)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
 def main():
-    if sys.argv[1:] not in ([],['--standard']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] not in ([],['--standard'],['--standard-compressed']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 PSD_NESTED_FOLDERS acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
@@ -229,7 +237,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='psd-nested-folders-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='psd-nested-folders-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned,standard_order=sys.argv[1:]==['--standard'])
+            report=run(Path(scratch),owned,standard_order=bool(sys.argv[1:]),compressed=sys.argv[1:]==['--standard-compressed'])
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False
