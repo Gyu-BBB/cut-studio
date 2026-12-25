@@ -24,3 +24,16 @@ Layer name is limited to exact safe 65 characters.
 This uses the known, previously supported data-only descriptor format; it
 does not claim actual Photoshop host interoperability, general smart-object
 coverage, Photoshop text support, browser preview or MCP expansion.
+
+Approved quiet isolated native HTTP witness (exact disposable worktree only):
+
+    CUT_STUDIO_QA_GUARDED_PSD_SMART_EXACT_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_smart_exact_http
+
+The independent 320×180 source author builds both original and replacement
+PNGs and identity smart-object records. The native witness compares full
+known descriptor bytes (only fresh UUID fields normalized), linkage IDs,
+cached source planes, opaque merged RGB, and embedded exact PNG bytes.
+It verifies linked source replacement and restoration via saved project data,
+not browser clicks; selected-source exports and replacement reimport preserve
+the original registered bytes. Malformed descriptor/link/cache/label inputs
+and incompatible exports must leave the owned inventory unchanged.
