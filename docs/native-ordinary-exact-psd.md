@@ -4,7 +4,9 @@
 canvas. The original raster bounds are retained on each ordinaryExact track
 (including all-zero-alpha padding inside the authored rectangle). The Layers
 panel displays those bounds. Existing native controls can change layer names
-and byte-representable opacity. **Exact multilayer PSD** exports the eligible
+and byte-representable opacity. Printable, already-trimmed layer labels (up to
+80 UTF-16 units) retain punctuation in native save/reopen and export; separate
+registered PNG names remain safe and usable. Invalid label edits are refused. **Exact multilayer PSD** exports the eligible
 current frame as standard top-down raw PSD; retaining the compression format
 is not necessary for the lossless raster roundtrip.
 

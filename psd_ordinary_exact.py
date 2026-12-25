@@ -36,8 +36,9 @@ def section(data):return struct.pack('>I',len(data))+data
 
 
 def label_ok(name):
-    # Preserve exact track label through server.slug and JS UTF16 limit.
-    return name_ok(name) and name.strip(' .')==name and not any(c in name for c in '/\\:')
+    # Exact validated document labels are preserved by native project save;
+    # filesystem-facing registered PNG display names remain separate.
+    return name_ok(name)
 
 
 def row_lengths(reader,w,count):

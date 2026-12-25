@@ -899,11 +899,11 @@ def validate(d, *, isolated_assets=None):
             from psd_folder_spec import normalize as normalize_psd_raster, name_ok as psd_name_ok
             origin=normalize_psd_raster(t['psdRaster'],*frame)
             tracks[t['id']]['psdRaster']=origin
-            if 'folderPath' in origin:
-                # Nested PSD layer labels are document text, never paths.
+            if 'folderPath' in origin or origin.get('ordinaryExact') is True:
+                # Exact PSD layer labels are document text, never paths.
                 # Retain the exact validated name instead of the ordinary
                 # slug which drops leading/trailing dots and punctuation.
-                if not psd_name_ok(t.get('name')):raise ValueError('Invalid nested PSD layer name.')
+                if not psd_name_ok(t.get('name')):raise ValueError('Invalid exact PSD layer name.')
                 tracks[t['id']]['name']=t['name']
         if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
         else:

@@ -102,11 +102,12 @@
     if(!c||!trackLocked(c.trackId))return false;
     notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return true;
   }
-  // Match the native nested PSD name contract (printable Unicode,
+  // Match the native exact PSD name contract (printable Unicode,
   // ordinary internal spaces only, already trimmed, <=80 UTF-16 units).
   const nestedPsdNameOK=value=>typeof value==='string'&&value.length>0&&value.length<=80&&value.trim()===value&&
     [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
   const nestedPsdTrack=t=>Array.isArray(t?.psdRaster?.folderPath);
+  const exactPsdTrackName=t=>nestedPsdTrack(t)||t?.psdRaster?.ordinaryExact===true;
   function nestedTrackSwapOK(tracks,i,j){
     if(i<0||j<0||i>=tracks.length||j>=tracks.length||i===j)return false;
     if(!tracks.some(nestedPsdTrack))return true;
@@ -153,8 +154,8 @@
       const name=el('input','layer-name');name.type='text';name.maxLength=80;name.value=t.name;name.disabled=!!t.locked;
       name.setAttribute('aria-label',tr('레이어 그룹 이름: {0}',t.name));
       name.addEventListener('change',()=>{
-        const value=nestedPsdTrack(t)?name.value:name.value.trim();
-        if(!value||value===t.name||(nestedPsdTrack(t)&&!nestedPsdNameOK(value))){name.value=t.name;return;}
+        const value=exactPsdTrackName(t)?name.value:name.value.trim();
+        if(!value||value===t.name||(exactPsdTrackName(t)&&!nestedPsdNameOK(value))){name.value=t.name;return;}
         if(t.locked)return;
         mutate(()=>{t.name=value;});layerStatus('레이어 그룹 이름을 바꿨어요.');
       });
@@ -308,8 +309,8 @@
       const type=el('span',null,tr(track.type==='visual'?'영상':'오디오'));
       const name=el('input','track-rename');name.type='text';name.maxLength=80;name.value=track.name;name.setAttribute('aria-label',tr('트랙 이름')+' '+track.name);
       name.addEventListener('change',()=>{
-        const n=nestedPsdTrack(track)?name.value:name.value.trim();
-        if(!n||(nestedPsdTrack(track)&&!nestedPsdNameOK(n))){name.value=track.name;return;}
+        const n=exactPsdTrackName(track)?name.value:name.value.trim();
+        if(!n||(exactPsdTrackName(track)&&!nestedPsdNameOK(n))){name.value=track.name;return;}
         if(n!==track.name)mutate(()=>{track.name=n;});
       });
       name.addEventListener('keydown',e=>{if(e.key==='Enter')name.blur();});
@@ -3865,7 +3866,7 @@
       if(mode==='ordinary-exact'){
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
           project.tracks.some(t=>t.psdRaster)||layers.length<3||layers.length>5||
-          !layers.every(l=>l?.visible===true&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
+          !layers.every(l=>l?.visible===true&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
             Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10&&l.asset?.width===project.width&&l.asset?.height===project.height&&
             l.psdRaster?.ordinaryExact===true&&Array.isArray(l.psdRaster.bounds)&&l.psdRaster.bounds.length===4&&
             l.psdRaster.bounds.every(Number.isSafeInteger)))return false;

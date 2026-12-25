@@ -146,19 +146,20 @@ def registration(w,h,rows,store_media,media,*,ordinary_exact=False):
             src=tmp/f'{i}.png'
             psd_layers.image(src,w,h,{**row,'opacity':255},row['channels'],profile)
             ident=uuid.uuid4().hex
-            stem=row['name'][:76].rstrip(' .') if ordinary_exact else row['name']
+            stem=(row['name'].strip(' .')[:76].rstrip(' .') or 'Layer') if ordinary_exact else row['name']
             asset=store_media(src,ident,stem+'.png',media_dir=stage,source_ext='.png',
                               private_png_import=True,preview_timeout=8)
             png,meta=stage/(ident+'.png'),stage/(ident+'.json')
             require(type(asset) is dict and asset.get('id')==ident and asset.get('type')=='image' and asset.get('hasAudio') is False
                 and (asset.get('width'),asset.get('height'))==(w,h) and asset.get('url')=='/media/'+ident
-                and (not ordinary_exact or asset.get('name','').endswith('.png'))
+                and (not ordinary_exact or type(asset.get('name')) is str and asset['name'].endswith('.png'))
                 and not set(asset)&{'previewFilename','previewUrl'} and png.is_file() and not png.is_symlink()
                 and meta.is_file() and not meta.is_symlink() and png.stat().st_size==src.stat().st_size
                 and png.read_bytes()==src.read_bytes() and 0<meta.stat().st_size<=64*1024)
             saved=json.loads(meta.read_text())
             require(type(saved) is dict and saved.get('filename')==png.name
                 and all(saved.get(k)==asset.get(k) for k in ('id','type','hasAudio','width','height','url'))
+                and (not ordinary_exact or saved.get('name')==asset.get('name'))
                 and not set(saved)&{'previewFilename','previewUrl'})
             files.extend((png.name,meta.name))
             result.append({'name':row['name'],'visible':True,'opacity':row['opacity']/255,'asset':asset,

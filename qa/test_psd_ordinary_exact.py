@@ -73,8 +73,10 @@ def compressed(rows,rle,invalid=None):
     return data
 
 
-def fixture(w=W,h=H,*,count=4,mode='mixed',changed=False,invalid=None):
+def fixture(w=W,h=H,*,count=4,mode='mixed',changed=False,invalid=None,labels=None):
     rows=source_rows(w,h,count);preview=merged(rows,w,h)
+    if labels is not None:
+        for row,name in zip(rows,labels,strict=True):row['name']=name
     if invalid=='concealed':
         r=rows[2];r['rgba']=b'\x01'+r['rgba'][1:]
     if invalid=='occlusion':
@@ -205,6 +207,50 @@ class OrdinaryExact(unittest.TestCase):
             blocked=Out()
             with self.assertRaises(ValueError):native.dispatch_export(blocked,lambda p:p,lambda aid:(a[aid],media/(aid+'.png')))
             self.assertIsNone(blocked.status);self.assertEqual(blocked.wfile.getvalue(),b'')
+    def test_exact_document_labels_import_rename_saved_and_reexport(self):
+        from server import slug,validate
+        labels=['Subject: 01','.Background','...','A/B\\C']
+        edited=['Subject: 02','.Background changed','...','A/B\\D']
+        raw=fixture(labels=labels)
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/'media';media.mkdir()
+            def store(path,ident,name,**kwargs):return fake_store(path,ident,slug(name),**kwargs)
+            status,result=native.dispatch_import(request(raw,True,hashlib.sha256(raw).hexdigest()),store,media)
+            self.assertEqual(status,201)
+            layers=result['layers'];self.assertEqual([r['name'] for r in layers],labels)
+            for row in layers:
+                asset=row['asset'];self.assertTrue(asset['name'].endswith('.png'))
+                self.assertLessEqual(len(asset['name']),80)
+                saved=json.loads((media/(asset['id']+'.json')).read_text())
+                self.assertEqual(saved['name'],asset['name'])
+            self.assertEqual(layers[2]['asset']['name'],'Layer.png')
+            # Native project metadata save/reopen at supported dimensions,
+            # using independently authored compact fixture's exact labels.
+            p=graph(layers,1280,720)
+            assets={a['id']:({**a,'width':1280,'height':720},None) for a in p['assets']}
+            checked=validate(p,isolated_assets=assets)
+            self.assertEqual([t['name'] for t in checked['tracks']],labels)
+            for t,name in zip(checked['tracks'],edited,strict=True):t['name']=name
+            reopened=validate(json.loads(json.dumps(checked)),isolated_assets=assets)
+            self.assertEqual([t['name'] for t in reopened['tracks']],edited)
+            self.assertEqual([r[0] for r in native.plan(reopened,1)[2]],edited)
+            for bad in ('',' leading','bad\nlabel','bad\u00a0label','x'*81):
+                wrong=copy.deepcopy(p);wrong['tracks'][0]['name']=bad
+                with self.assertRaises(ValueError):validate(wrong,isolated_assets=assets)
+            ordinary=copy.deepcopy(p);ordinary['tracks']=[dict(id='ordinary',name='Subject: 01',type='visual')]
+            ordinary['clips']=[];ordinary['assets']=[]
+            self.assertEqual(validate(ordinary,isolated_assets={})['tracks'][0]['name'],'Subject_ 01')
+            # Re-encode the compact fixture's exact planes with the validated
+            # renamed labels, and independently compare original pixels.
+            _,_,rows=native.read(raw,5,(str(W),str(H)))
+            for row,t in zip(rows,reopened['tracks'],strict=True):row['name']=t['name']
+            out=io.BytesIO();native.write(out,W,H,rows)
+            _,_,again=native.read(out.getvalue(),5,(str(W),str(H)))
+            self.assertEqual([r['name'] for r in again],edited)
+            self.assertEqual([r['channels'] for r in again],[r['channels'] for r in rows])
+            rgb=merged(source_rows(W,H),W,H)
+            self.assertEqual(out.getvalue()[-3*W*H:],b''.join(rgb[k::4] for k in range(3)))
+
     def test_saved_metadata_separate_and_neutral_plan(self):
         from server import validate
         result=[]
