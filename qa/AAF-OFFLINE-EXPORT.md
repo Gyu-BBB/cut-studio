@@ -358,3 +358,25 @@ and extra slot were refused. Existing integer-clock two-lane tests and
 pure JS timing CSV checks passed. No real media, rendering, actual browser,
 HTTP lane, MCP SDK, Adobe/Avid/DAW host, or third-party application
 compatibility is established by these metadata tests.
+
+A separate opt-in guarded native HTTP metadata witness is prepared (not run
+as part of the source change):
+
+```sh
+CUT_STUDIO_AAF_PYTHON=/private/tmp/cut-aaf-qa.<existing-owned-id>/venv/bin/python \
+CUT_STUDIO_QA_GUARDED_AAF_AUDIO_ONLY_HTTP=1 PYTHONPATH=. \
+/opt/homebrew/bin/python3 -B -m qa.guarded_aaf_audio_only_http
+```
+
+It uses the existing inherited AAF HTTP guard, exact configured worker,
+owned process group, loopback-only policy, unchanged thresholds and cleanup
+rules. It stages one nonplayable mono metadata witness, never a media
+decoder or user project. An independently authored AAF is checked, mapped,
+saved/reopened, edited as a separate native project, preflighted, re-exported
+and inspected with an independent typed sound/timecode oracle. Sub-frame and
+trailing gap inputs, stale revision, wrong map, old anonymous two-lane mode
+and mixed mode options are refused while the original project, fixture
+source and authored AAF remain unchanged. Fixed proof explicitly says no
+media registration/decoding, rendering, browser, MCP or Adobe host.
+Only its pure policy/command/fixture evidence tests have been run; no actual
+HTTP service or guarded fixture execution is claimed.

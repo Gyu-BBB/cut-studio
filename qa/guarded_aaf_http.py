@@ -20,6 +20,7 @@ FOUR_OPT='CUT_STUDIO_QA_GUARDED_AAF_FOUR_HTTP'
 MULTI_OPT='CUT_STUDIO_QA_GUARDED_AAF_MULTI_REFERENCE_HTTP'
 WRAPPED_OPT='CUT_STUDIO_QA_GUARDED_AAF_WRAPPED_HTTP'
 SLOT_ORDER_OPT='CUT_STUDIO_QA_GUARDED_AAF_SLOT_ORDER_HTTP'
+AUDIO_ONLY_OPT='CUT_STUDIO_QA_GUARDED_AAF_AUDIO_ONLY_HTTP'
 MAC='/usr/bin/sandbox-exec'
 PY='/opt/homebrew/bin/python3'
 PREFIX='AAF HTTP stage: '
@@ -76,9 +77,20 @@ SLOT_ORDER_EXPECTED={'fixtureSourceMetadataOnly':True,'mediaRegistrationVerified
                 'adobeHostVerified':False,'mcpVerified':False,'browserVerified':False}
 
 
-def fixed_profile(direct,four=False,multi=False,wrapped=False,slot_order=False):
-    if any(type(x) is not bool for x in (direct,four,multi,wrapped,slot_order)) or sum((direct,four,multi,wrapped,slot_order))>1:
+AUDIO_ONLY_EXPECTED={'fixtureSourceMetadataOnly':True,'mediaRegistrationVerified':False,'mediaDecodeVerified':False,
+                'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeReexportExact':True,
+                'pictureCuts':0,'audioCuts':2,'exactClips':2,'ndfOriginFrame':375,
+                'canonicalSoundTimecodeOnly':True,'preflightVerified':True,'lossCasesRefusedOnBothRoutes':2,
+                'mappingRefusal':True,'staleRevisionRefusal':True,'ordinaryExportRefusal':True,'mixedModesRefused':True,
+                'refusalsUnchanged':True,'sourceAndPriorProjectUnchanged':True,'inputAafUnchanged':True,
+                'kernelLoopbackVerified':True,'ownedServerCleanup':True,
+                'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False,'browserVerified':False}
+
+
+def fixed_profile(direct,four=False,multi=False,wrapped=False,slot_order=False,audio_only=False):
+    if any(type(x) is not bool for x in (direct,four,multi,wrapped,slot_order,audio_only)) or sum((direct,four,multi,wrapped,slot_order,audio_only))>1:
         raise ValueError('Fixed AAF HTTP QA profile required')
+    if audio_only:return 'aaf_audio_only_http_fixture.py',AUDIO_ONLY_OPT,AUDIO_ONLY_EXPECTED
     if slot_order:return 'aaf_slot_order_http_fixture.py',SLOT_ORDER_OPT,SLOT_ORDER_EXPECTED
     if wrapped:return 'aaf_wrapped_http_fixture.py',WRAPPED_OPT,WRAPPED_EXPECTED
     if multi:return 'aaf_multi_reference_http_fixture.py',MULTI_OPT,MULTI_EXPECTED
@@ -114,8 +126,8 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False):
-    _,_,expected=fixed_profile(direct,four,multi,wrapped,slot_order)
+def diagnostic(log, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False, audio_only=False):
+    _,_,expected=fixed_profile(direct,four,multi,wrapped,slot_order,audio_only)
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -146,17 +158,17 @@ def diagnostic(log, *, direct=False, four=False, multi=False, wrapped=False, slo
             'proof':proof if valid and mismatch is None and tuple(stages)==expected_stages else None}
 
 
-def environment(owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False):
-    fixed_profile(direct,four,multi,wrapped,slot_order)
+def environment(owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False, audio_only=False):
+    fixed_profile(direct,four,multi,wrapped,slot_order,audio_only)
     return {'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','HOME':str(owned/'home'),
             'LANG':'en_US.UTF-8','LC_ALL':'en_US.UTF-8','TMPDIR':str(owned),'TMP':str(owned),'TEMP':str(owned),
-            OPT:'1',**({DIRECT_OPT:'1'} if direct else {FOUR_OPT:'1'} if four else {MULTI_OPT:'1'} if multi else {WRAPPED_OPT:'1'} if wrapped else {SLOT_ORDER_OPT:'1'} if slot_order else {}),'CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
+            OPT:'1',**({DIRECT_OPT:'1'} if direct else {FOUR_OPT:'1'} if four else {MULTI_OPT:'1'} if multi else {WRAPPED_OPT:'1'} if wrapped else {SLOT_ORDER_OPT:'1'} if slot_order else {AUDIO_ONLY_OPT:'1'} if audio_only else {}),'CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
             'CUT_STUDIO_QA_LOOPBACK_ONLY':'1',
             'PYTHONDONTWRITEBYTECODE':'1','CUT_STUDIO_AAF_PYTHON':configured_worker()}
 
 
-def command(owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False):
-    fixture,_,_=fixed_profile(direct,four,multi,wrapped,slot_order)
+def command(owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False, audio_only=False):
+    fixture,_,_=fixed_profile(direct,four,multi,wrapped,slot_order,audio_only)
     return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa'/fixture),'--fixture',str(owned)]
 
 
@@ -167,9 +179,9 @@ def quiet():
     return len(matches)==1 and len(matches[0])<=20 and int(matches[0])>=90_000_000_000
 
 
-def run(scratch,owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False):
-    fixed_profile(direct,four,multi,wrapped,slot_order)
-    report={'stage':'native-aaf-direct-http-only' if direct else 'native-aaf-four-http-only' if four else 'native-aaf-multi-reference-http-only' if multi else 'native-aaf-wrapped-http-only' if wrapped else 'native-aaf-slot-order-http-only' if slot_order else 'native-aaf-http-only',
+def run(scratch,owned, *, direct=False, four=False, multi=False, wrapped=False, slot_order=False, audio_only=False):
+    fixed_profile(direct,four,multi,wrapped,slot_order,audio_only)
+    report={'stage':'native-aaf-audio-only-http-only' if audio_only else 'native-aaf-direct-http-only' if direct else 'native-aaf-four-http-only' if four else 'native-aaf-multi-reference-http-only' if multi else 'native-aaf-wrapped-http-only' if wrapped else 'native-aaf-slot-order-http-only' if slot_order else 'native-aaf-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -182,8 +194,8 @@ def run(scratch,owned, *, direct=False, four=False, multi=False, wrapped=False, 
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order)],
-                cwd=ROOT,env=environment(owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order,audio_only=audio_only)],
+                cwd=ROOT,env=environment(owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order,audio_only=audio_only),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except (ValueError,OSError):report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
         try:
@@ -199,7 +211,7 @@ def run(scratch,owned, *, direct=False, four=False, multi=False, wrapped=False, 
                 runner.checkpoint(scratch,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order)
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order,audio_only=audio_only)
             runner.checkpoint(scratch,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -218,14 +230,14 @@ def run(scratch,owned, *, direct=False, four=False, multi=False, wrapped=False, 
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order)
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order,audio_only=audio_only)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
-def main(*, direct=False, four=False, multi=False, wrapped=False, slot_order=False):
-    fixture,opt,_=fixed_profile(direct,four,multi,wrapped,slot_order)
+def main(*, direct=False, four=False, multi=False, wrapped=False, slot_order=False, audio_only=False):
+    fixture,opt,_=fixed_profile(direct,four,multi,wrapped,slot_order,audio_only)
     if sys.argv[1:] or os.environ.get(opt)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 AAF acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
@@ -241,7 +253,7 @@ def main(*, direct=False, four=False, multi=False, wrapped=False, slot_order=Fal
         with tempfile.TemporaryDirectory(prefix='aaf-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='aaf-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order)
+            report=run(Path(scratch),owned,direct=direct,four=four,multi=multi,wrapped=wrapped,slot_order=slot_order,audio_only=audio_only)
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False
