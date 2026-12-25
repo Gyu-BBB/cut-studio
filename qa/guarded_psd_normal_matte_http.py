@@ -24,7 +24,8 @@ STAGES=('policy','server','preview','native','reexport','refusals','cleanup','ac
 EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExport':True,
           'registeredPngPixelsExact':2764800,'storedMergedRgbExact':921600,'reexportSourcePlanesExact':True,
           'exactNormalMode':True,'exactGeometryOpacityMask':True,'editedOpacityExportExact':True,'changedInputRefused':True,
-          'invalidImportRefused':6,'invalidExportRefused':3,'refusalsUnchanged':True,
+          'invalidImportRefused':6,'invalidExportRefused':4,'refusalsUnchanged':True,
+          'longDisplayLabelExact':80,'registeredMattePngNameUsable':True,'shortMatteRefused':True,
           'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,
           'ownedServerCleanup':True,'syntheticStillsOnly':True,
           'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}

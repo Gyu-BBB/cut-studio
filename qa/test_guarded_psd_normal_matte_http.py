@@ -35,8 +35,9 @@ class GuardedNormalMatte(unittest.TestCase):
             raw=witness.build(w,h,op=op)
             b,u,matte,_=witness.pattern(w,h,op=op)
             _,_,base,upper=native.read(raw,3,(str(w),str(h)))
+            self.assertEqual((base['name'],upper['name']),('Base',witness.UPPER_LABEL))
             self.assertEqual(upper['opacity'],op);self.assertEqual(upper['planes'][-2],matte[3::4])
-            target=io.BytesIO();native.encode(target,w,h,['Base','Subject'],b,u,matte[3::4],op,psd_icc.srgb())
+            target=io.BytesIO();native.encode(target,w,h,['Base',witness.UPPER_LABEL],b,u,matte[3::4],op,psd_icc.srgb())
             written=target.getvalue()
             self.assertEqual(witness.exact_export(written,raw,w=w,h=h,op=op),len(written))
             with self.assertRaises(AssertionError):
@@ -44,6 +45,17 @@ class GuardedNormalMatte(unittest.TestCase):
     def test_exact_graph_and_matte(self):
         ids=['1'*32,'2'*32,'3'*32];p=witness.project('a'*32,ids)
         self.assertEqual(len(witness.exact_graph(p,ids)),3)
+        bad=witness.project('a'*32,ids);bad['tracks'][1]['name']='short'
+        with self.assertRaises(AssertionError):witness.exact_graph(bad,ids)
+        p['assets']=[dict(id=aid,name=name,type='image',width=witness.W,height=witness.H,hasAudio=False)
+                     for aid,name in zip(ids,('Base.png','U'*76+'.png','U'*70+' matte.png'),strict=True)]
+        witness.exact_reopened_assets(p,ids)
+        p['assets'][2]['name']='U'*80
+        with self.assertRaises(AssertionError):witness.exact_reopened_assets(p,ids)
+        self.assertEqual(guard.EXPECTED['longDisplayLabelExact'],80)
+        self.assertEqual(guard.EXPECTED['invalidExportRefused'],4)
+        for field in ('registeredMattePngNameUsable','shortMatteRefused'):
+            self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,field:False}))['proof'])
         for key,val in (('opacity',.5),('x',.4),('trackMatte',{'track':'matte','mode':'luma'})):
             bad=witness.project('a'*32,ids);bad['clips'][1][key]=val
             with self.assertRaises(AssertionError):witness.exact_graph(bad,ids)

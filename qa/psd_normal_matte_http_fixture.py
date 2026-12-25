@@ -185,6 +185,10 @@ def pattern(w,h,*,op=OP,changed=False):
     return tuple(b''.join(r)*(h//4)+b''.join(r[:h%4]) for r in rows)
 
 
+UPPER_LABEL='Subject '+('A'*72)
+assert len(UPPER_LABEL)==80 and UPPER_LABEL.isascii()
+
+
 def build(w=W,h=H,*,op=OP,changed=False,invalid=None):
     import psd_icc
     b,u,matte,m=pattern(w,h,op=op,changed=changed);pixels=w*h
@@ -202,7 +206,7 @@ def build(w=W,h=H,*,op=OP,changed=False,invalid=None):
         label=name.encode('ascii');extra+=bytes(4)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)
         row=struct.pack('>iiiiH',0,0,h,w,len(ids))+b''.join(struct.pack('>hI',k,pixels+2) for k in ids)
         return row+b'8BIMnorm'+bytes((op,0,0,0))+section(extra),b''.join(bytes(2)+p for p in planes)
-    front,fp=record('Subject',u,255 if invalid=='opacity' else op,mask);back,bp=record('Base',b,255)
+    front,fp=record(UPPER_LABEL,u,255 if invalid=='opacity' else op,mask);back,bp=record('Base',b,255)
     layer=struct.pack('>h',2)+front+back+fp+bp;layer+=bytes(len(layer)%2)
     profile=psd_icc.srgb()
     resources=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
@@ -214,7 +218,7 @@ def project(pid,ids,op=OP):
     tracks=[dict(id='base',type='visual',name='Base',muted=False)]
     clips=[]
     if ids:
-        tracks.extend([dict(id='upper',type='visual',name='Subject',muted=False),dict(id='matte',type='visual',name='Matte',muted=True)])
+        tracks.extend([dict(id='upper',type='visual',name=UPPER_LABEL,muted=False),dict(id='matte',type='visual',name='Matte',muted=True)])
         for i,(tid,aid) in enumerate(zip(('base','upper','matte'),ids,strict=True)):
             row=dict(id='c'+tid,kind='image',trackId=tid,assetId=aid,start=0,sourceIn=0,duration=4,
                 x=.5,y=.5,scale=1,opacity=op/255 if i==1 else 1)
@@ -227,11 +231,24 @@ def project(pid,ids,op=OP):
 def exact_graph(actual,ids,op=OP):
     assert (actual['width'],actual['height'],actual['fps'])==(W,H,30)
     assert [(t['id'],t.get('muted',False)) for t in actual['tracks']]==[('base',False),('upper',False),('matte',True)]
+    assert [t['name'] for t in actual['tracks']]==['Base',UPPER_LABEL,'Matte']
     assert [a['id'] for a in actual['assets']]==ids and len(actual['clips'])==3
     for got,wanted in zip(actual['clips'],project(actual['id'],ids,op)['clips'],strict=True):
         assert all(got.get(k)==v for k,v in wanted.items())
         assert got.get('blendMode','normal')=='normal' and got.get('maskShape','none')=='none'
     return [(c['id'],c['assetId'],c['trackId'],c['x'],c['y'],c['opacity'],c.get('trackMatte')) for c in actual['clips']]
+
+
+def png_display_name(value):
+    return type(value) is str and len(value)<=80 and value.lower().endswith('.png')
+
+
+def exact_reopened_assets(actual,ids):
+    assert [a['id'] for a in actual['assets']]==ids
+    assert all(png_display_name(a['name']) for a in actual['assets'])
+    assert actual['assets'][2]['name'].endswith(' matte.png')
+    assert all(a['type']=='image' and (a['width'],a['height'])==(W,H) and a['hasAudio'] is False
+               for a in actual['assets'])
 
 
 def exact_pixels(media,layers):
@@ -240,15 +257,18 @@ def exact_pixels(media,layers):
     base,upper,matte,_=pattern(W,H);ids=[]
     assert len(layers)==2 and all(row['visible'] is True and row['blendMode']=='normal' for row in layers)
     assert layers[0]['opacity']==1 and layers[1]['opacity']==OP/255
+    assert [row['name'] for row in layers]==['Base',UPPER_LABEL]
     for a,expected in zip((layers[0]['asset'],layers[1]['asset'],layers[1]['matteAsset']),(base,upper,matte),strict=True):
         aid=a['id'];assert ID.fullmatch(aid);ids.append(aid)
         assert a['type']=='image' and (a['width'],a['height'])==(W,H) and a['hasAudio'] is False
         assert a['url']=='/media/'+aid and not ({'previewFilename','previewUrl'}&a.keys())
         meta=json.loads((media/(aid+'.json')).read_text())
         assert meta['filename']==aid+'.png' and meta['id']==aid and meta['type']=='image'
+        assert meta['name']==a['name'] and png_display_name(a['name'])
         dims,pixel,profile=png(media/(aid+'.png'))
         assert dims==(W,H) and profile==psd_icc.srgb() and pixel==expected
     assert len(set(ids))==3
+    assert layers[1]['matteAsset']['name'].endswith(' matte.png')
     return ids
 
 
@@ -278,6 +298,16 @@ def exact_export(raw,original,*,w=W,h=H,op=OP):
         extra_size=unpack('I')[0];extra=bytes(take(extra_size))
         expected=struct.pack('>IiiiiBBH',20,0,0,h,w,0,0,0) if i==0 else bytes(4)
         assert extra.startswith(expected+bytes(4)) and len(expected)+4<extra_size<=1024
+        # Independent Pascal and Unicode label readback. Re-export of a
+        # long source name must preserve the authored *track* label rather
+        # than substituting the shortened registered PNG asset title.
+        name=(UPPER_LABEL if i==0 else 'Base');label=extra[len(expected)+4:]
+        length=label[0];assert length==len(name) and label[1:1+length].decode('mac_roman')==name
+        at=1+length+(-(1+length))%4
+        assert not any(label[1+length:at]) and label[at:at+8]==b'8BIMluni'
+        uni_size,count=struct.unpack_from('>II',label,at+8)
+        assert uni_size==4+count*2 and count==len(name) and at+12+uni_size==len(label)
+        assert label[at+16:].decode('utf-16-be')==name
     for i,rgba in enumerate((u,b)):
         for k in range(4):assert unpack('H')==(0,) and bytes(take(pixels))==rgba[k::4]
         if i==0:assert unpack('H')==(0,) and bytes(take(pixels))==matte[3::4]
@@ -317,7 +347,9 @@ def fixture(directory):
         for pid,op in ((created,OP),(edited,EDIT)):
             api.post('/api/save',project(pid,ids,op))
             saved=inventory(data)
-            assert exact_graph(api.get('/api/project/'+pid)['project'],ids,op)==exact_graph(project(pid,ids,op),ids,op)
+            reopened=api.get('/api/project/'+pid)['project']
+            assert exact_graph(reopened,ids,op)==exact_graph(project(pid,ids,op),ids,op)
+            exact_reopened_assets(reopened,ids)
             assert inventory(data)==saved
         assert set(saved)==set(registered)|{'projects/'+pid+'.cutstudio.json' for pid in (created,edited)}
         assert all(saved[k]==v for k,v in registered.items())
@@ -336,6 +368,13 @@ def fixture(directory):
             p=project(created,ids);p['clips'][1][field]=value
             denied=api.post(out,dict(project=p,frame=1),400)
             assert denied['error'] and inventory(data)==saved
+        # A 1s matte is still active at frame 1, but does not cover the
+        # 4s upper clip. The actual editor's preview/render requires the
+        # entire target span, so this must not publish an export.
+        short=project(created,ids)
+        short['clips'][2]['duration']=1
+        denied=api.post(out,dict(project=short,frame=1),400)
+        assert denied['error'] and inventory(data)==saved
         assert exact_pixels(data/'media',result['layers'])==ids
         assert source.read_bytes()==body and digest(source.read_bytes())==sha and inventory(data)==saved
     stage('cleanup');stage('accepted')
