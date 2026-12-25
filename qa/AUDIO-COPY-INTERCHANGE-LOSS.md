@@ -59,7 +59,7 @@ assertion, **not** an OS sandbox or approval to relax an existing guard.
 Only after separate parent-authorized resource/ownership preflight on this
 exact isolated checkout, the proposed command is:
 
-    cd /tmp/cut-au-copy-loss-181
+    cd /tmp/cut-release187-integrated
     env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_AUDIO_COPY_INTERCHANGE_DATA_WITNESS=1 /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -I -S -B qa/audio_copy_interchange_data_witness.py --approve-private-data-only-audio-interchange
 
 This is a source candidate, not executed here. Pure construction tests
@@ -105,3 +105,5 @@ then removed before source/media witness setup and app import; after removal
 the environment must match the original four keys exactly. Every other extra,
 invalid hint or altered expected value refuses. No guard threshold or
 capability changed. Pure environment tests pass; actual repeat remains held.
+
+Integrated candidate rebind: exact tracked root Python/VERSION digest list from e436a13ad09508086500a869461a756fb9ba3583 and fixed integrated worktree name. No change to the proven data fixture, audit, environment, receipt checks or cleanup. Actual integrated execution remains separately gated.
