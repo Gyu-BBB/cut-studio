@@ -1,5 +1,6 @@
 """Pure guard, small independent PSD oracle and saved hierarchy witness."""
 import copy
+from unittest.mock import Mock,patch
 import io
 import json
 from pathlib import Path
@@ -46,6 +47,54 @@ class GuardedNestedFolders(unittest.TestCase):
         for variant in ('wrong','concealed','opaque','unclosed','thirdDepth','untagged'):
             with self.subTest(variant=variant),self.assertRaises(ValueError):
                 native.read(witness.build(w,h,invalid=variant),4,(str(w),str(h)))
+    def test_standard_explicit_proof_selection_excludes_legacy_proof(self):
+        standard=good(guard.STANDARD_EXPECTED)
+        self.assertEqual(guard.diagnostic(standard,standard_order=True)['proof'],guard.STANDARD_EXPECTED)
+        self.assertIsNone(guard.diagnostic(standard)['proof'])
+        self.assertIsNone(guard.diagnostic(good(),standard_order=True)['proof'])
+        for key in ('standardInputTopDownExact','standardExplicitRegistrationExact','standardTopDownMarkersAndPlanesExact','standardNativeSaveReopen','standardReimportExact','legacyDefaultExportAndPreviewExact','standardWrongOrderRefusedBoth','refusalsUnchanged'):
+            self.assertIsNone(guard.diagnostic(good({**guard.STANDARD_EXPECTED,key:False}),standard_order=True)['proof'])
+        owned=Path('/private/tmp/psd-nested-folders-http-owned-mock')
+        self.assertEqual(guard.command(owned,standard_order=True),guard.command(owned)[:-2]+['--standard-fixture',str(owned)])
+        self.assertEqual(guard.runner.WALL,75)
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_standard_input_and_output_independent_oracles(self):
+        w,h=32,24
+        source=witness.build(w,h,standard_order=True)
+        self.assertEqual(witness.exact_export(source,w=w,h=h,standard_order=True,input_wire=True),len(source))
+        with self.assertRaises(AssertionError):witness.exact_export(source,w=w,h=h)
+        with self.assertRaises(ValueError):native.read(source,4,(str(w),str(h)))
+        _,_,rows=native.read(source,4,(str(w),str(h)),standard_order=True)
+        for renamed in (False,True):
+            for row in rows:
+                for node in row['folderPath']:
+                    if node['name']==witness.OUTER[0]:node['name']=witness.RENAME if renamed else witness.OUTER[0]
+            out=io.BytesIO();native.write(out,w,h,rows,standard_order=True);standard=out.getvalue()
+            self.assertEqual(witness.exact_export(standard,w=w,h=h,renamed=renamed,standard_order=True),len(standard))
+            with self.assertRaises(ValueError):native.read(standard,4,(str(w),str(h)))
+            old=io.BytesIO();native.write(old,w,h,rows)
+            self.assertEqual(witness.exact_export(old.getvalue(),w=w,h=h,renamed=renamed),len(old.getvalue()))
+            with self.assertRaises(ValueError):native.read(old.getvalue(),4,(str(w),str(h)),standard_order=True)
+            self.assertEqual(standard[-3*w*h:],old.getvalue()[-3*w*h:])
+            self.assertNotEqual(standard,old.getvalue())
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_standard_malformed_preview_and_digest_refusal_contract(self):
+        w,h=32,24;api=Mock();prior={'kept':True}
+        api.post.return_value={'error':'fixed','report':{'issues':[dict(code='nested_folder_block',level='block')]}}
+        with patch.object(witness,'inventory',return_value=prior):
+            self.assertEqual(witness.standard_refusals(api,None,prior,w=w,h=h),8)
+        self.assertEqual(api.post.call_count,16)
+        for i,bad in enumerate(witness.STANDARD_CASES):
+            raw=witness.build(w,h,invalid=bad,standard_order=True)
+            with self.assertRaises(ValueError):native.read(raw,4,(str(w),str(h)),standard_order=True)
+            pre,confirm=api.post.call_args_list[2*i:2*i+2]
+            self.assertEqual(pre.args,('/api/psd/nested-folders',raw,422))
+            self.assertEqual(pre.kwargs,{'digest':None,'standard_order':True})
+            self.assertEqual(confirm.args,pre.args)
+            self.assertEqual(confirm.kwargs,{'digest':witness.digest(raw),'standard_order':True})
+
     def test_exact_saved_path_members_and_names(self):
         layers=[]
         for i,(name,op,box,path) in enumerate(zip(witness.NAMES,witness.OPS,witness.bounds(witness.W,witness.H),witness.PATHS)):

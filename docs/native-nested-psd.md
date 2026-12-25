@@ -84,3 +84,29 @@ route separation. A future actual native HTTP proof must use a separately
 reviewed fixed synthetic standard-order source, independent top-down parser
 and exact source/merged PNG checks in the existing resource and process
 restrictions; actual host/renderer/browser/MCP acceptance remains unverified.
+
+A separate fixed synthetic standard-order guarded proof selection is prepared:
+
+    CUT_STUDIO_QA_GUARDED_PSD_NESTED_FOLDERS_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_nested_folders_http --standard
+
+Only use in a separately approved quiet window from the exact disposable
+worktree. The prior default proof is unchanged and must be run separately.
+This selection creates only a fresh owned synthetic 720p nested PSD. An
+independent binary parser checks its actual standard top-down folder and
+raster record order, explicit Pass Through group blend, channel order,
+source planes and merged RGB before import. Default preview and valid-digest
+confirmed import refuse the standard record order; explicit standard preview
+and changed-input refusal are read-only. Correct-digest import must preserve
+all 3,686,400 expanded PNG pixels, 1,068,800 original crop pixels and 921,600
+merged RGB pixels and the native two-level folder graph. It saves/reopens
+original and consistently renamed folder versions, verifies the actual
+standard-order exports with an independent binary parser, then explicitly
+reimports the renamed output. Default legacy export must still match the
+old independent wire oracle and default preview, and the explicit standard
+mode must refuse that legacy order. Eight malformed inputs each refuse
+preview and correct-digest confirmation; three invalid export opt-in values
+refuse. Source, prior project, and all earlier registrations stay unchanged.
+Existing idle/resource/time/owned-process, loopback policy, file and inventory
+caps are identical. Proof schemas are distinct; no actual host, browser,
+renderer or MCP claims. Source-only pure tests have passed; this new actual
+guarded proof has not yet run.

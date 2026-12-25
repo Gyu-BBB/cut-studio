@@ -28,7 +28,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--serve')
+    assert mode in ('--fixture','--standard-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -39,7 +39,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode=='--fixture':
+    if mode in ('--fixture','--standard-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -100,8 +100,9 @@ class Api:
         assert type(port) is int and 1024<port<=65535 and port!=8768
         self.port=port
 
-    def call(self,method,route,status,body=None,*,digest=None,capacity=4):
-        headers={'X-Cut-Studio':'local'}
+    def call(self,method,route,status,body=None,*,digest=None,capacity=4,standard_order=False):
+        headers={'X-Cut-Studio':'local'};filename='cut-studio-nested-folders.psd'
+        assert type(standard_order) is bool and (not standard_order or route=='/api/psd/nested-folders' and method=='POST')
         assert route in ('/api/health','/api/save','/api/psd/nested-folders','/api/psd/export-nested-folders','/api/psd/export-folders') or re.fullmatch(r'/api/project/[0-9a-f]{32}',route)
         assert method in ('GET','POST')
         if method=='POST':
@@ -110,12 +111,14 @@ class Api:
                 assert type(capacity)is int and 1<=capacity<=16
                 headers.update({'Content-Type':'application/octet-stream','X-PSD-Max-Layers':str(capacity),
                     'X-PSD-Project-Width':'1280','X-PSD-Project-Height':'720'})
+                if standard_order:headers['X-PSD-Standard-Layer-Order']='1'
                 if digest is not None:
                     assert re.fullmatch(r'[0-9a-f]{64}',digest)
                     headers.update({'X-PSD-Confirm-Loss':'1','X-PSD-Nested-Folder-Digest':digest})
             elif route in ('/api/psd/export-nested-folders','/api/psd/export-folders'):
                 if route=='/api/psd/export-folders':assert status==400
                 assert type(body)is dict and digest is None
+                if body.get('standardLayerOrder') is True:filename='cut-studio-nested-folders-top-down.psd'
                 body=json.dumps(body,separators=(',',':')).encode()
                 headers['Content-Type']='application/json'
             else:
@@ -135,7 +138,7 @@ class Api:
                 if binary:
                     assert resp.getheader('Content-Type')=='image/vnd.adobe.photoshop'
                     assert int(resp.getheader('Content-Length','0'))==len(data)
-                    assert resp.getheader('Content-Disposition')=='attachment; filename="cut-studio-nested-folders.psd"'
+                    assert resp.getheader('Content-Disposition')==f'attachment; filename="{filename}"'
                     return data
                 assert resp.getheader('Content-Type','').startswith('application/json')
                 return json.loads(data)
@@ -230,7 +233,7 @@ def expanded(w,h,box,raw):
 def section(data):return struct.pack('>I',len(data))+data
 
 
-def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
+def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=False):
     import psd_icc
     raw=pixels(w,h);boxes=bounds(w,h);rgb=merged(w,h)
     if invalid=='wrong':rgb=bytes([rgb[0]^1])+rgb[1:]
@@ -249,13 +252,24 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
             labels+=b'8BIMlsct'+section(struct.pack('>I',marker)+(b'' if marker==3 else b'8BIMpass'))
         planes=[bytes(2)+data[k::4] for k in range(4)]
         record=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hI',k,len(p)) for k,p in zip((0,1,2,-1),planes))
-        return record+b'8BIMnorm'+bytes((opacity,0,24 if marker is not None else 8,0))+section(bytes(8)+labels),b''.join(planes)
+        blend=b'pass' if standard_order and marker in (1,2) else b'norm'
+        if standard_order and invalid=='groupBlend' and marker==2:blend=b'mul '
+        if standard_order and invalid=='groupOpacity' and marker==2:opacity=254
+        return record+b'8BIM'+blend+bytes((opacity,0,24 if marker is not None else 8,0))+section(bytes(8)+labels),b''.join(planes)
     leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
     def boundary():return make('Boundary',(0,0,0,0),b'',255,3)
     def folder(name,closed):return make(name,(0,0,0,0),b'',255,2 if closed else 1)
-    records=[leaves[0],boundary(),leaves[1],boundary(),leaves[2],folder(INNER[0],True),leaves[3],folder(outer,False)]
-    if invalid=='unclosed':records.pop()
-    if invalid=='thirdDepth':records.insert(4,boundary());records.insert(6,folder('Deep',False))
+    if standard_order:
+        # Independently author the top-to-bottom section order. Open/closed
+        # folder marker, then child records, then end divider; loose base last.
+        records=[folder(outer,False),leaves[3],folder(INNER[0],True),leaves[2],boundary(),leaves[1],boundary(),leaves[0]]
+        if invalid=='unclosed':records.pop(-2)
+        if invalid=='thirdDepth':
+            records.insert(3,folder('Deep',False));records.insert(5,boundary())
+    else:
+        records=[leaves[0],boundary(),leaves[1],boundary(),leaves[2],folder(INNER[0],True),leaves[3],folder(outer,False)]
+        if invalid=='unclosed':records.pop()
+        if invalid=='thirdDepth':records.insert(4,boundary());records.insert(6,folder('Deep',False))
     layer=struct.pack('>h',len(records))+b''.join(r for r,_ in records)+b''.join(p for _,p in records)
     layer+=bytes(len(layer)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
@@ -321,7 +335,7 @@ def exact_graph(actual,layers,*,renamed=False):
     return paths(actual['tracks'][1:],renamed)
 
 
-def exact_export(raw,*,w=W,h=H,renamed=False):
+def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=False):
     # Strict independent parser for regular records/markers/planes.
     import psd_icc
     f=memoryview(raw);pos=0
@@ -336,17 +350,17 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
     outer=unpack('I')[0];end=pos+outer;info=unpack('I')[0];info_end=pos+info
     assert unpack('h')==(8,)
     boxes=bounds(w,h);plane_rows=pixels(w,h)
-    expected=[0,'boundary',1,'boundary',2,'inner',3,'outer']
+    expected=['outer',3,'inner',2,'boundary',1,'boundary',0] if standard_order else [0,'boundary',1,'boundary',2,'inner',3,'outer']
     for item in expected:
         if type(item)is int:
             l,t,sw,sh=boxes[item];op=OPS[item];marker=None;flag=8;name=NAMES[item]
         else:
             l=t=sw=sh=0;op=255;flag=24
             marker={'boundary':3,'inner':2,'outer':1}[item]
-            name={'boundary':'</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
+            name={'boundary':'Boundary' if input_wire else '</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
         assert unpack('iiiiH')==(t,l,t+sh,l+sw,4)
         assert [unpack('hI') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
-        assert unpack('4s4sBBBB')==(b'8BIM',b'norm',op,0,flag,0)
+        assert unpack('4s4sBBBB')==(b'8BIM',b'pass' if standard_order and marker in (1,2) else b'norm',op,0,flag,0)
         extra=memoryview(sized());assert extra[:8]==bytes(8)
         a=8;n=extra[a];a+=1
         label=bytes(extra[a:a+n]).decode('mac_roman');a+=n;a+=(-(n+1))%4
@@ -370,6 +384,103 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
     rgb=merged(w,h);assert bytes(take(3*w*h))==b''.join(rgb[k::4] for k in range(3))
     assert pos==len(f)
     return len(raw)
+
+
+STANDARD_CASES=('wrong','concealed','opaque','unclosed','thirdDepth','untagged','groupBlend','groupOpacity')
+
+
+def standard_refusals(api,data,saved,*,w=W,h=H):
+    route='/api/psd/nested-folders'
+    for case in STANDARD_CASES:
+        malformed=build(w,h,invalid=case,standard_order=True);pin=digest(malformed)
+        for approval in (None,pin):
+            denied=api.post(route,malformed,422,digest=approval,standard_order=True)
+            assert denied['report']['issues']==[dict(code='nested_folder_block',level='block')]
+            assert not set(denied)&{'digest','asset','layers'}
+            assert inventory(data)==saved and digest(malformed)==pin
+    return len(STANDARD_CASES)
+
+
+def standard_fixture(directory):
+    owned('--standard-fixture',directory)
+    from seatbelt_loopback_child import loopback_ok,reserved_denied
+    from qa.guarded_psd_nested_folders_http import STANDARD_EXPECTED
+    stage('policy');loopback_ok();reserved_denied()
+    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
+                   check=True,timeout=4,stdin=subprocess.DEVNULL)
+    route='/api/psd/nested-folders';out='/api/psd/export-nested-folders'
+    body=build(standard_order=True);changed=build(standard_order=True,changed=True);pin=digest(body)
+    assert body!=changed and max(len(body),len(changed))<=PSD_CAP
+    assert exact_export(body,standard_order=True,input_wire=True)==len(body)
+    source=directory/'source.psd';source.write_bytes(body)
+    prior='a'*32;created='b'*32;edited='c'*32
+    data=directory/'data';data.mkdir(mode=0o700)
+    stage('server')
+    with endpoint(directory) as api:
+        assert api.get('/api/health')['ok'] is True
+        api.post('/api/save',project(prior));initial=inventory(data)
+        stage('preview')
+        for approval in (None,pin):
+            denied=api.post(route,body,422,digest=approval)
+            assert denied['report']['issues']==[dict(code='nested_folder_block',level='block')]
+            assert inventory(data)==initial
+        report=api.post(route,body,409,standard_order=True)
+        assert report['digest']==pin and report['report']['issues']==[dict(code='nested_standard_order_ready',level='notice')]
+        assert inventory(data)==initial
+        assert api.post(route,changed,422,digest=pin,standard_order=True)['report']['issues'][0]['level']=='block'
+        assert inventory(data)==initial
+        stage('native')
+        r=api.post(route,body,201,digest=pin,standard_order=True);assert r['mode']=='nested-folders'
+        layers=r['layers'];ids=exact_pixels(data/'media',layers)
+        registered=inventory(data)
+        assert set(registered)==set(initial)|{'media/'+aid+ext for aid in ids for ext in ('.png','.json')}
+        assert all(registered[k]==v for k,v in initial.items())
+        for pid,renamed in ((created,False),(edited,True)):
+            p=project(pid,layers,renamed);api.post('/api/save',p);snap=inventory(data)
+            reopened=api.get('/api/project/'+pid)['project']
+            assert exact_graph(reopened,layers,renamed=renamed)==exact_graph(p,layers,renamed=renamed)
+            assert inventory(data)==snap
+        assert set(snap)==set(registered)|{'projects/'+pid+'.cutstudio.json' for pid in (created,edited)}
+        assert all(snap[k]==v for k,v in registered.items())
+        stage('reexport')
+        for pid,renamed in ((created,False),(edited,True)):
+            p=api.get('/api/project/'+pid)['project']
+            exported=api.post(out,dict(project=p,frame=1,standardLayerOrder=True))
+            assert exact_export(exported,renamed=renamed,standard_order=True)>0 and inventory(data)==snap
+            # The default route refuses correctly encoded top-down files;
+            # both explicit preview and digest-confirmed import are needed.
+            for approval in (None,digest(exported)):
+                assert api.post(route,exported,422,digest=approval)['report']['issues'][0]['level']=='block'
+                assert inventory(data)==snap
+            report=api.post(route,exported,409,standard_order=True)
+            assert report['digest']==digest(exported) and report['report']['issues']==[dict(code='nested_standard_order_ready',level='notice')]
+            assert inventory(data)==snap
+        r2=api.post(route,exported,201,digest=digest(exported),standard_order=True);assert r2['mode']=='nested-folders'
+        ids2=exact_pixels(data/'media',r2['layers'],renamed=True);assert set(ids).isdisjoint(ids2)
+        assert paths(r2['layers'],True)==paths(layers,False)
+        saved=inventory(data)
+        assert set(saved)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
+        assert all(saved[k]==v for k,v in snap.items())
+        # Default export on the same saved project still produces the
+        # original bottom-to-top dialect with the same raster/merged bytes.
+        legacy=api.post(out,dict(project=p,frame=1))
+        assert exact_export(legacy,renamed=True)>0 and legacy!=exported and inventory(data)==saved
+        legacy_pin=digest(legacy)
+        report=api.post(route,legacy,409)
+        assert report['digest']==legacy_pin and report['report']['issues']==[dict(code='nested_folder_ready',level='notice')]
+        assert inventory(data)==saved
+        for approval in (None,legacy_pin):
+            assert api.post(route,legacy,422,digest=approval,standard_order=True)['report']['issues'][0]['level']=='block'
+            assert inventory(data)==saved
+        stage('refusals')
+        assert standard_refusals(api,data,saved)==STANDARD_EXPECTED['standardMalformedRefused']
+        for value in (False,1,'true'):
+            denied=api.post(out,dict(project=p,frame=1,standardLayerOrder=value),400)
+            assert denied['error'] and inventory(data)==saved
+        assert exact_pixels(data/'media',layers)==ids
+        assert source.read_bytes()==body and digest(source.read_bytes())==pin and inventory(data)==saved
+    stage('cleanup');stage('accepted')
+    print('PSD_NESTED_FOLDERS HTTP proof: '+json.dumps(STANDARD_EXPECTED,sort_keys=True),flush=True)
 
 
 def fixture(directory):
@@ -448,5 +559,6 @@ if __name__=='__main__':
     assert len(sys.argv)==3
     mode,directory=sys.argv[1],Path(sys.argv[2])
     if mode=='--fixture':fixture(directory)
+    elif mode=='--standard-fixture':standard_fixture(directory)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)
