@@ -495,22 +495,28 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   });
   const fcpButton=document.createElement('button');fcpButton.type='button';fcpButton.dataset.action='import-fcpxml';
   const fcpFile=document.createElement('input');fcpFile.type='file';fcpFile.accept='.fcpxml,.xml,text/xml,application/xml';fcpFile.hidden=true;
-  list.append(fcpButton);host.append(fcpFile);
+  const fcpOriginButton=document.createElement('button');fcpOriginButton.type='button';fcpOriginButton.dataset.action='import-fcpxml-origin';
+  let preserveFcpOrigin=false;
+  list.append(fcpButton,fcpOriginButton);host.append(fcpFile);
   const refreshFCP=()=>{
     fcpButton.textContent=tr('Final Cut 영상 컷 가져오기','Import Final Cut video cuts');
+    fcpOriginButton.textContent=tr('Final Cut 컷 + NDF 시작점 가져오기','Import Final Cut cuts + NDF origin');
+    fcpOriginButton.title=tr('24/25/30fps 비영 시작점을 보존합니다.','Preserve nonzero 24/25/30fps sequence origin.');
     fcpButton.title=tr('FCPXML 1.9~1.14. 지원하는 연결 WAV를 포함합니다. 번들은 Info.fcpxml을 선택하세요.',
       'FCPXML 1.9–1.14, including supported connected WAV. For bundles, pick Info.fcpxml.');
     summary.title=tr('프로젝트 교환 (XML / EDL / FCPXML)','Project exchange (XML / EDL / FCPXML)');
   };
   refreshFCP();window.addEventListener('cutstudio:language',refreshFCP);
-  fcpButton.addEventListener('click',()=>{if(!busy){host.open=false;fcpFile.click();}});
+  fcpButton.addEventListener('click',()=>{if(!busy){preserveFcpOrigin=false;host.open=false;fcpFile.click();}});
+  fcpOriginButton.addEventListener('click',()=>{if(!busy){preserveFcpOrigin=true;host.open=false;fcpFile.click();}});
   fcpFile.addEventListener('change',async()=>{
     const file=fcpFile.files?.[0];fcpFile.value='';if(!file||busy)return;
     if(file.size>1_000_000){notify(tr('FCPXML 파일은 1MB 이하만 지원해요.','FCPXML must be no larger than 1 MB.'),true);return;}
     busy=true;
+    const preserve=preserveFcpOrigin;
     try{
       const p=getProject();
-      const result=await json('/api/exchange/fcpxml/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id)});
+      const result=await json('/api/exchange/fcpxml/import',{xml:await file.text(),assetIds:p.assets.map(a=>a.id),...(preserve?{preserveNdfOrigin:true}:{})});
       if(getProject().id!==p.id)return;
       const warnings=result.warnings||{};
       const report=[result.audioCuts?tr(
@@ -519,6 +525,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
         '기본 스토리라인의 영상 컷과 간격만 별도 무음 프로젝트로 가져와요. 원본 프로젝트는 그대로 둡니다.',
         'Import only main-storyline video cuts and gaps into a new silent project. The original project is kept.')];
       if(result.audioCuts)report.push(tr('연결 WAV 컷: ','Connected WAV cuts: ')+result.audioCuts);
+      if(preserve&&result.project.aafTimecode)report.push(tr('보존한 NDF 시작 프레임: ','Preserved NDF start frame: ')+result.project.aafTimecode.startFrame);
       if(warnings.mutedAudio)report.push(tr('소스 오디오를 제외한 컷: ','Cuts with source audio omitted: ')+warnings.mutedAudio);
       if(warnings.omittedRoles)report.push(tr('제외한 역할·오디오 편집 또는 설정: ','Omitted roles, audio edits or settings: ')+warnings.omittedRoles);
       if(warnings.omittedMetadata)report.push(tr('제외한 마커·메타데이터: ','Omitted markers and metadata: ')+warnings.omittedMetadata);
@@ -530,19 +537,23 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   });
   const fcpExport=document.createElement('button');fcpExport.type='button';fcpExport.dataset.action='export-fcpxml';list.insertBefore(fcpExport,fcpButton);
   const fcpExportWav=document.createElement('button');fcpExportWav.type='button';fcpExportWav.dataset.action='export-fcpxml-wav';list.insertBefore(fcpExportWav,fcpButton);
+  const fcpOriginExport=document.createElement('button');fcpOriginExport.type='button';fcpOriginExport.dataset.action='export-fcpxml-origin';list.insertBefore(fcpOriginExport,fcpButton);
+  const fcpOriginWav=document.createElement('button');fcpOriginWav.type='button';fcpOriginWav.dataset.action='export-fcpxml-origin-wav';list.insertBefore(fcpOriginWav,fcpButton);
   const refreshFCPExport=()=>{
     fcpExport.textContent=tr('Final Cut 영상 컷 내보내기','Export Final Cut video cuts');
     fcpExportWav.textContent=tr('Final Cut 영상 + WAV 내보내기','Export Final Cut video + WAV');
+    fcpOriginExport.textContent=tr('Final Cut 컷 + NDF 시작점 내보내기','Export Final Cut cuts + NDF origin');
+    fcpOriginWav.textContent=tr('Final Cut 컷 + WAV + NDF 시작점 내보내기','Export Final Cut cuts + WAV + NDF origin');
     fcpExportWav.title=tr('FCPXML 1.10: 정확히 보존할 수 있는 연결 WAV만 내보냅니다.','FCPXML 1.10: connected WAV is exported only when it can be preserved.');
 
     fcpExport.title=tr('FCPXML 1.14: 한 트랙의 컷과 빈 구간만, 원본 파일은 포함하지 않아요.',
       'FCPXML 1.14: cuts and gaps from one video track; media files are not bundled.');
   };
   refreshFCPExport();window.addEventListener('cutstudio:language',refreshFCPExport);
-  async function downloadFcp(includeWav){
+  async function downloadFcp(includeWav,preserve=false){
     if(busy)return;host.open=false;busy=true;
     try{
-      const p=getProject(), result=await json(includeWav?'/api/exchange/fcpxml/export-with-wav':'/api/exchange/fcpxml/export',p);
+      const p=getProject(), result=await json(preserve?(includeWav?'/api/exchange/fcpxml/export-origin-with-wav':'/api/exchange/fcpxml/export-origin'):(includeWav?'/api/exchange/fcpxml/export-with-wav':'/api/exchange/fcpxml/export'),p);
       if(getProject().id!==p.id)return;
       const report=[includeWav?tr(
         '영상 컷과 지원되는 연결 WAV를 FCPXML로 내보냅니다. 원본의 로컬 파일 주소만 기록하고 파일은 포함되지 않습니다.',
@@ -550,6 +561,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
         '한 영상 트랙의 컷과 간격만 FCPXML로 내보냅니다. 이 맥에 보관된 원본의 로컬 파일 주소가 기록되지만 원본 파일은 포함되지 않습니다.',
         'Export cuts and gaps from one video track. FCPXML records local source file addresses on this Mac, but the media files are not included.')];
       if(includeWav)report.push(tr('연결 WAV 컷: ','Connected WAV cuts: ')+result.audioCuts);
+      if(preserve&&p.aafTimecode)report.push(tr('보존한 NDF 시작 프레임: ','Preserved NDF start frame: ')+p.aafTimecode.startFrame);
       if(result.omittedClips)report.push(tr('제외한 다른 트랙·이미지·텍스트·오디오 클립: ','Other track, image, text and audio clips omitted: ')+result.omittedClips);
       if(result.omittedEffects)report.push(tr('영상 효과·전환이 빠진 컷: ','Cuts with visual effects or transitions omitted: ')+result.omittedEffects);
       if(result.omittedAudioCuts||result.omittedAudioEdits)report.push(tr(
@@ -567,6 +579,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   }
   fcpExport.addEventListener('click',()=>downloadFcp(false));
   fcpExportWav.addEventListener('click',()=>downloadFcp(true));
+  fcpOriginExport.addEventListener('click',()=>downloadFcp(false,true));
+  fcpOriginWav.addEventListener('click',()=>downloadFcp(true,true));
   const checkButton=document.createElement('button');checkButton.type='button';checkButton.id='exchange-preflight-open';
   checkButton.setAttribute('aria-haspopup','dialog');list.prepend(checkButton);
   const checkDialog=document.createElement('dialog');checkDialog.id='exchange-preflight-dialog';

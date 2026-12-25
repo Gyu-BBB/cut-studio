@@ -130,6 +130,8 @@ def registered_video_bounds(raw, declared_format, fps):
 
 def import_fcpxml(payload,read_asset,validate):
     if not isinstance(payload,dict):raise ValueError('올바른 FCPXML 요청이 아니에요.')
+    preserve=payload.get('preserveNdfOrigin',False)
+    if type(preserve) is not bool:raise ValueError('Invalid explicit FCPXML NDF origin option.')
     root=_parse(payload.get('xml'))
     projects=[*root.findall('project'),*root.findall('./event/project'),*root.findall('./library/event/project')]
     if len(projects)!=1:
@@ -163,7 +165,11 @@ def import_fcpxml(payload,read_asset,validate):
     offset_base=rational(seq.get('tcStart','0s'),'sequence tcStart')
     declared=frame_exact(rational(seq.get('duration'),'sequence duration'),fps,'sequence duration') if seq.get('duration') is not None else None
     if declared is not None and not 0<declared<=fps*1800:raise ValueError('FCPXML 시퀀스 길이는 30분 이하여야 해요.')
-    frame_exact(offset_base,fps,'sequence tcStart')
+    origin_frames=frame_exact(offset_base,fps,'sequence tcStart')
+    if preserve and (origin_frames<0 or origin_frames>=86400*fps or
+                     origin_frames and fps not in (24,25,30) or
+                     declared is not None and origin_frames+declared>86400*fps):
+        raise ValueError('FCPXML NDF origin requires supported 24/25/30fps and a bounded same-day sequence.')
     ids=payload.get('assetIds')
     if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(i,str) and ID.fullmatch(i) for i in ids):
         raise ValueError('미디어 목록이 올바르지 않아요.')
@@ -323,7 +329,12 @@ def import_fcpxml(payload,read_asset,validate):
     raw={'version':1,'id':uuid.uuid4().hex,'name':_text(project.get('name')) or 'FCPXML import',
          'width':width,'height':height,'fps':fps,'tracks':tracks,
          'assets':[{'id':aid} for aid in sorted(used)],'clips':clips+audio}
+    if preserve and origin_frames:
+        if origin_frames+tail>86400*fps:raise ValueError('FCPXML NDF origin crosses 24 hours.')
+        raw['aafTimecode']={'fps':fps,'startFrame':origin_frames}
     verified=validate(raw)
+    if preserve and verified.get('aafTimecode')!=raw.get('aafTimecode'):
+        raise ValueError('FCPXML NDF origin could not be preserved.')
     got={c['id']:c for c in verified['clips']}
     for clip in clips+audio:
         current=got.get(clip['id'],{})

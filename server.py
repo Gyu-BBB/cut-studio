@@ -709,10 +709,11 @@ def exchange_project(raw, *, linked_xml=False,preserve_ndf_origin=False):
     return project
 
 def run_exchange_export(kind,raw):
-    project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked'))
-    if kind in ('fcpxml','fcpxml-with-wav'):
+    project=exchange_project(raw,linked_xml=kind=='xml-linked',preserve_ndf_origin=kind in ('xml','xml-linked','fcpxml-origin','fcpxml-origin-with-wav'))
+    if kind in ('fcpxml','fcpxml-with-wav','fcpxml-origin','fcpxml-origin-with-wav'):
         deadline=time.monotonic()+15
-        return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind=='fcpxml-with-wav')
+        return fcpxml_export.export_fcpxml(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline),include_wav=kind in ('fcpxml-with-wav','fcpxml-origin-with-wav'),
+            preserve_ndf_origin=kind in ('fcpxml-origin','fcpxml-origin-with-wav'))
     if kind=='otio':
         deadline=time.monotonic()+15
         return otio_export.export_otio(project,read_asset,lambda path:inspect_fcpxml_asset(path,deadline))
@@ -3169,6 +3170,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/exchange/preflight':
                 return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export,
                     lambda raw,paired,**opts:aaf_export.preflight(raw,validate,paired,**opts)))
+            if self.path=='/api/exchange/fcpxml/export-origin':
+                return self.payload(200,run_exchange_export('fcpxml-origin',json.loads(self.data(2*1024**2))))
+            if self.path=='/api/exchange/fcpxml/export-origin-with-wav':
+                return self.payload(200,run_exchange_export('fcpxml-origin-with-wav',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export-with-wav':
                 return self.payload(200,run_exchange_export('fcpxml-with-wav',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export':

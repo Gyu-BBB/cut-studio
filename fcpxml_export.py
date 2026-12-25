@@ -82,7 +82,7 @@ def video_fields(probe,asset,fps):
     if duration is None or duration<=0:raise ValueError('FCPXML 원본 비디오 스트림의 정확한 길이를 알 수 없어요: '+label)
     return width,height,math.floor(duration*fps)
 
-def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=None):
+def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=None,preserve_ndf_origin=False):
     # The separately scoped timing-only output has no physical file to probe.
     # It uses a trusted, local stored-clock descriptor adapter, never caller XML.
     if offline_source is not None and (inspect is not None or include_wav):
@@ -114,6 +114,11 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=
         selected.append((c,start,length,source))
         last=start+length
 
+    origin=0
+    if preserve_ndf_origin:
+        if offline_source is not None:raise ValueError('FCPXML NDF origin is not an offline timing-only export.')
+        from exchange import _project_origin
+        origin=_project_origin(project,last)
     version=PCM_VERSION if include_wav else VERSION
     root=ET.Element('fcpxml',version=version)
     res=ET.SubElement(root,'resources')
@@ -213,13 +218,13 @@ def export_fcpxml(project,read_asset,inspect,*,include_wav=False,offline_source=
     lib=ET.SubElement(root,'library')
     event=ET.SubElement(lib,'event',name='Cut Studio')
     p=ET.SubElement(event,'project',name=_label(project.get('name'),'Cut Studio'))
-    seq=ET.SubElement(p,'sequence',format=seq_id,duration=seconds(last,fps),tcStart='0s',tcFormat='NDF')
+    seq=ET.SubElement(p,'sequence',format=seq_id,duration=seconds(last,fps),tcStart=seconds(origin,fps),tcFormat='NDF')
     if include_wav:seq.attrib.update(audioLayout='stereo',audioRate='48k')
     spine=ET.SubElement(seq,'spine')
     end=0
     for rid,label,start,length,src,cid in descriptors:
-        if start>end:ET.SubElement(spine,'gap',name='Gap',offset=seconds(end,fps),start='0s',duration=seconds(start-end,fps))
-        primary=ET.SubElement(spine,'asset-clip',ref=rid,name=label,offset=seconds(start,fps),
+        if start>end:ET.SubElement(spine,'gap',name='Gap',offset=seconds(origin+end,fps),start='0s',duration=seconds(start-end,fps))
+        primary=ET.SubElement(spine,'asset-clip',ref=rid,name=label,offset=seconds(origin+start,fps),
                       start=seconds(src,fps),duration=seconds(length,fps),srcEnable='video')
         for aref,alabel,offset,alen,asrc in connected.get(cid,()):
             ET.SubElement(primary,'asset-clip',ref=aref,name=alabel,lane='-1',offset=seconds(offset,fps),
