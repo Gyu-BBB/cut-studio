@@ -86,3 +86,22 @@ markers before validation/asset lookup (validation can drop a binding
 to an unavailable source), while the direct serializer refuses the
 validated binding before probe or I/O. Existing ordinary zero-origin
 output is unchanged.
+
+## Measured source and adopted native data evidence (separate prior candidate)
+
+The separately authorized explicit Rec.709 coded/container source generation
+passed the exact prepared fixture in the prior FCPXML candidate. Its retained
+synthetic byte pins are locked in the read-only QA runner. The prior adopted
+data verification also passed actual bounded source/probe receipt reads,
+100 CFR picture frames and 48000 stereo PCM16 DC samples, native serializer,
+validator, in-memory JSON revalidation, preflight and re-import, and refusal
+of a nonzero end clock beyond a day. No real media was used. That is not
+a live probe in the native editor, media registration, disk save/load,
+browser, render, Photoshop/Final Cut host, MCP, or OS-containment proof.
+
+This newer product-base candidate only includes the pure source projection,
+receipt contract, adopted native data contract and source-pinned read-only
+witness; the prior generator and diagnostic launchers are intentionally
+not carried forward. The actual retained source/probe identities do not
+change. New integrated source pins and independent actual acceptance are
+required before claiming the same native-data evidence on this version.
