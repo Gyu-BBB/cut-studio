@@ -193,6 +193,26 @@
       });
     }
     if(getMatteRequest){
+      const exact=document.createElement('button');exact.type='button';exact.id='psd-ordinary-exact-export';viewer.append(exact);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{exact.textContent=en()?'Exact multilayer PSD':'정밀 PSD 레이어 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      exact.addEventListener('click',async()=>{
+        if(exact.disabled)return;
+        exact.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-ordinary-exact',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-ordinary-exact.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved original raster bounds, layer pixels and opacity.':'원본 레이어 영역과 픽셀, 불투명도를 저장했어요.');
+        }catch{notify(en()?'Requires an exact ordinary raster layer project.':'정밀 일반 래스터 레이어 프로젝트만 지원합니다.',true);}
+        finally{exact.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();
