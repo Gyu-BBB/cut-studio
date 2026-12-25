@@ -120,6 +120,41 @@ class StaticAafStage(unittest.TestCase):
         for path in (fifo,link):
             with self.assertRaises(ValueError):s.static.read(path)
 
+    def test_manifest_read_requires_mode_on_opened_descriptor(self):
+        manifest=self.root/'manifest';manifest.write_bytes(b'inert')
+        manifest.chmod(0o600)
+        self.assertEqual(s.static.read(manifest,exact_mode=0o600),b'inert')
+        manifest.chmod(0o644)
+        with self.assertRaises(ValueError):s.static.read(manifest,exact_mode=0o600)
+        # Simulate replacing the observed path by an owner-readable 0644
+        # inode right before its descriptor is acquired.
+        manifest.chmod(0o600)
+        other=self.root/'replacement';other.write_bytes(b'inert');other.chmod(0o644)
+        original=os.open
+        def swapped(path,flags,*args,**kwargs):
+            if path==manifest.name and flags==s.static.READ_FLAGS:
+                os.replace(other,manifest)
+            return original(path,flags,*args,**kwargs)
+        with patch.object(s.static.os,'open',side_effect=swapped):
+            with self.assertRaises(ValueError):s.static.read(manifest,exact_mode=0o600)
+
+    def test_directory_replacement_refused_before_descending(self):
+        root=self.source/'aaf2';cache=root/'__pycache__'
+        unrelated=self.root/'unrelated';unrelated.mkdir()
+        evidence=unrelated/'marker';evidence.write_bytes(b'owned witness')
+        original=os.open;mutated=False
+        def replaced(path,flags,*args,**kwargs):
+            nonlocal mutated
+            if path==cache.name and flags==s.static.DIR_FLAGS and not mutated:
+                mutated=True
+                cache.rename(root/'old-cache');cache.symlink_to(unrelated)
+            return original(path,flags,*args,**kwargs)
+        # A replacement after no-follow stat cannot cause enumeration of
+        # the unrelated tree because child open itself denies links.
+        with patch.object(s.static.os,'open',side_effect=replaced):
+            with self.assertRaises((ValueError,OSError)):s.static.tree(root)
+        self.assertTrue(mutated);self.assertEqual(evidence.read_bytes(),b'owned witness')
+
     def test_source_mutation_during_copy_refused_before_publication(self):
         real=s.private.write_at;changed=False
         def mutate(fd,name,data):

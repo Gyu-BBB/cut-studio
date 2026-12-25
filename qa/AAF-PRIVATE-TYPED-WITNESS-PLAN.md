@@ -192,3 +192,18 @@ synthetic tests exercise source closure verification before any source body
 executes, a positive inert dependency load without sys.path injection,
 source FIFO/symlink refusal and retained destination after simulated
 post-publication verification failure. No real package or stage launch.
+
+The AAF-specific inventory scanner now opens every directory relative to
+its pinned parent descriptor (O_NOFOLLOW), enumerates names through the
+opened directory descriptor, verifies the child identity before descent,
+and rechecks directory stamps, names and immediate entry stamps before
+return. No os.walk/path-based directory descent. Outer stage inventory
+and plan/receipt verification use the same scanner; manifest mode0600 is
+required on the actual opened FD, not merely the earlier pathname stat.
+The two exact source-body pins have been updated. Eleven synthetic tests
+now pass, including a swapped directory symlink at the pre-open boundary
+and a replaced manifest with mode0644 at the actual open boundary.
+Revalidation detects observed changes but does not establish protection
+against every deliberately coordinated same-owner concurrent mutation
+between verified snapshots. No actual installed package copy or launcher
+execution was performed.

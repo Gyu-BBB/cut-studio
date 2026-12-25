@@ -39,7 +39,7 @@ def signature(st):
     return (st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
 
-def read(path,cap=CAP,*,expected=None):
+def read(path,cap=CAP,*,expected=None,exact_mode=None):
     path=Path(path)
     need(path.is_absolute() and path==path.resolve(strict=True) and 0<=cap<=CAP,'noncanonical AAF path')
     directory=os.open('/',DIR_FLAGS)
@@ -53,6 +53,7 @@ def read(path,cap=CAP,*,expected=None):
             a=os.fstat(f.fileno());stamp=signature(a);mode=stat.S_IMODE(a.st_mode)
             need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and a.st_uid==os.geteuid()
                  and mode&0o400 and not mode&0o022 and 0<=a.st_size<=cap
+                 and (exact_mode is None or stat.S_IMODE(a.st_mode)==exact_mode)
                  and (expected is None or stamp==expected),'unsafe or changed AAF file')
             body=f.read(cap+1)
             need(len(body)==a.st_size and stamp==signature(os.fstat(f.fileno()))==
@@ -63,32 +64,67 @@ def read(path,cap=CAP,*,expected=None):
 
 
 def tree(root,private=False):
+    # Enumerate only through no-follow directory descriptors. An opened
+    # directory's identity, metadata, names and parent binding are checked
+    # at entry and exit. Never descend through a path-based os.walk.
     need(root.is_absolute() and root==root.resolve(strict=True),'noncanonical AAF root')
-    base=root.lstat();files={};dirs=set();stamps={};discovered={'.':signature(base)};total=0
-    def valid_dir(path):
-        st=path.lstat();mode=stat.S_IMODE(st.st_mode)
-        need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and st.st_dev==base.st_dev
+    before=root.lstat();files={};dirs=set();stamps={};total=0
+    def valid_dir(st):
+        mode=stat.S_IMODE(st.st_mode)
+        need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and st.st_dev==before.st_dev
              and mode&0o500==0o500 and not mode&0o022 and (not private or mode==0o700),'unsafe AAF directory')
         return signature(st)
-    def error(_):raise ValueError('AAF enumeration failed')
-    for folder,children,names in os.walk(root,followlinks=False,onerror=error):
-        p=Path(folder);key=p.relative_to(root).as_posix();stamp=valid_dir(p)
-        need(discovered.get(key)==stamp and key not in stamps,'AAF directory changed during walk')
-        stamps[key]=stamp
-        if p!=root:dirs.add(key)
-        for name in children:
-            path=p/name;key=relative(path.relative_to(root).as_posix())
-            need(key not in discovered,'duplicate AAF directory');discovered[key]=valid_dir(path)
+    def scan(fd,parts,expected):
+        nonlocal total
+        initial=valid_dir(os.fstat(fd));key='/'.join(parts) or '.'
+        need(initial==expected and key not in stamps and len(parts)<=6,'AAF directory identity changed')
+        stamps[key]=initial
+        if parts:dirs.add(key)
+        names=sorted(os.listdir(fd))
+        need(len(names)==len(set(names)) and len(names)<=116 and len(dirs)<=16,'AAF directory inventory cap')
         for name in names:
-            path=p/name;st=path.lstat();mode=stat.S_IMODE(st.st_mode)
-            need(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.geteuid()
-                 and st.st_dev==base.st_dev and mode&0o400 and not mode&0o022
-                 and (not private or mode==0o600),'unsafe AAF package file')
-            key=relative(path.relative_to(root).as_posix());total+=st.st_size
-            need(key not in stamps and total<=8*CAP and len(files)<100 and st.st_size<=CAP,'AAF inventory cap')
-            files[key]=path;stamps[key]=signature(st)
-        need(len(discovered)<=16,'AAF directory cap')
-    need(set(discovered)==dirs|{'.'},'AAF directory enumeration incomplete')
+            need(relative(name)==name and '/' not in name,'invalid AAF directory entry')
+            child_parts=(*parts,name);key=relative('/'.join(child_parts))
+            st=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            stamp=signature(st)
+            if stat.S_ISDIR(st.st_mode):
+                valid_dir(st)
+                child=os.open(name,DIR_FLAGS,dir_fd=fd)
+                try:
+                    need(valid_dir(os.fstat(child))==stamp,'AAF child directory replaced')
+                    scan(child,child_parts,stamp)
+                    need(signature(os.fstat(child))==stamp==signature(os.stat(name,dir_fd=fd,follow_symlinks=False)),
+                         'AAF child directory binding changed')
+                finally:os.close(child)
+            else:
+                mode=stat.S_IMODE(st.st_mode)
+                need(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.geteuid()
+                     and st.st_dev==before.st_dev and mode&0o400 and not mode&0o022
+                     and (not private or mode==0o600),'unsafe AAF package file')
+                total+=st.st_size
+                need(key not in stamps and total<=8*CAP and len(files)<100 and st.st_size<=CAP,'AAF inventory cap')
+                files[key]=root.joinpath(*child_parts);stamps[key]=stamp
+                need(signature(os.stat(name,dir_fd=fd,follow_symlinks=False))==stamp,'AAF file binding changed')
+        need(sorted(os.listdir(fd))==names and valid_dir(os.fstat(fd))==initial,'AAF directory changed during enumeration')
+        # Recheck every immediate child metadata stamp, even if no directory
+        # mtime change is produced by rewriting an existing regular file.
+        for name in names:
+            k='/'.join((*parts,name))
+            need(signature(os.stat(name,dir_fd=fd,follow_symlinks=False))==stamps[k],'AAF entry changed during enumeration')
+    parent=os.open('/',DIR_FLAGS)
+    try:
+        for part in root.parts[1:-1]:
+            child=os.open(part,DIR_FLAGS,dir_fd=parent);os.close(parent);parent=child
+        fd=os.open(root.name,DIR_FLAGS,dir_fd=parent)
+        try:
+            expected=valid_dir(before)
+            need(expected==valid_dir(os.fstat(fd))==signature(os.stat(root.name,dir_fd=parent,follow_symlinks=False)),
+                 'AAF root replaced before enumeration')
+            scan(fd,(),expected)
+            need(expected==valid_dir(os.fstat(fd))==signature(os.stat(root.name,dir_fd=parent,follow_symlinks=False))
+                 ==signature(root.lstat()),'AAF root replaced during enumeration')
+        finally:os.close(fd)
+    finally:os.close(parent)
     return files,dirs,stamps
 
 

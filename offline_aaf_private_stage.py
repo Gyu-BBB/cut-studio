@@ -177,12 +177,14 @@ def validate_packages(root,expected):
 def validate_output(root,raw,pin):
     expected=check_manifest(raw,pin,True)
     private.private_dir(root)
-    need({p.name for p in root.iterdir()}=={PKG,PLAN_NAME,RECEIPT_NAME},'unexpected private AAF outer inventory')
-    for f in (PLAN_NAME,RECEIPT_NAME):
-        need(stat.S_IMODE((root/f).lstat().st_mode)==0o600,'unsafe AAF stage metadata mode')
-    need(static.read(root/PLAN_NAME,CAP)==raw,'changed private AAF plan')
+    before=static.tree(root,private=True);files,dirs,stamps=before
+    names={PLAN_NAME,RECEIPT_NAME}|{PKG+'/'+k for k in expected['files']}
+    need(set(files)==names and dirs==inventory_dirs(names),'unexpected private AAF outer inventory')
+    need(static.read(files[PLAN_NAME],CAP,exact_mode=0o600,expected=stamps[PLAN_NAME])==raw,'changed private AAF plan')
     current=validate_packages(root/PKG,expected)
-    need(static.read(root/RECEIPT_NAME,CAP)==canonical(current),'changed private AAF receipt')
+    need(static.read(files[RECEIPT_NAME],CAP,exact_mode=0o600,expected=stamps[RECEIPT_NAME])==canonical(current),
+         'changed private AAF receipt')
+    need(static.tree(root,private=True)==before,'private AAF outer inventory changed')
     return current
 
 

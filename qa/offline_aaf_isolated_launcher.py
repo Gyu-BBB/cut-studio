@@ -13,8 +13,8 @@ stdlib=[str(prefix/'lib/python313.zip'),str(prefix/'lib/python3.13'),str(prefix/
 
 # Full eager and lazy application import closure: these two fixed source
 # modules only. Their other imports are standard library, never app sys.path.
-PINS={'offline_aaf_stage_fs':'0fb726568b6b86cb73bb6ae28f3f7eac8ae50845326dce646acefbbff5c88647',
-      'offline_aaf_private_stage':'3cae82c644d29b5e3537c2fc4be4ce15a5e7be2ec961eb8418e15251243c895e'}
+PINS={'offline_aaf_stage_fs':'33b811bced7006f3289ede3b922b54de1298bb94d9ae94ba51e708655bd4690c',
+      'offline_aaf_private_stage':'cadb4d3b2217da226a1297119b6199294f9e77061d25acb9517c35301ce4f60d'}
 CAP=65536
 DIR_FLAGS=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
 READ_FLAGS=os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK
@@ -102,7 +102,7 @@ def launch(argv):
         source,manifest,pin,destination=argv[1:5]
         manifest=Path(manifest)
         if stat.S_IMODE(manifest.lstat().st_mode)!=0o600:raise ValueError('private approved manifest required')
-        raw=aaf.static.read(manifest,aaf.CAP)
+        raw=aaf.static.read(manifest,aaf.CAP,exact_mode=0o600)
         try:result=aaf.stage(source,raw,pin,destination,approve=True)
         except aaf.PublicationUnverified:
             print(json.dumps({'format':aaf.RECEIPT,'status':'published_unverified_pending',
