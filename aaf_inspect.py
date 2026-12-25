@@ -181,11 +181,26 @@ def offline_document(aaf2,p,*,bindings=False):
         if len(comp)!=1 or len(comp[0].slots) not in (3,4):raise InspectorError('offline')
         composition=comp[0]
         slots_list=list(composition.slots)
-        picture,sound,tc=slots_list[0],slots_list[1],slots_list[-1]
         paired_stereo=len(slots_list)==4
         limits=OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
         def check(ok):
             if not ok:raise InspectorError('offline')
+        order=None
+        if paired_stereo:
+            # Stereo channel order has separate semantics; leave its
+            # existing exact Picture, L/R, Timecode path unchanged.
+            picture,sound,tc=slots_list[0],slots_list[1],slots_list[-1]
+        else:
+            # A CompositionMob's slot vector need not use picture first.
+            # Only the ordinary exactly-one-lane-per-kind arrangement is
+            # order-independent; never infer a lane from rate or position.
+            check(all(type(s) is slots.TimelineMobSlot for s in slots_list))
+            kinds=[s.media_kind for s in slots_list]
+            check(set(kinds)=={'Picture','Sound','Timecode'})
+            by_kind=dict(zip(kinds,slots_list,strict=True))
+            picture,sound,tc=(by_kind[k] for k in ('Picture','Sound','Timecode'))
+            if kinds!=['Picture','Sound','Timecode']:
+                order=[k.lower() for k in kinds]
         # All offline lanes have the same lossless-cut contract. Native
         # relink cannot preserve AAF default fades, clip fades or channel
         # routing in SourceClip/SourceReference's optional fields.
@@ -349,6 +364,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
                 **({'directSourceClipLanes':direct} if direct else {}),
                 **({'sourceSequenceWrappers':wrapped} if wrapped else {}),
+                **({'compositionSlotOrder':order} if order else {}),
                 **({'referenceBindings':identity} if set(identity)=={'video','audio'} else {})}
 
 
