@@ -1,6 +1,6 @@
-# Exact ordinary multilayer PSD (raw / PackBits input)
+# Exact ordinary multilayer PSD (RAW / PackBits / ZIP input)
 
-**Import exact multilayer PSD (RAW/RLE)** uses an otherwise empty matching
+**Import exact multilayer PSD (RAW/RLE/ZIP)** uses an otherwise empty matching
 canvas. The original raster bounds are retained on each ordinaryExact track
 (including all-zero-alpha padding inside the authored rectangle). The Layers
 panel displays those bounds. Existing native controls can change layer names
@@ -13,10 +13,11 @@ is not necessary for the lossless raster roundtrip.
 Scope is PSD v1, trusted local sRGB RGB8+A, 3–5 visible normal raster layers,
 one whole-canvas opaque base, and partial upper contributions so no lower
 source is completely concealed. Maximum 1,000,000 canvas pixels, 8192 per side
-and 24 MiB input. RAW and standard PSD v1 PackBits are accepted for each layer
-plane and the independent embedded merged RGB. PackBits row lengths are exact
-16-bit big-endian counts, with bounded per-row packet data and exact sample
-count; truncated or overlong tables/rows, unsupported ZIP modes, hidden RGB,
+and 24 MiB input. RAW, standard PSD v1 PackBits and bounded ZIP/ZIP with
+8-bit prediction are accepted for each layer plane and the independent
+embedded merged RGB. PackBits row lengths are exact 16-bit big-endian counts,
+with bounded per-row packet data and exact sample count; truncated or overlong
+tables/rows, malformed or unsupported compressed streams, hidden RGB,
 non-normal layers, effects, masks, groups, custom blending ranges and
 unverified profiles are refused. Every source channel and the complete
 embedded merged RGB must agree with the bounded native composition rule
@@ -83,3 +84,28 @@ persistent inventory limits. RAW/RLE/mixed direct in-memory full read/write
 proof is separate; the HTTP witness must not claim RAW and RLE confirmed
 registration. Seven focused pure tests passed. Actual HTTP launch remains held
 for a separately approved quiet window, and is not Adobe host verification.
+
+### Exact ZIP and ZIP with prediction
+
+Compression codes 2 (ZIP) and 3 (ZIP with 8-bit prediction) are now admitted
+only when a layer plane is one complete size-bounded zlib member, or the
+embedded merged RGB is one complete member containing all three planar RGB
+scanline sequences. Prediction resets for each scanline, including plane
+boundaries. The existing bounded RGB8 decoder requires the exact decoded
+size, complete zlib termination, and neither unused nor unconsumed input.
+Concatenated members, trailing bytes, corrupt checksum, raw DEFLATE,
+truncation and over-expansion are refused. The existing 24 MiB file limit,
+1 MP canvas limit, layer geometry, alpha/profile, hidden-pixel and exact
+embedded composite checks are unchanged. No unsupported compression fallback,
+additional execution, or host verification is introduced. Canonical export
+remains RAW: it preserves pixel/opacity semantics, not the compression wire
+representation.
+
+Independent compact fixtures cover ZIP/ZIP-prediction/mixed layer planes,
+RAW/RLE/ZIP/ZIP-prediction merged RGB, explicit/implicit opaque base alpha,
+row and plane boundaries, exact raster and merged bytes after re-export and
+re-read, and malformed preview/confirmed requests blocked before registration.
+13 targeted Python tests (including prior RAW/RLE and RGB-only suites) passed.
+The new compressed-file profile is source-tested only; actual guarded native
+HTTP registration, browser rendering, Photoshop compatibility and MCP are
+unverified.

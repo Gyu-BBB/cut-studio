@@ -1,4 +1,4 @@
-"""Exact standard top-down ordinary RGB8 PSD layers, raw or PackBits input.
+"""Exact standard top-down ordinary RGB8 PSD layers, RAW, PackBits or bounded ZIP input.
 
 Import keeps authored raster rectangles, including transparent-zero padding.
 Canonical native output is raw PSD; compression is not project semantics.
@@ -15,7 +15,7 @@ from psd_export_layers import label_bytes
 from psd_folder_spec import name_ok, normalize, validate_nested_tracks
 from psd_group_export import cut
 from psd_io import HEADER, PSD_MIME
-from psd_layers import Reader, packbits
+from psd_layers import Reader, decode_channel, packbits
 from psd_nested_folders import extra_name, registration, validate_pixels
 from psd_normal_matte import decode
 from psb_layers import composite_rows
@@ -24,7 +24,7 @@ from srgb_still import NEUTRAL, UNSUPPORTED
 LIMIT=24*1024**2
 MAX_PIXELS=1_000_000
 MAX_LAYERS=5
-ERROR='Requires 3–5 exact ordinary visible RGB8 sRGB raster layers with an opaque base, RAW or PackBits input and matching embedded composite.'
+ERROR='Requires 3–5 exact ordinary visible RGB8 sRGB raster layers with an opaque base, RAW, PackBits or ZIP input and matching embedded composite.'
 GATE=threading.BoundedSemaphore(1)
 
 
@@ -52,7 +52,10 @@ def rasters(reader,w,h,ch=1):
     """One exact standard PSD v1 planar stream.
 
     RLE tables store one big-endian uint16 length per plane scanline, all
-    lengths before the compressed row bytes. No ZIP or global fallback.
+    lengths before the compressed row bytes. ZIP is a single exact-size
+    zlib stream per layer plane, or one stream for all planar merged rows.
+    Prediction uses the existing RGB8 per-scanline horizontal decoder;
+    no concatenated streams, trailing bytes or global fallback.
     """
     require(1<=w and 1<=h and w*h<=MAX_PIXELS and ch in (1,3))
     code=reader.n('H')
@@ -62,6 +65,15 @@ def rasters(reader,w,h,ch=1):
     elif code==1:
         for length in row_lengths(reader,w,h*ch):
             yield packbits(reader.take(length),w)
+    elif code in (2,3):
+        # The existing bounded decoder requires one complete zlib member,
+        # exact output size and no unused/unconsumed input. The admission
+        # limit above bounds merged output to at most three million bytes.
+        # For 8-bit prediction every row (including each plane boundary)
+        # starts independently.
+        decoded=decode_channel(struct.pack('>H',code)+reader.take(reader.remaining()),w,h*ch)
+        for offset in range(0,w*h*ch,w):
+            yield decoded[offset:offset+w]
     else:raise ValueError(ERROR)
     require(not reader.remaining())
 

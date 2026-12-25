@@ -74,8 +74,8 @@
       smartExactButton.title=en()?'Exact local opaque embedded PNG identity source, no external links':'외부 링크 없는 불투명 내장 PNG 원본';
       smartExactExport.textContent=en()?'Export selected smart PNG source PSD':'선택한 스마트 PNG 원본 PSD 저장';
       smartExactExport.title=en()?'Export the selected linked image source, not the timeline frame':'타임라인 화면이 아닌 선택된 연결 이미지 원본을 저장합니다.';
-      ordinaryButton.textContent=en()?'Import exact multilayer PSD (RAW/RLE)':'정밀 PSD 레이어 가져오기 (RAW/RLE)';
-      ordinaryButton.title=en()?'Keep authored raster bounds, opacity and layer order; raw or RLE input':'원본 레이어 영역, 불투명도, 순서를 보존합니다. RAW/RLE 지원';
+      ordinaryButton.textContent=en()?'Import exact multilayer PSD (RAW/RLE/ZIP)':'정밀 PSD 레이어 가져오기 (RAW/RLE/ZIP)';
+      ordinaryButton.title=en()?'Keep authored raster bounds, opacity and layer order; RAW, RLE or ZIP input':'원본 레이어 영역, 불투명도, 순서를 보존합니다. RAW/RLE/ZIP 지원';
       nestedButton.textContent=en()?'Import nested PSD folders':'PSD 중첩 폴더 가져오기';
       psbNestedButton.textContent=en()?'Import nested PSB folders':'PSB 중첩 폴더 가져오기';
       psbNestedButton.title=en()?'Exact visible RGB8 RAW raster folders, up to two levels and 1 million canvas pixels':'원본 RGB8 RAW 레이어와 두 단계 폴더, 캔버스 최대 100만 픽셀';
