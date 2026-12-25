@@ -39,7 +39,8 @@ def top_sequence(rows):
     return entries
 
 
-def fixture(*,sibling=True,bad=None,group_header=b'pass'):
+def fixture(*,sibling=True,bad=None,group_header=b'pass',compression=((0,0,0,0),0)):
+    from qa.nested_psd_compression_wire import leaf_streams,merged_stream
     rows=expected(sibling);rgb=merged(rows,W,H);entries=top_sequence(rows)
     if bad=='wrongOrder':entries.reverse()
     if bad=='unclosed':entries.pop(-2)
@@ -67,14 +68,18 @@ def fixture(*,sibling=True,bad=None,group_header=b'pass'):
         x,y,w,h=bounds;pascal=name.encode('mac_roman','replace');uni=name.encode('utf-16-be')
         extra=bytes(8)+bytes([len(pascal)])+pascal+bytes((-(len(pascal)+1))%4)
         extra+=b'8BIMluni'+section(struct.pack('>I',len(uni)//2)+uni)+divider
-        planes=[bytes(2)+data[k::4] for k in range(4)]
+        if kind:
+            planes=[bytes(2)]*4
+            if bad=='groupCompressed' and kind==2:planes[0]=b'\x00\x01'
+        else:
+            planes=leaf_streams(data,w,h,compression[0],invalid=bad if index==2 else None)
         rec=struct.pack('>iiiiH',y,x,y+h,x+w,4)+b''.join(struct.pack('>hI',k,len(p)) for k,p in zip((0,1,2,-1),planes))
         rec+=b'8BIM'+blend+bytes((opacity,0,flags,0))+section(extra)
         wire.append((rec,b''.join(planes)))
     info=struct.pack('>h',-len(wire) if bad=='negativeCount' else len(wire))+b''.join(r for r,_ in wire)+b''.join(p for _,p in wire)
     info+=bytes(len(info)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
-    return struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,H,W,8,3)+bytes(4)+section(b'' if bad=='untagged' else icc)+section(section(info)+bytes(4))+bytes(2)+b''.join(rgb[k::4] for k in range(3))
+    return struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,H,W,8,3)+bytes(4)+section(b'' if bad=='untagged' else icc)+section(section(info)+bytes(4))+merged_stream(b''.join(rgb[k::4] for k in range(3)),W,H,compression[1],invalid=bad)
 
 
 def inspect_top_down(raw,rows):
@@ -155,6 +160,43 @@ class StandardNested(unittest.TestCase):
                 self.assertEqual(paths(native.read(old.getvalue(),5,(str(W),str(H)))[2]),paths(want))
                 with self.assertRaises(ValueError):native.read(old.getvalue(),5,(str(W),str(H)),standard_order=True)
 
+    def test_explicit_compressed_crop_wire_and_canonical_raw(self):
+        from qa.nested_psd_compression_wire import RAW,PROFILES
+        for sibling in (False,True):
+            for compression in (*PROFILES,((3,2,1,0),0)):
+                with self.subTest(sibling=sibling,compression=compression):
+                    raw=fixture(sibling=sibling,compression=compression);want=expected(sibling)
+                    with self.assertRaises(ValueError):native.read(raw,5,(str(W),str(H)))
+                    _,_,rows=native.read(raw,5,(str(W),str(H)),standard_order=True)
+                    self.assertEqual(paths(rows),paths(want))
+                    for a,b in zip(rows,want,strict=True):
+                        self.assertEqual((a['name'],a['bounds'],a['opacity']),(b['name'],b['bounds'],b['opacity']))
+                        self.assertEqual([a['channels'][k] for k in (0,1,2,-1)],[b['rgba'][j::4] for j in range(4)])
+                    out=io.BytesIO();native.write(out,W,H,rows,standard_order=True)
+                    inspect_top_down(out.getvalue(),want)
+                    _,_,again=native.read(out.getvalue(),5,(str(W),str(H)),standard_order=True)
+                    self.assertEqual(paths(again),paths(rows))
+                    self.assertEqual([a['channels'] for a in again],[r['channels'] for r in rows])
+                    # Same bottom-to-top hierarchy with valid compressed
+                    # data is deliberately not supported by the legacy route.
+                    reverse=fixture(sibling=sibling,bad='wrongOrder',compression=compression)
+                    with self.assertRaises(ValueError):native.read(reverse,5,(str(W),str(H)))
+        from qa.test_psb_nested_folders import fixture as psb
+        with self.assertRaises(ValueError):native.read(psb(invalid='compressedPlane'),5,(str(W),str(H)),version=2)
+    def test_compressed_refusals_both_preview_and_confirm_without_registration(self):
+        from qa.nested_psd_compression_wire import PROFILES,COMPRESSED_CASES
+        cases=(*COMPRESSED_CASES,'wrongMerged','concealed','fullyOpaque','wrongBaseAlpha','hidden',
+               'badGroup','groupOpacity','wrongOrder','unclosed','mixedOrder','empty','thirdDepth','negativeCount','untagged')
+        with patch.object(native,'registration',Mock()) as reg:
+            for case in cases:
+                raw=fixture(bad=case,compression=PROFILES[-1])
+                with self.subTest(case=case):
+                    with self.assertRaises(ValueError):native.read(raw,5,(str(W),str(H)),standard_order=True)
+                    for approval in (False,True):
+                        req=request(raw,approval,hashlib.sha256(raw).hexdigest() if approval else None)
+                        req.headers['X-PSD-Standard-Layer-Order']='1'
+                        self.assertEqual(native.dispatch_import(req,None,None)[0],422)
+            reg.assert_not_called()
     def test_refuse_wrong_structure_profile_and_order(self):
         for bad in ('wrongOrder','unclosed','mixedOrder','empty','thirdDepth','wrongMerged','concealed',
                     'hidden','fullyOpaque','wrongBaseAlpha','badGroup','groupOpacity','negativeCount','untagged'):

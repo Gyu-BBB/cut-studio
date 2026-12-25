@@ -69,7 +69,12 @@ explicitly selects `standardLayerOrder: true`; existing PSD and PSB export
 payloads unchanged. The separate filename identifies the standard order.
 Layer/folder names, group membership and open/closed state, raster bounds,
 byte opacity, immutable registered source pixels and independently verified
-merged RGB are still preserved. All existing constraints remain: RAW sRGB
+merged RGB are still preserved. The explicitly selected standard v1 input
+accepts RAW, PackBits RLE, bounded ZIP, or ZIP prediction independently per
+cropped leaf channel and for the three-plane merged stream. Folder marker
+planes remain empty RAW. Canonical standard output remains RAW; source
+compression bytes are not preserved. The legacy reverse-order v1 and PSB v2
+profiles remain RAW-only. All other existing constraints remain: sRGB
 RGB8+A, visible 3–5 leaves, loose opaque base, up to two Pass Through levels,
 no unsupported opacity/blend/mask/effects/clipped/hidden metadata or
 concealed source pixels. This does not enable arbitrary Photoshop PSD files.

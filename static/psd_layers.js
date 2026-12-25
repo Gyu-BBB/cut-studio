@@ -84,7 +84,7 @@
       ordinaryButton.title=en()?'Keep authored raster bounds, opacity and layer order; RAW, RLE or ZIP input':'원본 레이어 영역, 불투명도, 순서를 보존합니다. RAW/RLE/ZIP 지원';
       nestedButton.textContent=en()?'Import nested PSD folders':'PSD 중첩 폴더 가져오기';
       standardNestedButton.textContent=en()?'Import standard-order nested PSD':'표준 순서 PSD 중첩 폴더 가져오기';
-      standardNestedButton.title=en()?'Top-down PSD v1 layer and folder record order; exact RAW RGB8 Pass Through subset only':'위에서 아래로 기록된 PSD v1 레이어와 폴더 순서, RAW RGB8 통과 혼합 범위만 지원';
+      standardNestedButton.title=en()?'Top-down PSD v1 layer and folder record order; exact RAW/RLE/ZIP RGB8 Pass Through subset only':'위에서 아래로 기록된 PSD v1 레이어와 폴더 순서, RAW/RLE/ZIP RGB8 통과 혼합 범위만 지원';
       psbNestedButton.textContent=en()?'Import nested PSB folders':'PSB 중첩 폴더 가져오기';
       psbNestedButton.title=en()?'Exact visible RGB8 RAW raster folders, up to two levels and 1 million canvas pixels':'원본 RGB8 RAW 레이어와 두 단계 폴더, 캔버스 최대 100만 픽셀';
       nestedButton.title=en()?'Exact visible raster layers in two Pass Through levels':'두 단계 통과 혼합 폴더와 원본 레이어 유지';

@@ -33,6 +33,9 @@ def fixture(w=W,h=H,*,sibling=False,invalid=None,labels=None,folder_names=('Oute
             name=row['name'];rect=row['bounds'];raw=row['rgba'];op=row['opacity'];flags=8;trailer=b''
             if invalid=='hidden' and name=='Inner leaf':flags=2
         l,t,sw,sh=rect;data=[bytes(2)+raw[k::4] for k in range(4)]
+        if invalid=='compressedPlane' and tag is None and name=='Inner leaf':
+            from qa.positioned_psd_wire import stream
+            data[0]=stream(raw[0::4],sw,sh,2)
         n=name.encode('mac_roman','replace');pascal=bytes([len(n)])+n+bytes((-(len(n)+1))%4)
         uni=name.encode('utf-16-be');pascal+=b'8BIMluni'+section(struct.pack('>I',len(uni)//2)+uni)
         if invalid=='fallback' and name=='Inner leaf':pascal=bytes([len(n)])+b'X'+pascal[2:]

@@ -55,7 +55,8 @@ def extra_name(extra,*,strict_label=False):
     return name,divider
 
 
-def record(info,w,h,*,version=1):
+def record(info,w,h,*,version=1,standard_order=False):
+    require(type(standard_order) is bool and (version==1 or not standard_order))
     t,l,b,r,n=info.unpack('iiiiH')
     require(n==4)
     channels=[info.unpack('hI' if version==1 else 'hQ') for _ in range(n)]
@@ -65,7 +66,7 @@ def record(info,w,h,*,version=1):
     name,divider=extra_name(info.section(),strict_label=version==2)
     if divider is None:
         require(blend==b'norm' and flags in (0,8) and 1<=op<=255 and 0<=l<r<=w and 0<=t<b<=h
-            and all(s==(r-l)*(b-t)+2 for _,s in channels))
+            and all((2<=s<=MAX_BYTES if standard_order else s==(r-l)*(b-t)+2) for _,s in channels))
         return {'name':name,'bounds':(l,t,r-l,b-t),'opacity':op,'layout':channels,'folderPath':[]}
     require((t,l,b,r)==(0,0,0,0) and flags==24 and op==255 and all(s==2 for _,s in channels))
     if divider==bytes((0,0,0,3)) and blend==b'norm':
@@ -131,23 +132,42 @@ def read(data,capacity,geometry,*,version=1,standard_order=False):
         info=psd_layers.Reader(lm.take(size))
     require(lm.n('I')==0 and not lm.remaining())
     n=info.n('h');require(7<=n<=MAX_LEAVES+2*MAX_FOLDERS)
-    records=[record(info,w,h,version=version) for _ in range(n)]
+    records=[record(info,w,h,version=version,standard_order=standard_order) for _ in range(n)]
     # Standard PSD v1 opt-in and PSB v2 use explicit top-down record
     # order. Existing PSD v1 canonical dialect remains unchanged. Plane
     # data always follows the parsed records in original wire order.
     rows=hierarchy(list(reversed(records)) if version==2 or standard_order else records);require(len(rows)<=capacity)
     if version==2:require(w*h*(4*len(rows)+3)<=MAX_DECODED_BYTES)
+    if standard_order:
+        # Only the explicit standard v1 profile admits these compression
+        # streams. Local import avoids the ordinary-profile module's shared
+        # dependency on our folder/name/registration functions.
+        from psd_ordinary_exact import rasters
+        require(sum(size for r in records for _,size in r['layout'])<=info.remaining())
     for r in records:
         if r.get('marker'):
             require(all(info.n('H')==0 for _ in r['layout']))
         else:
             planes={}
             for k,size in r['layout']:
-                require(info.n('H')==0);planes[k]=bytes(info.take(size-2))
+                if standard_order:
+                    # Each cropped leaf owns its own width and height and
+                    # declared byte length. Marker planes remain empty RAW.
+                    cw,ch=r['bounds'][2:]
+                    planes[k]=b''.join(rasters(psd_layers.Reader(info.take(size)),cw,ch))
+                else:
+                    require(info.n('H')==0);planes[k]=bytes(info.take(size-2))
             r['channels']=planes
-    require(info.remaining()<=(1 if version==1 else 3) and not any(info.take(info.remaining())) and root.n('H')==0 and root.remaining()==pixels*3)
+    require(info.remaining()<=(1 if version==1 else 3) and not any(info.take(info.remaining())))
+    if not standard_order:require(root.n('H')==0 and root.remaining()==pixels*3)
     validate_pixels(rows,w,h)
-    for actual in composite_rows(rows,w,h):require(root.take(w)==actual)
+    if standard_order:
+        # Validate all exactly bounded merged planar rows, including the
+        # per-row/plane reset for RGB8 prediction. No fallback or tolerance.
+        for decoded,actual in zip(rasters(root,w,h,3),composite_rows(rows,w,h),strict=True):
+            require(decoded==actual)
+    else:
+        for actual in composite_rows(rows,w,h):require(root.take(w)==actual)
     require(not root.remaining())
     return w,h,rows
 
