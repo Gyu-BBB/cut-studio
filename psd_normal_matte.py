@@ -212,7 +212,7 @@ def plan(project,frame):
     return w,h,[tracks[c['trackId']]['name'] for c in (base,upper)],[c['assetId'] for c in (base,upper,matte)],op
 
 
-def decode(asset,path,w,h):
+def decode(asset,path,w,h,*,with_encoded=False):
     # Strict app-shaped PNG: tagged exact sRGB, RGBA8, unfiltered rows
     # (the format produced by psd_layers.image), no external decoder.
     require(asset.get('type')=='image' and asset.get('hasAudio') is False and path.suffix=='.png'
@@ -244,7 +244,8 @@ def decode(asset,path,w,h):
         d=zlib.decompressobj();raw=d.decompress(b''.join(chunks),expected+1)
     except zlib.error:raise ValueError(ERROR) from None
     require(len(raw)==expected and d.eof and not d.unused_data and not d.unconsumed_tail and not any(raw[::stride]))
-    return b''.join(raw[y*stride+1:(y+1)*stride] for y in range(h))
+    pixels=b''.join(raw[y*stride+1:(y+1)*stride] for y in range(h))
+    return (pixels,data) if with_encoded else pixels
 
 
 def dispatch_export(handler,validate,read_asset):

@@ -123,12 +123,16 @@ def embedded(block,expected):
     return png
 
 
-def read(data):
+def read(data,*,exact=False):
     w,h=inspect_psd(data)
     if not 1<=min(w,h)<=max(w,h)<=512 or w*h>262144:raise ValueError(ERROR)
     root=Reader(data);_,_,_,n,_,_,depth,mode=HEADER.unpack(root.take(HEADER.size))
     if (n,depth,mode)!=(3,8,3) or root.section().remaining():raise ValueError(ERROR)
-    profile=psb_layers.profile_for(root.section())
+    resources=root.section()
+    if exact:
+        from psd_icc import resource_bytes
+        if not srgb() or bytes(resources.d)!=resource_bytes(srgb()):raise ValueError(ERROR)
+    profile=psb_layers.profile_for(resources)
     layers=root.section();info=layers.section()
     if not profile or info.n('h')!=1 or layers.section().remaining():raise ValueError(ERROR)
     t,l,b,r,n=info.unpack('iiiiH')
@@ -139,15 +143,17 @@ def read(data):
     e=info.section()
     if e.section().remaining():raise ValueError(ERROR)
     ranges=e.section().d
-    if ranges and (len(ranges)>40 or bytes(ranges)!=DEFAULT_RANGE*(len(ranges)//8)):
+    if ranges and (exact or len(ranges)>40 or bytes(ranges)!=DEFAULT_RANGE*(len(ranges)//8)):
         raise ValueError(ERROR)
-    n=e.n('B');name=bytes(e.take(n)).decode('mac_roman','replace');e.take((-(n+1))%4)
+    n=e.n('B');name=bytes(e.take(n)).decode('mac_roman','replace');pad=e.take((-(n+1))%4)
+    if exact and any(pad):raise ValueError(ERROR)
     data_tags={}
     while e.remaining()>0:
         sig,tag,size=e.unpack('4s4sI')
         if sig!=b'8BIM' or tag in data_tags or tag not in psb_layers.ANNOTATION_SIZES.keys()|{b'luni',b'shmd',b'PlLd',b'SoLd'}:
             raise ValueError(ERROR)
-        payload=e.take(size);e.take(size%2);data_tags[tag]=payload
+        payload=e.take(size);pad=e.take(size%2);data_tags[tag]=payload
+        if exact and any(pad):raise ValueError(ERROR)
         if tag==b'luni':
             name=text(Reader(payload),80)
         elif tag==b'shmd' and (size!=72 or bytes(payload[:len(psb_layers.TIME_PREFIX)])!=psb_layers.TIME_PREFIX or payload[-1]):
@@ -155,6 +161,10 @@ def read(data):
         elif tag in psb_layers.ANNOTATION_SIZES and size!=psb_layers.ANNOTATION_SIZES[tag]:
             raise ValueError(ERROR)
         if tag in (b'infx',b'knko',b'lspf') and any(payload):raise ValueError(ERROR)
+    if exact and (set(data_tags) not in ({b'PlLd',b'SoLd'},{b'PlLd',b'SoLd',b'luni'}) or (l,t,r,b)!=(0,0,w,h)
+        or name!=clean_name(name,'Embedded PNG') or len(name)>65 or name.strip(' .')!=name
+        or any(c in name for c in '/\\:')):
+        raise ValueError(ERROR)
     ident=known_identity(w,h,data_tags[b'PlLd'],data_tags[b'SoLd'])
     channels={k:decode_channel(info.take(size),r-l,b-t) for k,size in parts}
     if info.remaining()>1 or any(info.take(info.remaining())):raise ValueError(ERROR)
@@ -164,8 +174,13 @@ def read(data):
         allowed={b'Patt':0,b'lnkE':0,b'FMsk':12,b'cinf':368}
         if sign!=b'8BIM' or tag in tagged or tag!=b'lnk2' and (tag not in allowed or size!=allowed[tag]):
             raise ValueError(ERROR)
-        tagged[tag]=layers.take(size);layers.take(size%2)
-    return w,h,clean_name(name,'Embedded PNG'),(l,t,r,b),channels,embedded(tagged[b'lnk2'],ident),profile
+        tagged[tag]=layers.take(size);pad=layers.take(size%2)
+        if exact and any(pad):raise ValueError(ERROR)
+    result=w,h,clean_name(name,'Embedded PNG'),(l,t,r,b),channels,embedded(tagged[b'lnk2'],ident),profile
+    if exact:
+        if set(tagged)!={b'lnk2'} or root.n('H')!=0 or root.remaining()!=3*w*h:raise ValueError(ERROR)
+        result=(*result,bytes(root.take(root.remaining())))
+    return result
 
 
 def prove(raw,w,h,bounds,channels):

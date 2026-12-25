@@ -2980,6 +2980,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'patch':visual_presets.apply_preset(request,DATA,normalize_effects)})
             if self.path=='/api/render-cancel':
                 return self.payload(200,cancel_render(json.loads(self.data(1024))))
+            if self.path=='/api/psd/smart-exact':
+                import psd_smart_exact
+                return psd_smart_exact.dispatch_import(self,store_media,MEDIA)
+            if self.path=='/api/psd/export-smart-exact':
+                import psd_smart_exact
+                return psd_smart_exact.dispatch_export(self,validate,read_asset)
             if self.path=='/api/psd/ordinary-exact':
                 import psd_ordinary_exact
                 return psd_ordinary_exact.dispatch_import(self,store_media,MEDIA)

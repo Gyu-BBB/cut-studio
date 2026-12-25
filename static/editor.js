@@ -3841,7 +3841,7 @@
             m.maskWidth<.25||m.maskHeight<.25||m.maskX-m.maskWidth/2<0||m.maskX+m.maskWidth/2>1||
             m.maskY-m.maskHeight/2<0||m.maskY+m.maskHeight/2>1)return false;
       }
-      if(mode==='smart-raster'&&(project.clips.length||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
+      if(['smart-raster','smart-exact'].includes(mode)&&(project.clips.length||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
           !Number.isSafeInteger(layers[0]?.asset?.width)||!Number.isSafeInteger(layers[0]?.asset?.height)||
           Math.max(layers[0].asset.width,layers[0].asset.height)>512||layers[0]?.matteAsset))return false;
       if(mode==='invert-adjustment'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.tracks.length>14||
@@ -3930,7 +3930,7 @@
           })():{};
           const c=normaliseClip({...baseClip(),id:uid(),assetId:l.asset.id,trackId:t.id,kind:'image',start:mode==='rgb16-copy'?0:frame(playhead),duration:4,...place,...(typeof l.opacity==='number'&&Number.isFinite(l.opacity)?{opacity:l.opacity}:{}),...(trackMatte?{trackMatte}:{}),...((mode==='blend-pair'||mode==='masked-blend'||mode==='rgb16-copy')&&l.blendMode&&l.blendMode!=='normal'?{blendMode:l.blendMode}:{})});
           if(mode==='vector-rectangle'&&l.nativeMask)Object.assign(c,l.nativeMask);
-          if(mode==='smart-raster')c.linkedSource={version:1,originalId:l.asset.id};
+          if(['smart-raster','smart-exact'].includes(mode))c.linkedSource={version:1,originalId:l.asset.id};
           project.clips.push(c);
           if(mode==='visible-title-copy'){
             const titleTrack={id:uid(),name:locale()==='en-US'?'Editable title copy (hidden)':'편집 제목 사본 (숨김)',type:'visual',muted:true};
