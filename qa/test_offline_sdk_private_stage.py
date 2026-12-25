@@ -22,6 +22,8 @@ class PrivateSDKStageTests(unittest.TestCase):
         self.enterContext(patch.object(p,'positive_closure',return_value={'mcp'}))
         self.raw=p.canonical_json(p.build(self.source));self.pin=p.sha(self.raw)
         self.enterContext(patch.object(s,'EXPECTED_PLAN_SHA',self.pin))
+        # Synthetic fixture tests never exercise real staging entrypoint.
+        self.enterContext(patch('offline_sdk_startup.require'))
 
     def publish_fixture(self,fd,old,new):
         # Synthetic-only simulation of the production RENAME_EXCL call;

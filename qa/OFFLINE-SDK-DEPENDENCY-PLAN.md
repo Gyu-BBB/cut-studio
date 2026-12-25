@@ -43,12 +43,12 @@ All broad flags, including copied-CPython binding, remain false.
 
 Future separately approved exact operator commands:
 
-    python3 -B -m offline_sdk_dependency_plan /canonical/installed/site-packages --approve-static-plan
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_sdk_isolated_launcher.py plan /canonical/installed/site-packages --approve-static-plan
 
 This emits canonical JSON bytes (no newline). Preserve and approve the
 exact manifest privately before a separately authorized staging step.
 
-    python3 -B -m offline_sdk_dependency_plan /canonical/private/site-packages \
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_sdk_isolated_launcher.py plan /canonical/private/site-packages \
       --approve-static-plan \
       --verify-prepared-manifest /canonical/private/plan.json \
       --expected-manifest-sha256 EXACT_SHA256
@@ -103,3 +103,23 @@ byte path replacement, RPATH, unreadable directory, enumeration
 error and added empty-directory refusal. No native code load, SDK
 import, installation, copy, network or server invocation occurred.
 The original provenance/rights/dynamic/runtime limits remain false.
+
+
+## Trusted isolated launcher boundary
+
+The only actual QA CLI is the fixed disposable-worktree launcher with
+the separately verified trusted local CPython 3.13.3 interpreter and
+`-I -S -B` flags. No installed SDK venv interpreter, PYTHONPATH, site
+startup, user site or pycache writes. The launcher first checks the
+exact standard-library-only sys.path and executable/prefix, then
+appends only its own canonical owner-owned disposable worktree under
+/private/tmp; direct plan/copy CLI startup also refuses an ineligible
+interpreter or path. The startup check invokes no package import:
+
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_sdk_isolated_launcher.py --check-startup
+
+Actual positive startup check returned only the fixed verification
+message, with SDK absent. Running the same check without isolation
+flags refused. The synthetic tests patch the copy startup boundary
+only to use inert fixture files; this is not an actual package copy
+or consumer-runtime acceptance. No private personal path is tracked.

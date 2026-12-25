@@ -348,6 +348,8 @@ def main(argv=None):
     p.add_argument('--verify-prepared-manifest');p.add_argument('--expected-manifest-sha256')
     args=p.parse_args(argv)
     try:
+        from offline_sdk_startup import require
+        require(Path(__file__).resolve().parent)
         need(args.approve_static_plan,'explicit read-only SDK inventory approval required')
         if args.verify_prepared_manifest is not None or args.expected_manifest_sha256 is not None:
             need(args.verify_prepared_manifest and args.expected_manifest_sha256,'exact prepared manifest pair required')

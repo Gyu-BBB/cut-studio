@@ -7,7 +7,7 @@ download or install a dependency, or grant redistribution rights.
 
 Separately approved future Mac ARM64 command:
 
-    python3 -B -m offline_sdk_private_stage \
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_sdk_isolated_launcher.py stage \
       /canonical/installed/site-packages /canonical/private/SDK_PLAN.json \
       9d602abc47c46067a424a829426c7d5bccab2be394c1cac9b279a492f679db9e \
       /canonical/owner-private-parent/new-sdk \
@@ -29,7 +29,10 @@ verified through the hardened static receipt validator; original
 selected source bytes and complete initial tree stamps are rechecked
 before publication and tree stamps rechecked at publication. An
 unpublished failure removes only the exact owned temporary directory
-by pinned parent descriptor; ambiguous cleanup fails closed.
+by pinned parent descriptor; ambiguous cleanup fails closed. If exclusive temporary creation succeeded
+but the exact inode could not subsequently be opened/verified, the
+refusal intentionally retains that unverified private temporary name
+instead of deleting by pathname. No receipt/approval is inferred.
 
 The static tree/receipt are complete before the single Darwin
 `renameatx_np(..., RENAME_EXCL)` directory publication. Apple's
@@ -56,3 +59,23 @@ original-byte tamper, nonprivate parent and symlink refusal.
 dynamic loading, exact default-deny loopback kernel privileges, actual
 official SDK wire proof, provenance/authenticity/corresponding source
 and redistribution remain separate and false.
+
+
+## Trusted isolated launcher boundary
+
+The only actual QA CLI is the fixed disposable-worktree launcher with
+the separately verified trusted local CPython 3.13.3 interpreter and
+`-I -S -B` flags. No installed SDK venv interpreter, PYTHONPATH, site
+startup, user site or pycache writes. The launcher first checks the
+exact standard-library-only sys.path and executable/prefix, then
+appends only its own canonical owner-owned disposable worktree under
+/private/tmp; direct plan/copy CLI startup also refuses an ineligible
+interpreter or path. The startup check invokes no package import:
+
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_sdk_isolated_launcher.py --check-startup
+
+Actual positive startup check returned only the fixed verification
+message, with SDK absent. Running the same check without isolation
+flags refused. The synthetic tests patch the copy startup boundary
+only to use inert fixture files; this is not an actual package copy
+or consumer-runtime acceptance. No private personal path is tracked.

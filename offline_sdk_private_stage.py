@@ -123,6 +123,8 @@ def validate_output(root,raw,pin):
 
 
 def stage(source,raw,pin,destination,*,approve=False):
+    from offline_sdk_startup import require
+    require(Path(__file__).resolve().parent)
     need(sys.platform=='darwin' and os.uname().machine=='arm64','Darwin ARM64 private staging required')
     expected=check_manifest(raw,pin,approve)
     source,destination=Path(source),Path(destination)
