@@ -123,6 +123,9 @@
     if(i<0||j<0||i>=tracks.length||j>=tracks.length||i===j)return false;
     if(!tracks.some(nestedPsdTrack))return true;
     const candidate=[...tracks];[candidate[i],candidate[j]]=[candidate[j],candidate[i]];
+    return nestedTrackLayoutOK(candidate);
+  }
+  function nestedTrackLayoutOK(candidate){
     // Same hierarchy rule as psd_folder_spec.validate_nested_tracks:
     // exact node identity/parent/name/state and no disjoint reopening.
     const nodes=new Map(),closed=new Set();let current=[];
@@ -144,6 +147,58 @@
       current=ids;
     }
     return nodes.size<=4;
+  }
+  // A folder move permutes whole sibling blocks in the exact nested PSD
+  // raster profile. It never moves the mandatory loose base or modifies
+  // folderPath, source clips, asset references, or unrelated tracks.
+  function nestedFolderMovePlan(project,folderId,direction){
+    const tracks=project.tracks,clips=project.clips;
+    if(!Array.isArray(tracks)||!Array.isArray(clips)||![-1,1].includes(direction)||
+      tracks.length<3||tracks.length>5||clips.length!==tracks.length||
+      new Set(tracks.map(t=>t.id)).size!==tracks.length)return null;
+    if(!tracks.every(t=>t.type==='visual'&&!t.role&&!t.muted&&nestedPsdTrack(t)&&nestedPsdNameOK(t.name)&&
+      Object.keys(t.psdRaster).sort().join(',')==='bounds,folderPath'&&
+      Array.isArray(t.psdRaster.bounds)&&t.psdRaster.bounds.length===4&&
+      t.psdRaster.bounds.every(Number.isInteger)&&t.psdRaster.bounds[0]>=0&&t.psdRaster.bounds[1]>=0&&
+      t.psdRaster.bounds[2]>0&&t.psdRaster.bounds[3]>0&&
+      t.psdRaster.bounds[0]+t.psdRaster.bounds[2]<=project.width&&
+      t.psdRaster.bounds[1]+t.psdRaster.bounds[3]<=project.height&&
+      t.psdRaster.folderPath.every(n=>n&&Object.keys(n).sort().join(',')==='closed,id,name'&&
+        typeof n.id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(n.id)&&nestedPsdNameOK(n.name)&&typeof n.closed==='boolean')))return null;
+    const paths=tracks.map(t=>t.psdRaster.folderPath.map(n=>n.id));
+    if(paths[0].length||Math.max(...paths.map(p=>p.length))!==2||
+      tracks[0].psdRaster.bounds.join(',')!==[0,0,project.width,project.height].join(',')||
+      !nestedTrackLayoutOK(tracks))return null;
+    const byTrack=new Map();
+    for(const c of clips){
+      if(c.kind!=='image'||!tracks.some(t=>t.id===c.trackId)||byTrack.has(c.trackId)||
+         typeof c.assetId!=='string'||!Number.isFinite(c.opacity))return null;
+      byTrack.set(c.trackId,c);
+    }
+    if(new Set(clips.map(c=>c.assetId)).size!==clips.length||byTrack.get(tracks[0].id)?.opacity!==1)return null;
+    const first=paths.findIndex(p=>p.includes(folderId));
+    if(first<1)return null;
+    const depth=paths[first].indexOf(folderId),parent=paths[first].slice(0,depth);
+    const sameParent=p=>p.length>=depth&&parent.every((id,i)=>p[i]===id);
+    const sameFolder=p=>sameParent(p)&&p[depth]===folderId;
+    let end=first+1;while(end<tracks.length&&sameFolder(paths[end]))end++;
+    const adjacent=direction===1?end:first-1;
+    if(adjacent<1||adjacent>=tracks.length||!sameParent(paths[adjacent]))return null;
+    const sibling=paths[adjacent][depth];
+    let left=adjacent,right=adjacent+1;
+    if(sibling!==undefined){
+      while(left>1&&sameParent(paths[left-1])&&paths[left-1][depth]===sibling)left--;
+      while(right<tracks.length&&sameParent(paths[right])&&paths[right][depth]===sibling)right++;
+    }
+    if(direction===1&&left!==end||direction===-1&&right!==first)return null;
+    const start=Math.min(first,left),stop=Math.max(end,right);
+    // Do not put previously visible source detail behind an unknown opaque
+    // raster; native exact PSD serialization rejects concealed source detail.
+    if(tracks.slice(start,stop).some(t=>t.locked||byTrack.get(t.id).opacity<=0||byTrack.get(t.id).opacity>=1))return null;
+    const reordered=direction===1?
+      [...tracks.slice(0,first),...tracks.slice(left,right),...tracks.slice(first,end),...tracks.slice(right)]:
+      [...tracks.slice(0,left),...tracks.slice(first,end),...tracks.slice(left,right),...tracks.slice(end)];
+    return reordered.length===tracks.length&&reordered[0]===tracks[0]&&nestedTrackLayoutOK(reordered)?reordered:null;
   }
   const layerDialog=$('layers-overlay');
   const layerSelection=new Set();
@@ -195,6 +250,24 @@
           });
           input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}});
           entry.append(input);
+          const actions=el('div','psd-folder-shifts');
+          for(const [direction,message] of [[1,'PSD 폴더 위로: {0}'],[-1,'PSD 폴더 아래로: {0}']]){
+            const button=el('button','psd-folder-shift',tr(direction===1?'위로':'아래로'));
+            button.type='button';button.dataset.psdFolderMove=folder.id;button.dataset.direction=String(direction);
+            const caption=tr(message,folder.name);button.setAttribute('aria-label',caption);button.title=caption;
+            const snapshot=project,order=project.tracks.slice(),snapshotPlan=nestedFolderMovePlan(project,folder.id,direction);
+            button.disabled=!snapshotPlan;
+            button.addEventListener('click',()=>{
+              if(button.disabled||!layerDialog.open||project!==snapshot||
+                project.tracks.length!==order.length||order.some((track,i)=>track!==project.tracks[i]))return;
+              const next=nestedFolderMovePlan(project,folder.id,direction);
+              if(!next||next.some((track,i)=>track!==snapshotPlan[i]))return;
+              mutate(()=>{project.tracks=next;});
+              layerStatus('PSD 폴더 순서를 바꿨어요.');
+            });
+            actions.append(button);
+          }
+          entry.append(actions);
         }
       }
       const folder=t.psdRaster?.folder;

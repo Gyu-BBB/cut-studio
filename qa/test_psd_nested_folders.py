@@ -146,6 +146,32 @@ class NestedPsd(unittest.TestCase):
             _,_,copy_=native.read(out.getvalue(),5,(str(w),str(h)))
             self.assertEqual(paths(copy_),paths(expected))
             self.assertEqual([r['channels'] for r in copy_],[r['channels'] for r in rows])
+    def test_whole_sibling_block_export_preserves_source_planes_and_changes_composite(self):
+        raw=fixture(sibling=True)
+        expected=pattern(W,H,True)
+        w,h,rows=native.read(raw,5,(str(W),str(H)))
+        project=graph([dict(name=r['name'],psdRaster={'bounds':list(r['bounds']),'folderPath':r['folderPath']},
+                            asset={'id':f'a{i}'},opacity=r['opacity']/255) for i,r in enumerate(rows)])
+        # Exact expected move of the entire outer block over sibling. Also
+        # move the inner folder over its direct upper raster under same parent.
+        for order in ([0,4,1,2,3],[0,1,3,2,4]):
+            arranged=[rows[i] for i in order];want=[expected[i] for i in order]
+            p=copy.deepcopy(project);p['tracks']=[p['tracks'][i] for i in order]
+            _,_,stack=native.plan(p,1)
+            self.assertEqual([r[1] for r in stack],[f'a{i}' for i in order])
+            self.assertEqual([r[4] for r in stack],[r['folderPath'] for r in arranged])
+            self.assertEqual(p['clips'],project['clips']);self.assertEqual(p['assets'],project['assets'])
+            out=io.BytesIO();native.write(out,w,h,arranged)
+            data=out.getvalue();composite=merged(want,w,h)
+            self.assertNotEqual(data[-3*w*h:],raw[-3*w*h:])
+            self.assertEqual(data[-3*w*h:],b''.join(composite[k::4] for k in range(3)))
+            _,_,readback=native.read(data,5,(str(w),str(h)))
+            self.assertEqual(paths(readback),paths(want))
+            for layer,ref in zip(readback,want,strict=True):
+                self.assertEqual((layer['name'],layer['bounds'],layer['opacity']),
+                                 (ref['name'],ref['bounds'],ref['opacity']))
+                self.assertEqual([layer['channels'][k] for k in (0,1,2,-1)],
+                                 [ref['rgba'][i::4] for i in range(4)])
     def test_structural_and_hidden_detail_refusal(self):
         for case in ('wrongMerged','hiddenRgb','fullyOpaque','hiddenBase','hidden','empty','unclosed','thirdDepth','negativeCount','untagged'):
             with self.subTest(case=case),self.assertRaises(ValueError):native.read(fixture(invalid=case),5,(str(W),str(H)))
