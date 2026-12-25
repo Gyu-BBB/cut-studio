@@ -109,3 +109,28 @@ re-read, and malformed preview/confirmed requests blocked before registration.
 The new compressed-file profile is source-tested only; actual guarded native
 HTTP registration, browser rendering, Photoshop compatibility and MCP are
 unverified.
+
+The new ZIP profile has a separate proof selection on the existing guarded
+native HTTP runner, with a **fresh** owned directory and the very same
+idle/resource/inventory/time caps and process/loopback policy; the original
+RAW/RLE/RGB-only proof remains the default, unmodified in scope. This avoids
+combining two proofs into an oversized inventory or increasing wall time.
+
+    CUT_STUDIO_QA_GUARDED_PSD_ORDINARY_EXACT_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_ordinary_exact_http --zip
+
+Run only after separate fresh resource preflight and approval for this
+fixed synthetic witness, not in parallel with heavy QA. Three independent
+720p ZIP inputs (all ZIP, all predicted ZIP, all four layer compression
+codes mixed) must pass read-only preview. **Only mixed** is confirmed and
+registered; its embedded merged stream uses prediction. Independently
+inspect actual input wire codes; check all 3,686,400 expanded PNG pixels,
+1,267,200 authored raster pixels and 921,600 merged RGB pixels via
+save/reopen and canonical RAW re-export/reimport, with the exact source
+file and prior empty project unchanged. Eight malformed compressed inputs
+must refuse both preview and correct-digest confirmation, and a wrong
+digest must also refuse before publishing files. Proof schemas are mutually
+exclusive; no browser, renderer, Adobe host, or MCP claims.
+
+Six pure witness tests passed, with the three related product suites also
+passing (19 tests total). No actual HTTP/runtime execution has been
+performed for this new proof selection.

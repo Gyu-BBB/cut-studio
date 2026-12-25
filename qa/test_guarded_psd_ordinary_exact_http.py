@@ -79,6 +79,51 @@ class GuardedOrdinaryExact(unittest.TestCase):
             self.assertEqual(pre.kwargs,{'digest':None})
             self.assertEqual(confirm.args,pre.args);self.assertEqual(confirm.kwargs,{'digest':witness.digest(bad)})
 
+    def test_zip_proof_cannot_be_substituted_for_existing_proof(self):
+        self.assertEqual(guard.diagnostic(good(guard.ZIP_EXPECTED),zip_mode=True)['proof'],guard.ZIP_EXPECTED)
+        self.assertIsNone(guard.diagnostic(good(guard.ZIP_EXPECTED))['proof'])
+        self.assertIsNone(guard.diagnostic(good(),zip_mode=True)['proof'])
+        for key in ('zipMixedRegistrationExact','zipPredictedMergedVerified','zipNativeSaveReopen','zipCanonicalRawReexportReimportExact','zipPreviewConfirmedRefusalsUnchanged'):
+            self.assertIsNone(guard.diagnostic(good({**guard.ZIP_EXPECTED,key:False}),zip_mode=True)['proof'])
+            self.assertIsNone(guard.diagnostic(good({k:v for k,v in guard.ZIP_EXPECTED.items() if k!=key}),zip_mode=True)['proof'])
+        self.assertIsNone(guard.diagnostic(good({**guard.ZIP_EXPECTED,'zipMalformedRefused':7}),zip_mode=True)['proof'])
+        owned=Path('/private/tmp/psd-ordinary-exact-http-owned-mock')
+        normal=guard.command(owned);zip_cmd=guard.command(owned,zip_mode=True)
+        self.assertEqual(zip_cmd,normal[:-2]+['--zip-fixture',normal[-1]])
+        self.assertEqual(guard.runner.WALL,75)
+
+    @unittest.skipUnless(psd_icc.srgb(),'trusted local sRGB required')
+    def test_zip_preview_and_confirmed_malformed_routes_with_independent_oracle(self):
+        w,h=32,24;api=Mock();prior={'kept':True}
+        def reply(route,body,status,**kwargs):
+            if status==409:return {'digest':witness.digest(body),'report':{'issues':[dict(code='ordinary_exact_ready',level='notice')]}}
+            return {'error':'fixed','report':{'issues':[dict(code='ordinary_exact_block',level='block')]}}
+        api.post.side_effect=reply
+        with patch.object(witness,'inventory',return_value=prior):
+            mixed=witness.zip_preview(api,None,prior,w=w,h=h)
+            self.assertEqual(mixed,witness.build(w,h,mode='zip-mixed'))
+            self.assertEqual(witness.zip_refusals(api,None,prior,w=w,h=h),8)
+        self.assertEqual(api.post.call_count,19)
+        for i,mode in enumerate(witness.ZIP_MODES):
+            source=witness.build(w,h,mode=mode)
+            self.assertEqual(api.post.call_args_list[i].args,('/api/psd/ordinary-exact',source,409))
+            _,codes,comp=witness.inspect_input(source)
+            self.assertEqual(set(codes),{'zip':{2},'zip-prediction':{3},'zip-mixed':{0,1,2,3}}[mode])
+            self.assertEqual(comp,2 if mode=='zip' else 3)
+            _,_,rows=native.read(source,4,(str(w),str(h)))
+            out=io.BytesIO();native.write(out,w,h,rows);raw=out.getvalue()
+            self.assertEqual(witness.exact_export(raw,w=w,h=h),len(raw))
+            self.assertEqual(witness.inspect_input(raw)[1:],([0]*16,0))
+        for i,case in enumerate(witness.ZIP_CASES):
+            bad=witness.build(w,h,mode='zip-mixed',invalid=case)
+            with self.assertRaises(ValueError):native.read(bad,4,(str(w),str(h)))
+            pre,confirm=api.post.call_args_list[3+i*2:5+i*2]
+            self.assertEqual(pre.args,('/api/psd/ordinary-exact',bad,422))
+            self.assertEqual(pre.kwargs,{'digest':None})
+            self.assertEqual(confirm.args,pre.args)
+            self.assertEqual(confirm.kwargs,{'digest':witness.digest(bad)})
+        self.assertEqual(sum(b[2]*b[3] for b in witness.bounds(witness.W,witness.H)),guard.ZIP_EXPECTED['zipSourceRasterPixelsExact'])
+
     def test_saved_geometry_and_opacity_exact(self):
         layers=[dict(name=name,asset={'id':str(i+1)*32},opacity=op/255,
             psdRaster={'bounds':list(box),'ordinaryExact':True})

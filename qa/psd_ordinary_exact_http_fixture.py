@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import time
+import zlib
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parent
@@ -29,7 +30,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--serve')
+    assert mode in ('--fixture','--zip-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -40,7 +41,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode=='--fixture':
+    if mode in ('--fixture','--zip-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -270,6 +271,42 @@ def stream(rows,rle,variant=None):
     return data
 
 
+def zip_stream(rows,code,variant=None):
+    # Independent wire author: predict from the original neighboring
+    # samples, reset each row, then encode one zlib member. Cache repeated
+    # scanlines without accessing or invoking the product decoder.
+    assert code in (2,3) and rows and all(len(row)==len(rows[0]) for row in rows)
+    if code==3:
+        cache={}
+        for row in rows:
+            if row not in cache:
+                cache[row]=bytes([row[0]])+bytes((b-a)%256 for a,b in zip(row,row[1:]))
+        payload=b''.join(cache[row] for row in rows)
+    else:payload=b''.join(rows)
+    if variant=='extra':payload+=b'\0'
+    if variant=='short':payload=payload[:-1]
+    wire=zlib.compress(payload)
+    if variant=='truncated':wire=wire[:-1]
+    if variant=='trailing':wire+=b'\0'
+    if variant=='concatenated':wire+=zlib.compress(b'')
+    if variant=='checksum':wire=wire[:-1]+bytes([wire[-1]^1])
+    if variant=='wrongPrediction':code=3 if code==2 else 2
+    return struct.pack('>H',code)+wire
+
+
+ZIP_MODES=('zip','zip-prediction','zip-mixed')
+ZIP_CASES={
+    'zipLayerExtra':('layer','extra'),
+    'zipLayerTruncated':('layer','truncated'),
+    'zipLayerTrailing':('layer','trailing'),
+    'zipLayerChecksum':('layer','checksum'),
+    'zipMergedShort':('merged','short'),
+    'zipMergedConcatenated':('merged','concatenated'),
+    'zipMergedPrediction':('merged','wrongPrediction'),
+    'badMerged':('merged',None),
+}
+
+
 CASES=('rowLength','zero','overflow','literalTruncated','trailing','zip','mergedLength','badMerged')
 RGB_CASES=('rgbOnlyUpper','rgbBaseCropped','rgbBaseFractional','badMerged')
 RGB_MODES=('raw','rle','mixed')
@@ -289,9 +326,16 @@ def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base
         for j,key in enumerate(keys):
             data=sources[i][j::4]
             rows=[data[y*authored_width:y*authored_width+sw] for y in range(sh)]
-            rle=mode=='rle' or mode=='mixed' and (i+j)%2==0
-            bad=invalid if i==2 and j==0 and invalid in CASES[:6] else None
-            planes.append((key,stream(rows,rle,bad)))
+            if mode in ZIP_MODES:
+                code=2 if mode=='zip' else 3 if mode=='zip-prediction' else (i+j)%4
+                bad=ZIP_CASES.get(invalid,(None,None)) if i==2 and j==0 else (None,None)
+                if bad[0]=='layer':code=3
+                packed=zip_stream(rows,code,bad[1] if bad[0]=='layer' else None) if code in (2,3) else stream(rows,code==1)
+            else:
+                rle=mode=='rle' or mode=='mixed' and (i+j)%2==0
+                bad=invalid if i==2 and j==0 and invalid in CASES[:6] else None
+                packed=stream(rows,rle,bad)
+            planes.append((key,packed))
         label=('Different base' if changed and i==0 else NAMES[i]).encode('ascii')
         extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)
         rec=struct.pack('>iiiiH',t,l,t+sh,l+sw,len(keys))+b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)
@@ -304,7 +348,10 @@ def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base
     for k in range(3):
         flat=rgb[k::4]
         scan.extend(flat[y*w:(y+1)*w] for y in range(h))
-    comp=stream(scan,mode!='raw','rowLength' if invalid=='mergedLength' else None)
+    if mode in ZIP_MODES:
+        bad=ZIP_CASES.get(invalid,(None,None))
+        comp=zip_stream(scan,2 if mode=='zip' else 3,bad[1] if bad[0]=='merged' else None)
+    else:comp=stream(scan,mode!='raw','rowLength' if invalid=='mergedLength' else None)
     return (struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+section(icc)+
         section(section(info)+bytes(4))+comp)
 
@@ -445,7 +492,7 @@ def rgb_refusals(api,data,saved,*,w=W,h=H):
     return len(RGB_CASES)
 
 
-def rgb_roundtrip(api,data,saved,body,prior_ids):
+def exact_roundtrip(api,data,saved,body,prior_ids,*,stage_reexport=False):
     route='/api/psd/ordinary-exact';out='/api/psd/export-ordinary-exact';pid='e'*32
     pin=digest(body)
     r=api.post(route,body,201,digest=pin);assert r['mode']=='ordinary-exact'
@@ -459,6 +506,7 @@ def rgb_roundtrip(api,data,saved,body,prior_ids):
     assert all(snap[k]==v for k,v in registered.items())
     reopened=api.get('/api/project/'+pid)['project']
     assert exact_graph(reopened,layers)==exact_graph(p,layers) and inventory(data)==snap
+    if stage_reexport:stage('reexport')
     exported=api.post(out,dict(project=reopened,frame=1))
     # Independent oracle requires explicit 4-channel original source
     # planes, alpha255 base, full merged RGB, and standard RAW output.
@@ -470,6 +518,71 @@ def rgb_roundtrip(api,data,saved,body,prior_ids):
     assert set(final)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
     assert all(final[k]==v for k,v in snap.items()) and digest(body)==pin
     return final
+
+
+def zip_preview(api,data,saved,*,w=W,h=H):
+    route='/api/psd/ordinary-exact';mixed=None;pins=set()
+    for mode in ZIP_MODES:
+        body=build(w,h,mode=mode)
+        rects,codes,comp=inspect_input(body)
+        assert rects==list(reversed(bounds(w,h))) and len(codes)==16
+        assert set(codes)==({'zip':{2},'zip-prediction':{3},'zip-mixed':{0,1,2,3}}[mode])
+        assert comp==(2 if mode=='zip' else 3)
+        pin=digest(body);assert pin not in pins;pins.add(pin)
+        report=api.post(route,body,409)
+        assert report['report']['issues']==[dict(code='ordinary_exact_ready',level='notice')]
+        assert report['digest']==pin and inventory(data)==saved
+        if mode=='zip-mixed':mixed=body
+    assert len(pins)==3 and mixed is not None
+    return mixed
+
+
+def zip_refusals(api,data,saved,*,w=W,h=H):
+    route='/api/psd/ordinary-exact'
+    for case in ZIP_CASES:
+        malformed=build(w,h,mode='zip-mixed',invalid=case)
+        pin=digest(malformed)
+        for approval in (None,pin):
+            denied=api.post(route,malformed,422,digest=approval)
+            assert denied['report']['issues']==[dict(code='ordinary_exact_block',level='block')]
+            assert not set(denied)&{'digest','asset','layers'}
+            assert inventory(data)==saved and digest(malformed)==pin
+    return len(ZIP_CASES)
+
+
+def zip_fixture(directory):
+    owned('--zip-fixture',directory)
+    from seatbelt_loopback_child import loopback_ok,reserved_denied
+    from qa.guarded_psd_ordinary_exact_http import ZIP_EXPECTED
+    stage('policy');loopback_ok();reserved_denied()
+    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
+                   check=True,timeout=4,stdin=subprocess.DEVNULL)
+    # Separate fresh data tree under the exact existing owned root; no
+    # previously generated files need deletion, no inventory cap is raised.
+    body=build(mode='zip-mixed');pin=digest(body)
+    source=directory/'source.psd';source.write_bytes(body)
+    data=directory/'data';data.mkdir(mode=0o700)
+    stage('server')
+    with endpoint(directory) as api:
+        assert api.get('/api/health')['ok'] is True
+        api.post('/api/save',project('a'*32));initial=inventory(data)
+        stage('preview')
+        assert zip_preview(api,data,initial)==body
+        assert api.post('/api/psd/ordinary-exact',body,422,digest='0'*64)['report']['issues'][0]['level']=='block'
+        assert inventory(data)==initial
+        stage('native')
+        # Exact prior generic independent PNG/graph/RAW binary oracle:
+        # registration, save/reopen, canonical export and reimport.
+        # All four codes occur in this input and merged prediction is 3.
+        saved=exact_roundtrip(api,data,initial,body,[],stage_reexport=True)
+        assert inventory(data)==saved
+        stage('refusals')
+        assert zip_refusals(api,data,saved)==ZIP_EXPECTED['zipMalformedRefused']
+        assert all(saved[k]==v for k,v in initial.items())
+        assert source.read_bytes()==body and digest(source.read_bytes())==pin
+        assert inventory(data)==saved
+    stage('cleanup');stage('accepted')
+    print('PSD_ORDINARY_EXACT HTTP proof: '+json.dumps(ZIP_EXPECTED,sort_keys=True),flush=True)
 
 
 def fixture(directory):
@@ -516,7 +629,7 @@ def fixture(directory):
         ids2=exact_pixels(data/'media',r2['layers'],op=EDIT);assert set(ids).isdisjoint(ids2)
         saved=inventory(data);assert set(saved)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
         assert all(saved[k]==v for k,v in snap.items())
-        saved=rgb_roundtrip(api,data,saved,rgb_body,[*ids,*ids2])
+        saved=exact_roundtrip(api,data,saved,rgb_body,[*ids,*ids2])
         stage('refusals')
         assert rgb_refusals(api,data,saved)==EXPECTED['rgbOnlyBaseMalformedRefused']
         for case in CASES:
@@ -544,5 +657,6 @@ if __name__=='__main__':
     assert len(sys.argv)==3
     mode,directory=sys.argv[1],Path(sys.argv[2])
     if mode=='--fixture':fixture(directory)
+    elif mode=='--zip-fixture':zip_fixture(directory)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)
