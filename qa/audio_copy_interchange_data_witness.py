@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import re
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -27,6 +28,8 @@ FRAMES=24000
 RATE=48000
 ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-migration/copy'}
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
+ALLOWLIST_SHA='64f6151cb261da5287357b4f072975e0a1e93329bc02752d77d322e3cab7292d'
+ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
 
 
 def need(condition):
@@ -73,39 +76,138 @@ def draft(ident,assets,clip_asset):
                       'start':0,'sourceIn':.04,'duration':.2,'volume':1}]}
 
 
+def stamp(st):
+    return (st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
 def boundary():
     f=sys.flags
     need(sys.platform=='darwin' and os.uname().machine=='arm64' and sys.version_info[:3]==(3,13,3)
-         and f.isolated and f.no_site and f.dont_write_bytecode and not f.optimize
+         and sys.implementation.name=='cpython' and f.isolated and f.no_site and f.no_user_site
+         and f.dont_write_bytecode and f.ignore_environment and f.safe_path and not f.optimize
          and Path(sys.executable).resolve(strict=True)==PREFIX/'bin/python3.13'
+         and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
+         and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
+         and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
          and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-au-copy-loss-181'
-         and os.environ.get(MODE)=='1' and 'site' not in sys.modules
-         and not any(k.startswith('CUT_STUDIO_') and k!=MODE for k in os.environ))
+         and Path.cwd()==SOURCE and dict(os.environ)==ENV and 'site' not in sys.modules)
 
 
-def audit_policy(root,source,prefix):
-    denied=[]
-    def audit(event,args):
-        bad=(event.startswith(('socket.','subprocess.','ctypes.')) or event in
-             ('os.exec','os.system','os.fork','os.forkpty','os.posix_spawn','os.spawn','pty.spawn'))
+def pinned_source_paths(source):
+    # Parent independently checks the exact clean witness commit before
+    # launch. Within the fixed checkout, pin every permitted source open by
+    # explicit path and reviewed source-byte digest, not a broad extension.
+    def read(path,cap):
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+            before=os.fstat(f.fileno())
+            need(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and
+                 before.st_nlink==1 and not before.st_mode&0o022 and 0<before.st_size<=cap)
+            raw=f.read(cap+1)
+            need(len(raw)==before.st_size and stamp(before)==stamp(os.fstat(f.fileno()))==stamp(path.lstat()))
+            return raw
+    raw=read(source/'qa/audio_copy_interchange_source_allowlist.json',65536)
+    need(sha(raw)==ALLOWLIST_SHA)
+    rows=json.loads(raw)
+    need(type(rows) is dict and len(rows)==411 and 'VERSION' in rows and 'server.py' in rows)
+    total=0;allowed=set()
+    for name,digest in sorted(rows.items()):
+        need(type(name) is str and (name=='VERSION' or re.fullmatch(r'[A-Za-z0-9_]+\.py',name)) and
+             type(digest) is str and re.fullmatch(r'[0-9a-f]{64}',digest))
+        path=source/name;data=read(path,2*1024**2);total+=len(data)
+        need(total<=16*1024**2 and sha(data)==digest)
+        allowed.add(path)
+    return frozenset(allowed)
+
+
+class AuditBoundary:
+    """Trusted Python fixture boundary, not protection from native syscall code."""
+    PROCESS={'os.exec','os.system','os.fork','os.forkpty','os.posix_spawn','os.spawn','pty.spawn'}
+    DENY={'os.chdir','os.chroot','os.symlink','os.chmod','os.chown','os.chflags',
+          'os.truncate','os.utime','os.setxattr','os.removexattr','os.getxattr','os.listxattr',
+          'os.mknod','os.mkfifo','os.walk','os.fwalk','glob.glob','glob.glob/2','os.kill','os.killpg',
+          'os.putenv','os.unsetenv','os.setuid','os.setgid','os.setreuid','os.setregid','os.setgroups'}
+    def __init__(self,root,source,prefix,allowed):
+        self.root=Path(root);self.source=Path(source);self.prefix=Path(prefix);self.allowed=frozenset(allowed)
+        self.denied=[];self.descriptors={}
+    def deny(self,event):
+        self.denied.append(event)
+        raise RuntimeError(ERROR)
+    def path(self,value,event):
+        if not isinstance(value,(str,bytes,Path)):self.deny(event)
+        p=Path(os.fsdecode(value))
+        if not p.is_absolute() or p!=p.resolve(strict=False):self.deny(event)
+        return p
+    def owned(self,p,event):
+        if not p.is_relative_to(self.root):self.deny(event)
+        return p
+    def directory(self,p,event):
+        if p==self.source:return
+        if p.is_relative_to(self.prefix/'lib/python3.13') and not any(x in p.parts for x in ('site-packages','dist-packages')):return
+        self.owned(p,event)
+    def readable(self,p):
+        if p.is_relative_to(self.root) or p in self.allowed:return True
+        if p.is_relative_to(self.prefix/'lib/python3.13') and not any(x in p.parts for x in ('site-packages','dist-packages')):return True
+        if p==self.prefix/'lib/python313.zip':return True
+        if p.parent==self.source/'__pycache__' and p.name.endswith('.'+sys.implementation.cache_tag+'.pyc'):
+            name=p.name.removesuffix('.'+sys.implementation.cache_tag+'.pyc')+'.py'
+            return self.source/name in self.allowed and not p.exists()
+        return False
+    def verified_fd(self,fd):
+        row=self.descriptors.get(fd)
+        if row is None:return False
+        path,identity=row
+        try:
+            current=os.fstat(fd);live=path.lstat()
+            return (stat.S_ISREG(current.st_mode) and stamp(current)==identity==stamp(live))
+        except OSError:return False
+    def track_open(self,raw_open,path,flags,mode=0o777,*,dir_fd=None):
+        p=self.owned(self.path(path,'os.open.bound'),'os.open.bound')
+        if (dir_fd is not None or p.parent!=self.root/'media' or p.suffix!='.json' or
+            flags!=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK):
+            self.deny('os.open.bound')
+        fd=raw_open(p,flags,mode)
+        try:
+            st=os.fstat(fd)
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_nlink!=1
+                or st.st_mode&0o077 or stamp(st)!=stamp(p.lstat())):
+                self.deny('os.open.bound')
+            self.descriptors[fd]=(p,stamp(st))
+            return fd
+        except BaseException:
+            os.close(fd);raise
+    def audit(self,event,args):
+        if event.startswith(('socket.','subprocess.','ctypes.')) or event in self.PROCESS|self.DENY:
+            self.deny(event)
         if event=='open':
             name,_,flags=args
+            if type(flags) is not int:self.deny(event)
+            writing=bool(flags&(os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))
             if isinstance(name,int):
-                # fdopen for the exact metadata descriptor; inherited stdio
-                # not used as a data source by this witness.
-                bad=name<3 or not stat.S_ISREG(os.fstat(name).st_mode)
+                if writing or not self.verified_fd(name):self.deny(event)
             else:
-                path=Path(os.fsdecode(name)).resolve(strict=False)
-                own=path.is_relative_to(root)
-                stdlib=path.is_relative_to(prefix/'lib') and 'site-packages' not in path.parts
-                checkout=(path.parent==source and (path.suffix=='.py' or path.name=='VERSION')
-                          or path.parent==source/'__pycache__' and path.suffix=='.pyc' and not path.exists())
-                writing=bool(flags & (os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))
-                bad=not own and (writing or not (stdlib or checkout))
-        if bad:
-            denied.append(event)
-            raise RuntimeError(ERROR)
-    return audit,denied
+                p=self.path(name,event)
+                if (writing and not p.is_relative_to(self.root)) or (not writing and not self.readable(p)):
+                    self.deny(event)
+        elif event in ('os.listdir','os.scandir'):
+            self.directory(self.path(args[0],event),event)
+        elif event in ('os.remove','os.rmdir','os.mkdir'):
+            if args[-1] not in (-1,None):self.deny(event)
+            self.owned(self.path(args[0],event),event)
+        elif event in ('os.rename','os.link'):
+            if len(args)!=4 or any(x not in (-1,None) for x in args[2:]):self.deny(event)
+            source=self.owned(self.path(args[0],event),event)
+            target=self.owned(self.path(args[1],event),event)
+            if event=='os.link':
+                try:st=source.lstat()
+                except OSError:self.deny(event)
+                if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_nlink!=1 or target.exists():
+                    self.deny(event)
+        elif event.startswith('shutil.'):
+            self.deny(event)
+
+
+def audit_policy(root,source,prefix,allowed):
+    return AuditBoundary(root,source,prefix,allowed)
 
 
 def call(server,route,value=None,*,get=False,revision=None):
@@ -129,16 +231,38 @@ def call(server,route,value=None,*,get=False,revision=None):
     return status[0],json.loads(h.wfile.getvalue())
 
 
+def bounded_fixture_bytes(path,st):
+    with path.open('rb') as f:
+        need(stamp(st)==stamp(os.fstat(f.fileno())))
+        raw=f.read(st.st_size+1)
+        need(len(raw)==st.st_size and stamp(st)==stamp(os.fstat(f.fileno()))==stamp(path.lstat()))
+    return raw
+
+
 def inventory(root):
-    # All paths are generated fixture-owned paths. No general disk scan.
-    rows={}
-    for directory in ('media','projects'):
-        for p in (root/directory).iterdir():
-            st=p.lstat()
-            need(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and st.st_nlink==1
-                 and not st.st_mode&0o077 and 0<st.st_size<=256*1024)
-            rows[directory+'/'+p.name]=sha(p.read_bytes())
-    need(len(rows)<=40)
+    # Exact bounded generated tree including root ZIP, held WAV when renamed,
+    # exports/recovery and directory inventory. No symlinks or external walk.
+    rows={};total=0
+    identity=root.lstat()
+    need(stat.S_ISDIR(identity.st_mode) and identity.st_uid==os.geteuid() and not identity.st_mode&0o077)
+    def visit(path,depth):
+        nonlocal total
+        need(depth<=2 and len(rows)<64)
+        st=path.lstat();rel=path.relative_to(root).as_posix()
+        need(st.st_uid==os.geteuid() and st.st_dev==identity.st_dev and not st.st_mode&0o077)
+        if stat.S_ISDIR(st.st_mode):
+            need(rel in ('.','media','projects','exports','recovery'))
+            rows[rel]={'directory':True}
+            for child in sorted(path.iterdir()):visit(child,depth+1)
+        else:
+            need(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and 0<st.st_size<=512*1024)
+            need(rel in ('ordinary.zip','held.wav') or
+                 re.fullmatch(r'media/(source|replacement|derived[0-3])\.(json|wav)',rel) or
+                 re.fullmatch(r'projects/(fixture[0-3]|missing[0-3]|missing-source[0-3]|[0-9a-f]{32})\.cutstudio\.json',rel))
+            total+=st.st_size;need(total<=2*1024**2)
+            rows[rel]={'bytes':st.st_size,'sha256':sha(bounded_fixture_bytes(path,st))}
+    visit(root,0)
+    need('refused.zip' not in rows)
     return rows
 
 
@@ -274,21 +398,26 @@ def main():
     args=parser.parse_args()
     need(args.approve_private_data_only_audio_interchange)
     boundary()
+    allowed=pinned_source_paths(SOURCE)
     os.umask(0o077)
     root=Path(tempfile.mkdtemp(prefix='cut-audio-copy-data-',dir='/private/tmp')).resolve()
     identity=(root.lstat().st_dev,root.lstat().st_ino)
     try:
         need(root.parent==Path('/private/tmp') and stat.S_IMODE(root.lstat().st_mode)==0o700)
-        audit,denied=audit_policy(root,SOURCE,PREFIX)
+        policy=audit_policy(root,SOURCE,PREFIX,allowed)
         # Scope server global DATA before import; no user stores are accessed.
         os.environ['CUT_STUDIO_DATA']=str(root)
         sys.path.insert(0,str(SOURCE))
-        sys.addaudithook(audit)
-        import server
-        proof=observe(server,root)
-        need(not denied)
+        raw_open=os.open
+        sys.addaudithook(policy.audit)
+        os.open=lambda path,flags,mode=0o777,*,dir_fd=None:policy.track_open(raw_open,path,flags,mode,dir_fd=dir_fd)
+        try:
+            import server
+            proof=observe(server,root)
+            need(not policy.denied)
+        finally:os.open=raw_open
     finally:cleanup_owned(root,identity)
-    need(not root.exists() and not denied)
+    need(not root.exists() and not policy.denied)
     print(json.dumps({'proof':proof,'ownedScratchRemoved':True,'noProcessOrSocketAttempts':True},sort_keys=True))
 
 

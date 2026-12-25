@@ -60,9 +60,34 @@ Only after separate parent-authorized resource/ownership preflight on this
 exact isolated checkout, the proposed command is:
 
     cd /tmp/cut-au-copy-loss-181
-    env -i PATH=/usr/bin:/bin CUT_STUDIO_QA_AUDIO_COPY_INTERCHANGE_DATA_WITNESS=1 /opt/homebrew/bin/python3 -I -S -B qa/audio_copy_interchange_data_witness.py --approve-private-data-only-audio-interchange
+    env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_AUDIO_COPY_INTERCHANGE_DATA_WITNESS=1 /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -I -S -B qa/audio_copy_interchange_data_witness.py --approve-private-data-only-audio-interchange
 
 This is a source candidate, not executed here. Pure construction tests
 `PYTHONPATH=.:qa python3 -B -m unittest qa.test_audio_copy_interchange_data_witness`
 do not invoke actual Handler or create any file. Actual witness status
 is false until independently authorized execution and exact proof verification.
+
+The hardened candidate also requires the parent to verify the exact clean
+witness commit (including no untracked checkout source), exact cwd, trusted
+interpreter, closed inherited descriptors except stdio, and existing resource
+gate before launch. The fixed source allowlist contains 411 exact tracked
+root Python/VERSION files with SHA256, itself pinned by a literal digest.
+Each is checked before importing actual app code; unknown checkout opens,
+existing unpinned pyc, and all unrelated data opens refuse. The Python audit
+checks lexical/canonical absolute paths, denies external mutation and
+traversal, hardlinks only owned regular source-to-new-owned-target, rejects
+symlink/chmod/chown/chdir and disallows arbitrary integer fd opens. The only
+permitted low-level os.open is a read-only O_NOFOLLOW/O_NONBLOCK receipt JSON
+in the exact owned media directory; fdopen requires its tracked stable
+descriptor and path identity. All denied attempts invalidate the proof.
+Inventory covers the entire limited generated tree, including ordinary ZIP,
+held WAV, empty export/recovery directories and absence of refused.zip;
+unexpected/symlink/non-owner or multi-link output is refused.
+
+These assertions constrain the known trusted Python path; CPython audit
+events are not a kernel syscall sandbox and do not cover every primitive
+(e.g. stat or raw descriptor I/O). The trusted clean source and externally
+closed descriptors are prerequisites, not inferred enforcement. Do not run
+without an independently approved compatible resource/ownership boundary or
+substitute the previous allow-default HTTP policy. No actual execution was
+performed for this source-only hardening.
