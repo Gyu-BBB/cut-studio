@@ -26,3 +26,15 @@ unsupported layer count or hierarchy. Explicit flattened exports are separate.
 This is a native data-only subset. It is not a claim of general Photoshop,
 PSB, externally authored documents, actual Photoshop host interchange, browser
 render parity, or expanded MCP support.
+
+For a later approved quiet, isolated actual native HTTP proof (never the live
+app), from the exact disposable worktree:
+
+    CUT_STUDIO_QA_GUARDED_PSD_NESTED_FOLDERS_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_nested_folders_http
+
+The witness independently authors a 720p nested hierarchy, compares every
+registered PNG pixel, source crop/alpha/geometry and full merged RGB, saves and
+reopens two project-data versions (original and renamed outer folder), checks
+actual native PSD output with a separate parser, reimports the renamed PSD, and
+checks refused inputs/exports against the unchanged private inventory. Rename
+in this proof is via project data, not an exercised browser control.
