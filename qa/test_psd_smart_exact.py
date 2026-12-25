@@ -48,25 +48,30 @@ def make(w=W,h=H,*,changed=False,invalid=None):
     unit=lambda name,v:b'UntF'+name+struct.pack('>d',float(v))
     enum=lambda a,b:b'enum'+k(a)+k(b)
     vec=lambda seq:b'VlLs'+struct.pack('>I',len(seq))+b''.join(dbl(x) for x in seq)
-    def desc(cls,fields):return bytes(4)+k(cls)+struct.pack('>I',len(fields))+b''.join(k(a)+b for a,b in fields)
+    def desc(cls,fields):return (un('\0') if invalid=='descriptorNameNul' else bytes(4))+k(cls)+struct.pack('>I',len(fields))+b''.join(k(a)+b for a,b in fields)
     def obj(cls,fields):return b'Objc'+desc(cls,fields)
     points=(0,0,w,0,w,h,0,h)
     bounds=[(b'Top ',unit(b'#Pxl',0)),(b'Left',unit(b'#Pxl',0)),(b'Btom',unit(b'#Pxl',h)),(b'Rght',unit(b'#Pxl',w))]
-    warp=[(b'warpStyle',enum(b'warpStyle',b'warpNone')),(b'warpValue',dbl(0)),(b'warpPerspective',dbl(0)),
+    warp=[(b'warpStyle',enum(b'warpStyle',b'warpNone')),(b'warpValue',long(0) if invalid=='warpValueLong' else dbl(0)),(b'warpPerspective',dbl(0)),
         (b'warpPerspectiveOther',dbl(0)),(b'warpRotate',enum(b'Ornt',b'Hrzn')),(b'bounds',obj(b'Rctn',bounds)),
-        (b'uOrder',long(4)),(b'vOrder',long(4))]
+        (b'uOrder',dbl(4) if invalid=='warpOrderDouble' else long(4)),(b'vOrder',long(4))]
     place_points=(0,0,w+1,0,w+1,h,0,h) if invalid=='transform' else points
     placed=b'plcL'+struct.pack('>I',3)+psc(ID)+struct.pack('>IIII8dII',1,1,16,2,*place_points,0,16)+desc(b'warp',warp)
-    time=obj(b'null',[(b'numerator',long(0)),(b'denominator',long(600))])
-    fields=[(b'Idnt',txt(ID)),(b'placed',txt(INSTANCE)),(b'PgNm',long(1)),(b'totalPages',long(1)),(b'Crop',long(1)),
-        (b'frameStep',time),(b'duration',time),(b'frameCount',long(1)),(b'Annt',long(16)),(b'Type',long(2)),
-        (b'Trnf',vec(points)),(b'nonAffineTransform',vec(points)),(b'warp',obj(b'warp',warp)),
+    time=obj(b'null',[(b'numerator',dbl(0) if invalid=='timeNumeratorDouble' else long(0)),(b'denominator',long(600))])
+    fields=[(b'Idnt',txt(ID+'\0' if invalid=='textIdNul' else ID)),(b'placed',txt(INSTANCE+'\0' if invalid=='instanceNul' else INSTANCE)),(b'PgNm',long(1)),(b'totalPages',long(1)),(b'Crop',long(1)),
+        (b'frameStep',time),(b'duration',time),(b'frameCount',dbl(1) if invalid=='frameCountDouble' else long(1)),(b'Annt',long(16)),(b'Type',long(2)),
+        (b'Trnf',b'VlLs'+struct.pack('>I',len(points))+long(points[0])+b''.join(dbl(x) for x in points[1:]) if invalid=='transformLong' else vec(points)),(b'nonAffineTransform',vec(points)),(b'warp',obj(b'warp',warp)),
         (b'Sz  ',obj(b'Pnt ',[(b'Wdth',dbl(w)),(b'Hght',dbl(h))])),(b'Rslt',unit(b'#Rsl',72)),(b'comp',long(-1)),
         (b'compInfo',obj(b'null',[(b'compID',long(-1)),(b'originalCompID',long(-1))]))]
     sold=b'soLD'+struct.pack('>II',4,16)+desc(b'null',fields)
     variant={'external':b'liFE','alias':b'liFA'}.get(invalid,b'liFD')
     item=variant+struct.pack('>I',7)+psc(INSTANCE if invalid=='id' else ID)+un('Source.png')
-    item+=struct.pack('>4s4sQB',b'png ',bytes(4),len(png),0)+png+bytes(4)+struct.pack('>dB',0.,0)
+    opened=invalid in ('openFloat','canonicalOpen')
+    item+=struct.pack('>4s4sQB',b'png ',bytes(4),len(png),int(opened))
+    if opened:
+        item+=struct.pack('>I',16)+desc(b'null',[(b'compInfo',obj(b'null',[
+            (b'compID',dbl(-1) if invalid=='openFloat' else long(-1)),(b'originalCompID',long(-1))]))])
+    item+=png+(un('\0') if invalid=='emptyTailNul' else bytes(4))+struct.pack('>dB',0.,0)
     def tag(name,data):return b'8BIM'+name+section(data)+bytes(len(data)%2)
     label=b'Proof smart';extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)+tag(b'PlLd',placed)+tag(b'SoLd',sold)
     if invalid in ('unicode_tail','unicode_nul','unicode_alias','unicode_valid'):

@@ -27,10 +27,16 @@ def ascii_id(r):
     return ident
 
 
-def text(r,limit=128):
+def text(r,limit=128,*,exact=False):
     n=r.n('I')
     if n>limit:raise ValueError(ERROR)
-    return bytes(r.take(n*2)).decode('utf-16-be').rstrip('\0')
+    value=bytes(r.take(n*2)).decode('utf-16-be')
+    if exact:
+        # A semantic descriptor name or ID must not become valid only
+        # after dropping an authored NUL. Legacy source-copy behavior stays.
+        if '\0' in value:raise ValueError(ERROR)
+        return value
+    return value.rstrip('\0')
 
 
 def key(r):
@@ -39,16 +45,16 @@ def key(r):
     return bytes(r.take(n))
 
 
-def atom(r,depth):
+def atom(r,depth,*,exact=False):
     tag=bytes(r.take(4))
-    if tag==b'Objc':return descriptor(r,depth+1)
-    if tag==b'TEXT':return text(r)
+    if tag==b'Objc':return descriptor(r,depth+1,exact=exact)
+    if tag==b'TEXT':return text(r,exact=exact)
     if tag==b'enum':return key(r),key(r)
     if tag==b'long':return r.n('i')
     if tag==b'VlLs':
         n=r.n('I')
         if n>16 or depth>=4:raise ValueError(ERROR)
-        return [atom(r,depth+1) for _ in range(n)]
+        return [atom(r,depth+1,exact=exact) for _ in range(n)]
     if tag in (b'doub',b'UntF'):
         unit=bytes(r.take(4)) if tag==b'UntF' else None
         v=r.n('d')
@@ -57,15 +63,15 @@ def atom(r,depth):
     raise ValueError(ERROR)
 
 
-def descriptor(r,depth=0):
+def descriptor(r,depth=0,*,exact=False):
     if depth>=4:raise ValueError(ERROR)
-    name=text(r); kind=key(r); n=r.n('I')
+    name=text(r,exact=exact); kind=key(r); n=r.n('I')
     if n>24:raise ValueError(ERROR)
     values={}
     for _ in range(n):
         ident=key(r)
         if ident in values:raise ValueError(ERROR)
-        values[ident]=atom(r,depth)
+        values[ident]=atom(r,depth,exact=exact)
     return {'name':name,'class':kind,'data':values}
 
 
@@ -73,7 +79,22 @@ def obj(kind,data):
     return {'name':'','class':kind,'data':data}
 
 
-def known_identity(w,h,placed,sold):
+def same_value(actual,expected,*,exact=False):
+    # The known wire grammar distinguishes integer (long), double (doub)
+    # and unit-float values. Python compares 1 == 1.0 recursively, allowing
+    # a different authored descriptor OSType to vanish on exact re-export.
+    if not exact:return actual==expected
+    if type(actual) is not type(expected):return False
+    if type(expected) is dict:
+        return actual.keys()==expected.keys() and all(
+            same_value(actual[k],v,exact=True) for k,v in expected.items())
+    if type(expected) in (list,tuple):
+        return len(actual)==len(expected) and all(
+            same_value(a,b,exact=True) for a,b in zip(actual,expected,strict=True))
+    return actual==expected
+
+
+def known_identity(w,h,placed,sold,*,exact=False):
     r=Reader(placed)
     if r.unpack('4sI')!=(b'plcL',3):raise ValueError(ERROR)
     ident=ascii_id(r)
@@ -83,10 +104,10 @@ def known_identity(w,h,placed,sold):
         b'warpPerspectiveOther':0.,b'warpRotate':(b'Ornt',b'Hrzn'),b'bounds':obj(b'Rctn',{
             b'Top ':(b'#Pxl',0.),b'Left':(b'#Pxl',0.),b'Btom':(b'#Pxl',float(h)),b'Rght':(b'#Pxl',float(w))}),
         b'uOrder':4,b'vOrder':4})
-    if descriptor(r)!=warp or r.remaining()>3 or any(r.take(r.remaining())):raise ValueError(ERROR)
+    if not same_value(descriptor(r,exact=exact),warp,exact=exact) or r.remaining()>3 or any(r.take(r.remaining())):raise ValueError(ERROR)
     s=Reader(sold)
     if s.unpack('4sII')!=(b'soLD',4,16):raise ValueError(ERROR)
-    desc=descriptor(s)
+    desc=descriptor(s,exact=exact)
     if s.remaining()>3 or any(s.take(s.remaining())) or desc['name'] or desc['class']!=b'null':
         raise ValueError(ERROR)
     timings=obj(b'null',{b'numerator':0,b'denominator':600})
@@ -94,16 +115,16 @@ def known_identity(w,h,placed,sold):
     instance=values.get(b'placed')
     if type(instance) is not str or not ID.fullmatch(instance.encode('ascii')):
         raise ValueError(ERROR)
-    if values!={b'Idnt':ident.decode('ascii'),b'placed':instance,b'PgNm':1,b'totalPages':1,b'Crop':1,
+    expected={b'Idnt':ident.decode('ascii'),b'placed':instance,b'PgNm':1,b'totalPages':1,b'Crop':1,
                 b'frameStep':timings,b'duration':timings,b'frameCount':1,b'Annt':16,b'Type':2,
                 b'Trnf':list(points),b'nonAffineTransform':list(points),b'warp':warp,
                 b'Sz  ':obj(b'Pnt ',{b'Wdth':float(w),b'Hght':float(h)}),
-                b'Rslt':(b'#Rsl',72.),b'comp':-1,b'compInfo':KNOWN_OPEN['data'][b'compInfo']}:
-        raise ValueError(ERROR)
+                b'Rslt':(b'#Rsl',72.),b'comp':-1,b'compInfo':KNOWN_OPEN['data'][b'compInfo']}
+    if not same_value(values,expected,exact=exact):raise ValueError(ERROR)
     return ident
 
 
-def embedded(block,expected):
+def embedded(block,expected,*,exact=False):
     r=Reader(block)
     length=r.n('Q')
     item=Reader(r.take(length))
@@ -115,10 +136,10 @@ def embedded(block,expected):
     mime,creator,size,has_open=item.unpack('4s4sQB')
     if mime!=b'png ' or creator!=bytes(4) or not 32<=size<=2*1024**2 or has_open not in (0,1):
         raise ValueError(ERROR)
-    if has_open and (item.n('I')!=16 or descriptor(item)!=KNOWN_OPEN):
+    if has_open and (item.n('I')!=16 or not same_value(descriptor(item,exact=exact),KNOWN_OPEN,exact=exact)):
         raise ValueError(ERROR)
     png=bytes(item.take(size))
-    if text(item) or item.n('d')!=0. or item.n('B')!=0 or item.remaining():
+    if text(item,exact=exact) or item.n('d')!=0. or item.n('B')!=0 or item.remaining():
         raise ValueError(ERROR)
     return png
 
@@ -173,7 +194,7 @@ def read(data,*,exact=False):
         or name!=clean_name(name,'Embedded PNG') or len(name)>65 or name.strip(' .')!=name
         or any(c in name for c in '/\\:')):
         raise ValueError(ERROR)
-    ident=known_identity(w,h,data_tags[b'PlLd'],data_tags[b'SoLd'])
+    ident=known_identity(w,h,data_tags[b'PlLd'],data_tags[b'SoLd'],exact=exact)
     channels={k:decode_channel(info.take(size),r-l,b-t) for k,size in parts}
     if info.remaining()>1 or any(info.take(info.remaining())):raise ValueError(ERROR)
     tagged={}
@@ -184,7 +205,7 @@ def read(data,*,exact=False):
             raise ValueError(ERROR)
         tagged[tag]=layers.take(size);pad=layers.take(size%2)
         if exact and any(pad):raise ValueError(ERROR)
-    result=w,h,clean_name(name,'Embedded PNG'),(l,t,r,b),channels,embedded(tagged[b'lnk2'],ident),profile
+    result=w,h,clean_name(name,'Embedded PNG'),(l,t,r,b),channels,embedded(tagged[b'lnk2'],ident,exact=exact),profile
     if exact:
         if set(tagged)!={b'lnk2'} or root.n('H')!=0 or root.remaining()!=3*w*h:raise ValueError(ERROR)
         result=(*result,bytes(root.take(root.remaining())))

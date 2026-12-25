@@ -37,3 +37,24 @@ It verifies linked source replacement and restoration via saved project data,
 not browser clicks; selected-source exports and replacement reimport preserve
 the original registered bytes. Malformed descriptor/link/cache/label inputs
 and incompatible exports must leave the owned inventory unchanged.
+
+Exact intake now validates the known descriptor's typed **wire values**, not
+merely numerical equality: integer `long` and floating `doub` fields are
+distinct even when their decoded numbers compare equal. This applies to
+nested warp, timing and transform/list fields, and the optional known
+embedded open descriptor. Semantic descriptor names/IDs and the required
+empty child ID cannot become valid by stripping authored NULs. Unknown wire
+forms refuse before embedded PNG output, decoder calls or registration.
+Previously supported canonical values remain accepted; the separate legacy
+smart-raster source-copy route deliberately retains its previous semantics.
+The internal embedded display filename is still not used or preserved;
+this remains a newly identity-placed local source copy, not a full original
+Photoshop document or object-identity roundtrip.
+
+The independent in-memory fixture tests
+`python3 -B -m unittest -v qa.test_psd_smart_wire_types` exercise ten typed
+or NUL substitutions that the legacy semantic parser still accepts while
+the exact importer refuses before its first file/decoder operation. They
+also accept canonical independent source and writer descriptors, including
+the already supported typed optional open descriptor. No external host,
+actual media registration, HTTP or MCP execution is asserted by these tests.
