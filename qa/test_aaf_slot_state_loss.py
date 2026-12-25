@@ -1,22 +1,22 @@
 """Exact AAF authored slot/descriptor loss guards; pure mock graph tests.
 
 The fake objects exercise offline_document itself without any worker, AAF
-I/O, media, host, or live editor. Optional independent typed witness source
-at the end is intentionally not launched in the light pure suite.
+I/O, media, host, or live editor. The relink tests deliberately replace only
+the external byte parser with this constructed graph; asset reads and the
+project validator are instrumented fakes, not real asset registration.
 """
 import contextlib
+import hashlib
 from fractions import Fraction
 from pathlib import Path
-import os
-import subprocess
 import sys
-import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import aaf_inspect
 import aaf_stereo
+import aaf_relink
 
 BASE='urn:smpte:umid:060a2b34.01010101.01010f00.13000000.060e2b34.7f7f2a80.4fa5c20f.'
 
@@ -143,57 +143,78 @@ class SlotLossPure(unittest.TestCase):
             aaf_stereo.check_offline_descriptor(descriptor,check)
 
 
-# Typed witness source for separate lightweight pinned-worker validation,
-# NOT executed by the pure suite. Only pre-existing metadata-only AAF bytes.
-MUTATE="""
-import sys,aaf2
-assert aaf2.__version__=='1.7.1'
-where,key=sys.argv[2:]
-with aaf2.open(sys.argv[1],'rw') as f:
-    comp=next(f.content.compositionmobs())
-    sound=next(s for s in comp.slots if s.media_kind=='Sound')
-    tc=next(s for s in comp.slots if s.media_kind=='Timecode')
-    cut=next(c for c in sound.segment.components if type(c) is aaf2.components.SourceClip)
-    master=cut.mob.slots[0];source=master.segment.mob.slots[0]
-    target={'record':sound,'master':master,'source':source,'timecode':tc}[where]
-    assert key in ('PhysicalTrackNumber','MarkIn','MarkOut','UserPos')
-    target[key].value=0 if key=='MarkIn' else 2
-"""
+# The adapter uses an exact literal sentinel rather than pretending a
+# mock graph is an AAF byte stream. No pyaaf2 module, parser worker, file,
+# or media is opened. The real relink preflight/selection control flow
+# runs around the constructed offline graph.
+SYNTHETIC=b'cut-studio/aaf-slot-state-not-a-container/v1'
+REVISION=hashlib.sha256(SYNTHETIC).hexdigest()
 
 
-@unittest.skipUnless(os.environ.get('CUT_STUDIO_QA_AAF_SLOT_STATE_TYPED')=='1' and
-                     os.environ.get('CUT_STUDIO_AAF_PYTHON'),'explicit pinned metadata worker opt-in only')
-class SlotLossTypedWitness(unittest.TestCase):
-    def test_exact_authored_slot_fields_refused_before_relink_selection(self):
-        import aaf_export
-        import aaf_relink
-        import hashlib
-        from unittest.mock import Mock
-        worker=os.environ['CUT_STUDIO_AAF_PYTHON']
+def graph_adapter(module):
+    def inspect_data(data,*,offline=False,bindings=False):
+        if data!=SYNTHETIC or offline is not True or type(bindings) is not bool:
+            raise AssertionError('unexpected adapter input')
+        with patch.dict(sys.modules,{'aaf2':module}):
+            return aaf_inspect.offline_document(module,Path('/not-opened-synthetic'),
+                                                bindings=bindings)
+    return inspect_data
+
+
+class RelinkGraphPure(unittest.TestCase):
+    def test_canonical_graph_preflight_and_selection_remain_exact(self):
         for audio_only in (False,True):
-            plan={'fps':25,'tracks':{'audio':{'sourceTotals':[48000],'cuts':[[0,3840,19200,0]]}}}
-            if audio_only:plan['audioOnly']=True
-            else:plan['tracks']['video']={'sourceTotals':[25],'cuts':[[0,2,10,0]]}
-            raw=aaf_export.export(plan)
-            self.assertEqual(aaf_relink.check(raw).get('audioOnly',False),audio_only)
-            # Mock traversal covers every combination, while the optional
-            # typed worker witness checks four representative positions.
-            cases=(('record','PhysicalTrackNumber'),('master','MarkIn'),
-                   ('source','MarkOut'),('timecode','UserPos'))
-            for where,key in cases:
-                with self.subTest(audio_only=audio_only,where=where,key=key),tempfile.TemporaryDirectory() as root:
-                    p=Path(root)/'changed.aaf';p.write_bytes(raw)
-                    subprocess.run([worker,'-I','-B','-c',MUTATE,str(p),where,key],cwd=root,
-                        env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5,check=True)
-                    changed=p.read_bytes();self.assertNotEqual(changed,raw)
-                    read=Mock();validate=Mock()
-                    with self.assertRaisesRegex(aaf_inspect.InspectorError,'^offline$'):
-                        aaf_relink.check(changed)
-                    with self.assertRaisesRegex(aaf_inspect.InspectorError,'^offline$'):
-                        aaf_relink.relink(changed,'' if audio_only else 'v','a','1280x720',
-                            hashlib.sha256(changed).hexdigest(),read,validate)
-                    read.assert_not_called();validate.assert_not_called()
-                    self.assertEqual(p.read_bytes(),changed)
+            with self.subTest(audio_only=audio_only):
+                module,loc=graph(audio_only)
+                for name,obj in loc.items():
+                    if name.endswith('descriptor'):obj.props.update(Locator=[],SubDescriptors=[])
+                def read(key):
+                    if key=='v' and not audio_only:
+                        return {'type':'video','hasAudio':False,
+                                'rgbVideoSource':{'fps':25,'frames':25}},None
+                    if key=='a':
+                        return {'type':'audio','hasAudio':True,'aafMonoSource':True,
+                                'aafPcmSource':{'samples':48000}},None
+                    raise AssertionError('unexpected asset')
+                read_asset=Mock(side_effect=read)
+                validate=Mock(side_effect=lambda doc:doc)
+                with patch.object(aaf_inspect,'inspect',side_effect=graph_adapter(module)):
+                    checked=aaf_relink.check(SYNTHETIC)
+                    self.assertEqual((checked['fps'],checked['length'],checked['revision']),
+                                     (25,10,REVISION))
+                    out=aaf_relink.relink(SYNTHETIC,'' if audio_only else 'v','a','1280x720',
+                                        REVISION,read_asset,validate)
+                actual=[(c['kind'],c['assetId'],c['start'],c['duration'],c['sourceIn']) for c in out['clips']]
+                expected=[('audio','a',0,0.4,0.08)]
+                if not audio_only:expected.insert(0,('video','v',0,0.4,0.08))
+                self.assertEqual(actual,expected)
+                self.assertEqual(read_asset.call_count,1 if audio_only else 2)
+                validate.assert_called_once()
+
+    def test_authored_state_refused_before_any_relink_asset_or_validator(self):
+        for audio_only in (False,True):
+            _,locations=graph(audio_only)
+            slot_locations=[k for k in locations if k=='timecode' or
+                            k.endswith(('-record','-master','-source'))]
+            cases=[(loc,field,value) for loc in slot_locations
+                   for field,value in (('PhysicalTrackNumber',2),('MarkIn',0),
+                                       ('MarkOut',10),('UserPos',1))]
+            cases += [(loc,field,[object()]) for loc in locations if loc.endswith('descriptor')
+                      for field in ('Locator','SubDescriptors')]
+            cases += [('composition','Rendering',uid(33))]
+            for loc,field,value in cases:
+                with self.subTest(audio_only=audio_only,loc=loc,field=field):
+                    module,objects=graph(audio_only)
+                    objects[loc].props[field]=value
+                    read_asset=Mock();validate=Mock();post_check=Mock()
+                    with patch.object(aaf_inspect,'inspect',side_effect=graph_adapter(module)):
+                        with self.assertRaisesRegex(aaf_inspect.InspectorError,'^offline$'):
+                            aaf_relink.check(SYNTHETIC)
+                        with self.assertRaisesRegex(aaf_inspect.InspectorError,'^offline$'):
+                            aaf_relink.relink(SYNTHETIC,'' if audio_only else 'v','a','1280x720',
+                                                REVISION,read_asset,validate,check_report=post_check)
+                    read_asset.assert_not_called();validate.assert_not_called();post_check.assert_not_called()
+                    self.assertIs(objects[loc].props[field],value)
 
 
 if __name__=='__main__':unittest.main()

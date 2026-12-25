@@ -218,20 +218,16 @@ at every composition/master/source/timecode position, canonical absence and
 empty vectors, and exact paired stereo physical declaration/refusal helpers.
 This prevents silent data loss; it is not expanded AAF host compatibility.
 No actual worker, media, SDK or host was launched for the light tests.
-A small optional typed metadata-only witness entry is prepared, but is
-held pending a separately reviewed existing strict execution lane. The
-following direct test command is not a guarded proof and must not be run
-while that lane is unavailable:
-
-    CUT_STUDIO_AAF_PYTHON=/private/tmp/cut-aaf-qa.<existing-owned-id>/venv/bin/python \
-    CUT_STUDIO_QA_AAF_SLOT_STATE_TYPED=1 PYTHONPATH=. \
-    /opt/homebrew/bin/python3 -B -m unittest qa.test_aaf_slot_state_loss.SlotLossTypedWitness
-
-This separately authors and mutates offline metadata bytes for ordinary
-and audio-only profiles and verifies refusal before any asset selection.
-It is not asserted to have run as part of the pure source checks. The
-auxiliary descriptor and paired stereo integration checks also require
-separate typed validation before claiming these are host-tested.
+The data-only relink tests invoke the native check/relink planner around
+an explicitly constructed graph adapter. The canonical ordinary and
+audio-only cuts retain exact timing and the authored-state/descriptor
+refusals occur before any asset selection, post-check callback or project
+validator. All asset metadata and validation are synthetic fakes; this
+does not establish actual parser-worker, registration, host or file
+round-trip behavior. No optional subprocess/typed-writer test entrypoint
+is included here. The separate strict native typed worker remains held
+pending a reviewed, authorized execution path and a successful typed
+receipt; a prior unexplained failure must not be retried blindly.
 
 The paired PCM16/24 descriptor checks also refuse the optional declared
 container/codec/compression, lock, audio reference level, electrospatial
