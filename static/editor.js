@@ -102,6 +102,11 @@
     if(!c||!trackLocked(c.trackId))return false;
     notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return true;
   }
+  // Match the native nested PSD name contract (printable Unicode,
+  // ordinary internal spaces only, already trimmed, <=80 UTF-16 units).
+  const nestedPsdNameOK=value=>typeof value==='string'&&value.length>0&&value.length<=80&&value.trim()===value&&
+    [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
+  const nestedPsdTrack=t=>Array.isArray(t?.psdRaster?.folderPath);
   const layerDialog=$('layers-overlay');
   const layerSelection=new Set();
   const layerTracks=()=>project.tracks.filter(t=>t.type==='visual'&&t.role!=='caption');
@@ -122,7 +127,8 @@
       const name=el('input','layer-name');name.type='text';name.maxLength=80;name.value=t.name;name.disabled=!!t.locked;
       name.setAttribute('aria-label',tr('레이어 그룹 이름: {0}',t.name));
       name.addEventListener('change',()=>{
-        const value=name.value.trim();if(!value||value===t.name){name.value=t.name;return;}
+        const value=nestedPsdTrack(t)?name.value:name.value.trim();
+        if(!value||value===t.name||(nestedPsdTrack(t)&&!nestedPsdNameOK(value))){name.value=t.name;return;}
         if(t.locked)return;
         mutate(()=>{t.name=value;});layerStatus('레이어 그룹 이름을 바꿨어요.');
       });
@@ -140,8 +146,8 @@
           const members=layerTracks().filter(x=>x.psdRaster?.folderPath?.some(f=>f.id===folder.id));
           input.disabled=members.some(x=>x.locked);
           input.addEventListener('change',()=>{
-            const value=input.value.trim();
-            if(!value||value===folder.name||/\p{C}/u.test(value)||value.length>80){input.value=folder.name;return;}
+            const value=input.value;
+            if(value===folder.name||!nestedPsdNameOK(value)){input.value=folder.name;return;}
             if(members.some(x=>x.locked))return;
             mutate(()=>{for(const track of members)for(const f of track.psdRaster.folderPath)if(f.id===folder.id)f.name=value;});
             layerStatus('PSD 폴더 이름을 바꿨어요.');
@@ -274,7 +280,11 @@
       const row=el('div','track-settings-row');row.dataset.trackSettings=track.id;
       const type=el('span',null,tr(track.type==='visual'?'영상':'오디오'));
       const name=el('input','track-rename');name.type='text';name.maxLength=80;name.value=track.name;name.setAttribute('aria-label',tr('트랙 이름')+' '+track.name);
-      name.addEventListener('change',()=>{const n=name.value.trim();if(!n){name.value=track.name;return;}if(n!==track.name)mutate(()=>{track.name=n;});});
+      name.addEventListener('change',()=>{
+        const n=nestedPsdTrack(track)?name.value:name.value.trim();
+        if(!n||(nestedPsdTrack(track)&&!nestedPsdNameOK(n))){name.value=track.name;return;}
+        if(n!==track.name)mutate(()=>{track.name=n;});
+      });
       name.addEventListener('keydown',e=>{if(e.key==='Enter')name.blur();});
       const lock=el('button','track-lock-setting',tr(track.locked?'트랙 잠금 해제':'트랙 잠금'));lock.type='button';lock.setAttribute('aria-pressed',String(!!track.locked));
       lock.addEventListener('click',()=>{
@@ -3826,11 +3836,11 @@
       if(mode==='nested-folders'){
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
           project.tracks.some(t=>t.psdRaster)||layers.length<3||layers.length>5||
-          !layers.every(l=>l?.visible===true&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
+          !layers.every(l=>l?.visible===true&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
             Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10&&l.asset?.width===project.width&&l.asset?.height===project.height&&
             Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&l.psdRaster.bounds.every(Number.isSafeInteger)&&
             Array.isArray(l.psdRaster?.folderPath)&&l.psdRaster.folderPath.length<=2&&
-            l.psdRaster.folderPath.every(f=>f&&typeof f.id==='string'&&typeof f.name==='string'&&typeof f.closed==='boolean'))||
+            l.psdRaster.folderPath.every(f=>f&&typeof f.id==='string'&&nestedPsdNameOK(f.name)&&typeof f.closed==='boolean'))||
           layers[0].psdRaster.folderPath.length||Math.max(...layers.map(l=>l.psdRaster.folderPath.length))!==2)return false;
       }
       if(mode==='folder-children'&&(project.clips.length||project.tracks.some(t=>Array.isArray(t.psdRaster?.folderPath))||!layers.every(l=>l?.visible===true&&!l.matteAsset&&

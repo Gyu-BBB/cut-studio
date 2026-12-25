@@ -65,8 +65,10 @@ def merged(rows,w,h):
     return bytes(data)
 
 
-def fixture(w=W,h=H,*,sibling=False,invalid=None):
+def fixture(w=W,h=H,*,sibling=False,invalid=None,labels=None,folder_names=('Outer','Inner')):
     rows=pattern(w,h,sibling);rgb=merged(rows,w,h)
+    if labels is not None:
+        for row,name in zip(rows,labels,strict=True):row['name']=name
     if invalid=='wrongMerged':rgb=bytes((rgb[0]^1,))+rgb[1:]
     if invalid=='hiddenRgb':
         row=rows[2];row['rgba']=b'\x01'+row['rgba'][1:]
@@ -86,8 +88,8 @@ def fixture(w=W,h=H,*,sibling=False,invalid=None):
         header=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hI',k,len(p)) for k,p in zip((0,1,2,-1),data))
         return header+b'8BIMnorm'+bytes((op,0,flags,0))+section(extra),b''.join(data)
     records=[record(rows[0]),record(None,'Boundary',3),record(rows[1]),
-             record(None,'Boundary',3),record(rows[2]),record(None,'Inner',2),
-             record(rows[3]),record(None,'Outer',1)]
+             record(None,'Boundary',3),record(rows[2]),record(None,folder_names[1],2),
+             record(rows[3]),record(None,folder_names[0],1)]
     if sibling:records.extend((record(None,'Boundary',3),record(rows[4]),record(None,'Sibling',1)))
     if invalid=='empty':records.insert(3,record(None,'Empty',1))
     if invalid=='unclosed':records.pop()
@@ -204,6 +206,42 @@ class NestedPsd(unittest.TestCase):
             refused=Out()
             with self.assertRaises(ValueError):native.dispatch_export(refused,lambda p:p,lambda aid:(a[aid],media/(aid+'.png')))
             self.assertIsNone(refused.status);self.assertEqual(refused.wfile.getvalue(),b'')
+
+    def test_exact_punctuation_leaf_and_folder_labels_across_native_normalization(self):
+        from server import validate
+        labels=['Subject: 01','.Background','...','A/B\\C']
+        names=('Outer: A/B','.Inner')
+        raw=fixture(labels=labels,folder_names=names)
+        w,h,rows=native.read(raw,5,(str(W),str(H)))
+        self.assertEqual([r['name'] for r in rows],labels)
+        self.assertEqual([f['name'] for f in rows[2]['folderPath']],list(names))
+        # Actual native saved metadata validator with supported 720p
+        # geometry and tiny fixture's independent original bounds.
+        layers=[]
+        for i,r in enumerate(rows):
+            a=dict(id='asset'+str(i),type='image',width=1280,height=720,duration=5,hasAudio=False)
+            layers.append(dict(name=r['name'],opacity=r['opacity']/255,asset=a,
+                psdRaster={'bounds':list(r['bounds']),'folderPath':r['folderPath']}))
+        p=graph(layers,1280,720);assets={a['id']:(a,None) for a in p['assets']}
+        checked=validate(p,isolated_assets=assets)
+        reopen=validate(json.loads(json.dumps(checked)),isolated_assets=assets)
+        self.assertEqual([t['name'] for t in reopen['tracks']],labels)
+        self.assertEqual([f['name'] for f in reopen['tracks'][2]['psdRaster']['folderPath']],list(names))
+        # Non-nested general track names continue through the ordinary slug.
+        ordinary=copy.deepcopy(p);ordinary['tracks']=[dict(id='ordinary',name='Subject: 01',type='visual')]
+        ordinary['clips']=[];ordinary['assets']=[]
+        self.assertEqual(validate(ordinary,isolated_assets={})['tracks'][0]['name'],'Subject_ 01')
+        for invalid in ('', ' untrimmed','bad\nlabel','a'*81,'non\u00a0breaking'):
+            bad=copy.deepcopy(p);bad['tracks'][0]['name']=invalid
+            with self.assertRaises(ValueError):validate(bad,isolated_assets=assets)
+        # Re-encode exact compact native channels with validated saved labels,
+        # then compare independent source data and label hierarchy.
+        for row,t in zip(rows,reopen['tracks'],strict=True):row['name']=t['name']
+        out=io.BytesIO();native.write(out,w,h,rows)
+        _,_,restored=native.read(out.getvalue(),5,(str(w),str(h)))
+        self.assertEqual([r['name'] for r in restored],labels)
+        self.assertEqual(paths(restored),paths(rows))
+        self.assertEqual(out.getvalue()[-3*w*h:],raw[-3*w*h:])
 
     def test_path_identity_alias_and_project_validation(self):
         from server import validate

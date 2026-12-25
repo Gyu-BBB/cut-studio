@@ -896,8 +896,15 @@ def validate(d, *, isolated_assets=None):
         if 'psdRaster' in t:
             if t['type']!='visual' or t.get('role')=='caption':
                 raise ValueError('PSD 폴더는 일반 시각 트랙에서만 보존할 수 있어요.')
-            from psd_folder_spec import normalize as normalize_psd_raster
-            tracks[t['id']]['psdRaster']=normalize_psd_raster(t['psdRaster'],*frame)
+            from psd_folder_spec import normalize as normalize_psd_raster, name_ok as psd_name_ok
+            origin=normalize_psd_raster(t['psdRaster'],*frame)
+            tracks[t['id']]['psdRaster']=origin
+            if 'folderPath' in origin:
+                # Nested PSD layer labels are document text, never paths.
+                # Retain the exact validated name instead of the ordinary
+                # slug which drops leading/trailing dots and punctuation.
+                if not psd_name_ok(t.get('name')):raise ValueError('Invalid nested PSD layer name.')
+                tracks[t['id']]['name']=t['name']
         if t['type']=='visual' and t.get('role')=='caption':tracks[t['id']]['role']='caption'
         else:
             gain=round(number(t.get('audioGainDb'),0,MIN_GAIN_DB,MAX_GAIN_DB),1)
