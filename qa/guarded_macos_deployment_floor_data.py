@@ -56,18 +56,52 @@ def boundary():
 
 
 def source_bytes():
-    path=ROOT/SOURCE
-    need(ROOT==ROOT.resolve(strict=True) and path==path.resolve(strict=True))
-    st=ROOT.lstat();need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode&0o022)
+    base=Path('/private/tmp')
+    need(ROOT.parent==base and SOURCE=='qa/offline_macos_deployment_floor.py'
+         and base==base.resolve(strict=True))
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
     stamp=lambda x:(x.st_dev,x.st_ino,x.st_mode,x.st_nlink,x.st_uid,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
-    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
-        before=os.fstat(f.fileno())
-        need(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and before.st_nlink==1
-             and not before.st_mode&0o022 and 0<before.st_size<=32*1024)
-        raw=f.read(32*1024+1)
-        need(len(raw)==before.st_size and stamp(before)==stamp(os.fstat(f.fileno()))==stamp(path.lstat())
-             and sha(raw)==PIN)
-    return raw
+    # /private/tmp is a shared sticky directory: unrelated temp entries can
+    # change its timestamps. Pin its identity/mode, not unrelated inventory.
+    base_identity=lambda x:(x.st_dev,x.st_ino,x.st_mode,x.st_uid)
+    base_before=base.lstat()
+    need(stat.S_ISDIR(base_before.st_mode) and base_before.st_uid==0 and base_before.st_mode&stat.S_ISVTX)
+    base_fd=os.open(base,flags)
+    try:
+        need(base_identity(os.fstat(base_fd))==base_identity(base_before))
+        def directory(fd,name):
+            before=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            need(stat.S_ISDIR(before.st_mode) and before.st_uid==os.geteuid() and not before.st_mode&0o022)
+            child=os.open(name,flags,dir_fd=fd)
+            try:need(stamp(os.fstat(child))==stamp(before))
+            except BaseException:
+                os.close(child);raise
+            return child,before
+        root_fd,root_before=directory(base_fd,ROOT.name)
+        try:
+            need(stamp(ROOT.lstat())==stamp(root_before))
+            qa_fd,qa_before=directory(root_fd,'qa')
+            try:
+                need(stamp((ROOT/'qa').lstat())==stamp(qa_before))
+                name=Path(SOURCE).name
+                path_before=os.stat(name,dir_fd=qa_fd,follow_symlinks=False)
+                with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=qa_fd),'rb') as f:
+                    before=os.fstat(f.fileno())
+                    need(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and before.st_nlink==1
+                         and not before.st_mode&0o022 and 0<before.st_size<=32*1024
+                         and stamp(before)==stamp(path_before))
+                    raw=f.read(32*1024+1)
+                    need(len(raw)==before.st_size and stamp(before)==stamp(os.fstat(f.fileno()))
+                         ==stamp(os.stat(name,dir_fd=qa_fd,follow_symlinks=False)) and sha(raw)==PIN)
+                need(stamp(qa_before)==stamp(os.fstat(qa_fd))
+                     ==stamp(os.stat('qa',dir_fd=root_fd,follow_symlinks=False))==stamp((ROOT/'qa').lstat()))
+            finally:os.close(qa_fd)
+            need(stamp(root_before)==stamp(os.fstat(root_fd))
+                 ==stamp(os.stat(ROOT.name,dir_fd=base_fd,follow_symlinks=False))==stamp(ROOT.lstat()))
+        finally:os.close(root_fd)
+        need(base_identity(base_before)==base_identity(os.fstat(base_fd))==base_identity(base.lstat()))
+        return raw
+    finally:os.close(base_fd)
 
 
 def audit_only():
