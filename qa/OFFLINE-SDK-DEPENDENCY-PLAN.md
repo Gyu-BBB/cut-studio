@@ -77,3 +77,29 @@ Pure tests:
 native load/RPATH refusal; bounded synthetic manifest/private receipt
 plus tamper and approval checks; extra directory/symlink denial.
 No SDK imports, network, media or server startup.
+
+## Descriptor-bound native and full-tree hardening
+
+The initial pathname-based Apple developer-tool inspection is replaced
+by the existing conservative pure Mach-O load-command parser on the
+same no-follow opened file descriptor used for hashing. Device/inode,
+size, ownership/mode, link count and mtime/ctime must match the initial
+inventory, after hash and static parse, the name under the pinned
+parent descriptor, and the current path. The parser rejects unknown
+commands, RPATH/host-dependent declarations, invalid ARM64 slices and
+malformed load-command bounds without invoking native tools or code.
+Every directory is validated at enumeration and visit; enumeration
+errors or omitted children fail closed. Directory and file stamps,
+including excluded entries, are checked before and after static
+closure and again after final repeated byte checks. A prepared
+manifest must also match exact canonical JSON bytes.
+
+The actual installed read-only static plan was recomputed with the
+same 28 distributions, 1,058 files, 26,474,930 bytes and four native
+modules. Canonical SHA unchanged:
+`9d602abc47c46067a424a829426c7d5bccab2be394c1cac9b279a492f679db9e`.
+Seven pure tests now include same-file-descriptor parsing, identical-
+byte path replacement, RPATH, unreadable directory, enumeration
+error and added empty-directory refusal. No native code load, SDK
+import, installation, copy, network or server invocation occurred.
+The original provenance/rights/dynamic/runtime limits remain false.

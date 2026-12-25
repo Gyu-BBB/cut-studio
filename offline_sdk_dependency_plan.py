@@ -19,6 +19,7 @@ import stat
 import subprocess
 
 import offline_runtime_manifest as native
+from audio_plugin_static_loader import declarations as native_declarations
 
 FORMAT='cut-studio.local-sdk-dependency-plan-v1'
 RECEIPT='cut-studio.local-sdk-static-stage-receipt-v1'
@@ -113,7 +114,12 @@ def positive_closure():
     return seen
 
 
-def read(path,cap=MAX_FILE):
+def signature(st):
+    return (st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_nlink,
+            st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def read(path,cap=MAX_FILE,*,expected=None,probe=False):
     path=Path(path)
     need(path.is_absolute() and path==path.resolve(strict=True),'noncanonical SDK file')
     flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
@@ -123,38 +129,57 @@ def read(path,cap=MAX_FILE):
             child=os.open(part,flags,dir_fd=directory)
             os.close(directory);directory=child
         with os.fdopen(os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=directory),'rb') as f:
-            a=os.fstat(f.fileno())
+            a=os.fstat(f.fileno());stamp=signature(a)
             need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and a.st_uid==os.geteuid()
-                 and not stat.S_IMODE(a.st_mode)&0o022 and 0<=a.st_size<=cap,'unsafe SDK file')
-            raw=f.read(cap+1);b=os.fstat(f.fileno())
-            sig=lambda s:(s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+                 and stat.S_IMODE(a.st_mode)&0o400 and not stat.S_IMODE(a.st_mode)&0o022
+                 and 0<=a.st_size<=cap and (expected is None or stamp==expected),'unsafe or changed SDK file')
+            raw=f.read(cap+1)
+            # Hash/parse the same opened descriptor, never lipo/otool by
+            # pathname. The established pure pread parser bounds every
+            # load command and rejects unknown commands and host context.
+            decl=native_declarations(f.fileno(),a.st_size) if probe and raw[:4] in native.MAGICS else None
+            b=os.fstat(f.fileno())
             latest=os.stat(path.name,dir_fd=directory,follow_symlinks=False)
-            need(len(raw)==a.st_size and sig(a)==sig(b)==sig(latest)==sig(path.lstat()),
-                 'SDK file changed during read')
-        return raw
+            need(len(raw)==a.st_size and stamp==signature(b)==signature(latest)==signature(path.lstat()),
+                 'SDK file changed during read or static parse')
+        return (raw,decl) if probe else raw
     finally:os.close(directory)
+
+
+def walk_error(error):
+    raise ValueError('SDK directory enumeration failed') from None
 
 
 def tree(root,private=False):
     need(root.is_absolute() and root==root.resolve(strict=True),'noncanonical SDK root')
-    files={};dirs=set();total=0
-    for folder,children,names in os.walk(root,followlinks=False):
-        p=Path(folder);st=p.lstat()
-        need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not stat.S_IMODE(st.st_mode)&0o022
-             and (not private or stat.S_IMODE(st.st_mode)==0o700),'unsafe SDK directory')
-        if p!=root:dirs.add(p.relative_to(root).as_posix())
+    base=root.lstat();files={};dirs=set();stamps={};discovered={'.':signature(base)};total=0
+    def valid_dir(path):
+        st=path.lstat();mode=stat.S_IMODE(st.st_mode)
+        need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and st.st_dev==base.st_dev
+             and mode&0o500==0o500 and not mode&0o022
+             and (not private or mode==0o700),'unsafe SDK directory')
+        return signature(st)
+    for folder,children,names in os.walk(root,followlinks=False,onerror=walk_error):
+        p=Path(folder);key=p.relative_to(root).as_posix();stamp=valid_dir(p)
+        need(key in discovered and discovered[key]==stamp and key not in stamps,'SDK directory changed during walk')
+        stamps[key]=stamp
+        if p!=root:dirs.add(key)
         for name in children:
-            s=(p/name).lstat();need(stat.S_ISDIR(s.st_mode),'SDK directory symlink or special file')
+            path=p/name;key=native.relative(path.relative_to(root).as_posix())
+            need(key not in discovered,'duplicate SDK directory')
+            # Validate at enumeration time too: an unreadable or wrong-mode
+            # child may otherwise be silently omitted by os.walk.
+            discovered[key]=valid_dir(path)
         for name in names:
-            path=p/name;s=path.lstat()
-            need(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==os.geteuid()
-                 and not stat.S_IMODE(s.st_mode)&0o022 and (not private or stat.S_IMODE(s.st_mode)==0o600),
-                 'unsafe SDK file')
+            path=p/name;s=path.lstat();mode=stat.S_IMODE(s.st_mode)
+            need(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==os.geteuid() and s.st_dev==base.st_dev
+                 and mode&0o400 and not mode&0o022 and (not private or mode==0o600),'unsafe SDK file')
             key=native.relative(path.relative_to(root).as_posix());total+=s.st_size
-            need(total<=MAX_BYTES and len(files)<MAX_FILES and s.st_size<=MAX_FILE,'SDK inventory cap')
-            files[key]=path
-        need(len(dirs)+len(files)<MAX_FILES*2,'SDK directory cap')
-    return files,dirs
+            need(key not in stamps and total<=MAX_BYTES and len(files)<MAX_FILES and s.st_size<=MAX_FILE,'SDK inventory cap')
+            files[key]=path;stamps[key]=signature(s)
+        need(len(discovered)+len(files)<MAX_FILES*2,'SDK directory cap')
+    need(set(discovered)==dirs|{'.'},'SDK directory enumeration incomplete')
+    return files,dirs,stamps
 
 
 def cache(name):
@@ -212,23 +237,23 @@ def metadata(raw):
         'declaredRequirements':m.get_all('Requires-Dist',[])}
 
 
-def native_closure(paths,runner=native.run):
-    need(set(paths)==NATIVE_PATHS,'unexpected native SDK binary set')
+def native_closure(declarations):
+    need(set(declarations)==NATIVE_PATHS,'unexpected native SDK binary set')
     rows={}
-    for name,path in sorted(paths.items()):
-        deps,rpaths=native.inspect(path,runner)
+    for name,(kind,deps) in sorted(declarations.items()):
         # Exact installed native extensions are self-contained except
-        # approved macOS libraries. Any future local/external dependency
-        # is a blocker, not silently resolved from live Homebrew.
-        need(not rpaths and len(deps)==len(set(deps)) and all(
+        # approved macOS libraries. The pure parser already rejected RPATH,
+        # unknown load commands and host-relative context.
+        need(kind in (6,8) and type(deps) is tuple and len(deps)==len(set(deps)) and all(
             d.startswith(SYSTEM) and d==os.path.normpath(d) for d in deps),
-            'SDK native external/local dependency or rpath unsupported')
+            'SDK native external/local dependency unsupported')
         rows[name]={'architecture':'arm64','systemLoadCommands':sorted(deps),'localLoadCommands':[]}
     return rows
 
 
-def build(root,*,prepared=False,runner=native.run):
-    selected=positive_closure();root=Path(root);files,dirs=tree(root,private=prepared)
+def build(root,*,prepared=False):
+    selected=positive_closure();root=Path(root);files,dirs,stamps=tree(root,private=prepared)
+    def pinned(name,cap=MAX_FILE,*,probe=False):return read(files[name],cap,expected=stamps[name],probe=probe)
     claimed=set();included={};components={};binaries={};excluded_scripts=set()
     dist_dirs={name.split('/')[0] for name in files if name.endswith('.dist-info/METADATA')}
     needs=selected if prepared else set(FROZEN)
@@ -236,13 +261,13 @@ def build(root,*,prepared=False,runner=native.run):
     for dist in sorted(dist_dirs):
         meta=dist+'/METADATA';wheel=dist+'/WHEEL';record=dist+'/RECORD'
         need(all(k in files for k in (meta,wheel,record)),'missing distribution metadata or RECORD')
-        raw=read(files[meta],MAX_METADATA);name,version,licenses,prov=metadata(raw)
+        raw=pinned(meta,MAX_METADATA);name,version,licenses,prov=metadata(raw)
         need(name not in observed and name in needs,'unexpected distribution')
         observed.add(name)
-        w=BytesParser().parsebytes(read(files[wheel],MAX_METADATA))
+        w=BytesParser().parsebytes(pinned(wheel,MAX_METADATA))
         tags=w.get_all('Tag',[])
         need(tags and len(tags)==len(set(tags)) and set(tags)<=TAGS,'unexpected wheel platform tags')
-        rows=record_rows(read(files[record],MAX_METADATA))
+        rows=record_rows(pinned(record,MAX_METADATA))
         need(rows.get(record)==('file',None) and meta in rows and wheel in rows,'missing pinned RECORD metadata')
         component_files=set()
         for item,(role,expected) in sorted(rows.items()):
@@ -257,14 +282,16 @@ def build(root,*,prepared=False,runner=native.run):
                 need(py in rows and rows[py][0]=='file','source-less RECORD cache')
                 continue
             need(item in files,'missing RECORD file')
-            body=read(files[item]);digest=sha(body)
+            body,decl=pinned(item,probe=True) if name in selected else (pinned(item),None);digest=sha(body)
             if expected is not None:need(expected==(digest,len(body)),'RECORD byte mismatch')
             else:need(item==record,'unknown unhashed file')
             component_files.add(item)
             if name not in selected:continue
             is_native=body[:4] in native.MAGICS
             need(not is_native or item.endswith(('.so','.dylib')),'unexpected executable SDK data')
-            if is_native:binaries[item]=files[item]
+            if is_native:
+                need(decl is not None,'native declarations missing')
+                binaries[item]=decl
             included[item]={'sha256':digest,'bytes':len(body),'distribution':name,'machO':is_native}
         license_paths=[]
         for artifact in licenses:
@@ -288,10 +315,14 @@ def build(root,*,prepared=False,runner=native.run):
         need(set(files)==set(included),'prepared SDK includes excluded files')
         expected_dirs={str(p) for n in included for p in Path(n).parents if p!=Path('.')}
         need(dirs==expected_dirs,'prepared SDK has unexpected directories')
-    graph=native_closure(binaries,runner)
-    final,_=tree(root,private=prepared)
-    need(set(final)==set(files) and all(sha(read(final[name]))==row['sha256']
-         for name,row in included.items()),'SDK changed during static closure check')
+    graph=native_closure(binaries)
+    final,final_dirs,final_stamps=tree(root,private=prepared)
+    need(set(final)==set(files) and final_dirs==dirs and final_stamps==stamps and all(
+         sha(read(final[name],expected=stamps[name]))==row['sha256'] for name,row in included.items()),
+         'SDK changed during static closure check')
+    # Final inventory must still match after all repeated byte checks.
+    last,last_dirs,last_stamps=tree(root,private=prepared)
+    need(set(last)==set(files) and last_dirs==dirs and last_stamps==stamps,'SDK changed during final byte check')
     return {'format':FORMAT,'target':FROZEN_TARGET,'components':components,'files':included,
             'nativeLoadClosure':graph,'systemRoots':list(SYSTEM),'excludedConsoleScripts':sorted(excluded_scripts-{'pip','pip3','pip3.13'}),
             'excludedBytecode':True,'excludedInstaller':True,'plannedFileCount':len(included),
@@ -299,13 +330,13 @@ def build(root,*,prepared=False,runner=native.run):
             'status':'local_record_and_native_static_plan_only',**{k:False for k in FALSE_FLAGS}}
 
 
-def receipt(root,manifest_bytes,approved_sha,*,approve=False,runner=native.run):
+def receipt(root,manifest_bytes,approved_sha,*,approve=False):
     need(approve is True and type(manifest_bytes) is bytes and 0<len(manifest_bytes)<=MAX_METADATA
          and type(approved_sha) is str and native.HEX.fullmatch(approved_sha) and sha(manifest_bytes)==approved_sha,
          'exact prepared SDK manifest approval required')
     manifest=json.loads(manifest_bytes,object_pairs_hook=native.unique_fields)
-    current=build(root,prepared=True,runner=runner)
-    need(canonical_json(current)==canonical_json(manifest),'prepared SDK inventory differs')
+    current=build(root,prepared=True)
+    need(manifest_bytes==canonical_json(manifest)==canonical_json(current),'prepared SDK inventory differs or manifest not canonical')
     return {'format':RECEIPT,'status':'private_sdk_static_stage_verified','manifestSha256':approved_sha,
             'fileCount':current['plannedFileCount'],'nativeModuleCount':len(current['nativeLoadClosure']),
             'staticPlanRechecked':True,**{k:False for k in FALSE_FLAGS}}

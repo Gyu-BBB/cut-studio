@@ -53,14 +53,38 @@ class SDKStaticPlanTests(unittest.TestCase):
             with self.subTest(body=body),self.assertRaises(ValueError):p.record_rows(body)
 
     def test_native_closure_is_system_only(self):
-        files={name:Path('/fixed')/name for name in p.NATIVE_PATHS}
-        with patch.object(p.native,'inspect',return_value=(['/usr/lib/libSystem.B.dylib'],[])) as inspect:
-            got=p.native_closure(files)
-            self.assertEqual(set(got),p.NATIVE_PATHS)
-            self.assertEqual(inspect.call_count,4)
-        for deps,rpath in ((['/opt/homebrew/lib/libx.dylib'],[]),(['@loader_path/libx.dylib'],[]),
-                           (['/usr/lib/../bad'],[]),([],['@loader_path/../lib'])):
-            with patch.object(p.native,'inspect',return_value=(deps,rpath)),self.assertRaises(ValueError):p.native_closure(files)
+        declarations={name:(8,('/usr/lib/libSystem.B.dylib',)) for name in p.NATIVE_PATHS}
+        self.assertEqual(set(p.native_closure(declarations)),p.NATIVE_PATHS)
+        for dep in ('/opt/homebrew/lib/libx.dylib','@loader_path/libx.dylib','/usr/lib/../bad'):
+            changed=declarations|{next(iter(declarations)):(8,(dep,))}
+            with self.assertRaises(ValueError):p.native_closure(changed)
+
+    def test_same_descriptor_static_parse_and_path_swap_refused(self):
+        import os,struct
+        def binary(path,commands):
+            table=b''.join(commands)
+            return struct.pack('<IIIIIIII',0xfeedfacf,0x0100000c,0,8,len(commands),len(table),0,0)+table
+        def command(code,name,offset=24):
+            raw=name.encode()+b'\0';n=(offset+len(raw)+7)//8*8
+            head=struct.pack('<IIIIII',code,n,offset,0,0,0) if offset==24 else struct.pack('<III',code,n,offset)
+            return head+raw+bytes(n-offset-len(raw))
+        data=binary(None,[command(0xc,'/usr/lib/libSystem.B.dylib')])
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();path=root/'native.so';path.write_bytes(data);path.chmod(0o600)
+            expected=p.signature(path.stat())
+            raw,decl=p.read(path,expected=expected,probe=True)
+            self.assertEqual(raw,data);self.assertEqual(decl,(8,('/usr/lib/libSystem.B.dylib',)))
+            original=p.native_declarations
+            def swap(fd,size):
+                result=original(fd,size)
+                changed=root/'replacement';changed.write_bytes(data);changed.chmod(0o600)
+                os.replace(changed,path)
+                return result
+            with patch.object(p,'native_declarations',side_effect=swap),self.assertRaises(ValueError):
+                p.read(path,expected=expected,probe=True)
+            rpath=binary(None,[command(0x8000001c,'@loader_path',12)])
+            path.write_bytes(rpath)
+            with self.assertRaises(ValueError):p.read(path,probe=True)
 
     def test_tiny_independent_manifest_and_prepared_receipt(self):
         with tempfile.TemporaryDirectory() as d:
@@ -97,6 +121,29 @@ class SDKStaticPlanTests(unittest.TestCase):
                 (stage/'empty').rmdir()
                 (stage/'mcp/alias').symlink_to(stage/'mcp/__init__.py')
                 with self.assertRaises(ValueError):p.build(stage,prepared=True)
+
+    def test_complete_tree_enumeration_and_final_stamps(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();stage=root/'prepared'
+            meta,_=write_fixture(stage,prepared=True)
+            child=stage/'mcp';child.chmod(0)
+            try:
+                with self.assertRaises(ValueError):p.tree(stage,private=True)
+            finally:child.chmod(0o700)
+            def broken(*args,**kwargs):
+                kwargs['onerror'](PermissionError('sensitive path'))
+                yield
+            with patch.object(p.os,'walk',side_effect=broken),self.assertRaisesRegex(ValueError,'enumeration failed'):
+                p.tree(stage,private=True)
+            initial=p.tree(stage,private=True)
+            self.assertIn('mcp',initial[1]);self.assertIn('.',initial[2])
+            with patch.object(p,'FROZEN',{'mcp':('2.4.0',p.sha(meta))}),patch.object(p,'positive_closure',return_value={'mcp'}),                 patch.object(p,'NATIVE_PATHS',frozenset()),patch.object(p,'EDGES',{}):
+                original=p.native_closure
+                def mutate(declarations):
+                    (stage/'new-empty').mkdir(mode=0o700)
+                    return original(declarations)
+                with patch.object(p,'native_closure',side_effect=mutate),self.assertRaisesRegex(ValueError,'changed'):
+                    p.build(stage,prepared=True)
 
 
 if __name__=='__main__':unittest.main()
