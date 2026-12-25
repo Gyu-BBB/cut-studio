@@ -3274,47 +3274,38 @@
       return true;
     }
   });
+  // Both the single-title and sequence entry points use the same checked
+  // destination, capture token and one editing/undo transaction.
+  function applyMogrtTitlePlan(plan,multiple){
+    if(!plan)return false;
+    const existing=plan.trackId===null?null:project.tracks.find(t=>t.id===plan.trackId);
+    if(plan.trackId!==null&&!existing)return false;
+    const track=existing??{id:uid(),type:'visual',name:locale()==='en-US'?
+      (multiple?'Imported titles':'Imported title'):(multiple?'가져온 제목들':'가져온 제목'),muted:false};
+    const clips=plan.rows.map(row=>normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',
+      ...row}));
+    if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text||
+       c.fontSize!==plan.rows[i].fontSize||c.fontFamily!==plan.rows[i].fontFamily||c.color!==plan.rows[i].color))return false;
+    stop();
+    mutate(()=>{
+      if(!existing)project.tracks.push(track);
+      project.clips.push(...clips);selected=clips[0].id;activeTrack=track.id;
+    });
+    notify(locale()==='en-US'?(multiple?'Added editable title sequence.':'Added the source text as a plain title.'):
+      (multiple?'편집 가능한 제목 시퀀스를 추가했어요.':'소스 텍스트를 일반 제목으로 추가했어요.'));
+    return true;
+  }
   window.CutStudioMogrtText?.mount({
     context:()=>({id:project.id,at:frame(playhead),revision,fps:project.fps}),
-    add:({id,at},value,color='#ffffff')=>{
-      const duration=3;
-      const fontSize=window.CutStudioMogrtSequencePlan?.titleFontSize(project.height);
-      if(fontSize==null)return false;
-      if(!/^#[0-9a-fA-F]{6}$/.test(color))return false;
-      if(id!==project.id||project.clips.length>=180||at<0||at+duration>UPPER_TIME+1e-8)return false;
-      const t=[...project.tracks].reverse().find(row=>row.type==='visual'&&row.role!=='caption'&&!row.muted&&!row.locked&&
-        !project.clips.some(c=>c.trackId===row.id&&at<c.start+c.duration-1e-6&&at+duration>c.start+1e-6));
-      if(!t&&project.tracks.length>=16)return false;
-      stop();
-      mutate(()=>{
-        const track=t??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported title':'가져온 제목',muted:false};
-        if(!t)project.tracks.push(track);
-        const clip=normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',start:at,duration,text:value,
-          fontFamily:availableTitleFonts[0],fontSize,color});
-        project.clips.push(clip);selected=clip.id;activeTrack=track.id;
-      });
-      notify(locale()==='en-US'?'Added the source text as a plain title.':'소스 텍스트를 일반 제목으로 추가했어요.');
-      return true;
+    add:(ctx,value,color='#ffffff')=>{
+      const plan=window.CutStudioMogrtSequencePlan?.singlePlan({context:ctx,project,revision,at:frame(playhead),
+        value,color,maxTime:UPPER_TIME,font:availableTitleFonts[0]});
+      return applyMogrtTitlePlan(plan,false);
     },
     sequence:(ctx,controls,indices,colorIndex)=>{
       const plan=window.CutStudioMogrtSequencePlan?.sequencePlan({context:ctx,project,revision,at:frame(playhead),
         controls,indices,colorIndex,maxTime:UPPER_TIME,font:availableTitleFonts[0]});
-      if(!plan)return false;
-      // Prepare every native clip and the optional new track before the
-      // single editing/undo transaction. No partially inserted sequence.
-      const existing=plan.trackId===null?null:project.tracks.find(t=>t.id===plan.trackId);
-      if(plan.trackId!==null&&!existing)return false;
-      const track=existing??{id:uid(),type:'visual',name:locale()==='en-US'?'Imported titles':'가져온 제목들',muted:false};
-      const clips=plan.rows.map(row=>normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',
-        ...row}));
-      if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text||c.fontSize!==plan.rows[i].fontSize))return false;
-      stop();
-      mutate(()=>{
-        if(!existing)project.tracks.push(track);
-        project.clips.push(...clips);selected=clips[0].id;activeTrack=track.id;
-      });
-      notify(locale()==='en-US'?'Added editable title sequence.':'편집 가능한 제목 시퀀스를 추가했어요.');
-      return true;
+      return applyMogrtTitlePlan(plan,true);
     }
   });
   window.CutStudioPremierePreset?.mount();

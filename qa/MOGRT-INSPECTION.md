@@ -214,3 +214,29 @@ are refused. Malformed ZIP, duplicate locale and wrong content type
 refuse with zero changes or media/export files. No actual guarded run,
 browser UI, undo/redo, Adobe host, renderer or MCP execution claimed by
 this source-only candidate.
+
+### Shared native placement and dialog-session validity
+
+Single-title insertion now uses the same planner as the existing sequence
+route for exact project ID, revision, FPS and captured playhead, frame
+bounds, clip/track capacity, and unmuted/unlocked ordinary visual track
+selection. Caption, matte-source and structured PSD lanes are excluded.
+Both operations prepare and compare the entire normalized title plan
+before one editor/undo transaction. Default locale selection, explicit
+localized text selection and sequence declaration order are unchanged.
+
+Opening a dialog creates a fresh immutable captured context and invalidates
+an older request. Close intent and cancel invalidate synchronously; the
+response and all generated actions must match the current open token and
+request, even if an aborted response still resolves. A delayed close event
+from the previous opening cannot invalidate a newer active session.
+
+Pure Node tests execute the actual mounted editor callbacks with mocked
+project state and actual dialog handlers with mocked DOM/fetch. They
+verify stale single and sequence rejection, unsuitable destination
+exclusion, full-capacity and normalization refusal, close/reopen with
+a delayed stale response or action, cancellation and immutable context.
+This is callback/plan evidence, not an actual browser session or new
+HTTP, rendered output, or Adobe-host evidence.
+
+    node --test qa/test_mogrt_stale_callbacks.cjs qa/test_mogrt_sequence_plan.cjs qa/test_mogrt_localized_plan.cjs

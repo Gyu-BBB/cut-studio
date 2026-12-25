@@ -30,33 +30,23 @@
   // Match the persisted native title bound (title_size_edit.FONT_SIZE_MAX).
   // Retain the existing 24px minimum and 10%-of-canvas size where it fits.
   const titleFontSize=height=>Number.isSafeInteger(height)&&height>0?Math.min(240,Math.max(24,Math.round(height*.10))):null;
-  // Data-only plan: selected manifest text becomes ordinary titles at
-  // explicitly chosen 3s intervals, never inferred template timing.
-  function sequencePlan({context,project,revision,at,controls,indices,colorIndex=null,maxTime=1800,font}){
+  // The single and batch entry points use the same destination, context,
+  // geometry and native title validation. No template timing is inferred.
+  function placementPlan({context,project,revision,at,maxTime=1800,font},values,color){
     if(!context||!project||context.id!==project.id||context.revision!==revision||context.at!==at||
        context.fps!==project.fps||![24,25,30,50,60].includes(project.fps)||
        !Number.isSafeInteger(revision)||!Number.isFinite(at)||!Number.isSafeInteger(maxTime)||maxTime<1||
-       typeof font!=='string'||!font.trim()||!Array.isArray(controls)||controls.length>64||
-       !Array.isArray(indices)||indices.length<2||indices.length>8||
-       new Set(indices).size!==indices.length||indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=controls.length)||
+       typeof font!=='string'||!font.trim()||!Array.isArray(values)||values.length<1||values.length>8||
+       typeof color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(color)||
        !Array.isArray(project.clips)||!Array.isArray(project.tracks)||project.tracks.length>16||
-       project.clips.length+indices.length>180)return null;
+       project.clips.length+values.length>180)return null;
     const fontSize=titleFontSize(project.height);
     if(fontSize===null)return null;
-    let color='#ffffff';
-    if(colorIndex!==null){
-      if(!Number.isSafeInteger(colorIndex)||colorIndex<0||colorIndex>=controls.length)return null;
-      const c=controls[colorIndex];
-      if(c?.kind!=='declared-color'||c.type!==4||!Array.isArray(c.rgba)||c.rgba.length!==4||c.rgba[3]!==1||
-         c.rgba.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1)||
-         c.swatch!=='#'+c.rgba.slice(0,3).map(v=>Math.floor(v*255+.5).toString(16).padStart(2,'0')).join(''))return null;
-      color=c.swatch;
-    }
-    const values=[...indices].sort((a,b)=>a-b).map(i=>controls[i]?.kind==='text'&&controls[i].type===6?nativeText(controls[i].value):null);
-    if(values.some(v=>v===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v)))return null;
+    const texts=values.map(nativeText);
+    if(texts.some(v=>v===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v)))return null;
     const fps=project.fps,frameCount=n=>Math.round(n*fps),aligned=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n*fps-frameCount(n))<=1e-7;
     if(!aligned(at)||at<0)return null;
-    const start=frameCount(at),duration=3*fps,end=start+values.length*duration;
+    const start=frameCount(at),duration=3*fps,end=start+texts.length*duration;
     if(end>maxTime*fps)return null;
     // Never use a muted/locked/caption/matte or structured PSD track.
     const ids=new Set(project.tracks.map(t=>t?.id));
@@ -66,38 +56,63 @@
       !project.clips.some(c=>c.trackMatte?.track===t.id||c.trackId===t.id&&
         frameCount(c.start)<end&&frameCount(c.start)+frameCount(c.duration)>start));
     if(!track&&project.tracks.length>=16)return null;
-    return {trackId:track?.id??null,rows:values.map((value,i)=>({text:value,color,fontFamily:font,fontSize,start:(start+i*duration)/fps,duration:3}))};
+    return {trackId:track?.id??null,rows:texts.map((value,i)=>({text:value,color,fontFamily:font,fontSize,start:(start+i*duration)/fps,duration:3}))};
   }
-  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,titleFontSize,localizedText,localizedControls};return;}
-  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,titleFontSize});
+  function singlePlan({value,color='#ffffff',...args}){
+    return placementPlan(args,[value],color);
+  }
+  function sequencePlan({controls,indices,colorIndex=null,...args}){
+    if(!Array.isArray(controls)||controls.length>64||!Array.isArray(indices)||indices.length<2||indices.length>8||
+       new Set(indices).size!==indices.length||indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=controls.length))return null;
+    let color='#ffffff';
+    if(colorIndex!==null){
+      if(!Number.isSafeInteger(colorIndex)||colorIndex<0||colorIndex>=controls.length)return null;
+      const c=controls[colorIndex];
+      if(c?.kind!=='declared-color'||c.type!==4||!Array.isArray(c.rgba)||c.rgba.length!==4||c.rgba[3]!==1||
+         c.rgba.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1)||
+         c.swatch!=='#'+c.rgba.slice(0,3).map(v=>Math.floor(v*255+.5).toString(16).padStart(2,'0')).join(''))return null;
+      color=c.swatch;
+    }
+    const values=[...indices].sort((a,b)=>a-b).map(i=>controls[i]?.kind==='text'&&controls[i].type===6?controls[i].value:null);
+    return placementPlan(args,values,color);
+  }
+  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,singlePlan,titleFontSize,localizedText,localizedControls};return;}
+  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,singlePlan,titleFontSize});
   const by=id=>document.getElementById(id);
   const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
   if(!dialog||!picker||!notice||!report)return;
   const en=()=>by('ui-language')?.value==='en';
   const lang=(ko,english)=>en()?english:ko;
-  let request,getContext,addTitle,addSequence,context;
+  let request,getContext,addTitle,addSequence,opening=null;
   const localeOption=document.createElement('label'), localeToggle=document.createElement('input'), localeLabel=document.createElement('span');
   localeToggle.type='checkbox';localeToggle.id='mogrt-localized-text';localeOption.append(localeToggle,localeLabel);
   picker.closest('label').after(localeOption);
   window.CutStudioMogrtText={mount:({context,add,sequence})=>{getContext=context;addTitle=add;addSequence=sequence;}};
-  const abort=()=>{request?.abort();request=null;};
+  const abort=()=>{const old=request;request=null;old?.abort();};
+  const invalidate=()=>{opening=null;abort();};
+  const close=()=>{invalidate();dialog.close();};
+  const valid=(session,current)=>dialog.open&&opening===session&&request===current;
   const text=(tag,label,parent)=>{
     const node=document.createElement(tag); node.textContent=label; parent.append(node); return node;
   };
   by('mogrt-open').addEventListener('click',()=>{
+    invalidate();
     by('mogrt-title').textContent=lang('MOGRT 템플릿 검사','Inspect MOGRT template');
     by('mogrt-hint').textContent=lang('템플릿 선언만 검사해요. 소스 텍스트와 직접 고른 색을 새 제목으로 넣을 수 있어요. MOGRT는 실행·설치하지 않아요.',
       'Inspects template declarations. Optionally create a native title with source text and a swatch you pick. MOGRTs are never run or installed.');
-    context=getContext?.();
+    const captured=getContext?.();opening=Object.freeze({context:captured?Object.freeze({...captured}):null});
     by('mogrt-label').textContent=lang('MOGRT 파일','MOGRT file');
     by('mogrt-close').setAttribute('aria-label',lang('닫기','Close'));
     localeToggle.checked=false;localeLabel.textContent=lang(' 선언된 언어별 소스 텍스트 선택',' Select declared Source Text locales');
     picker.value='';notice.textContent='';report.replaceChildren();dialog.showModal();
   });
-  by('mogrt-close').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('close',()=>{if(!dialog.open)abort();});
+  by('mogrt-close').addEventListener('click',close);
+  dialog.addEventListener('cancel',invalidate);
+  dialog.addEventListener('close',()=>{if(!dialog.open)invalidate();});
   localeToggle.addEventListener('change',()=>{abort();picker.value='';report.replaceChildren();notice.textContent=lang('MOGRT 파일을 다시 선택하세요.','Select the MOGRT file again.');});
   picker.addEventListener('change',async()=>{
+    const session=opening;if(!session||!dialog.open)return;
+    const context=session.context;
     abort();report.replaceChildren();const file=picker.files[0];picker.value='';
     if(!file)return;
     if(!/\.mogrt$/i.test(file.name)||file.size>16*1024**2){
@@ -109,7 +124,7 @@
       const response=await fetch(localized?'/api/exchange/mogrt/inspect-localized':'/api/exchange/mogrt/inspect',{method:'POST',headers:{
         'Content-Type':'application/octet-stream','X-Cut-Studio':'local'},body:file,signal:current.signal});
       if(!response.ok)throw Error();
-      const data=await response.json();if(request!==current||!dialog.open)return;
+      const data=await response.json();if(!valid(session,current))return;
       text('h3',data.name+' · API '+data.apiVersion,report);
       const list=text('dl','',report);
       // Manual selection only. An exposed color is not automatically related to
@@ -154,7 +169,7 @@
           const label=text('label',lang('소스 텍스트 언어: ','Source Text locale: '),row);label.append(localeSelect);
           const preview=text('p',lang('언어 선택 전에는 제목을 추가하지 않아요.','Choose a locale before adding a title.'),row);
           updateLocale=()=>{
-            if(!dialog.open||request!==current)return;
+            if(!valid(session,current))return;
             selections.set(controlIndex,localeSelect.value);
             const value=currentText(c,controlIndex);
             preview.textContent=value??lang('선택한 언어는 제목으로 사용할 수 없어요.','The selected locale is not eligible for a title.');
@@ -175,10 +190,10 @@
           action.title=lang('텍스트와 직접 선택한 글자색만 사용해요. 디자인, 글꼴, 애니메이션, 효과는 가져오지 않아요.',
             'Uses the text and any manually chosen swatch. Template layout, font, animation, and effects are not carried over.');
           action.addEventListener('click',()=>{
-            if(!dialog.open||request!==current)return;
+            if(!valid(session,current))return;
             const swatch=chooseColor?.value?swatches[Number(chooseColor.value)]?.swatch:undefined;
             const value=currentText(c,controlIndex);if(value===null||action.disabled)return;
-            if(addTitle(context,value,swatch))dialog.close();
+            if(addTitle(context,value,swatch))close();
             else notice.textContent=lang('프로젝트가 바뀌었거나 제목을 넣을 자리가 없어요.','The project changed or has no room for this title.');
           });
         }
@@ -191,14 +206,14 @@
         batch=text('button',lang('선택한 텍스트를 제목 시퀀스로 추가','Add selected texts as title sequence'),group);
         batch.type='button';batch.dataset.mogrtTitleSequence='1';refreshBatch();
         batch.addEventListener('click',()=>{
-          if(!dialog.open||request!==current||batch.disabled)return;
+          if(!valid(session,current)||batch.disabled)return;
           const indices=checkboxes.filter(c=>c.checked).map(c=>Number(c.dataset.mogrtSequenceIndex));
           const selectedColor=chooseColor?.value?swatches[Number(chooseColor.value)]:null;
           const colorIndex=selectedColor?data.controls.indexOf(selectedColor):null;
           if(chooseColor?.value&&!selectedColor)return;
           const controls=localized?localizedControls(data.controls,selections):data.controls;
           if(!controls)return;
-          if(addSequence(context,controls,indices,colorIndex))dialog.close();
+          if(addSequence(context,controls,indices,colorIndex))close();
           else notice.textContent=lang('프로젝트 또는 재생 위치가 바뀌었거나 제목 시퀀스를 넣을 자리가 없어요. 아무 제목도 추가하지 않았어요.',
             'The project or playhead changed, or there is no room for this sequence. No titles were added.');
         });
@@ -216,7 +231,7 @@
       }
       notice.textContent=lang('읽기 전용: ','Read only: ')+data.controls.length+lang('개 컨트롤 선언',' control declarations');
     }catch{
-      if(request===current)notice.textContent=lang('이 MOGRT의 정의 형식이나 구조는 지원하지 않아요.','This MOGRT definition or structure is not supported.');
+      if(valid(session,current))notice.textContent=lang('이 MOGRT의 정의 형식이나 구조는 지원하지 않아요.','This MOGRT definition or structure is not supported.');
     }
   });
 })();
