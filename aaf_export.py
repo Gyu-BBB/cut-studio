@@ -199,6 +199,8 @@ def audio_only_ready(raw,validate):
             raise ExportError('timing')
     try:project=validate(raw)
     except (ValueError,KeyError,TypeError) as exc:raise ExportError('scope') from exc
+    from audio_copy_provenance import dependency
+    if dependency(project['assets']):raise ExportError('unsupported')
     before={c['id']:c for c in items}
     if ({c['id'] for c in project['clips']}!=before.keys() or len(project['clips'])!=len(items)
             or project['fps']!=25 or len(project['tracks'])!=1 or len(project['assets'])!=1):
@@ -252,6 +254,8 @@ def check_audio_only_plan(plan):
 
 
 def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_only=False):
+    from audio_copy_provenance import dependency
+    if isinstance(raw,dict) and isinstance(raw.get('assets'),list) and dependency(raw['assets']):raise ExportError('unsupported')
     if type(audio_only) is not bool:raise ExportError('scope')
     if audio_only:
         if paired_stereo or preserve_references:raise ExportError('scope')
@@ -301,6 +305,8 @@ def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_onl
                 raise ExportError('unsupported')
     try:project=validate(raw)
     except ValueError as exc:raise ExportError('scope') from exc
+    from audio_copy_provenance import dependency
+    if dependency(project['assets']):raise ExportError('unsupported')
     by_id={c['id']:c for c in items}
     if {c['id'] for c in project['clips']}!=by_id.keys():raise ExportError('scope')
     assets={a['id']:a for a in project['assets']}

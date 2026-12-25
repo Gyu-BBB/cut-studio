@@ -1,6 +1,7 @@
 """Read-only native project review and revision-pinned migration to a new copy."""
 import hashlib
 import json
+from audio_copy_provenance import same_recipe
 import re
 import uuid
 
@@ -67,7 +68,7 @@ def review(data,inspect_project,validate):
     except (ValueError,KeyError,TypeError,RecursionError,OverflowError):
         issues.append({'kind':'invalid','block':True});return report,None
     for i,(old,new) in enumerate(zip(src['assets'],ready['assets']),1):
-        if any(k in old and old[k]!=new.get(k) for k in SRC_FIELDS):
+        if any(k in old and old[k]!=new.get(k) for k in SRC_FIELDS) or not same_recipe(old,new):
             issues.append({'kind':'asset','name':old.get('id',f'#{i}'),'block':True})
     if len(src['assets'])!=len(ready['assets']):issues.append({'kind':'invalid','block':True})
     _compare({k:v for k,v in src.items() if k!='assets'},{k:v for k,v in ready.items() if k!='assets'},'',issues)

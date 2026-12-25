@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import program_loudness
+import audio_copy_provenance
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
 from render_preflight import PRIVATE_MP4_1080_FRAMES, PRIVATE_PRORES_RANGE_FRAMES, WAV_PCM24_PRESET as WAV_EXPORT
 from title_color_edit import is_title_color, TITLE_COLOR_DEFAULT
@@ -352,8 +353,13 @@ def relink_copy(q):
         raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
     if any(c.get('assetId') in mapping and frei0r_video.strict_source_digest(c) is not None for c in p['clips']):
         raise ValueError(frei0r_video.TIMELINE_LIMIT)
-    if any(isinstance(a,dict) and isinstance(a.get('fixedVst3Gain'),dict) and
-           (a.get('id') in mapping or a['fixedVst3Gain'].get('sourceId') in mapping) for a in p['assets']):raise ValueError(project_package.VST3_DEPEND)
+    audio_copy_provenance.reject_relink(p['assets'],mapping)
+    # Saved metadata may be incomplete; use the canonical available records
+    # to protect the source endpoint of any registered derived copy as well.
+    for a in p['assets']:
+        if a['id'] in mapping:continue
+        real,_=read_asset(a['id'])
+        audio_copy_provenance.reject_relink([real],mapping)
     for aid,replacement in mapping.items():
         old=missing[aid]
         new,_=read_asset(replacement)
@@ -612,10 +618,11 @@ def private_mp4_input(ext):
 
 
 def exchange_project(raw, *, linked_xml=False,preserve_ndf_origin=False):
+    if isinstance(raw,dict) and isinstance(raw.get('assets'),list):audio_copy_provenance.reject_move(raw['assets'])
     project=validate(raw)
     if project.get('aafTimecode') and not preserve_ndf_origin:
         raise ValueError(exchange.ORIGIN_EXPORT_OTHER_ERROR)
-    if any(a.get('fixedVst3Gain') for a in project['assets']):raise ValueError(project_package.VST3_DEPEND)
+    audio_copy_provenance.reject_move(project['assets'])
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
     if any(c.get('frei0rVideoInvert') or c.get('frei0rSeatbeltSourceSha256') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
     if any(c.get('multicamGroup') for c in project['clips']):
