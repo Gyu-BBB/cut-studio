@@ -7,6 +7,14 @@ MAX_CUTS=4
 LOCATOR='Locator'
 SLOT_EDIT_FIELDS=('MarkIn','MarkOut','UserPos')
 CHANNEL_FIELDS=('ChannelIDs','MonoSourceSlotIDs','FadeInLength','FadeInType','FadeOutLength','FadeOutType')
+# AAF FileDescriptor/SoundDescriptor/PCMDescriptor optional declarations
+# not represented by the bounded dual-mono native project or its writer.
+MULTIPLE_UNREPRESENTED=('ContainerFormat','CodecDefinition','LinkedSlotID')
+PCM_UNREPRESENTED=('ContainerFormat','CodecDefinition','Compression','Locked','AudioRefLevel','ElectroSpatial',
+                   'DialNorm','SequenceOffset','ChannelAssignment','PeakEnvelopeVersion','PeakEnvelopeFormat',
+                   'PointsPerPeakValue','PeakEnvelopeBlockSize','PeakChannels','PeakFrames','PeakOfPeaksPosition',
+                   'PeakEnvelopeTimestamp','PeakEnvelopeData')
+
 
 
 def check_slot_state(slot,check,*,physical_track=None):
@@ -32,6 +40,17 @@ def check_offline_descriptor(descriptor,check):
     for field in (LOCATOR,'SubDescriptors'):
         prop=descriptor.get(field,allkeys=False)
         check(prop is None or len(prop)==0)
+
+
+def check_paired_descriptor_state(descriptor,check,*,multiple):
+    check_offline_descriptor(descriptor,check)
+    # Do not open PeakEnvelopeData, resolve codec/container identities, or
+    # infer a neutral default from an explicit level/assignment/routing
+    # declaration. The native writer does not serialize any of them.
+    # PCM LinkedSlotID is intentionally NOT in this refusal set: it has an
+    # exact existing left/right mapping, validated below.
+    fields=MULTIPLE_UNREPRESENTED if multiple else PCM_UNREPRESENTED
+    check(all(descriptor.get(k,allkeys=False) is None for k in fields))
 
 
 def write(f,comp,spec,wrap_gain,write_dissolve):
@@ -139,11 +158,11 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
             multi=source.descriptor
             check(type(multi) is e.MultipleDescriptor and multi.length==length and rate(multi['SampleRate'].value)==[CLOCK,1] and
                   len(multi['FileDescriptors'])==2)
-            check_offline_descriptor(multi,check)
+            check_paired_descriptor_state(multi,check,multiple=True)
             bits=None
             for channel,descriptor in zip(TRACKS,multi['FileDescriptors'],strict=True):
                 check(type(descriptor) is e.PCMDescriptor)
-                check_offline_descriptor(descriptor,check)
+                check_paired_descriptor_state(descriptor,check,multiple=False)
                 channel_bits=descriptor.getvalue('QuantizationBits')
                 check(type(channel_bits) is int and channel_bits in (16,24) and bits in (None,channel_bits))
                 bits=channel_bits
@@ -151,7 +170,6 @@ def inspect(lanes,fps,seen,check,rate,bounded,uid,unwrap_gain,exact_stack,check_
                 for key,value in {'LinkedSlotID':channel,'Channels':1,'BlockAlign':width,'AverageBPS':CLOCK*width}.items():
                     check(descriptor.getvalue(key)==value)
                 check(descriptor.length==length and all(rate(descriptor[k].value)==[CLOCK,1] for k in ('SampleRate','AudioSamplingRate')))
-                check(all(descriptor.get(k,allkeys=False) is None for k in ('ContainerFormat','CodecDefinition','Compression')))
             master_id,source_id=uid(master.mob_id),uid(source.mob_id)
             if master_id not in sources:
                 check(len(sources)<MAX_SOURCES and source_id not in seen_sources)

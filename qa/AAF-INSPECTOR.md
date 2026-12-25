@@ -218,8 +218,10 @@ at every composition/master/source/timecode position, canonical absence and
 empty vectors, and exact paired stereo physical declaration/refusal helpers.
 This prevents silent data loss; it is not expanded AAF host compatibility.
 No actual worker, media, SDK or host was launched for the light tests.
-A small optional typed metadata-only witness is prepared for later
-resource-permitted execution against the existing pinned worker:
+A small optional typed metadata-only witness entry is prepared, but is
+held pending a separately reviewed existing strict execution lane. The
+following direct test command is not a guarded proof and must not be run
+while that lane is unavailable:
 
     CUT_STUDIO_AAF_PYTHON=/private/tmp/cut-aaf-qa.<existing-owned-id>/venv/bin/python \
     CUT_STUDIO_QA_AAF_SLOT_STATE_TYPED=1 PYTHONPATH=. \
@@ -230,3 +232,23 @@ and audio-only profiles and verifies refusal before any asset selection.
 It is not asserted to have run as part of the pure source checks. The
 auxiliary descriptor and paired stereo integration checks also require
 separate typed validation before claiming these are host-tested.
+
+The paired PCM16/24 descriptor checks also refuse the optional declared
+container/codec/compression, lock, audio reference level, electrospatial
+formulation, dialog normalization, sequence offset, channel assignment and
+all peak-envelope metadata/data fields. The parent MultipleDescriptor
+refuses its unrepresented ContainerFormat, CodecDefinition and LinkedSlotID.
+The PCM channel LinkedSlotID, bit depth, channel count, block alignment,
+byte rate and sample clocks remain exact supported mappings. Explicit
+optional declarations (including zero/false values) are not treated as
+absence; a peak-envelope stream is refused without opening it. Canonical
+absent optional declarations and empty Locator/SubDescriptors vectors
+remain supported.
+
+Separate pure fake-object tests traversal of the actual paired stereo
+inspector with both PCM16 and PCM24, every listed optional descriptor
+field on one or both channels, the parent descriptor fields and the
+mapped PCM LinkedSlotID. No actual AAF worker/strict native lane was
+executed; actual typed descriptor validation remains held until an
+authorized existing strict execution lane is available. These checks
+prevent loss; they do not expand compatibility or assert host behavior.
