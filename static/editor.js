@@ -107,6 +107,32 @@
   const nestedPsdNameOK=value=>typeof value==='string'&&value.length>0&&value.length<=80&&value.trim()===value&&
     [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
   const nestedPsdTrack=t=>Array.isArray(t?.psdRaster?.folderPath);
+  function nestedTrackSwapOK(tracks,i,j){
+    if(i<0||j<0||i>=tracks.length||j>=tracks.length||i===j)return false;
+    if(!tracks.some(nestedPsdTrack))return true;
+    const candidate=[...tracks];[candidate[i],candidate[j]]=[candidate[j],candidate[i]];
+    // Same hierarchy rule as psd_folder_spec.validate_nested_tracks:
+    // exact node identity/parent/name/state and no disjoint reopening.
+    const nodes=new Map(),closed=new Set();let current=[];
+    for(const track of candidate){
+      const origin=track.psdRaster;
+      if(origin&&!nestedPsdTrack(track))return false;
+      const path=origin?.folderPath??[];
+      if(path.length>2)return false;
+      const ids=path.map(n=>n.id);
+      if(new Set(ids).size!==ids.length)return false;
+      let common=0;
+      while(common<Math.min(current.length,ids.length)&&current[common]===ids[common])common++;
+      for(const id of current.slice(common))closed.add(id);
+      for(let k=0;k<path.length;k++){
+        const node=path[k],value=JSON.stringify([ids.slice(0,k),node.name,node.closed]);
+        if(closed.has(node.id)||(nodes.has(node.id)&&nodes.get(node.id)!==value))return false;
+        nodes.set(node.id,value);
+      }
+      current=ids;
+    }
+    return nodes.size<=4;
+  }
   const layerDialog=$('layers-overlay');
   const layerSelection=new Set();
   const layerTracks=()=>project.tracks.filter(t=>t.type==='visual'&&t.role!=='caption');
@@ -295,10 +321,12 @@
       const shifts=el('div','track-shifts');
       for(const [delta,key,arrow] of [[-1,'트랙 위로','↑'],[1,'트랙 아래로','↓']]){
         const b=el('button',delta<0?'track-up':'track-down',arrow);b.type='button';b.title=tr(key);b.setAttribute('aria-label',tr(key)+' '+track.name);
-        b.disabled=track.locked||!peers[where+delta]||!!peers[where+delta]?.locked;
+        const candidate=peers[where+delta];
+        b.disabled=track.locked||!candidate||!!candidate?.locked||
+          !nestedTrackSwapOK(project.tracks,project.tracks.indexOf(track),project.tracks.indexOf(candidate));
         b.addEventListener('click',()=>{
           const other=peers[where+delta], i=project.tracks.indexOf(track), j=project.tracks.indexOf(other);
-          if(!other||i<0||j<0||track.locked||other.locked)return;
+          if(!other||i<0||j<0||track.locked||other.locked||!nestedTrackSwapOK(project.tracks,i,j))return;
           mutate(()=>{[project.tracks[i],project.tracks[j]]=[project.tracks[j],project.tracks[i]];});
           renderTrackSettings();
         });
