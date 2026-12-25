@@ -128,7 +128,7 @@ reference refusal and source/tool immutability. No OS sandbox or actual
 browser XML DOM/host equivalence is asserted.
 
 After separate review and approval, use the exact isolated checkout
-`/private/tmp/cut-prfpset-reference-188`, existing resource/idle gates,
+`/private/tmp/cut-psd-nested-compressed-189`, existing resource/idle gates,
 fixed trusted CPython 3.13.3 `-I -S -B`, environment
 `PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_PRFPSET_REFERENCE_DATA=1`
 and argument `--approve-fixed-prfpset-reference-data`. Source pins and
