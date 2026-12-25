@@ -115,3 +115,22 @@ serializer and relink cross-check, semantic ID/file declaration rewrites,
 actual metadata differences and malformed/contradictory link cases. No
 host, media, SDK or external process was used for these tests. The default
 picture-only comparator still refuses linked A/V XML and is not broadened.
+
+A separate, tiny CLI subprocess witness is prepared for the fixed owned Mac
+checkout (not an actual host/SDK test):
+
+```sh
+CUT_STUDIO_QA_PREMIERE_LINKED_XML_CLI=1 PYTHONPATH=. \
+/opt/homebrew/bin/python3 -B -m qa.premiere_linked_xml_cli_witness
+```
+
+It authors four independent synthetic XML files in a new owner-only
+`/private/tmp` directory and invokes the exact local CLI five times:
+semantic ID rewrite (exit 0), valid metadata mismatch (exit 1),
+contradictory link (exit 2), default picture-only mode refusal (exit 2),
+and an owned symlink input refusal (exit 2). It verifies the complete
+typed report including wrapper-label comparison, fixed refusal text,
+absence of private labels and paths, unchanged fixture bytes and bounded
+outputs; the temporary directory is removed. Pure fixture/command/evidence
+tests pass. The actual CLI subprocess witness is not asserted to have run
+until the explicit command returns its verified result.
