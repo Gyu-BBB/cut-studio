@@ -28,7 +28,7 @@ FRAMES=24000
 RATE=48000
 ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-migration/copy'}
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
-ALLOWLIST_SHA='0953c59142e6461265aae2923c5844a82d91524a69fe8bb57e23c779d67a5df1'
+ALLOWLIST_SHA='199f3e7a95b32bd9c6257be36653cf3a22f3dfc51d464aee2514aafcc57453f7'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
 MAC_CF_ENV='__CF_USER_TEXT_ENCODING'
 
@@ -102,7 +102,7 @@ def boundary():
          and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
-         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-psd-ordinary-visibility-186'
+         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-fcpxml-ndf-integ-187'
          and Path.cwd()==SOURCE and 'site' not in sys.modules)
     expected=startup_environment(os.environ,os.geteuid())
     os.environ.pop(MAC_CF_ENV,None)
