@@ -24,12 +24,15 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,
     if size not in SIZES:raise aaf_inspect.InspectorError('selection')
     report=aaf_inspect.inspect(data,offline=True,bindings=True)
     if check_report is not None:check_report(report)
+    audio_only=report.get('audioOnly') is True
+    if audio_only and (report['fps']!=25 or report['tracks'].keys()!={'audio'}):raise aaf_inspect.InspectorError('structure')
     fps=report['fps'];clips=[];registered={}
     specs={kind:(info.get('sources') or [{'key':kind+'-1','sourceTotal':info['sourceTotal'],'sourceBits':info.get('sourceBits',16)}])
            for kind,info in report['tracks'].items()}
     expected={entry['key'] for group in specs.values() for entry in group}
     if source_map is None:
-        mapping={'video-1':video,'audio-1':audio}
+        if audio_only and video:raise aaf_inspect.InspectorError('selection')
+        mapping={'audio-1':audio} if audio_only else {'video-1':video,'audio-1':audio}
     else:
         if video or audio or len(source_map)>512:raise aaf_inspect.InspectorError('selection')
         def unique(pairs):
@@ -52,6 +55,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,
                        asset.get('rgbVideoSource')=={'fps':fps,'frames':total})
             else:
                 valid=asset.get('type')=='audio' and asset.get('aafPcmSource')=={'samples':total}
+                if audio_only:valid=valid and asset.get('aafMonoSource') is True and asset.get('hasAudio') is True
                 if info.get('pairedStereo') is True:
                     valid=asset.get('type')=='audio' and stereo_pcm_source(asset)=={'samples':total,'bits':spec.get('sourceBits',16)}
                 if not info.get('pairedStereo') and (
@@ -70,9 +74,9 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,
             clips.append({'id':uuid.uuid4().hex,'kind':kind,'assetId':aid,'trackId':'aaf-'+kind,
                           'start':cut['offset']/unit,'duration':cut['length']/unit,'sourceIn':cut['sourceStart']/unit,'volume':gain,**fade})
     width,height=map(int,size.split('x'))
-    tracks=[{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}]
+    tracks=[{'id':'aaf-audio','type':'audio'}] if audio_only else [{'id':'aaf-video','type':'visual'},{'id':'aaf-audio','type':'audio'}]
     track_gain=report['tracks']['audio'].get('trackGainPpm')
-    if track_gain is not None:tracks[1]['audioGainDb']=aaf_gain.TRACK_GAINS[track_gain]/10
+    if track_gain is not None:tracks[-1]['audioGainDb']=aaf_gain.TRACK_GAINS[track_gain]/10
     start=report.get('compositionStartFrame')
     clock={'aafTimecode':{'fps':fps,'startFrame':start}} if start is not None else {}
     identity=report.get('referenceBindings')
@@ -97,7 +101,7 @@ def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,
                       'assets':[{'id':aid} for aid in mapping.values()],'clips':clips,**clock})
     except ValueError as exc:raise aaf_inspect.InspectorError('selection') from exc
     if any(out.get(k)!=meta for k,meta in clock.items()):raise aaf_inspect.InspectorError('timing')
-    if track_gain is not None and out['tracks'][1].get('audioGainDb',0)!=tracks[1]['audioGainDb']:
+    if track_gain is not None and out['tracks'][-1].get('audioGainDb',0)!=tracks[-1]['audioGainDb']:
         raise aaf_inspect.InspectorError('timing')
     if len(clips)!=len(out['clips']):raise aaf_inspect.InspectorError('timing')
     for original,checked in zip(clips,out['clips'],strict=True):

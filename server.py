@@ -2791,9 +2791,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,long_source_clock.inspect(asset,path,FFPROBE,file_input))
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
-                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo','preserveReferences'} or type(raw.get('pairedStereo',False)) is not bool or type(raw.get('preserveReferences',False)) is not bool:
+                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo','preserveReferences','audioOnly'} or any(type(raw.get(k,False)) is not bool for k in ('pairedStereo','preserveReferences','audioOnly')):
                     return self.payload(422,{'reason':'consent'})
-                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False),preserve_references=raw.get('preserveReferences',False)))
+                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False),preserve_references=raw.get('preserveReferences',False),audio_only=raw.get('audioOnly',False)))
                 except aaf_export.ExportError as exc:return self.payload(422,{'reason':str(exc)})
                 self.send_response(200);self.safety();self.send_header('Content-Type','application/octet-stream')
                 self.send_header('Content-Disposition','attachment; filename="cut-studio-offline-cuts.aaf"')
@@ -3077,7 +3077,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,effect_packages.handle(request,DATA,write_effect_registry,normalize_effects))
             if self.path=='/api/exchange/preflight':
                 return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export,
-                    lambda raw,paired:aaf_export.preflight(raw,validate,paired)))
+                    lambda raw,paired,**opts:aaf_export.preflight(raw,validate,paired,**opts)))
             if self.path=='/api/exchange/fcpxml/export-with-wav':
                 return self.payload(200,run_exchange_export('fcpxml-with-wav',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export':

@@ -321,3 +321,40 @@ pyaaf2 interpreter (`CUT_STUDIO_AAF_PYTHON`), the new explicit opt-in and
 quiet owned disposable worktree. No automatic retry or guard weakening.
 The pure source checks do not establish actual HTTP, browser, host,
 media registration/decoding/renderer, or MCP acceptance.
+
+### Native audio-only AAF (explicit, bounded)
+
+Select the audio-only checkbox in the AAF export dialog (or
+`audioOnly:true` alongside the normal offline acknowledgment). Select
+`AAF · Audio only` in exchange preflight to inspect the same exact planner
+without writing anything. This is not an automatic fallback: the previous
+ordinary and paired-stereo export profiles retain their existing behavior.
+
+The new native profile accepts exactly one ordinary audio track with one
+registered 48 kHz mono PCM16 WAV original and one or two hard cuts at 25fps.
+Cut starts and source trims must be on the 1920-sample frame grid; leading
+and interior gaps are retained. Overlap, fades, effects, gain changes,
+markers, export ranges, other tracks, stereo and reference-preservation
+options are refused. An explicit valid NDF composition start is retained;
+no picture track is synthesized. The AAF file contains a Sound Sequence
+and Timecode slot only, with canonical offline source links, no locators or
+essence; original reference identities are not retained in this profile.
+
+The existing relink dialog recognizes that exact native audio-only file
+shape, presents only its registered mono WAV source selector, and creates
+an editable audio track with the exact sample ranges and optional NDF
+origin. Timing CSV has sound rows only. A trailing filler beyond the last
+cut is not silently dropped. Unknown or unrepresentable AAF structures
+are refused. Existing MCP import/export remain in their earlier strict
+picture-plus-sound scopes; this is a native-only feature.
+
+Independent pinned pyaaf2 1.7.1 metadata-only tests authored Sound/Timecode
+without the Cut Studio writer, relinked to an owned synthetic registered
+mono metadata record, changed one cut, wrote the native AAF and inspected
+every resulting sample range/gap and the missing picture slot with an
+independent typed oracle. Original input remained unchanged. Wrong clock,
+sub-frame start, channel routing, trailing filler, missing/drop timecode
+and extra slot were refused. Existing integer-clock two-lane tests and
+pure JS timing CSV checks passed. No real media, rendering, actual browser,
+HTTP lane, MCP SDK, Adobe/Avid/DAW host, or third-party application
+compatibility is established by these metadata tests.

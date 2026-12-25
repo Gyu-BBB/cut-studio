@@ -175,7 +175,88 @@ def _writer_bindings(plan):
     return result
 
 
-def ready(raw,validate,paired_stereo=False,*,preserve_references=False):
+def audio_only_ready(raw,validate):
+    """Explicit native 25fps single mono original, 1-2 ordinary audio cuts."""
+    allowed={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','aafTimecode'}
+    if (type(raw) is not dict or raw.keys()-allowed or type(raw.get('fps')) is not int or raw['fps']!=25
+            or raw.get('markers') or raw.get('exportRange')):
+        raise ExportError('scope')
+    ts,items,assets=(raw.get(k) for k in ('tracks','clips','assets'))
+    if (type(ts) is not list or len(ts)!=1 or type(ts[0]) is not dict or
+        ts[0].get('type')!='audio' or not isinstance(ts[0].get('id'),str) or
+        ts[0].keys()-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb'} or
+        any(ts[0].get(k) for k in ('muted','locked','syncRipple','audioSolo','audioGainDb')) or
+        type(assets) is not list or len(assets)!=1 or type(assets[0]) is not dict or not isinstance(assets[0].get('id'),str) or
+        type(items) is not list or not 1<=len(items)<=2 or any(type(c) is not dict or c.get('kind')!='audio' or
+        c.get('trackId')!=ts[0]['id'] or c.get('assetId')!=assets[0]['id'] or not isinstance(c.get('id'),str) for c in items)):
+        raise ExportError('scope')
+    if len({c['id'] for c in items})!=len(items):raise ExportError('scope')
+    for c in items:
+        if any(k not in KEYS and (k not in DEFAULTS or v!=DEFAULTS[k]) for k,v in c.items()):
+            raise ExportError('unsupported')
+        if any(type(c.get(k)) not in (int,float) or not math.isfinite(c[k]) or
+               abs(c[k]*25-round(c[k]*25))>1e-6 for k in ('start','duration','sourceIn')):
+            raise ExportError('timing')
+    try:project=validate(raw)
+    except (ValueError,KeyError,TypeError) as exc:raise ExportError('scope') from exc
+    before={c['id']:c for c in items}
+    if ({c['id'] for c in project['clips']}!=before.keys() or len(project['clips'])!=len(items)
+            or project['fps']!=25 or len(project['tracks'])!=1 or len(project['assets'])!=1):
+        raise ExportError('scope')
+    asset=project['assets'][0];clock=asset.get('aafPcmSource',{})
+    total=clock.get('samples') if type(clock) is dict else None
+    if (asset.get('type')!='audio' or asset.get('aafMonoSource') is not True or
+        asset.get('hasAudio') is not True or type(total) is not int or not 0<total<=2**31-1 or
+        asset.get('id')!=assets[0]['id']):raise ExportError('audio')
+    cuts=[];cursor=0
+    for c in sorted(project['clips'],key=lambda c:c['start']):
+        old=before[c['id']]
+        if any(c[k]!=old[k] for k in ('start','sourceIn','duration','assetId','trackId','kind')):
+            raise ExportError('timing')
+        at,src,dur=[round(c[k]*25)*1920 for k in ('start','sourceIn','duration')]
+        if at<cursor or src<0 or dur<1 or src+dur>total or at+dur>1800*RATE:raise ExportError('timing')
+        cuts.append([at,src,dur,0]);cursor=at+dur
+    plan={'fps':25,'audioOnly':True,'tracks':{'audio':{'sourceTotals':[total],'cuts':cuts}}}
+    if 'aafTimecode' in raw:
+        origin=raw['aafTimecode']
+        if (type(origin) is not dict or origin.keys()!={'fps','startFrame'} or origin!=project.get('aafTimecode') or
+            type(origin['fps']) is not int or origin['fps']!=25 or type(origin['startFrame']) is not int
+            or not 0<origin['startFrame'] or origin['startFrame']+cursor//1920>86400*25):
+            raise ExportError('timing')
+        plan['compositionStartFrame']=origin['startFrame']
+    check_audio_only_plan(plan)
+    return plan
+
+
+def check_audio_only_plan(plan):
+    # Also called inside the isolated low-level writer. No additional AAF
+    # structures enter the explicit audio-only profile via an internal plan.
+    if (type(plan) is not dict or plan.keys()-{'fps','audioOnly','tracks','compositionStartFrame'} or
+        plan.get('audioOnly') is not True or type(plan.get('fps')) is not int or plan['fps']!=25 or
+        type(plan.get('tracks')) is not dict or plan['tracks'].keys()!={'audio'}):
+        raise ExportError('scope')
+    lane=plan['tracks']['audio']
+    if (type(lane) is not dict or lane.keys()!={'sourceTotals','cuts'} or type(lane['sourceTotals']) is not list or
+        len(lane['sourceTotals'])!=1 or type(lane['sourceTotals'][0]) is not int or
+        not 0<lane['sourceTotals'][0]<=2**31-1 or type(lane['cuts']) is not list or not 1<=len(lane['cuts'])<=2):
+        raise ExportError('scope')
+    total=lane['sourceTotals'][0];cursor=0
+    for row in lane['cuts']:
+        if type(row) is not list or len(row)!=4 or any(type(v) is not int for v in row):raise ExportError('timing')
+        at,src,dur,index=row
+        if at<cursor or src<0 or dur<1 or index!=0 or any(v%1920 for v in (at,src,dur)) or src+dur>total or at+dur>1800*RATE:
+            raise ExportError('timing')
+        cursor=at+dur
+    origin=plan.get('compositionStartFrame',0)
+    if type(origin) is not int or origin<0 or origin+cursor//1920>86400*25:raise ExportError('timing')
+
+
+def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_only=False):
+    if type(audio_only) is not bool:raise ExportError('scope')
+    if audio_only:
+        if paired_stereo or preserve_references:raise ExportError('scope')
+        return audio_only_ready(raw,validate)
+
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')
     fields={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','aafTimecode','aafReferenceBinding'}
@@ -333,15 +414,15 @@ def configured_worker():
     return python
 
 
-def preflight(raw,validate,paired_stereo=False):
+def preflight(raw,validate,paired_stereo=False,*,audio_only=False):
     """Use export's plan checks, without generating a file or invoking the worker."""
     reasons={'scope','unsupported','video','audio','timing','pairedStereo'}
     try:
-        plan=ready(raw,validate,paired_stereo)
+        plan=ready(raw,validate,paired_stereo,audio_only=audio_only)
     except ExportError as exc:
         reason=str(exc)
         return {'status':'blocked','reason':reason if reason in reasons else 'scope'}
-    summary={'videoCuts':len(plan['tracks']['video']['cuts']),
+    summary={'videoCuts':len(plan['tracks'].get('video',{}).get('cuts',[])),
              'audioCuts':len(plan['tracks']['audio']['cuts']),
              'manualRelink':True}
     try:configured_worker()
@@ -372,12 +453,15 @@ def export(plan):
 
 def write(aaf2,plan,target):
     fps=plan['fps']
-    bindings=_writer_bindings(plan)
+    audio_only='audioOnly' in plan
+    if audio_only:check_audio_only_plan(plan)
+    bindings={} if audio_only else _writer_bindings(plan)
     last=0
     with aaf2.open(target,'w') as f:
         comp=f.create.CompositionMob('Cut Studio offline cuts')
         f.content.mobs.append(comp)
         for kind,medium,clock,label in [('video','picture',fps,'Video source'),('audio','sound',RATE,'Audio source')]:
+            if audio_only and kind=='video':continue
             spec=plan['tracks'][kind]
             if kind=='audio' and spec.get('pairedStereo') is True:
                 last=max(last,aaf_stereo.write(f,comp,spec,aaf_gain.wrap,aaf_gain.dissolve)*fps//clock)

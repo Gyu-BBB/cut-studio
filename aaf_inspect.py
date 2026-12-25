@@ -175,18 +175,25 @@ def document(aaf2,p):
 def offline_document(aaf2,p,*,bindings=False):
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     with aaf2.open(p,'r') as f:
-        if len(f.content.mobs) not in (5,7,9) or len(f.content.essencedata):
+        if len(f.content.mobs) not in (3,5,7,9) or len(f.content.essencedata):
             raise InspectorError('offline')
         comp=list(f.content.compositionmobs())
-        if len(comp)!=1 or len(comp[0].slots) not in (3,4):raise InspectorError('offline')
+        if len(comp)!=1 or len(comp[0].slots) not in (2,3,4):raise InspectorError('offline')
         composition=comp[0]
         slots_list=list(composition.slots)
         paired_stereo=len(slots_list)==4
-        limits=OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
+        audio_only=len(slots_list)==2
+        if not audio_only and len(f.content.mobs) not in (5,7,9):raise InspectorError('offline')
+        limits={'audio':2} if audio_only else OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
         def check(ok):
             if not ok:raise InspectorError('offline')
         order=None
-        if paired_stereo:
+        if audio_only:
+            check(len(f.content.mobs)==3 and all(type(s) is slots.TimelineMobSlot for s in slots_list))
+            sound,tc=slots_list
+            check(sound.media_kind=='Sound' and tc.media_kind=='Timecode')
+            picture=None
+        elif paired_stereo:
             # Stereo channel order has separate semantics; leave its
             # existing exact Picture, L/R, Timecode path unchanged.
             picture,sound,tc=slots_list[0],slots_list[1],slots_list[-1]
@@ -209,33 +216,35 @@ def offline_document(aaf2,p,*,bindings=False):
         def clean_source_clip(clip,kind):
             check(type(clip) is c.SourceClip and clip.media_kind==kind and
                   all(clip.get(k,allkeys=False) is None for k in aaf_stereo.CHANNEL_FIELDS))
-        fps=rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
-        check(fps in (24,25,30))
+            if audio_only:check(set(clip.keys())<={'ObjClass','DataDefinition','Length','SourceID','SourceMobSlotID','StartTime'})
+        fps=rate(tc.edit_rate)[0] if audio_only else rate(picture.edit_rate)[0] if type(picture) is slots.TimelineMobSlot else 0
+        check(fps==25 if audio_only else fps in (24,25,30))
         metas={}
         identity={}
         trailing={}
         direct=[]
         wrapped={}
         seen={uid(composition.mob_id)}
-        lanes=[(picture,'video','Picture',fps)]
+        lanes=[] if audio_only else [(picture,'video','Picture',fps)]
         if not paired_stereo:lanes.append((sound,'audio','Sound',48_000))
         for slot,key,kind,clock in lanes:
             check(type(slot) is slots.TimelineMobSlot and slot.origin==0 and rate(slot.edit_rate)==[clock,1])
             seq=slot.segment
             track_gain=None
             if type(seq) is c.OperationGroup:
-                check(key=='audio' and seq.media_kind==kind)
+                check(not audio_only and key=='audio' and seq.media_kind==kind)
                 seq,track_gain=aaf_gain.unwrap(seq,check,track=True)
             # A standard ordinary timeline slot may hold one SourceClip
             # directly instead of a one-item Sequence. It still represents
             # one cut at offset zero. Reuse every source/timing/loss guard;
             # do not broaden the paired-stereo or track-gain structure.
-            if not paired_stereo and track_gain is None and type(seq) is c.SourceClip:
+            if not audio_only and not paired_stereo and track_gain is None and type(seq) is c.SourceClip:
                 check(seq.media_kind==kind)
                 parts=[seq]
                 direct.append(key)
             else:
                 check(type(seq) is c.Sequence and seq.media_kind==kind and 1<=len(seq.components)<=2*limits[key])
+                if audio_only:check(set(seq.keys())<={'ObjClass','DataDefinition','Length','Components'})
                 parts=list(seq.components)
             sources={}
             def source_segment(segment,child_type,stage,source_key):
@@ -243,7 +252,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 # Sequence is equivalent to its child, without an offset or
                 # any timing operation. Refuse authored wrapper/child metadata
                 # that the canonical native writer would silently drop.
-                if not paired_stereo and type(segment) is c.Sequence:
+                if not audio_only and not paired_stereo and type(segment) is c.Sequence:
                     check(segment.media_kind==kind and len(segment.components)==1 and
                           set(segment.keys())<={'ObjClass','DataDefinition','Length','Components'})
                     child=segment.components[0]
@@ -276,8 +285,9 @@ def offline_document(aaf2,p,*,bindings=False):
                 check(type(ss) is slots.TimelineMobSlot and link.slot_id==ss.slot_id and ss.origin==0 and rate(ss.edit_rate)==[clock,1])
                 terminal=source_segment(ss.segment,c.Filler,'source',source_key)
                 check(type(terminal) is c.Filler and terminal.media_kind==kind)
+                if audio_only:check(set(terminal.keys())<={'ObjClass','DataDefinition','Length'})
                 full=bounded(terminal.length,1)
-                check(link.length==full)
+                check(link.length==full and (not audio_only or full<=86400*48000))
                 return {'key':f'{key}-{len(sources)+1}','sourceTotal':full,'slot':ms.slot_id,'id':ref,
                         'sourceSlot':ss.slot_id,'sourceMob':uid(source.mob_id)}
             unit=clock//fps
@@ -288,9 +298,10 @@ def offline_document(aaf2,p,*,bindings=False):
                 span=bounded(item.length,1)
                 if type(item) is c.Filler:
                     check(not gap and dissolve is None and span%unit==0)
+                    if audio_only:check(set(item.keys())<={'ObjClass','DataDefinition','Length'})
                     gap=True;cursor+=span;continue
                 if type(item) is c.Transition:
-                    check(key=='audio' and track_gain is None and dissolve is None and not gap and len(cuts)==1 and
+                    check(not audio_only and key=='audio' and track_gain is None and dissolve is None and not gap and len(cuts)==1 and
                           'linearGainPpm' not in cuts[0] and 768<=span<=120*clock and
                           span%unit==0 and span<cuts[0]['length'])
                     aaf_gain.check_dissolve(item,check)
@@ -298,14 +309,14 @@ def offline_document(aaf2,p,*,bindings=False):
                     continue
                 gain=None
                 if type(item) is c.OperationGroup:
-                    check(key=='audio' and dissolve is None)
+                    check(not audio_only and key=='audio' and dissolve is None)
                     item,gain=aaf_gain.unwrap(item,check)
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
                 clean_source_clip(item,kind)
                 check(len(cuts)<limits[key])
                 ref=uid(item.mob_id)
                 if ref not in sources:
-                    check(len(sources)<OFFLINE_MAX_SOURCES)
+                    check(len(sources)<(1 if audio_only else OFFLINE_MAX_SOURCES))
                     sources[ref]=source_record(item,ref)
                 source=sources[ref]
                 check(item.slot_id==source['slot'])
@@ -322,7 +333,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 # cut in the native editor. Only admit an explicit final
                 # Filler after at least one real cut; the composition-wide
                 # check below ensures this does not extend project duration.
-                check(not paired_stereo)
+                check(not audio_only and not paired_stereo)
                 last_cut=cuts[-1]['offset']+cuts[-1]['length']
                 trailing[key]={'span':cursor-last_cut,'endFrame':cursor//unit}
             base={'editRate':[clock,1],'unit':unit}
@@ -333,7 +344,7 @@ def offline_document(aaf2,p,*,bindings=False):
             # Private reference bindings follow the exact first-use order of
             # source keys. Expose none unless every reference in both lanes
             # qualifies. Keep the existing single-source dict wire shape.
-            if (bindings and not paired_stereo and all(
+            if (bindings and not audio_only and not paired_stereo and all(
                 all(type(slot) is int and 0<slot<=65535 for slot in (source['slot'],source['sourceSlot']))
                 and all(source[k].startswith('urn:smpte:umid:060a2b34.') for k in ('id','sourceMob'))
                 for source in sources.values())):
@@ -360,6 +371,7 @@ def offline_document(aaf2,p,*,bindings=False):
         start=bounded(stamp.start)
         check(start+ending<=86400*fps)
         return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
+                **({'audioOnly':True} if audio_only else {}),
                 **({'compositionStartFrame':start} if start else {}),
                 **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
                 **({'directSourceClipLanes':direct} if direct else {}),

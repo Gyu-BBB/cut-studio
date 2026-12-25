@@ -36,3 +36,17 @@ for(const mutate of [r=>r.tracks.video.cuts.push({offset:0,sourceStart:0,length:
  const bad=report();mutate(bad);assert.throws(()=>csv(bad),/structure/);
 }
 console.log('AAF timing CSV: eight exact rows, >4/paired/overlap/source overrun refused');
+
+function audioOnly(){return {mode:'offline-cuts',audioOnly:true,fps:25,length:12,revision:digest,compositionStartFrame:375,
+ tracks:{audio:{editRate:[48000,1],unit:1920,sourceTotal:48000,cuts:[
+ {offset:3840,sourceStart:7680,length:5760},{offset:15360,sourceStart:19200,length:7680}]}}};}
+const only=csv(audioOnly()).trimEnd().split('\r\n').map(r=>r.split(','));
+assert.equal(only.length,3);
+assert.deepEqual(only.slice(1).map(r=>[r[0],...r.slice(4,10).map(Number)]),[
+ ['audio',3840,9600,7680,13440,5760,48000],['audio',15360,23040,19200,26880,7680,48000]]);
+for(const mutate of [r=>delete r.audioOnly,r=>r.audioOnly=false,r=>r.fps=30,r=>r.tracks.video={},
+ r=>r.tracks.audio.cuts[0].sourceStart++,r=>r.tracks.audio.cuts[0].linearGainPpm=500000,
+ r=>r.tracks.audio.pairedStereo=true,r=>r.tracks.audio.cuts.push(r.tracks.audio.cuts[0])]){
+ const bad=audioOnly();mutate(bad);assert.throws(()=>csv(bad),/structure/);
+}
+console.log('AAF audio-only timing CSV: two exact sample rows, no picture, unsupported variants refused');
