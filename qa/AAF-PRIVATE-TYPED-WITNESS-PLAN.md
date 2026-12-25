@@ -128,3 +128,43 @@ policy compilation, actual typed acceptance, worker/host/media/SDK
 execution or deployment is claimed. The 0.177-based AAF slot/descriptor
 source candidate remains held until a separately authorized guarded
 typed witness is completed. No feature-completion count change.
+
+## Separate static staging implementation (source candidate)
+
+`offline_aaf_private_stage.py` and the fixed
+`qa/offline_aaf_isolated_launcher.py` now implement only this exact
+package prerequisite. No generic distribution resolver or SDK installation.
+The immutable canonical source-root string SHA256 is
+`79b6d893e5ca25d6395b32c2e8bfd8a72f745d0960f58b9f2bef6df300fb9d37`;
+the deterministic canonical 36-file plan SHA256 computed solely from the
+pinned RECORD is
+`47fef1464e53094482fd01ffb380c182bd8b3304ed0a4e5808715fd67d884989`.
+The source path itself is not returned by the plan or receipt.
+Recheck the exact selected package and distribution inventories (including
+excluded cache files) and all hashed source rows, canonical plan and
+exact staged selection. Use existing no-follow FD-relative file reads,
+private write-at and exclusive Darwin publication; reject hardlinks,
+symlinks, unexpected directories/files, wrong roots, wrong pins and
+pre-existing destinations. Recheck original byte/stamp inventory before
+and after publication. The receipt cannot establish execution readiness.
+
+Only after separate actual approval and quiet resource verification,
+the trusted isolated static launcher may be invoked with the exact
+canonical source path and owner-private manifest. This is not an actual
+typed execution command. Plan emits canonical bytes; any operator
+file used to hold it must be 0600 (no trailing newline). Stage destination
+is exactly `pyaaf2-static` beneath a newly existing canonical mode-0700
+owner-private `/private/tmp/cut-aaf-private-package.<id>` parent; no existing
+destination can be overwritten.
+
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_aaf_isolated_launcher.py plan EXACT_SOURCE --approve-pinned-source-read
+
+    /opt/homebrew/bin/python3 -I -S -B /canonical/disposable-worktree/qa/offline_aaf_isolated_launcher.py stage EXACT_SOURCE REVIEWED_PLAN_JSON 47fef1464e53094482fd01ffb380c182bd8b3304ed0a4e5808715fd67d884989 EXACT_PRIVATE_DESTINATION --approve-private-aaf-copy
+
+Four compact tests passed on inert synthetic bytes only, with mock
+source-root, private output and startup boundaries and mocked exclusive
+publication. Tests prove static exact receipt and changed staged bytes
+refusal, unexpected source inventory/links/content refusal, wrong
+approval/digest/roots and existing output refusal, no retry on simulated
+publication failure, source mutation refusal before publication. No actual
+launcher, installed package copy or native rename was executed.
