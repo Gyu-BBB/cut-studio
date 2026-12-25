@@ -1,6 +1,8 @@
 # MOGRT native data-level witness candidate
 
-Source-only additional QA for held source 94bf392205b5f88e9cd5ca663498aba709e71d4d.
+Source-only additional QA on public 0.171.0 b7b4cc3d9e0c7a8d339291252c18ab054897e14c
+plus the isolated native sequence feature. The held browser and SDK branches
+are not included; the generated manifest is self-contained.
 This is **not** a substitute for the blocked browser acceptance, not an
 alternate weaker retry, and not a release or feature-complete claim.
 

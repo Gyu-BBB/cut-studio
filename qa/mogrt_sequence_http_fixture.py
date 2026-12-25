@@ -151,10 +151,23 @@ SWATCH='#e68033'
 ROUTE='/api/exchange/mogrt/inspect'
 
 
+def manifest():
+    # Independent fixed fixture declaration; no held browser harness import.
+    def loc(text):return {'strDB':[{'localeString':'en_US','str':text}]}
+    return {'authorApp':'aefx','apiVersion':'1.7','capsuleName':'Owned synthetic titles',
+            'clientControls':[
+                {'type':6,'id':'first','uiName':loc('First'),'value':loc('First line\r\n두 번째 줄')},
+                {'type':10,'id':'unsupported','uiName':loc('Replace Media'),'value':{'private':'never-opened'}},
+                {'type':6,'id':'second','uiName':loc('Second'),'value':loc('Unselected title')},
+                {'type':4,'id':'color','uiName':loc('Known swatch'),'value':[.9,.5,.2,1]},
+                {'type':6,'id':'third','uiName':loc('Third'),'value':loc('Third title')}],
+            'usedFontsLocalized':{'en_US':['Unavailable synthetic font']},
+            'usedEffects':['Unused effect'],'usedFileTypes':['.csv'],'usedCompRenderers':['Unused renderer']}
+
+
 def archive():
     """Corrupt only inert opaque payload's bytes, leave directory and definition valid."""
     import io,zipfile,struct
-    from qa.mogrt_sequence_owned_server import manifest
     buffer=io.BytesIO()
     sentinel=b'owned inert sentinel cannot be decoded as Adobe data'
     with zipfile.ZipFile(buffer,'w',zipfile.ZIP_STORED) as z:
