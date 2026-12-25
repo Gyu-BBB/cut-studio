@@ -154,8 +154,18 @@
   function nestedFolderMovePlan(project,folderId,direction){
     if(!project||typeof project!=='object'||project.stillWorkingColor||project.trackAdjustment||project.trackColorAdjustment||
       !Number.isInteger(project.width)||!Number.isInteger(project.height)||project.width<1||project.height<1)return null;
-    const tracks=project.tracks,clips=project.clips;
-    if(!Array.isArray(tracks)||!Array.isArray(clips)||![-1,1].includes(direction)||
+    const allTracks=project.tracks,clips=project.clips;
+    if(!Array.isArray(allTracks)||!Array.isArray(clips)||![-1,1].includes(direction)||
+      allTracks.some(t=>!t||typeof t.id!=='string'||!t.id)||new Set(allTracks.map(t=>t.id)).size!==allTracks.length)return null;
+    // The actual PSD importer appends layers to a project's empty tracks.
+    // Leave those tracks in their exact slots; only the contiguous PSD block
+    // can move. Reject other active/incompatible tracks, even outside it.
+    const blockStart=allTracks.findIndex(nestedPsdTrack);
+    if(blockStart<0)return null;
+    let blockEnd=blockStart;while(blockEnd<allTracks.length&&nestedPsdTrack(allTracks[blockEnd]))blockEnd++;
+    const tracks=allTracks.slice(blockStart,blockEnd);
+    if(allTracks.some((t,i)=>(i<blockStart||i>=blockEnd)&&(t.psdRaster||clips.some(c=>c?.trackId===t.id))))return null;
+    if(
       tracks.length<3||tracks.length>5||clips.length!==tracks.length||
       tracks.some(t=>!t||typeof t.id!=='string'||!t.id)||
       clips.some(c=>!c||typeof c.id!=='string'||!c.id)||
@@ -214,7 +224,8 @@
     const reordered=direction===1?
       [...tracks.slice(0,first),...tracks.slice(left,right),...tracks.slice(first,end),...tracks.slice(right)]:
       [...tracks.slice(0,left),...tracks.slice(first,end),...tracks.slice(left,right),...tracks.slice(end)];
-    return reordered.length===tracks.length&&reordered[0]===tracks[0]&&nestedTrackLayoutOK(reordered)?reordered:null;
+    return reordered.length===tracks.length&&reordered[0]===tracks[0]&&nestedTrackLayoutOK(reordered)?
+      [...allTracks.slice(0,blockStart),...reordered,...allTracks.slice(blockEnd)]:null;
   }
   const layerDialog=$('layers-overlay');
   const layerSelection=new Set();
