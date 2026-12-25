@@ -163,10 +163,10 @@ def inventory(data):
 
 W,H=1280,720
 P=W*H
-RENAME='편집 그룹'
-OUTER=('Outer',False)
-INNER=('Inner',True)
-NAMES=('Base','Outer lower','Inner leaf','Outer upper')
+RENAME='편집 그룹 / 수정: 01'
+OUTER=('Outer: / Group',False)
+INNER=('.Inner',True)
+NAMES=('Subject: 01','.Background','...','A/B\\C')
 OPS=(255,191,223,128)
 PATHS=((),(OUTER,),(OUTER,INNER),(OUTER,))
 
@@ -253,7 +253,7 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
     leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
     def boundary():return make('Boundary',(0,0,0,0),b'',255,3)
     def folder(name,closed):return make(name,(0,0,0,0),b'',255,2 if closed else 1)
-    records=[leaves[0],boundary(),leaves[1],boundary(),leaves[2],folder('Inner',True),leaves[3],folder(outer,False)]
+    records=[leaves[0],boundary(),leaves[1],boundary(),leaves[2],folder(INNER[0],True),leaves[3],folder(outer,False)]
     if invalid=='unclosed':records.pop()
     if invalid=='thirdDepth':records.insert(4,boundary());records.insert(6,folder('Deep',False))
     layer=struct.pack('>h',len(records))+b''.join(r for r,_ in records)+b''.join(p for _,p in records)
@@ -343,7 +343,7 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
         else:
             l=t=sw=sh=0;op=255;flag=24
             marker={'boundary':3,'inner':2,'outer':1}[item]
-            name={'boundary':'</Layer group>','inner':'Inner','outer':RENAME if renamed else 'Outer'}[item]
+            name={'boundary':'</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
         assert unpack('iiiiH')==(t,l,t+sh,l+sw,4)
         assert [unpack('hI') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
         assert unpack('4s4sBBBB')==(b'8BIM',b'norm',op,0,flag,0)
@@ -423,12 +423,19 @@ def fixture(directory):
         for case in ('wrong','concealed','opaque','unclosed','thirdDepth','untagged'):
             denied=api.post(route,build(invalid=case),422)
             assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
-        for case in ('alias','folderAlias','crop','opacity','legacy'):
+        for case in ('alias','folderAlias','crop','opacity','legacy','reopened'):
             p=project(created,layers)
             if case=='alias':p['clips'][2]['assetId']=p['clips'][1]['assetId']
             elif case=='folderAlias':p['tracks'][3]['psdRaster']['folderPath'][1]['id']=p['tracks'][3]['psdRaster']['folderPath'][0]['id']
             elif case=='crop':p['tracks'][3]['psdRaster']['bounds'][2]-=1
             elif case=='opacity':p['clips'][3]['opacity']=1
+            elif case=='reopened':
+                # Adjacent ordinary paint-order swap splits the outer
+                # group around its loose base. Native save and export
+                # both refuse; UI controls are verified separately only.
+                p['tracks'][1],p['tracks'][2]=p['tracks'][2],p['tracks'][1]
+                denied=api.post('/api/save',p,400)
+                assert denied['error'] and inventory(data)==saved
             denied=api.post('/api/psd/export-folders' if case=='legacy' else out,dict(project=p,frame=1),400)
             assert denied['error'] and inventory(data)==saved
         assert exact_pixels(data/'media',layers)==ids

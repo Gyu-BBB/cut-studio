@@ -3,9 +3,10 @@
 Use **Import nested PSD folders** with an otherwise empty matching canvas, then the
 Layers panel to view the outer/inner folder path and rename a folder (all members
 change together). **Nested folder PSD** exports the eligible selected frame.
-The project save retains each raster's original bounds and ordered folderPath
+The project save retains each raster's exact printable leaf label, original bounds and ordered folderPath
 with stable local IDs, name and open/closed state. A folder ID cannot reopen in a
-later disjoint track range or alias another parent. The legacy one-level folder
+later disjoint track range or alias another parent. The Track Settings
+controls block reorders that would split a folder before changing the timeline. The legacy one-level folder
 export explicitly refuses nested metadata. Duplicating nested tracks is disabled
 until group duplication semantics are implemented.
 
@@ -34,7 +35,8 @@ app), from the exact disposable worktree:
 
 The witness independently authors a 720p nested hierarchy, compares every
 registered PNG pixel, source crop/alpha/geometry and full merged RGB, saves and
-reopens two project-data versions (original and renamed outer folder), checks
+reopens two project-data versions (original and renamed outer folder),
+retains punctuation in all leaf and folder labels, checks
 actual native PSD output with a separate parser, reimports the renamed PSD, and
-checks refused inputs/exports against the unchanged private inventory. Rename
-in this proof is via project data, not an exercised browser control.
+checks refused inputs/exports against the unchanged private inventory. Rename and a refused disjoint folder reorder
+in this proof are via project data, not an exercised browser control.

@@ -19,7 +19,9 @@ class GuardedNestedFolders(unittest.TestCase):
         self.assertEqual(guard.diagnostic(good())['proof'],guard.EXPECTED)
         for f in ('browserVerified','renderVerified','adobeHostVerified','mcpVerified'):
             self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,f:True}))['proof'])
-        self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,'nestedRenameViaProjectDataOnly':False}))['proof'])
+        for f in ('nestedRenameViaProjectDataOnly','punctuationFolderLabelsExact','disjointReopenSaveRefused'):
+            self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,f:False}))['proof'])
+        self.assertIsNone(guard.diagnostic(good({**guard.EXPECTED,'punctuationLeafLabelsExact':3}))['proof'])
         self.assertIsNone(guard.diagnostic(good().replace(guard.PREFIX+'reexport\n',''))['proof'])
         owned=Path('/private/tmp/psd-nested-folders-http-owned-mock')
         self.assertEqual(guard.command(owned),[guard.MAC,'-p',guard.FILTER,guard.PY,'-I','-B',
@@ -32,10 +34,11 @@ class GuardedNestedFolders(unittest.TestCase):
         w,h=32,24
         body=witness.build(w,h)
         _,_,rows=native.read(body,4,(str(w),str(h)))
+        self.assertEqual(tuple(r['name'] for r in rows),witness.NAMES)
         for renamed in (False,True):
             for row in rows:
                 for node in row['folderPath']:
-                    if node['name']=='Outer':node['name']=witness.RENAME if renamed else 'Outer'
+                    if node['name']==witness.OUTER[0]:node['name']=witness.RENAME if renamed else witness.OUTER[0]
             out=io.BytesIO();native.write(out,w,h,rows);raw=out.getvalue()
             self.assertEqual(witness.exact_export(raw,w=w,h=h,renamed=renamed),len(raw))
             self.assertEqual(raw[-3*w*h:],body[-3*w*h:])
@@ -47,9 +50,14 @@ class GuardedNestedFolders(unittest.TestCase):
         layers=[]
         for i,(name,op,box,path) in enumerate(zip(witness.NAMES,witness.OPS,witness.bounds(witness.W,witness.H),witness.PATHS)):
             layers.append(dict(name=name,asset={'id':str(i+1)*32},opacity=op/255,
-                psdRaster={'bounds':box,'folderPath':[dict(id='outer' if f[0]=='Outer' else 'inner',name=f[0],closed=f[1]) for f in path]}))
+                psdRaster={'bounds':box,'folderPath':[dict(id='outer' if f[0]==witness.OUTER[0] else 'inner',name=f[0],closed=f[1]) for f in path]}))
         p=witness.project('a'*32,layers,True)
         self.assertEqual(witness.exact_graph(p,layers,renamed=True),('outer','inner'))
+        self.assertEqual(tuple(t['name'] for t in p['tracks'][1:]),witness.NAMES)
+        bad=copy.deepcopy(p);bad['tracks'][1],bad['tracks'][2]=bad['tracks'][2],bad['tracks'][1]
+        from psd_folder_spec import validate_nested_tracks
+        with self.assertRaises(ValueError):validate_nested_tracks(bad['tracks'])
+        self.assertEqual(guard.EXPECTED['invalidExportRefused'],6)
         for field,val in (('name','wrong'),('id','outer'),('closed',False)):
             altered=copy.deepcopy(p);altered['tracks'][3]['psdRaster']['folderPath'][1][field]=val
             with self.assertRaises(AssertionError):witness.exact_graph(altered,layers,renamed=True)

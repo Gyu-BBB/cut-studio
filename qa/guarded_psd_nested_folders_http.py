@@ -25,7 +25,8 @@ EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExp
           'registeredPngPixelsExact':3686400,'storedSourceRasterPixelsExact':1068800,'storedMergedRgbExact':921600,
           'reexportSourcePlanesExact':True,'exactNestedFolderPaths':True,'exactFolderClosedState':True,
           'editedFolderNameAcrossMembersExact':True,'nestedRenameViaProjectDataOnly':True,
-          'nativeReimportExact':True,'changedInputRefused':True,'invalidImportRefused':6,'invalidExportRefused':5,
+          'nativeReimportExact':True,'changedInputRefused':True,'invalidImportRefused':6,'invalidExportRefused':6,
+          'punctuationLeafLabelsExact':4,'punctuationFolderLabelsExact':True,'disjointReopenSaveRefused':True,
           'refusalsUnchanged':True,'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,
           'ownedServerCleanup':True,'syntheticStillsOnly':True,
           'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
