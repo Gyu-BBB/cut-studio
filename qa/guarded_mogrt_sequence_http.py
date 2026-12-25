@@ -21,7 +21,7 @@ PY='/opt/homebrew/bin/python3'
 PREFIX='MOGRT_SEQUENCE HTTP stage: '
 MATCH='MOGRT_SEQUENCE HTTP mismatch: '
 PROOF='MOGRT_SEQUENCE HTTP proof: '
-PRODUCT_PINS={'server.py':'68b6ecf81498f667db9ccb7a50d9f211b665775cfa3c089d8814d8fcef351575',
+PRODUCT_PINS={'server.py':'898d12d9a1dfd0eb6b029db4d34caf190780d0d70846e1092eec327974b6401c',
               'static/mogrt-inspect.js':'a6db8ba2168052f6039b0bcc95f1bb4c44e8918c96fe956bf7edb92737255302',
               'mogrt_inspect.py':'4ed6224f3b682fe6fedb0d87ae3c77abda289ac0a77892e7a8165c271bdaf015'}
 STAGES=('policy','server','preview','node-plan','native','refusals','cleanup','accepted')
