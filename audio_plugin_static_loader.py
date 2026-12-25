@@ -126,7 +126,7 @@ def declarations(fd, size):
     return kind, tuple(deps)
 
 
-def _resolve(loader, dependency, known):
+def _resolve(loader, dependency, known, directories):
     """Reuse the offline verifier's lexical @loader_path and system-root rules."""
     if dependency.startswith('/'):
         need(dependency == os.path.normpath(dependency)
@@ -139,15 +139,33 @@ def _resolve(loader, dependency, known):
         path = local_path(dependency, ROOT / loader, ROOT / 'unused-host')
     except ValueError:
         raise StaticLoaderFault('AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY') from None
-    need(path.is_relative_to(ROOT), 'AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY')
-    dest = path.relative_to(ROOT).as_posix()
+    # A normalized endpoint alone is insufficient: the real loader must
+    # traverse every raw intermediate component, and cannot leave the
+    # selected package then reenter it. All directory evidence comes from the
+    # same approved inventory, never a filesystem lookup of the dependency.
+    parts = loader.split('/')[:-1]
+    need(all('/'.join(parts[:i]) in directories for i in range(len(parts) + 1)),
+         'AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY')
+    raw = dependency[len('@loader_path/'):].split('/')
+    for i, part in enumerate(raw):
+        need(bool(part), 'AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY')
+        if part == '..':
+            need(bool(parts), 'AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY')
+            parts.pop()
+        elif part != '.':
+            parts.append(part)
+        if i < len(raw) - 1:
+            need('/'.join(parts) in directories, 'AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY')
+    dest = '/'.join(parts)
+    need(path.is_relative_to(ROOT) and path == ROOT / dest,
+         'AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY')
     need(dest in known, 'AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY')
     return dest
 
 
-def graph(main, binaries):
+def graph(main, binaries, directories):
     """Pure declared closure of all pinned binary inventory members."""
-    need(main in binaries and len(binaries) > 0)
+    need(main in binaries and len(binaries) > 0 and '' in directories)
     visited = set(); active = set(); edges = set(); system = set()
     def visit(name):
         if name in active:
@@ -158,7 +176,7 @@ def graph(main, binaries):
         kind, deps = binaries[name]
         need(name == main or kind == 6, 'AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY')
         for dep in deps:
-            dest = _resolve(name, dep, binaries)
+            dest = _resolve(name, dep, binaries, directories)
             if dest is None:
                 system.add((name, dep))
             else:
@@ -214,7 +232,8 @@ def audit_selected(bundlefd, records, stamps, kind):
             need(selection.digest_bytes(fd, os.fstat(fd)) == record['sha256'],
                  'AUDIO_STATIC_LOADER_CHANGED')
             binaries[path] = declarations(fd, record['bytes'])
-    stats = graph(main, binaries)
+    directories = {r['path'] for r in records if r['kind'] == 'dir'}
+    stats = graph(main, binaries, directories)
     return {'schema': SCHEMA, **stats, 'declaredArm64DependencyClosureMatched': True,
             'runtimeDependenciesVerified': False, 'dynamicLoadingVerified': False,
             'hostContextVerified': False, 'signatureVerified': False, 'workerExecuted': False,

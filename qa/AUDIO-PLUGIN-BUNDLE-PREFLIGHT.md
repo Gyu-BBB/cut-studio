@@ -164,7 +164,10 @@ then requires the selected generic ARM64 slice's bounded load-command table
 to use known framed declarations. It reads no actual declared dependency
 path outside the selected bundle. Only the existing system-root path
 declarations and a uniquely pinned bundle-local `@loader_path` dependency
-graph are supported. Every recognized Mach-O member must be reached from the
+graph are supported. Each raw intermediate component must be an existing
+pinned directory; a normalized endpoint cannot hide a missing directory,
+non-directory intermediate or temporary package escape/reentry. Every
+recognized Mach-O member must be reached from the
 main image; missing/nonbinary targets, cycles, additional images, `LC_RPATH`,
 `@rpath`, `@executable_path`, external or escaping paths, unexpected commands,
 alternate dylib command flags, non-generic ARM64 and inconsistent fat-slice

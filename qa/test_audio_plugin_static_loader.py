@@ -144,6 +144,26 @@ class StaticLoaderTest(unittest.TestCase):
             self.main.write_bytes(binary((struct.pack('<II',cmd,8),)))
             self.assert_block(code)
 
+    def test_raw_loader_components_require_pinned_directories_without_escape_reentry(self):
+        self.local()
+        # These names formerly normalized to the exact approved library but
+        # a missing/non-directory intermediate is not traversable.
+        for path, code in (
+            ('@loader_path/../Frameworks/nonexistent/../Helper.dylib','AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY'),
+            ('@loader_path/../Frameworks/Helper.dylib/../Helper.dylib','AUDIO_STATIC_LOADER_UNMATCHED_DEPENDENCY'),
+            ('@loader_path/../../../__cut_studio_bound_plugin__/Contents/Frameworks/Helper.dylib',
+             'AUDIO_STATIC_LOADER_EXTERNAL_DEPENDENCY')):
+            with self.subTest(path=path):
+                self.main.write_bytes(binary((dylib(0xc,path),)))
+                self.assert_block(code)
+        # A real pinned directory can legitimately be traversed and exited.
+        (self.support.parent / 'Nested').mkdir(mode=0o700)
+        for path in (LOCAL, '@loader_path/../Frameworks/Nested/../Helper.dylib',
+                     '@loader_path/../Frameworks/./Helper.dylib'):
+            with self.subTest(path=path):
+                self.main.write_bytes(binary((dylib(0xc,path),)))
+                self.assertEqual(self.store().assess_static_loader(TOKEN)['bundleLocalLoadEdges'],1)
+
     def test_missing_nonbinary_dependency_and_unreached_binary(self):
         self.local()
         self.support.write_bytes(b'not a Mach-O binary')
