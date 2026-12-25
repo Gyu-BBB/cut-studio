@@ -28,7 +28,7 @@ FRAMES=24000
 RATE=48000
 ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-migration/copy'}
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
-ALLOWLIST_SHA='42d9901ade3331492a2612f07b25056d431485ddc39dde40907a385fde48fbbd'
+ALLOWLIST_SHA='314bfa6097b891db46954bbadb14d4cf2da1b2afea5ddab39004509b918f82b1'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
 MAC_CF_ENV='__CF_USER_TEXT_ENCODING'
 
