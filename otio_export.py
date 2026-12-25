@@ -9,6 +9,7 @@ FX='OTIO에서 효과·크기·위치·마커·범위 또는 트랙 설정을 �
 MEDIA='OTIO는 프로젝트와 해상도·정수 FPS가 같은 무음 로컬 MP4/MOV 원본만 지원해요.'
 INTERVAL='OTIO에서 컷이 겹치거나 소스 프레임 범위를 넘을 수 없어요.'
 ORIGIN='OTIO 시퀀스 시작 프레임은 같은 날의 24/25/30fps 정수 논드롭 범위만 보존할 수 있어요.'
+BINDING='시작 타임코드와 AAF 원본 식별자가 함께 있는 프로젝트는 이 OTIO 형식에 정확히 보존할 수 없어요.'
 PLAIN_KEYS={'id','trackId','kind','start','duration','sourceIn','assetId'}
 DEFAULTS={
     'x':.5,'y':.5,'opacity':1,'scale':1,'rotation':0,'brightness':0,'volume':1,
@@ -40,9 +41,14 @@ def _origin(project, duration):
     # Match the native sequence-clock contract shared with FCP7/AAF. A nonzero
     # global_start_time is metadata; it never shifts timeline/trim ranges.
     try:
-        return _project_origin(project,duration)
+        origin=_project_origin(project,duration)
     except ValueError:
         raise ValueError(ORIGIN) from None
+    if origin and 'aafReferenceBinding' in project:
+        # A native AAF binding may refer to an unused audio asset. OTIO only
+        # represents file URLs, not those authored material/source identities.
+        raise ValueError(BINDING)
+    return origin
 
 
 def _source(asset,path,probe,fps,width,height):

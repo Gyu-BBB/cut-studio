@@ -64,8 +64,11 @@ native `aafTimecode` sequence-origin field (the same field used by FCP7 XML).
 The cut positions, gaps and source trims remain relative; the origin is not
 added to the record or media ranges. A start or sequence end beyond the same
 24-hour interval, fractional/mismatched frame rates, invalid marker fields
-or loss of the marker during native validation is refused. Zero, omitted and
-null start values retain the existing zero-based behavior. The confirmation
+or loss of the marker during native validation is refused. Nonzero-origin
+projects that also retain AAF material/source bindings are refused before
+media lookup (including unavailable bindings that native normalization might
+otherwise discard). Zero, omitted and null start values retain the existing
+zero-based behavior. The confirmation
 shows the retained non-drop sequence clock where present.
 
 Data-only tests use an independently authored OTIO-shaped synthetic input,

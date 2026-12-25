@@ -168,6 +168,47 @@ class OtioOrigin(unittest.TestCase):
             self.assertEqual(inspector.call_count,4)
         self.assertEqual(p['aafTimecode'],{'fps':fps,'startFrame':origin})
 
+    def test_nonzero_origin_with_aaf_source_binding_cannot_be_silently_lost(self):
+        import server
+        fps=25;assets=sources(fps)
+        assets['a'][0]['rgbVideoSource']={'fps':fps,'frames':120}
+        assets['s']=({'id':'s','type':'audio','name':'s.wav','hasAudio':True,
+                      'duration':4.8,'width':0,'height':0,'aafMonoSource':True,
+                      'aafPcmSource':{'samples':230400}},
+                     Path('/CUT-OTIO-SYNTHETIC-NEVER-OPEN/s.wav'))
+        def umid(n):return 'urn:smpte:umid:060a2b34'+'.00000000'*6+f'.{n:08x}'
+        binding={kind:{'assetId':aid,'span':span,'masterId':umid(n),'sourceId':umid(n+1),
+                       'masterSlot':1,'sourceSlot':1}
+                 for kind,aid,span,n in (('video','a',120,1),('audio','s',230400,3))}
+        native=lambda d:server.validate(d,isolated_assets=assets)
+        probe=fake_probe(fps,assets)
+        p=otio_import.preview(payload(independent_wire(fps,90),fps),assets.__getitem__,probe,native)['project']
+        p['assets'].append({'id':'s'});p['aafReferenceBinding']=binding
+        p=native(p)
+        self.assertEqual(p['aafReferenceBinding'],binding)
+        read,probe=Mock(),Mock()
+        with self.assertRaisesRegex(ValueError,otio_export.BINDING):
+            otio_export.export_otio(p,read,probe)
+        read.assert_not_called();probe.assert_not_called()
+        absent=copy.deepcopy(p)
+        absent['assets']=[a for a in absent['assets'] if a['id']!='s']
+        self.assertNotIn('aafReferenceBinding',native(absent))
+        for raw in (p,absent):
+            with self.subTest(available=raw is p),patch.object(server,'read_asset') as lookup,patch.object(
+                    server,'inspect_fcpxml_asset') as inspector:
+                with self.assertRaisesRegex(ValueError,otio_export.BINDING):
+                    server.run_exchange_export('otio',raw)
+                self.assertEqual(exchange_preflight.check({'format':'otio','project':raw},server.run_exchange_export),
+                                 {'status':'blocked','format':'otio','issue':otio_export.BINDING})
+                lookup.assert_not_called();inspector.assert_not_called()
+        # Legacy zero-origin route remains unchanged; this new refusal is
+        # scoped to the newly admitted nonzero marker, not all AAF projects.
+        zero=copy.deepcopy(p);zero.pop('aafTimecode')
+        with patch.object(server,'read_asset',side_effect=assets.__getitem__),patch.object(
+                server,'inspect_fcpxml_asset',side_effect=lambda path,deadline:fake_probe(fps,assets)(path)):
+            self.assertEqual(json.loads(server.run_exchange_export('otio',zero)['otio'])['global_start_time'],
+                             wire_time(0,fps))
+
     def test_existing_unsupported_track_effect_trailing_gap_not_admitted(self):
         fps=25
         for mutation in ('effect','two tracks','trailing gap'):
