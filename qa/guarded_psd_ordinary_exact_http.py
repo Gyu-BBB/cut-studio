@@ -28,6 +28,8 @@ EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExp
           'editedOpacityExportExact':True,'nativeReimportExact':True,'changedInputRefused':True,
           'punctuationTrackLabelsExact':3,'editedTrackLabelsExact':True,'invalidLabelSaveRefused':True,
           'invalidImportRefused':8,'invalidExportRefused':5,'refusalsUnchanged':True,
+          'rgbOnlyBasePreviewModes':3,'rgbOnlyBaseMixedRegistrationExact':True,
+          'rgbOnlyBaseExplicitAlphaExportReimportExact':True,'rgbOnlyBaseMalformedRefused':4,
           'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,'ownedServerCleanup':True,
           'syntheticStillsOnly':True,'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
 

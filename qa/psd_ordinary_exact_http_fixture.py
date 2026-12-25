@@ -271,25 +271,32 @@ def stream(rows,rle,variant=None):
 
 
 CASES=('rowLength','zero','overflow','literalTruncated','trailing','zip','mergedLength','badMerged')
+RGB_CASES=('rgbOnlyUpper','rgbBaseCropped','rgbBaseFractional','badMerged')
+RGB_MODES=('raw','rle','mixed')
 
 
-def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False):
+def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False,rgb_only_base=False):
     import psd_icc
     sources=pixels(w,h);rects=bounds(w,h);rgb=merged(w,h,op)
     if invalid=='badMerged':rgb=bytes([rgb[0]^1])+rgb[1:]
     entries=[]
     for i in range(3,-1,-1):
         l,t,sw,sh=rects[i];planes=[]
-        for j,key in enumerate((0,1,2,-1)):
+        authored_width=sw
+        if i==0 and invalid=='rgbBaseCropped':sw-=1
+        rgb_only=rgb_only_base and i==0 or invalid=='rgbOnlyUpper' and i==2
+        keys=(0,1,2) if rgb_only else (0,1,2,-1)
+        for j,key in enumerate(keys):
             data=sources[i][j::4]
-            rows=[data[y*sw:(y+1)*sw] for y in range(sh)]
+            rows=[data[y*authored_width:y*authored_width+sw] for y in range(sh)]
             rle=mode=='rle' or mode=='mixed' and (i+j)%2==0
             bad=invalid if i==2 and j==0 and invalid in CASES[:6] else None
             planes.append((key,stream(rows,rle,bad)))
         label=('Different base' if changed and i==0 else NAMES[i]).encode('ascii')
         extra=bytes(8)+bytes([len(label)])+label+bytes((-(len(label)+1))%4)
-        rec=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)
-        entries.append((rec+b'8BIMnorm'+bytes((op[i],0,0,0))+section(extra),b''.join(p for _,p in planes)))
+        rec=struct.pack('>iiiiH',t,l,t+sh,l+sw,len(keys))+b''.join(struct.pack('>hI',k,len(p)) for k,p in planes)
+        opacity=191 if i==0 and invalid=='rgbBaseFractional' else op[i]
+        entries.append((rec+b'8BIMnorm'+bytes((opacity,0,0,0))+section(extra),b''.join(p for _,p in planes)))
     info=struct.pack('>h',4)+b''.join(r for r,_ in entries)+b''.join(p for _,p in entries)
     info+=bytes(len(info)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
@@ -302,7 +309,7 @@ def build(w=W,h=H,*,mode='mixed',op=OPS,invalid=None,changed=False):
         section(section(info)+bytes(4))+comp)
 
 
-def inspect_input(raw):
+def inspect_input(raw,*,rgb_only_base=False):
     # Independently inspect record order, compression codes & table locations,
     # so acceptance cannot mistakenly exercise only uncompressed input.
     f=memoryview(raw);pos=26
@@ -313,9 +320,11 @@ def inspect_input(raw):
     assert unpack('I')==(0,);take(unpack('I')[0])
     outer=unpack('I')[0];end=pos+outer;length=unpack('I')[0];info_end=pos+length
     assert unpack('h')==(4,);layouts=[];rects=[]
-    for _ in range(4):
-        t,l,b,r,n=unpack('iiiiH');assert n==4;rects.append((l,t,r-l,b-t))
-        layouts.append([unpack('hI') for _ in range(n)])
+    for index in range(4):
+        t,l,b,r,n=unpack('iiiiH');assert n==(3 if rgb_only_base and index==3 else 4);rects.append((l,t,r-l,b-t))
+        layout=[unpack('hI') for _ in range(n)]
+        assert [k for k,_ in layout]==([0,1,2] if n==3 else [0,1,2,-1])
+        layouts.append(layout)
         take(12);take(unpack('I')[0])
     codes=[]
     for layout in layouts:
@@ -407,6 +416,62 @@ def exact_export(raw,*,w=W,h=H,op=OPS):
     return len(raw)
 
 
+def rgb_preview(api,data,saved,*,w=W,h=H):
+    route='/api/psd/ordinary-exact';mixed=None;pins=set()
+    for mode in RGB_MODES:
+        body=build(w,h,mode=mode,rgb_only_base=True)
+        rects,codes,comp=inspect_input(body,rgb_only_base=True)
+        assert rects==list(reversed(bounds(w,h))) and len(codes)==15
+        assert set(codes)==({'raw':{0},'rle':{1},'mixed':{0,1}}[mode]) and comp==(0 if mode=='raw' else 1)
+        pin=digest(body);assert pin not in pins;pins.add(pin)
+        report=api.post(route,body,409)
+        assert report['report']['issues']==[dict(code='ordinary_exact_ready',level='notice')]
+        assert report['digest']==pin and inventory(data)==saved
+        if mode=='mixed':mixed=body
+    assert len(pins)==3 and mixed is not None
+    return mixed
+
+
+def rgb_refusals(api,data,saved,*,w=W,h=H):
+    route='/api/psd/ordinary-exact'
+    for case in RGB_CASES:
+        malformed=build(w,h,rgb_only_base=True,invalid=case)
+        pin=digest(malformed)
+        for approval in (None,pin):
+            denied=api.post(route,malformed,422,digest=approval)
+            assert denied['report']['issues']==[dict(code='ordinary_exact_block',level='block')]
+            assert not set(denied)&{'digest','asset','layers'}
+            assert inventory(data)==saved and digest(malformed)==pin
+    return len(RGB_CASES)
+
+
+def rgb_roundtrip(api,data,saved,body,prior_ids):
+    route='/api/psd/ordinary-exact';out='/api/psd/export-ordinary-exact';pid='e'*32
+    pin=digest(body)
+    r=api.post(route,body,201,digest=pin);assert r['mode']=='ordinary-exact'
+    layers=r['layers'];ids=exact_pixels(data/'media',layers)
+    assert set(ids).isdisjoint(prior_ids)
+    registered=inventory(data)
+    assert set(registered)==set(saved)|{'media/'+aid+ext for aid in ids for ext in ('.png','.json')}
+    assert all(registered[k]==v for k,v in saved.items())
+    p=project(pid,layers);api.post('/api/save',p);snap=inventory(data)
+    assert set(snap)==set(registered)|{'projects/'+pid+'.cutstudio.json'}
+    assert all(snap[k]==v for k,v in registered.items())
+    reopened=api.get('/api/project/'+pid)['project']
+    assert exact_graph(reopened,layers)==exact_graph(p,layers) and inventory(data)==snap
+    exported=api.post(out,dict(project=reopened,frame=1))
+    # Independent oracle requires explicit 4-channel original source
+    # planes, alpha255 base, full merged RGB, and standard RAW output.
+    assert exact_export(exported)>0 and inspect_input(exported)[1:]==([0]*16,0) and inventory(data)==snap
+    report=api.post(route,exported,409);assert report['digest']==digest(exported) and inventory(data)==snap
+    r2=api.post(route,exported,201,digest=digest(exported));assert r2['mode']=='ordinary-exact'
+    ids2=exact_pixels(data/'media',r2['layers']);assert set(ids2).isdisjoint(set(ids)|set(prior_ids))
+    final=inventory(data)
+    assert set(final)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
+    assert all(final[k]==v for k,v in snap.items()) and digest(body)==pin
+    return final
+
+
 def fixture(directory):
     owned('--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
@@ -430,6 +495,7 @@ def fixture(directory):
         assert report['report']['issues']==[dict(code='ordinary_exact_ready',level='notice')]
         assert report['digest']==sha and inventory(data)==initial
         assert api.post(route,changed,422,digest=sha)['report']['issues'][0]['level']=='block' and inventory(data)==initial
+        rgb_body=rgb_preview(api,data,initial)
         stage('native')
         r=api.post(route,body,201,digest=sha);assert r['mode']=='ordinary-exact'
         layers=r['layers'];ids=exact_pixels(data/'media',layers);registered=inventory(data)
@@ -450,7 +516,9 @@ def fixture(directory):
         ids2=exact_pixels(data/'media',r2['layers'],op=EDIT);assert set(ids).isdisjoint(ids2)
         saved=inventory(data);assert set(saved)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
         assert all(saved[k]==v for k,v in snap.items())
+        saved=rgb_roundtrip(api,data,saved,rgb_body,[*ids,*ids2])
         stage('refusals')
+        assert rgb_refusals(api,data,saved)==EXPECTED['rgbOnlyBaseMalformedRefused']
         for case in CASES:
             denied=api.post(route,build(invalid=case),422)
             assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved

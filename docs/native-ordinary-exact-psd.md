@@ -67,3 +67,19 @@ and inconsistent merged RGB. The native preview and malformed confirmed
 import entry points were exercised without registration. Actual native HTTP,
 Photoshop host and physical media acceptance remain unverified for this
 new profile.
+
+The existing guarded HTTP witness has a bounded extension: three independent
+RGB-only background sources (RAW, PackBits, mixed) must pass read-only preview
+without registry/project/output changes. **Only mixed** is confirmed and
+registered in this witness, then saved/reopened, exported to explicit four
+planes, and reimported. Its registered RGBA, alpha255, original source
+planes, geometry, and recomputed merged RGB are independently checked.
+Four malformed RGB-only cases (upper no-alpha, cropped base, fractional base,
+wrong merged RGB) must refuse both preview and correct-digest confirmation
+with persistent inventory unchanged. All previous acceptance cases remain.
+
+This keeps the existing resource, loopback, wall, process ownership and
+persistent inventory limits. RAW/RLE/mixed direct in-memory full read/write
+proof is separate; the HTTP witness must not claim RAW and RLE confirmed
+registration. Seven focused pure tests passed. Actual HTTP launch remains held
+for a separately approved quiet window, and is not Adobe host verification.
