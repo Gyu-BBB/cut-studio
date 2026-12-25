@@ -213,6 +213,26 @@
       });
     }
     if(getMatteRequest){
+      const positioned=document.createElement('button');positioned.type='button';positioned.id='psd-positioned-mask-export';viewer.append(positioned);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{positioned.textContent=en()?'Positioned bitmap mask PSD':'위치 지정 PSD 마스크 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      positioned.addEventListener('click',async()=>{
+        if(positioned.disabled)return;
+        positioned.disabled=true;
+        try{
+          const response=await fetch('/api/psd/export-positioned-mask',{method:'POST',headers:{
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-positioned-mask.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved the authored mask rectangle and outside default.':'원본 마스크 영역과 바깥쪽 기본값을 저장했어요.');
+        }catch{notify(en()?'Requires the exact positioned matte and original source geometry.':'원본 영역을 유지하는 정확한 위치 지정 매트가 필요합니다.',true);}
+        finally{positioned.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();

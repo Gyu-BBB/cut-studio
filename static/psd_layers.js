@@ -59,11 +59,15 @@
     const smartExactButton=document.createElement('button');smartExactButton.type='button';smartExactButton.id='psd-smart-exact-button';
     const smartExactInput=document.createElement('input');smartExactInput.type='file';smartExactInput.accept=input.accept;smartExactInput.hidden=true;smartExactInput.id='psd-smart-exact-input';
     const smartExactExport=document.createElement('button');smartExactExport.type='button';smartExactExport.id='psd-smart-exact-export';
+    const positionedButton=document.createElement('button');positionedButton.type='button';positionedButton.id='psd-positioned-mask-button';
+    const positionedInput=document.createElement('input');positionedInput.type='file';positionedInput.accept=input.accept;positionedInput.hidden=true;positionedInput.id='psd-positioned-mask-input';
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=normalButton.disabled=nestedButton.disabled=ordinaryButton.disabled=smartExactButton.disabled=smartExactExport.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=titleCopyButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=normalButton.disabled=nestedButton.disabled=ordinaryButton.disabled=smartExactButton.disabled=smartExactExport.disabled=positionedButton.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=titleCopyButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
+      positionedButton.textContent=en()?'Import exact positioned PSD mask':'정밀 위치 지정 PSD 마스크 가져오기';
+      positionedButton.title=en()?'Preserve authored rectangle, outside default, source alpha and opacity':'원본 마스크 영역과 바깥쪽 기본값, 소스 알파 및 불투명도를 유지합니다.';
       smartExactButton.textContent=en()?'Import exact embedded smart PNG':'정밀 내장 스마트 PNG 가져오기';
       smartExactButton.title=en()?'Exact local opaque embedded PNG identity source, no external links':'외부 링크 없는 불투명 내장 PNG 원본';
       smartExactExport.textContent=en()?'Export selected smart PNG source PSD':'선택한 스마트 PNG 원본 PSD 저장';
@@ -107,7 +111,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,titleCopyButton,titleCopyInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput,normalButton,normalInput,nestedButton,nestedInput,ordinaryButton,ordinaryInput,smartExactButton,smartExactInput,smartExactExport);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,titleCopyButton,titleCopyInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput,normalButton,normalInput,nestedButton,nestedInput,ordinaryButton,ordinaryInput,smartExactButton,smartExactInput,smartExactExport,positionedButton,positionedInput);
     const smartExactLabelOK=value=>typeof value==='string'&&value.length>=1&&value.length<=65&&
       value.trim()===value&&!/^[.]|[.]$|[\/\\:]/u.test(value)&&
       [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
@@ -304,23 +308,23 @@
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
       const ctx=getContext();
-      if(['blend-pair','folder-children','nested-folders','ordinary-exact','psb-layers','rgb16-copy','masked-blend','normal-matte','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
-      if(mode==='folder-children'&&(ctx.hasNestedPsd||ctx.hasOrdinaryExactPsd)){notify(en()?'Open a separate blank timeline for one-level PSD folders.':'한 단계 PSD 폴더는 별도의 빈 타임라인으로 가져와 주세요.',true);return;}
-      if(['normal-matte','nested-folders','ordinary-exact'].includes(mode)&&(ctx.hasAdjustment||ctx.stillWorkingColor||['nested-folders','ordinary-exact'].includes(mode)&&ctx.hasPsdRaster)){notify(en()?'Open an empty timeline without adjustments.':'조정 레이어 없는 빈 타임라인을 열어 주세요.',true);return;}
+      if(['blend-pair','folder-children','nested-folders','ordinary-exact','psb-layers','rgb16-copy','masked-blend','normal-matte','positioned-mask','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
+      if(mode==='folder-children'&&(ctx.hasNestedPsd||ctx.hasOrdinaryExactPsd||ctx.hasPositionedMask)){notify(en()?'Open a separate blank timeline for one-level PSD folders.':'한 단계 PSD 폴더는 별도의 빈 타임라인으로 가져와 주세요.',true);return;}
+      if(['normal-matte','nested-folders','ordinary-exact','positioned-mask'].includes(mode)&&(ctx.hasAdjustment||ctx.stillWorkingColor||['nested-folders','ordinary-exact','positioned-mask'].includes(mode)&&ctx.hasPsdRaster)){notify(en()?'Open an empty timeline without adjustments.':'조정 레이어 없는 빈 타임라인을 열어 주세요.',true);return;}
       if(['vector-rectangle','visible-title-copy'].includes(mode)&&(ctx.width!==1280||ctx.height!==720||ctx.hasAdjustment)){notify(en()?'Use an empty 1280 × 720 canvas without adjustments.':'조정 레이어 없는 빈 1280 × 720 캔버스를 사용하세요.',true);return;}
       const room=Math.min(16-ctx.tracks,180-ctx.clips,500-ctx.assets);
       if(mode==='invert-adjustment'&&(room<2||ctx.hasAdjustment)){notify(en()?'Open a timeline with two free tracks and no existing adjustment.':'트랙 두 개를 추가할 수 있고 기존 조정이 없는 타임라인을 열어 주세요.',true);return;}
-      if(room<(['normal-matte','nested-folders','ordinary-exact'].includes(mode)?3:mode==='visible-title-copy'?2:1)){notify(label().room,true);return;}
+      if(room<(mode==='positioned-mask'?2:['normal-matte','nested-folders','ordinary-exact','positioned-mask'].includes(mode)?3:mode==='visible-title-copy'?2:1)){notify(label().room,true);return;}
       const qhd=ctx.width===2560&&ctx.height===1440,psbMiB=qhd?32:24;
-      if(file.size>(mode==='vector-rectangle'?12:['invert-adjustment','smart-raster','smart-exact','visible-title-copy'].includes(mode)?8:['nested-folders','ordinary-exact'].includes(mode)?24:['masked-blend','normal-matte'].includes(mode)?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='vector-rectangle'?(en()?'Vector rectangle PSD is limited to 12 MiB.':'벡터 사각형 PSD는 12 MiB까지만 지원해요.'):['smart-raster','smart-exact'].includes(mode)?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):['nested-folders','ordinary-exact'].includes(mode)?(en()?'Exact layered PSD is limited to 24 MiB.':'정밀 레이어 PSD는 24 MiB까지만 지원해요.'):['masked-blend','normal-matte'].includes(mode)?(en()?'Masked blend PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
+      if(file.size>(mode==='vector-rectangle'?12:['invert-adjustment','smart-raster','smart-exact','visible-title-copy'].includes(mode)?8:['nested-folders','ordinary-exact'].includes(mode)?24:['masked-blend','normal-matte','positioned-mask'].includes(mode)?16:mode==='psb-layers'?psbMiB:mode==='rgb16-copy'?24:96)*1024**2){notify(mode==='vector-rectangle'?(en()?'Vector rectangle PSD is limited to 12 MiB.':'벡터 사각형 PSD는 12 MiB까지만 지원해요.'):['smart-raster','smart-exact'].includes(mode)?(en()?'Embedded PNG PSD is limited to 8 MiB.':'내장 PNG PSD는 8 MiB까지만 지원해요.'):mode==='psb-layers'?(en()?'This PSB layer import is limited to '+psbMiB+' MiB.':'이 PSB 레이어 가져오기는 '+psbMiB+' MiB까지만 지원해요.'):mode==='invert-adjustment'?(en()?'Adjustment PSD is limited to 8 MiB.':'조정 PSD는 8 MiB까지만 지원해요.'):['nested-folders','ordinary-exact'].includes(mode)?(en()?'Exact layered PSD is limited to 24 MiB.':'정밀 레이어 PSD는 24 MiB까지만 지원해요.'):['masked-blend','normal-matte','positioned-mask'].includes(mode)?(en()?'Masked PSD is limited to 16 MiB.':'마스크 혼합 PSD는 16 MiB까지만 지원해요.'):['psb-layers','rgb16-copy'].includes(mode)?(en()?'This layer import is limited to 24 MiB.':'이 레이어 가져오기는 24 MiB까지만 지원해요.'):label().size,true);return;}
       busy=true;refresh();notify(label().wait);
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
           (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&(mode!=='invert-adjustment'||!now.hasAdjustment&&now.tracks<=14)&&
-          (!['vector-rectangle','visible-title-copy','normal-matte','nested-folders','ordinary-exact'].includes(mode)||!now.hasAdjustment)&&
-          (!['normal-matte','nested-folders','ordinary-exact'].includes(mode)||!now.stillWorkingColor)&&(!['nested-folders','ordinary-exact'].includes(mode)||!now.hasPsdRaster)&&(mode!=='folder-children'||!now.hasNestedPsd&&!now.hasOrdinaryExactPsd)&&
-          (!['vector-rectangle','normal-matte','nested-folders','ordinary-exact','smart-exact'].includes(mode)||(now.tracks===ctx.tracks&&now.assets===ctx.assets&&now.clips===ctx.clips))&&
-          (!['blend-pair','folder-children','nested-folders','ordinary-exact','psb-layers','rgb16-copy','masked-blend','normal-matte','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy'].includes(mode)||!now.clips);};
+          (!['vector-rectangle','visible-title-copy','normal-matte','nested-folders','ordinary-exact','positioned-mask'].includes(mode)||!now.hasAdjustment)&&
+          (!['normal-matte','nested-folders','ordinary-exact','positioned-mask'].includes(mode)||!now.stillWorkingColor)&&(!['nested-folders','ordinary-exact','positioned-mask'].includes(mode)||!now.hasPsdRaster)&&(mode!=='folder-children'||!now.hasNestedPsd&&!now.hasOrdinaryExactPsd&&!now.hasPositionedMask)&&
+          (!['vector-rectangle','normal-matte','nested-folders','ordinary-exact','smart-exact','positioned-mask'].includes(mode)||(now.tracks===ctx.tracks&&now.assets===ctx.assets&&now.clips===ctx.clips))&&
+          (!['blend-pair','folder-children','nested-folders','ordinary-exact','psb-layers','rgb16-copy','masked-blend','normal-matte','positioned-mask','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx);
         if(!r){notify(label().cancelled);return;}
         if(r.mode==='changed'||!same()){notify(label().switched,true);return;}
@@ -355,6 +359,8 @@
     normalButton.addEventListener('click',()=>normalInput.click());
     normalInput.addEventListener('change',()=>selected(normalInput,'normal-matte'));
     maskInput.addEventListener('change',()=>selected(maskInput,'masked-layers'));
+    positionedButton.addEventListener('click',()=>positionedInput.click());
+    positionedInput.addEventListener('change',()=>selected(positionedInput,'positioned-mask'));
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }

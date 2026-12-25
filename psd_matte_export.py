@@ -24,6 +24,7 @@ def plan(project,frame):
         or any(c.get('transition') for c in project['clips'])):
         raise ValueError(ERROR)
     tracks={t['id']:t for t in project['tracks']}
+    if any('positionedMaskDefault' in t.get('psdRaster',{}) for t in tracks.values()):raise ValueError(ERROR)
     active=[c for c in project['clips'] if not tracks[c['trackId']]['muted'] and
             round(c['start']*fps)<=frame<round((c['start']+c['duration'])*fps)]
     if len(active)!=1 or active[0].get('trackMatte',{}).get('mode')!='alpha':

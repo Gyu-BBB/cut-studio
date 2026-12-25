@@ -11,7 +11,7 @@ def name_ok(name):
 
 
 def normalize(value,w,h):
-    if type(value) is not dict or value.keys() not in ({'bounds','folder'},{'bounds','folderPath'},{'bounds','ordinaryExact'}):
+    if type(value) is not dict or value.keys() not in ({'bounds','folder'},{'bounds','folderPath'},{'bounds','ordinaryExact'},{'bounds','positionedMaskDefault'}):
         raise ValueError(BAD)
     b=value['bounds'];f=value.get('folder')
     if type(b) is not list or len(b)!=4 or any(type(v) is not int for v in b):
@@ -19,6 +19,10 @@ def normalize(value,w,h):
     x,y,sw,sh=b
     if x<0 or y<0 or sw<1 or sh<1 or x+sw>w or y+sh>h:
         raise ValueError(BAD)
+    if 'positionedMaskDefault' in value:
+        d=value['positionedMaskDefault']
+        if type(d) is not int or d not in (0,255) or b==[0,0,w,h]:raise ValueError(BAD)
+        return {'bounds':b.copy(),'positionedMaskDefault':d}
     if 'ordinaryExact' in value:
         if value['ordinaryExact'] is not True:raise ValueError(BAD)
         return {'bounds':b.copy(),'ordinaryExact':True}
@@ -42,6 +46,8 @@ def normalize(value,w,h):
 def validate_nested_tracks(tracks):
     # Same folder ID is the same named node under the same parent. A group
     # may not disappear and then reopen later in the paint order.
+    positioned=[t for t in tracks if 'positionedMaskDefault' in t.get('psdRaster',{})]
+    if positioned and (len(positioned)!=1 or sum('psdRaster' in t for t in tracks)!=1):raise ValueError(BAD)
     ordinary=any(t.get('psdRaster',{}).get('ordinaryExact') is True for t in tracks)
     if ordinary and any('psdRaster' in t and t['psdRaster'].get('ordinaryExact') is not True for t in tracks):
         raise ValueError(BAD)
