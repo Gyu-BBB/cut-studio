@@ -3929,7 +3929,7 @@
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
       mutate(()=>project.assets.push(asset));return true;
     },
-    addLayers:(layers,pid,mode)=>{
+    addLayers:(layers,pid,mode,includeHidden=false)=>{
       if(mode==='visible-title-copy'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||
           project.tracks.length>14||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
           layers[0]?.matteAsset||layers[0]?.asset?.width!==1280||layers[0]?.asset?.height!==720||
@@ -3970,7 +3970,8 @@
       if(mode==='ordinary-exact'){
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
           project.tracks.some(t=>t.psdRaster)||layers.length<3||layers.length>5||
-          !layers.every(l=>l?.visible===true&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
+          typeof includeHidden!=='boolean'||layers[0]?.visible!==true||layers.filter(l=>l?.visible===false).length!==Number(includeHidden)||
+          !layers.every(l=>typeof l?.visible==='boolean'&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
             Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10&&l.asset?.width===project.width&&l.asset?.height===project.height&&
             l.psdRaster?.ordinaryExact===true&&Array.isArray(l.psdRaster.bounds)&&l.psdRaster.bounds.length===4&&
             l.psdRaster.bounds.every(Number.isSafeInteger)))return false;

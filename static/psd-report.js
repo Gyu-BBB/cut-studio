@@ -38,6 +38,7 @@
       smart_exact_ready:'외부 링크 없이 정확한 내장 PNG 원본과 스마트 객체를 가져옵니다.',
       smart_exact_block:'정확한 불투명 내장 sRGB PNG 원본만 지원합니다.',
       ordinary_exact_ready:'RAW/RLE/ZIP 원본 레이어 영역과 픽셀, 불투명도, 순서를 별도로 유지합니다.',
+      ordinary_hidden_exact_ready:'숨은 레이어 1개의 원본 픽셀도 보관합니다. 화면에는 숨김 상태를 유지하지만 나중에 표시할 수 있습니다.',
       ordinary_exact_block:'정확한 합성 이미지가 있는 일반 RGB8 레이어 3~5개만 지원합니다.',
       nested_folder_ready:'원본 픽셀·레이어 불투명도·최대 두 단계 폴더를 그대로 가져옵니다.',
       nested_folder_block:'불투명한 기본 레이어와 최대 두 단계 통과 혼합 폴더, 정상 픽셀 합성만 지원합니다.',
@@ -107,6 +108,7 @@
       smart_exact_ready:'Preserve the exact embedded local PNG as a linked smart source.',
       smart_exact_block:'Requires an exact opaque embedded sRGB PNG source without external links.',
       ordinary_exact_ready:'Keep the original RAW/RLE/ZIP source rectangles, raster pixels, opacity and order.',
+      ordinary_hidden_exact_ready:'Retains one recoverable hidden source raster. It stays hidden on the canvas but can be shown later.',
       ordinary_exact_block:'Requires three to five ordinary RGB8 raster layers and an exact composite.',
       nested_folder_ready:'Preserve original pixels, layer opacity and up to two levels of folders.',
       nested_folder_block:'Requires an opaque base, up to two Pass Through levels and exact raster composite.',
@@ -209,7 +211,7 @@
       try{d.showModal();}catch(e){d.remove();resolve('cancel');}
     });
   }
-  async function request(file, mode, capacity, beforeApply, geometry){
+  async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false){
     let consent=false,vectorDigest=null,blendDigest=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
@@ -217,6 +219,7 @@
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
+      if(mode==='ordinary-exact'&&includeHidden)headers['X-PSD-Include-Hidden']='1';
       if(mode==='rgb16-copy'){
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
@@ -226,6 +229,7 @@
       const body=await result.json().catch(()=>({}));
       if(result.ok)return {mode,...body};
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
+        if(mode==='ordinary-exact'&&includeHidden&&!blocked(body.report)&&!body.report.issues.some(i=>i.code==='ordinary_hidden_exact_ready'))throw Error('Invalid hidden PSD report');
         const choice=await dialog(body.report,mode);
         if(choice==='cancel')return null;
         if(beforeApply&&!beforeApply())return {mode:'changed'};

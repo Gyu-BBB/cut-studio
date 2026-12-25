@@ -134,3 +134,34 @@ exclusive; no browser, renderer, Adobe host, or MCP claims.
 Six pure witness tests passed, with the three related product suites also
 passing (19 tests total). No actual HTTP/runtime execution has been
 performed for this new proof selection.
+
+### Explicit one-hidden-layer visibility roundtrip
+
+The default ordinary exact import and export still refuse hidden layers.
+**Import exact PSD incl. one hidden layer** explicitly selects an alternative
+bounded profile: exactly one upper source raster is hidden, the original
+full-canvas opaque background and all other layers are visible, all 3–5 layer
+bounds/opacities/channels/profile and no-RGB-under-zero-alpha constraints
+remain unchanged. The import report warns that hidden source pixels are
+recoverable and retained in the project. The include-hidden header must be
+present in both the read-only preview and the digest-bound confirmed import;
+the returned layer is muted, and native visibility controls can show it.
+
+The exact PSD export control requires affirmative confirmation before exporting
+one hidden ordinary layer. The request carries an explicit boolean
+`includeHidden: true`; the default payload refuses muted tracks and cannot
+read the hidden source pixels to export them. The output filename identifies
+the included hidden layer; this is **not** a redacted sharing format. The
+standard visibility flag excludes the hidden source from the independently
+verified visible merged RGB while retaining its original cropped raster planes,
+byte-opacity, bounds and ordering. After making the layer visible, the
+original default ordinary exact export works again. More than one hidden
+upper layer, hidden background, incompatible content, incorrect visible
+merged RGB, malformed visibility flags and nonzero RGB under alpha0 refuse
+rather than infer or flatten.
+
+Compact independent wire fixtures, mocked native route/user controls and
+existing native validator tests verify explicit inputs, refusal without
+confirmation, exact source/merged data and preserved muted state.
+Actual guarded native HTTP, Photoshop interoperability, browser rendering and
+MCP use remain unverified at this source-only stage.

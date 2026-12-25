@@ -175,7 +175,7 @@ def registration(w,h,rows,store_media,media,*,ordinary_exact=False):
                 and (not ordinary_exact or saved.get('name')==asset.get('name'))
                 and not set(saved)&{'previewFilename','previewUrl'})
             files.extend((png.name,meta.name))
-            result.append({'name':row['name'],'visible':True,'opacity':row['opacity']/255,'asset':asset,
+            result.append({'name':row['name'],'visible':row.get('visible',True) if ordinary_exact else True,'opacity':row['opacity']/255,'asset':asset,
                 'psdRaster':{'bounds':row['bounds'],**({'ordinaryExact':True} if ordinary_exact else {'folderPath':row['folderPath']})}})
         require({p.name for p in stage.iterdir()}==set(files))
         linked=[]

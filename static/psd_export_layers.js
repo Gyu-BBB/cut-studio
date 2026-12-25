@@ -221,11 +221,18 @@
         if(exact.disabled)return;
         exact.disabled=true;
         try{
+          const request=getMatteRequest();
+          const hidden=request.project.tracks.filter(t=>t.muted===true&&request.project.clips.some(c=>c.trackId===t.id));
+          if(hidden.length){
+            if(hidden.length!==1||hidden[0].psdRaster?.ordinaryExact!==true)throw Error();
+            if(!window.confirm(en()?'Include recoverable hidden layer pixels in this editable PSD? They remain hidden but can be revealed. Do not use this as a redacted sharing copy.':'숨은 레이어의 원본 픽셀도 편집 PSD에 포함할까요? 숨김 상태지만 표시할 수 있습니다. 가림 처리된 공유용 사본으로 사용하지 마세요.'))return;
+            request.includeHidden=true;
+          }
           const response=await fetch('/api/psd/export-ordinary-exact',{method:'POST',headers:{
-            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+            'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
           if(!response.ok)throw Error();
           const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
-          a.href=url;a.download='cut-studio-ordinary-exact.psd';a.click();
+          a.href=url;a.download=request.includeHidden?'cut-studio-ordinary-exact-includes-hidden.psd':'cut-studio-ordinary-exact.psd';a.click();
           setTimeout(()=>URL.revokeObjectURL(url),2000);
           notify(en()?'Saved original raster bounds, layer pixels and opacity.':'원본 레이어 영역과 픽셀, 불투명도를 저장했어요.');
         }catch{notify(en()?'Requires an exact ordinary raster layer project.':'정밀 일반 래스터 레이어 프로젝트만 지원합니다.',true);}
