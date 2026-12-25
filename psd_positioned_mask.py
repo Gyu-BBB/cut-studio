@@ -18,7 +18,7 @@ from psd_folder_spec import normalize
 from psd_io import HEADER, PSD_MIME
 from psd_nested_folders import extra_name
 from psd_normal_matte import decode, png_name
-from psd_ordinary_exact import label_ok
+from psd_ordinary_exact import label_ok, rasters
 from srgb_still import NEUTRAL, UNSUPPORTED
 
 LIMIT=16*1024**2
@@ -93,8 +93,8 @@ def read(data,capacity,project_geometry):
     require(mask.remaining()==20)
     t,l,b,r,default,mask_flags,mask_pad=mask.unpack('iiiiBBH')
     require(not mask_flags and not mask_pad)
-    rect,d=geometry(w,h,(l,t,r-l,b-t),default);mp=rect[2]*rect[3]
-    require(all(n==(mp if k==-2 else p)+2 for k,n in layout))
+    rect,d=geometry(w,h,(l,t,r-l,b-t),default)
+    require(all(2<=n<=LIMIT for _,n in layout))
     # Reuse strict Unicode name/annotation parser, prepend empty mask block
     # (the original mask metadata has already been checked above).
     tail=bytes(extra.take(extra.remaining()))
@@ -102,12 +102,19 @@ def read(data,capacity,project_geometry):
     label=psd_layers.Reader(tail);require(label.n('I')==0)
     fallback=bytes(label.take(label.n('B')))
     require(divider is None and label_ok(name) and fallback==name.encode('mac_roman','replace'))
+    # Each bounded channel has its own complete compression stream. The
+    # -2 mask uses its authored rectangle, not the full-canvas dimensions.
+    require(sum(n for _,n in layout)<=info.remaining())
     planes={}
     for k,n in layout:
-        require(info.n('H')==0);planes[k]=bytes(info.take(n-2))
-    require(info.remaining()<=1 and not any(info.take(info.remaining())) and root.n('H')==0 and root.remaining()==3*p)
+        cw,ch=rect[2:] if k==-2 else (w,h)
+        planes[k]=b''.join(rasters(psd_layers.Reader(info.take(n)),cw,ch))
+    require(info.remaining()<=1 and not any(info.take(info.remaining())))
     mask_data=planes.pop(-2);coverage=expand(w,h,rect,d,mask_data)
-    for expected in merged_planes(planes,coverage,op):require(root.take(p)==expected)
+    # The independently decoded merged planar stream must agree everywhere.
+    # RGB8 ZIP prediction starts afresh on each row, including plane borders.
+    actual=b''.join(rasters(root,w,h,3))
+    require(actual==b''.join(merged_planes(planes,coverage,op)))
     return w,h,{'name':name,'opacity':op,'planes':planes,'bounds':rect,'default':d,'mask':mask_data}
 
 

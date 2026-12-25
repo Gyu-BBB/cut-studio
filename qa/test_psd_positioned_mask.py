@@ -16,6 +16,7 @@ import psd_matte_export as legacy
 from qa.test_psb_720_crop import png
 from qa.test_psd_overlay_pair import Handler,fake_store
 from srgb_still import NEUTRAL
+from qa.positioned_psd_wire import RAW, PROFILES, COMPRESSED_CASES, channels
 
 W,H=12,8
 OP=191
@@ -47,7 +48,7 @@ def merged(base,coverage,op=OP):
 def section(p):return struct.pack('>I',len(p))+p
 
 
-def fixture(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None):
+def fixture(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None,compression=RAW):
     l,t,sw,sh=rect(w,h);p=w*h;base,mask,coverage=sample(w,h,default,changed)
     rgb=merged(base,coverage,op)
     if invalid=='wrongMerged':rgb=bytes((rgb[0]^1,))+rgb[1:]
@@ -55,7 +56,7 @@ def fixture(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None):
         i=coverage.index(0);base=base[:4*i]+b'\x01'+base[4*i+1:]
     if invalid=='concealedAlpha':
         i=coverage.index(0);base=base[:4*i+3]+b'\xff'+base[4*i+4:]
-    planes=[bytes(2)+base[k::4] for k in range(4)]+[bytes(2)+mask]
+    planes,merged_wire=channels(base,mask,rgb,w,h,sw,sh,compression,invalid)
     if invalid=='maskTrunc':planes[-1]=planes[-1][:-1]
     mask_info=struct.pack('>iiiiBBH',t,l,t+sh,l+sw,128 if invalid=='default' else default,2 if invalid=='flag' else 0,0)
     name=NAME.encode();extra=section(mask_info)+bytes(4)+bytes([len(name)])+name+bytes((-(len(name)+1))%4)
@@ -68,7 +69,7 @@ def fixture(w=W,h=H,*,default=255,op=OP,changed=False,invalid=None):
     info+=bytes(len(info)%2)
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
     raw=(struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+section(icc)+
-         section(section(info)+bytes(4))+bytes(2)+rgb)
+         section(section(info)+bytes(4))+merged_wire)
     return raw,base,mask,coverage
 
 
@@ -108,6 +109,30 @@ class PositionedMask(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 [old]=rasterize(raw,Path(tmp),2,allow_mask=True)
                 self.assertEqual(old['mask'],(*rect(),default))
+    def test_exact_compressed_mixed_channel_dimensions_and_raw_canonical_export(self):
+        for compression in (*PROFILES,((3,2,1,0,0),0)):
+            for default in (0,255):
+                with self.subTest(compression=compression,default=default):
+                    raw,base,mask,coverage=fixture(default=default,compression=compression)
+                    w,h,row=native.read(raw,2,(str(W),str(H)))
+                    self.assertEqual((w,h,row['bounds'],row['default'],row['opacity'],row['mask'],row['name']),
+                                     (W,H,rect(),default,OP,mask,NAME))
+                    self.assertEqual([row['planes'][k] for k in (0,1,2,-1)],[base[i::4] for i in range(4)])
+                    self.assertEqual(native.expand(w,h,rect(),default,mask),coverage)
+                    out=io.BytesIO();native.write(out,w,h,NAME,base,rect(),default,mask,OP)
+                    canonical=out.getvalue()
+                    self.assertEqual(canonical[-3*w*h:],merged(base,coverage))
+                    self.assertEqual(native.read(canonical,2,(str(W),str(H)))[2],row)
+    def test_compressed_corruption_and_existing_strict_refusals_both_phases(self):
+        failures=(*COMPRESSED_CASES,'wrongMerged','hiddenRgb','concealedAlpha','maskTrunc',
+                  'default','flag','contradictory','negative','hidden')
+        def no_store(*args,**kwargs):self.fail('Malformed input reached registration')
+        for case in failures:
+            raw,*_=fixture(invalid=case,compression=PROFILES[-1])
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):native.read(raw,2,(str(W),str(H)))
+                for h in (request(raw),request(raw,True,hashlib.sha256(raw).hexdigest())):
+                    self.assertEqual(native.dispatch_import(h,no_store,None)[0],422)
     def test_malformed_hidden_details_and_mask_flags_rejected(self):
         for variant in ('wrongMerged','hiddenRgb','concealedAlpha','maskTrunc','default','flag','contradictory','negative','hidden'):
             with self.subTest(variant=variant),self.assertRaises(ValueError):

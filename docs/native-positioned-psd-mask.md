@@ -12,7 +12,10 @@ not a silently expanded full-canvas mask.
 
 Scope: one visible full-canvas normal trusted local sRGB RGB8+A PSD layer,
 absolute within-canvas non-full-canvas user mask, known 20-byte mask header,
-raw -2 channel with original width/height and default 0 or 255, flags zero,
+-2 channel with original width/height and default 0 or 255, flags zero,
+RAW, PackBits RLE, exact bounded ZIP or ZIP prediction input (per-channel
+compression may differ; merged RGB has its own planar stream); canonical output
+is RAW, not byte-preserving compression,
 no profile/warp/effect/group/unknown metadata; one megapixel and 16 MiB input.
 Source opacity must correspond to an exact positive PSD byte. Every stored
 merged RGB byte must agree with the native data-only opaque-black reference:
