@@ -27,6 +27,7 @@ EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExp
           'replacementAndRestoreExportExact':True,'replacementAndRestoreViaProjectDataOnly':True,
           'selectedSourceNotTimelineComposite':True,'nativeReimportExact':True,'changedInputRefused':True,
           'invalidImportRefused':9,'invalidExportRefused':6,'rawLabelRefused':True,'trailingUnicodeLabelRefused':True,'refusalsUnchanged':True,
+          'invalidWirePreviewRefused':10,'invalidWireConfirmedRefused':10,'wireRefusalsUnchangedBeforeRegistration':True,
           'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,'ownedServerCleanup':True,
           'syntheticStillsOnly':True,'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
 

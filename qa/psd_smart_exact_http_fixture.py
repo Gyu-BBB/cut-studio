@@ -164,6 +164,8 @@ W,H=320,180
 P=W*H
 LABEL='Proof smart'
 CASES=('external','alias','transform','cache','merged','id','alpha','extra','luniTrailing')
+WIRE_CASES=('warpValueLong','warpOrderDouble','timeNumeratorDouble','frameCountDouble',
+            'transformLong','descriptorNameNul','textIdNul','instanceNul','openFloat','emptyTailNul')
 
 
 def authored(w=W,h=H,changed=False,invalid=None):
@@ -185,6 +187,29 @@ def authored(w=W,h=H,changed=False,invalid=None):
         struct.pack_into('>I',b,at,struct.unpack_from('>I',b,at)[0]+len(tag))
     end=extra_at+4+extra_size;b[end:end]=tag
     return bytes(b),rgba,png
+
+
+def wire_refusals(api,data,initial,first,second,body,changed,rgba,png,*,w=W,h=H):
+    # Exact correct digest in both independent malformed preview and
+    # confirmed-apply paths. Every request must refuse while the registry
+    # and prior project are still empty of smart imports.
+    route='/api/psd/smart-exact'
+    previews=confirmed=0;seen=set()
+    for variant in WIRE_CASES:
+        bad,pixels,encoded=authored(w,h,invalid=variant)
+        pin=digest(bad)
+        assert pin not in seen and pin!=digest(body) and (pixels,encoded)==(rgba,png)
+        seen.add(pin)
+        for approval in (None,pin):
+            denied=api.post(route,bad,422,digest=approval)
+            assert denied['report']['issues']==[dict(code='smart_exact_block',level='block')]
+            assert not set(denied)&{'digest','asset','layers'}
+            assert inventory(data)==initial and digest(bad)==pin
+            assert first.read_bytes()==body and second.read_bytes()==changed
+            if approval is None:previews+=1
+            else:confirmed+=1
+    assert previews==confirmed==len(WIRE_CASES)==10
+    return previews,confirmed
 
 
 def exact_pixels(media,row,png,rgba):
@@ -325,6 +350,9 @@ def fixture(directory):
             assert report['report']['issues']==[dict(code='smart_exact_ready',level='notice')]
             assert report['digest']==expected and inventory(data)==initial
         assert api.post(route,changed,422,digest=sha)['report']['issues'][0]['level']=='block' and inventory(data)==initial
+        assert wire_refusals(api,data,initial,first,second,body,changed,rgba,png)==(
+            EXPECTED['invalidWirePreviewRefused'],EXPECTED['invalidWireConfirmedRefused'])
+        assert EXPECTED['wireRefusalsUnchangedBeforeRegistration'] is True and inventory(data)==initial
         stage('native')
         ids=[]
         for src,expected,pixels,png_bytes in ((body,sha,rgba,png),(changed,sha2,rgba2,png2)):

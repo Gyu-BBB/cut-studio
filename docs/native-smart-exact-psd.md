@@ -58,3 +58,15 @@ the exact importer refuses before its first file/decoder operation. They
 also accept canonical independent source and writer descriptors, including
 the already supported typed optional open descriptor. No external host,
 actual media registration, HTTP or MCP execution is asserted by these tests.
+
+The existing guarded native HTTP fixture now additionally submits all ten
+independently authored wire substitutions in both preview (unconfirmed) and
+confirmed-apply (the malformed source's **correct** SHA256), before the first
+successful smart PNG registration. Each request must return the exact blocked
+report and leave the original/replacement files, prior project, registry and
+export inventory unchanged. This adds separate 10+10 refusal evidence to the
+existing acceptance predicates; original preview/import/replace/restore/export,
+nine malformed imports and six export refusals stay unchanged. Resource,
+loopback, process group, output bound and cleanup gates are not modified.
+The eight focused in-memory source/diagnostic tests are verified; the new
+actual HTTP witness is held pending a separately approved quiet guard run.
