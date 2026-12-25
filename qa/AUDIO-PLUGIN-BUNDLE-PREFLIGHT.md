@@ -212,3 +212,29 @@ selected plug-in corpus, independently verified ABI/parameter/state handling
 and unchanged actual worker/host isolation and resource/approval/output
 guarantees. This static check does not bypass the prior nested Seatbelt
 controller backend blocker and is not AUD-10 completion.
+
+An optional **authored-only QA witness** is separate from the product command.
+It requires the exact previous private fixed proof package with the original
+three certified file pins, sizes, modes and complete selected-bundle directory
+inventory; if unavailable it refuses without searching or rebuilding:
+
+```sh
+CUT_STUDIO_QA_APPROVED_VST3_STATIC_WITNESS=1 PYTHONPATH=.:qa \
+  python3 -B -m qa.approved_vst3_static_witness
+```
+
+The harness copies only that literal package into a fresh owner-private
+selection staging root, preserving the pinned inventory and modes; calls the
+actual local CLI argument entrypoint in-process (no subprocess/IPC); requires
+the exact bounded 1-image/1-system-declaration result; verifies same-size
+tamper refusal and exact restored copy acceptance; and checks original
+contents/identity, private copy inventory, empty project directory and private
+temporary cleanup. It never executes the copied Mach-O or searches a plugin
+directory. No commands, arbitrary source path, worker, media, or runtime
+registration are accepted. This source witness is **not an actual run**
+following the pure contract tests below. A successful future run still
+certifies only this exact authored static declaration scope.
+
+```sh
+PYTHONPATH=.:qa python3 -B -m unittest qa.test_approved_vst3_static_witness -v
+```
