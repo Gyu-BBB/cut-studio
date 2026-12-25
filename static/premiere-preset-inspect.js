@@ -54,15 +54,16 @@ window.CutStudioPremierePreset=(()=>{
     }
     return parsed;
   }
-  function parse(input){
+  function decode(input){
     if(typeof input!=='string'||!input.length||input.length>BYTES||
        new TextEncoder().encode(input).length>BYTES)fail('LIMIT');
     const body=input.replace(/^\uFEFF?/,'').replace(/^<\?xml\s+version=["']1\.0["']\s+encoding=["']UTF-8["']\s*\?>/i,'');
     // Reject instructions and declarations before XML decode. Comments/CDATA are not needed for this subset.
     if(/<\?|<!|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(body))fail('UNSUPPORTED');
     const doc=new DOMParser().parseFromString(body,'application/xml');
-    return parseTree(doc.documentElement);
+    return doc.documentElement;
   }
+  function parse(input){return parseTree(decode(input));}
   function parseTree(root){
     if(root?.tagName!=='PremiereData'||root.getAttribute('Version')!=='3')fail('UNSUPPORTED');
     let count=0;
@@ -175,25 +176,179 @@ window.CutStudioPremierePreset=(()=>{
     return row;
   }
 
+  // Independent exact lexical projection of the graph already accepted by
+  // parseTree. Not a serializer or a claim that the Adobe effect is identical.
+  // Private/unknown content is counted, never copied to comparison rows.
+  function projectEvidence(root){
+    const catalog=new Map([...root.children].filter(x=>x.hasAttribute('ObjectID')).map(x=>[x.getAttribute('ObjectID'),x]));
+    const seen=new Set(),firstReference=new Map(),records=new Map();
+    const coverage={unrepresentedNodes:0,unrepresentedFields:0,unsupportedKinds:0,opaqueEffects:0};
+    const add=(path,value)=>{if(records.has(path)||records.size>=4096)fail('LIMIT');records.set(path,value);};
+    function note(node,attrs=[],isLeaf=false){
+      if(seen.has(node))return;
+      seen.add(node);
+      if([...node.attributes].some(a=>!attrs.includes(typeof a==='string'?a:a.name)))coverage.unrepresentedFields++;
+      if(!isLeaf){
+        // Any mixed non-whitespace text outside its child nodes is not in the
+        // known structural representation (including synthetic tree adapters).
+        let offset=0,unknown=false;
+        for(const child of node.children){
+          const text=child.textContent,i=node.textContent.indexOf(text,offset);
+          if(i<0||node.textContent.slice(offset,i).trim()){unknown=true;break;}
+          offset=i+text.length;
+        }
+        if(unknown||node.textContent.slice(offset).trim())coverage.unrepresentedFields++;
+      }
+    }
+    function structural(node,tag){const v=one(node,tag);note(v);return v;}
+    function indexed(node,tag,max){
+      const children=[...node.children];
+      if(children.length>max||children.some((x,i)=>x.tagName!==tag||x.getAttribute('Index')!==String(i))||
+         new Set(children.map(x=>x.getAttribute('ObjectRef'))).size!==children.length)invalid();
+      return children;
+    }
+    function read(node,tag,max=128){
+      const value=leaf(node,tag,max),n=direct(node,tag)[0];
+      if(n)note(n,[],true);
+      return value;
+    }
+    function safe(path,value,accept){
+      if(value!==null&&!accept(value)){coverage.unrepresentedFields++;add(path,null);return;}
+      add(path,value);
+    }
+    const safeLabel=v=>v===''||label(v)===v;
+    function claim(node,path,indexedRef=false){
+      note(node,indexedRef?['ObjectRef','Index']:['ObjectRef']);
+      const target=catalog.get(node.getAttribute('ObjectRef'));
+      if(!target)invalid(); // parseTree already validated all visited references.
+      const known=Object.hasOwn(definitions,target.tagName);
+      // Unknown param ClassID has no verified mapping. Count as unrepresented
+      // rather than allowing it to masquerade as a known stored parameter.
+      note(target,known?['ObjectID','ClassID','Version']:['ObjectID','Version']);
+      if(!firstReference.has(target))firstReference.set(target,path);
+      add(path+'/reference',firstReference.get(target));
+      add(path+'/kind',target.tagName); // tags drawn from parseTree's closed ref lists
+      safe(path+'/version',target.getAttribute('Version'),v=>metadataNum(v)!==null);
+      return target;
+    }
+    function param(node,path){
+      const target=claim(node,path,true),kind=target.tagName,version=target.getAttribute('Version');
+      if((kind==='VideoComponentParam'&&version!=='9')||(kind==='PointComponentParam'&&version!=='3')){
+        coverage.unsupportedKinds++;return;
+      }
+      safe(path+'/name',read(target,'Name'),safeLabel);
+      safe(path+'/units',read(target,'UnitsString'),safeLabel);
+      const animated=read(target,'IsTimeVarying'),value=read(target,'CurrentValue'),raw=read(target,'Keyframes',32768);
+      safe(path+'/time-varying',animated,v=>v==='true'||v==='false');
+      if(value===null)coverage.unrepresentedFields++;
+      if(kind==='VideoComponentParam')safe(path+'/current',value,v=>scalar(v)!==null);
+      else{
+        const xy=value===null?null:value.split(',');
+        if(xy===null||xy.length!==2||xy.some(v=>scalar(v)===null)){
+          if(value!==null)coverage.unrepresentedFields++;
+          add(path+'/current',null);
+        }else add(path+'/current',xy);
+      }
+      // Keep every recognized scalar keyframe token lexically, including the
+      // six uninterpreted numeric fields. Do not map them to easing/units.
+      if(raw&&kind==='VideoComponentParam'&&animated==='true'&&keys(raw)!==null){
+        const records=raw.split(';');if(records.at(-1)==='')records.pop();
+        add(path+'/keys/count',records.length);
+        records.forEach((r,i)=>add(path+'/keys/'+i,r.trim().split(',')));
+      }else if(raw||animated==='true'){
+        coverage.unrepresentedFields++;add(path+'/keys/count',null);
+      }else add(path+'/keys/count',0);
+    }
+    function effect(node,path){
+      const f=claim(node,path,true),component=claim(one(f,'Component'),path+'/component');
+      if(component.tagName!=='VideoFilterComponent'){
+        coverage.unsupportedKinds++;return;
+      }
+      if(direct(component,'PremiereFilterPrivateData').length)coverage.opaqueEffects++;
+      const wrapper=structural(component,'Component');
+      const match=read(component,'MatchName'),filterMatch=read(f,'FilterMatchName');
+      if(!match||match!==filterMatch||label(match)!==match){coverage.unsupportedKinds++;return;}
+      add(path+'/match',match);
+      safe(path+'/display-name',read(wrapper,'DisplayName'),safeLabel);
+      safe(path+'/bypass',read(wrapper,'Bypass'),v=>v==='true'||v==='false');
+      safe(path+'/timing-code',read(f,'Type'),v=>metadataNum(v)!==null);
+      safe(path+'/anchor-in',read(f,'AnchorInPoint'),v=>timing(v)!==null);
+      safe(path+'/anchor-out',read(f,'AnchorOutPoint'),v=>timing(v)!==null);
+      const params=indexed(structural(wrapper,'Params'),'Param',64);
+      add(path+'/parameter-count',params.length);
+      params.forEach((n,i)=>param(n,path+'/param/'+i));
+    }
+    function entry(node,path,isIndexed){
+      const item=claim(node,path,isIndexed),base=structural(item,'TreeItemBase');
+      safe(path+'/name',read(base,'Name'),safeLabel);
+      if(item.tagName==='BinTreeItem'){
+        const children=indexed(structural(item,'Items'),'Item',80);
+        add(path+'/child-count',children.length);
+        children.forEach((n,i)=>entry(n,path+'/item/'+i,true));
+      }else{
+        const data=claim(one(base,'Data'),path+'/data');
+        if(data.tagName!=='FilterPresetItem'){coverage.unsupportedKinds++;return;}
+        const filters=indexed(structural(data,'FilterPresets'),'FilterPreset',12);
+        add(path+'/effect-count',filters.length);
+        filters.forEach((n,i)=>effect(n,path+'/effect/'+i));
+      }
+    }
+    note(root,['Version']);
+    const tree=claim(direct(root,'Tree').filter(n=>n.hasAttribute('ObjectRef'))[0],'tree');
+    entry(one(tree,'RootBin'),'root',false);
+    function countUnknown(node){if(!seen.has(node))coverage.unrepresentedNodes++;for(const c of node.children)countUnknown(c);}
+    countUnknown(root);
+    return {records,coverage};
+  }
+  function evidenceTree(root){parseTree(root);return projectEvidence(root);}
+  function compareEvidence(before,after){
+    const keys=[...new Set([...before.records.keys(),...after.records.keys()])].sort();
+    let differenceCount=0;const differences=[];
+    for(const key of keys){
+      const hasBefore=before.records.has(key),hasAfter=after.records.has(key),
+        a=before.records.get(key),b=after.records.get(key);
+      if(hasBefore===hasAfter&&JSON.stringify(a)===JSON.stringify(b))continue;
+      differenceCount++;
+      if(differences.length<64)differences.push({field:key,before:hasBefore?{present:true,value:a}:{present:false},
+                                                  after:hasAfter?{present:true,value:b}:{present:false}});
+    }
+    const complete=c=>Object.values(c).every(n=>n===0);
+    const incomplete=!complete(before.coverage)||!complete(after.coverage);
+    return {status:differenceCount?'recorded-different':incomplete?'inconclusive':'recorded-match',
+      differenceCount,differences,truncated:differenceCount>differences.length,
+      beforeCoverage:before.coverage,afterCoverage:after.coverage,unrepresentedContent:incomplete,
+      recordedFieldsOnly:true,wholePresetEquivalenceVerified:false,rawUnitsUnverified:true,applied:false};
+  }
+  function compareTrees(before,after){return compareEvidence(evidenceTree(before),evidenceTree(after));}
+  function compareText(before,after){return compareTrees(decode(before),decode(after));}
+
   function mount(){
     const $=name=>document.getElementById('prfpset-'+name);
     const panel=$('dialog'),picker=$('file'),status=$('status'),report=$('report');
+    const compare=$('compare-file'),compareStatus=$('compare-status'),compareReport=$('compare-report');
     if(!panel)return;
     const tr=(ko,en)=>document.documentElement.lang==='en'?en:ko;
     const el=(tag,label)=>{const x=document.createElement(tag);if(label)x.textContent=label;return x;};
-    let generation=0;
-    const reset=()=>{generation++;picker.value='';status.textContent='';report.replaceChildren();};
+    let generation=0,compareGeneration=0,baseline=null;
+    const clearCompare=()=>{compareGeneration++;baseline=null;compare.disabled=true;compare.value='';compareStatus.textContent='';compareReport.replaceChildren();};
+    const reset=()=>{generation++;picker.value='';status.textContent='';report.replaceChildren();clearCompare();};
     $('open').onclick=()=>{if(!panel.open){reset();panel.showModal();}};
     $('close').onclick=()=>panel.close();
     panel.addEventListener('close',reset);
     picker.addEventListener('change',async()=>{
       const file=picker.files?.[0], ticket=++generation;
-      picker.value='';report.replaceChildren();status.textContent='';if(!file)return;
+      picker.value='';report.replaceChildren();status.textContent='';clearCompare();if(!file)return;
       try{
         if(!/\.prfpset$/i.test(file.name))fail('UNSUPPORTED');
         if(file.size>BYTES)fail('LIMIT');
-        const plan=parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+        const root=decode(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+        const plan=parseTree(root);
         if(ticket!==generation||!panel.open)return;
+        // Keep only the bounded recognized projection, not the input XML.
+        // Extra comparison limits must not change the original inspector.
+        try{baseline=projectEvidence(root);compare.disabled=false;}catch{
+          baseline=null;compareStatus.textContent=tr('이 파일은 검사 가능하지만 기록 비교 한도를 넘었어요.','This file can be inspected but exceeds the recorded comparison limit.');
+        }
         status.textContent=tr('읽기 전용. 프리셋 '+plan.presets.length+'개. 적용하지 않았어요.',
           'Read-only. '+plan.presets.length+' presets. Nothing applied.');
         const counts=summarize(plan),known=counts.knownMotionCount+counts.knownSpherizeCount,
@@ -238,6 +393,39 @@ window.CutStudioPremierePreset=(()=>{
           tr('지원하지 않는 형식이거나 프리셋 구조를 읽을 수 없어요.','Unsupported or malformed preset format.');
       }
     });
+    compare.addEventListener('change',async()=>{
+      const file=compare.files?.[0],base=baseline,ticket=++compareGeneration;
+      compare.value='';compareReport.replaceChildren();compareStatus.textContent='';
+      if(!file||!base)return;
+      try{
+        if(!/\.prfpset$/i.test(file.name))fail('UNSUPPORTED');
+        if(file.size>BYTES)fail('LIMIT');
+        const candidate=evidenceTree(decode(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())));
+        if(ticket!==compareGeneration||baseline!==base||!panel.open)return;
+        const result=compareEvidence(base,candidate);
+        compareStatus.textContent=result.status==='recorded-match'?
+          tr('기록된 필드가 일치합니다. 전체 프리셋 동등성은 검증되지 않았어요.','Recorded fields match. Whole-preset equivalence is unverified.'):
+          result.status==='inconclusive'?
+          tr('비교한 필드는 같지만 미지원 또는 비공개 정보 때문에 판정할 수 없어요.','Recorded fields match, but unsupported/private content makes the comparison inconclusive.'):
+          tr('기록된 필드 '+result.differenceCount+'개 차이.','Recorded field differences: '+result.differenceCount+'.');
+        if(result.unrepresentedContent)compareReport.append(el('p',tr('미표현 내용이 있습니다. 파일 전체가 같다는 뜻이 아니에요.','Unrepresented content exists. This is not whole-file equivalence.')));
+        const coverage=c=>[c.unrepresentedNodes,c.unrepresentedFields,c.unsupportedKinds,c.opaqueEffects].join(' / ');
+        compareReport.append(el('p',tr('미표현 노드 / 필드 / 미지원 종류 / 비공개 효과 (기준 → 비교): ',
+          'Unrepresented nodes / fields / unsupported kinds / private effects (reference → comparison): ')+
+          coverage(result.beforeCoverage)+' → '+coverage(result.afterCoverage)));
+        const list=el('ol');
+        const format=v=>!v.present?tr('(없음)','(absent)'):JSON.stringify(v.value);
+        for(const diff of result.differences)list.append(el('li',diff.field+' · '+format(diff.before)+' → '+format(diff.after)));
+        compareReport.append(list);
+        if(result.truncated)compareReport.append(el('p',tr('처음 64개 차이만 표시합니다.','Showing the first 64 differences.')));
+        compareReport.append(el('p',tr('숫자와 타이밍은 기록 문자열만 비교하며 실제 Premiere 효과, 단위, 보간 및 적용 결과를 판단하지 않아요.',
+          'Compares recorded numeric/timing strings only; Premiere effect behavior, units, interpolation and application are unverified.')));
+      }catch(e){
+        if(ticket!==compareGeneration||baseline!==base||!panel.open)return;
+        compareStatus.textContent=e.message==='LIMIT'?tr('비교 한도를 넘었어요.','Comparison limit exceeded.'):
+          tr('지원하지 않는 형식이거나 프리셋 구조를 읽을 수 없어요.','Unsupported or malformed preset format.');
+      }
+    });
   }
-  return Object.freeze({parse,parseTree,summarize,mount});
+  return Object.freeze({parse,parseTree,summarize,compareTrees,compareText,mount});
 })();

@@ -553,6 +553,8 @@
   "Premiere 효과 프리셋 검사": "Inspect Premiere effect presets",
   "기록된 효과 정보만 봅니다. 프리셋을 설치하거나 적용하지 않아요.": "Shows recorded effect metadata only. Does not install or apply presets.",
   "PRFPSET 파일": "PRFPSET file",
+  "첫 번째 프리셋과 다른 파일의 기록 정보를 읽기 전용으로 비교합니다.": "Compare recorded information from the first preset with another file, read-only.",
+  "비교할 PRFPSET 파일": "PRFPSET file to compare",
   "Photoshop ATN 검사": "Inspect Photoshop ATN",
   "액션은 실행하지 않아요. 지원하는 일부 단계만 내장 이미지 효과로 바꿔 적용할 수 있어요.": "Photoshop actions never run. Supported steps can be translated to built-in image effects.",
   "ATN 파일": "ATN file",

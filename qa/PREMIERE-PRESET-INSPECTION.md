@@ -65,3 +65,45 @@ nonlinear handles with undocumented editor mapping, and couple Motion with
 Opacity, Replicate, Gaussian Blur or Twirl. A single successful scalar
 readout cannot establish effect output, easing, anchor mapping or stack
 semantics. Both remain inspection-only; do not mark PST-03 complete.
+
+## Read-only reference comparison (PST-03 partial)
+
+After inspecting the first PRFPSET, choose **PRFPSET file to compare** to
+compare a second separately selected file. Both remain local; neither is
+installed, applied, rewritten, uploaded, or linked to project data. The
+first successful comparison projection is cleared whenever the first picker
+changes or the dialog closes, and stale asynchronous comparison results are
+discarded. The original inspector and its MCP count-only schema remain
+unchanged.
+
+The reference comparison follows the known bounded v3 reference graph in
+its original folder, preset, effect and parameter order. The path of a
+shared reference points to its first occurrence, so re-numbered object IDs
+can match but replacing shared definitions with separate objects is visible.
+It compares recognized lexical numeric/point tokens, exact stored tick
+strings, recorded timing code and anchor strings, explicit known labels and
+units, bypass/time-varying flags, and all eight tokens of the existing
+recognized scalar keyframe records. The last six numeric keyframe fields
+are **uninterpreted**; comparison does not infer interpolation, easing or
+units. Surrounding leaf/record whitespace and the optional trailing
+keyframe separator are not compared, but decimal string differences that
+round to identical JavaScript numbers remain visible. The comparison is
+not a byte-for-byte XML comparison. It reports the total recorded-field
+difference count and displays at most 64 differences using text nodes.
+
+Unknown, unused or private objects/attributes/fields, unparsed encodings,
+unsupported kinds and opaque effect data are counted, never copied into
+reported differences. If the represented fields agree but unrepresented
+content exists on either side, the result is **inconclusive**, not a match.
+If the represented fields differ, the report still states whether any
+unrepresented content exists. Even a match of the bounded recorded fields
+is not a whole-preset-equivalence, host, units, timing mapping or effect
+application claim. This is useful for comparing future measured host
+reference files, but does not implement effect import/application, Adobe
+independent `.prfpset` writing or host export.
+
+`node --test qa/test_premiere_preset_reference.cjs` is a pure in-memory
+source test for exact lexical and structural comparison, malformed graph
+refusal, output cap, private-data omission, the original count-only schema,
+and mounted asynchronous callbacks (baseline change, close, malformed
+comparison). It does not open a browser, native host or actual source file.
