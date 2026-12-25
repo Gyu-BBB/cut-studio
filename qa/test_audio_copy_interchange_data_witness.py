@@ -108,5 +108,16 @@ class DataWitness(unittest.TestCase):
             del files[root/'exports/unexpected.wav'];files[root/'refused.zip']=b'bad'
             with self.assertRaises(ValueError):w.inventory(root)
 
+    def test_only_os_encoding_hint_removed_from_exact_environment(self):
+        hint=w.MAC_CF_ENV;env=dict(w.ENV);uid=501
+        self.assertEqual(w.startup_environment(env,uid),env)
+        supplied=env|{hint:'0x1f5:0x3:0x0'}
+        self.assertEqual(w.startup_environment(supplied,uid),env)
+        self.assertIn(hint,supplied)
+        for bad in (env|{hint:'0x1f4:0x3:0x0'},env|{hint:'0x1f5:0x3:0x0:0x1'},
+                    env|{hint:'0x1f5:0x100000000:0x0'},env|{hint:'anything'},
+                    supplied|{'UNRELATED':'x'},supplied|{'PATH':'/tmp'}):
+            with self.assertRaises(ValueError):w.startup_environment(bad,uid)
+
     def test_adapter_refuses_unplanned_route_without_handler(self):
         with self.assertRaises(ValueError):w.call(None,'/api/render',{})

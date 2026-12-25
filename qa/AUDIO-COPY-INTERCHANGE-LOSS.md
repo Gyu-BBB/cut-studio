@@ -91,3 +91,17 @@ closed descriptors are prerequisites, not inferred enforcement. Do not run
 without an independently approved compatible resource/ownership boundary or
 substitute the previous allow-default HTTP policy. No actual execution was
 performed for this source-only hardening.
+
+The first separately authorized actual attempt at 6dfc584 exited before
+creating scratch at startup environment validation. An inert stdlib-only
+boundary diagnostic, not a witness/app retry, reported true for all pinned
+platform, architecture, CPython, flags, executable/prefix, three sys.path
+entries, cwd, absent-site and all four expected environment values. The
+sole extra key was macOS-injected `__CF_USER_TEXT_ENCODING`. An independent
+inert probe confirmed its three bounded hexadecimal fields and effective UID
+match (no actual encoding value logged). This is now accepted only as that
+one startup injection, with exact effective UID and hexadecimal syntax,
+then removed before source/media witness setup and app import; after removal
+the environment must match the original four keys exactly. Every other extra,
+invalid hint or altered expected value refuses. No guard threshold or
+capability changed. Pure environment tests pass; actual repeat remains held.

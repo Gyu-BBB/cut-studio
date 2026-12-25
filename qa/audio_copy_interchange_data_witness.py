@@ -30,6 +30,7 @@ ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-m
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
 ALLOWLIST_SHA='64f6151cb261da5287357b4f072975e0a1e93329bc02752d77d322e3cab7292d'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
+MAC_CF_ENV='__CF_USER_TEXT_ENCODING'
 
 
 def need(condition):
@@ -80,6 +81,18 @@ def stamp(st):
     return (st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
 
+def startup_environment(environment,uid):
+    # macOS may add this single CoreFoundation process-encoding hint even
+    # after env -i. Never pass it on to the app, or accept any unrelated key.
+    actual=dict(environment)
+    if MAC_CF_ENV in actual:
+        value=actual.pop(MAC_CF_ENV)
+        match=re.fullmatch(r'0x([0-9A-Fa-f]{1,8}):0x[0-9A-Fa-f]{1,8}:0x[0-9A-Fa-f]{1,8}',value) if type(value) is str else None
+        need(match is not None and int(match[1],16)==uid)
+    need(actual==ENV)
+    return actual
+
+
 def boundary():
     f=sys.flags
     need(sys.platform=='darwin' and os.uname().machine=='arm64' and sys.version_info[:3]==(3,13,3)
@@ -90,7 +103,10 @@ def boundary():
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
          and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-au-copy-loss-181'
-         and Path.cwd()==SOURCE and dict(os.environ)==ENV and 'site' not in sys.modules)
+         and Path.cwd()==SOURCE and 'site' not in sys.modules)
+    expected=startup_environment(os.environ,os.geteuid())
+    os.environ.pop(MAC_CF_ENV,None)
+    need(dict(os.environ)==expected)
 
 
 def pinned_source_paths(source):
