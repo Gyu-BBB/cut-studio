@@ -66,7 +66,7 @@ def record(info,w,h,*,version=1,standard_order=False):
     name,divider=extra_name(info.section(),strict_label=version==2)
     if divider is None:
         require(blend==b'norm' and flags in (0,8) and 1<=op<=255 and 0<=l<r<=w and 0<=t<b<=h
-            and all((2<=s<=MAX_BYTES if standard_order else s==(r-l)*(b-t)+2) for _,s in channels))
+            and all((2<=s<=MAX_BYTES if standard_order or version==2 else s==(r-l)*(b-t)+2) for _,s in channels))
         return {'name':name,'bounds':(l,t,r-l,b-t),'opacity':op,'layout':channels,'folderPath':[]}
     require((t,l,b,r)==(0,0,0,0) and flags==24 and op==255 and all(s==2 for _,s in channels))
     if divider==bytes((0,0,0,3)) and blend==b'norm':
@@ -138,10 +138,11 @@ def read(data,capacity,geometry,*,version=1,standard_order=False):
     # data always follows the parsed records in original wire order.
     rows=hierarchy(list(reversed(records)) if version==2 or standard_order else records);require(len(rows)<=capacity)
     if version==2:require(w*h*(4*len(rows)+3)<=MAX_DECODED_BYTES)
-    if standard_order:
-        # Only the explicit standard v1 profile admits these compression
-        # streams. Local import avoids the ordinary-profile module's shared
-        # dependency on our folder/name/registration functions.
+    exact_compression=standard_order or version==2
+    if exact_compression:
+        # The explicit standard v1 and dedicated top-down v2 profiles admit
+        # exact compression. The legacy v1 wire format remains RAW-only.
+        # Local import avoids the ordinary-profile module's dependency on us.
         from psd_ordinary_exact import rasters
         require(sum(size for r in records for _,size in r['layout'])<=info.remaining())
     for r in records:
@@ -150,21 +151,21 @@ def read(data,capacity,geometry,*,version=1,standard_order=False):
         else:
             planes={}
             for k,size in r['layout']:
-                if standard_order:
+                if exact_compression:
                     # Each cropped leaf owns its own width and height and
                     # declared byte length. Marker planes remain empty RAW.
                     cw,ch=r['bounds'][2:]
-                    planes[k]=b''.join(rasters(psd_layers.Reader(info.take(size)),cw,ch))
+                    planes[k]=b''.join(rasters(psd_layers.Reader(info.take(size)),cw,ch,version=version))
                 else:
                     require(info.n('H')==0);planes[k]=bytes(info.take(size-2))
             r['channels']=planes
     require(info.remaining()<=(1 if version==1 else 3) and not any(info.take(info.remaining())))
-    if not standard_order:require(root.n('H')==0 and root.remaining()==pixels*3)
+    if not exact_compression:require(root.n('H')==0 and root.remaining()==pixels*3)
     validate_pixels(rows,w,h)
-    if standard_order:
+    if exact_compression:
         # Validate all exactly bounded merged planar rows, including the
         # per-row/plane reset for RGB8 prediction. No fallback or tolerance.
-        for decoded,actual in zip(rasters(root,w,h,3),composite_rows(rows,w,h),strict=True):
+        for decoded,actual in zip(rasters(root,w,h,3,version=version),composite_rows(rows,w,h),strict=True):
             require(decoded==actual)
     else:
         for actual in composite_rows(rows,w,h):require(root.take(w)==actual)

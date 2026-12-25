@@ -231,8 +231,10 @@ def expanded(w,h,box,raw):
 def section(data):return struct.pack('>I',len(data))+data
 
 
-def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
+def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,compression=((0,0,0,0),0)):
     import psd_icc
+    from qa.nested_psb_compression_wire import leaf_streams,merged_stream
+    codes,merged_code=compression
     raw=pixels(w,h);boxes=bounds(w,h);rgb=merged(w,h)
     if invalid=='wrong':rgb=bytes([rgb[0]^1])+rgb[1:]
     if invalid=='concealed':
@@ -249,7 +251,11 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
             if invalid=='fallback' and name==NAMES[2]:labels=labels[:1]+b'X'+labels[2:]
         if marker is not None:
             labels+=b'8BIMlsct'+section(struct.pack('>I',marker)+(b'' if marker==3 else b'8BIMpass'))
-        planes=[bytes(2)+data[k::4] for k in range(4)]
+        if marker is None:
+            planes=leaf_streams(data,sw,sh,codes,invalid if name==NAMES[2] else None)
+        else:
+            planes=[bytes(2)]*4
+            if invalid=='groupCompressed' and marker==2:planes[0]=b'\0\1'
         record=struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+b''.join(struct.pack('>hQ',k,len(p)) for k,p in zip((0,1,2,-1),planes))
         return record+b'8BIMnorm'+bytes((opacity,0,24 if marker is not None else 8,0))+section(bytes(8)+labels),b''.join(planes)
     leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
@@ -264,7 +270,7 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False):
     if invalid=='pad':layer=layer[:-1]+b'\x01'
     profile=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(profile))+profile+bytes(len(profile)%2)
     return (struct.pack('>4sH6sHIIHH',b'8BPS',2,bytes(6),3,h,w,8,3)+bytes(4)+
-        section(b'' if invalid=='untagged' else icc)+struct.pack('>QQ',len(layer)+12+(1<<32 if invalid=='wideLength' else 0),len(layer))+layer+bytes(4)+bytes(2)+b''.join(rgb[k::4] for k in range(3)))
+        section(b'' if invalid=='untagged' else icc)+struct.pack('>QQ',len(layer)+12+(1<<32 if invalid=='wideLength' else 0),len(layer))+layer+bytes(4)+merged_stream(b''.join(rgb[k::4] for k in range(3)),w,h,merged_code,invalid))
 
 
 def expected_paths(renamed=False):
@@ -325,7 +331,7 @@ def exact_graph(actual,layers,*,renamed=False):
     return paths(actual['tracks'][1:],renamed)
 
 
-def exact_export(raw,*,w=W,h=H,renamed=False):
+def exact_export(raw,*,w=W,h=H,renamed=False,input_wire=False,compression=((0,0,0,0),0)):
     # Strict independent parser for regular records/markers/planes.
     import psd_icc
     f=memoryview(raw);pos=0
@@ -341,6 +347,9 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
     assert outer==info+12 and info%4==0
     assert unpack('h')==(8,)
     boxes=bounds(w,h);plane_rows=pixels(w,h)
+    from qa.nested_psb_compression_wire import leaf_streams,merged_stream,RAW
+    assert input_wire or compression==RAW
+    codes,merged_code=compression
     expected=['outer',3,'inner',2,'boundary',1,'boundary',0]
     for item in expected:
         if type(item)is int:
@@ -348,9 +357,10 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
         else:
             l=t=sw=sh=0;op=255;flag=24
             marker={'boundary':3,'inner':2,'outer':1}[item]
-            name={'boundary':'</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
+            name={'boundary':'Boundary' if input_wire else '</Layer group>','inner':INNER[0],'outer':RENAME if renamed else OUTER[0]}[item]
         assert unpack('iiiiH')==(t,l,t+sh,l+sw,4)
-        assert [unpack('hQ') for _ in range(4)]==[(k,sw*sh+2) for k in (0,1,2,-1)]
+        planes=leaf_streams(plane_rows[item],sw,sh,codes) if type(item)is int else [bytes(2)]*4
+        assert [unpack('hQ') for _ in range(4)]==[(k,len(p)) for k,p in zip((0,1,2,-1),planes,strict=True)]
         assert unpack('4s4sBBBB')==(b'8BIM',b'norm',op,0,flag,0)
         extra=memoryview(sized());assert extra[:8]==bytes(8)
         a=8;n=extra[a];a+=1
@@ -367,12 +377,12 @@ def exact_export(raw,*,w=W,h=H,renamed=False):
         assert a==len(extra) and label==name
         assert tag==(None if marker is None else struct.pack('>I',marker)+(b'' if marker==3 else b'8BIMpass'))
     for item in expected:
-        for k in range(4):
-            assert unpack('H')==(0,)
-            if type(item)is int:assert bytes(take(boxes[item][2]*boxes[item][3]))==plane_rows[item][k::4]
+        planes=leaf_streams(plane_rows[item],*boxes[item][2:],codes) if type(item)is int else [bytes(2)]*4
+        for plane in planes:assert bytes(take(len(plane)))==plane
     assert 0<=info_end-pos<=3 and not any(take(info_end-pos))
-    assert unpack('I')==(0,) and pos==end and unpack('H')==(0,)
-    rgb=merged(w,h);assert bytes(take(3*w*h))==b''.join(rgb[k::4] for k in range(3))
+    assert unpack('I')==(0,) and pos==end
+    rgb=merged(w,h);wire=merged_stream(b''.join(rgb[k::4] for k in range(3)),w,h,merged_code)
+    assert bytes(take(len(wire)))==wire
     assert pos==len(f)
     return len(raw)
 

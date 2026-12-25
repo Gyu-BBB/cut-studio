@@ -182,7 +182,10 @@ class StandardNested(unittest.TestCase):
                     reverse=fixture(sibling=sibling,bad='wrongOrder',compression=compression)
                     with self.assertRaises(ValueError):native.read(reverse,5,(str(W),str(H)))
         from qa.test_psb_nested_folders import fixture as psb
-        with self.assertRaises(ValueError):native.read(psb(invalid='compressedPlane'),5,(str(W),str(H)),version=2)
+        baseline=native.read(psb(),5,(str(W),str(H)),version=2)[2]
+        compressed=native.read(psb(invalid='compressedPlane'),5,(str(W),str(H)),version=2)[2]
+        self.assertEqual([r['channels'] for r in compressed],[r['channels'] for r in baseline])
+        self.assertEqual(paths(compressed),paths(baseline))
     def test_compressed_refusals_both_preview_and_confirm_without_registration(self):
         from qa.nested_psd_compression_wire import PROFILES,COMPRESSED_CASES
         cases=(*COMPRESSED_CASES,'wrongMerged','concealed','fullyOpaque','wrongBaseAlpha','hidden',

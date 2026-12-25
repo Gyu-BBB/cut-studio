@@ -41,29 +41,31 @@ def label_ok(name):
     return name_ok(name)
 
 
-def row_lengths(reader,w,count):
-    require(1<=w and 1<=count)
-    sizes=reader.unpack(f'{count}H')
-    require(all(1<=n<=min(65535,2*w+16) for n in sizes) and sum(sizes)==reader.remaining())
+def row_lengths(reader,w,count,*,version=1):
+    require(1<=w and 1<=count and type(version) is int and version in (1,2))
+    # PSB v2 uses unsigned 32-bit lengths, PSD v1 unsigned 16-bit.
+    # Keep the same decoded row bound independently of the wire field.
+    sizes=reader.unpack(f'{count}' + ('H' if version==1 else 'I'))
+    require(all(1<=n<=min(65535 if version==1 else 2**32-1,2*w+16) for n in sizes) and sum(sizes)==reader.remaining())
     return sizes
 
 
-def rasters(reader,w,h,ch=1):
-    """One exact standard PSD v1 planar stream.
+def rasters(reader,w,h,ch=1,*,version=1):
+    """One exact standard PSD v1 or PSB v2 planar stream.
 
-    RLE tables store one big-endian uint16 length per plane scanline, all
-    lengths before the compressed row bytes. ZIP is a single exact-size
+    RLE tables store a big-endian uint16 (PSD) or uint32 (PSB) length per
+    plane scanline, all lengths before the row bytes. ZIP is a single exact-size
     zlib stream per layer plane, or one stream for all planar merged rows.
     Prediction uses the existing RGB8 per-scanline horizontal decoder;
     no concatenated streams, trailing bytes or global fallback.
     """
-    require(1<=w and 1<=h and w*h<=MAX_PIXELS and ch in (1,3))
+    require(1<=w and 1<=h and w*h<=MAX_PIXELS and ch in (1,3) and type(version) is int and version in (1,2))
     code=reader.n('H')
     if code==0:
         require(reader.remaining()==w*h*ch)
         for _ in range(h*ch):yield reader.take(w)
     elif code==1:
-        for length in row_lengths(reader,w,h*ch):
+        for length in row_lengths(reader,w,h*ch,version=version):
             yield packbits(reader.take(length),w)
     elif code in (2,3):
         # The existing bounded decoder requires one complete zlib member,
