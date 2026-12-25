@@ -107,7 +107,18 @@
   const nestedPsdNameOK=value=>typeof value==='string'&&value.length>0&&value.length<=80&&value.trim()===value&&
     [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
   const nestedPsdTrack=t=>Array.isArray(t?.psdRaster?.folderPath);
-  const exactPsdTrackName=t=>nestedPsdTrack(t)||t?.psdRaster?.ordinaryExact===true;
+  function positionedPsdBase(t){
+    const origins=project.tracks.filter(x=>[0,255].includes(x?.psdRaster?.positionedMaskDefault));
+    if(origins.length!==1)return false;
+    const origin=origins[0].id;
+    const refs=project.clips.filter(c=>c.trackMatte?.track===origin),masks=project.clips.filter(c=>c.trackId===origin);
+    if(refs.length!==1||masks.length!==1)return false;
+    const [base]=refs,[mask]=masks;
+    return t.id===base.trackId&&t.id!==origin&&base.kind==='image'&&mask.kind==='image'&&
+      base.trackMatte.mode==='alpha'&&!mask.trackMatte&&base.assetId!==mask.assetId&&
+      project.clips.filter(c=>c.trackId===t.id).length===1;
+  }
+  const exactPsdTrackName=t=>nestedPsdTrack(t)||t?.psdRaster?.ordinaryExact===true||positionedPsdBase(t);
   function nestedTrackSwapOK(tracks,i,j){
     if(i<0||j<0||i>=tracks.length||j>=tracks.length||i===j)return false;
     if(!tracks.some(nestedPsdTrack))return true;
@@ -3889,7 +3900,7 @@
       if(mode==='positioned-mask'){
         const l=layers[0],m=l?.psdMatteOrigin;
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
-          project.tracks.some(t=>t.psdRaster)||layers.length!==1||l.visible!==true||
+          project.tracks.some(t=>t.psdRaster)||layers.length!==1||l.visible!==true||!nestedPsdNameOK(l.name)||
           !(l.opacity>0&&l.opacity<=1&&Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10)||
           !l.matteAsset||l.asset?.width!==project.width||l.asset?.height!==project.height||
           ![0,255].includes(m?.positionedMaskDefault)||!Array.isArray(m?.bounds)||m.bounds.length!==4||

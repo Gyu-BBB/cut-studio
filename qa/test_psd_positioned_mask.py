@@ -169,6 +169,42 @@ class PositionedMask(unittest.TestCase):
             with self.assertRaises(ValueError):native.dispatch_export(blocked,lambda p:p,lambda aid:(a[aid],media/(aid+'.png')))
             self.assertIsNone(blocked.status);self.assertEqual(blocked.wfile.getvalue(),b'')
             self.assertEqual(prior.read_bytes(),b'prior')
+    def test_exact_base_labels_and_separate_registered_png_names(self):
+        from server import slug,validate
+        raw,*_=fixture()
+        w,h,row=native.read(raw,2,(str(W),str(H)))
+        def store(path,ident,name,**kw):
+            return fake_store(path,ident,slug(name),**kw)
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/'media';media.mkdir()
+            for name,stem in (('Subject: 01','Subject_ 01'),('.Background','Background'),('...','Layer')):
+                with self.subTest(name=name):
+                    result=native.register(w,h,dict(row,name=name),store,media)
+                    self.assertEqual(result['name'],name)
+                    self.assertEqual(result['asset']['name'],stem+'.png')
+                    self.assertEqual(result['matteAsset']['name'],stem+' matte.png')
+                    # Actual native validator at supported canvas size.
+                    result['asset'].update(width=1280,height=720)
+                    result['matteAsset'].update(width=1280,height=720)
+                    p=graph(result,1280,720);assets={a['id']:(a,None) for a in p['assets']}
+                    p['tracks'].append(dict(id='plain',name='Subject: 01',type='visual'))
+                    checked=validate(p,isolated_assets=assets)
+                    self.assertEqual(checked['tracks'][0]['name'],name)
+                    self.assertEqual(checked['tracks'][-1]['name'],'Subject_ 01')
+                    reopened=validate(json.loads(json.dumps(checked)),isolated_assets=assets)
+                    self.assertEqual(native.plan(reopened,1)[2],name)
+                    edited=copy.deepcopy(reopened);edited['tracks'][0]['name']='Mask / target.'
+                    self.assertEqual(native.plan(validate(edited,isolated_assets=assets),1)[2],'Mask / target.')
+                    for invalid in (' Mask target ','Invalid\nname'):
+                        bad=copy.deepcopy(p);bad['tracks'][0]['name']=invalid
+                        with self.assertRaises(ValueError):validate(bad,isolated_assets=assets)
+                    for bad_mode in ('luma','alias','duplicate'):
+                        bad=copy.deepcopy(edited)
+                        if bad_mode=='luma':bad['clips'][0]['trackMatte']['mode']='luma'
+                        elif bad_mode=='alias':bad['clips'][1]['assetId']=bad['clips'][0]['assetId']
+                        else:bad['clips'].append(dict(bad['clips'][0],id='second',start=4))
+                        with self.assertRaises(ValueError):validate(bad,isolated_assets=assets)
+
     def test_actual_project_metadata_validation_and_neutral_plan(self):
         from server import validate
         result=dict(name=NAME,opacity=OP/255,asset=dict(id='base',name='Base.png',type='image',width=1280,height=720,duration=5,hasAudio=False),

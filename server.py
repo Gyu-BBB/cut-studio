@@ -1101,6 +1101,22 @@ def validate(d, *, isolated_assets=None):
         if (not video.get('audioDetached') or not audio.get('audioFromVideo') or audio.get('avOriginId')!=video['id']
             or any(video[k]!=audio[k] for k in ('assetId','start','duration','sourceIn'))):
             raise ValueError('영상·오디오 링크가 일치하지 않아요.')
+    # A positioned PSD's label is on its uniquely linked base track.
+    # Keep printable document text exact, never its filesystem-safe slug.
+    # The mask geometry stays on the matte; no extra raster marker needed.
+    if any('positionedMaskDefault' in t.get('psdRaster',{}) for t in tracks.values()):
+        import psd_positioned_mask
+        from psd_folder_spec import name_ok as psd_name_ok
+        owner=psd_positioned_mask.exact_label_owner(list(tracks.values()),list(clips.values()))
+        origins={t['id'] for t in tracks.values() if 'positionedMaskDefault' in t.get('psdRaster',{})}
+        candidates={c['trackId'] for c in clips.values() if c.get('trackMatte',{}).get('track') in origins}
+        for raw_track in raw_tracks:
+            ident=raw_track['id'];name=raw_track.get('name')
+            if ident==owner:
+                if not psd_name_ok(name):raise ValueError('Invalid exact PSD layer name.')
+                tracks[ident]['name']=name
+            elif ident in candidates and name!=tracks[ident]['name']:
+                raise ValueError('Invalid positioned PSD label linkage.')
     markers={}
     for item in (d.get('markers') if isinstance(d.get('markers'),list) else [])[:marker_placement.MAX_MARKERS]:
         if not isinstance(item,dict) or not cleanid(item.get('id')):continue

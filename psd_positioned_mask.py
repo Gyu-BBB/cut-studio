@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import re
 import struct
 import tempfile
 import threading
@@ -137,7 +138,7 @@ def register(w,h,row,store_media,media):
             src=folder/f'{index}.png'
             psd_layers.image(src,w,h,{'bounds':(0,0,w,h),'opacity':255},planes,profile)
             ident=uuid.uuid4().hex;suffix=' matte' if matte else ''
-            stem=row['name'][:76-len(suffix)].rstrip(' .') or 'Layer'
+            stem=re.sub(r'[/\\:]', '_', row['name']).strip(' .')[:76-len(suffix)].rstrip(' .') or 'Layer'
             name=stem+suffix+'.png'
             asset=store_media(src,ident,name,media_dir=stage,source_ext='.png',private_png_import=True,preview_timeout=8)
             png,meta=stage/(ident+'.png'),stage/(ident+'.json')
@@ -182,6 +183,27 @@ def dispatch_import(handler,store_media,media):
             return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'positioned_mask_block','level':'block'}]}})
         return handler.payload(201,{'layers':[result],'mode':'positioned-mask'})
     finally:GATE.release()
+
+
+def exact_label_owner(tracks,clips):
+    """Return only the unambiguous base track of a positioned PSD matte.
+
+    The origin belongs to the matte track, not the base. This identifies
+    the document label independently of subsequent opacity/trim edits;
+    export still enforces its stricter full-span source/coverage contract.
+    """
+    origins=[t['id'] for t in tracks if 'positionedMaskDefault' in t.get('psdRaster',{})]
+    if len(origins)!=1:return None
+    origin=origins[0]
+    refs=[c for c in clips if c.get('trackMatte',{}).get('track')==origin]
+    masks=[c for c in clips if c['trackId']==origin]
+    if len(refs)!=1 or len(masks)!=1:return None
+    base,mask=refs[0],masks[0]
+    if (base['trackId']==origin or base['kind']!='image' or mask['kind']!='image'
+        or base['trackMatte']['mode']!='alpha' or mask.get('trackMatte')
+        or base['assetId']==mask['assetId']
+        or sum(c['trackId']==base['trackId'] for c in clips)!=1):return None
+    return base['trackId']
 
 
 def plan(project,frame):
