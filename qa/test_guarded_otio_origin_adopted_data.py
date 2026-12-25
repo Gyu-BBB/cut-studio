@@ -18,15 +18,18 @@ class GuardParity(unittest.TestCase):
         self.assertEqual(guard.ENV,{'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',guard.MODE:'1'})
         for name,pin in rows.items():
             self.assertEqual(hashlib.sha256((guard.SOURCE/name).read_bytes()).hexdigest(),pin)
+        shared=earlier.source_manifest((earlier.SOURCE/earlier.MANIFEST).read_bytes())
+        self.assertEqual(set(rows)-set(shared),{'qa/otio_origin_adopted_data_contract.py'})
+        self.assertEqual({k:rows[k] for k in shared},shared)
         with self.assertRaises(ValueError):guard.source_manifest(raw+b' ')
 
     def test_reader_audit_and_startup_source_unchanged(self):
         for name in ('need','sha','stamp','startup_environment','read_bound','unique','pinned_source_paths','read_fixture','AuditBoundary'):
             self.assertEqual(inspect.getsource(getattr(guard,name)),inspect.getsource(getattr(earlier,name)))
         text=inspect.getsource(guard.boundary)
-        before="/private/tmp/cut-otio-ndf-adopted-187";after="/private/tmp/cut-fcpxml-ndf-integ-187"
-        self.assertEqual(text.count(before),1)
-        self.assertEqual(text.replace(before,after,1),inspect.getsource(earlier.boundary))
+        bound="/private/tmp/cut-otio-ndf-adopted-187"
+        self.assertEqual(text.count(bound),1)
+        self.assertEqual(text,inspect.getsource(earlier.boundary))
         text=inspect.getsource(guard.source_manifest)
         self.assertEqual(text.count('len(rows)==416'),1)
         self.assertEqual(text.replace('len(rows)==416','len(rows)==415',1),inspect.getsource(earlier.source_manifest))

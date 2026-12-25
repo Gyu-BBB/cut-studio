@@ -21,7 +21,7 @@ SOURCE=Path(__file__).resolve().parents[1]
 ROOT=Path('/private/tmp/cut-fcpxml-origin-media-fixture-explicit-vui-185')
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 MANIFEST='qa/otio_origin_adopted_source_allowlist.json'
-MANIFEST_SHA='e2ef465d92ecaecc9a2f01d23be10c3d21d555323fea4251a3ac8207c9133500'
+MANIFEST_SHA='6c63f3ce7013ad6c5a01a7c5ce8223bb2cad0a0b673c240fd64ff9844ee967e6'
 XML='qa/fixtures/fcpxml-ndf-origin-proof.fcpxml'
 QA_NAMES=frozenset((
     'qa/fcpxml_origin_media_contract.py','qa/fcpxml_origin_probe_contract.py',
