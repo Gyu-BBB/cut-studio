@@ -38,10 +38,12 @@ def exact(p,cap,owners):
         b=stream.read(a.st_size+1); c=os.fstat(stream.fileno()); need(len(b)==a.st_size and a.st_ino==c.st_ino and a.st_mtime_ns==c.st_mtime_ns and a.st_ctime_ns==c.st_ctime_ns)
         return b
 
-# Closed diagnostic only. The expected cache/prefix/canonical-root gates are
-# identical. An official framework-layout possibility is classified, not
-# allowed; do not turn observed paths into sandbox permissions.
+# Exact installer-documented Python.org framework layout confirmed by the
+# closed hosted diagnostic, not a dynamic path allowlist.
 FRAMEWORK=Path('/Library/Frameworks/Python.framework/Versions/3.13')
+REAL_PYTHON=FRAMEWORK/'Resources/Python.app/Contents/MacOS/Python'
+FRAMEWORK_LIBRARY=FRAMEWORK/'Python'
+FRAMEWORK_STDLIB=FRAMEWORK/'lib/python3.13'
 def path_status(value,expected):
     try: p=Path(value).resolve(strict=True)
     except (OSError,RuntimeError,ValueError,TypeError):return 'unresolved'
@@ -51,7 +53,7 @@ def path_status(value,expected):
     return 'other'
 
 def runtime_path_status(cache,prefix):
-    return {'toolCache':path_status(cache,RUNTIME.parents[2]),'pythonPrefix':path_status(prefix,RUNTIME),'runtimeCanonical':path_status(RUNTIME,RUNTIME)}
+    return {'toolCache':path_status(cache,RUNTIME.parents[2]),'pythonPrefix':path_status(prefix,FRAMEWORK),'runtimeCanonical':path_status(RUNTIME,RUNTIME)}
 
 def hosted():
     need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and os.environ.get('GITHUB_REF')=='refs/heads/'+BRANCH and os.environ.get('GITHUB_EVENT_NAME')=='push')
@@ -60,8 +62,20 @@ def hosted():
     if any(v!='exact' for v in statuses.values()):
         print(json.dumps({'schema':'cut-studio.aud10-ctypes-runtime-layout-refusal.v1',**statuses},sort_keys=True),flush=True)
         need(False)
-    exe=Path(sys.executable).resolve(strict=True); need(exe.parent==RUNTIME/'bin' and exe.name in ('python3','python3.13'))
-    return exe,Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    # Official actions/python-versions macos-pkg installer creates exact bin/lib
+    # symlinks into /Library/Frameworks/Python.framework/Versions/<major.minor>.
+    # Require that documented layout literally, not any arbitrary resolved root.
+    need(FRAMEWORK.resolve(strict=True)==FRAMEWORK and all(Path(x).resolve(strict=True)==FRAMEWORK for x in (sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix)))
+    for n in ('bin','lib'):
+        p=RUNTIME/n; dest=FRAMEWORK/n
+        need(p.is_symlink() and os.readlink(p)==str(dest) and p.resolve(strict=True)==dest)
+    shim=FRAMEWORK/'bin/python3.13'; need(shim.resolve(strict=True)==shim or shim.resolve(strict=True)==REAL_PYTHON)
+    need((RUNTIME/'bin/python3').resolve(strict=True)==shim.resolve(strict=True) and Path(sys.executable).resolve(strict=True) in (shim.resolve(strict=True),REAL_PYTHON))
+    # CPython's public pythonw launcher spawns the real executable in the
+    # framework app bundle. Execute that fixed binary directly instead, so
+    # there is still only ONE executable and no fork allowed in worker policy.
+    need(REAL_PYTHON.resolve(strict=True)==REAL_PYTHON)
+    return REAL_PYTHON,Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
 
 def manifest(raw):
     d=plistlib.loads(raw); need(d.get('CFBundleIdentifier')=='com.apple.audio.units.Components' and type(d.get('AudioComponents')) is list and len(d['AudioComponents'])<=256)
@@ -69,24 +83,27 @@ def manifest(raw):
     need(len(rows)==1 and rows[0].get('name')=='Apple: AUHipass'); v=rows[0].get('version'); need(type(v) is int and 0<v<=0xffffffff); return v
 
 def rt_pins(exe):
-    # Only literal runtime roots and expected binary/native extension names.
-    # Digests are from this disposable VM, not an independent pre-certified image.
-    owners=(0,os.getuid()); std=(RUNTIME/'lib/python3.13'); need(std.resolve(strict=True)==std and std.is_dir())
-    lib=(RUNTIME/'lib/libpython3.13.dylib').resolve(strict=True); need(lib.parent==RUNTIME/'lib')
+    # Exact observed documented framework paths. Runtime byte digests are
+    # attested by this disposable runner, not independently pre-certified.
+    need(exe==REAL_PYTHON and exe.resolve(strict=True)==exe)
+    std=FRAMEWORK_STDLIB;lib=FRAMEWORK_LIBRARY
+    need(std.resolve(strict=True)==std and std.is_dir() and lib.resolve(strict=True)==lib)
     props=[exe,lib]+[std/'lib-dynload'/(n+'.cpython-313-darwin.so') for n in ('_ctypes','_struct','math','_json')]
-    for p in (RUNTIME,RUNTIME/'bin',RUNTIME/'lib',std,std/'lib-dynload'):
-        s=p.lstat(); need(stat.S_ISDIR(s.st_mode) and s.st_uid in owners and not s.st_mode&0o022)
+    # sudo installer installs this official framework, root-owned ancestors
+    # and exact expected files only. No /Library-wide read or user plugin path.
+    dirs={p for f in props for p in f.parents}
+    for p in dirs:
+        st=p.lstat();need(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022 and p.resolve(strict=True)==p)
     pins={}
     for p in props:
-        need(p.resolve(strict=True)==p); pins[str(p)]=sha(exact(p,128*1024**2,owners))
-        # Read-only exact MachO load declarations. Refuse unpinned external dylibs;
-        # @rpath libpython and Apple shared-cache dependencies are expected.
-        x=subprocess.run(['/usr/bin/otool','-L',str(p)],env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},stdin=subprocess.DEVNULL,capture_output=True,timeout=10,check=True)
+        need(p.resolve(strict=True)==p); pins[str(p)]=sha(exact(p,128*1024**2,(0,)))
+        # Python.org binary is universal2: inspect only native ARM64 slice.
+        x=subprocess.run(['/usr/bin/otool','-arch','arm64','-L',str(p)],env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},stdin=subprocess.DEVNULL,capture_output=True,timeout=10,check=True)
         need(not x.stderr and 0<len(x.stdout)<=16384)
-        lines=x.stdout.decode('utf-8','strict').splitlines(); need(lines[0]==str(p)+':')
+        lines=x.stdout.decode('utf-8','strict').splitlines();need(lines[0] in (str(p)+':',str(p)+' (architecture arm64):'))
         for line in lines[1:]:
             dep=line.strip().split(' (compatibility version ',1)[0]
-            need(dep.startswith('/usr/lib/') or dep.startswith('/System/Library/') or dep==str(lib) or dep=='@rpath/libpython3.13.dylib' or dep=='@loader_path/../lib/libpython3.13.dylib')
+            need(dep.startswith('/usr/lib/') or dep.startswith('/System/Library/') or dep==str(lib))
     return pins,lib,std
 
 def literal(x):return '(literal '+json.dumps(str(x))+')'

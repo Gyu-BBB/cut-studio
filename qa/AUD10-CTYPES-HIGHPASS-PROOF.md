@@ -82,3 +82,25 @@ are unchanged; if any fails, only each closed status enum is printed,
 never raw paths or environment values. An official framework shape or
 other within-cache prefix is classified, not accepted. No native worker
 starts when any predicate differs. No fallback or policy change.
+
+## Exact Python.org framework correction
+
+The closed hosted run 51907711159 confirmed the cache root and canonical
+version directory exactly, and `pythonPrefix=officialFrameworkShape` (an
+exact equality to `/Library/Frameworks/Python.framework/Versions/3.13`).
+This is now independently supported by the official
+[actions/python-versions macos installer](https://github.com/actions/python-versions/blob/main/installers/macos-pkg-setup-template.sh),
+which makes the cache bin/lib symlinks point to that versioned framework.
+Require those literal symlinks and all interpreter prefixes, strict exact
+framework path, root-owned non-group/world-writable ancestors and runtime
+files. [CPython pythonw.c](https://github.com/python/cpython/blob/main/Mac/Tools/pythonw.c)
+documents the binary inside `Resources/Python.app/Contents/MacOS/Python`.
+Invoke that exact real executable, not the shim that can spawn it: the worker
+policy still allows ONE executable, no fork, no file writes or network. The
+sole added runtime reads are the fixed framework `Python` dylib and exact
+version `lib/python3.13` standard library; no arbitrary /Library, framework
+root or user-home read. Pin observed bytes and validate root paths/ownership
+and native ARM64 otool load declarations before/after; unknown dependency or
+layout refuses. No fallback or worker/recipe/ABI/native policy privilege
+expansion. The previous traditional-layout guess is replaced, not supported
+in parallel. Actual future one-shot proof requires independent review.

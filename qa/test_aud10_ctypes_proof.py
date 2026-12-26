@@ -23,8 +23,8 @@ class FixedProof(unittest.TestCase):
         for bad in ({**d,'AudioComponents':[row,row]}, {**d,'CFBundleIdentifier':'fake'}):
             with self.assertRaises(RuntimeError):P['manifest'](plistlib.dumps(bad))
     def test_policy_only(self):
-        root=P['RUNTIME'];stage=Path('/private/tmp/fixed');exe=root/'bin/python3.13';lib=root/'lib/libpython3.13.dylib';std=root/'lib/python3.13';q=P['policy'](exe,lib,std,stage,stage/'worker.py')
-        self.assertIn('(deny default)',q);self.assertIn('(deny network*)',q);self.assertIn('(allow process-exec (literal "'+str(exe)+'"))',q);self.assertNotIn('(allow file-write',q);self.assertNotIn('(allow process-fork',q);self.assertNotIn('(subpath "/Users/runner")',q);self.assertNotIn('(subpath "/private/tmp")',q)
+        root=P['FRAMEWORK'];stage=Path('/private/tmp/fixed');exe=P['REAL_PYTHON'];lib=P['FRAMEWORK_LIBRARY'];std=P['FRAMEWORK_STDLIB'];q=P['policy'](exe,lib,std,stage,stage/'worker.py')
+        self.assertIn('(deny default)',q);self.assertIn('(deny network*)',q);self.assertIn('(allow process-exec (literal "'+str(exe)+'"))',q);self.assertNotIn('(allow file-write',q);self.assertNotIn('(allow process-fork',q);self.assertNotIn('(subpath "/Users/runner")',q);self.assertNotIn('(subpath "/private/tmp")',q);self.assertNotIn('(subpath "/Library")',q);self.assertNotIn('(subpath "/Library/Frameworks")',q);self.assertNotIn('(subpath '+json.dumps(str(root))+')',q)
     def test_independent_pcm_gate(self):
         pcm=P['fixture']();self.assertEqual(len(pcm),192000)
         with self.assertRaises(RuntimeError):P['verify'](pcm,pcm)
@@ -54,7 +54,7 @@ class FixedProof(unittest.TestCase):
     def test_runtime_layout_closed_diagnostic(self):
         root=P['RUNTIME'];framework=P['FRAMEWORK']
         with patch.object(Path,'resolve',side_effect=[root.parents[2],framework,root]):
-            self.assertEqual(P['runtime_path_status']('secret-cache','secret-prefix'),{'toolCache':'exact','pythonPrefix':'officialFrameworkShape','runtimeCanonical':'exact'})
+            self.assertEqual(P['runtime_path_status']('secret-cache','secret-prefix'),{'toolCache':'exact','pythonPrefix':'exact','runtimeCanonical':'exact'})
         with patch.object(Path,'resolve',return_value=Path('/secret/unknown')):
             self.assertEqual(P['path_status']('secret',root),'other')
         with patch.object(Path,'resolve',return_value=root/'Frameworks'):
