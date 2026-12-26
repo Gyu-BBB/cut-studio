@@ -36,3 +36,17 @@ macOS, app HTTP/UI, MCP, Avid/Adobe host exchange, or QA completion; XCH12
 remains partial. No actual proof has run at creation time. A separate actual
 Mac witness would be needed for registered original WAVs/relink, independent
 source media, and native save/reopen; actual host exchange requires the host.
+
+## Actual isolated typed result
+
+GitHub Actions run 51920921434, job 160527710014, exact proof commit
+`8c7bcfd92961d1ff6b97726713c90a8e5dcdb01e`, succeeded. The closed result
+reported two audio sources, four audio cuts, NDF origin 513, sample extents
+86400 and 53760, independent authored audio-only two-source graph, exact
+native planning with the synthetic metadata registry and exact typed edited
+re-export/reparse. All nineteen typed unsupported cases were refused.
+Landlock, seccomp, execution, fork, network and outside read/write denial
+controls passed. This proves the bounded metadata interchange only; real
+source media registration and relink, server validation, native Mac worker,
+HTTP, MCP and Adobe/Avid host exchange were not verified. XCH12 remains
+partial and QA has not completed.
