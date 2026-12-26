@@ -38,3 +38,14 @@ project schema migration is added; original layer indexes are returned in
 the profile import response and fixed by the pair's order, not persisted as
 new project metadata. No general Photoshop compatibility is claimed. The
 external parser forced-recompose proof is held pending independent review.
+
+The selected asset opener uses `O_NOFOLLOW|O_NONBLOCK` and requires the
+full initial path identity (device, inode, owner, mode, size, mtime, ctime)
+to equal the opened file descriptor identity before reading and both the
+post-read descriptor and final path identity afterward. A swapped FIFO or
+other nonregular file is refused before any byte read; nonblocking open
+avoids indefinite wait. Captured bounded bytes go directly to the shared
+PNG decoder without reopening the path. Existing legacy PNG path callers
+retain their original reader behavior. Pure mock race tests cover FIFO,
+owner, mode, inode, device, size and timestamp substitution before/after
+read without opening a real FIFO.

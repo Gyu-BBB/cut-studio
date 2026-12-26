@@ -1,7 +1,8 @@
 """Independent bounded wire fixture and route/profile refusal; no SDK, host or network."""
-import hashlib,io,json,struct,tempfile,unittest
+import hashlib,io,json,os,stat,struct,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch,Mock
+from unittest.mock import patch,Mock,MagicMock
+from types import SimpleNamespace
 import psd_bottom_first_pair as p
 import psd_icc,psd_smart_raster
 import server
@@ -111,4 +112,30 @@ class Pair(unittest.TestCase):
                 with self.assertRaises(ValueError):p.dispatch_export(request(),server.read_relink_asset_metadata,media)
                 meta.unlink();meta.write_bytes(before[topid+'.json'])
                 self.assertEqual({x.name:x.read_bytes() for x in media.iterdir()},before)
+    def test_owned_png_nofollow_nonblock_and_full_stamp_race(self):
+        def stamp(**edits):
+            values=dict(st_dev=1,st_ino=2,st_uid=os.geteuid(),st_mode=stat.S_IFREG|0o600,st_size=4,st_mtime_ns=5,st_ctime_ns=6);values.update(edits);return SimpleNamespace(**values)
+        def mocked(initial,opened,after,final,*,succeed=False):
+            path=Mock();path.lstat.side_effect=[initial,final]
+            f=MagicMock();f.__enter__.return_value=f;f.fileno.return_value=44;f.read.return_value=b'abcd'
+            with patch.object(p.os,'open',return_value=44) as op,patch.object(p.os,'fdopen',return_value=f),patch.object(p.os,'fstat',side_effect=[opened,after]):
+                if succeed:self.assertEqual(p.owned_png(path),b'abcd')
+                else:
+                    with self.assertRaises(ValueError):p.owned_png(path)
+                op.assert_called_once_with(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+                if p.stamp(initial)!=p.stamp(opened):f.read.assert_not_called()
+                else:f.read.assert_called_once_with(p.smart.PNG_CAP+1)
+        initial=stamp()
+        mocked(initial,initial,initial,initial,succeed=True)
+        for mutation in ({'st_mode':stat.S_IFIFO|0o600},{'st_uid':os.geteuid()+1},{'st_ino':99},{'st_dev':99},{'st_size':5},{'st_mtime_ns':99},{'st_ctime_ns':99}):
+            changed=stamp(**mutation)
+            with self.subTest(mutation=mutation):
+                mocked(initial,changed,initial,initial)
+                mocked(initial,initial,changed,initial)
+                mocked(initial,initial,initial,changed)
+        # A FIFO at the initial path is refused without an open at all.
+        path=Mock();path.lstat.return_value=stamp(st_mode=stat.S_IFIFO|0o600)
+        with patch.object(p.os,'open') as op:
+            with self.assertRaises(ValueError):p.owned_png(path)
+            op.assert_not_called()
 if __name__=='__main__':unittest.main()
