@@ -223,3 +223,13 @@ unknown fields/effects/orphans/topology/clock/version, capacity/ordinal/path
 refusal, malformed/gzip expansion/concatenation/DTD, and no private metadata
 returned. This source-only partial readiness feature is not an actual
 Premiere or HTTP acceptance result. No completion-count promotion.
+
+The strict readiness profile also binds every repeated MasterClip reference
+consistently to the same declared VideoMediaSource and Media object. Closed
+membership alone is insufficient: two cuts may otherwise refer to one master
+through inconsistent sources without creating an orphan. Such ambiguity,
+including distinct source objects that point to the same Media, is refused;
+valid repeated reference to the same exact pair is retained. A separate pure
+synthetic test holds every object reachable while injecting both inconsistent
+associations. This rule describes the strict readiness subset, not verified
+Adobe host master-clip semantics.

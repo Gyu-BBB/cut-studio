@@ -68,6 +68,17 @@ class ClockPlan(unittest.TestCase):
                   raw.replace(b'<VideoTrackGroup',b'<AudioTrackGroup',1).replace(b'</VideoTrackGroup>',b'</AudioTrackGroup>',1))
         for variant in variants:
             with self.subTest(variant=sha(variant)),self.assertRaises(ValueError):p.plan(variant,declarations())
+    def test_inconsistent_shared_master_source_refused(self):
+        raw=fixture();self.assertEqual(p.plan(raw,declarations())['cutCount'],3)
+        # Keep every master/source/Media definition reachable, but make the
+        # first cut use the second media's MasterClip. This must not pass
+        # merely because the closed graph still has no orphan definitions.
+        ambiguous=raw.replace(f'<MasterClip ObjectURef="{U(11)}"/>'.encode(),f'<MasterClip ObjectURef="{U(12)}"/>'.encode(),1)
+        with self.assertRaises(ValueError):p.plan(ambiguous,declarations())
+        # Even the same Media via two distinct source definitions is outside
+        # this strict minimal graph's consistent master binding.
+        alternate=raw.replace(b'<Source ObjectRef="41"/>',b'<Source ObjectRef="49"/>',1).replace(b'</PremiereData>',f'<VideoMediaSource ObjectID="49"><MediaSource><Media ObjectURef="{U(21)}"/></MediaSource></VideoMediaSource></PremiereData>'.encode())
+        with self.assertRaises(ValueError):p.plan(alternate,declarations())
     def test_declaration_strictness_and_digest_rebinding(self):
         raw=fixture();rows=declarations();first=p.plan(raw,rows)
         altered=[dict(rows[0],originTicks=str(O1+STEP)),rows[1]];second=p.plan(raw,altered)
