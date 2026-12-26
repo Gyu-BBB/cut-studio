@@ -36,3 +36,24 @@ does not complete QA-05 or general MCP coverage.
 Pure tests validate the independent oracle and immutable workflow
 source/lock and all six exact test names. Actual SDK execution,
 download and push remain held until peer approval.
+
+## Actual accepted official SDK local-stdio proof
+
+The exact proof source ff2f430eb683e8f7e5e7cd4a39d472e2fb27bf92
+completed on disposable hosted ARM64 GitHub Actions run 51931649923,
+job 160561821624. The pinned official MCP SDK 2.4.0 executed all six
+selected actual stdio tests in 19.855 seconds, OK, zero skips. The
+closed receipt reported declarationPlanTested, nativeProfilePlanWireTested
+and legacyOverlapWireTested true. This includes the independent vertical
+720×1280@50 and square 720×720@60 v2 declarations, exact redacted
+structured schemas/results and staged digest, refusal under the v1
+scope, and the overlapping HD case with unchanged v1 result and
+distinct v2 digest. Default absence, exact exclusive modes, refusal
+and private inventory checks were included in the passing tests.
+
+The receipt explicitly reported sourceMediaTested, nativeImportTested,
+renderTested, browserTested, externalHostTested and allFeatureCoverage
+false. This is real official SDK wire acceptance, not native media,
+Kdenlive or complete QA-05/MCP parity. This evidence-only document
+updates the earlier held status of this exact proof; no rerun or
+product change was performed.
