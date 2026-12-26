@@ -3320,6 +3320,17 @@ class Handler(BaseHTTPRequestHandler):
                         motion=normalize_motion(keys);pose=mask_similarity.normalize(similarity)
                         if not motion or not pose:raise mask_tracking.TrackingFailure(mask_multipatch.FAIL,0,'weakMatch')
                         return self.payload(200,{'keys':motion,'similarity':pose})
+                    if q.get('mode')=='multiPatchCycle':
+                        import mask_multipatch
+                        if q.get('maskShape') not in ('rectangle','ellipse') or not a.get('height'):
+                            raise ValueError(mask_multipatch.CYCLE_INVALID)
+                        keys,similarity=mask_multipatch.track(FFMPEG,p,file_input(p.suffix.lower()),src,d,
+                            number(q.get('maskX'),.5,0,1),number(q.get('maskY'),.5,0,1),
+                            number(q.get('maskWidth'),.7,.05,1),number(q.get('maskHeight'),.7,.05,1),a['width']/a['height'],
+                            source_size=(a['width'],a['height']),cycle_check=True)
+                        motion=normalize_motion(keys);pose=mask_similarity.normalize(similarity)
+                        if not motion or not pose:raise mask_tracking.TrackingFailure(mask_multipatch.FAIL,0,'weakMatch')
+                        return self.payload(200,{'keys':motion,'similarity':pose})
                     if q.get('mode')=='similarity':
                         if q.get('maskShape') not in ('rectangle','ellipse') or not a.get('height'):
                             raise ValueError(mask_similarity.FAIL)

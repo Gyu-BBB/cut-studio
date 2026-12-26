@@ -164,7 +164,9 @@ window.CutStudioLocale = (() => {
     similarityTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'similarity');});
     const multiPatchTrack=make('button',null,tr('다중 영역 추적 (실험적)'));multiPatchTrack.dataset.maskMultiPatch='track';
     multiPatchTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'multiPatchSimilarity');});
-    for(const b of [trackMask,similarityTrack,multiPatchTrack,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
+    const cycleTrack=make('button',null,tr('다중 영역 왕복 검증 (실험적)'));cycleTrack.dataset.maskMultiPatchCycle='track';
+    cycleTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'multiPatchCycle');});
+    for(const b of [trackMask,similarityTrack,multiPatchTrack,cycleTrack,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
     trackMask.dataset.maskTranslation='track';
     trackMask.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id);});
     clearTrack.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{maskKeys:null,maskSimilarity:null});});
@@ -320,7 +322,7 @@ window.CutStudioLocale = (() => {
       dissolve.hidden=!visual||typeof actions.dissolveOverlap!=='function';
       trackMask.hidden=clip.kind!=='video'||Boolean(clip.maskCompound)||!(['ellipse','rectangle'].includes(clip.maskShape)||clip.maskShape==='polygon'&&clip.maskPath?.length>=3);
       similarityTrack.hidden=trackMask.hidden||clip.maskShape==='polygon';
-      multiPatchTrack.hidden=similarityTrack.hidden;
+      multiPatchTrack.hidden=similarityTrack.hidden;cycleTrack.hidden=similarityTrack.hidden||clip.duration<.67||clip.duration>3;
       clearTrack.hidden=clip.kind!=='video'||!clip.maskKeys?.length;
       fade.section.hidden=!visual;
       tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
