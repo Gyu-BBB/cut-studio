@@ -46,7 +46,15 @@
     if(!finite(value)||!finite(scrollWidth)||!finite(clientWidth)||clientWidth<0||scrollWidth<0)return 0;
     return clamp(value,0,Math.max(0,scrollWidth-clientWidth));
   }
-  const api={MIN,MAX,STEP,MAX_TIME,MAX_EXTENT,scale,projectEnd,extent,tickSpacing,anchor,fit,clampScroll};
+  // One CSS pixel per sequence frame is the minimum sensible pointer
+  // precision. Two native 7px trim handles also need a distinct body.
+  const overview=(zoom,fps)=>!finite(zoom)||zoom<MIN||zoom>MAX||!finite(fps)||![24,25,30,50,60].includes(fps)||zoom<fps;
+  function interaction(zoom,fps,duration){
+    if(!finite(duration)||duration<=0||duration>MAX_TIME||!finite(zoom)||zoom<MIN||zoom>MAX)return {width:0,pointer:false,keyboard:false};
+    const width=duration*zoom,detail=!overview(zoom,fps);
+    return {width,pointer:detail&&width>=24,keyboard:detail&&width>=1-1e-8};
+  }
+  const api={MIN,MAX,STEP,MAX_TIME,MAX_EXTENT,scale,projectEnd,extent,tickSpacing,anchor,fit,clampScroll,overview,interaction};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioTimelineViewZoom=api;
 })(typeof window==='object'?window:null);

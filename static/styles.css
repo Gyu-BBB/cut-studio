@@ -520,3 +520,13 @@
 #clip-batch-move-status:empty,#clip-batch-move-preview:empty{display:none}
 #clip-batch-move-preview{display:grid;gap:4px;max-height:22vh;overflow:auto}
 #clip-batch-move-preview section{border:1px solid #4a445d;border-radius:6px;padding:5px 7px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+
+/* Low-resolution timeline is a visual overview, not enlarged clip hitboxes. */
+.tl-overview-clip{position:absolute;top:6px;bottom:6px;min-width:0;padding:0;border:0;background:#7765a6;pointer-events:none;overflow:hidden}
+.tl-overview-clip.kind-audio{background:#53857b}.tl-overview-clip.kind-image{background:#727db0}.tl-overview-clip.kind-text{background:#986a85}
+.tl-overview-clip.is-selected{background:#d7c8ff}
+.tl-overview-marker{position:absolute;top:0;bottom:0;width:1px;background:#ffd47f;pointer-events:none}
+.tl-clip.tl-keyboard-only{pointer-events:none;min-width:0;padding:0;border:0;border-radius:0}
+.tl-clip.tl-keyboard-only:focus-visible{outline:2px solid #ffd47f;outline-offset:2px}
+#timeline-zoom-mode{white-space:nowrap;color:var(--muted);font-size:10px}
+.timeline-overview .tl-line{cursor:default}.timeline-overview .tl-ruler .tl-line{cursor:crosshair}

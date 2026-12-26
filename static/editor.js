@@ -523,6 +523,7 @@
       node.classList.toggle('is-selected',node.dataset.clipId===id);
       node.classList.toggle('is-av-partner',!!c?.avPeerId&&node.dataset.clipId===c.avPeerId);
     }
+    for(const node of document.querySelectorAll('.tl-overview-clip'))node.classList.toggle('is-selected',node.dataset.overviewClipId===id);
     if(refresh) renderInspector(); undoControls(); refreshZoomControls();
   }
   function updateTrackMix(id,patch){
@@ -1653,7 +1654,8 @@
   refreshSnapToggle();
   function renderTimeline() {
     const root=$('timeline');if(!root)return;root.replaceChildren();
-    const extent=desiredExtent(); root.style.width=(HEADER+extent*zoom)+'px';
+    const extent=desiredExtent(),overview=timelineZoom.overview(zoom,project.fps); root.style.width=(HEADER+extent*zoom)+'px';
+    root.classList.toggle('timeline-overview',overview);
     let ruler=el('div','tl-ruler'); ruler.append(el('div','tl-label',tr('시간')));
     const line=el('div','tl-line');
     const every=timelineZoom.tickSpacing(zoom);
@@ -1671,6 +1673,9 @@
       const band=el('span','tl-range');band.style.left=(over.in*zoom)+'px';band.style.width=((over.out-over.in)*zoom)+'px';line.append(band);
     }
     for(const m of project.markers||[]){
+      if(overview){
+        const mark=el('span','tl-overview-marker');mark.style.left=(m.time*zoom)+'px';mark.setAttribute('aria-hidden','true');line.append(mark);continue;
+      }
       const pin=el('button','tl-marker-pin');pin.type='button';pin.style.left=(m.time*zoom)+'px';pin.title=m.name+' · '+timecode(m.time);pin.setAttribute('aria-label',pin.title);
       pin.addEventListener('pointerdown',ev=>ev.stopPropagation());pin.addEventListener('click',()=>{stop();setTime(m.time);});
       line.append(pin);
@@ -1683,25 +1688,36 @@
       const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
       head.append(name,mute); const track=el('div','tl-line');
       track.style.setProperty('--second',grid+'px');
-      track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();activeTrack=t.id;select(null);setTime(cutAt(ev,track));});
-      track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
+      track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});
+      track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();if(overview){ev.dataTransfer.dropEffect='none';track.classList.remove('is-drop');return;}ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
       track.addEventListener('dragleave',()=>track.classList.remove('is-drop'));
-      track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(id)addAsset(id,snapTo(cutAt(ev,track),null,ev.shiftKey),t);});
+      track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(!id)return;if(timelineZoom.overview(zoom,project.fps)){notify('확대 후 타임라인에서 직접 편집하세요.',true);return;}addAsset(id,snapTo(cutAt(ev,track),null,ev.shiftKey),t);});
       for(const c of project.clips.filter(x=>x.trackId===t.id)){
+        const hit=timelineZoom.interaction(zoom,project.fps,c.duration);
+        if(!hit.keyboard){
+          // Accurate-width visual only: no minimum width, focus, handlers,
+          // trim handles or clip hitboxes in the low-resolution overview.
+          const bar=el('span','tl-overview-clip kind-'+c.kind);bar.dataset.overviewClipId=c.id;bar.style.left=(c.start*zoom)+'px';bar.style.width=hit.width+'px';
+          bar.classList.toggle('is-selected',selected===c.id);bar.setAttribute('aria-hidden','true');track.append(bar);continue;
+        }
         const clip=el('div','tl-clip kind-'+c.kind+' clip-'+c.kind);
+        if(!hit.pointer)clip.classList.add('tl-keyboard-only');
         clip.dataset.clipId=c.id;clip.dataset.kind=c.kind;clip.tabIndex=0;
-        clip.setAttribute('role','button');clip.setAttribute('aria-label',label(c)+' '+timecode(c.start));clip.title=label(c)+' · '+timecode(c.start);
-        clip.style.left=(c.start*zoom)+'px';clip.style.width=Math.max(9,c.duration*zoom)+'px';
+        clip.setAttribute('role','button');clip.setAttribute('aria-label',label(c)+' '+timecode(c.start)+(hit.pointer?'':' · '+tr('짧은 클립: 키보드로 선택하세요.')));clip.title=label(c)+' · '+timecode(c.start);
+        clip.style.left=(c.start*zoom)+'px';clip.style.width=hit.width+'px';
         clip.classList.toggle('is-selected',selected===c.id);
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
         const suffix=c.frameInterpolation?' · '+(c.ratePercent/100)+'× '+(locale()==='en-US'?'Motion (export only)':'모션 보간 (내보내기 전용)'):c.curveHold?' · '+(locale()==='en-US'?'Speed curve + hold (silent)':'속도 곡선 + 정지 (무음)'):c.curveAudio?' · '+(locale()==='en-US'?'Speed curve + audio':'속도 곡선 + 소리'):c.speedCurve?' · '+(locale()==='en-US'?'Speed curve (silent)':'속도 곡선 (무음)'):c.reverseAudio?' · '+(locale()==='en-US'?'Reverse + audio (export only)':'영상 역재생 + 소리 (내보내기 전용)'):c.reverseVideo?' · '+(locale()==='en-US'?'Reverse':'역재생'):c.freezeAt!=null?' · '+(locale()==='en-US'?'Freeze':'정지'):c.ratePercent?' · '+c.ratePercent/100+'×':'';
-        clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
+        if(hit.pointer)clip.append(el('i','tl-edge start'),el('span','tl-clip-label',label(c)+suffix),el('i','tl-edge end'));
+        else clip.append(el('span','tl-clip-label',label(c)+suffix));
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
-        clip.addEventListener('dblclick',()=>setTime(c.start));
-        clip.addEventListener('pointerdown',ev=>beginClipDrag(ev,c,clip));
+        if(hit.pointer){
+          clip.addEventListener('dblclick',()=>setTime(c.start));
+          clip.addEventListener('pointerdown',ev=>beginClipDrag(ev,c,clip));
+        }
         track.append(clip);
-        if(!retimed(c))window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
+        if(hit.pointer&&!retimed(c))window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
       }
       row.append(head,track);root.append(row);
     }
@@ -1709,7 +1725,7 @@
     marker.append(el('i','tl-playhead-handle'));root.append(marker);moveMarker();refreshZoomControls();
   }
   function beginClipDrag(ev,c,node) {
-    if(ev.button!==0||drag)return;
+    if(ev.button!==0||drag||!timelineZoom.interaction(zoom,project.fps,c.duration).pointer)return;
     ev.preventDefault();ev.stopPropagation();stop();select(c.id);
     if(clipLocked(c)){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     const side=ev.target.closest('.tl-edge');const mode=side?.classList.contains('start')?'start':side?'end':'move';
@@ -3287,6 +3303,10 @@
     $('timeline-fit-selection').disabled=!project.clips.some(c=>c.id===selected);
     $('timeline-fit-all').textContent=tr('전체 맞춤');
     $('timeline-fit-selection').textContent=tr('선택 맞춤');
+    const overview=timelineZoom.overview(zoom,project.fps),narrow=!overview&&project.clips.some(c=>!timelineZoom.interaction(zoom,project.fps,c.duration).pointer);
+    const mode=$('timeline-zoom-mode'),message=overview?tr('전체 보기: 포인터 편집 잠금'):narrow?tr('짧은 클립: 키보드로 선택'):tr('정밀 보기');
+    if(mode.textContent!==message)mode.textContent=message;
+    mode.title=tr(overview?'확대 후 타임라인에서 직접 편집하세요.':narrow?'짧은 클립: 키보드로 선택하세요.':'정밀 보기');
   }
   let wheelZoom=null,wheelFrame=0;
   function cancelWheelZoom(){if(wheelFrame)cancelAnimationFrame(wheelFrame);wheelFrame=0;wheelZoom=null;}
