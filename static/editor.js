@@ -3809,9 +3809,13 @@
     ink.addEventListener('pointermove',e=>{
       if(!current||pointer!==e.pointerId)return;
       if(current.points.length>=MAX_STROKE_POINTS||pointCount>=MAX_POINTS){status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');return;}
-      const p=point(e);
-      if(!tipped.line(current,current.points.at(-1),p,tipState))status.textContent=tr('기록할 수 있는 브러시 이동 한도에 도달했어요.');
-      current.points.push(p);pointCount++;
+      const remaining=Math.min(MAX_STROKE_POINTS-current.points.length,MAX_POINTS-pointCount);
+      const batch=window.CutStudioBrushTip.movePoints(e,pointer,point,remaining,current.points.at(-1));
+      for(const p of batch.points){
+        if(!tipped.line(current,current.points.at(-1),p,tipState))status.textContent=tr('기록할 수 있는 브러시 이동 한도에 도달했어요.');
+        current.points.push(p);pointCount++;
+      }
+      if(batch.limited)status.textContent=tr('저장할 수 있는 브러시 획 한도에 도달했어요.');
     });
     for(const key of ['pointerup','lostpointercapture','pointercancel'])
       ink.addEventListener(key,e=>{if(pointer===e.pointerId){pointer=null;current=null;tipState=null;update();}});

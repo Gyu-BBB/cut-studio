@@ -1,4 +1,5 @@
 import unittest
+import json
 import brush_strokes
 
 class BrushDocumentTest(unittest.TestCase):
@@ -34,3 +35,10 @@ class BrushDocumentTest(unittest.TestCase):
         for point in ([10,20,False],[10,20,0],[10,20],[10,20,.2,5]):
             with self.assertRaises(ValueError):
                 brush_strokes.normalize(dict(self.doc,strokes=[dict(style,points=[point])]),self.asset)
+
+    def test_coalesced_pen_sequence_unchanged_schema(self):
+        points=[[10,10,.2],[20,40,.4],[40,40,.9],[60,10,.2]]
+        stroke=dict(self.stroke,width=20,points=points,tip={'curve':'linear','hardness':1,'texture':'smooth','spacing':.15})
+        doc=dict(self.doc,strokes=[stroke]);saved=json.loads(json.dumps(doc))
+        self.assertEqual(brush_strokes.normalize(saved,self.asset),doc)
+        self.assertEqual(brush_strokes.normalize(json.loads(json.dumps(brush_strokes.normalize(doc,self.asset))),self.asset),doc)

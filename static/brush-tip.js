@@ -5,6 +5,36 @@
     if(e.pointerType!=='pen'||!Number.isFinite(e.pressure))return 1;
     return Math.round(clamp(e.pressure,.01,1)*1000)/1000;
   }
+  // The dispatched pen move may summarize several actual samples. Prefer one
+  // complete, bounded coalesced list, never both list and parent or predictions.
+  function movePoints(e,pointerId,point,remaining,previous){
+    if(e.pointerId!==pointerId)return {points:[],limited:false};
+    if(!Number.isInteger(remaining)||remaining<=0)return {points:[],limited:true};
+    const valid=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&p[2]>=.01&&p[2]<=1;
+    const fallback=()=>{const p=point(e);return {points:valid(p)?[p]:[],limited:false};};
+    // Mouse/touch and browsers without the optional method retain their
+    // one-dispatched-event behavior; never request predicted events.
+    if(e.pointerType!=='pen'||typeof e.getCoalescedEvents!=='function')return fallback();
+    let events;
+    try{events=e.getCoalescedEvents();}catch{return fallback();}
+    if(!Array.isArray(events)||!events.length||events.length>2000||!Number.isFinite(e.timeStamp))return fallback();
+    let stamp=-Infinity;
+    for(const sample of events){
+      if(!sample||sample.pointerId!==pointerId||sample.pointerType!=='pen'||sample.isPrimary!==e.isPrimary||
+        !Number.isFinite(sample.clientX)||!Number.isFinite(sample.clientY)||!Number.isFinite(sample.pressure)||
+        sample.pressure<0||sample.pressure>1||!Number.isFinite(sample.timeStamp)||sample.timeStamp<stamp||sample.timeStamp>e.timeStamp)return fallback();
+      stamp=sample.timeStamp;
+    }
+    const points=[];let last=previous;
+    for(const sample of events){
+      const p=point(sample);if(!valid(p))return fallback();
+      // Same location but different pressure is still an actual sample.
+      if(last&&p.every((v,i)=>v===last[i]))continue;
+      if(points.length>=remaining)return {points,limited:true};
+      points.push(p);last=p;
+    }
+    return {points,limited:false};
+  }
   function radiusFor(s,p){
     const curved=s.tip.curve==='soft'?Math.sqrt(p):s.tip.curve==='firm'?p*p:p;
     return s.width*.5*(.15+.85*curved);
@@ -43,7 +73,7 @@
       boundsPx:[minX,minY,maxX,maxY].map(rnd),minPressure:Math.min(...s.points.map(p=>p[2])),maxPressure:Math.max(...s.points.map(p=>p[2])),
       widthPx:s.width,curve:s.tip.curve,hardness:s.tip.hardness,texture:s.tip.texture,spacing:s.tip.spacing,truncated};
   }
-  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect});return;}
+  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect,movePoints,pressure});return;}
   function mount(ctx){
     const cache=new Map();
     function mask(s){
@@ -91,5 +121,5 @@
     function line(s,a,b,state){return walk(s,a,b,state,dab);}
     return {start,line};
   }
-  window.CutStudioBrushTip={mount,pressure};
+  window.CutStudioBrushTip={mount,pressure,movePoints};
 })();

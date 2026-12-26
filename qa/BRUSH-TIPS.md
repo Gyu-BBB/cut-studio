@@ -87,3 +87,42 @@ passed the isolated actual native Chrome page, with synthetic DevTools forces
 from a move outside the pad was excluded, and the local downloaded JSON
 exactly matched the displayed aggregate. No source media, video or actual
 tablet was used. GFX-16 stays partial pending a physical tablet acceptance.
+
+## Bounded coalesced stylus movement (separate .191 candidate)
+
+The existing editor recorded only one dispatched `pointermove` location and
+pressure. Fast pen moves can contain multiple actual browser samples within
+that event; using only the aggregate loses bends and intermediate pressure
+peaks. The editor now consumes a valid bounded `getCoalescedEvents()` list
+for the active captured pen only, instead of drawing the aggregate as an
+extra sample. W3C Pointer Events 3, [§10.1](https://www.w3.org/TR/pointerevents3/#coalesced-events),
+describes the coalesced list and chronological order. The parent event is a
+summary and is not appended to a valid list. Predicted events are never
+requested or retained. This improves recorded motion fidelity when a
+browser actually provides multiple samples; it does not invent detail.
+
+- Same pointer ID/type/primary, bounded finite pressure/coordinates,
+  chronological event timestamps not later than the parent. Invalid, empty,
+  missing, throwing or oversized (>2,000) lists use the original single
+  dispatched event path. Non-pen mouse/touch behavior is unchanged.
+- Consecutive identical normalized position+pressure triples need not consume
+  point budget; same-position different-pressure samples remain valid. A
+  bounded batch still shares the existing 2,000-point per stroke and
+  10,000-point per layer limits, ordered append and existing localized limit
+  messages. Existing pressure clamp, interpolation, dab geometry/limits,
+  erase and bitmap modes, input capture/cancel, undo and v1 saved documents
+  are unchanged; no new fields, persisted timestamp/device identity or
+  migration. Existing data and all former brush strokes replay as before.
+- Pure deterministic Node fixture checks three actual synthetic coalesced
+  samples preserve bend and .9 intermediate peak against the old single
+  parent .2 endpoint; independently rasterizes the actual generated tip
+  alpha/dab rectangles in a software Canvas command model, verifying the
+  bent region is covered only by the new sample sequence. Tests include
+  malformed/foreign/out-of-order lists, oversized input, no API, no predicted
+  events, mouse fallback, exact capacity, identical-point dedup, stationary
+  pressure change, deterministic JSON replay and eraser geometry. This pixel
+  model is not actual browser Canvas rasterization. Native Python validation
+  confirms identical v1 roundtrip and previous bounds. Existing four pure
+  pen diagnostic tests pass. No hardware, browser, local HTTP or actual
+  project file was used. Physical tablet calibration and real editor/browser
+  acceptance remain open; GFX-16 remains partial/reverification.
