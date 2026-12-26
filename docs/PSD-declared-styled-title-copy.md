@@ -111,3 +111,20 @@ Only after exact source review and current resource approval:
     CUT_STUDIO_QA_GUARDED_PSD_STYLED_TITLE_HTTP=1 /opt/homebrew/bin/python3 -I -S -B -c 'import sys,runpy;sys.path.insert(0,"/private/tmp/cut-psd-styled-title-copy-201");runpy.run_module("qa.guarded_psd_styled_title_http",run_name="__main__")'
 
 The actual witness has not been executed at source-preparation time.
+
+## Accepted bounded native witness
+
+The reviewed witness commit `aeb8d769138562e6810d174fa67f059aac6bf8d8`
+was executed in an isolated guarded session (14495), exiting 0 with status
+`passed`. All stages entered and were accepted without mismatch. Four native
+PNG outputs were checked: the initial and restored raster each exactly matched
+all 921,600 source RGBA pixels; the declared title and edited title passed
+the independent native geometry and opaque-color checks. The edited text,
+color and size persisted. All eight invalid-preview and eight invalid-confirmed
+cases, and wrong or stale consent digests, were refused. Prior inventory,
+input and retained original source were unchanged. Kernel loopback control,
+owned process-group cleanup and private scratch cleanup passed.
+
+This verifies only the stated native declared-style profile. Photoshop host,
+browser UI, and MCP were not exercised. It does not certify Adobe glyph/layout
+parity, arbitrary text layers, full XCH-10, or a public application release.
