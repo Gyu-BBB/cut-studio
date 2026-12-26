@@ -2603,6 +2603,11 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/api/assets/fixed-vst3-parameter-gain':
                 import fixed_vst3_parameter_local
                 return self.payload(200,{'available':fixed_vst3_parameter_local.available()})
+            if route=='/api/assets/fixed-vst3-parameter-gain-extended':
+                import fixed_vst3_parameter_extended
+                import vst3_copy_publish as publication
+                retention=publication.retention_status(MEDIA)
+                return self.payload(200,{'available':fixed_vst3_parameter_extended.available() and retention['status']=='ready','retention':retention})
             if route=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 return self.payload(200,{'available':fixed_vst3_local.available()})
@@ -3362,6 +3367,70 @@ class Handler(BaseHTTPRequestHandler):
                     except OSError:
                         output.unlink(missing_ok=True);raise ValueError(fixed_vst3_parameter_local.FAILED) from None
                 return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe}})
+            if self.path=='/api/assets/fixed-vst3-parameter-gain-extended':
+                import fixed_vst3_parameter_extended as native
+                import vst3_copy_publish as publication
+                req=json.loads(self.data(1024))
+                required={'assetId','approve','stepIndex','operationId'}
+                if (type(req) is not dict or not required<=req.keys()<=required|{'previousAssetId'}
+                        or req['approve'] is not True or not cleanid(req['assetId'])
+                        or type(req['stepIndex']) is not int or not 0<=req['stepIndex']<=3
+                        or 'previousAssetId' in req and not cleanid(req['previousAssetId'])
+                        or 'operationId' in req and (type(req['operationId']) is not str or not publication.ID.fullmatch(req['operationId']))):
+                    raise ValueError('선택형 VST3 시험 사본의 원본과 게인을 확인하고 생성에 동의하세요.')
+                if not native.available():raise ValueError(native.UNAVAILABLE)
+                source,source_path=read_asset(req['assetId'])
+                previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
+                frames=native.source_frames(source)
+                operation=req['operationId']
+                publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
+                def witness(asset_id,path):
+                    side_path=MEDIA/(asset_id+'.json')
+                    raw=path.lstat();side=side_path.lstat()
+                    if not publication.ordinary(raw) or not publication.ordinary(side):raise ValueError(native.FAILED)
+                    wav_sha=native.fixed.sha(native.fixed._read(path,cap=native.MAX_WAV))
+                    side_sha=native.fixed.sha(native.fixed._read(side_path,cap=publication.MAX_META))
+                    if publication.stamp(raw)!=publication.stamp(path.lstat()) or publication.stamp(side)!=publication.stamp(side_path.lstat()):
+                        raise ValueError(native.FAILED)
+                    return publication.stamp(raw),publication.stamp(side),wav_sha,side_sha
+                before=witness(req['assetId'],source_path)
+                prior_before=witness(req['previousAssetId'],previous[1]) if previous else None
+                aid=uuid.uuid4().hex;did_create=False
+                try:
+                    with publication.HTTP_APPROVALS.reserve(operation) as approval_consume,publication.open_directory(MEDIA) as (media_fd,verify_dir):
+                        def consume():
+                            nonlocal did_create
+                            did_create=True;approval_consume()
+                        with publication.private_stage(MEDIA,{'derived.wav',aid+'.wav',aid+'.json'}) as stage:
+                            temp=stage.path;output_wave=temp/'derived.wav'
+                            recipe=native.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
+                            result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
+                                               media_dir=temp,source_ext='.wav',preview_timeout=8,private_wav_import=True)
+                            if (result.get('type')!='audio' or result.get('hasAudio') is not True
+                                or result.get('appleEqPcmSource')!={'frames':frames,'bits':24}
+                                or result.get('nativeWavSamples')!=frames or result.get('duration')!=round(frames/48000,6)):
+                                raise ValueError(native.FAILED)
+                            wav_body,meta_body=native.captured_registration(temp,aid,result,recipe)
+                            def check_inputs():
+                                if (read_asset(req['assetId'])!=(source,source_path) or witness(req['assetId'],source_path)!=before
+                                    or previous and (read_asset(req['previousAssetId'])!=previous or witness(req['previousAssetId'],previous[1])!=prior_before)):
+                                    raise ValueError(native.FAILED)
+                                native.require_enabled();native.checked_artifacts()
+                                native.verify_inputs(source,source_path,recipe,previous)
+                                if (witness(req['assetId'],source_path)!=before or previous and witness(req['previousAssetId'],previous[1])!=prior_before
+                                    or time.monotonic()>=publication_deadline):raise ValueError(native.FAILED)
+                            publication.publish_pair(media_fd,aid,wav_body,meta_body,check_inputs=check_inputs,consume=consume,verify_dir=verify_dir)
+                except publication.RetentionBlocked as e:
+                    return self.payload(409,{'error':'비공개 VST 작업 보관함을 확인해 주세요. 자동으로 삭제하지 않아요.','code':str(e),'retention':e.summary})
+                except publication.PublishUncertain:
+                    return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                except publication.StageUncertain:
+                    if did_create:return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                    return self.payload(409,{'error':'임시 사본 검증에 실패했어요. 비공개 임시 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.STAGE_UNCERTAIN})
+                except (OSError,ValueError,RuntimeError,TypeError,KeyError):
+                    if did_create:return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                    raise
+                return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe},'retention':stage.report})
             if self.path=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 req=json.loads(self.data(1024))

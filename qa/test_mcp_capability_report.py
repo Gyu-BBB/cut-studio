@@ -12,7 +12,7 @@ from mcp_capability_report import FLAG, TOOL
 OPEN_MEDIA_FLAGS={
     '--approve-audio-plugin-selection','--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export',
     '--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action',
-    '--approve-fixed-vst3-parameter-copy','--approve-fixed-vst3-copy','--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle','--approve-psd-visible-title-copy',
+    '--approve-fixed-vst3-extended-copy','--approve-fixed-vst3-parameter-copy','--approve-fixed-vst3-copy','--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle','--approve-psd-visible-title-copy',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
     '--approve-atn-posterize','--approve-vfr-frame-map', '--approve-offline-source-readiness','--approve-offline-assembly-readiness','--approve-premiere-preset-diagnostic','--approve-premiere-preset-reference',
     '--approve-abr-layout',
@@ -114,6 +114,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-photoshop-uxp-manifest':('1'*32,'2'*64),
                 '--approve-visual-preset-batch':('1'*32,'2'*64),
                 '--enable-frei0r-video-capability':(),
+                '--approve-fixed-vst3-extended-copy':('1'*32,'2'*64,'2','-','-'),
                 '--approve-fixed-vst3-parameter-copy':('1'*32,'2'*64,'2','-','-'),
                 '--approve-fixed-vst3-copy':('1'*32,'2'*64,'-','-'),
                 '--approve-strict-frei0r-video-copy':('project','clip','v1','asset',rev,'1'*64),
@@ -430,7 +431,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),extra if flag in {'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mlt-elementary-plan','--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag in {'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mlt-elementary-plan','--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-fixed-vst3-extended-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
