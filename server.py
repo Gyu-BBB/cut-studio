@@ -3314,16 +3314,32 @@ class Handler(BaseHTTPRequestHandler):
                 if not fixed_vst3_parameter_local.available():raise ValueError(fixed_vst3_parameter_local.UNAVAILABLE)
                 source,source_path=read_asset(req['assetId'])
                 previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
+                frames=fixed_vst3_parameter_local.source_frames(source)
+                publication_deadline=time.monotonic()+fixed_vst3_parameter_local.MAX_TRANSACTION_WALL
+                sig=fixed_vst3_parameter_local.fixed._sig
+                before=sig(source_path.stat(follow_symlinks=False))
+                prior_before=sig(previous[1].stat(follow_symlinks=False)) if previous else None
                 aid=uuid.uuid4().hex
                 with tempfile.TemporaryDirectory(prefix='.fixed-vst3-parameter-media-',dir=MEDIA) as d:
                     temp=Path(d);output_wave=temp/'derived.wav'
                     recipe=fixed_vst3_parameter_local.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
                     result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
-                                       media_dir=temp,source_ext='.wav')
-                    if result.get('appleEqPcmSource')!={'frames':fixed_vst3_parameter_local.FRAMES,'bits':24}:
+                                       media_dir=temp,source_ext='.wav',preview_timeout=8,private_wav_import=True)
+                    if (result.get('type')!='audio' or result.get('hasAudio') is not True
+                        or result.get('appleEqPcmSource')!={'frames':frames,'bits':24}
+                        or result.get('nativeWavSamples')!=frames or result.get('duration')!=round(frames/48000,6)
+                        or fixed_vst3_parameter_local.fixed.sha(fixed_vst3_parameter_local.pcm(temp/(aid+'.wav'),24,frames))!=recipe['outputPcmSha256']):
                         raise ValueError(fixed_vst3_parameter_local.FAILED)
                     item=temp/(aid+'.json');metadata=load(item);metadata['fixedVst3Gain']=recipe
                     write_json(item,metadata)
+                    # Refuse stale registered source/prior before publishing
+                    # either materialized file; never change original/timeline.
+                    if (read_asset(req['assetId'])!=(source,source_path) or sig(source_path.stat(follow_symlinks=False))!=before
+                        or previous and (read_asset(req['previousAssetId'])!=previous or sig(previous[1].stat(follow_symlinks=False))!=prior_before)):
+                        raise ValueError(fixed_vst3_parameter_local.FAILED)
+                    fixed_vst3_parameter_local.require_enabled();fixed_vst3_parameter_local.checked_artifacts()
+                    fixed_vst3_parameter_local.verify_inputs(source,source_path,recipe,previous)
+                    if time.monotonic()>=publication_deadline:raise ValueError(fixed_vst3_parameter_local.FAILED)
                     output=MEDIA/(aid+'.wav')
                     os.link(temp/(aid+'.wav'),output)
                     try:os.link(item,MEDIA/item.name)

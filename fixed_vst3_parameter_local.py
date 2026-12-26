@@ -4,6 +4,7 @@ New candidate worker cannot run or register until a real isolated build/proof
 has produced and independently pinned all four exact artifacts. Never loads
 a vendor path, changes original files, or changes the previous fixed worker.
 """
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+import stat
 import wave
 
 import fixed_vst3_local as fixed
@@ -20,10 +23,16 @@ ROOT=Path(__file__).resolve().parent
 INSTALL=ROOT/'.fixed-vst3-parameter-copy-v1'
 ENABLE='CUT_STUDIO_FIXED_VST3_PARAMETER_ENABLE'
 FRAMES=fixed.FRAMES
+MAX_FRAMES=192000
+MAX_CALLS=8
+MAX_WALL=32
+MAX_TRANSACTION_WALL=70
+MAX_WAV=MAX_FRAMES*6+65536
 SCHEMA='cut-studio.fixed-vst3-parameter-gain-copy.v1'
+SEGMENTED_SCHEMA='cut-studio.fixed-vst3-parameter-gain-segmented-copy.v2'
 UNAVAILABLE='선택형 VST3 시험 작업기가 아직 인증 또는 준비되지 않았어요.'
 FAILED='선택형 VST3 작업기 검증에 실패했어요. 원본과 프로젝트를 변경하지 않았어요.'
-INPUT=fixed.INPUT
+INPUT='등록된 48 kHz 스테레오 PCM16 WAV 1~192,000프레임 원본만 지원해요.'
 ARTIFACTS=set(fixed.PINS)
 # Filled only after actual new host build+PCM certification. Empty refuses.
 PINS={
@@ -114,39 +123,139 @@ def worker(input_data,root,step):
         return done.stdout[8:]
 
 
+def frame_count(frames):
+    if type(frames) is not int or not 1<=frames<=MAX_FRAMES:raise ValueError(INPUT)
+    return frames
+
+
+def source_frames(source):
+    if (type(source) is not dict or source.get('type')!='audio' or type(source.get('id')) is not str or not source['id']
+        or not str(source.get('filename','')).endswith('.wav')
+        or any(k in source for k in ('fixedVst3Gain','appleEq','appleHighpass','appleDynamics'))):
+        raise ValueError(INPUT)
+    proof=source.get('appleEqPcmSource')
+    if type(proof) is not dict or set(proof)!={'bits','frames'} or type(proof['bits']) is not int or proof['bits']!=16:
+        raise ValueError(INPUT)
+    return frame_count(proof['frames'])
+
+
+def schema_for_frames(frames):
+    return SCHEMA if frame_count(frames)==FRAMES else SEGMENTED_SCHEMA
+
+
+def pcm(path,bits,frames):
+    frames=frame_count(frames)
+    if type(bits) is not int or bits not in (16,24) or Path(path).suffix.lower()!='.wav':raise ValueError(INPUT)
+    try:
+        raw=fixed._read(path,cap=frames*(bits//8)*2+65536)
+        with wave.open(io.BytesIO(raw),'rb') as w:
+            if (w.getnchannels(),w.getframerate(),w.getsampwidth(),w.getnframes(),w.getcomptype())!=(2,48000,bits//8,frames,'NONE'):
+                raise ValueError(INPUT)
+            data=w.readframes(frames)
+            if len(data)!=frames*2*(bits//8):raise ValueError(INPUT)
+        return data
+    except (OSError,EOFError,wave.Error,ValueError) as e:raise ValueError(INPUT) from e
+
+
+def plan(frames):
+    frames=frame_count(frames)
+    calls=(frames+FRAMES-1)//FRAMES
+    if not 1<=calls<=MAX_CALLS:raise ValueError(INPUT)
+    return calls,calls*FRAMES-frames
+
+
 def recipe(source,input_sha,output_sha,step):
-    step=checked_step(step)
+    step=checked_step(step);frames=source_frames(source);calls,padding=plan(frames)
     if not certified_pins():raise ValueError(UNAVAILABLE)
-    return {'schema':SCHEMA,'sourceId':source['id'],'frames':FRAMES,'sampleRate':48000,'channels':2,
+    result={'schema':schema_for_frames(frames),'sourceId':source['id'],'frames':frames,'sampleRate':48000,'channels':2,
             'inputPcmSha256':input_sha,'outputPcmSha256':output_sha,'stateHex':state(step).hex(),
             'parameterId':0x01020304,'stepIndex':step,'discreteSteps':3,
             'hostSha256':PINS['HostProof'],'pluginSha256':PINS['GainProof.vst3/Contents/MacOS/GainProof'],
             'headerSha256':fixed.HEADER}
+    # Exact old one-block recipe remains byte-for-byte compatible. New
+    # receipt explicitly names segmented stateless processing/padding.
+    if frames!=FRAMES:result.update(workerFrames=FRAMES,workerCalls=calls,paddedFrames=padding)
+    return result
+
+
+def verify_inputs(source,path,expected,previous=None):
+    frames=source_frames(source);step=checked_step(expected['stepIndex'])
+    raw=pcm(path,16,frames)
+    if expected!=recipe(source,fixed.sha(raw),expected['outputPcmSha256'],step):raise ValueError(FAILED)
+    if previous is not None:
+        prior,prior_path=previous;previous_pcm=pcm(prior_path,24,frames)
+        if prior.get('fixedVst3Gain')!=expected or fixed.sha(previous_pcm)!=expected['outputPcmSha256']:
+            raise ValueError(FAILED)
+
+
+def process_pcm(raw,frames,root,step,deadline):
+    # Only exact repo-authored memoryless gain may be segmented. The pinned
+    # host selects the same discrete state at the start of each run and
+    # validates its readback. Never reuse this for stateful/vendor effects.
+    calls,padding=plan(frames)
+    if len(raw)!=frames*4:raise ValueError(INPUT)
+    out=bytearray()
+    for i in range(calls):
+        # Leave a full three-second existing worker timeout plus bounded
+        # preparation headroom. No retry, whole-operation deadline checks.
+        if deadline-time.monotonic()<4:raise ValueError(FAILED)
+        block=raw[i*FRAMES*4:(i+1)*FRAMES*4];actual=len(block)//4
+        if not 1<=actual<=FRAMES:raise ValueError(FAILED)
+        block+=b'\0'*(FRAMES-actual)*4
+        samples=struct.unpack('<'+'h'*(FRAMES*2),block)
+        input_data=struct.pack('<'+'f'*(FRAMES*2),*(s/32768 for s in samples))
+        processed=worker(input_data,root,step)
+        if type(processed) is not bytes or len(processed)!=FRAMES*8:raise ValueError(FAILED)
+        values=struct.unpack('<'+'f'*(FRAMES*2),processed)
+        for j,(value,original) in enumerate(zip(values,samples)):
+            # Exact dyadic gain including every padded sample; only after
+            # verification may the artificial terminal silence be trimmed.
+            if value!=original*(step+1)/131072:raise ValueError(FAILED)
+            if j<actual*2:out.extend(round(value*8388608).to_bytes(3,'little',signed=True))
+        if time.monotonic()>=deadline:raise ValueError(FAILED)
+    if len(out)!=frames*6 or padding!=calls*FRAMES-frames:raise ValueError(FAILED)
+    return bytes(out)
+
+
+def write_verified(dest,out,frames,deadline):
+    # No destination until every worker block is verified. O_EXCL avoids
+    # overwriting anything, and failure cleanup targets only our own inode.
+    dest=Path(dest);payload=io.BytesIO()
+    with wave.open(payload,'wb') as w:
+        w.setnchannels(2);w.setsampwidth(3);w.setframerate(48000);w.writeframes(out)
+    fd=os.open(dest,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    identity=os.fstat(fd)
+    try:
+        with os.fdopen(fd,'wb') as stream:stream.write(payload.getvalue())
+        if pcm(dest,24,frames)!=out or time.monotonic()>=deadline:raise ValueError(FAILED)
+    except BaseException:
+        try:
+            current=dest.lstat()
+            if stat.S_ISREG(current.st_mode) and (current.st_dev,current.st_ino,current.st_uid)==(identity.st_dev,identity.st_ino,identity.st_uid):dest.unlink()
+        except OSError:pass
+        raise
 
 
 def derive(source,path,dest,root,step,*,previous=None):
-    step=checked_step(step)
-    if not fixed._eligible(source):raise ValueError(INPUT)
+    step=checked_step(step);frames=source_frames(source)
+    if Path(dest).exists() or Path(dest).is_symlink():raise ValueError(FAILED)
     if not fixed.LOCK.acquire(blocking=False):raise ValueError(FAILED)
     try:
+        deadline=time.monotonic()+MAX_WALL
         require_enabled();checked_artifacts()
-        before=fixed._sig(path.stat(follow_symlinks=False));pcm=fixed._pcm(path,16)
-        original_digest=fixed.sha(pcm)
+        before=fixed._sig(path.stat(follow_symlinks=False));raw=pcm(path,16,frames)
+        original_digest=fixed.sha(raw);prior_digest=None;prior_before=None
         if previous is not None:
-            prior,prior_path=previous;prior_pcm=fixed._pcm(prior_path,24)
-            if prior.get('fixedVst3Gain')!=recipe(source,original_digest,fixed.sha(prior_pcm),step):
-                raise ValueError(FAILED)
-        samples=struct.unpack('<'+'h'*(FRAMES*2),pcm)
-        input_data=struct.pack('<'+'f'*(FRAMES*2),*(s/32768 for s in samples))
-        processed=worker(input_data,root,step)
-        values=struct.unpack('<'+'f'*(FRAMES*2),processed);out=bytearray()
-        for value,original in zip(values,samples):
-            # Exact dyadic gain from the separate actual VST3 queue worker.
-            if value!=original*(step+1)/131072:raise ValueError(FAILED)
-            out.extend(round(value*8388608).to_bytes(3,'little',signed=True))
-        if fixed._sig(path.stat(follow_symlinks=False))!=before or fixed._pcm(path,16)!=pcm:raise ValueError(FAILED)
-        with wave.open(str(dest),'wb') as w:
-            w.setnchannels(2);w.setsampwidth(3);w.setframerate(48000);w.writeframes(out)
-        if fixed._pcm(dest,24)!=out:raise ValueError(FAILED)
-        return recipe(source,original_digest,fixed.sha(out),step)
+            prior,prior_path=previous;prior_before=fixed._sig(prior_path.stat(follow_symlinks=False))
+            prior_pcm=pcm(prior_path,24,frames);prior_digest=fixed.sha(prior_pcm)
+            if prior.get('fixedVst3Gain')!=recipe(source,original_digest,prior_digest,step):raise ValueError(FAILED)
+        out=process_pcm(raw,frames,root,step,deadline);output_digest=fixed.sha(out)
+        if prior_digest is not None and prior_digest!=output_digest:raise ValueError(FAILED)
+        result=recipe(source,original_digest,output_digest,step)
+        if fixed._sig(path.stat(follow_symlinks=False))!=before or pcm(path,16,frames)!=raw:raise ValueError(FAILED)
+        if previous is not None and (fixed._sig(prior_path.stat(follow_symlinks=False))!=prior_before or fixed.sha(pcm(prior_path,24,frames))!=prior_digest):raise ValueError(FAILED)
+        require_enabled();checked_artifacts()
+        if time.monotonic()>=deadline:raise ValueError(FAILED)
+        write_verified(dest,out,frames,deadline)
+        return result
     finally:fixed.LOCK.release()

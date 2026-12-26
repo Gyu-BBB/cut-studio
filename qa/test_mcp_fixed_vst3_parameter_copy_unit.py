@@ -22,16 +22,16 @@ FRAMES=native.FRAMES
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def make_wav(path,bits=16):
-    samples=(i%511-255 for i in range(FRAMES*2))
+def make_wav(path,bits=16,frames=FRAMES):
+    samples=(i%511-255 for i in range(frames*2))
     pcm=b''.join(v.to_bytes(bits//8,'little',signed=True) for v in samples)
     with wave.open(str(path),'wb') as out:
         out.setnchannels(2);out.setsampwidth(bits//8);out.setframerate(48000);out.writeframes(pcm)
 
 
-def metadata(aid,bits):
-    return {'id':aid,'filename':aid+'.wav','url':'/media/'+aid,'type':'audio','duration':.5,'hasAudio':True,
-            'appleEqPcmSource':{'bits':bits,'frames':FRAMES},'nativeWavSamples':FRAMES}
+def metadata(aid,bits,frames=FRAMES):
+    return {'id':aid,'filename':aid+'.wav','url':'/media/'+aid,'type':'audio','duration':round(frames/48000,6),'hasAudio':True,
+            'appleEqPcmSource':{'bits':bits,'frames':frames},'nativeWavSamples':frames}
 
 
 def fake_worker(payload,root,step):
@@ -41,7 +41,8 @@ def fake_worker(payload,root,step):
 def fake_store_media(out,aid,name,*,media_dir,source_ext,preview_timeout,private_wav_import):
     assert source_ext=='.wav' and private_wav_import is True
     shutil.copyfile(out,media_dir/(aid+'.wav'))
-    row=metadata(aid,24)
+    with wave.open(str(out),'rb') as w:frames=w.getnframes()
+    row=metadata(aid,24,frames)
     (media_dir/(aid+'.json')).write_text(json.dumps(row))
     return row
 
@@ -157,6 +158,27 @@ class ApprovedParameterCopyQA(unittest.TestCase):
         self.assertEqual((self.media/(result['id']+'.wav')).read_bytes(),prior_file.read_bytes())
         self.assertTrue(all((self.media/name).read_bytes()==value for name,value in self.before.items()))
 
+    def test_segmented_owner_approved_whole_source_and_replay(self):
+        frames=24001
+        make_wav(self.source,16,frames)
+        self.row.write_text(json.dumps(metadata(SOURCE,16,frames)))
+        self.digest=sha(self.source);self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker) as worker,patch.dict('sys.modules',{'server':self.server}):
+            result=self.store().apply(SOURCE,2,None)
+            self.assertEqual(worker.call_count,2)
+            self.assertEqual(result['frames'],frames);self.assertFalse(result['replay'])
+            new=result['id'];out=self.media/(new+'.wav');side=json.loads((self.media/(new+'.json')).read_text())
+            recipe=side['fixedVst3Gain']
+            self.assertEqual(recipe['schema'],native.SEGMENTED_SCHEMA)
+            self.assertEqual((recipe['workerCalls'],recipe['paddedFrames']),(2,23999))
+            raw=native.pcm(self.source,16,frames)
+            samples=struct.unpack('<'+'h'*(frames*2),raw)
+            self.assertEqual(native.pcm(out,24,frames),b''.join((v*192).to_bytes(3,'little',signed=True) for v in samples))
+            replay=self.store(prior=new,prior_digest=sha(out)).apply(SOURCE,2,new)
+            self.assertEqual(worker.call_count,4);self.assertTrue(replay['replay'])
+            self.assertEqual((self.media/(replay['id']+'.wav')).read_bytes(),out.read_bytes())
+            self.assertTrue(all((self.media/k).read_bytes()==v for k,v in self.before.items()))
+            self.assertEqual(list((self.root/'projects').iterdir()),[])
     def test_invalid_approval_and_private_root_required(self):
         for step in (True,2.0,-1,4,'2'):
             with self.assertRaisesRegex(ReadFault,'INVALID_FIXED_VST3_PARAMETER_APPROVAL'):self.store(step=step)

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import stat
 import tempfile
+import time
 from uuid import uuid4
 
 import fixed_vst3_parameter_local as native
@@ -17,7 +18,7 @@ from mcp_read_store import ProjectStore,READ_FLAGS,ReadFault,_pairs,_unknown_con
 
 ID=re.compile(r'[0-9a-f]{32}')
 SHA=re.compile(r'[0-9a-f]{64}')
-CAP=200000
+CAP=native.MAX_WAV
 META=16384
 
 
@@ -58,20 +59,24 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
         if hashlib.sha256(raw).hexdigest()!=digest:raise ReadFault('FIXED_VST3_PARAMETER_DIGEST_MISMATCH')
         meta=json.loads(self._read_pinned(aid+'.json',META,witnesses).decode('utf-8'),
                         object_pairs_hook=_pairs,parse_constant=_unknown_constant)
+        proof=meta.get('appleEqPcmSource') if type(meta) is dict else None
+        if type(proof) is not dict or set(proof)!={'bits','frames'} or type(proof['bits']) is not int or proof['bits']!=bits:
+            raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
+        try:frames=native.frame_count(proof['frames'])
+        except ValueError:raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID') from None
         if (type(meta) is not dict or meta.get('id')!=aid or meta.get('filename')!=aid+'.wav'
             or meta.get('url')!='/media/'+aid or meta.get('type')!='audio'
-            or meta.get('hasAudio') is not True or meta.get('duration')!=.5
-            or meta.get('appleEqPcmSource')!={'bits':bits,'frames':native.FRAMES}
+            or meta.get('hasAudio') is not True or meta.get('duration')!=round(frames/48000,6)
             or any(k in meta for k in ('previewFilename','previewUrl','proxyUrl','proxyFilename',
                                       'appleEq','appleHighpass','appleDynamics'))
             or bits==16 and 'fixedVst3Gain' in meta
             or bits==24 and (type(meta.get('fixedVst3Gain')) is not dict
-                             or meta['fixedVst3Gain'].get('schema')!=native.SCHEMA
+                             or meta['fixedVst3Gain'].get('schema')!=native.schema_for_frames(frames)
                              or type(meta['fixedVst3Gain'].get('stepIndex')) is not int
                              or meta['fixedVst3Gain']['stepIndex']!=self._approval[2])):
             raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
         loc=stage/(aid+'.wav');loc.write_bytes(raw)
-        if pcm_layout(loc)!=(native.FRAMES,2,bits):raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
+        if pcm_layout(loc)!=(frames,2,bits):raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
         return meta,loc
 
     def apply(self,source_id,step_index,previous_id):
@@ -81,11 +86,13 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
         with self._lock:
             if self._used:raise ReadFault('APPROVAL_ALREADY_USED')
             try:
+                publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
                 self._privacy();native.require_enabled();native.checked_artifacts()
                 witnesses=[]
                 with tempfile.TemporaryDirectory(prefix='cut-mcp-fixed-vst3-parameter-') as folder:
                     stage=Path(folder)
                     source,src=self._snapshot(aid,digest,stage,16,witnesses)
+                    frames=native.source_frames(source)
                     previous=None if prior=='-' else self._snapshot(prior,prior_digest,stage,24,witnesses)
                     out=stage/'derived.wav'
                     recipe=native.derive(source,src,out,stage,step,previous=previous)
@@ -93,13 +100,13 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                     new_id=uuid4().hex
                     asset=store_media(out,new_id,'Selectable VST3 gain.wav',media_dir=stage,
                                       source_ext='.wav',preview_timeout=8,private_wav_import=True)
-                    if (asset.get('appleEqPcmSource')!={'frames':native.FRAMES,'bits':24}
-                        or asset.get('nativeWavSamples')!=native.FRAMES or asset.get('duration')!=.5
+                    if (asset.get('appleEqPcmSource')!={'frames':frames,'bits':24}
+                        or asset.get('nativeWavSamples')!=frames or asset.get('duration')!=round(frames/48000,6)
                         or asset.get('type')!='audio' or asset.get('hasAudio') is not True):
                         raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID')
                     registered=stage/(new_id+'.wav')
-                    if (pcm_layout(registered)!=(native.FRAMES,2,24)
-                        or hashlib.sha256(native.fixed._pcm(registered,24)).hexdigest()!=recipe['outputPcmSha256']):
+                    if (pcm_layout(registered)!=(frames,2,24)
+                        or hashlib.sha256(native.pcm(registered,24,frames)).hexdigest()!=recipe['outputPcmSha256']):
                         raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID')
                     item=stage/(new_id+'.json');doc=json.loads(item.read_text())
                     if doc.get('id')!=new_id or doc.get('filename')!=new_id+'.wav':
@@ -107,13 +114,14 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                     doc['fixedVst3Gain']=recipe
                     write_json(item,doc)
                     def verify():
+                        if time.monotonic()>=publication_deadline:raise ReadFault('FIXED_VST3_PARAMETER_PROOF_UNAVAILABLE')
                         native.require_enabled();native.checked_artifacts()
                         for name,before in witnesses:
                             if _signature(os.stat(name,dir_fd=self._media_fd,follow_symlinks=False))!=_signature(before):
                                 raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
                     _ApprovedStagedImportStore._publish(self,new_id,((stage/(new_id+'.wav'),'.wav',CAP),
                                                                     (item,'.json',META)),check_inputs=verify)
-                return {'id':new_id,'sourceId':aid,'frames':native.FRAMES,'channels':2,
+                return {'id':new_id,'sourceId':aid,'frames':frames,'channels':2,
                         'sampleRate':48000,'bitsPerSample':24,'strictSeatbeltRequired':True,
                         'stateVerified':True,'stepIndex':step,'replay':previous is not None}
             except ReadFault:raise

@@ -5853,7 +5853,7 @@ class ApprovedFixedVst3ParameterCopyArguments(TypedDict):
 class ApprovedFixedVst3ParameterCopyReceipt(TypedDict):
     id:FixedVst3AssetId
     sourceId:FixedVst3AssetId
-    frames:Literal[24000]
+    frames:Annotated[int,Field(strict=True,ge=1,le=192000)]
     channels:Literal[2]
     sampleRate:Literal[48000]
     bitsPerSample:Literal[24]
@@ -7827,7 +7827,7 @@ def create_server(
 
         @server.tool(annotations=writes)
         def apply_approved_fixed_vst3_parameter_copy(source_id:FixedVst3AssetId,step_index:FixedVst3Step,previous_id:FixedVst3AssetId|None)->ApprovedFixedVst3ParameterCopyReceipt:
-            """Create one approved PCM24 copy using the exact pre-approved discrete step and isolated app-owned VST3 queue; optional exact previous replay."""
+            """Create one approved 1–192000-frame PCM24 copy using the exact pre-approved discrete step and isolated app-owned stateless VST3 queue; optional exact previous replay."""
             try:return store.apply(source_id,step_index,previous_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
         return server
