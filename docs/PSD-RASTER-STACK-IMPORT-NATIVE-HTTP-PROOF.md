@@ -59,3 +59,25 @@ Use exact clean HEAD and exact SHA of
 pinned `/opt/homebrew/bin/python3 -I -S -B` loader code embedded in
 BOOTSTRAP_CODE in parent mode. This preparation does not authorize any
 actual run, retry or policy change without independent review.
+
+## Actual guarded native receipt
+
+Exact witness commit `8c49265f491d4595a61eae5fe9eed157dd11fe1f`,
+session 81166, exit 0. All stages entered in the exact valid sequence.
+The actual guarded proof accepted all four independently authored canonical
+stacks (2, 3, 5 and 8 layers; maximum 8). It registered 18 source layers,
+preserving all 2,520 RGBA bytes, names, layer order and opacity bytes,
+and verified all 420 cached merged RGB bytes independently. Each preview
+was read-only; each digest-confirmed native import succeeded. All four
+native re-exports were byte-identical to the independent input PSD files.
+All eight invalid requests were refused; input bytes, prior registry
+and native project inventory were unchanged. Kernel loopback controls
+and owned server/group/temp cleanup were verified.
+
+This is the all-visible canonical raster/opacity stack proof only.
+No actual Photoshop/Adobe host, browser, MCP, final timeline render,
+full QA or generic Photoshop parity was verified. In particular, the
+fractional-opacity external forced-recomposition discrepancy documented
+earlier remains separate; this proof verifies cached merged bytes,
+not external host recomposition. No status promotion beyond this bounded
+native source-stack acceptance.
