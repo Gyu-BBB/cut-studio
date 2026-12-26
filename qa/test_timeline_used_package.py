@@ -1,5 +1,5 @@
 """Prepared pure graph, archive, digest and refusal tests (no actual media)."""
-import copy,json,tempfile,unittest,zipfile
+import copy,hashlib,json,tempfile,time,unittest,zipfile
 from pathlib import Path
 import timeline_used_package as p
 import project_package as native
@@ -29,6 +29,18 @@ class Used(unittest.TestCase):
         bad=copy.deepcopy(raw);bad['assets'].append({'id':'video'})
         with self.assertRaises(ValueError):p.graph(bad)
 
+    def test_special_and_malformed_metadata_refuse(self):
+        for field in ('reverseSource','reverseAudioSamples','rgbVideoSource','aafPcmSource','aafMonoSource','aafStereoPcmSource','appleEqPcmSource','nativeWebmClock','nativeWebmAudioClock','nativeWavSamples','nativeAacSamples','originalClockPreview','integerVfrSeek'):
+            for index in (0,2):
+                raw=graph();raw['assets'][index][field]=True
+                with self.assertRaises(ValueError):p.graph(raw)
+        for v in ({'unknown':'unused'},{'reel':{}},{'audio':[{'index':0,'channels':2,'codec':'aac','layout':'stereo','sourceId':'unused'}]},{'timecode':'bad'}):
+            with self.assertRaises(ValueError):p.ordinary_metadata({'sourceMetadata':v})
+        for v in (None,{}, {'declaredRate':'25/1'}):
+            with self.assertRaises(ValueError):p.ordinary_metadata({'sourceTechnical':v})
+        with self.assertRaises(ValueError):p.ordinary_metadata({'sourceColor':{'sourceId':'unused'}})
+        with self.assertRaisesRegex(ValueError,p.ERROR):p.decode(b'['*2000+b']'*2000)
+
     def test_zip_inventory_and_revision(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td).resolve();media=root/'media';media.mkdir(mode=0o700)
@@ -50,6 +62,30 @@ class Used(unittest.TestCase):
                 self.assertEqual(z.read('media/000.mp4'),before['video.mp4'])
                 self.assertEqual(z.read('media/001.png'),before['still.png'])
             self.assertEqual(before,{x.name:x.read_bytes() for x in media.iterdir()})
+            # Postclose independent member checking: actual schema and CRC,
+            # plus hash even when an archive is re-authored with a valid CRC.
+            with zipfile.ZipFile(output) as z:
+                manifest=json.loads(z.read('manifest.json'));body=z.read('manifest.json')
+                good_members={row['file']:z.read(row['file']) for row in manifest['media']}
+            files={row['id']:(None,len(good_members[row['file']]),hashlib.sha256(good_members[row['file']]).hexdigest(),None,None,None) for row in manifest['media']}
+            p.verify_archive(output,body,manifest,files,time.monotonic()+3)
+            for mutation in ('extra','validCRCwrongBytes','manifest'):
+                forged=root/(mutation+'.zip')
+                with zipfile.ZipFile(forged,'x') as z:
+                    z.writestr('manifest.json',body if mutation!='manifest' else b'{}')
+                    for name,value in good_members.items():
+                        z.writestr(name,(b'X'+value[1:]) if mutation=='validCRCwrongBytes' else value)
+                    if mutation=='extra':z.writestr('media/999.png',b'bad')
+                with self.assertRaises(ValueError):p.verify_archive(forged,body,manifest,files,time.monotonic()+3)
+            damaged=root/'damaged.zip';damaged.write_bytes(output.read_bytes())
+            with zipfile.ZipFile(damaged) as z:info=z.getinfo('media/000.mp4')
+            with damaged.open('r+b') as f:
+                f.seek(info.header_offset+30+len(info.filename.encode())+len(info.extra));old=f.read(1);f.seek(-1,1);f.write(bytes([old[0]^1]))
+            with self.assertRaises(zipfile.BadZipFile):p.verify_archive(damaged,body,manifest,files,time.monotonic()+3)
+            # Registry metadata on an omitted source is checked too.
+            path=media/'unused.json';record=json.loads(path.read_bytes());record['aafPcmSource']={'samples':12};path.write_text(json.dumps(record))
+            with self.assertRaises(ValueError):p.preview(raw,media,validate,dependency)
+            path.write_bytes(before['unused.json'])
             for bad in ({**request,'approved':False},{**request,'revision':'0'*64},{**request,'project':{**raw,'name':'changed'}}):
                 path=root/'refused.zip'
                 with self.assertRaises(ValueError):p.export(path,bad,media,validate,dependency)
