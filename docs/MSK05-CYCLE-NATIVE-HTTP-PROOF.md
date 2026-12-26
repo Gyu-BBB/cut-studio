@@ -46,3 +46,24 @@ cases, no real-camera robustness, browser, render, MCP or full MSK05/QA
 claim. Caller supplies exact reviewed HEAD and bootstrap SHA using its
 fixed hash-checking bootstrap in parent mode, with explicit
 CUT_STUDIO_QA_GUARDED_MSK05_CYCLE_HTTP=1.
+
+## Actual bounded synthetic native acceptance receipt
+
+The exact reviewed witness `b3a2f527ffab35cb48999285c431d4888c44169c`
+completed one guarded local session (3245, exit 0). All required stages were
+entered in order and the closed acceptance result was confirmed:
+
+- Two synthetic sources, ten independently decoded frames; clean cycle five
+  samples and contrast legacy five samples, both within the predeclared pose
+  tolerances and exact sample intervals.
+- The new cycle mode refused the contrast clip at sample 2, without keys.
+  All five invalid-span cases refused without keys.
+- Native save and reopen exact; input and prior project unchanged.
+- Kernel loopback controls and owned server cleanup verified. Owned group
+  gone, owned temporary marker absent and owned temporary stage removed.
+
+This receipt supersedes the held-only preparation status above for this
+exact witness. The result is distinct from the earlier factorial or camera
+count lanes; neither was retried or established by this run. Real-camera
+robustness, browser, final render, MCP and full MSK05/QA remain unverified.
+No threshold change, additional source or product capability is implied.
