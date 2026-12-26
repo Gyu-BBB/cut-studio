@@ -171,3 +171,55 @@ This is a read-only declared cut-plan aid, **not** native file import,
 source assignment, actual editing, effect reconstruction, native write,
 or Premiere host acceptance. XCH-04 and XCH-15 core requirements remain
 incomplete and the basic feature count is unchanged.
+
+## Strict declared source-clock reconciliation preview (synthetic subset)
+
+The earlier independently verified CC0 project cannot establish direct
+ordinary video relinking: its two video items are adjustment layers, and the
+ordinary audio item is off the declared sequence audio sample grid. Adobe's
+host APIs and the pinned MIT format notes above do not establish that an
+arbitrary on-disk source InPoint equals file-relative time or that omitted
+native effect/track declarations are benign. XCH-04 native .prproj import
+remains **missing**, and XCH-15 is unchanged. No additional project download,
+media read, Adobe host execution or native compatibility inference was made.
+
+The read-only readiness API POST /api/exchange/premiere-declared-clock/preview
+accepts JSON with exactly profile (cut-studio-premiere-declared-clock-plan-v1),
+projectBase64 (canonical base64 of explicit bounded .prproj bytes),
+projectSha256 (exact source bytes), and sourceClocks (array of anonymous
+operator declarations). Each declaration has exactly mediaObjectOrdinal,
+originTicks (decimal string of the operator-declared absolute source time
+origin), frameCount, rateNumerator, and rateDenominator (1). No media ID,
+path, filename, source lookup, project or write is accepted. The only possible
+output is a redacted read-only arithmetic timing plan and exact binding digest.
+
+The strict whitelist accepts only the known minimal synthetic documented
+PremiereData 3 graph, revision 38 or 45, one picture sequence, one video track,
+24/25/30/50/60 fps, up to 64 ordered nonoverlapping ordinary cuts and 8
+anonymous media objects. Each node and attribute, child multiplicity and
+reference hop is checked; orphan graph objects, unknown nested fields,
+unsupported revisions/topology, adjustment, effects, transitions, remap,
+non-unit playback, audio/captions/data tracks and ambiguous references refuse.
+Declared FilePath text is bounded inert metadata only, never dereferenced,
+matched, normalized, returned or used as a basename. The existing UTF-8/single
+gzip envelope/depth/count/expansion limits are unchanged. This strict shape is
+not established as a real Premiere-authored file profile; richer files refuse.
+
+Source-origin and capacity declarations are operator assertions, not verified
+source properties. For every cut the planner subtracts the declared origin
+from both raw source ticks, requires exact nonnegative half-open relative
+frame endpoints on the same integer-rate clock, equality to the sequence
+duration and bounded source capacity (max 10,800 frames). No rounding,
+guessing, path matching or silent omission. Gaps and shared anonymous media
+ordinals are preserved. The plan digest binds source bytes, all declarations
+and the derived cuts. No source identity/actual frame clock, effects, host,
+canvas geometry, real media, editable timeline or project mutation is
+certified. The endpoint does not create a native manifest or apply the plan.
+
+Pure independent synthetic tests cover revision 38/45, plain/gzip, two
+nonzero and differently aligned declared origins, three cuts including a gap
+and repeated media reference, exact frame intervals, changed origin digest,
+unknown fields/effects/orphans/topology/clock/version, capacity/ordinal/path
+refusal, malformed/gzip expansion/concatenation/DTD, and no private metadata
+returned. This source-only partial readiness feature is not an actual
+Premiere or HTTP acceptance result. No completion-count promotion.
