@@ -14,7 +14,7 @@ def layers_for(count,opaque_upper=False):
         result.append(('Layer '+str(k) if k!=1 else '한글 layer',raw))
     return result
 
-def verify_stack(PSDImage,Resource,writer,profile):
+def verify_stack(PSDImage,Resource,normal_blend,writer,profile):
     # Independent oracle: choose topmost opaque source at each pixel.
     # The future guarded caller pins actual SDK identities and synthetic ICC.
     tested=[]
@@ -26,12 +26,12 @@ def verify_stack(PSDImage,Resource,writer,profile):
         need(doc.size==(W,H) and doc.version==1 and doc.channels==3 and doc.depth==8 and doc.image_resources.get_data(Resource.ICC_PROFILE)==profile)
         need(len(doc)==count and [layer.name for layer in doc]==[name for name,_ in layers])
         for layer,(name,raw) in zip(doc,layers,strict=True):
-            need(layer.name==name and layer.kind=='pixel' and layer.bbox==(0,0,W,H) and layer.opacity==255 and layer.visible)
+            need(layer.name==name and layer.kind=='pixel' and layer.bbox==(0,0,W,H) and layer.opacity==255 and layer.visible and layer.blend_mode==normal_blend)
             for k in (0,1,2,-1):
                 im=layer.topil(channel=k,apply_icc=False);need(im is not None and im.size==(W,H) and im.mode=='L' and im.tobytes()==raw[(3 if k==-1 else k)::4])
         im=doc.topil(apply_icc=False);need(im is not None and im.size==(W,H) and im.mode=='RGB' and im.tobytes()==bytes(v for i,v in enumerate(expected) if i%4!=3))
         # Force compositing, not cached merged preview.
-        actual=doc.composite(ignore_preview=True,apply_icc=False);need(actual is not None and actual.size==(W,H) and actual.convert('RGBA').tobytes()==expected)
+        actual=doc.composite(ignore_preview=True,apply_icc=False);need(actual is not None and actual.size==(W,H) and actual.mode in ('RGB','RGBA') and actual.convert('RGBA').tobytes()==expected)
         tested.append((count,opaque))
     need(tested==[(2,False),(3,False),(5,False),(8,False),(8,True)])
     return {'flatStackCases':len(tested),'maxLayers':8,'sourcePlanesExact':True,'cachedPreviewExact':True,'forcedLayerRecomposeExact':True,'photoshopHostVerified':False,'qaCompleted':False}

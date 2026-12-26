@@ -1,0 +1,51 @@
+name: Fixed external PSD raster stack SDK proof
+on:
+  push:
+    branches: [feature/psd-bottom-first-stack-sdk-205]
+permissions:
+  contents: read
+jobs:
+  fixed-proof:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact official immutable wheel staging and OCI image
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/feature/psd-bottom-first-stack-sdk-205
+          echo "4dd4151b7569052ba171a8682cd067d4c733089eb730880e6fc29895fe43877c  qa/psd_stack_linux_stage.py" | sha256sum --check --status
+          d="$RUNNER_TEMP/cut-psd-stack-external-205"
+          mkdir -m 700 "$d"
+          fetch() { curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 60 --max-filesize "$1" --output "$d/${2##*/}" "$2"; }
+          fetch 912918 https://files.pythonhosted.org/packages/64/f6/a7336034ebada710ccabfb6e873cd8ed1670cef51a0703a348b0c46e9daa/psd_tools-1.29.0-cp313-abi3-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl
+          fetch 67548 https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl
+          fetch 6515908 https://files.pythonhosted.org/packages/fb/3c/cd0770e96d20bfd990db024bcbd43897ff3e88da1f4782cf90ea231b1d4f/pillow-13.0.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+          fetch 15278148 https://files.pythonhosted.org/packages/57/06/de83b859944409bb9058bc6110581a3d7fc1f54d6df1222744911d7f6b19/numpy-2.5.5-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+          /usr/bin/python3 -I -S -B qa/psd_stack_linux_stage.py
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          docker pull --platform linux/arm64 "$image"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+      - name: Fixed native parser after same kernel confinement checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-psd-stack-external-205"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          u="$(id -u)"; g="$(id -g)"; test "$u" -gt 0
+          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMEXPR_NUM_THREADS=1 --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/psd_stack_linux_witness.py)"
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}/{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.PidsLimit}}' "$id")" = none/true/1
+          timeout -k 10s 120s docker start -a "$id"
+          test "$(docker inspect --format '{{.State.ExitCode}}/{{.State.Running}}' "$id")" = 0/false
+          docker rm "$id" >/dev/null
+          trap - EXIT
