@@ -42,3 +42,26 @@ and FFmpeg decode/render are held for independent review and fresh guard.
 No Adobe host, browser, MCP, automatic mapping, or full PST03/QA completion
 claim. The exact reviewed HEAD and bootstrap SHA must be supplied by the
 outer caller, using its fixed hash-checking bootstrap code in parent mode.
+
+## Actual bounded native acceptance receipt
+
+The exact held witness `ba27468a276515bce3a301331ace284d27569b80`
+was executed once in the reviewed isolated Mac runner (session 65513,
+exit 0). The reported acceptance aggregate was:
+
+- Exact original synthetic source registration and native preset check/apply;
+  three exact clip-relative opacity keys, separate new project save and reopen.
+- Six actual rendered PNG frames; all 96 independently sampled alpha bytes
+  passed the triangular relative-linear expectation with tolerance at most
+  one byte. This is the allowed tolerance, not a measured maximum error.
+- Three invalid native presets (duplicate key position, unsupported easing,
+  out-of-range position) refused; prior project, input preset, source bytes,
+  and expected inventory remained unchanged.
+- Kernel loopback isolation and owned server cleanup verified. Synthetic
+  fixture only; no real user media/project or live app access.
+
+The held-only statement above describes the earlier preparation state and
+is superseded for this exact witness by this receipt. Automatic Adobe
+parameter/keyframe mapping, Premiere host behavior, browser interactions,
+MCP calls and full PST-03/QA completion were not verified. No Adobe-native
+preset export or arbitrary interpolation/geometry/render parity is claimed.
