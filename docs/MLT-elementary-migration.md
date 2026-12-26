@@ -135,3 +135,41 @@ browser, MLT/Kdenlive, render parity or MCP was executed. QA-05 remains
 partial. A later distinct guarded actual test is required for physical
 source compatibility and render behavior; no assumption of multi-track
 tractor compositing is made.
+
+### Held tiny physical native-profile v2 witness (not executed)
+
+This distinct Mac ARM64 source-only witness reuses the approved elementary
+native HTTP guard, fixed tool hashes, captured source-byte loader, kernel
+loopback controls, idle/resource/wall/log guards and owned cleanup. Its
+exact new source manifest and opt-in are independent from the earlier
+legacy import/export witness. No product modification, downloaded media,
+private user data, live editor access, browser or host execution is involved.
+
+The two predetermined low-burden synthetic H.264 cases are 720×1280 at
+50fps (MP4) and 720×720 at 60fps (MOV), only four frames each. Source
+generator has a fixed 16×16 gray luma schedule, 1:1 SAR, progressive scan,
+single-thread encoder, exact video timebase and no audio. The separate
+FFprobe and reduced-frame decoder oracle verifies observed size, exact
+integer frame clock, SAR/progressive evidence, frame count, every PTS and
+duration, and luma schedule. Each registered source is then selected by ID
+for an independently authored exact v2 XML project: two cuts from the same
+source with one leading and one interior blank, four record frames total.
+Actual native preview must preserve geometry and cut timing without writes.
+Each export uses one explicit inert label, and its raw XML oracle checks
+exact rational DAR, clock, source extent, inclusive in/out and blanks
+without using the product parser. The exact export bytes are reimported
+using the same registered source, then four separately identified native
+projects (initial and roundtrip for each source) are saved and reopened.
+Original and registered source bytes and the complete prior inventory
+outside these files must remain unchanged. Ten rejection requests cover
+legacy v1 selection, mismatched source clock, wrong aspect, and v1/wrong
+clock export. Errors must leave the full inventory unchanged.
+
+Pure tests exercise the independent XML/native/wire oracles, explicit
+legacy refusals, fixed source author commands, bounded closed evidence
+and source manifest; no native media or HTTP tools have run. The distinct
+actual witness is held until fresh independent approval and resource/idle
+guard. Even a passing run will establish only these two native source
+profiles and exact elementary cut/gap interchange; 4K profiles were
+pure-tested only, and no rendered pixels, Kdenlive host, rich project,
+browser, MCP or overall QA-05 completion are claimed.
