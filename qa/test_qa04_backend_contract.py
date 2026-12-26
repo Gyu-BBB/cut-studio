@@ -1,8 +1,8 @@
 """Pure contracts only: no servers, browser, downloads or media tools."""
-import importlib.util, math, struct, unittest
+import importlib.util, io, math, struct, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 root=Path(__file__).parent
 def load(n):
     spec=importlib.util.spec_from_file_location(n,root/(n+'.py'));mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
@@ -45,6 +45,55 @@ class Contract(unittest.TestCase):
         with patch.object(w.http.client,'HTTPConnection') as conn:
             with self.assertRaises(w.Refuse):s.request('/api/assets',b'x',name='unknown.txt')
             conn.assert_not_called()
+    def test_stream_output_cap_and_success(self):
+        class Stream:
+            def __init__(self,fd):self.fd=fd
+            def fileno(self):return self.fd
+        class Select:
+            def __init__(self):self.rows={}
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def register(self,stream,mask):self.rows[stream.fd]=(SimpleNamespace(fileobj=stream,fd=stream.fd),mask)
+            def unregister(self,stream):del self.rows[stream.fd]
+            def get_map(self):return self.rows
+            def select(self,timeout):return list(self.rows.values())
+        for oversized in (False,True):
+            out=Stream(10);err=Stream(11);child=SimpleNamespace(stdout=out,stderr=err,stdin=None,poll=lambda:0,wait=lambda timeout:0)
+            calls={10:0,11:0}
+            def fake_read(fd,n):
+                calls[fd]+=1
+                if fd==10 and calls[fd]==1:self.assertEqual(n,5);return b'abcd'
+                if fd==10 and calls[fd]==2:self.assertEqual(n,1);return b'e' if oversized else b''
+                return b''
+            with patch.object(w.selectors,'DefaultSelector',Select),patch.object(w.os,'set_blocking'),patch.object(w.os,'read',side_effect=fake_read):
+                if oversized:
+                    with self.assertRaisesRegex(w.Refuse,'media output cap'):w.bounded_media_output(child,None,4)
+                else:self.assertEqual(w.bounded_media_output(child,None,4),b'abcd')
+    def test_tool_direct_owned_cleanup(self):
+        child=MagicMock();child.poll.side_effect=[None,0]
+        with patch.object(w.subprocess,'Popen',return_value=child),patch.object(w,'bounded_media_output',side_effect=w.Refuse('media output cap')):
+            with self.assertRaisesRegex(w.Refuse,'media output cap'):w.tool(Path('/not/run'),[])
+            child.terminate.assert_called_once_with();child.wait.assert_called_once_with(timeout=2);child.kill.assert_not_called()
+    def test_package_pre_read_bounds(self):
+        source=b'exact source'
+        body=io.BytesIO()
+        with zipfile.ZipFile(body,'w') as z:z.writestr('manifest.json',b'{}');z.writestr('media/000.mp4',source)
+        with zipfile.ZipFile(body) as z:self.assertEqual(w.bounded_package(z,source),{'manifest.json':b'{}','media/000.mp4':source})
+        for order,mutation in [
+            (['manifest.json','media/000.mp4'],('manifest.json','file_size',2*1024*1024+1)),
+            (['manifest.json','media/000.mp4'],('media/000.mp4','file_size',len(source)+1)),
+            (['manifest.json','media/000.mp4'],('media/000.mp4','compress_type',zipfile.ZIP_DEFLATED)),
+            (['manifest.json','media/000.mp4'],('media/000.mp4','flag_bits',1)),
+            (['manifest.json','media/000.mp4','media/000.mp4'],None),
+            (['manifest.json','../media/000.mp4'],None)]:
+            infos=[]
+            for n in order:
+                i=zipfile.ZipInfo(n);i.file_size=i.compress_size=2 if n=='manifest.json' else len(source)
+                if mutation and n==mutation[0]:setattr(i,mutation[1],mutation[2])
+                infos.append(i)
+            z=MagicMock();z.infolist.return_value=infos
+            with self.assertRaises(w.Refuse):w.bounded_package(z,source)
+            z.open.assert_not_called()
     def test_client_cut_representation(self):
         a={'id':'source'}
         d=w.project('qa-edit','Offline edit',[a],[w.clip('left',a,'video',0,.5),w.clip('right',a,'video',.5,.5,.5,brightness=.25)])

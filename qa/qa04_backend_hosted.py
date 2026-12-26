@@ -6,7 +6,7 @@ prior=ROOT/'qa/qa04_ci_hosted.py'
 # pinned official Homebrew dependency metadata, not its browser entry point.
 if hashlib.sha256(prior.read_bytes()).hexdigest()!='705e970d1d474693fa122135c34113bd1e4e478f09a45a9debca98b1cb45ed6e':raise RuntimeError('guard source pin')
 spec=importlib.util.spec_from_file_location('qa04_ci_guard',prior);g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
-WORKER_SHA='c88d15c87441045d7e1e6b2bd26ba35497201a710f93dcf538c96b0369ef56bd'
+WORKER_SHA='7e507327cd1a8893799f90bb074a4d731ccf35224ff12d5b3aeac2a16afd66e0'
 
 def hosted():
     e=os.environ

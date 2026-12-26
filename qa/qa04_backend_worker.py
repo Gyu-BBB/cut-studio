@@ -1,5 +1,5 @@
 """Hosted QA04 API proof, not a browser/GUI proof. Synthetic input only."""
-import contextlib, hashlib, http.client, io, json, math, os, pathlib, re, signal, socket, stat, struct, subprocess, sys, tempfile, threading, time, urllib.parse, zipfile
+import contextlib, hashlib, http.client, io, json, math, os, pathlib, re, selectors, signal, socket, stat, struct, subprocess, sys, tempfile, threading, time, urllib.parse, zipfile
 
 P=pathlib.Path
 W,H=1280,720
@@ -126,12 +126,54 @@ def start_server(app,stage,media,port):
             for capture in (out,err):
                 if capture is not None:capture.close()
 
+def bounded_media_output(child,input,cap,seconds=30):
+    """Stream both pipes and optional synthetic stdin within hard caps."""
+    need(type(cap) is int and 0<cap<=CAP and (input is None or isinstance(input,bytes) and len(input)<=CAP),'media input/output cap')
+    buffers={child.stdout:bytearray(),child.stderr:bytearray()};limits={child.stdout:cap,child.stderr:65536}
+    sent=0;deadline=time.monotonic()+seconds
+    with selectors.DefaultSelector() as sel:
+        for stream in buffers:
+            os.set_blocking(stream.fileno(),False);sel.register(stream,selectors.EVENT_READ)
+        if input is not None:
+            os.set_blocking(child.stdin.fileno(),False);sel.register(child.stdin,selectors.EVENT_WRITE)
+        while sel.get_map() or child.poll() is None:
+            need(time.monotonic()<deadline,'media command timeout')
+            for key,_ in sel.select(.1):
+                stream=key.fileobj
+                if stream is child.stdin:
+                    if sent==len(input):
+                        sel.unregister(stream);stream.close();continue
+                    try:sent+=os.write(key.fd,input[sent:sent+4096])
+                    except BlockingIOError:continue
+                    except BrokenPipeError:raise Refuse('media input interrupted') from None
+                else:
+                    b=buffers[stream];limit=limits[stream]
+                    try:data=os.read(key.fd,min(8192,limit+1-len(b)))
+                    except BlockingIOError:continue
+                    if not data:sel.unregister(stream);continue
+                    need(len(b)+len(data)<=limit,'media output cap');b.extend(data)
+        need(input is None or sent==len(input),'media input interrupted')
+    need(child.wait(timeout=2)==0,'media command failed')
+    return bytes(buffers[child.stdout])
+
 def tool(binary,args,*,input=None,cap=CAP):
-    # Fixed synthetic inputs/outputs and bounded known durations. All
-    # subprocesses inherit the proof OS sandbox and outer process group.
-    child=subprocess.run([str(binary),'-v','error',*map(str,args)],input=input,stdin=subprocess.DEVNULL if input is None else None,capture_output=True,timeout=30)
-    need(child.returncode==0 and len(child.stdout)<=cap and len(child.stderr)<=65536,'media command failed')
-    return child.stdout
+    # Every command inherits the proof's sandbox/process group. Only this
+    # direct Popen child is signalled on failure; outer ownership still
+    # checks all descendants independently, including escaped identities.
+    need(type(cap) is int and 0<cap<=CAP and (input is None or isinstance(input,bytes) and len(input)<=CAP),'media input/output cap')
+    child=subprocess.Popen([str(binary),'-v','error',*map(str,args)],stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:return bounded_media_output(child,input,cap)
+    finally:
+        try:
+            if child.poll() is None:
+                child.terminate()
+                try:child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    child.kill();child.wait(timeout=2)
+            need(child.poll() is not None,'media child cleanup unverified')
+        finally:
+            for stream in (child.stdin,child.stdout,child.stderr):
+                if stream is not None and not stream.closed:stream.close()
 
 def fixture(ff,stage,name,color,hz,*,size='1280x720'):
     f=stage/name;need(not f.exists(),'fixture collision')
@@ -238,16 +280,30 @@ def flat_inventory(s):
             out[sub+'/'+p.name]=digest(p.read_bytes())
     return out
 
+def bounded_package(z,source):
+    # Verify the exact stored archive structure and all uncompressed bounds
+    # before decompression/read. No extraction, compression or extra entries.
+    infos=z.infolist();need([i.filename for i in infos]==['manifest.json','media/000.mp4'],'package members')
+    for info,limit,exact_size in ((infos[0],2*1024*1024,None),(infos[1],CAP,len(source))):
+        mode=stat.S_IFMT(info.external_attr>>16)
+        need(not info.is_dir() and mode in (0,stat.S_IFREG) and info.compress_type==zipfile.ZIP_STORED and not (info.flag_bits&1) and info.compress_size==info.file_size and 0<info.file_size<=limit and (exact_size is None or info.file_size==exact_size),'package member boundary')
+    records={}
+    for info in infos:
+        with z.open(info) as stream:body=stream.read(info.file_size+1)
+        need(len(body)==info.file_size,'package member length');records[info.filename]=body
+    need(records['media/000.mp4']==source,'package exact source')
+    return records
+
 def exchange(a,b,stage,ff,fp):
     f=fixture(ff,stage,'portable-source.mp4','red',719,size='320x180');source=f.read_bytes()
     x=a.upload(f);d=a.save_reopen(project('qa-portable','Portable fixture',[x],[clip('clip',x,'video',0,1)]))
     bundle=a.request('/api/package/export',jbytes(d))
     with zipfile.ZipFile(io.BytesIO(bundle)) as z:
-        need(z.namelist()==['manifest.json','media/000.mp4'],'package members')
-        data=read_json(z.read('manifest.json'));need(data['project']['assets']==[x] and z.read('media/000.mp4')==source and str(a.store).encode() not in bundle,'package exact source')
+        records=bounded_package(z,source)
+        data=read_json(records['manifest.json']);need(data['project']['assets']==[x] and str(a.store).encode() not in bundle,'package exact source')
         dirty=io.BytesIO()
         with zipfile.ZipFile(dirty,'w') as corrupt:
-            for n in z.namelist():corrupt.writestr(n,z.read(n))
+            for n,body in records.items():corrupt.writestr(n,body)
             corrupt.writestr('../forbidden.txt',b'bad')
     before=flat_inventory(b);need(not before,'second empty store')
     b.request('/api/package/import',dirty.getvalue(),ctype='application/zip',expected=400)

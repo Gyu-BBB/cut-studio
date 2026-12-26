@@ -74,3 +74,12 @@ Pure tests exercise exact source pins, four fixed ports, alpha PNG sample
 checks, PSD snapshot and independent layer reader, PCM frequency separation,
 HTTP route refusal and client cut representation. They do not start a server,
 create actual media, install or run dependencies.
+
+Follow-up source review: verifier media stdout/stderr are streamed under hard
+per-pipe bounds and a deadline (not capped after capture); optional stdin is
+written incrementally. Failure closes only its exact direct child, verifies
+exit and retains the outer group check. Portable archive member count/order,
+ZIP stored method, encryption, regular-file type and exact compressed and
+uncompressed lengths (manifest <=2MiB and source exact original length) are
+checked before any member read. Mocked cap and pre-read refusal tests cover
+these boundaries; no new execution or acceptance claim.
