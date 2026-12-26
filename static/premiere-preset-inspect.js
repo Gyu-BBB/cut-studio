@@ -321,6 +321,28 @@ window.CutStudioPremierePreset=(()=>{
   }
   function compareTrees(before,after){return compareEvidence(evidenceTree(before),evidenceTree(after));}
   function compareText(before,after){return compareTrees(decode(before),decode(after));}
+  // Manual native draft eligibility only. A recognized static scalar is
+  // evidence of the reference record, NOT a verified Adobe parameter mapping.
+  function manualOpacityTree(root){
+    const plan=parseTree(root),e=projectEvidence(root),r=e.records;
+    if(plan.presets.length!==1||plan.presets[0].effects.length!==1||Object.values(e.coverage).some(n=>n!==0))invalid();
+    const preset=plan.presets[0],fx=preset.effects[0];
+    if(!preset.name||fx.kind!=='video'||fx.matchName!=='AE.ADBE Opacity'||fx.bypassed||fx.hasOpaqueData||fx.parameters.length!==1)invalid();
+    const p=fx.parameters[0];
+    if(p.kind!=='scalar'||p.name!=='Opacity'||p.units!=='%'||p.animated||p.value===null||!Array.isArray(p.keyframes)||p.keyframes.length)invalid();
+    const effects=[...r.keys()].filter(k=>k.endsWith('/match'));if(effects.length!==1)invalid();
+    const path=effects[0].slice(0,-6),param=path+'/param/0',current=r.get(param+'/current');
+    // The general inspector can present absent flags as false. This lane
+    // requires explicit recorded false states, no missing/opaque content,
+    // and preserves the exact lexical scalar without interpreting it.
+    if(r.get(path+'/bypass')!=='false'||r.get(param+'/time-varying')!=='false'||r.get(param+'/keys/count')!==0||
+       r.get(param+'/kind')!=='VideoComponentParam'||r.get(param+'/units')!=='%'||r.get(param+'/name')!=='Opacity'||
+       r.get(path+'/parameter-count')!==1||r.get(param+'/reference')!==param||r.get(path+'/reference')!==path||
+       typeof current!=='string'||scalar(current)===null||r.get(path+'/timing-code')===null||
+       timing(r.get(path+'/anchor-in'))===null||timing(r.get(path+'/anchor-out'))===null)invalid();
+    return {presetName:preset.name,matchName:fx.matchName,parameterName:p.name,recordedScalar:current,recordedUnits:'%',rawUnitsUnverified:true,mappingVerified:false};
+  }
+  function manualOpacityText(text){return manualOpacityTree(decode(text));}
 
   function mount(){
     const $=name=>document.getElementById('prfpset-'+name);
@@ -427,5 +449,5 @@ window.CutStudioPremierePreset=(()=>{
       }
     });
   }
-  return Object.freeze({parse,parseTree,summarize,compareTrees,compareText,mount});
+  return Object.freeze({parse,parseTree,summarize,compareTrees,compareText,manualOpacityTree,manualOpacityText,mount});
 })();
