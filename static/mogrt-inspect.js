@@ -32,7 +32,7 @@
   const titleFontSize=height=>Number.isSafeInteger(height)&&height>0?Math.min(240,Math.max(24,Math.round(height*.10))):null;
   // The single and batch entry points use the same destination, context,
   // geometry and native title validation. No template timing is inferred.
-  function placementPlan({context,project,revision,at,maxTime=1800,font},values,color){
+  function placementPlan({context,project,revision,at,maxTime=1800,font},values,color,drafts=null){
     if(!context||!project||context.id!==project.id||context.revision!==revision||context.at!==at||
        context.fps!==project.fps||![24,25,30,50,60].includes(project.fps)||
        !Number.isSafeInteger(revision)||!Number.isFinite(at)||!Number.isSafeInteger(maxTime)||maxTime<1||
@@ -46,7 +46,7 @@
     if(texts.some(v=>v===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v)))return null;
     const fps=project.fps,frameCount=n=>Math.round(n*fps),aligned=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n*fps-frameCount(n))<=1e-7;
     if(!aligned(at)||at<0)return null;
-    const start=frameCount(at),duration=3*fps,end=start+texts.length*duration;
+    const start=frameCount(at),durations=drafts?drafts.map(d=>d.duration*fps):texts.map(()=>3*fps),end=start+durations.reduce((a,b)=>a+b,0);
     if(end>maxTime*fps)return null;
     // Never use a muted/locked/caption/matte or structured PSD track.
     const ids=new Set(project.tracks.map(t=>t?.id));
@@ -56,7 +56,11 @@
       !project.clips.some(c=>c.trackMatte?.track===t.id||c.trackId===t.id&&
         frameCount(c.start)<end&&frameCount(c.start)+frameCount(c.duration)>start));
     if(!track&&project.tracks.length>=16)return null;
-    return {trackId:track?.id??null,rows:texts.map((value,i)=>({text:value,color,fontFamily:font,fontSize,start:(start+i*duration)/fps,duration:3}))};
+    let next=start;
+    return {trackId:track?.id??null,rows:texts.map((value,i)=>{
+      const row={text:value,color:drafts?drafts[i].color:color,fontFamily:font,fontSize:drafts?drafts[i].fontSize:fontSize,start:next/fps,duration:durations[i]/fps};
+      next+=durations[i];return row;
+    })};
   }
   function singlePlan({value,color='#ffffff',...args}){
     return placementPlan(args,[value],color);
@@ -76,18 +80,38 @@
     const values=[...indices].sort((a,b)=>a-b).map(i=>controls[i]?.kind==='text'&&controls[i].type===6?controls[i].value:null);
     return placementPlan(args,values,color);
   }
-  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,singlePlan,titleFontSize,localizedText,localizedControls};return;}
-  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,singlePlan,titleFontSize});
+  // Explicit native values, never inferred from unrelated template sliders or
+  // typography. Each eligible inspected literal is still required, and source
+  // declaration order is preserved. No archive/project changes during planning.
+  function draftPlan({controls,drafts,confirmed,...args}){
+    if(confirmed!==true||!Array.isArray(controls)||controls.length>64||!Array.isArray(drafts)||
+       drafts.length<1||drafts.length>8)return null;
+    const seen=new Set();
+    for(const d of drafts){
+      if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).sort().join(',')!=='color,duration,fontSize,index,text'||
+         !Number.isSafeInteger(d.index)||d.index<0||d.index>=controls.length||seen.has(d.index)||
+         controls[d.index]?.kind!=='text'||controls[d.index]?.type!==6||
+         nativeText(controls[d.index].value)===null||!Number.isSafeInteger(d.duration)||d.duration<1||d.duration>30||
+         !Number.isSafeInteger(d.fontSize)||d.fontSize<16||d.fontSize>240||
+         typeof d.color!=='string'||!/^#[0-9a-f]{6}$/.test(d.color)||nativeText(d.text)===null)return null;
+      if(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(controls[d.index].value))return null;
+      seen.add(d.index);
+    }
+    const ordered=[...drafts].sort((a,b)=>a.index-b.index);
+    return placementPlan(args,ordered.map(d=>d.text),'#ffffff',ordered);
+  }
+  if(typeof module==='object'&&module.exports){module.exports={sequencePlan,singlePlan,draftPlan,titleFontSize,localizedText,localizedControls};return;}
+  window.CutStudioMogrtSequencePlan=Object.freeze({sequencePlan,singlePlan,draftPlan,titleFontSize});
   const by=id=>document.getElementById(id);
   const dialog=by('mogrt-dialog'), picker=by('mogrt-file'), notice=by('mogrt-status'), report=by('mogrt-report');
   if(!dialog||!picker||!notice||!report)return;
   const en=()=>by('ui-language')?.value==='en';
   const lang=(ko,english)=>en()?english:ko;
-  let request,getContext,addTitle,addSequence,opening=null;
+  let request,getContext,addTitle,addSequence,addDraft,opening=null;
   const localeOption=document.createElement('label'), localeToggle=document.createElement('input'), localeLabel=document.createElement('span');
   localeToggle.type='checkbox';localeToggle.id='mogrt-localized-text';localeOption.append(localeToggle,localeLabel);
   picker.closest('label').after(localeOption);
-  window.CutStudioMogrtText={mount:({context,add,sequence})=>{getContext=context;addTitle=add;addSequence=sequence;}};
+  window.CutStudioMogrtText={mount:({context,add,sequence,draft})=>{getContext=context;addTitle=add;addSequence=sequence;addDraft=draft;}};
   const abort=()=>{const old=request;request=null;old?.abort();};
   const invalidate=()=>{opening=null;abort();};
   const close=()=>{invalidate();dialog.close();};
@@ -141,7 +165,9 @@
         swatches.forEach((c,i)=>chooseColor.append(new Option(c.label+' · '+c.swatch,i)));
         list.before(label);
       }
-      const checkboxes=[];
+      const checkboxes=[],draftRows=[];
+      let draftButton,draftConsent;
+      const refreshDraft=()=>{if(draftButton){const count=draftRows.filter(row=>row.check.checked&&!row.check.disabled).length;draftButton.disabled=!draftConsent.checked||count<1||count>8;}};
       const eligible=data.controls.filter(hasEligible).length;
       const batchAvailable=eligible>=2&&context&&addSequence;
       let batch,selectionCount;
@@ -161,7 +187,7 @@
           const chip=text('span',' ■',row);chip.style.color=c.swatch;chip.style.opacity=String(c.rgba[3]);chip.setAttribute('aria-hidden','true');
           row.title='RGBA: '+c.rgba.join(', ');
         }
-        let updateLocale, input, action;
+        let updateLocale, input, action, draftRow;
         if(localized&&c.kind==='text'){
           const localeSelect=document.createElement('select');localeSelect.dataset.mogrtSourceLocale=String(controlIndex);
           localeSelect.append(new Option(lang('언어를 직접 선택','Choose exact locale'),''));
@@ -175,6 +201,7 @@
             preview.textContent=value??lang('선택한 언어는 제목으로 사용할 수 없어요.','The selected locale is not eligible for a title.');
             if(input){input.disabled=value===null;if(value===null)input.checked=false;refreshBatch();}
             if(action)action.disabled=value===null;
+            if(draftRow){draftRow.check.checked=false;draftRow.check.disabled=value===null;draftRow.editor.value=value??'';if(draftConsent)draftConsent.checked=false;refreshDraft();}
           };
           localeSelect.addEventListener('change',updateLocale);
         }
@@ -183,6 +210,25 @@
           input=document.createElement('input');input.type='checkbox';input.disabled=localized;
           input.dataset.mogrtSequenceIndex=String(controlIndex);
           choice.prepend(input);checkboxes.push(input);input.addEventListener('change',refreshBatch);
+        }
+        if(hasEligible(c)&&context&&addDraft){
+          const section=text('section','',row);
+          const choice=text('label',lang(' 새 제목 초안에 선택',' Select for native title draft'),section);
+          const check=document.createElement('input');check.type='checkbox';check.disabled=localized;
+          check.dataset.mogrtDraftIndex=String(controlIndex);choice.prepend(check);
+          const field=(caption,tag,type,value,key)=>{
+            const label=text('label',caption,section),field=document.createElement(tag);
+            if(type)field.type=type;field.value=value;field.dataset[key]=String(controlIndex);label.append(field);return field;
+          };
+          const editor=field(lang('직접 편집할 새 텍스트: ','New text (editable): '),'textarea',null,currentText(c,controlIndex)??'','mogrtDraftText');
+          editor.maxLength=240;
+          const size=field(lang('새 글자 크기 (16~240 px): ','New font size (16–240 px): '),'input','number','72','mogrtDraftSize');size.min='16';size.max='240';size.step='1';
+          const duration=field(lang('새 길이 (1~30초): ','New duration (1–30 seconds): '),'input','number','3','mogrtDraftDuration');duration.min='1';duration.max='30';duration.step='1';
+          const color=field(lang('새 글자색: ','New text color: '),'input','color','#ffffff','mogrtDraftColor');
+          draftRow={check,editor,size,duration,color,index:controlIndex};draftRows.push(draftRow);
+          const modified=()=>{if(draftConsent)draftConsent.checked=false;refreshDraft();};
+          check.addEventListener('change',modified);
+          for(const input of [editor,size,duration,color]){input.addEventListener('input',modified);input.addEventListener('change',modified);}
         }
         if(hasEligible(c)&&context&&addTitle){
           action=text('button',lang('일반 제목으로 추가','Add as plain title'),row);
@@ -216,6 +262,27 @@
           if(addSequence(context,controls,indices,colorIndex))close();
           else notice.textContent=lang('프로젝트 또는 재생 위치가 바뀌었거나 제목 시퀀스를 넣을 자리가 없어요. 아무 제목도 추가하지 않았어요.',
             'The project or playhead changed, or there is no room for this sequence. No titles were added.');
+        });
+        list.before(group);
+      }
+      if(draftRows.length){
+        const group=text('section','',report);
+        text('p',lang('새 제목 초안만 생성합니다. 선택한 소스 텍스트를 직접 편집하고 색·크기·길이를 별도로 지정하세요. 원본 파일은 변경되지 않으며, 원래 글꼴·위치·레이아웃·애니메이션·효과는 가져오지 않습니다.',
+          'Creates new native title drafts only. Edit selected source text, color, size and duration independently. The original file is unchanged; its font, position, layout, animation and effects are not imported.'),group);
+        const label=text('label',lang(' 원본과 다른 새 제목으로 생성하는 데 동의합니다.',' I agree to create new titles independently of the original design.'),group);
+        draftConsent=document.createElement('input');draftConsent.type='checkbox';draftConsent.dataset.mogrtDraftConsent='1';label.prepend(draftConsent);
+        draftButton=text('button',lang('선택한 새 제목 초안 적용 (1~8개)','Apply selected native title drafts (1–8)'),group);
+        draftButton.type='button';draftButton.dataset.mogrtDraftApply='1';refreshDraft();
+        draftConsent.addEventListener('change',refreshDraft);
+        draftButton.addEventListener('click',()=>{
+          if(!valid(session,current)||draftButton.disabled||!draftConsent.checked)return;
+          const controls=localized?localizedControls(data.controls,selections):data.controls;
+          const drafts=draftRows.filter(row=>row.check.checked&&!row.check.disabled).map(row=>({
+            index:row.index,text:row.editor.value,fontSize:Number(row.size.value),duration:Number(row.duration.value),color:row.color.value
+          }));
+          if(!controls||!addDraft(context,controls,drafts,true))notice.textContent=lang('초안 값, 프로젝트 또는 제목 위치가 유효하지 않습니다. 아무 제목도 추가하지 않았어요.',
+            'Invalid draft values, project or title placement. No titles were added.');
+          else close();
         });
         list.before(group);
       }

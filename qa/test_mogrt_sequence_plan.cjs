@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {sequencePlan,titleFontSize}=require('../static/mogrt-inspect.js');
+const {sequencePlan,draftPlan,titleFontSize}=require('../static/mogrt-inspect.js');
 const copy=v=>structuredClone(v);
 const controls=[
   {type:6,kind:'text',label:'First',value:'첫 번째\r\n제목'},
@@ -89,4 +89,25 @@ test('native MOGRT font size follows exact saved bounds for both portrait and or
     assert.equal(titleFontSize(h),null);
     const bad=fixture();bad.project.height=h;assert.equal(sequencePlan(bad),null);
   }
+});
+
+
+test('explicit native draft retains declaration order, individual user settings and no input mutations',()=>{
+  const args=fixture(),drafts=[{index:4,text:'New C',duration:2,fontSize:180,color:'#123456'},
+    {index:0,text:'새 제목\r\n두 줄',duration:1,fontSize:16,color:'#ff0000'}];
+  const request={...args,drafts,confirmed:true},before=copy(request);
+  assert.deepEqual(draftPlan(request),{trackId:'top',rows:[
+    {text:'새 제목\n두 줄',color:'#ff0000',fontFamily:args.font,fontSize:16,start:2,duration:1},
+    {text:'New C',color:'#123456',fontFamily:args.font,fontSize:180,start:3,duration:2}
+  ]});assert.deepEqual(request,before);
+  assert.equal(draftPlan({...request,confirmed:false}),null);
+  for(const patch of [{index:1},{index:6},{index:99},{duration:0},{duration:31},{duration:1.5},
+    {fontSize:15},{fontSize:241},{fontSize:'72'},{color:'#aBcDeF'},{color:'#111111ff'},
+    {text:' '},{text:'\ud800'},{text:'x'.repeat(241)},{extra:1},{index:0}]){
+    assert.equal(draftPlan({...request,drafts:[{...drafts[0],...patch},drafts[1]]}),null);
+  }
+  assert.equal(draftPlan({...request,at:4}),null);
+  assert.equal(draftPlan({...request,maxTime:4}),null);
+  const invalid=copy(request);invalid.controls[0].value='\ud800';
+  assert.equal(draftPlan(invalid),null);
 });
