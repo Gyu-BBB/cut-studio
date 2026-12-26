@@ -72,6 +72,27 @@ def probe_fd(fd,ffprobe,deadline,packets):
         finally:
             if proc.poll() is None:proc.kill();proc.wait(timeout=2)
 
+def describe(raw):
+    """Bounded strict synthetic graph shape; no registry access or assumptions."""
+    try:
+        need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
+        obj=json.loads(raw.decode('utf8'),object_pairs_hook=planner.unique,parse_constant=lambda _:need(False))
+        need(type(obj)is dict and obj.keys()=={'profile','projectBase64','projectSha256'} and obj['profile']==PROFILE)
+        enc=obj['projectBase64'];need(type(enc)is str and 0<len(enc)<=4*((planner.MAX_SOURCE+2)//3))
+        project=base64.b64decode(enc,validate=True)
+        need(0<len(project)<=planner.MAX_SOURCE and base64.b64encode(project).decode('ascii')==enc and obj['projectSha256']==sha(project))
+        step,revision,items,n=planner.strict_graph(project)
+        ranges=[]
+        for ordinal in range(1,n+1):
+            selected=[c for c in items if c['mediaObjectOrdinal']==ordinal];need(selected)
+            ranges.append({'mediaObjectOrdinal':ordinal,'minDeclaredSourceInTicks':str(min(int(c['declaredSourceInTicks']) for c in selected)),
+                           'maxDeclaredSourceOutTicks':str(max(int(c['declaredSourceOutTicks']) for c in selected))})
+        return {'profile':PROFILE,'projectSha256':obj['projectSha256'],'projectRevision':revision,
+                'fps':planner.TICKS_PER_SECOND//step,'mediaObjectCount':n,'cutCount':len(items),'sources':ranges,
+                'sourceOriginsOperatorDeclared':True,'mediaOpened':False,'hostVerified':False,'projectSaved':False}
+    except (ValueError,OSError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError,AttributeError):
+        raise ValueError(ERROR) from None
+
 def request(raw,confirmed):
     need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
     obj=json.loads(raw.decode('utf8'),object_pairs_hook=planner.unique,parse_constant=lambda _:need(False))

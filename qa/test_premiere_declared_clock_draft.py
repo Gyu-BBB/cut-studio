@@ -92,6 +92,15 @@ class NativeDraft(unittest.TestCase):
         def clamp(project,**kw):
             result=self.validate(project,**kw);result['clips'][0]['duration']=1/25;return result
         with self.assertRaises(ValueError):self.call(self.req|{'confirmationDigest':preview['confirmationDigest']},True,validate=clamp)
+    def test_read_only_description(self):
+        raw=fixture();request=payload(raw);request.pop('sourceClocks');request['profile']=d.PROFILE
+        result=d.describe(d.canonical(request))
+        self.assertEqual((result['mediaObjectCount'],result['cutCount'],result['fps']),(2,3,25))
+        self.assertFalse(result['mediaOpened']);self.assertNotIn('PRIVATE',json.dumps(result))
+        self.assertEqual([s['mediaObjectOrdinal'] for s in result['sources']],[1,2])
+        for change in ({'projectSha256':'0'*64},{'path':'/unsafe'},{'projectBase64':'!!!!'}):
+            with self.assertRaises(ValueError):d.describe(d.canonical(request|change))
+        self.assertFalse(self.probes)
     def test_route_separation(self):
         source=(Path(__file__).resolve().parents[1]/'server.py').read_text()
         branch=source.split("if self.path in ('/api/exchange/premiere-declared-clock/native-draft-preview'",1)[1].split('            if self.path',1)[0]

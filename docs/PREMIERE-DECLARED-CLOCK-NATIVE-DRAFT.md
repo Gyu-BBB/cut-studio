@@ -61,6 +61,34 @@ source/metadata/mapping, incorrect plan, unsupported graph, duplicate mapping,
 invalid IDs, linked/mutated sources, bad stream/packet, validator clamp and
 resource cap refusal; previous strict parser tests unchanged. No actual media,
 native FFprobe FD behavior, HTTP, browser, render, Premiere host, MCP or
-Adobe reverse writing verified. The new routes are API-only; no GUI exposure
-or host compatibility/completion-count promotion is claimed. Real guarded
-acceptance and independently reviewed GUI work remain separate.
+Adobe reverse writing verified. The initial product commit was API-only; the independently reviewable UI
+addition below exposes this exact limited workflow. No host compatibility or
+completion-count promotion is claimed. Real guarded acceptance remains separate.
+
+
+## Explicit Korean/English UI (source-only)
+
+The separate exchange-menu action selects a .prproj file (bounded 2MiB).
+A new read-only native-draft-describe endpoint invokes the exact strict
+synthetic graph parser and returns only rate, counts, ordinal raw tick
+ranges and input SHA, no paths or registry access. The input ranges are
+displayed as declared values, not suggested source origins. Choose a canvas,
+manually enter each origin tick and total frame count, and select a distinct
+registered silent video from the current project. There is no automatic
+source search, origin, or initial source/canvas selection.
+
+After explicit acknowledgement, the existing declared arithmetic preview
+runs first with all declarations; then the new physical-source preview
+receives the exact plan digest. The UI shows all relative cut frame rows,
+selected source and registration hashes and final confirmation digest.
+Only a second consent triggers the confirm endpoint with that exact digest.
+Responses are checked against the expected profile, identity, clock, sources
+and cuts, then the new unsaved native project is opened through the existing
+dirty-project guard. No /api/save is called. Existing saved project files
+are not overwritten; ordinary editor recovery behavior remains unchanged.
+Input edits invalidate preview, project changes and cancelled/stale requests
+cannot open a draft, and malformed/refused results are not applied.
+
+Pure UI event/HTTP mocks (three cases with multiple negative scenarios) and
+seven new source tests plus five unchanged parser tests pass. Actual browser,
+native FFprobe or user media not exercised.
