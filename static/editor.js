@@ -979,6 +979,8 @@
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
     const importProject=project.id, folder=mediaBin?.currentFolder();
+    const profileGraph=project, profileRevision=revision;
+    const firstProfile=files.length===1&&!colorConversion&&!project.assets.length&&!project.clips.length;
     const imported=[], rejected=[];
     for(const f of files){
       try { const r=await api('/api/assets',f,{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(f.name),...(colorConversion?{'X-Color-Conversion':colorConversion}:{})});imported.push(r.asset); }
@@ -995,7 +997,28 @@
       const [file, reason] = rejected[0];
       notify('{0}개 가져왔어요. 실패 {1}개: {2}',true,imported.length,rejected.length,() => file+': '+translateError(reason));
     } else notify('{0}개 가져왔어요.',false,imported.length);
+    if(firstProfile&&imported.length===1&&project===profileGraph&&revision===profileRevision+1){
+      try{await suggestFirstSourceProfile(imported[0]);}catch{/* no proposal for unsupported source */}
+    }
     importing=false;
+  }
+  async function suggestFirstSourceProfile(asset){
+    const planner=window.CutStudioSourceProfileSuggestion;
+    const graph=project, rev=revision, aid=asset?.id;
+    const current=()=>project===graph&&revision===rev&&playhead===0&&!playing&&!drag&&!saving&&planner?.eligible(project,aid);
+    if(!current()||!['1920x1080','720x1280'].includes(asset.width+'x'+asset.height))return;
+    const response=await json('/api/assets/source-profile-suggestion',{assetId:aid});
+    if(!current())return;
+    const choice=planner.plan(project,aid,response);
+    if(!choice)return;
+    const en=locale()==='en-US', from=project.width+' × '+project.height+' / '+project.fps+' fps',
+      to=choice.width+' × '+choice.height+' / '+choice.fps+' fps';
+    const accepted=window.confirm(en
+      ?'Match the empty project to the verified source profile?\n'+from+' → '+to+'\nCancel keeps the current settings. The original asset is not changed.'
+      :'빈 프로젝트를 검증된 원본 프로필로 맞출까요?\n'+from+' → '+to+'\n취소하면 기존 설정을 유지합니다. 원본 미디어는 변경하지 않습니다.');
+    if(!accepted||!current()||!planner.plan(project,aid,response))return;
+    stop();mutate(()=>Object.assign(project,choice));
+    notify(en?'Verified source profile applied.':'검증된 원본 프로필을 적용했어요.');
   }
   async function uploadSequence(files) {
     if(!files.length || importing)return;
