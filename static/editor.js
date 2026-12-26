@@ -3968,7 +3968,14 @@
     });
     return true;
   });
-  window.CutStudioPSDBottomFirstStack?.mount({notify,getContext:()=>({id:project.id,assets:project.assets})});
+  window.CutStudioPSDBottomFirstStack?.mount({notify,getContext:()=>({id:project.id,assets:project.assets}),
+    addAssets:(assets,pid,previousIds)=>{
+      if(project.id!==pid||!Array.isArray(assets)||assets.length<2||assets.length>8||project.assets.length+assets.length>500||
+          JSON.stringify(project.assets.map(a=>a.id))!==JSON.stringify(previousIds)||
+          assets.some(a=>!a||a.type!=='image'||project.assets.some(prior=>prior.id===a.id))||new Set(assets.map(a=>a.id)).size!==assets.length)return false;
+      mutate(()=>project.assets.push(...assets));return true;
+    }
+  });
   window.CutStudioPSDBottomFirstPair?.mount({notify,
     getContext:()=>({id:project.id,assets:project.assets}),
     addAssets:(assets,pid,previousIds)=>{
