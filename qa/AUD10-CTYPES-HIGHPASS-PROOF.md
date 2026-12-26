@@ -67,3 +67,18 @@ check precedes reaping, post-reap verification refuses surviving identities.
 No status/acceptance if cleanup unverified. Pure mocked tests cover retained
 leader order, unexpected descendants, PID reuse, unconfirmed direct-only
 signal. Native ABI, explicit policy, runtime path and recipe unchanged.
+
+## Runtime layout refusal diagnostic (no widened scope)
+
+Exact hosted run 51907327471 failed before worker at the three-predicate
+cache/prefix/canonical root check. GitHub [official cache docs](https://docs.github.com/en/actions/tutorials/build-and-test-code/python)
+state the macOS cache root; `RUNTIME.parents[2]` equals that expected
+root. The [official Python builds README](https://github.com/actions/python-versions/blob/main/README.md)
+explains Python >=3.11 uses Python.org universal2 macOS binaries, and
+[CPython installer source](https://github.com/python/cpython/blob/main/Mac/BuildScript/build-installer.py)
+describes its framework installation. That gives a plausible distinct
+`sys.prefix` layout, but no confirmed exact runner path. The three gates
+are unchanged; if any fails, only each closed status enum is printed,
+never raw paths or environment values. An official framework shape or
+other within-cache prefix is classified, not accepted. No native worker
+starts when any predicate differs. No fallback or policy change.

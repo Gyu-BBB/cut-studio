@@ -38,10 +38,28 @@ def exact(p,cap,owners):
         b=stream.read(a.st_size+1); c=os.fstat(stream.fileno()); need(len(b)==a.st_size and a.st_ino==c.st_ino and a.st_mtime_ns==c.st_mtime_ns and a.st_ctime_ns==c.st_ctime_ns)
         return b
 
+# Closed diagnostic only. The expected cache/prefix/canonical-root gates are
+# identical. An official framework-layout possibility is classified, not
+# allowed; do not turn observed paths into sandbox permissions.
+FRAMEWORK=Path('/Library/Frameworks/Python.framework/Versions/3.13')
+def path_status(value,expected):
+    try: p=Path(value).resolve(strict=True)
+    except (OSError,RuntimeError,ValueError,TypeError):return 'unresolved'
+    if p==expected:return 'exact'
+    if p==FRAMEWORK:return 'officialFrameworkShape'
+    if p.is_relative_to(RUNTIME):return 'withinCacheVersionOther'
+    return 'other'
+
+def runtime_path_status(cache,prefix):
+    return {'toolCache':path_status(cache,RUNTIME.parents[2]),'pythonPrefix':path_status(prefix,RUNTIME),'runtimeCanonical':path_status(RUNTIME,RUNTIME)}
+
 def hosted():
     need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and os.environ.get('GITHUB_REF')=='refs/heads/'+BRANCH and os.environ.get('GITHUB_EVENT_NAME')=='push')
     need(platform.system()=='Darwin' and platform.machine()=='arm64' and sys.version_info[:3]==(3,13,17) and sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode and not sys.flags.optimize and SANDBOX.is_file())
-    need(Path(os.environ['RUNNER_TOOL_CACHE']).resolve(strict=True)==RUNTIME.parents[2] and Path(sys.prefix).resolve(strict=True)==RUNTIME and RUNTIME.resolve(strict=True)==RUNTIME)
+    statuses=runtime_path_status(os.environ.get('RUNNER_TOOL_CACHE'),sys.prefix)
+    if any(v!='exact' for v in statuses.values()):
+        print(json.dumps({'schema':'cut-studio.aud10-ctypes-runtime-layout-refusal.v1',**statuses},sort_keys=True),flush=True)
+        need(False)
     exe=Path(sys.executable).resolve(strict=True); need(exe.parent==RUNTIME/'bin' and exe.name in ('python3','python3.13'))
     return exe,Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
 

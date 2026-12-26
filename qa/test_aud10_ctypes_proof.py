@@ -51,4 +51,15 @@ class FixedProof(unittest.TestCase):
         with patch.object(own,'peek',return_value=None),patch.object(own.os,'kill') as direct,patch.object(own.os,'killpg') as group:
             self.assertFalse(own.Owned(child).cleanup());direct.assert_called_once_with(421,own.signal.SIGKILL);group.assert_not_called();child.wait.assert_called_once_with(timeout=3)
 
+    def test_runtime_layout_closed_diagnostic(self):
+        root=P['RUNTIME'];framework=P['FRAMEWORK']
+        with patch.object(Path,'resolve',side_effect=[root.parents[2],framework,root]):
+            self.assertEqual(P['runtime_path_status']('secret-cache','secret-prefix'),{'toolCache':'exact','pythonPrefix':'officialFrameworkShape','runtimeCanonical':'exact'})
+        with patch.object(Path,'resolve',return_value=Path('/secret/unknown')):
+            self.assertEqual(P['path_status']('secret',root),'other')
+        with patch.object(Path,'resolve',return_value=root/'Frameworks'):
+            self.assertEqual(P['path_status']('secret',root),'withinCacheVersionOther')
+        with patch.object(Path,'resolve',side_effect=OSError('secret-exception')):
+            self.assertEqual(P['path_status']('secret',root),'unresolved')
+
 if __name__=='__main__':unittest.main()
