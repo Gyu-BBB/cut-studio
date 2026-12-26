@@ -22,6 +22,7 @@ ENCODERS='''Encoders:
  V..... libx265 HEVC
  V..... prores_ks ProRes
  A..... pcm_s24le PCM
+ A..... pcm_f32le Float PCM
  V..... png PNG
  V..... tiff TIFF
 '''
@@ -110,6 +111,14 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(rows['proresMovExport']['missing'],['muxer:mov'])
         self.assertEqual(rows['titles']['status'],'inventoryUnknown')
         self.assertEqual(rows['titles']['unknown'],['filter:drawtext'])
+
+    def test_stem_float_pcm_is_distinct_from_ordinary_wav(self):
+        inventory=self.inventory()
+        inventory['encoder'].remove('pcm_f32le')
+        rows=routes.plan(inventory)
+        self.assertEqual(rows['wavExport']['status'],'namedComponentsListed')
+        self.assertEqual(rows['audioStemsExport']['status'],'blockedByUnlistedComponent')
+        self.assertEqual(rows['audioStemsExport']['missing'],['encoder:pcm_f32le'])
 
     def invoke(self,detail=False,capabilities=False,smoke=True,overrides=None):
         calls=[];notes=[]
