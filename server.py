@@ -3224,6 +3224,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,premiere_cut_import.preview(json.loads(self.data(2*premiere_cut_import.MAX_JSON)),
                     read_asset,lambda path:premiere_cut_import.stream_probe(path,FFPROBE,deadline),
                     lambda path:premiere_cut_import.packet_probe(path,FFPROBE,deadline),validate))
+            if self.path=='/api/exchange/mlt-elementary/export':
+                import mlt_elementary_import as mlt
+                import mlt_elementary_export as writer
+                deadline=time.monotonic()+15
+                return self.payload(200,writer.export(self.data(writer.MAX_REQUEST),read_asset,
+                    lambda path:mlt.stream_probe(path,FFPROBE,deadline),
+                    lambda path:mlt.packet_probe(path,FFPROBE,deadline)))
             if self.path=='/api/exchange/mlt-elementary/inspect':
                 import mlt_elementary_import as mlt
                 return self.payload(200,mlt.inspect(self.data(mlt.MAX_REQUEST)))
