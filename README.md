@@ -129,6 +129,8 @@ macOS Apple Silicon용 로컬 편집기 소스입니다. Python 3.10 이상과 H
 
 명시적으로 준비한 신뢰된 ARM64 runtime bundle의 정적 전이 의존성 및 manifest를 검사하려면 [오프라인 런타임 manifest 검증](qa/OFFLINE-RUNTIME-MANIFEST.md)을 참고하세요. 실행 파일을 실행하거나 다운로드하지 않으며, 검증 성공이 오프라인 독립 설치·동적 라이브러리 실행·재배포 권리의 인증인 것은 아닙니다. 운영자가 명시적으로 승인한 정확한 소스 ZIP과 검증된 런타임을 비공개 신규 폴더로 조립할 수 있으며 [별도 MCP 조립본 검수](docs/local-mcp-offline-assembly-readiness.md)는 영수증과 파일 해시만 검토합니다.
 
+별도 [SHA256 고정 소스 전용 설치 슬롯](docs/OFFLINE-PRIVATE-SOURCE-SLOTS.md)은 승인된 v2 소스 ZIP을 기존 버전과 독립된 비공개 폴더에 설치하고 동일한 바이트·권한·인벤토리를 확인합니다. 이전 슬롯을 다시 검증해 수동으로 선택할 수 있으며, 런타임 설치·실행이나 기존 앱 갱신은 하지 않습니다.
+
 ## 선택 설치: 로컬 MCP
 
 별도 capability-report 모드의 `list_feature_mcp_routes` 및 `get_feature_mcp_route`로 188개 기능 ID에 연결된 실제 MCP 실행 모드, 승인 조건과 지원 제한을 조회할 수 있습니다. 이 카탈로그는 권한을 부여하거나 기능을 실행하지 않습니다.
