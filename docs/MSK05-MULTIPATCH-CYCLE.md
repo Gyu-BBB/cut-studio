@@ -28,7 +28,12 @@ Both directions charge the same existing exact patch-sample budget
 (9,000,000), deadline (up to 12 seconds analysis/30 seconds total), and
 one nonblocking gate shared with the existing multi-patch mode. Preflight
 bounds, full decoded frame coverage, resource refusal and original
-mode are preserved. No network, model installation, new media acquisition,
+mode are preserved. The new route requires explicit finite non-boolean
+sourceIn and duration, sourceIn >= 0, duration 0.67–3 seconds, and the entire
+requested interval within the registered source (1ns floating-point boundary
+tolerance only). It passes the original requested values unchanged; no
+clamp, duration truncation, or shortened terminal coverage. Existing modes
+retain their inherited normalization behavior. No network, model installation, new media acquisition,
 or unbounded search. The explicit Korean/English UI exposes the short-clip
 mode only with an eligible rectangular/elliptical mask and highlights
 the sample of a cycle inconsistency without applying changes.

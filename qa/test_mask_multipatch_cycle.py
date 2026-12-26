@@ -93,6 +93,26 @@ class Cycle(unittest.TestCase):
             ids=m.cycle_indices(frames[0],frames[1],W,H,(0,0,1,0),(0,0,1,0),[(0,0,None)]*7,[0,1,2,3,4],{0,2,5},1,[(0,0)],budget=m.Budget(time.monotonic()+1))
             self.assertEqual(ids,[0,2]);self.assertEqual(reverse.call_count,2)
 
+    def test_exact_cycle_route_span_refuses_clamping(self):
+        for values in ((-1,1,3),(4,1,3),(3,.67,3),(1,4,3),(1,6,3),(1,3,3),
+                       (1,2.000001,3),(None,1,3),(0,None,3),(False,1,3),(0,True,3),
+                       ('0',1,3),(0,'1',3),(0,float('nan'),3),(float('inf'),1,3),
+                       (10**1000,1,3),(0,1,float('inf')),(0,.669999,3)):
+            with self.subTest(values=values),self.assertRaisesRegex(ValueError,m.CYCLE_INVALID):m.cycle_span(*values)
+        for values in ((0,.67,.67),(1,2,3),(0,3,3),(.1,.7,.8),(1.0,2.0000000001,3.0)):
+            self.assertEqual(m.cycle_span(*values),values[:2])
+        # Route must dispatch raw exact values only for the opt-in mode,
+        # with inherited duration clamp retained solely in the else branch.
+        root=Path(__file__).resolve().parents[1];tree=ast.parse((root/'server.py').read_text())
+        self.assertTrue(any(isinstance(n,ast.Assign) and ast.unparse(n)=="cycle_mode = q.get('mode') == 'multiPatchCycle'" for n in ast.walk(tree)))
+        branch=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and ast.unparse(n.test)=='cycle_mode')
+        self.assertIn("src, d = mask_multipatch.cycle_span(q.get('sourceIn'), q.get('duration'), a['duration'])",ast.unparse(branch))
+        self.assertIn("d = min(a['duration'] - src, number(q.get('duration'), 0, 0, 1800))",ast.unparse(branch.orelse[1]))
+        route=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and ast.unparse(n.test)=="q.get('mode') == 'multiPatchCycle'")
+        call=next(n for n in ast.walk(route) if isinstance(n,ast.Call) and ast.unparse(n.func)=='mask_multipatch.track')
+        self.assertEqual([ast.unparse(a) for a in call.args[3:5]],['src','d'])
+        self.assertEqual(next(ast.unparse(k.value) for k in call.keywords if k.arg=='cycle_check'),'True')
+
     def test_bound_gate_and_route(self):
         with patch.object(m.subprocess,'run') as decode:
             for d in (3.01,6):
