@@ -37,19 +37,26 @@ POST /api/psd/import-bottom-first-raster-stack:
   no registry writes.
 - Confirmation requires X-PSD-Confirm-Loss: 1 and exact
   X-PSD-Stack-Import-Digest of reviewed bytes. Repeat all checks.
-- Generate exact full-canvas PNGs with the existing vetted source codec.
-  Register them privately with safe independent display labels; preserve
-  original Unicode layer labels + exact opacity bytes in ordered rows
-  separate from file names. All files are staged and source PNG hashes
-  verified before live publication.
-- Exclusive hard links into a held owner-controlled media directory,
-  all PNGs before registration JSON. Verify exact stat identity and SHA
-  of staged and linked files including metadata, and verify final single
-  links after private stage cleanup. No overwrite, live unlink or
-  destructive rollback. Prepublication failure leaves live media
-  unchanged. A post-link failure returns explicit publication uncertainty:
-  some new files may remain and the UI must not apply/retry blindly.
-  This is not a multi-file atomic transaction on macOS.
+- Generate exact full-canvas PNGs entirely in memory (closed PNG grammar
+  checked by the existing exact decoder; no native media probe), and exact
+  minimal native still-registration JSON. Safe independent display labels
+  are distinct from original Unicode layer labels and opacity in ordered
+  rows. The normal native data validator understands the generated registry.
+  No scratch files, staged pathname/link, external decoder, registration
+  helper, recursive cleanup or deletion.
+- Validate all bytes before any live creation. Hold an owner-controlled
+  directory FD and create only fresh opaque UUID leaf names with
+  O_EXCL/O_NOFOLLOW/O_NONBLOCK/O_CLOEXEC mode0600, never re-open a path
+  for writing. All exact PNGs precede JSON registration creation, with
+  held inode/content readback before and after each registration (an empty
+  JSON is not a valid registration). Verify exact file bytes, mode,
+  single-link, identity and directory before completion. No other path may
+  be replaced or deleted; if an owner concurrently substitutes a leaf or
+  directory, fail closed without writing to the replacement. A failure
+  after exclusive creation returns explicit publication uncertainty:
+  up to sixteen bounded newly created files may remain; no automatic
+  rollback/unlink or blind retry. This is not a multi-file atomic transaction
+  or a guarantee against subsequent same-owner media changes on macOS.
 - HTTP201 returns digest, ordered names/opacity/source PNG receipt and
   registered assets. The existing stack panel is repopulated only after
   strict response and project-media snapshot validation; add assets once,
@@ -66,12 +73,14 @@ a claim of persistent native layered timeline serialization.
 
 ## Source-only evidence
 
-Four new pure tests (five fixed input profiles up to eight layers):
+Eight new pure tests (five fixed input profiles up to eight layers):
 independently constructed PSD wire and Fraction visibility-weight oracle,
 PNG CRC/filter0 source decode and exact re-export bytes; stale digest,
 capacity, unknown wire/tag/merged/consent refusal before registration;
-preexisting collision and simulated partial publication preserve unrelated
-sentinel and report uncertainty. Existing full-opacity/opacity tests
+preexisting collision, simulated partial publication, adversarial leaf/dir
+replacement and metadata-creation race preserve unrelated sentinel without
+recursive cleanup or blind unlink, with explicit uncertainty; direct registry
+accepted by native data validator. Existing full-opacity/opacity tests
 retained. New two mocked mounted UI tests cover Korean/English choice,
 explicit preview/digest, exact selection and opacity restoration, cancellation,
 stale context, malformed reply and publication uncertainty; old export tests
