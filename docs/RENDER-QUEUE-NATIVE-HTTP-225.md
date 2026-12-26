@@ -3,8 +3,12 @@
 Exact product fa7549af972efc6eb0052e687a27c52d91644ee4; isolated worktree.
 No live app, user data, browser, install, network outside loopback, retries
 or heavy media. Existing guard and Seatbelt loopback control byte-identical
-to previously verified MOGRT title PNG proof (04323a7). Parent-only Git
-HEAD/clean check; child captures pinned source bytes with nofollow and
+to previously verified MOGRT title PNG proof (04323a7). Parent-only absolute Git rev-parse HEAD, no status/index/show/ls-files/diff/filter.
+Frozen complete ordinary namespace checked before/after capture; all nonmedia
+files separately SHA-pinned, except bootstrap/manifest/inventory each separately
+bound. Five exact named demo media files are metadata-presence-only (never
+opened or hashed). No extra ignored files, symlinks or executable bytecode.
+Child captures pinned source bytes with nofollow and
 runs only fixed fixture/server/control modes. Exact local runtime pins
 in bootstrap, Node source in captured manifest; VM is not an OS sandbox.
 Native resource guard, idle, process-group observation and owned cleanup
