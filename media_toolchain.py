@@ -41,7 +41,7 @@ def main(args):
             raise ValueError('선택한 Python이 3.10 이상이어야 해요.')
         os.environ[ENV_KEY]=str(Path(media[0]).parent)
         print('[준비된 로컬 도구] 이 실행에서는 지정한 FFmpeg 도구만 사용해요.',flush=True)
-        if not evaluate(detail=True):return 1
+        if not evaluate(detail=True,capabilities=args[0]=='check'):return 1
         return start(port) if port is not None else 0
     except (ValueError,OSError,RuntimeError) as exc:
         print(str(exc),file=sys.stderr,flush=True)
