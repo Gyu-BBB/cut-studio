@@ -1,0 +1,24 @@
+name: AUD10 compiler-free Apple highpass proof
+on:
+  push:
+    branches: ['feature/aud10-ctypes-proof-199']
+permissions:
+  contents: read
+concurrency:
+  group: aud10-ctypes-proof-199
+  cancel-in-progress: true
+jobs:
+  fixed-highpass-proof:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/aud10-ctypes-proof-199' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fixed compiler-free bounded AU proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3" -I -S -B qa/aud10_ctypes_proof.py

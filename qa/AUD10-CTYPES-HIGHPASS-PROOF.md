@@ -1,0 +1,56 @@
+# Held compiler-free fixed Apple HighPass ARM64 proof
+
+This separate branch is based on released 0.191.0. Only one push trigger for
+`feature/aud10-ctypes-proof-199` in the existing public repository, standard
+GitHub macos-26 (no paid larger runner), ten-minute limit, read-only contents,
+no secrets, no persisted checkout credentials, no dependencies fetched beyond
+checkout, no binary artifacts/registration. The earlier exact local and
+hosted compiler lane failed with SIGABRT; this proof never invokes a compiler
+or linker. It uses the existing hosted tool cache's exact CPython 3.13.17 ARM64.
+No execution or push is authorized by this source-only candidate.
+
+The sole native component identity is Apple HighPass `aufx/hpas/appl`, one
+matching system manifest record (name/version exact), one exact registry
+match using AudioComponentCount then a single AudioComponentFindNext with
+SandboxSafe mask, AudioComponentGetDescription/GetVersion/CopyName checked,
+instance factory reference matched, no wildcard enumeration, no arbitrary
+component path/class/state, no network/audio devices. Triple/name/version
+matching is not cryptographic component binary provenance; disposable hosted
+environment with no arbitrary third-party plug-in paths and strict worker
+policy is required. Apple documents sandbox-safe matching in [TN2247](https://developer.apple.com/library/archive/technotes/tn2247/_index.html),
+[AudioComponentCount](https://developer.apple.com/documentation/audiotoolbox/audiocomponentcount%28_%3A%29),
+[AudioComponentInstanceNew](https://developer.apple.com/documentation/audiotoolbox/audiocomponentinstancenew%28_%3A_%3A%29),
+[AudioUnitSetProperty](https://developer.apple.com/documentation/audiotoolbox/audiounitsetproperty%28_%3A_%3A_%3A_%3A_%3A%29),
+[InPlaceProcessing](https://developer.apple.com/documentation/AudioToolbox/AUAudioUnit/canProcessInPlace)
+and [Core Audio Essentials](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/CoreAudioOverview/CoreAudioEssentials/CoreAudioEssentials.html).
+Installed Apple SDK AUComponent.h, AudioComponent.h, AudioUnitProperties.h,
+AudioUnitParameters.h and CoreAudioBaseTypes.h define the fixed selectors,
+HiPass parameter IDs, ASBD, AudioBufferList, SMPTETime and AudioTimeStamp
+layouts. ctypes ABI sizes are checked, no callback, no C code compilation.
+
+The child receives only fixed staged byte-pinned worker, exact recipe and
+24,000-frame synthetic stereo PCM pipe (48 kHz, noninterleaved Float32 AU
+bus formats confirmed, maximum slice 512). Refuse unsupported topology,
+selector, in-place processing, property status, sample range or output
+buffer identity. The parent verifies independent frequency response on
+both channels, repeat output in a fresh process with own serialized recipe,
+nonzero rejection after output and invalid-contract rejection. It never
+loads arbitrary CF ClassInfo or vendor presets; Apple [TN2157](https://developer.apple.com/library/archive/technotes/tn2157/_index.html)
+describes opaque state, which is deliberately NOT part of this proof.
+
+Separate deny-default/no-network policy allows one exact CPython executable,
+exact libpython, standard library directory of that sole 3.13.17 runtime,
+Apple system roots and fixed staged script only; no process forks, no file
+writes, no broad home/repository reads, two exact Apple Audio registrar IPC
+services as in existing worker policy, no arbitrary output execution.
+Executable and four native library declarations/observed hashes are checked
+on the hosted machine before/after (not independently pinned pre-certified
+runtime bytes or a complete OS dyld closure); fail closed if shape differs.
+No fallback on sandbox bootstrap or native failure. Pipes stream bounded
+output and fixed timeout/owned process cleanup, no stdout of private input.
+The strict native worker policy and production registration remain untouched.
+
+If actual success, it proves only one fixed native Apple HighPass capability,
+synthetic PCM and own recipe replay in a disposable runner. It does not prove
+VST3, generic AU state/vendor hosting, editor timeline/save, local Mac binary
+registration, generic AUD-10 completion, or every system dependency.
