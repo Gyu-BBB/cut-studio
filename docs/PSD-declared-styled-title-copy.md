@@ -80,3 +80,20 @@ Use existing owned-session WNOWAIT/idle/resource guard limits with fresh
 read-only source verification, private scratch, fixed loopback exclusion and
 explicit authorization; no old browser/live server launcher. This profile
 does not satisfy XCH-10 general Photoshop compatibility.
+
+## Accepted bounded native witness
+
+The reviewed witness commit `aeb8d769138562e6810d174fa67f059aac6bf8d8`
+was executed in an isolated guarded session (14495), exiting 0 with status
+`passed`. All stages entered and were accepted without mismatch. Four native
+PNG outputs were checked: the initial and restored raster each exactly matched
+all 921,600 source RGBA pixels; the declared title and edited title passed
+the independent native geometry and opaque-color checks. The edited text,
+color and size persisted. All eight invalid-preview and eight invalid-confirmed
+cases, and wrong or stale consent digests, were refused. Prior inventory,
+input and retained original source were unchanged. Kernel loopback control,
+owned process-group cleanup and private scratch cleanup passed.
+
+This verifies only the stated native declared-style profile. Photoshop host,
+browser UI, and MCP were not exercised. It does not certify Adobe glyph/layout
+parity, arbitrary text layers, full XCH-10, or a public application release.
