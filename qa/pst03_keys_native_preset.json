@@ -1,0 +1,42 @@
+{
+  "schema": "cut-studio.visual-preset",
+  "version": 1,
+  "name": "Operator opacity keys draft",
+  "settings": {
+    "x": 0.5,
+    "y": 0.5,
+    "endX": null,
+    "endY": null,
+    "rotation": 0,
+    "scale": 1,
+    "opacity": 0,
+    "brightness": 0,
+    "contrast": 1,
+    "saturation": 1,
+    "cropLeft": 0,
+    "cropRight": 0,
+    "cropTop": 0,
+    "cropBottom": 0,
+    "effects": [],
+    "motionKeys": [],
+    "transformKeys": {
+      "opacity": [
+        {
+          "t": 0,
+          "v": 0,
+          "ease": "linear"
+        },
+        {
+          "t": 0.5,
+          "v": 1,
+          "ease": "linear"
+        },
+        {
+          "t": 1,
+          "v": 0,
+          "ease": "linear"
+        }
+      ]
+    }
+  }
+}
