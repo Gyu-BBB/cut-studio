@@ -49,3 +49,22 @@ PNG decoder without reopening the path. Existing legacy PNG path callers
 retain their original reader behavior. Pure mock race tests cover FIFO,
 owner, mode, inode, device, size and timestamp substitution before/after
 read without opening a real FIFO.
+
+## Actual independent external SDK proof
+
+Disposable Linux ARM64 CI [run 51918278408 / job 160519223126](https://github.com/Gyu-BBB/cut-studio/actions/runs/51918278408/job/160519223126)
+succeeded at exact `72bbead68fcbc107d3b8d0cf73205966e16a29a2`. Actual
+psd-tools 1.29.0 parsed four bottom-first pair variants, two ordinary layers
+and two embedded smart sources; 12 binary-alpha pixels. Cached planes,
+embedded PNG bytes, merged pixels, both smart-pair embedded sources and
+forced external layer recomposition all matched exactly. Hash-locked staged
+wheel inventory 620 files / 47 native ELF objects; Landlock/seccomp demonstrated
+execution, fork, network and outside read/write denials. Synthetic ICC profile
+only. This supersedes the earlier held SDK proof for this exact explicit new
+profile, not the historical legacy stacking order or other PSD profiles.
+
+This is an actual external SDK data-path result, not Photoshop host, native
+Mac HTTP, actual ICC color fidelity, smart-object rerender, MCP or full QA
+acceptance. The separate native HTTP pair path remains to be tested; no
+project/canvas support is added by the pair API. Feature status remains
+partial/reverification, and no full compatibility claim is made.
