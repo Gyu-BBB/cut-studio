@@ -29,9 +29,10 @@ CHROME_NAME='Google Chrome.app'
 CHROME_EXEC='Google Chrome'
 CHROME_REQUIREMENT='identifier "com.google.Chrome" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "EQHXZ8M8AV"'
 HDI='/usr/bin/hdiutil'
+CHROME_KERNEL_FORMATS=frozenset((b'UDRW',b'UDRO',b'UDZO',b'ULFO',b'UDSP'))
 
 class Refuse(RuntimeError):pass
-PHASES=frozenset(('nodeVersion','chromeVersion','chromeSignature','chromeNestedSignature','chromeArchitecture','chromeImageInfo','chromeImageAttach','chromeImageDetach','chromeCopy','brewMetadataOnline','brewGraph','brewFetch','brewCache','npmCI','offlineNetworkGuard','brewInstallOffline','brewMetadataOffline','brewLinkage','mediaEncoders','archiveBuild','archiveCheck','archiveInstall','witnessEdit','witnessPSD','witnessExchange'))
+PHASES=frozenset(('nodeVersion','chromeVersion','chromeSignature','chromeNestedSignature','chromeArchitecture','chromeImageFormat','chromeImageInfo','chromeImageAttach','chromeImageDetach','chromeCopy','brewMetadataOnline','brewGraph','brewFetch','brewCache','npmCI','offlineNetworkGuard','brewInstallOffline','brewMetadataOffline','brewLinkage','mediaEncoders','archiveBuild','archiveCheck','archiveInstall','witnessEdit','witnessPSD','witnessExchange'))
 COMMAND_ERRORS={'command timeout':'timeout','command output cap':'outputCap','owned group unconfirmed':'ownership','owned descendants remained after exit':'descendantRemained','nonzero exit':'nonzeroExit','signal exit':'signalExit','owned cleanup unverified':'cleanupUnverified','owned cleanup unverified; VM disposal only':'cleanupUnverified'}
 class CommandRefusal(Refuse):pass
 
@@ -156,13 +157,22 @@ def verified_chrome(app,env,stage):
     need(arches in ([b'arm64'],[b'x86_64',b'arm64'],[b'arm64',b'x86_64']),'Chrome executable architecture')
     return exe
 
+def require_kernel_image_format(dmg,env,stage):
+    # Apple hdiutil(1): -kernel uses no image helper (fails unsupported).
+    # -format reports only the image format: accept precisely a supported
+    # four-byte code, optionally followed by one LF. Unknown/multi-line
+    # output, aliases and unsupported encodings are never guessed.
+    raw=command('chromeImageFormat',[HDI,'imageinfo','-format',dmg],env,stage,15,128)
+    code=raw[:-1] if raw.endswith(b'\n') else raw
+    need(code in CHROME_KERNEL_FORMATS,'Chrome image kernel format unsupported or unknown')
 def prepare_chrome(stage,env):
     dmg=stage/'chrome-pinned.dmg';mount=stage/'chrome-volume';dest=stage/CHROME_NAME
     mount.mkdir(mode=0o700)
     need(not dest.exists() and not dest.is_symlink() and not chrome_mount_state(dmg,mount,env,stage),'Chrome initial stage')
     download_chrome(dmg)
+    require_kernel_image_format(dmg,env,stage)
     try:
-        command('chromeImageAttach',[HDI,'attach','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,'-plist',dmg],env,stage,45)
+        command('chromeImageAttach',[HDI,'attach','-kernel','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,'-plist',dmg],env,stage,45)
         need(chrome_mount_state(dmg,mount,env,stage),'Chrome mount missing')
         need(bool(os.statvfs(mount).f_flag & os.ST_RDONLY),'Chrome image not read-only')
         source=mount/CHROME_NAME

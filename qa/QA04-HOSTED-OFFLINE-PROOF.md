@@ -122,3 +122,29 @@ https://chromium.googlesource.com/chromium/src/+/master/docs/updater/protocol_3_
 https://chromium.googlesource.com/chromium/src/+/014ce716f91d9c223e043606d2982ff47bfaa983/chrome/updater/branding.gni
 https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/safe_browsing/incident_reporting/binary_integrity_analyzer_mac.cc
 https://support.google.com/chrome/a/answer/9915669
+
+## No-helper mount alternative
+
+Hosted run 51904086461 refused normal image attachment at
+`phase=chromeImageAttach reason=descendantRemained`. The installed Apple
+hdiutil(1) manual documents default attachment with a helper process and
+termination of associated processes when detaching. This does not establish
+the actual descendant identity in that run, and no helper exception is
+allowed.
+
+Apple documents its built-in `-kernel` attach mode as requiring no helper,
+with failure if unsupported. Before attempting that mode, independently
+query the already byte-pinned image through `hdiutil imageinfo -format`
+and accept only a single exact supported code (UDRW, UDRO, UDZO, ULFO, UDSP)
+with optional one LF. Reject unknown output and unsupported formats before
+mounting. This is a narrowly distinct built-in mount route, not a fallback
+after failure, and requires no installation of a kernel extension. Retain
+the unchanged generic process ownership/descendant guard, read-only mount,
+exact image/mountpoint identity and ordinary detach confirmation. If the
+runner or the particular image does not support this route, refuse without
+alternate mount, process exception or signature bypass. The actual format
+and availability of this route on the disposable runner are not verified.
+
+Reference: Apple macOS installed hdiutil(1) documentation, attach
+`-nokernel` / `-kernel`, detach, and imageinfo `-format`.
+https://keith.github.io/xcode-man-pages/hdiutil.1.html

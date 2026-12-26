@@ -69,22 +69,41 @@ class Contract(unittest.TestCase):
     if outcome is None:
      with self.assertRaises(m.Refuse):m.chrome_mount_state(dmg,mount,{},root)
     else:self.assertEqual(m.chrome_mount_state(dmg,mount,{},root),outcome)
+ def test_chrome_kernel_format_allowlist(self):
+  root=Path('/stage');dmg=root/'x.dmg'
+  allowed=(b'UDRW',b'UDRO',b'UDZO',b'ULFO',b'UDSP')
+  self.assertEqual(m.CHROME_KERNEL_FORMATS,frozenset(allowed))
+  for code in allowed:
+   for raw in (code,code+b'\n'):
+    with patch.object(m,'command',return_value=raw) as command:
+     m.require_kernel_image_format(dmg,{},root)
+     command.assert_called_once_with('chromeImageFormat',[m.HDI,'imageinfo','-format',dmg],{},root,15,128)
+  for raw in (b'',b'ULMO\n',b'UDBZ',b'udzo',b'UDZO\n\n',b'UDZO UDRW',b' UDZO',b'Format: UDZO',b'UDZO\r\n',b'UDZO\x00'):
+   with patch.object(m,'command',return_value=raw):
+    with self.assertRaisesRegex(m.Refuse,'Chrome image kernel format unsupported or unknown'):m.require_kernel_image_format(dmg,{},root)
+ def test_chrome_kernel_unsupported_no_attach(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)
+   with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',return_value=False),patch.object(m,'command',return_value=b'ULMO\n') as command,patch.object(m,'verified_chrome') as verify:
+    with self.assertRaisesRegex(m.Refuse,'Chrome image kernel format unsupported or unknown'):m.prepare_chrome(root,{})
+    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageFormat']);verify.assert_not_called()
  def test_chrome_partial_attach_cleanup(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp)
    def cmd(phase,*args):
+    if phase=='chromeImageFormat':return b'UDZO\n'
     if phase=='chromeImageAttach':raise m.CommandRefusal('phase=chromeImageAttach reason=nonzeroExit')
    with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',side_effect=[False,True,False]),patch.object(m,'command',side_effect=cmd) as command,patch.object(m,'verified_chrome') as verify:
     with self.assertRaisesRegex(m.CommandRefusal,'phase=chromeImageAttach'):m.prepare_chrome(root,{})
-    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageAttach','chromeImageDetach'])
+    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageFormat','chromeImageAttach','chromeImageDetach'])
     verify.assert_not_called()
  def test_chrome_copy_and_reverify(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);dest=root/m.CHROME_NAME/'Contents'/'MacOS'/m.CHROME_EXEC
-   with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',side_effect=[False,True,True,False]),patch.object(m,'command') as command,patch.object(m.os,'statvfs',return_value=SimpleNamespace(f_flag=os.ST_RDONLY)),patch.object(m,'verified_chrome',side_effect=[None,dest]) as verify:
+   with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',side_effect=[False,True,True,False]),patch.object(m,'command',side_effect=[b'UDZO\n',b'',b'',b'']) as command,patch.object(m.os,'statvfs',return_value=SimpleNamespace(f_flag=os.ST_RDONLY)),patch.object(m,'verified_chrome',side_effect=[None,dest]) as verify:
     self.assertEqual(m.prepare_chrome(root,{}),dest)
-    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageAttach','chromeCopy','chromeImageDetach'])
-    self.assertIn('-readonly',command.call_args_list[0].args[1]);self.assertIn('-noautoopen',command.call_args_list[0].args[1])
+    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageFormat','chromeImageAttach','chromeCopy','chromeImageDetach'])
+    attach=command.call_args_list[1].args[1];self.assertIn('-kernel',attach);self.assertIn('-readonly',attach);self.assertIn('-noautoopen',attach)
     self.assertEqual([c.args[0] for c in verify.call_args_list],[root/'chrome-volume'/m.CHROME_NAME,root/m.CHROME_NAME])
  def test_policy(self):
   self.assertIn('(deny network*)',m.POLICY);self.assertIn('(remote ip "localhost:*")',m.POLICY);self.assertNotIn('192.0.2.1',m.POLICY)
