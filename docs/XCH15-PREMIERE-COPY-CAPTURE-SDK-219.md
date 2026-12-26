@@ -40,3 +40,25 @@ Pure source checks compare the independent fixtures and the exact prior
 parent/child sandbox boundaries; no actual SDK, downloads or workflow
 dispatch before independent review. Failure must be preserved, not retried
 by guard substitution or relaxation.
+
+## Actual official SDK outcome
+
+Exact source d741aa624c06f114a8789942e5445d6951c8b87f, GitHub Actions
+run 51942623391/job 160596395888: SUCCESS. Official MCP SDK 2.4.0,
+stdio transport, one actual test ran in 13.045 seconds, zero skips.
+The exact receipt confirms defaultToolsUnchanged,
+exactDedicatedToolVerified, metadataPairWireVerified and
+ordinaryProjectToolsAbsent all true.
+
+The reviewed single passing test includes four independently authored
+fixed capture-pair scenarios (both match with reordered source IDs,
+original mismatch, copy mismatch, and both mismatch), four malformed
+pair refusals, exact sole read-only tool and strict input/output schema,
+repeat read, wrong-token and extra-path refusal, ordinary project-tool
+denial, changed-stage digest refusal, fixture inventory unchanged and
+no returned private paths/source names or cut data. This is the bounded
+synthetic checkpoint wire result, not evidence of the real Adobe host.
+The actual receipt reports actualHostVerified,
+nativePremiereReverseSaveVerified, sourceMediaTested, renderTested,
+browserTested, and allFeatureCoverage false. No native reverse-save
+completion, and no feature-index/workbook status or count change.
