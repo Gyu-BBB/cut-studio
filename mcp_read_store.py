@@ -110,6 +110,7 @@ def _snapshot(raw, ident, *, include_project=False):
         _fault('INVALID_PROJECT')
     # Never describe an incomplete native timeline or authorize edits/render.
     if 'nestedTimeline' in project:_fault('INVALID_PROJECT')
+    if include_project and 'assetTags' in project:_fault('UNSUPPORTED_ASSET_TAG_METADATA')
     fps=project.get('fps');w=project.get('width');h=project.get('height')
     if type(fps) is not int or fps not in FPS or type(w) is not int or type(h) is not int or (w,h) not in PROFILES:
         _fault('INVALID_PROJECT')

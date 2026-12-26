@@ -322,7 +322,7 @@ def reader_unique(rows):
 def export_registered(payload,media,ffprobe,validate,*,probe=probe_opacity_fd):
     try:
         need(type(payload)is dict and payload.keys()=={'project','profile'} and payload['profile']==PROFILE and type(payload['project'])is dict)
-        p=payload['project'];assets=p.get('assets');need(type(assets)is list and all(type(a)is dict for a in assets))
+        p=payload['project'];need('assetTags' not in p);assets=p.get('assets');need(type(assets)is list and all(type(a)is dict for a in assets))
         ids=[a.get('id') for a in assets];dims=(p.get('width'),p.get('height'));fps=p.get('fps')
         need(type(fps)is int and fps in reader.RATES and all(type(n)is int for n in dims) and dims in reader.PROFILES)
         with registry(media,ids,ffprobe,validate,probe) as (read,native,known,verify,by_path):

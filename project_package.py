@@ -212,6 +212,9 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             if project.get('mediaBin',{}).get('assignments'):
                 old=project['mediaBin']['assignments']
                 project['mediaBin']['assignments']={replacements[k]:v for k,v in old.items()}
+            if 'assetTags' in project:
+                import asset_tags
+                project['assetTags']=asset_tags.remap(project['assetTags'],replacements)
             normalized=validate(project,isolated_assets=local)
             # Only assets are substituted by the local canonical records; unknown/dropped edits are rejected.
             if {k:v for k,v in normalized.items() if k!='assets'}!={k:v for k,v in project.items() if k!='assets'}:
