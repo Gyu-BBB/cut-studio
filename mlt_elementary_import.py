@@ -2,12 +2,13 @@
 
 No MLT execution, external paths, host claims or direct project publication.
 """
-import base64,hashlib,json,re,subprocess,threading,time
+import base64,hashlib,json,math,re,subprocess,threading,time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import premiere_cut_import as clock
 
 PROFILE='cut-studio-mlt-elementary-v1'
+PROFILE_V2='cut-studio-mlt-elementary-native-profiles-v2'
 MAX_XML=128*1024
 MAX_REQUEST=200*1024
 MAX_SOURCE_FRAMES=10800
@@ -15,6 +16,8 @@ MAX_CUTS=64
 MAX_SOURCES=4
 SIZES={(1280,720),(1920,1080)}
 RATES={24,25,30}
+NATIVE_SIZES={(2560,1440),(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}
+NATIVE_RATES={24,25,30,50,60}
 ERROR='Unsupported elementary MLT playlist or selected source.'
 ID=re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,63}\Z')
 RESOURCE=re.compile(r'[A-Za-z0-9_-]{1,80}\.(?:mp4|mov)\Z',re.I)
@@ -23,6 +26,17 @@ _SCAN=threading.BoundedSemaphore(1)
 
 def need(ok):
     if not ok:raise ValueError(ERROR)
+def profile_aspect(profile,w,h,fps):
+    # v1 remains the exact historical HD-only grammar. v2 is explicitly
+    # selected and adds only native integer clocks and square-pixel sizes.
+    need(type(profile)is str and profile in (PROFILE,PROFILE_V2))
+    need(all(type(v)is int for v in (w,h,fps)))
+    if profile==PROFILE:
+        need((w,h) in SIZES and fps in RATES);return '16','9'
+    need((w,h) in NATIVE_SIZES and fps in NATIVE_RATES)
+    divisor=math.gcd(w,h)
+    return str(w//divisor),str(h//divisor)
+
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 def unique(rows):
     out=dict(rows);need(len(out)==len(rows));return out
@@ -57,12 +71,13 @@ def container(node,attrs):
 def leaf(node,attrs):
     container(node,attrs);need(not len(node));return node
 
-def parse(raw):
+def parse(raw,form=PROFILE):
     root=xml(raw);container(root,());children=list(root)
     need(3<=len(children)<=MAX_SOURCES+2 and children[0].tag=='profile' and children[-1].tag=='playlist' and all(n.tag=='producer' for n in children[1:-1]))
     profile=leaf(children[0],('width','height','progressive','sample_aspect_num','sample_aspect_den','display_aspect_num','display_aspect_den','frame_rate_num','frame_rate_den','colorspace'))
     w,h=(number(profile.get(k),3840) for k in ('width','height'));fps=number(profile.get('frame_rate_num'),60)
-    need((w,h) in SIZES and fps in RATES and all(profile.get(k)==v for k,v in {'progressive':'1','sample_aspect_num':'1','sample_aspect_den':'1','display_aspect_num':'16','display_aspect_den':'9','frame_rate_den':'1','colorspace':'709'}.items()))
+    dar_num,dar_den=profile_aspect(form,w,h,fps)
+    need(all(profile.get(k)==v for k,v in {'progressive':'1','sample_aspect_num':'1','sample_aspect_den':'1','display_aspect_num':dar_num,'display_aspect_den':dar_den,'frame_rate_den':'1','colorspace':'709'}.items()))
     sources={};resources=set()
     for i,node in enumerate(children[1:-1],1):
         container(node,('id',));ident=node.get('id');need(ID.fullmatch(ident) and ident not in sources)
@@ -87,19 +102,19 @@ def parse(raw):
         cursor+=span;need(cursor<=1800*fps)
     # A trailing blank would change project duration; refuse rather than drop.
     need(cuts and not gap and used==set(sources))
-    return {'profile':PROFILE,'projectSha256':sha(raw),'width':w,'height':h,'fps':fps,'sources':list(sources.values()),'cuts':cuts,'gapCount':gaps,'frames':cursor,'gapTimingOnly':True,'originalPathsUsed':False,'sourceIdentityVerified':False,'hostVerified':False,'renderParityVerified':False}
+    return {'profile':form,'projectSha256':sha(raw),'width':w,'height':h,'fps':fps,'sources':list(sources.values()),'cuts':cuts,'gapCount':gaps,'frames':cursor,'gapTimingOnly':True,'originalPathsUsed':False,'sourceIdentityVerified':False,'hostVerified':False,'renderParityVerified':False}
 
 def request(raw,preview=False):
     need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
     obj=json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=lambda _:need(False))
     expected={'profile','projectBase64','projectSha256'}|({'mapping','assetIds','acknowledged'} if preview else set())
-    need(type(obj)is dict and obj.keys()==expected and obj['profile']==PROFILE)
+    need(type(obj)is dict and obj.keys()==expected and type(obj['profile'])is str and obj['profile'] in (PROFILE,PROFILE_V2))
     enc=obj['projectBase64'];need(type(enc)is str and 0<len(enc)<=4*((MAX_XML+2)//3))
     data=base64.b64decode(enc,validate=True);need(0<len(data)<=MAX_XML and base64.b64encode(data).decode('ascii')==enc and obj['projectSha256']==sha(data))
     return obj,data
 
 def inspect(raw):
-    try:_,data=request(raw);return parse(data)
+    try:obj,data=request(raw);return parse(data,obj['profile'])
     except (ValueError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError):raise ValueError(ERROR) from None
 
 def _probe_selected(path,ffprobe,deadline,*,packets):
@@ -124,7 +139,7 @@ def packet_probe(path,ffprobe,deadline):
 
 def preview(raw,read_asset,probe,packets,validate):
     try:
-        obj,data=request(raw,preview=True);report=parse(data)
+        obj,data=request(raw,preview=True);report=parse(data,obj['profile'])
         need(obj['acknowledged'] is True);rows=obj['mapping'];ids=obj['assetIds'];n=len(report['sources'])
         need(type(ids)is list and 1<=len(ids)<=500 and all(type(x)is str and ASSET.fullmatch(x) for x in ids) and len(set(ids))==len(ids))
         need(type(rows)is list and len(rows)==n)
@@ -139,7 +154,9 @@ def preview(raw,read_asset,probe,packets,validate):
                 aid=mapping[source['sourceOrdinal']];asset,path=read_asset(aid);path=Path(path)
                 need(path.is_absolute() and asset.get('id')==aid and asset.get('type')=='video' and asset.get('hasAudio')is False)
                 def silent(path):
-                    result=probe(path);need(type(result)is dict and type(result.get('streams'))is list and len(result['streams'])==1 and type(result['streams'][0])is dict and result['streams'][0].get('codec_type')=='video');return result
+                    result=probe(path);need(type(result)is dict and type(result.get('streams'))is list and len(result['streams'])==1 and type(result['streams'][0])is dict and result['streams'][0].get('codec_type')=='video')
+                    if obj['profile']==PROFILE_V2:need(result['streams'][0].get('sample_aspect_ratio')=='1:1' and result['streams'][0].get('field_order')=='progressive')
+                    return result
                 capacity=clock.media_capacity(asset,path,silent,packets,report['fps'],report['width'],report['height'])
                 need(capacity==source['declaredFrames'])
         finally:_SCAN.release()
