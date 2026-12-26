@@ -28,3 +28,23 @@ Actual workflow acquisition held pending independent approval. If any
 other predicate fails, preserve failure rather than rerun the same source
 or relax the guard. Runner cleanup on fatal/cancel is disposal, not a
 verified local deletion operation. No Mac payload, project or live app.
+
+## Actual corrected outcome — refused, held
+
+The exact corrected witness 7707e814e4d354ed3706ec9cf5ea2594081c51a6
+ran at GitHub Actions run 51938438552/job 160583235104. The exact official
+HTTPS acquisition step succeeded. The in-memory static parser again
+refused in archive_member at brush_private_node_admission.py line 195,
+with generic ValueError: "Private Node archive static admission refused."
+This line still combines symlink wire type, zero size, exact authorized
+mode, exact allowlisted name and exact target. The result does not
+disambiguate the property or entry. Do not infer that another link has
+mode 0755, or that expanding that exception would suffice.
+
+There was no accepted executable member SHA/size/declaration summary,
+extraction, execution, installation, SDK or runtime readiness. Previous
+failure f2f453e and separate mode-only diagnosis 699c862 remain true and
+unchanged; neither is a successful static admission. No further mode
+exception, rerun, or substitute runtime is authorized here. Static
+admission stays held without independent authoritative evidence for
+the additional refusal.
