@@ -3,6 +3,10 @@ import hashlib
 import io
 import json
 import struct
+import os
+import stat
+import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
@@ -128,20 +132,64 @@ class FlatPsb(unittest.TestCase):
         p=validate({'version':1,'id':'synthetic','name':'PSB','width':w,'height':h,'fps':30,'tracks':tracks,'clips':clips,'assets':[{'id':aid} for aid in assets]},isolated_assets=assets)
         reopened=validate(json.loads(json.dumps(p)),isolated_assets=assets);self.assertEqual(p,reopened)
         self.assertEqual(old_psd.plan(reopened,1)[2],[(t['name'],c['assetId'],255 if i==0 else 155,tuple(rects[i]),True) for i,(t,c) in enumerate(zip(p['tracks'],p['clips'],strict=True))])
-        # Decoder/registry are injected; no native media or FFmpeg. Exercise
-        # the actual new dispatch and compare wire against independent fixture.
-        want=source(4);want[2]['opacity']=155;fake_stack=[(r['name'],str(i),r['opacity'],r['bounds'],True) for i,r in enumerate(want)]
-        class Out:
-            def __init__(self):self.wfile=io.BytesIO();self.headers={}
-            def data(self,n):return b'{"project":{},"frame":1}'
-            def send_response(self,status):self.status=status
-            def safety(self):pass
-            def send_header(self,k,v):self.headers[k]=v
-            def end_headers(self):pass
-        out=Out()
-        with patch.object(old_psd,'plan',return_value=(W,H,fake_stack)),patch.object(native,'decode',side_effect=lambda row,path,w,h:expanded(row,w,h)):
-            native.dispatch_export(out,lambda p:p,lambda aid:(want[int(aid)],Path('/not-opened')))
-        self.assertEqual(out.status,200);self.assertIn('.psb',out.headers['Content-Disposition']);wire_oracle(out.wfile.getvalue(),want)
+        # Compact synthetic PNG registry only, exact nonblocking byte capture
+        # and decoder; native planner dimensions mocked for tiny wire tests.
+        want=source(4);want[2]['opacity']=155
+        with tempfile.TemporaryDirectory() as folder:
+            media=Path(folder).resolve();ids,records,raw=self.registry(media,want)
+            stack=[(r['name'],aid,r['opacity'],r['bounds'],True) for aid,r in zip(ids,want,strict=True)]
+            class Out:
+                def __init__(self):self.wfile=io.BytesIO();self.headers={};self.status=None
+                def data(self,n):return json.dumps({'project':raw,'frame':1}).encode()
+                def send_response(self,status):self.status=status
+                def safety(self):pass
+                def send_header(self,k,v):self.headers[k]=v
+                def end_headers(self):pass
+            out=Out();validator=Mock(side_effect=lambda p,**kw:p)
+            with patch.object(old_psd,'plan',return_value=(W,H,stack)):
+                native.dispatch_export(out,validator,records.__getitem__,media)
+                self.assertEqual(out.status,200);self.assertIn('.psb',out.headers['Content-Disposition']);wire_oracle(out.wfile.getvalue(),want)
+                self.assertEqual(set(validator.call_args.kwargs['isolated_assets']),set(ids))
+                # A replaced source after generation must refuse before the
+                # handler publishes even a header or a prefix of the PSB.
+                old_write=native.write
+                def changed(*a):
+                    old_write(*a);p=media/(ids[0]+'.png');p.write_bytes(p.read_bytes()+b'changed')
+                failed=Out()
+                with patch.object(native,'write',side_effect=changed),self.assertRaises(ValueError):
+                    native.dispatch_export(failed,validator,records.__getitem__,media)
+                self.assertIsNone(failed.status);self.assertEqual(failed.wfile.getvalue(),b'')
+    @staticmethod
+    def registry(media,want):
+        from psd_layers import image
+        ids=[f'{i+1:032x}' for i in range(len(want))];records={}
+        for aid,row in zip(ids,want,strict=True):
+            rgba=expanded(row,W,H);image(media/(aid+'.png'),W,H,{'bounds':(0,0,W,H),'opacity':255},{k:rgba[j::4] for j,k in enumerate((0,1,2,-1))},PROFILE)
+            records[aid]={'id':aid,'filename':aid+'.png','url':'/media/'+aid,'name':aid+'.png','type':'image','hasAudio':False,'width':W,'height':H,'duration':5}
+            (media/(aid+'.json')).write_text(json.dumps(records[aid]))
+        return ids,records,{'assets':[{'id':aid} for aid in ids],'clips':[{'kind':'image','assetId':aid} for aid in ids]}
+    def test_nonblocking_fifo_swap_refuses_before_any_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder).resolve()/'synthetic.png';p.write_bytes(b'synthetic')
+            st=p.lstat();fields={k:getattr(st,k) for k in ('st_dev','st_ino','st_uid','st_gid','st_mode','st_nlink','st_size','st_mtime_ns','st_ctime_ns')}
+            for replacement in (dict(fields,st_mode=stat.S_IFIFO|0o600),dict(fields,st_ino=st.st_ino+1)):
+                f=Mock();f.__enter__=Mock(return_value=f);f.__exit__=Mock(return_value=False);f.fileno.return_value=123
+                with patch.object(native.os,'open',return_value=123) as opened,patch.object(native.os,'fdopen',return_value=f),patch.object(native.os,'fstat',return_value=SimpleNamespace(**replacement)):
+                    with self.assertRaisesRegex(ValueError,native.ERROR):native.owned_bytes(p,100)
+                    self.assertTrue(opened.call_args.args[1]&os.O_NONBLOCK);self.assertTrue(opened.call_args.args[1]&os.O_NOFOLLOW);f.read.assert_not_called()
+    def test_source_metadata_change_and_scope_refused(self):
+        want=source(3)
+        with tempfile.TemporaryDirectory() as folder:
+            media=Path(folder).resolve();ids,records,raw=self.registry(media,want)
+            stack=[(r['name'],aid,r['opacity'],r['bounds'],True) for aid,r in zip(ids,want,strict=True)]
+            validator=Mock(side_effect=lambda p,**kwargs:p)
+            with patch.object(old_psd,'plan',return_value=(W,H,stack)):
+                _,_,_,unchanged=native.source_snapshot(raw,records.__getitem__,media,validator,1)
+                path=media/(ids[0]+'.json');path.write_bytes(path.read_bytes()+b' ')
+                with self.assertRaises(ValueError):unchanged()
+            reader=Mock();raw['assets'].append({'id':'f'*32})
+            with self.assertRaises(ValueError):native.source_snapshot(raw,reader,media,validator,1)
+            reader.assert_not_called()
     def test_container_separation_and_memory(self):
         raw=fixture()
         with self.assertRaises(ValueError):old_psd.read(raw,5,(str(W),str(H)))

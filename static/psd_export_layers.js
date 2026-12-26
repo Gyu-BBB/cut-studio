@@ -274,7 +274,8 @@
       exactPsb.addEventListener('click',async()=>{
         if(exactPsb.disabled)return;exactPsb.disabled=true;
         try{
-          const request=getMatteRequest();
+          const original=getMatteRequest(),ids=new Set(original.project.clips.map(c=>c.assetId));
+          const request={...original,project:{...original.project,assets:original.project.assets.filter(a=>ids.has(a.id))}};
           if(request.project.tracks.some(t=>t.muted===true&&request.project.clips.some(c=>c.trackId===t.id)))throw Error();
           const response=await fetch('/api/psb/export-ordinary-exact',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
           if(!response.ok)throw Error();

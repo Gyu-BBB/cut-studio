@@ -5,6 +5,10 @@ unchanged. The native ordinaryExact geometry is container-independent.
 """
 import hashlib
 import json
+import os
+from pathlib import Path
+import re
+import stat
 import shutil
 import struct
 import tempfile
@@ -17,7 +21,7 @@ from psd_group_export import cut
 from psd_io import HEADER,PSD_MIME
 from psd_layers import Reader
 from psd_nested_folders import extra_name,registration,validate_pixels
-from psd_normal_matte import decode
+from psd_normal_matte import check_png_asset,decode_bytes,MAX_PNG
 from psb_layers import composite_rows,MAX_DECODED_BYTES
 
 LIMIT=ordinary.LIMIT
@@ -119,20 +123,89 @@ def write(out,w,h,rows):
     require(out.tell()<=LIMIT)
 
 
-def dispatch_export(handler,validate,read_asset):
-    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'project','frame'})
-    w,h,stack=ordinary.plan(validate(req['project']),req['frame']);dimensions(w,h,len(stack))
+def stamp(st):
+    return (st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mode,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def regular(st,cap):
+    return (stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and st.st_nlink==1
+            and not st.st_mode&0o022 and 0<st.st_size<=cap)
+
+
+def owned_bytes(path,cap,expected=None):
+    before=path.lstat();require(regular(before,cap) and (expected is None or stamp(before)==expected))
+    # A FIFO/name swap must never block and is rejected before reading any
+    # bytes. Bind the exact directory entry to the open FD and captured bytes.
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC),'rb') as f:
+        current=os.fstat(f.fileno())
+        require(regular(current,cap) and stamp(current)==stamp(before))
+        raw=f.read(cap+1)
+        require(len(raw)==current.st_size and stamp(os.fstat(f.fileno()))==stamp(current)==stamp(path.lstat()))
+    return raw,stamp(current)
+
+
+def unique(rows):
+    out=dict(rows);require(len(out)==len(rows));return out
+
+
+def parse_bytes(raw):
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _:require(False))
+
+
+def source_snapshot(raw_project,read_metadata,media,validate,frame):
+    require(type(raw_project) is dict and type(raw_project.get('assets')) is list and type(raw_project.get('clips')) is list)
+    clips=raw_project['clips'];assets=raw_project['assets']
+    require(3<=len(clips)<=MAX_LAYERS and len(assets)==len(clips) and all(type(c) is dict and c.get('kind')=='image' for c in clips)
+            and all(type(a) is dict for a in assets))
+    ids=[a.get('id') for a in assets];clip_ids=[c.get('assetId') for c in clips]
+    require(all(type(a) is str and re.fullmatch(r'[0-9a-f]{32}',a) for a in ids+clip_ids)
+            and len(set(ids))==len(ids) and set(ids)==set(clip_ids))
+    media=Path(media);owner=media.lstat()
+    require(media.is_absolute() and media==media.resolve(strict=True) and stat.S_ISDIR(owner.st_mode)
+            and owner.st_uid==os.geteuid() and not owner.st_mode&0o022)
+    witnesses={};isolated={}
+    # Exact registration metadata is captured before native validation; do
+    # not invoke legacy validate's blocking read_asset path on these IDs.
+    for aid in ids:
+        meta_path=media/(aid+'.json');raw,meta_stamp=owned_bytes(meta_path,2*1024**2);meta=parse_bytes(raw)
+        require(type(meta) is dict and meta.get('id')==aid and meta.get('filename')==aid+'.png'
+                and meta.get('url')=='/media/'+aid and meta==read_metadata(aid) and stamp(meta_path.lstat())==meta_stamp)
+        path=media/(aid+'.png');before=path.lstat();require(regular(before,MAX_PNG))
+        witnesses[aid]=(meta,meta_path,meta_stamp,hashlib.sha256(raw).digest(),path,stamp(before))
+        isolated[aid]=({k:v for k,v in meta.items() if k!='filename'},path)
+    normalized=validate(raw_project,isolated_assets=isolated)
+    w,h,stack=ordinary.plan(normalized,frame);dimensions(w,h,len(stack))
+    require({row[1] for row in stack}==set(ids))
+    rows=[];encoded_hashes={};size=0
+    for name,aid,op,rect,visible in stack:
+        meta,meta_path,meta_stamp,meta_hash,path,png_stamp=witnesses[aid]
+        require(visible is True);check_png_asset(meta,path,w,h)
+        raw,_=owned_bytes(path,MAX_PNG,png_stamp);size+=len(raw);require(size<=LIMIT)
+        encoded_hashes[aid]=hashlib.sha256(raw).digest()
+        rgba=cut(decode_bytes(raw,w,h),w,h,rect)
+        rows.append({'name':name,'bounds':rect,'opacity':op,'folderPath':[],'visible':True,
+                     'channels':{k:rgba[i::4] for i,k in enumerate((0,1,2,-1))}})
+    def unchanged():
+        require(stamp(media.lstat())==stamp(owner))
+        for aid,(meta,meta_path,meta_stamp,meta_hash,path,png_stamp) in witnesses.items():
+            encoded,_=owned_bytes(path,MAX_PNG,png_stamp)
+            current,_=owned_bytes(meta_path,2*1024**2,meta_stamp)
+            require(hashlib.sha256(encoded).digest()==encoded_hashes[aid] and hashlib.sha256(current).digest()==meta_hash
+                    and read_metadata(aid)==meta and stamp(meta_path.lstat())==meta_stamp and stamp(path.lstat())==png_stamp)
+        require(stamp(media.lstat())==stamp(owner))
+    unchanged();return w,h,rows,unchanged
+
+
+def dispatch_export(handler,validate,read_metadata,media):
+    req=parse_bytes(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'project','frame'})
     require(GATE.acquire(blocking=False))
     try:
-        rows=[]
-        for name,aid,op,rect,visible in stack:
-            require(visible is True)
-            rgba=cut(decode(*read_asset(aid),w,h),w,h,rect)
-            rows.append({'name':name,'bounds':rect,'opacity':op,'folderPath':[],'visible':True,
-                         'channels':{k:rgba[i::4] for i,k in enumerate((0,1,2,-1))}})
+        w,h,rows,unchanged=source_snapshot(req['project'],read_metadata,media,validate,req['frame'])
         with tempfile.TemporaryFile(prefix='cut-psb-ordinary-exact-') as out:
             write(out,w,h,rows);size=out.tell();out.seek(0)
+            unchanged()  # rebind exact metadata/source bytes before output
             handler.send_response(200);handler.safety();handler.send_header('Content-Type',PSD_MIME)
             handler.send_header('Content-Disposition','attachment; filename="cut-studio-ordinary-exact.psb"')
             handler.send_header('Content-Length',str(size));handler.end_headers();shutil.copyfileobj(out,handler.wfile,length=1024**2)
+    except (OSError,TypeError,KeyError,RecursionError):raise ValueError(ERROR) from None
     finally:GATE.release()

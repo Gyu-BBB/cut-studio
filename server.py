@@ -3089,7 +3089,7 @@ class Handler(BaseHTTPRequestHandler):
                 return psb_ordinary_exact.dispatch_import(self,store_media,MEDIA)
             if self.path=='/api/psb/export-ordinary-exact':
                 import psb_ordinary_exact
-                return psb_ordinary_exact.dispatch_export(self,validate,read_asset)
+                return psb_ordinary_exact.dispatch_export(self,validate,read_relink_asset_metadata,MEDIA)
             if self.path=='/api/psd/ordinary-exact':
                 import psd_ordinary_exact
                 return psd_ordinary_exact.dispatch_import(self,store_media,MEDIA)
