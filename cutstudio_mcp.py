@@ -6416,6 +6416,21 @@ class ApprovedPremierePresetReference(TypedDict):
     actualHostVerified:Literal[False]
 
 
+class ApprovedPremiereCopyCapturePreflight(TypedDict):
+    kind:Literal['approved_premiere_copy_capture_preflight']
+    originalBeforeMetadataMatches:bool
+    copyBeforeEditMetadataMatches:bool
+    fixedCaptureMetadataMatches:bool
+    manualIdentityCheckStillRequired:Literal[True]
+    hostRunIndependentlyVerified:Literal[False]
+    copyFileIdentityVerified:Literal[False]
+    nativeProjectFormatImplemented:Literal[False]
+    editAuthorized:Literal[False]
+    editApplied:Literal[False]
+    mediaRead:Literal[False]
+    pathsReturned:Literal[False]
+
+
 class ApprovedATNPosterize(TypedDict):
     kind: Literal['approved_atn_posterize_preflight']
     version: Literal[16]
@@ -6685,6 +6700,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_ARGUMENTS'),
         'get_approved_premiere_preset_reference': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_PRESET_REFERENCE_ARGUMENTS'),
+        'get_approved_premiere_copy_capture_preflight': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_COPY_CAPTURE_ARGUMENTS'),
         'get_approved_atn_posterize': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_ATN_POSTERIZE_ARGUMENTS'),
         'get_approved_abr_layout': (TypeAdapter(ApprovedVideoImportArguments),
@@ -7324,6 +7341,7 @@ def create_server(
     allow_premiere_xml_comparison=False,
     allow_premiere_preset_diagnostic=False,
     allow_premiere_preset_reference=False,
+    allow_premiere_copy_capture=False,
     allow_abr_layout=False,
     allow_pat_layout=False,
     allow_ase_palette=False,
@@ -7648,6 +7666,7 @@ def create_server(
         allow_premiere_xml_comparison,
         allow_premiere_preset_diagnostic,
         allow_premiere_preset_reference,
+        allow_premiere_copy_capture,
         allow_abr_layout,
         allow_pat_layout,
         allow_ase_palette,
@@ -8806,6 +8825,16 @@ def create_server(
         def get_approved_premiere_preset_reference(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremierePresetReference:
             """Compare recorded fields in one exact approved pair of tiny presets; aggregate counts only, not whole equivalence or effect application."""
             try:return store.get_approved_premiere_preset_reference(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_premiere_copy_capture:
+        from mcp_approved_premiere_copy_capture import ApprovedPremiereCopyCaptureStore
+        if not isinstance(store,ApprovedPremiereCopyCaptureStore):raise TypeError('Explicit operator approval required')
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_copy_capture_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereCopyCapturePreflight:
+            """Compare two approved fixed synthetic before-edit capture metadata documents; never verify copy identity, host, media or authorize an edit."""
+            try:return store.get_approved_premiere_copy_capture_preflight(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_atn_posterize:
@@ -12133,6 +12162,8 @@ def build_argument_parser():
                        help='Inspect counts only from one exact private tiny .prfpset file.')
     modes.add_argument('--approve-premiere-preset-reference',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
                        help='Read aggregate recorded-field comparison from one exact private JSON pair of tiny presets; no values or effect application.')
+    modes.add_argument('--approve-premiere-copy-capture',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
+                       help='Compare exact fixed synthetic original/copy before-edit capture metadata only; no host identity or edit authorization.')
     modes.add_argument('--approve-atn-posterize',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Read only one exact private staged tiny native ATN posterize translation.')
     modes.add_argument('--approve-abr-layout',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -13096,6 +13127,10 @@ def main():
             from mcp_approved_premiere_preset import ApprovedPremierePresetReferenceStore
             if len(args.approve_premiere_preset_reference)!=1:raise ReadFault('INVALID_PREMIERE_PRESET_REFERENCE_APPROVAL')
             store=ApprovedPremierePresetReferenceStore(args.data_root,tuple(args.approve_premiere_preset_reference[0]))
+        elif args.approve_premiere_copy_capture is not None:
+            from mcp_approved_premiere_copy_capture import ApprovedPremiereCopyCaptureStore
+            if len(args.approve_premiere_copy_capture)!=1:raise ReadFault('INVALID_PREMIERE_COPY_CAPTURE_APPROVAL')
+            store=ApprovedPremiereCopyCaptureStore(args.data_root,tuple(args.approve_premiere_copy_capture[0]))
         elif args.approve_atn_posterize is not None:
             from mcp_approved_atn_posterize import ApprovedATNPosterizeStore
             if len(args.approve_atn_posterize)!=1:raise ReadFault('INVALID_ATN_POSTERIZE_APPROVAL')
@@ -14298,6 +14333,7 @@ def main():
                       allow_premiere_xml_comparison=args.approve_premiere_xml_comparison is not None,
                       allow_premiere_preset_diagnostic=args.approve_premiere_preset_diagnostic is not None,
                       allow_premiere_preset_reference=args.approve_premiere_preset_reference is not None,
+                      allow_premiere_copy_capture=args.approve_premiere_copy_capture is not None,
                       allow_abr_layout=args.approve_abr_layout is not None,
                       allow_pat_layout=args.approve_pat_layout is not None,
                       allow_ase_palette=args.approve_ase_palette is not None,
