@@ -692,6 +692,51 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   fcpExportWav.addEventListener('click',()=>downloadFcp(true));
   fcpOriginExport.addEventListener('click',()=>downloadFcp(false,true));
   fcpOriginWav.addEventListener('click',()=>downloadFcp(true,true));
+  const fcpOpacityIn=document.createElement('button'),fcpOpacityOut=document.createElement('button'),fcpOpacityFile=document.createElement('input');
+  fcpOpacityIn.type=fcpOpacityOut.type='button';fcpOpacityIn.id='fcpxml-opacity-import';fcpOpacityOut.id='fcpxml-opacity-export';fcpOpacityFile.type='file';fcpOpacityFile.accept='.fcpxml,.xml';fcpOpacityFile.hidden=true;
+  list.append(fcpOpacityIn,fcpOpacityOut);host.append(fcpOpacityFile);
+  const opacityProfile='fcpxml-static-normal-opacity-v1';
+  const opacityWords=()=>{fcpOpacityIn.textContent=tr('Final Cut 컷 + 고정 불투명도 가져오기','Import Final Cut cuts + static opacity');fcpOpacityOut.textContent=tr('Final Cut 컷 + 고정 불투명도 내보내기','Export Final Cut cuts + static opacity');};
+  opacityWords();window.addEventListener('cutstudio:language',opacityWords);
+  const opacityCurrent=()=>JSON.stringify(getProject());
+  const opacityScope=()=>tr('한 무음 영상 트랙, 일반 혼합의 고정 불투명도(0–100%, 소수점 셋째 자리까지의 0–1 값), 지원되는 컷·빈 구간·NDF 시작점만 보존합니다. 효과·애니메이션·오디오는 지원하지 않으며 실제 Final Cut 호스트 및 렌더 호환은 미검증입니다.',
+    'Preserves one silent picture track, normal static opacity (0–1 to three decimal places), supported cuts, gaps and NDF origin. Effects, animation and audio are unsupported; actual Final Cut host/render compatibility is unverified.');
+  const validOpacityResult=r=>r?.profile===opacityProfile&&r.version==='1.14'&&r.hostVerified===false&&r.audioCuts===0&&Number.isSafeInteger(r.cuts)&&r.cuts>=1&&r.cuts<=180&&Number.isSafeInteger(r.opacityCuts)&&r.opacityCuts>=0&&r.opacityCuts<=r.cuts;
+  fcpOpacityIn.addEventListener('click',()=>{if(!busy&&!document.querySelector('dialog[open]')){host.open=false;fcpOpacityFile.click();}});
+  fcpOpacityFile.addEventListener('change',async()=>{
+    const file=fcpOpacityFile.files?.[0];fcpOpacityFile.value='';if(!file||busy||document.querySelector('dialog[open]'))return;
+    busy=true;const snapshot=opacityCurrent(),p=JSON.parse(snapshot),current=()=>opacityCurrent()===snapshot;
+    try{
+      if(!/\.(fcpxml|xml)$/i.test(file.name)||!Number.isSafeInteger(file.size)||file.size<1||file.size>1_000_000)throw Error();
+      const xml=await file.text();if(!current())return;
+      const ids=p.assets.filter(a=>a.type==='video'&&a.hasAudio===false).map(a=>a.id);
+      const r=await json('/api/exchange/fcpxml/import-static-opacity',{profile:opacityProfile,xml,assetIds:ids});
+      if(!current())return;
+      const q=r?.project;
+      if(!validOpacityResult(r)||r.projectSaved!==false||!q||typeof q.id!=='string'||q.id===p.id||!Array.isArray(q.tracks)||q.tracks.length!==1||q.tracks[0].type!=='visual'||!Array.isArray(q.clips)||q.clips.length!==r.cuts
+        ||!q.clips.every(c=>c.kind==='video'&&ids.includes(c.assetId)&&c.volume===1&&Number.isFinite(c.opacity)&&c.opacity>=0&&c.opacity<=1&&Math.abs(c.opacity-Math.round(c.opacity*1000)/1000)<1e-12)
+        ||q.clips.filter(c=>c.opacity!==1).length!==r.opacityCuts)throw Error();
+      const message=opacityScope()+'\n'+tr('불투명도 컷: ','Opacity cuts: ')+r.opacityCuts+' / '+r.cuts+'\n'+tr('별도의 미저장 프로젝트로 열며 기존 저장 프로젝트는 덮어쓰지 않습니다. 직접 저장하세요. 자동 복구 사본은 남을 수 있습니다.',
+        'Open as a separate unsaved project without overwriting an existing saved project. Save manually; ordinary recovery may retain a draft.');
+      if(!window.confirm(message)||!current()||!safeToChange()||!current()||typeof openUnsavedProject!=='function')return;
+      openUnsavedProject(q);notify(tr('고정 불투명도 컷을 새 미저장 프로젝트로 열었어요.','Opened static opacity cuts as a new unsaved project.'));
+    }catch{if(current())notify(tr('지원하는 고정 불투명도 형식이 아니에요.','Unsupported exact static opacity profile.'),true);}
+    finally{busy=false;}
+  });
+  fcpOpacityOut.addEventListener('click',async()=>{
+    if(busy||document.querySelector('dialog[open]'))return;host.open=false;busy=true;
+    const snapshot=opacityCurrent(),p=JSON.parse(snapshot),current=()=>opacityCurrent()===snapshot;
+    try{
+      const r=await json('/api/exchange/fcpxml/export-static-opacity',{profile:opacityProfile,project:p});
+      if(!current())return;
+      if(!validOpacityResult(r)||typeof r.xml!=='string'||!r.xml||r.xml.length>1_000_000||['omittedClips','omittedEffects','omittedMarkers','omittedAudioCuts','ignoredRange','omittedAudioEdits'].some(k=>r[k]!==0&&r[k]!==false))throw Error();
+      if(!window.confirm(opacityScope()+'\n'+tr('불투명도 컷: ','Opacity cuts: ')+r.opacityCuts+' / '+r.cuts+'\n'+tr('원본 로컬 파일 주소가 기록되며 파일은 포함하지 않습니다.','Local source addresses are recorded; media files are not bundled.'))||!current())return;
+      const blob=new Blob([r.xml],{type:'application/xml;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.download=safeFilename(p.name)+'-static-opacity.fcpxml';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify(tr('고정 불투명도 FCPXML을 내보냈어요.','Exported static opacity FCPXML.'));
+    }catch{if(current())notify(tr('지원하는 고정 불투명도 형식이 아니에요.','Unsupported exact static opacity profile.'),true);}
+    finally{busy=false;}
+  });
   const checkButton=document.createElement('button');checkButton.type='button';checkButton.id='exchange-preflight-open';
   checkButton.setAttribute('aria-haspopup','dialog');list.prepend(checkButton);
   const checkDialog=document.createElement('dialog');checkDialog.id='exchange-preflight-dialog';

@@ -1,0 +1,75 @@
+# Explicit FCPXML static normal picture opacity
+
+New opt-in profile `fcpxml-static-normal-opacity-v1`; ordinary FCPXML
+video, WAV, NDF, legacy exchange and other MCP paths are unchanged.
+Previously static clip opacity was omitted by the ordinary exporter and
+rejected by the importer. The new profile roundtrips the native editable
+constant opacity, picture cut frame positions/source intervals, explicit gaps,
+track name and supported NDF sequence origin, rather than flattening them.
+
+Primary [Apple adjust-blend documentation](https://developer.apple.com/documentation/professional-video-applications/adjust-blend)
+defines the opacity as a 0–1 fraction and normal blend mode as 0.
+The [Apple adjustment elements reference](https://developer.apple.com/documentation/professional-video-applications/adjustment-elements)
+separates static adjustments from animation. The exact supported encoding
+is `<adjust-blend amount="0.375" mode="0"/>`. The documented descriptive
+normal mode `0 (Normal)` is admitted on input and canonicalized to 0.
+Only nonnegative decimal 0–1 values with at most three fractional places
+are accepted; no exponent, rounding, fractional keyframe interpolation or
+other blend mode. Omission is exactly native opacity 1. Native source
+values must already lie on this decimal grid; values outside it refuse.
+
+## Scope
+
+Single normal silent video track, native supported integer frame rate and
+same source/canvas dimensions. Explicit one-format FCPXML 1.14
+library/event/project/sequence/spine, Cut Studio event label and strict
+known asset/clip/gap grammar only; exact original-media local file URI
+labels, no external file access from imported XML. No unknown fields,
+roles, markers, comments, effect/animation nodes, audio, empty/overlapping/
+implicit gap/tail segments, unsupported blend, transformations, additional
+layers, unused native asset rows, AAF identity binding or silent
+normalization. Source labels must map one-to-one to distinct selected
+registered silent videos; duplicate aliases and conflicting declared source
+duration refuse. Imported URI contributes basename only, never a file open;
+the operator is responsible for selecting the actual corresponding source.
+Original media identity and real host semantics are not certified.
+Export checks existing local source stream shape, square/progressive silent
+picture, same geometry, exact integer duration on timeline grid and stated
+registered/stream duration agreement. This is not a full packet-level CFR
+or color/render equivalence test.
+
+The export route `/api/exchange/fcpxml/export-static-opacity` accepts only
+profile + current native project, runs a strict neutral baseline comparison
+and raw field checks before forming regular cut XML with exact normal opacity
+adjustments. A zero-omission result is required; no unsupported visual/audio/
+project state is quietly converted. The import route
+`/api/exchange/fcpxml/import-static-opacity` accepts only profile + XML +
+explicit available registered asset IDs. It verifies a closed structure,
+strips only the independently verified static opacity node for the unchanged
+base timing parser, then applies exact opacity and neutral silent volume
+through the native validator, requiring exact cut/source/opacity state. It
+preserves supported nonzero NDF origin and fresh native project identity
+while refusing unknown and lossy content.
+
+Separate Korean/English exchange menu actions. Export shows scope, counts
+and local source-address disclosure before a local download (no media
+bundled). Import uses available registered silent videos, previews the
+strict result, checks for stale project and asks before opening as a new
+unsaved native project. No /api/save or existing project overwrite by this
+flow; manual save and normal recovery behavior remain available.
+
+## Evidence
+
+Four pure new test cases with independent literal FCPXML and nonzero 25fps
+NDF91357, three cuts with exact relative positions, one explicit gap,
+opacity 0, 0.375 and implied 1, repeated source. Native data validator,
+independent exact adjustment element values and import→export→import
+roundtrip required. Unsupported blend/missing explicit normal mode,
+precision, values, animation, duplicate adjustment, audio, geometry,
+remote URL, duration, unknown metadata, duplicate source declaration,
+gap/offset, native extra/clamped fields and actual audio metadata refuse.
+Twenty-five prior pure FCPXML tests pass unchanged. Two mounted event/HTTP
+mock cases verify bilingual import/export, scope and unsaved addition,
+cancel/stale/dirty and malformed/omitted result refusal. No actual browser,
+HTTP, media probe, Final Cut host, rendering comparison, MCP or full XCH
+acceptance verified. External host compatibility remains a separate test.
