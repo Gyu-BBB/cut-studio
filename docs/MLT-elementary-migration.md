@@ -1,0 +1,58 @@
+# Elementary MLT editable cut import (QA-05 partial)
+
+There is now a separate Korean-default/English `Import elementary MLT picture
+cuts` project exchange action. It accepts a narrow independent authored MLT
+XML subset, **not arbitrary Kdenlive `.kdenlive` projects**. Previous fixed
+OTIO→native Kdenlive QA fixture and stock effect-stack routes are unchanged.
+
+Primary upstream grammar:
+
+- [MLT XML](https://www.mltframework.org/docs/mltxml/) and the [Playlist API](https://www.mltframework.org/doxygen/classMlt_1_1Playlist.html): producers precede a playlist, entry `in` and `out` are inclusive producer frame indices, repeated producer references are permitted, and blank is timeline length. An `out` of 5 with `in` of 2 represents four frames, not three.
+- [MLT profiles](https://www.mltframework.org/docs/profiles/?rev=4) and [time properties](https://www.mltframework.org/blog/time_properties/): explicitly declared normalization and rational frame rate; timecode and clock formats exist but are refused in this strict integer-frame subset rather than rounded.
+- [Avformat producer](https://www.mltframework.org/plugins/ProducerAvformat/): file source and absolute stream indices, `audio_index=-1` disables audio. The narrow import uses only an explicit silent video source at video stream index 0. None of these docs establishes general Kdenlive project compatibility or matching render output.
+
+Supported XML is an unadorned `mlt` root, exact explicit `profile` first (HD
+1280×720 or 1920×1080, 24/25/30 fps integer, progressive, square pixels,
+16:9 and declared 709), 1–4 unique `producer` elements with exactly resource,
+mlt_service=avformat, positive integer length, audio_index=-1, video_index=0,
+and one final playlist of 1–64 ordinary hard cuts, with optional leading or
+intervening positive integer blanks. Resource is an inert simple basename
+MP4/MOV only. No actual path/URL, root/profile/service override, user command,
+network reference, tractor/filter/transition/nested/audio/multiple tracks,
+unknown metadata/attributes or unused producer is accepted. Duplicate names,
+refs, IDs, consecutive blanks, trailing blank, bad clocks and source overrun
+refuse. No external entities, DTD, PI, CDATA, escaping, namespaces or alternate
+encodings; explicit size/depth/object bounds. No MLT binary invocation.
+
+`POST /api/exchange/mlt-elementary/inspect` accepts canonical base64 plus
+exact original-byte SHA256 and profile identifier. It returns only anonymous
+source ordinals and lengths, exact half-open cut/frame intervals, total and
+gap count. Original names, resource text and producer IDs are not returned.
+`POST /api/exchange/mlt-elementary/preview` additionally requires explicit
+acknowledgment, complete unique sourceOrdinal→registered assetId selection and
+a list of available registered asset IDs. Invalid graph/map is refused before
+any media read. It probes only selected app-owned registered silent MP4/MOV
+originals (existing file-protocol-only stream and packet probe, bounded shared
+clock checks), verifies exact declared source extent, dimensions, integer CFR
+packet grid, and builds a new native editable project through actual native
+validation without writing a project. Cut order, asset assignments, source
+in and duration, and record positions must survive validation exactly. No
+original path is opened, compared or matched; identity remains the operator's
+assertion. MLT blank timing is preserved, not the rendering of blank/background
+pixels (MLT blank/consumer semantics differ by graph). No render parity claim.
+
+UI requires explicit distinct media selections, consent to source-clock-only
+verification and final separate-project consent. It opens a new unsaved dirty
+native project using existing recovery behavior, rather than silently publishing
+or overwriting a saved project. User can save normally. Unsupported rich MLT or
+Kdenlive projects refuse instead of losing data. Existing media assets and
+source file paths are not modified. Korean and English labels are provided.
+
+Pure independent synthetic tests verify exact inclusive→half-open frame
+conversion, two gaps and shared source, anonymous projection, real native
+validator with injected registry/packet witnesses, revalidation, overrun,
+clock mismatch, unsupported/rich XML and wrong mapping refusal before media
+access, and static read-only route/explicit UI consent boundaries. These are
+not actual media/FFprobe, native HTTP/browser, Kdenlive host, MCP, actual
+render or complete QA-05 verification. The existing richer `.kdenlive` host
+acceptance remains blocked and feature count is unchanged.
