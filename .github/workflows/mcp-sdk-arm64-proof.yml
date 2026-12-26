@@ -24,8 +24,10 @@ jobs:
           umask 077
           stage="$RUNNER_TEMP/cut-mcp-sdk-ci-199"
           mkdir "$stage" "$stage/home" "$stage/tmp" "$stage/wheels"
-          python3 -I -B -c 'import sys,platform; assert sys.version_info[:2]==(3,13) and platform.machine()=="arm64"'
-          python3 -I -B -m venv "$stage/venv"
+          python="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$python"
+          "$python" -I -B -c 'import sys,platform; assert sys.version_info[:3]==(3,13,17) and platform.machine()=="arm64"'
+          "$python" -I -B -m venv "$stage/venv"
           env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
             PIP_CONFIG_FILE=/dev/null "$stage/venv/bin/python" -I -B -m pip \
             --isolated --disable-pip-version-check download --no-cache-dir \
