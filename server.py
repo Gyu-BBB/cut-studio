@@ -3078,6 +3078,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-bottom-first-pair':
                 import psd_bottom_first_pair
                 return psd_bottom_first_pair.dispatch_export(self,read_relink_asset_metadata,MEDIA)
+            if self.path=='/api/psd/import-bottom-first-raster-stack':
+                import psd_bottom_first_stack_import
+                return psd_bottom_first_stack_import.dispatch_import(self,store_media,MEDIA)
             if self.path=='/api/psd/export-bottom-first-raster-stack':
                 import psd_bottom_first_stack
                 return psd_bottom_first_stack.dispatch_export(self,read_relink_asset_metadata,MEDIA)
