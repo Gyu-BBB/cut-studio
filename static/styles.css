@@ -505,3 +505,13 @@
 .paint-curve-points{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 9px;min-width:0;border:1px solid var(--border,#393440)}
 .paint-curve-points legend,.paint-curve-points p{font-size:11px}
 .paint-curve-points p{flex-basis:100%}
+
+/* Nonmodal current-page render job list: editing outside remains available. */
+#render-queue-open{min-height:24px;padding:2px 6px;flex:none}
+#render-queue-panel{position:fixed;right:12px;bottom:34px;width:min(420px,calc(100vw - 24px));max-height:min(60vh,500px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:15;padding:10px;box-shadow:0 4px 18px #0008}
+#render-queue-panel>header{display:flex;justify-content:space-between;align-items:center}
+#render-queue-note{color:var(--muted);font-size:11px;margin:7px 0}
+#render-queue-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+#render-queue-list>li{border:1px solid var(--line);padding:7px;display:grid;gap:5px;overflow-wrap:anywhere}
+#render-queue-list .render-job-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+#render-queue-list progress{width:100%;height:7px;accent-color:var(--accent)}

@@ -3176,14 +3176,95 @@
   });
   window.addEventListener('cutstudio:language',showExportFormat);
   showExportFormat();
-  let renderId=null;
-  button('export-cancel',async()=>{
-    const id=renderId, btn=$('export-cancel');
-    if(!id||btn.disabled)return;
-    btn.disabled=true;
-    try{await json('/api/render-cancel',{id});}
-    catch(e){if(renderId===id){alertError(e);btn.disabled=false;}}
+  // This list is intentionally page-session only. The existing backend owns
+  // each accepted snapshot and offers one worker + one queued job globally.
+  async function renderRequest(path,body){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),body===undefined||path==='/api/render-cancel'?10000:90000);
+    try{
+      const r=await fetch(path,{signal:controller.signal,...(body===undefined?{}:{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body})});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok){const error=new Error(data.error||tr('요청을 마치지 못했어요.'));error.httpStatus=r.status;throw error;}
+      return data;
+    }finally{clearTimeout(timer);}
+  }
+  const renderQueue=window.CutStudioRenderQueue.create({
+    post:renderRequest,get:renderRequest,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),change:renderQueueChanged
   });
+  const renderRows=new Map();
+  function queueVisible(open){
+    $('render-queue-panel').hidden=!open;$('render-queue-open').setAttribute('aria-expanded',String(open));
+    if(!open&&document.activeElement.closest?.('#render-queue-panel'))$('render-queue-open').focus();
+  }
+  button('render-queue-open',()=>queueVisible($('render-queue-panel').hidden));
+  button('render-queue-close',()=>queueVisible(false));
+  function footerJob(){return [...renderQueue.jobs].reverse().find(j=>j.id&&window.CutStudioRenderQueue.active(j));}
+  button('export-cancel',()=>{const job=footerJob();if(job&&renderQueue.canCancel(job))void renderQueue.cancel(job);});
+  function queueStatus(job){
+    if(job.state==='submitting')return tr('내보내기를 시작하는 중…');
+    if(job.state==='uncertain')return tr('시작 응답을 확인하지 못했어요. 작업이 실행 중일 수 있어요.');
+    if(job.state==='rejected')return translateError(job.error||'요청을 마치지 못했어요.');
+    if(job.state==='cancelled')return tr('내보내기를 취소했어요.');
+    if(job.state==='failed')return translateError(job.error||'내보내기를 완료하지 못했어요.');
+    if(job.state==='complete')return job.measuring?programLoudnessText(job.report,job.range):tr(job.fmt.finished);
+    if(job.cancelling)return tr('취소 요청 확인 중…');
+    if(job.paused)return tr('작업 상태를 확인하지 못했어요. 다시 상태 확인을 눌러 주세요.');
+    if(job.state==='queued')return tr('렌더 대기 중');
+    return tr(({packaging:'PNG 묶는 중 {0}%',audioPackaging:'스템 ZIP 묶는 중 {0}%',programLoudness:'프로그램 음량 측정 중…',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[job.phase]??'렌더링 {0}%',job.percent);
+  }
+  function renderQueueRows(){
+    const list=$('render-queue-list'), count=renderQueue.jobs.filter(window.CutStudioRenderQueue.active).length;
+    $('render-queue-open').textContent=tr('렌더 작업')+' ('+count+')';
+    $('render-queue-heading').textContent=tr('렌더 작업');
+    $('render-queue-note').textContent=tr('현재 페이지에서 시작한 작업만 보여요. 최대 두 작업, 새로고침 또는 앱 종료 시 목록이 사라져요.');
+    const retained=new Set(renderQueue.jobs);
+    for(const [job,row] of renderRows)if(!retained.has(job)){row.li.remove();renderRows.delete(job);}
+    for(const job of renderQueue.jobs){
+      let row=renderRows.get(job);
+      if(!row){
+        const li=el('li'),title=el('strong'),status=el('span'),bar=el('progress'),actions=el('div','render-job-actions');
+        bar.max=100;
+        const cancel=el('button'),resume=el('button'),forget=el('button'),download=el('a');
+        for(const b of [cancel,resume,forget])b.type='button';
+        cancel.addEventListener('click',()=>void renderQueue.cancel(job));resume.addEventListener('click',()=>renderQueue.resume(job));
+        forget.addEventListener('click',()=>{if(confirm(tr('작업이 완료됐는지 알 수 없어요. 다시 내보내지 않고 이 불확실한 행만 지울까요?')))renderQueue.forgetUncertain(job);});
+        actions.append(cancel,resume,forget,download);li.append(title,status,bar,actions);list.append(li);
+        row={li,title,status,bar,cancel,resume,forget,download};renderRows.set(job,row);
+      }
+      row.title.textContent='#'+job.serial+' · '+job.name+' · '+tr('편집 시점 {0}',job.revision)+' · '+tr(job.measuring?'음량 측정':job.fmt.full??job.fmt.download)+' · '+tr(job.range?'선택 구간':'전체 타임라인')+(job.range?' '+job.rangeLabel:'');
+      row.status.textContent=queueStatus(job);row.bar.value=job.percent;row.bar.setAttribute('aria-label',tr('렌더 작업')+' #'+job.serial);
+      row.cancel.textContent=tr('내보내기 취소');row.cancel.hidden=!job.id||!window.CutStudioRenderQueue.active(job);row.cancel.disabled=!renderQueue.canCancel(job);
+      row.resume.textContent=tr('상태 다시 확인');row.resume.hidden=!job.paused||!job.id||!window.CutStudioRenderQueue.active(job);row.resume.disabled=job.polling||job.cancelling;
+      row.forget.textContent=tr('불확실한 행만 지우기');row.forget.hidden=job.state!=='uncertain';
+      row.download.hidden=!job.output;
+      if(job.output){row.download.href=job.output.url+'?download=1';row.download.download=job.output.filename;row.download.textContent=tr(job.fmt.download);}
+    }
+  }
+  function renderQueueChanged(job,previous){
+    exporting=!renderQueue.canSubmit();
+    for(const id of ['project-export','export-format-open'])$(id).disabled=exporting;
+    for(const id of ['range-export','range-export-stems','range-export-wav','range-measure-loudness','range-png-sequence','range-tiff-sequence'])$(id).disabled=exporting||!rangeOk();
+    trackLoudnessButtons();
+    const cancel=$('export-cancel'), selectedJob=footerJob();
+    cancel.hidden=!selectedJob;cancel.disabled=!selectedJob||!renderQueue.canCancel(selectedJob);
+    if(selectedJob){cancel.textContent=tr('내보내기 취소')+' #'+selectedJob.serial;cancel.setAttribute('aria-label',cancel.textContent+' '+selectedJob.name);}
+    renderQueueRows();
+    if(!job)return;
+    const label=window.CutStudioEncodePolicy?.routeLabel(job.encodingRoute)||'';
+    if(job===renderQueue.jobs.at(-1)||job.state!==previous){
+      setExportStatus(queueStatus(job)+(label?' · '+label:''));
+    }
+    if(job.state===previous)return;
+    if(job.state==='complete'){
+      if(job.output){
+        completedFormat=job.selectedFormat;const link=$('export-link');
+        link.href=job.output.url+'?download=1';link.download=job.output.filename;link.textContent=tr(job.fmt.download);link.hidden=false;
+        notify(job.fmt.saved,false,job.output.filename);
+      }else notify(queueStatus(job));
+    }else if(job.state==='cancelled')notify('내보내기를 취소했어요.');
+    else if(['failed','rejected','uncertain'].includes(job.state))notify(queueStatus(job),true);
+  }
+  window.addEventListener('cutstudio:language',()=>{renderQueueRows();const j=footerJob();if(j){const c=$('export-cancel');c.textContent=tr('내보내기 취소')+' #'+j.serial;c.setAttribute('aria-label',c.textContent+' '+j.name);}});
   function programLoudnessText(report,range){
     const n=x=>Number.isFinite(x)?x.toFixed(1):'—';
     const prefix=report.scope==='preMasterFloat32'?
@@ -3199,16 +3280,9 @@
     const measuring=measureProgram||measureTrack!==null;
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
-    const link=$('export-link'), b=$('project-export'), overlay=$('export-overlay'), cancel=$('export-cancel');
-    const formatButton=$('export-format-open'), selectedFormat=override??exportFormat,
+    const link=$('export-link'), selectedFormat=override??exportFormat,
           fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709TrimCrop'?rec709TrimFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:selectedFormat==='hdr10NativeCrop'?hdr10CropFormat:['hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts'].includes(selectedFormat)?hdr10Format:renderFormats[selectedFormat];
-    exporting=true;if(b)b.disabled=true;if(formatButton)formatButton.disabled=true;
-    if(link)link.hidden=true;
-    setExportStatus(measuring?'프로그램 음량 측정 중…':range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
-    if(overlay&&!overlay.open)overlay.showModal();
-    notify(measuring?'프로그램 음량 측정 중…':fmt.start);
-    try {
-      const {id,encodingRoute}=await json(range===true?'/api/render-range':'/api/render',['rec709TrimCrop','rec709Copy','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts','hdr10NativeCrop','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+    const payload=['rec709TrimCrop','rec709Copy','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts','hdr10NativeCrop','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
         ...(measureProgram?{measureProgramLoudness:true}:{}),
         ...(measureTrack!==null?{measureTrackLoudness:measureTrack}:{}),
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{
@@ -3219,36 +3293,12 @@
         audioBitrateKbps:['mp4','hevc'].includes(selectedFormat)&&audioBitrate?Number(audioBitrate):null,
         loudnessTarget:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessTarget):null,
         loudnessPeak:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessPeak):null
-      });
-      const encodeLabel=window.CutStudioEncodePolicy?.routeLabel(encodingRoute)||'';
-      const jobStatus=(key,...args)=>encodeLabel?setExportStatus(tr(key,...args)+' · '+encodeLabel):setExportStatus(key,...args);
-      jobStatus(range===true?'구간 내보내기 중…':'내보내기를 시작하는 중…');
-      renderId=id;if(cancel){cancel.disabled=false;cancel.hidden=false;}
-      // Poll quickly when a short job is likely to finish; long jobs keep the
-      // existing steady-state interval. Each request is awaited before its next timer.
-      const earlyPollMs=[200,200,250,250,400];
-      let pollIndex=0;
-      while(true){
-        await new Promise(resolve=>setTimeout(resolve,earlyPollMs[pollIndex]??650));
-        if(pollIndex<earlyPollMs.length)pollIndex++;
-        const r=await api('/api/render/'+id);
-        if(r.state==='failed')throw new Error(r.error);
-        if(r.state==='cancelled'){setExportStatus('내보내기를 취소했어요.');notify('내보내기를 취소했어요.');break;}
-        if(r.state==='complete'){
-          if(measuring){
-            if(!r.programLoudness)throw Error(tr('프로그램 음량 측정을 완료하지 못했어요.'));
-            const summary=programLoudnessText(r.programLoudness,range);
-            setExportStatus(summary);notify(summary);break;
-          }
-          completedFormat=selectedFormat;
-          jobStatus(fmt.finished);
-          if(link){link.href=r.url+'?download=1';link.download=r.filename;link.textContent=tr(fmt.download);link.hidden=false;}
-          notify(fmt.saved,false,r.filename);break;
-        }
-        jobStatus(({packaging:'PNG 묶는 중 {0}%',audioPackaging:'스템 ZIP 묶는 중 {0}%',programLoudness:'프로그램 음량 측정 중…',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[r.phase]??'렌더링 {0}%',r.percent);
-      }
-    }catch(e){setExportStatus(e.message);alertError(e);}
-    finally{renderId=null;exporting=false;if(b)b.disabled=false;if(formatButton)formatButton.disabled=false;if(cancel)cancel.hidden=true;}
+      };
+    const entry=renderQueue.start(range===true?'/api/render-range':'/api/render',payload,{
+      name:String(project.name??'').slice(0,80),revision,range:range===true,measuring,selectedFormat,fmt,
+      rangeLabel:range===true?timecode(project.exportRange.in)+'–'+timecode(project.exportRange.out):''
+    });
+    if(entry){link.hidden=true;notify(measuring?'프로그램 음량 측정 중…':fmt.start);}
   }
   $('import-hdr10-source')?.addEventListener('click',()=>$('media-hdr10-input')?.click());
   $('media-hdr10-input')?.addEventListener('change',ev=>{const files=[...ev.target.files];ev.target.value='';void upload(files,'pq-hdr10-retain-with-sdr-v1');});
@@ -3901,7 +3951,7 @@
     });
   })();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft();});
-  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();if(!dirtyGuard.warningRequired(dirty))return;flushDraft();ev.preventDefault();ev.returnValue='';});
+  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();const unsaved=dirtyGuard.warningRequired(dirty);if(!unsaved&&!renderQueue.jobs.some(window.CutStudioRenderQueue.active))return;if(unsaved)flushDraft();ev.preventDefault();ev.returnValue='';});
   window.addEventListener('resize',()=>{renderTimeline();syncAndDraw(true);});
   window.addEventListener('cutstudio:language',()=>{
     inspector = mountInspector();
