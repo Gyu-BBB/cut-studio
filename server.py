@@ -3127,6 +3127,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/invert':
                 import psd_invert_import
                 return psd_invert_import.dispatch(self,store_media)
+            if self.path=='/api/psd/styled-title-copy':
+                import psd_styled_title_copy
+                return psd_styled_title_copy.dispatch(self,store_media,MEDIA)
             if self.path=='/api/psd/visible-title-copy':
                 import psd_visible_title_copy
                 return psd_visible_title_copy.dispatch(self,store_media)

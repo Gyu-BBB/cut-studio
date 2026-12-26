@@ -3943,6 +3943,13 @@
           project.tracks.length>14||layers.length!==1||layers[0]?.visible!==true||layers[0]?.opacity!==1||
           layers[0]?.matteAsset||layers[0]?.asset?.width!==1280||layers[0]?.asset?.height!==720||
           project.width!==1280||project.height!==720||! /^[CUT]{1,4}$/.test(layers[0]?.nativeTitleCopy)))return false;
+      if(mode==="styled-title-copy"){
+        const l=layers[0],title=l?.nativeStyledTitle;
+        if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
+          project.tracks.length>14||layers.length!==1||l?.visible!==true||l?.opacity!==1||l?.matteAsset||
+          l?.asset?.width!==1280||l?.asset?.height!==720||project.width!==1280||project.height!==720||
+          !window.CutStudioPSDReport?.validStyledTitle(title)||!availableTitleFonts.includes(title.fontFamily))return false;
+      }
       if(mode==='vector-rectangle'){
         const l=layers[layers.length-1], m=l?.nativeMask;
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||![1,2].includes(layers.length)||
@@ -4057,6 +4064,11 @@
           if(mode==='vector-rectangle'&&l.nativeMask)Object.assign(c,l.nativeMask);
           if(['smart-raster','smart-exact'].includes(mode))c.linkedSource={version:1,originalId:l.asset.id};
           project.clips.push(c);
+          if(mode==="styled-title-copy"){
+            const titleTrack={id:uid(),name:locale()==="en-US"?"Declared editable title (hidden)":"선언된 편집 제목 (숨김)",type:"visual",muted:true};
+            project.tracks.push(titleTrack);
+            project.clips.push(normaliseClip({...baseClip(),...l.nativeStyledTitle,id:uid(),trackId:titleTrack.id,kind:"text",start:c.start,duration:c.duration}));
+          }
           if(mode==='visible-title-copy'){
             const titleTrack={id:uid(),name:locale()==='en-US'?'Editable title copy (hidden)':'편집 제목 사본 (숨김)',type:'visual',muted:true};
             project.tracks.push(titleTrack);
