@@ -64,7 +64,7 @@ ROUTE_GROUPS={
   'approve-range-render-job','approve-native-output-preset','approve-range-render-job'),
  'XCH':(
   'approve-fcp7-relink-export','approve-fcp7-relink-import','approve-premiere-xml-comparison','approve-premiere-native-inventory approve-premiere-native-timing','approve-fcp7-title-gain','approve-psd-composite-import',
-  'approve-still-psd-export','approve-psd-pixel-layers','approve-three-layer-psd approve-hidden-layer-psd','approve-psd-structure approve-psd-vector-rectangle approve-psd-visible-title-copy',
+  'approve-still-psd-export','approve-psd-pixel-layers','approve-three-layer-psd approve-hidden-layer-psd approve-psd-bottom-first-preview approve-psd-bottom-first-export','approve-psd-structure approve-psd-vector-rectangle approve-psd-visible-title-copy approve-psd-bottom-first-preview approve-psd-bottom-first-export',
   'approve-aaf-offline-import','approve-aaf-offline-export','approve-edl-export','approve-offline-fcpxml-export','',
   'approve-psb-composite-import','approve-psd16-source-layer','approve-title-font-availability'),
  'PST':(

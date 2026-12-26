@@ -119,3 +119,59 @@ download, PSD signature refusal, exact confirmation digest, ordered atomic
 media-only update, malformed confirmed report, stale project after registration
 and transport failure. Actual browser interaction, render or host compatibility
 have not been run for this UI candidate.
+
+## Browser proof currently held
+
+The new editor controls passed source-only DOM/transport mock tests. The
+native HTTP asset-pair transaction and separately pinned external SDK wire
+recomposition have actual bounded evidence, but neither is a browser proof.
+No trusted immutable Linux browser/dependency closure with native sandbox and
+kernel-isolated loopback-only runtime was established for this branch. The
+previous Mac Chrome isolated launch path was refused by its profile/process
+singleton controls and is not retried or relaxed. No hosted browser run,
+Chromium download, browser sandbox weakening or fake browser acceptance was
+performed.
+
+## Exclusive staged MCP source-pair modes (source-only candidate)
+
+This is a separate data-only lane, not browser automation, native timeline
+render, or ordinary registered media access. An operator stages a private
+mode-0600 `<32-hex-token>.psd-pair.json` in the mode-0700 `mcp-media-import`
+directory under the explicitly selected data root. The exact JSON schema is:
+
+    {"schema":"cut-studio-staged-bottom-first-pair-v1","width":8,"height":6,
+     "base":{"name":"Base","pngBase64":"<canonical base64>"},
+     "top":{"name":"Top","pngBase64":"<canonical base64>"},"smartTop":true}
+
+Both original exact-profile PNG byte payloads are explicitly staged. Each
+is at most 2 MiB, pair at most 6 MiB; same-size 512px-per-axis maximum,
+opaque normal base, opaque/binary upper with no hidden RGB, exact declared
+color profile, distinct exact labels. No paths, arbitrary registered IDs,
+external dependencies or subprocess execution are accepted. The source pair
+is never registered as project media or exposed in tool results.
+
+* Launch the existing local stdio host in exclusive mode
+  `--approve-psd-bottom-first-preview TOKEN PAIR_SHA256`. The only advertised
+  tool is `preview_approved_psd_bottom_first_pair(approval_id)`. Read-only
+  schema/pixel/profile/order verification returns technical dimensions, smart
+  mode and a confirmation digest binding exact staged bytes and all choices.
+  No names, source pixels, output or live project are returned or changed.
+* After operator review, launch a separate exclusive stdio process with
+  `--approve-psd-bottom-first-export TOKEN PAIR_SHA256 CONFIRMATION_DIGEST`.
+  The only advertised tool is
+  `export_approved_psd_bottom_first_pair(approval_id, confirmation_digest)`.
+  Re-read exact private pair, revalidate binding, write through the same
+  native bottom-first codec and verify exact readback and original embedded
+  PNG bytes, then publish one new mode-0600 PSD in owner-private
+  `mcp-package-output` by exclusive pending file and no-overwrite hard link.
+  The staged file identity is rechecked before publication. A successful
+  approval is one-shot for the process; receipt is opaque artifact ID/hash,
+  dimensions and byte count without source names, source pixels or paths.
+
+Preview and export are mutually exclusive with one another and all ordinary
+MCP modes. Neither accesses or mutates the live project or media directory.
+Pure staged-file tests exercise exact output, wrong token/confirmation,
+changed source digest, prepublication source mutation, existing output
+collision, symlink and ownership-mode refusal, malformed private JSON and
+one-shot approval. Actual official SDK stdio protocol verification has not
+been run for these new specific modes, and XCH-09/10 remain partial.

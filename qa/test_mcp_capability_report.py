@@ -10,7 +10,7 @@ from test_mcp_readonly import ClientSession, PRIVATE_PATH, stdio_client
 from mcp_capability_report import FLAG, TOOL
 
 OPEN_MEDIA_FLAGS={
-    '--approve-audio-plugin-selection',
+    '--approve-audio-plugin-selection','--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export',
     '--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action',
     '--approve-fixed-vst3-parameter-copy','--approve-fixed-vst3-copy','--approve-strict-frei0r-video-copy','--approve-psd-pixel-layers','--approve-psd-vector-rectangle','--approve-psd-visible-title-copy',
     '--approve-kdenlive-stock-stack-copy', '--approve-native-visual-preset-import-copy',
@@ -93,6 +93,8 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-track-order-copy':('project','v1','v2','up',rev),
                 '--approve-media-bin-assign-copy':('project','asset','folder',rev),
                 '--approve-png-sequence':('1'*32,'24','["'+'2'*64+'","'+'3'*64+'"]'),
+                '--approve-psd-bottom-first-preview':('a'*32,'1'*64),
+                '--approve-psd-bottom-first-export':('a'*32,'1'*64,'2'*64),
                 '--approve-psd-visible-title-copy':('a'*32,'1'*64),
                 '--approve-psd-vector-rectangle':('a'*32,'1'*64),
                 '--approve-psd-pixel-layers':('a'*32,'1'*64),
@@ -427,12 +429,12 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),extra if flag in {'--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag in {'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)
                     self.assertEqual({n for n in extra if not observed[n].annotations.read_only_hint},
-                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','export_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain','export_approved_three_layer_psd','export_approved_hidden_layer_psd'}},flag)
+                        {n for n in extra if n.startswith('apply_') or n in {'render_approved_range','start_approved_range_render_job','cancel_approved_range_render_job','render_approved_proxy_original','export_approved_fcp7_relink','import_approved_fcp7_relink','import_approved_psd_composite','import_approved_psd_pixel_layers','queue_approved_proxy_batch','start_approved_proxy_batch','cancel_approved_proxy_batch_item','import_approved_aaf_offline','export_approved_aaf_offline','import_approved_psb_composite','render_approved_output_preset','export_approved_psd16_source_layer','export_approved_fcp7_title_gain','export_approved_three_layer_psd','export_approved_hidden_layer_psd','export_approved_psd_bottom_first_pair'}},flag)
                     if flag!=FLAG:
                         self.assertNotIn(TOOL,observed)
                 gaps={r['area']:r['coverage'] for r in report['coreCoverage']}
