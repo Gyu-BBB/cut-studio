@@ -11,6 +11,8 @@ PREFIX='MSK05_MULTIPATCH HTTP stage: '
 READY='MSK05_MULTIPATCH HTTP ready: '
 PROOF='MSK05_MULTIPATCH HTTP proof: '
 MATCH='MSK05_MULTIPATCH HTTP mismatch: '
+OBS='MSK05_MULTIPATCH HTTP observation: '
+SUMMARY='MSK05_MULTIPATCH HTTP comparison: '
 CASES=('translation','partial','complete')
 PID='e'*32
 TRACK_REASONS=frozenset(('weakSeed','weakMatch','ambiguous','seedResolution','seedBoundary','analysisBudget'))
@@ -51,14 +53,14 @@ def need(v):
 def stage(name):print(PREFIX+name,flush=True)
 def sha(b):return hashlib.sha256(b).hexdigest()
 def owned(mode,directory):
-    need(mode in ('--fixture','--serve') and ROOT.parent==Path('/private/tmp') and ROOT.resolve(strict=True)==ROOT)
+    need(mode in ('--fixture','--compare','--serve') and ROOT.parent==Path('/private/tmp') and ROOT.resolve(strict=True)==ROOT)
     need(sys.platform=='darwin' and os.uname().machine=='arm64')
     need(all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY')))
     need(directory==Path(os.environ['CUT_STUDIO_QA_OWNED_TEMP'])==directory.resolve(strict=True) and directory.parent==Path('/private/tmp') and directory.name.startswith('msk05-multipatch-http-owned-'))
     st=directory.lstat();need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700)
     need(all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP')) and Path(os.environ['HOME'])==directory/'home')
     need(Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True))
-    if mode=='--fixture':need(os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ)
+    if mode in ('--fixture','--compare'):need(os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ)
     else:
         need(os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp())
         data=directory/'data';ds=data.lstat()
@@ -99,7 +101,8 @@ def endpoint(directory):
 class Api:
     def __init__(self,port):
         need(type(port) is int and 49152<=port<=65535 and port!=8768);self.port=port
-    def call(self,method,route,status,body=None,*,case=None):
+    def call(self,method,route,status,body=None,*,case=None,observe=False):
+        need(not observe or (method=='POST' and route=='/api/mask-track' and status in (200,400)))
         need(route in ('/api/health','/api/assets','/api/mask-track','/api/save','/api/project/'+PID))
         need(method==('GET' if route in ('/api/health','/api/project/'+PID) else 'POST'))
         headers={'X-Cut-Studio':'local'}
@@ -114,6 +117,7 @@ class Api:
             c.request(method,route,body=body,headers=headers)
             with c.getresponse() as resp:
                 raw=resp.read(CAP+1);need(len(raw)<=CAP)
+                if observe:return resp.status,resp.getheader('Content-Type','').startswith('application/json'),raw
                 if resp.status!=status:
                     label=route.rsplit('/',1)[-1] if route!='/api/project/'+PID else 'project'
                     evidence={'route':label,'expected':status,'actual':resp.status}
@@ -211,8 +215,49 @@ def request(asset,mode=None):
     d={'assetId':asset['id'],'sourceIn':0,'duration':1,'maskShape':'rectangle','maskX':.5,'maskY':.5,'maskWidth':MASK_W,'maskHeight':MASK_H}
     if mode is not None:d['mode']=mode
     return d
-def fixture(directory):
-    owned('--fixture',directory)
+def observe_case(api,data,initial,asset,case,*,legacy=False):
+    expected=400 if case=='complete' else 200
+    status,is_json,raw=api.call('POST','/api/mask-track',expected,request(asset,None if legacy else 'multiPatchSimilarity'),observe=True)
+    result={'expected':expected,'actual':status,'outcome':'unexpectedResponse','refusal':None,'inputsUnchanged':True}
+    poses=None
+    if status==400 and is_json:
+        refusal=track_refusal(raw);result['refusal']=refusal
+        result['outcome']='refused' if refusal['noKeys'] else 'unexpectedResponse'
+        if case=='complete' and refusal=={'kind':'trackingFailure','reason':'weakMatch','sample':3,'noKeys':True}:
+            result['outcome']='expectedRefusal'
+    elif status==200 and is_json:
+        if case=='complete':result['outcome']='unexpectedAcceptance'
+        else:
+            try:poses=check_pose(json.loads(raw,object_pairs_hook=unique),case,legacy=legacy)
+            except (ValueError,TypeError,KeyError,IndexError,RuntimeError,OverflowError):result['outcome']='poseMismatch'
+            else:result['outcome']='poseAccepted'
+    # Never continue the experiment after a state change or unverified ownership.
+    need(inventory(data)==initial)
+    print(OBS+json.dumps(result,sort_keys=True),flush=True)
+    return result,poses
+def compare(api,data,initial,assets):
+    stage('trackLegacy')
+    observe_case(api,data,initial,assets['translation'],'translation',legacy=True)
+    stage('trackClean')
+    observe_case(api,data,initial,assets['translation'],'translation')
+    stage('trackPartial')
+    _,poses=observe_case(api,data,initial,assets['partial'],'partial')
+    stage('refusal')
+    observe_case(api,data,initial,assets['complete'],'complete')
+    stage('save')
+    if poses is None:save='skippedPartialNotVerified'
+    else:
+        keys,sim=poses;p=project(assets['partial']);p['clips'][0].update(maskKeys=keys,maskSimilarity=sim)
+        saved=api.post('/api/save',p)['project'];reopened=api.get('/api/project/'+PID)['project']
+        need(saved==reopened and saved['clips'][0]['maskKeys']==keys and saved['clips'][0]['maskSimilarity']==sim)
+        state=inventory(data);need({k:state[k] for k in initial}==initial)
+        save='verified'
+    return {'nativeSaveReopen':save,'syntheticSourceClips':3,'independentlyDecodedFrames':18,
+            'inputBytesUnchanged':True,'kernelLoopbackVerified':True,'ownedServerCleanup':True,
+            'realCameraVerified':False,'browserVerified':False,'renderVerified':False,
+            'mcpVerified':False,'qaCompleted':False,'fullAcceptanceProof':False}
+def fixture(directory,*,comparison=False):
+    owned('--compare' if comparison else '--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
     stage('policy');loopback_ok();reserved_denied()
     subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],stdin=subprocess.DEVNULL,timeout=4,check=True)
@@ -226,25 +271,30 @@ def fixture(directory):
             need((asset['type'],asset['width'],asset['height'],asset['duration'],asset['hasAudio'])==('video',W,H,1.,False))
             aid=asset['id'];need(re.fullmatch('[0-9a-f]{32}',aid));need((data/'media'/(aid+'.mp4')).read_bytes()==sources[case])
             assets[case]=asset
-        stage('trackLegacy');initial=inventory(data)
-        check_pose(api.post('/api/mask-track',request(assets['translation'])),'translation',legacy=True)
-        need(inventory(data)==initial)
-        stage('trackClean')
-        check_pose(api.post('/api/mask-track',request(assets['translation'],'multiPatchSimilarity')),'translation')
-        need(inventory(data)==initial)
-        stage('trackPartial')
-        tracked=api.post('/api/mask-track',request(assets['partial'],'multiPatchSimilarity'))
-        keys,sim=check_pose(tracked,'partial');need(inventory(data)==initial)
-        stage('save')
-        p=project(assets['partial']);p['clips'][0].update(maskKeys=keys,maskSimilarity=sim)
-        saved=api.post('/api/save',p)['project'];reopened=api.get('/api/project/'+PID)['project']
-        need(saved==reopened and saved['clips'][0]['maskKeys']==keys and saved['clips'][0]['maskSimilarity']==sim)
-        state=inventory(data);need({k:state[k] for k in initial}==initial)
-        stage('refusal')
-        refused=api.post('/api/mask-track',request(assets['complete'],'multiPatchSimilarity'),400)
-        need(set(refused)=={'error','trackingFailure'} and refused['trackingFailure']=={'sample':3,'reason':'weakMatch','sampleRate':FPS})
-        need(inventory(data)==state and api.get('/api/project/'+PID)['project']==reopened)
+        if comparison:
+            summary=compare(api,data,inventory(data),assets)
+        else:
+            stage('trackLegacy');initial=inventory(data)
+            check_pose(api.post('/api/mask-track',request(assets['translation'])),'translation',legacy=True)
+            need(inventory(data)==initial)
+            stage('trackClean')
+            check_pose(api.post('/api/mask-track',request(assets['translation'],'multiPatchSimilarity')),'translation')
+            need(inventory(data)==initial)
+            stage('trackPartial')
+            tracked=api.post('/api/mask-track',request(assets['partial'],'multiPatchSimilarity'))
+            keys,sim=check_pose(tracked,'partial');need(inventory(data)==initial)
+            stage('save')
+            p=project(assets['partial']);p['clips'][0].update(maskKeys=keys,maskSimilarity=sim)
+            saved=api.post('/api/save',p)['project'];reopened=api.get('/api/project/'+PID)['project']
+            need(saved==reopened and saved['clips'][0]['maskKeys']==keys and saved['clips'][0]['maskSimilarity']==sim)
+            state=inventory(data);need({k:state[k] for k in initial}==initial)
+            stage('refusal')
+            refused=api.post('/api/mask-track',request(assets['complete'],'multiPatchSimilarity'),400)
+            need(set(refused)=={'error','trackingFailure'} and refused['trackingFailure']=={'sample':3,'reason':'weakMatch','sampleRate':FPS})
+            need(inventory(data)==state and api.get('/api/project/'+PID)['project']==reopened)
     stage('cleanup');need(all((directory/(case+'.mp4')).read_bytes()==sources[case] for case in CASES))
+    if comparison:
+        stage('compared');print(SUMMARY+json.dumps(summary,sort_keys=True),flush=True);return
     stage('accepted')
     print(PROOF+json.dumps({'syntheticSourceClips':3,'independentlyDecodedFrames':18,'legacyTranslationSamples':6,'newTranslationSamples':6,'newPartialOcclusionSimilaritySamples':6,'knownPoseWithinTolerance':True,'sampleIntervalsExact':True,'completeOcclusionRefusedAtSample':3,'noPartialKeysOnRefusal':True,'nativeSaveReopenExact':True,'inputAndPriorProjectUnchanged':True,'kernelLoopbackVerified':True,'ownedServerCleanup':True,'realCameraVerified':False,'browserVerified':False,'renderVerified':False,'mcpVerified':False,'qaCompleted':False},sort_keys=True),flush=True)
 if __name__=='__main__':
@@ -252,4 +302,5 @@ if __name__=='__main__':
     mode=sys.argv[1];directory=Path(sys.argv[2])
     if mode=='--serve':serve(directory)
     elif mode=='--fixture':fixture(directory)
+    elif mode=='--compare':fixture(directory,comparison=True)
     else:raise RuntimeError('invalid fixed fixture mode')

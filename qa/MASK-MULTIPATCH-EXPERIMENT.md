@@ -173,3 +173,35 @@ Actual error text, body, IDs or paths are never emitted. A valid
 diagnostic remains a failure and cannot produce proof. Pure closed
 diagnostic and exact pin tests pass (4/4 overall). No retry, actual
 media/server execution or push has been performed for this change.
+
+### Second actual diagnostic and separate comparison candidate
+
+The actual guarded diagnostic at c674e8406aa526eeab2743e4bb600ae6f12202d2
+exited 1: unchanged **default legacy translation** refused sample 1
+(HTTP400, weakMatch, noKeys true). It had not reached experimental
+clean or partial tracking, so neither new route had been verified.
+
+A separate explicit guard `--compare` mode retains the original
+acceptance mode unchanged. Same exact three synthetic clips, encoded
+and independently decoded, same four HTTP requests and independent
+six-sample pose checks, same 75-second wall and resource/ownership/
+loopback/runtime guards. Independently observe all four calls (legacy
+clean, experimental clean, experimental partial, experimental complete
+occlusion) even if a preceding call returns a bounded refusal or fails
+the unchanged pose oracle. Every completed observation requires
+registered data inventory equality, emits only closed fields; a state
+change/guard/transport failure still stops, never retries. A partial
+pose must pass the original six-key, time and pose check before any
+save; all four calls occur before that optional save. Thus complete
+occlusion inventory is checked before project creation, not against
+a saved project in this comparison. Conditional save/reopen uses the
+same exact keys and project equality oracle. If it fails, completed
+tracking observations remain separate.
+
+This mode emits `comparisonComplete` only for diagnostic completion,
+not feature acceptance; `proof` is always null and
+`fullAcceptanceProof` always false, even if all four cases match their
+criteria. No claim of legacy pass from its known prior failure or
+real camera/browser/render/MCP/QA completion. Pure mocked independent
+request/order, skip-save, mutation abort, closed evidence and exact
+pin tests passed 5/5; no actual execution or push.

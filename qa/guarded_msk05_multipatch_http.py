@@ -11,6 +11,13 @@ PY='/opt/homebrew/bin/python3';MAC='/usr/bin/sandbox-exec'
 PREFIX='MSK05_MULTIPATCH HTTP stage: '
 PROOF='MSK05_MULTIPATCH HTTP proof: '
 MATCH='MSK05_MULTIPATCH HTTP mismatch: '
+OBS='MSK05_MULTIPATCH HTTP observation: '
+SUMMARY='MSK05_MULTIPATCH HTTP comparison: '
+COMPARE_STAGES=('policy','author','server','imports','trackLegacy','trackClean','trackPartial','refusal','save','cleanup','compared')
+TRACK_STAGES=('trackLegacy','trackClean','trackPartial','refusal')
+COMPARE_EXPECTED={'syntheticSourceClips':3,'independentlyDecodedFrames':18,'inputBytesUnchanged':True,
+                  'kernelLoopbackVerified':True,'ownedServerCleanup':True,'realCameraVerified':False,
+                  'browserVerified':False,'renderVerified':False,'mcpVerified':False,'qaCompleted':False,'fullAcceptanceProof':False}
 STAGES=('policy','author','server','imports','trackLegacy','trackClean','trackPartial','save','refusal','cleanup','accepted')
 EXPECTED={'syntheticSourceClips':3,'independentlyDecodedFrames':18,'legacyTranslationSamples':6,'newTranslationSamples':6,
           'newPartialOcclusionSimilaritySamples':6,'knownPoseWithinTolerance':True,'sampleIntervalsExact':True,
@@ -76,15 +83,64 @@ def diagnostic(log):
     return {'stageSequenceValid':valid,'allStagesEntered':tuple(stages)==STAGES,
             'lastEnteredStage':stages[-1] if stages else None,'httpMismatch':mismatch if valid else None,
             'proof':proof if valid and mismatch is None and tuple(stages)==STAGES else None}
+def bounded_observation(value,stage):
+    if type(value) is not dict or set(value)!={'expected','actual','outcome','refusal','inputsUnchanged'} or value['inputsUnchanged'] is not True:return False
+    expected=400 if stage=='refusal' else 200
+    if type(value['expected']) is not int or value['expected']!=expected or type(value['actual']) is not int or not 100<=value['actual']<=599:return False
+    actual,outcome,refusal=value['actual'],value['outcome'],value['refusal']
+    if actual==400 and refusal is not None:
+        if not bounded_refusal(refusal):return False
+        correct=stage=='refusal' and refusal=={'kind':'trackingFailure','reason':'weakMatch','sample':3,'noKeys':True}
+        return outcome==('expectedRefusal' if correct else 'refused' if refusal['noKeys'] else 'unexpectedResponse')
+    if refusal is not None:return False
+    if actual==200:return outcome in (('unexpectedAcceptance','unexpectedResponse') if stage=='refusal' else ('poseAccepted','poseMismatch','unexpectedResponse'))
+    return outcome=='unexpectedResponse'
+def comparison_diagnostic(log):
+    stages=[];valid=True;observations={};summary=None;mismatch=None
+    for line in log.splitlines():
+        if line.startswith(PREFIX):
+            code=line[len(PREFIX):]
+            if (len(stages)>=len(COMPARE_STAGES) or code!=COMPARE_STAGES[len(stages)]
+                or (stages[-1:] and stages[-1] in TRACK_STAGES and stages[-1] not in observations)):
+                valid=False
+            else:stages.append(code)
+        elif line.startswith(OBS):
+            stage=stages[-1] if stages else None
+            if stage not in TRACK_STAGES or stage in observations or len(line)>512:valid=False;continue
+            try:value=json.loads(line[len(OBS):],object_pairs_hook=unique)
+            except (ValueError,TypeError):valid=False;continue
+            if not bounded_observation(value,stage):valid=False;continue
+            observations[stage]=value
+        elif line.startswith(SUMMARY):
+            if summary is not None or mismatch is not None or len(line)>1024 or tuple(stages)!=COMPARE_STAGES or tuple(observations)!=TRACK_STAGES:valid=False;continue
+            try:value=json.loads(line[len(SUMMARY):],object_pairs_hook=unique)
+            except (ValueError,TypeError):valid=False;continue
+            save='verified' if observations['trackPartial']['outcome']=='poseAccepted' else 'skippedPartialNotVerified'
+            expected=dict(COMPARE_EXPECTED,nativeSaveReopen=save)
+            if type(value) is not dict or set(value)!=set(expected) or any(type(value[k]) is not type(v) or value[k]!=v for k,v in expected.items()):valid=False;continue
+            summary=value
+        elif line.startswith(PROOF):valid=False
+        # Save failure must not erase four independent observations.
+        elif line.startswith(MATCH):
+            if mismatch is not None or stages[-1:]!=['save'] or observations.get('trackPartial',{}).get('outcome')!='poseAccepted' or len(line)>512:valid=False;continue
+            try:value=json.loads(line[len(MATCH):],object_pairs_hook=unique)
+            except (ValueError,TypeError):valid=False;continue
+            if (type(value) is not dict or set(value)!={'route','expected','actual'} or value['route'] not in ('save','project')
+                or type(value['expected']) is not int or value['expected']!=200 or type(value['actual']) is not int or not 100<=value['actual']<=599 or value['actual']==200):valid=False;continue
+            mismatch=value
+    return {'stageSequenceValid':valid,'lastEnteredStage':stages[-1] if stages else None,
+            'observations':observations if valid else {},'comparison':summary if valid and mismatch is None else None,
+            'saveHttpMismatch':mismatch if valid else None,'proof':None}
 def environment(owned):
     return {'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','HOME':str(owned/'home'),
             'LANG':'en_US.UTF-8','LC_ALL':'en_US.UTF-8','TMPDIR':str(owned),'TMP':str(owned),'TEMP':str(owned),
             OPT:'1','CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
             'CUT_STUDIO_QA_LOOPBACK_ONLY':'1','PYTHONDONTWRITEBYTECODE':'1'}
-def command(owned):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/msk05_multipatch_http_fixture.py'),'--fixture',str(owned)]
-def run(scratch,owned):
-    report={'stage':'native-msk05-multipatch-synthetic-http-only','status':'notStarted','guardEvidence':None,'fixtureExit':None,
+def command(owned,comparison=False):
+    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/msk05_multipatch_http_fixture.py'),'--compare' if comparison else '--fixture',str(owned)]
+def run(scratch,owned,comparison=False):
+    parse=comparison_diagnostic if comparison else diagnostic
+    report={'stage':'native-msk05-multipatch-synthetic-comparison' if comparison else 'native-msk05-multipatch-synthetic-http-only','status':'notStarted','guardEvidence':None,'fixtureExit':None,
             'stageEvidence':None,'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
         if not existing.quiet():report['status']='userIdleUnavailable';return report
@@ -93,7 +149,7 @@ def run(scratch,owned):
     except (OSError,ValueError,subprocess.SubprocessError):report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned)],cwd=ROOT,env=environment(owned),
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,comparison)],cwd=ROOT,env=environment(owned),
                 stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except OSError:report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
@@ -108,9 +164,9 @@ def run(scratch,owned):
                 existing.checkpoint(scratch,owned,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+            out.seek(0);report['stageEvidence']=parse(out.read(runner.CAP).decode(errors='replace'))
             existing.checkpoint(scratch,owned,'after-exit')
-            report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
+            report['status']=('comparisonComplete' if comparison else 'passed') if report['fixtureExit']==0 and report['stageEvidence']['comparison' if comparison else 'proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
         except KeyboardInterrupt:report['status']='QA_INTERRUPTED'
         except (ValueError,RuntimeError,OSError,subprocess.SubprocessError) as exc:
@@ -124,25 +180,26 @@ def run(scratch,owned):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+                out.seek(0);report['stageEvidence']=parse(out.read(runner.CAP).decode(errors='replace'))
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 def main():
-    if sys.argv[1:] or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] not in ([],['--compare']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 MSK05 synthetic acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
     verify_pins()
+    comparison=sys.argv[1:]==['--compare']
     old_umask=os.umask(0o077)
     try:
         with tempfile.TemporaryDirectory(prefix='msk05-multipatch-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='msk05-multipatch-http-owned-',dir='/private/tmp')).resolve()
-            (owned/'home').mkdir(mode=0o700);report=run(Path(scratch),owned)
+            (owned/'home').mkdir(mode=0o700);report=run(Path(scratch),owned,comparison)
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False
             print(json.dumps(report,sort_keys=True))
-            raise SystemExit(0 if report['status']=='passed' else 75 if report['status'] in ('guardBlocked','userIdleUnavailable') else 1)
+            raise SystemExit(0 if report['status'] in ('passed','comparisonComplete') else 75 if report['status'] in ('guardBlocked','userIdleUnavailable') else 1)
     finally:os.umask(old_umask)
 if __name__=='__main__':main()

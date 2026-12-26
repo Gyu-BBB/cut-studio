@@ -1,5 +1,6 @@
 """Pure fixture oracle and guard source tests; no app, FFmpeg or HTTP call."""
-import json,unittest
+import contextlib,io,json,unittest
+from unittest.mock import patch
 from pathlib import Path
 from qa import guarded_msk05_multipatch_http as g
 from qa import msk05_multipatch_http_fixture as f
@@ -38,11 +39,55 @@ class GuardFixture(unittest.TestCase):
         for bad in (dict(value,route='assets'),dict(value,actual=500),dict(value,refusal=dict(refusal,reason='private')),dict(value,refusal=dict(refusal,sample=True)),dict(value,refusal=dict(refusal,noKeys=False)),dict(value,refusal=dict(refusal,keys=[]))):
             r=g.diagnostic(log('trackPartial',bad));self.assertFalse(r['stageSequenceValid']);self.assertIsNone(r['httpMismatch'])
         self.assertFalse(g.diagnostic(log('imports',value))['stageSequenceValid'])
+    def test_comparison_independent_requests_and_closed_evidence(self):
+        assets={k:{'id':k} for k in f.CASES}
+        refusal=lambda sample:(400,True,json.dumps({'error':'private','trackingFailure':{'sample':sample,'reason':'weakMatch','sampleRate':6}}).encode())
+        def poses(case):
+            keys=[];sim=[]
+            for i in range(6):
+                dx,dy,a,s=f.pose(case,i);t=i/f.FPS
+                keys.append({'t':t,'x':(f.CX+.5+dx)/f.W,'y':(f.CY+.5+dy)/f.H,'ease':'linear'})
+                sim.append({'t':t,'angle':a,'scale':s})
+            return 200,True,json.dumps({'keys':keys,'similarity':sim}).encode()
+        class Mock:
+            def __init__(self,partial):
+                self.responses=iter([refusal(1),poses('translation'),partial,refusal(3)]);self.calls=[];self.saved=None
+            def call(self,method,route,status,body,*,observe):
+                self.calls.append((method,route,status,body,observe));return next(self.responses)
+            def post(self,route,body):
+                self.saved=body;return {'project':body}
+            def get(self,route):return {'project':self.saved}
+        prefix='\n'.join(g.PREFIX+x for x in g.COMPARE_STAGES[:4])+'\n'
+        for partial in (refusal(2),poses('partial')):
+            api=Mock(partial);out=io.StringIO()
+            with patch.object(f,'inventory',return_value={}),contextlib.redirect_stdout(out):
+                summary=f.compare(api,None,{},assets)
+            self.assertEqual([x[2] for x in api.calls],[200,200,200,400])
+            self.assertEqual([x[3].get('mode') for x in api.calls],[None,'multiPatchSimilarity','multiPatchSimilarity','multiPatchSimilarity'])
+            self.assertEqual([x[3]['assetId'] for x in api.calls],['translation','translation','partial','complete'])
+            self.assertEqual(api.saved is not None,partial[0]==200)
+            log=prefix+out.getvalue()+g.PREFIX+'cleanup\n'+g.PREFIX+'compared\n'+g.SUMMARY+json.dumps(summary)
+            result=g.comparison_diagnostic(log)
+            self.assertEqual(result['comparison'],summary);self.assertIsNone(result['proof'])
+            self.assertEqual(result['observations']['trackLegacy']['outcome'],'refused')
+            self.assertEqual(result['observations']['trackClean']['outcome'],'poseAccepted')
+            self.assertEqual(result['observations']['refusal']['outcome'],'expectedRefusal')
+            self.assertNotIn('private',json.dumps(result))
+            self.assertIsNone(g.diagnostic(log)['proof'])
+            for bad in (log+'\n'+g.PROOF+json.dumps(g.EXPECTED),log.replace('poseAccepted','private'),log.replace('expectedRefusal','refused'),log.replace('trackPartial','trackClean'),log.replace('"fullAcceptanceProof": false','"fullAcceptanceProof": true')):
+                self.assertIsNone(g.comparison_diagnostic(bad)['comparison'])
+            save_failure=prefix+out.getvalue()+g.MATCH+json.dumps({'route':'save','expected':200,'actual':400})
+            observed=g.comparison_diagnostic(save_failure)
+            self.assertEqual(len(observed['observations']),4 if partial[0]==200 else 0);self.assertIsNone(observed['comparison'])
+        api=Mock(refusal(2))
+        with patch.object(f,'inventory',return_value={'changed':True}),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):f.compare(api,None,{},assets)
+        self.assertEqual(len(api.calls),1)
     def test_exact_source_runtime_policy(self):
         g.verify_pins()
         stage=Path('/private/tmp/msk05-multipatch-http-owned-synthetic')
         cmd=g.command(stage);env=g.environment(stage)
-        self.assertEqual(cmd[:3],[g.MAC,'-p',g.FILTER]);self.assertEqual(cmd[-2:],['--fixture',str(stage)])
+        self.assertEqual(cmd[:3],[g.MAC,'-p',g.FILTER]);self.assertEqual(cmd[-2:],['--fixture',str(stage)]);self.assertEqual(g.command(stage,True)[-2:],['--compare',str(stage)])
         self.assertEqual(env['CUT_STUDIO_QA_OWNED_TEMP'],str(stage));self.assertNotIn('CUT_STUDIO_DATA',env)
         self.assertEqual(g.runner.WALL,75);self.assertEqual(g.runner.guard.NICE,15)
         with self.assertRaises(RuntimeError):f.Api(8768)
