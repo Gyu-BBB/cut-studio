@@ -1,5 +1,5 @@
 """Pure contracts only: no servers, browser, downloads or media tools."""
-import importlib.util, io, math, struct, unittest, zipfile
+import importlib.util, io, json, math, struct, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,34 +14,37 @@ class Contract(unittest.TestCase):
         self.assertEqual(w.PORTS,{'edit':(23160,), 'psd':(23161,), 'exchange':(23162,23163)})
         self.assertEqual(len(h.g.locked()),15)
     def test_dual_immutable_live_head(self):
-        rows=h.g.locked();head='a'*40
+        rows=h.g.locked();head='a'*40;version=b'Homebrew 7.0.21';pins={n:r['manifest_sha256'] for n,r in rows.items()}
         def metadata():
             return {'formulae':[{'name':n,'tap_git_head':head,'versions':{'stable':r['stable']},'revision':r['revision'],'version_scheme':r['version_scheme'],'ruby_source_checksum':{'sha256':r['ruby_source_sha256']},'dependencies':r['dependencies'],'recommended_dependencies':[],'bottle':{'stable':{'manifest_sha256':r['manifest_sha256'],'rebuild':r['rebuild'],'files':{r['bottle_tag']:r['bottle']}}},**{k:r[k] for k in ('license','requirements','uses_from_macos','uses_from_macos_bounds','ruby_source_path')}} for n,r in sorted(rows.items())]}
         valid=metadata()
-        with patch.object(h,'verify_live_formula') as verify:
-            self.assertEqual(h.bind_live(rows,valid),head)
+        with patch.object(h,'public_formula_info',return_value=valid),patch.object(h,'verify_live_formula') as verify,patch.object(h,'verify_registry_index',side_effect=lambda r:r['manifest_sha256']) as registry:
+            cli=metadata();del cli['formulae'][0]['bottle']['stable']['manifest_sha256']
+            self.assertEqual(h.bind_live(rows,cli,version),(head,pins))
+            self.assertEqual(registry.call_count,15)
             self.assertEqual(verify.call_count,15)
             self.assertEqual({c.args[1] for c in verify.call_args_list},{head})
-        with patch.object(h,'verify_live_formula',side_effect=h.g.Refuse('source mismatch')) as verify:
-            with self.assertRaises(h.g.Refuse):h.bind_live(rows,valid)
+        with patch.object(h,'public_formula_info',return_value=valid),patch.object(h,'verify_live_formula',side_effect=h.g.Refuse('source mismatch')) as verify,patch.object(h,'verify_registry_index') as registry:
+            with self.assertRaises(h.g.Refuse):h.bind_live(rows,valid,version)
+            registry.assert_not_called()
             self.assertEqual(verify.call_count,1)
         for field,bad in [('tap_git_head','b'*40),('tap_git_head','A'*40),('revision',-1),('dependencies',['unexpected']),('ruby_source_checksum',{'sha256':'0'*64}),('license','unknown'),('requirements',[{'name':'unknown'}]),('ruby_source_path','other')]:
             invalid=metadata();invalid['formulae'][0][field]=bad
-            with patch.object(h,'verify_live_formula') as verify:
-                with self.assertRaises(h.g.Refuse):h.bind_live(rows,invalid)
+            with patch.object(h,'public_formula_info',return_value=invalid),patch.object(h,'verify_live_formula') as verify:
+                with self.assertRaises(h.g.Refuse):h.bind_live(rows,valid,version)
                 verify.assert_not_called()
         for field,bad in [('manifest_sha256','0'*64),('rebuild',-1),('files',{'all':{'sha256':'0'*64}})]:
             invalid=metadata();invalid['formulae'][0]['bottle']['stable'][field]=bad
-            with patch.object(h,'verify_live_formula') as verify:
-                with self.assertRaises((h.g.Refuse,KeyError)):h.bind_live(rows,invalid)
+            with patch.object(h,'public_formula_info',return_value=invalid),patch.object(h,'verify_live_formula') as verify:
+                with self.assertRaises((h.g.Refuse,KeyError)):h.bind_live(rows,valid,version)
                 verify.assert_not_called()
         changed=metadata()
         for x in changed['formulae']:x['tap_git_head']='b'*40
         with self.assertRaisesRegex(h.g.Refuse,'brew live head changed during proof'):h.compare_live(rows,changed,head)
     def test_live_source_exact_bytes(self):
         # Mock remote metadata only. No network fetch in unit tests.
-        payload=b'pinned bottle hash '+b'a'*64
-        row={'ruby_source_path':'Formula/x/x.rb','ruby_source_sha256':h.g.sha(payload),'bottle':{'sha256':'a'*64}}
+        payload=b'pinned bottle hash '+b'a'*64+b'\n  manifest_sha256 "'+b'c'*64+b'"\n'
+        row={'ruby_source_path':'Formula/x/x.rb','ruby_source_sha256':h.g.sha(payload),'bottle':{'sha256':'a'*64},'manifest_sha256':'c'*64}
         head='b'*40;url='https://raw.githubusercontent.com/Homebrew/homebrew-core/'+head+'/Formula/x/x.rb'
         class Response(io.BytesIO):
             status=200
@@ -52,6 +55,38 @@ class Contract(unittest.TestCase):
                 if ok:h.verify_live_formula(row,head,len(payload))
                 else:
                     with self.assertRaisesRegex(h.g.Refuse,'brew immutable live source mismatch'):h.verify_live_formula(row,head,len(payload))
+    def test_cli_manifest_omission_is_only_exception(self):
+        rows=h.g.locked();head='a'*40;version=b'Homebrew 7.0.21';pins={n:r['manifest_sha256'] for n,r in rows.items()}
+        def metadata():
+            return {'formulae':[{'name':n,'tap_git_head':head,'versions':{'stable':r['stable']},'revision':r['revision'],'version_scheme':r['version_scheme'],'ruby_source_checksum':{'sha256':r['ruby_source_sha256']},'dependencies':r['dependencies'],'recommended_dependencies':[],'bottle':{'stable':{'manifest_sha256':r['manifest_sha256'],'rebuild':r['rebuild'],'files':{r['bottle_tag']:r['bottle']}}},**{k:r[k] for k in ('license','requirements','uses_from_macos','uses_from_macos_bounds','ruby_source_path')}} for n,r in sorted(rows.items())]}
+        present=metadata();missing=metadata();del missing['formulae'][0]['bottle']['stable']['manifest_sha256']
+        self.assertEqual(len(h.compare_cli(rows,present,head,pins,version)),15)
+        self.assertEqual(len(h.compare_cli(rows,missing,head,pins,version)),15)
+        self.assertNotIn('manifest_sha256',missing['formulae'][0]['bottle']['stable'])
+        with self.assertRaises(h.g.Refuse):h.compare_cli(rows,missing,head,{},version)
+        with self.assertRaises(h.g.Refuse):h.compare_cli(rows,missing,head,pins,b'Homebrew 7.0.22')
+        different=metadata();different['formulae'][0]['bottle']['stable']['manifest_sha256']='0'*64
+        with self.assertRaises(h.g.Refuse):h.compare_cli(rows,different,head,pins,version)
+        for key in ('ruby_source_checksum','dependencies','recommended_dependencies','license','requirements','ruby_source_path'):
+            bad=metadata();del bad['formulae'][0][key]
+            with self.assertRaises((h.g.Refuse,KeyError)):h.compare_cli(rows,bad,head,pins,version)
+        bad=metadata();del bad['formulae'][0]['bottle']['stable']['rebuild']
+        with self.assertRaises((h.g.Refuse,KeyError)):h.compare_cli(rows,bad,head,pins,version)
+        with patch.object(h,'public_formula_info',return_value=present),patch.object(h,'verify_live_formula'),patch.object(h,'verify_registry_index',side_effect=h.g.Refuse('index mismatch')):
+            with self.assertRaises(h.g.Refuse):h.bind_live(rows,missing,version)
+    def test_oci_exact_index_and_selector(self):
+        r={'name':'x','stable':'1.2','revision':1,'rebuild':2,'bottle_tag':'arm64_tahoe','bottle':{'sha256':'a'*64,'url':'https://ghcr.io/v2/homebrew/core/x/blobs/sha256:'+'a'*64}}
+        selected={'mediaType':'application/vnd.oci.image.manifest.v1+json','digest':'sha256:'+'b'*64,'annotations':{'org.opencontainers.image.ref.name':'1.2_1.arm64_tahoe.2','sh.brew.bottle.digest':'a'*64}}
+        def record(items):
+            body=json.dumps({'schemaVersion':2,'manifests':items}).encode();digest=h.g.sha(body)
+            return {**r,'manifest_sha256':digest},body,{'Docker-Content-Digest':'sha256:'+digest,'Content-Type':'application/vnd.oci.image.index.v1+json'}
+        row,body,headers=record([selected])
+        self.assertEqual(h.verify_index_bytes(row,body,headers),row['manifest_sha256']);self.assertEqual(h.index_repository(row),'homebrew/core/x')
+        for bad in (body+b' ',b''):
+            with self.assertRaises(h.g.Refuse):h.verify_index_bytes(row,bad,headers)
+        with self.assertRaises(h.g.Refuse):h.verify_index_bytes(row,body,{**headers,'Docker-Content-Digest':'sha256:'+'0'*64})
+        for items in ([selected,selected],[{**selected,'annotations':{**selected['annotations'],'sh.brew.bottle.digest':'0'*64}}],[]):
+            with self.assertRaises(h.g.Refuse):h.verify_index_bytes(*record(items))
     def test_alpha_exact_and_refusal(self):
         raw=w.alpha_fixture();w.rgba_check(raw)
         for x,y in ((560,300),(640,360),(719,419),(559,300),(720,420),(1,1)):

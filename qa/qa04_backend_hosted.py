@@ -36,6 +36,66 @@ def compare_live(rows,info,frozen):
         g.need(all(found[n].get(k)==r[k] for k in ('license','requirements','uses_from_macos','uses_from_macos_bounds','ruby_source_path')),'brew locked source/license fields changed')
     return found
 
+def unique_json(pairs):
+    d=dict(pairs);g.need(len(d)==len(pairs),'duplicate metadata field');return d
+
+def get_metadata(url,limit,headers=None):
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),g.NoRedirect())
+    with opener.open(urllib.request.Request(url,headers=headers or {}),timeout=15) as reply:
+        g.need(reply.status==200 and reply.geturl()==url,'metadata origin')
+        body=reply.read(limit+1);g.need(0<len(body)<=limit,'metadata size')
+        return body,reply.headers
+
+def public_formula_info(rows):
+    result=[]
+    for n in sorted(rows):
+        url='https://formulae.brew.sh/api/formula/'+urllib.parse.quote(n,safe='@')+'.json'
+        raw,_=get_metadata(url,262144)
+        result.append(json.loads(raw,object_pairs_hook=unique_json))
+    return {'formulae':result}
+
+def index_repository(r):
+    m=re.fullmatch(r'https://ghcr\.io/v2/(homebrew/core/[a-z0-9+._/-]+)/blobs/sha256:([0-9a-f]{64})',r['bottle']['url'])
+    g.need(m is not None and m.group(2)==r['bottle']['sha256'] and all(x and x not in ('.','..') for x in m.group(1).split('/')),'locked OCI repository')
+    return m.group(1)
+
+def verify_index_bytes(r,body,headers):
+    digest=r['manifest_sha256']
+    g.need(type(body) is bytes and 0<len(body)<=4*1024**2 and g.sha(body)==digest and headers.get('Docker-Content-Digest')=='sha256:'+digest and headers.get('Content-Type')=='application/vnd.oci.image.index.v1+json','OCI index byte pin')
+    idx=json.loads(body,object_pairs_hook=unique_json)
+    g.need(type(idx) is dict and idx.get('schemaVersion')==2 and type(idx.get('manifests')) is list and 1<=len(idx['manifests'])<=256,'OCI index shape')
+    tag=g.version(r)+'.'+r['bottle_tag']+('.'+str(r['rebuild']) if r['rebuild'] else '')
+    selected=[m for m in idx['manifests'] if type(m) is dict and type(m.get('annotations')) is dict and m['annotations'].get('org.opencontainers.image.ref.name')==tag]
+    g.need(len(selected)==1 and selected[0]['annotations'].get('sh.brew.bottle.digest')==r['bottle']['sha256'] and selected[0].get('mediaType')=='application/vnd.oci.image.manifest.v1+json' and re.fullmatch(r'sha256:[0-9a-f]{64}',selected[0].get('digest','')) is not None,'OCI selected bottle pin')
+    return digest
+
+def verify_registry_index(r):
+    repo=index_repository(r)
+    token_url='https://ghcr.io/token?'+urllib.parse.urlencode({'service':'ghcr.io','scope':'repository:'+repo+':pull'})
+    raw,_=get_metadata(token_url,65536);token=json.loads(raw,object_pairs_hook=unique_json)['token']
+    g.need(type(token) is str and re.fullmatch(r'[A-Za-z0-9._~+/=-]{1,16384}',token) is not None,'anonymous registry token')
+    # Only content-addressed OCI INDEX metadata; never request a blob or
+    # binary bottle payload. Anonymous read token is not persisted/logged.
+    url='https://ghcr.io/v2/'+repo+'/manifests/sha256:'+r['manifest_sha256']
+    body,headers=get_metadata(url,4*1024**2,{'Authorization':'Bearer '+token,'Accept':'application/vnd.oci.image.index.v1+json'})
+    return verify_index_bytes(r,body,headers)
+
+def compare_cli(rows,info,frozen,evidence,brew_version):
+    # Homebrew 7.0.21's documented API loader omits top-level index manifest
+    # in its local CLI serializer. Do NOT invent a CLI field or treat other
+    # absent fields as defaults. Independent public API + byte-exact OCI
+    # evidence must bind every locked manifest before the CLI is accepted.
+    g.need(live_head(rows,info)==frozen,'brew live head changed during proof')
+    g.need(brew_version==b'Homebrew 7.0.21' and evidence=={n:r['manifest_sha256'] for n,r in rows.items()},'brew CLI manifest evidence unavailable')
+    found={x['name']:x for x in info['formulae']}
+    for n,r in rows.items():
+        x=found[n];b=x['bottle']['stable'];item=b['files'][r['bottle_tag']]
+        g.need(x['versions']['stable']==r['stable'] and x['revision']==r['revision'] and x['version_scheme']==r['version_scheme'] and x['ruby_source_checksum']['sha256']==r['ruby_source_sha256'] and sorted(set(x['dependencies']+x['recommended_dependencies']))==r['dependencies'] and item==r['bottle'] and b['rebuild']==r['rebuild'],'brew CLI metadata changed')
+        # The only omission allowed is this exact documented index digest.
+        if 'manifest_sha256' in b:g.need(b['manifest_sha256']==evidence[n],'brew CLI manifest differs')
+        g.need(all(x[k]==r[k] for k in ('license','requirements','uses_from_macos','uses_from_macos_bounds','ruby_source_path')),'brew locked CLI source/license fields changed')
+    return found
+
 def verify_live_formula(r,head,size):
     g.need(type(head) is str and re.fullmatch(r'[0-9a-f]{40}',head) is not None and type(size) is int and 0<size<=262144,'brew immutable live source scope')
     path=r['ruby_source_path']
@@ -45,30 +105,39 @@ def verify_live_formula(r,head,size):
     with opener.open(url,timeout=15) as reply:
         g.need(reply.status==200 and reply.geturl()==url,'brew live source origin')
         b=reply.read(size+1)
-    g.need(len(b)==size and g.sha(b)==r['ruby_source_sha256'] and r['bottle']['sha256'].encode() in b,'brew immutable live source mismatch')
+    g.need(len(b)==size and g.sha(b)==r['ruby_source_sha256'] and r['bottle']['sha256'].encode() in b and re.search(rb'^\s*manifest_sha256 "'+r['manifest_sha256'].encode()+rb'"\s*$',b,re.M) is not None,'brew immutable live source mismatch')
 
-def bind_live(rows,info):
+def bind_live(rows,info,brew_version):
     head=live_head(rows,info)
-    # Fail before any live source fetch if a package field has changed.
-    compare_live(rows,info,head)
+    # Complete external formula metadata is independently checked under
+    # the exact observed CLI revision, before any OCI proof or install.
+    public=public_formula_info(rows)
+    compare_live(rows,public,head)
     receipt=json.loads(g.exact(g.DEPS/'formula-source-receipt.json',g.PINS['formula-source-receipt.json']))
     sources=receipt['sources'];sizes={r['name']:r['size'] for r in sources}
     g.need(receipt['revision']==g.REV and len(sources)==len(rows)==len(sizes) and set(sizes)==set(rows) and all(r['sha256']==rows[r['name']]['ruby_source_sha256'] for r in sources),'brew source receipt closure')
-    # Original immutable source was checked separately; prove all live
-    # immutable bytes equal the original exact pins before head is bound.
-    for n,r in sorted(rows.items()):verify_live_formula(r,head,sizes[n])
-    return head
+    # The original immutable source was checked separately. Verify live
+    # exact same bytes and explicit manifest digest, then official registry
+    # index bytes for all fifteen formulas before accepting any CLI omission.
+    evidence={}
+    for n,r in sorted(rows.items()):
+        verify_live_formula(r,head,sizes[n])
+        evidence[n]=verify_registry_index(r)
+    compare_cli(rows,info,head,evidence,brew_version)
+    return head,evidence
 
 def main():
     rt=hosted();rows=g.locked();stage=P(tempfile.mkdtemp(prefix='cut-qa04-backend-',dir=rt));stage.chmod(0o700)
     home=stage/'home';home.mkdir(mode=0o700);cache=stage/'brewcache';cache.mkdir(mode=0o700)
     g.need(g.BREW.is_file(),'runner tools')
     env={'PATH':':'.join([str(P(sys.executable).parent),'/opt/homebrew/bin','/usr/bin','/bin','/usr/sbin','/sbin']),'HOME':str(home),'TMPDIR':str(stage),'LC_ALL':'C','LANG':'C','HOMEBREW_NO_AUTO_UPDATE':'1','HOMEBREW_NO_ANALYTICS':'1','HOMEBREW_NO_INSTALL_CLEANUP':'1','HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK':'1','HOMEBREW_CACHE':str(cache),'HOMEBREW_NO_ASK':'1','HOMEBREW_NO_ENV_HINTS':'1'}
+    brew_version=g.command('brewMetadataOnline',[g.BREW,'--version'],env,stage,15,1024).strip()
+    g.need(brew_version==b'Homebrew 7.0.21','brew CLI version')
     for r in rows.values():g.verify_formula(r)
     def raw_info():return json.loads(g.command('brewMetadataOnline',[g.BREW,'info','--json=v2','--formula',*sorted(rows)],env,stage,90,8000000))
-    initial=raw_info();frozen=bind_live(rows,initial)
-    def info():return compare_live(rows,raw_info(),frozen)
-    g.check_installed(rows,compare_live(rows,initial,frozen),True)
+    initial=raw_info();frozen,evidence=bind_live(rows,initial,brew_version)
+    def info():return compare_cli(rows,raw_info(),frozen,evidence,brew_version)
+    g.check_installed(rows,compare_cli(rows,initial,frozen,evidence,brew_version),True)
     g.check_installed(rows,info(),True)
     deps=g.command('brewGraph',[g.BREW,'deps','--formula','ffmpeg'],env,stage).decode().splitlines();g.need(set(deps)==set(rows)-{'ffmpeg'},'brew runtime graph changed')
     for n,r in sorted(rows.items()):
@@ -83,7 +152,7 @@ def main():
     # to runtime install, archive build/check/install, and all proof children.
     offline=lambda phase,args,cwd=stage,seconds=90,cap=2097152:g.command(phase,[g.SANDBOX,'-p',g.POLICY,*args],env,cwd,seconds,cap)
     offline('offlineNetworkGuard',[sys.executable,'-I','-S','-B',__file__,'--netprobe'])
-    def offline_info():return compare_live(rows,json.loads(offline('brewMetadataOffline',[g.BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000)),frozen)
+    def offline_info():return compare_cli(rows,json.loads(offline('brewMetadataOffline',[g.BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000)),frozen,evidence,brew_version)
     g.check_installed(rows,offline_info(),True)
     offline('brewInstallOffline',[g.BREW,'install','--force-bottle','--formula','ffmpeg'],seconds=180)
     g.check_installed(rows,offline_info(),False)
@@ -102,7 +171,7 @@ def main():
         g.need(body==('QA04_BACKEND_PASS '+kind+'\n').encode() and g.marker_absent(stage),'backend witness cleanup')
         print('QA04_BACKEND_PASS '+kind,flush=True)
     g.need(not (app/'data').exists(),'ordinary data created')
-    print(json.dumps({'schema':'cut-studio.qa04-hosted-backend-proof.v1','sourceArchiveSha256':hashlib.sha256(bundle.read_bytes()).hexdigest(),'originalFormulaHead':g.REV,'verifiedLiveFormulaHead':frozen,'exactFormulaSources':len(rows),'threeBackendWorkflows':True,'browserVerified':False,'guiVerified':False,'clientConstructedCuts':True,'clientSuppliedPsdRgba':True,'runtimeBundled':False,'redistributionVerified':False,'qa04Completed':False},sort_keys=True))
+    print(json.dumps({'schema':'cut-studio.qa04-hosted-backend-proof.v1','sourceArchiveSha256':hashlib.sha256(bundle.read_bytes()).hexdigest(),'originalFormulaHead':g.REV,'verifiedLiveFormulaHead':frozen,'exactFormulaSources':len(rows),'exactRegistryIndexes':len(evidence),'threeBackendWorkflows':True,'browserVerified':False,'guiVerified':False,'clientConstructedCuts':True,'clientSuppliedPsdRgba':True,'runtimeBundled':False,'redistributionVerified':False,'qa04Completed':False},sort_keys=True))
 if __name__=='__main__':
     try:
         if sys.argv[1:]==['--netprobe']:g.netprobe()

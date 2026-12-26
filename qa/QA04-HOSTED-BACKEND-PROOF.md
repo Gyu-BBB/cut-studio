@@ -115,3 +115,52 @@ Mocked tests cover full 15-source binding, source mismatch, mixed/invalid
 head, version/metadata/graph/bottle/requirement drift and later head changes.
 No actual dependency installation or hosted execution occurred in preparing
 this correction.
+
+## Homebrew 7.0.21 CLI index-digest omission
+
+Hosted run 51910338864 / job 160493920596 refused with a closed KeyError.
+The official runner inventory lists Homebrew 7.0.21. At that exact upstream
+version the API formula struct generator (lines47–58) loads per-file
+manifest checksums, not the top-level bottle index manifest; the CLI
+serializer (Formula#bottle_hash lines3432–3436) emits the top-level key
+only when set. Thus the prior strict lookup can fail for legitimate CLI
+metadata even when the full official Formula API and immutable source
+agree. The actual runner field is not independently logged.
+
+Read-only independent confirmation at the exact current common immutable
+core head found all 15 full official public Formula API records match
+every original lock field; the 15 immutable Ruby sources match original
+size/SHA and explicit manifest literal. All 15 locked official GHCR OCI
+index documents were fetched by exact SHA256 digest (metadata only, no
+bottle blobs), matched the bytes and Docker-Content-Digest header, and
+bound the exact package version/platform/rebuild annotation to the
+original bottle payload SHA. Index metadata sizes 8095–183050 bytes.
+
+The source correction requires exact runner CLI version 7.0.21; full public
+API strict comparison against the same observed frozen common head; each
+immutable source byte/literal pin; and all 15 official exact OCI index
+metadata receipts before accepting any CLI output. The CLI comparison
+still requires all previously checked package, dependency, source,
+license, requirement, tag, cellar, manifest, rebuild and hash fields.
+The sole documented omission is the top-level manifest digest: if present,
+it must equal independent validated evidence; if absent, the independent
+index evidence is required without inserting or fabricating a CLI key.
+Unknown CLI version, other absent fields, any present mismatch, public
+API missing manifest, mixed/future head, unknown archive tag, changed
+OCI digest/body or source refuse. The same frozen head and exact fields
+are rechecked before every fetch and before/after offline installation.
+The anonymous registry token is transient, bounded, not logged or
+persisted; exact read-only metadata origin and no redirects. No source
+fallback, actual runtime package acquisition or security relaxation.
+
+Official sources:
+https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/api/formula/formula_struct_generator.rb
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/formula.rb
+https://docs.brew.sh/Bottles
+
+Thirteen pure contracts verify exact-source binding, complete independent
+manifest evidence and only this CLI omission, including present/missing/
+different digest, other missing fields, wrong CLI version and OCI body/
+digest/tag/refusal. No actual hosted, application or runtime execution
+during this preparation.
