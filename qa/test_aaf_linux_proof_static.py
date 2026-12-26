@@ -27,6 +27,18 @@ class StaticProof(unittest.TestCase):
         raw=b'z'*105656
         with patch.object(m,'WHEEL_SHA',m.sha(raw)):
             with self.assertRaises(Exception):m.parse_wheel(raw)
+    def test_exact_empty_members(self):
+        from types import SimpleNamespace
+        import stat
+        m=load('aaf_linux_stage')
+        def member(name,size=0,mode=stat.S_IFREG,flags=0):
+            return SimpleNamespace(filename=name,file_size=size,external_attr=mode<<16,flag_bits=flags)
+        entries=[member('aaf2/model/__init__.py'),member('aaf2/model/ext/__init__.py'),member('aaf2/mobslots.py',1)]
+        m.validate_members(entries)
+        for bad in (entries[1:],entries+[member('aaf2/unexpected.py')],[member('aaf2/model/__init__.py',1),*entries[1:]],[member('aaf2/model/__init__.py',mode=stat.S_IFLNK),*entries[1:]],[member('aaf2/model/__init__.py',flags=1),*entries[1:]]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(RuntimeError):m.validate_members(bad)
+        self.assertEqual(m.sha(b''),m.EMPTY_SHA)
     def test_workflow_requires_container_guard(self):
         source=(ROOT.parent/'.github/workflows/aaf-linux-typed-199.yml').read_text()
         for required in ('--network none','--read-only','--cap-drop ALL','--security-opt no-new-privileges','--pids-limit 1','--pull never','--platform linux/arm64','--entrypoint /usr/local/bin/python3.13','--user "$u:$g"'):

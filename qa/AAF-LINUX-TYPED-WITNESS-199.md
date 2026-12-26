@@ -9,3 +9,7 @@ This source-only candidate deliberately does not retry the failed Mac copied-run
 * Passing this proof would demonstrate only this fixed typed Linux metadata route. It cannot establish generic AAF interchange, Avid/Adobe compatibility, independently certified security, a Mac runtime/HTTP/MCP lane, or closure of an entire feature row.
 
 No actual image pull/SDK download/worker execution has happened. Review the exact commit before deciding whether to push the staged disposable branch.
+
+## Fixed byte-inventory correction
+
+The first disposable CI execution halted before container setup during the positive member-size predicate. The previously approved local static-only package plan (SHA256 47fef1464e53094482fd01ffb380c182bd8b3304ed0a4e5808715fd67d884989, original installed RECORD SHA256 e232fa433360120aa22cd67baa312e8e7ec9c10487f59911152dc451569960a3; 36 selected files/501080 bytes) and retained byte-only stage independently confirmed exactly two legitimate empty package initializers: `aaf2/model/__init__.py` and `aaf2/model/ext/__init__.py`. Both have the standard empty SHA256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855. The fixed wheel stage now requires those exact two empty members and no others; regular-entry checks, whole wheel hash, exact selected size and RECORD SHA declarations still apply. No newly acquired package or SDK execution was needed. No isolation or runtime policy changed. Prior failure did not reach typed proof.

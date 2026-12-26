@@ -8,15 +8,21 @@ PRODUCT={'aaf_export.py':'e4047d8acb79bc08965dbcaf7988a2395a1740378cf8e0f6ca2f8f
 def need(v):
     if not v:raise RuntimeError('static staging refused')
 def sha(b):return hashlib.sha256(b).hexdigest()
+EMPTY_MEMBERS=frozenset(('aaf2/model/__init__.py','aaf2/model/ext/__init__.py'))
+EMPTY_SHA='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+def validate_members(entries):
+    need({i.filename for i in entries if i.file_size==0}==EMPTY_MEMBERS)
+    need(all(not i.flag_bits&1 and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and (i.file_size==0 if i.filename in EMPTY_MEMBERS else 0<i.file_size<=512000) for i in entries))
 def parse_wheel(raw):
     need(len(raw)==105656 and sha(raw)==WHEEL_SHA)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         entries=z.infolist();names=[i.filename for i in entries];need(len(names)==len(set(names))==37)
-        need(all(not i.flag_bits&1 and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and 0<i.file_size<=512000 for i in entries))
+        validate_members(entries)
         py=[n for n in names if re.fullmatch(r'aaf2/(?:model/(?:ext/)?)?[A-Za-z0-9_]+\.py',n)]
         need(len(py)==32 and set(names)==set(py)|{META+n for n in (*PINS,'RECORD')})
         need(sum(i.file_size for i in entries if i.filename!=META+'RECORD')==501080)
         data={n:z.read(n) for n in names}
+    need(all(sha(data[n])==EMPTY_SHA for n in EMPTY_MEMBERS))
     need(sum(len(data[n]) for n in py)==496961)
     need(all(sha(data[META+n])==s for n,s in PINS.items()))
     rows=list(csv.reader(io.StringIO(data.pop(META+'RECORD').decode('utf-8'))))
