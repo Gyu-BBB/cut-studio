@@ -3274,6 +3274,19 @@
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
   button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
+  window.CutStudioClipBatchMove?.mount({getProject:()=>project,getSelection:()=>selected,getRevision:()=>revision,
+    label,stop,busy:()=>!!drag,maxTime:UPPER_TIME,language:locale,notify,
+    apply:changes=>{
+      if(drag||!changes.length)return false;
+      const patches=new Map(changes.map(change=>[change.id,change]));
+      if(patches.size!==changes.length||changes.some(change=>{
+        const c=project.clips.find(c=>c.id===change.id);
+        return !c||c.trackId!==change.trackId||trackLocked(c.trackId)||frameCount(c.start)!==change.beforeFrame;
+      }))return false;
+      mutate(()=>{for(const c of project.clips)if(patches.has(c.id))c.start=patches.get(c.id).start;releaseAll();});
+      return true;
+    }
+  });
   window.CutStudioPrecisionEdit?.mount({getProject:()=>project,getSelection:()=>selected,label,stop,maxTime:UPPER_TIME,
     apply:changes=>{
       const patches=new Map(changes.map(change=>[change.id,change.patch]));
