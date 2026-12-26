@@ -52,3 +52,28 @@ WAV + actual relink function with injected parser/registry + typed gain
 re-export only. It does not prove FFprobe/native registration,
 server.validate, native subprocess AAF worker, app audio rendering,
 HTTP/UI, MCP, native macOS, Adobe/Avid host or full XCH12/QA completion.
+
+## Accepted actual physical WAV + typed clip-gain relink evidence
+
+Exact source b5cbc098c810b6e82d20b9ee7f525ba48a3bb927 completed the
+disposable hosted ARM64 Linux proof in GitHub Actions run 51934667224,
+job 160571392508, successfully. All six kernel guards were true.
+Actual physical diagnostic WAVs verified both 86400 and 53760 sample
+source extents. The actual product relink function, with the fixed
+injected parser and registry, preserved four cuts, NDF origin 513,
+source assignments, original and edited standard Rational gains and
+the exact typed edited AAF reexport. Independent witness PCM gain
+and continuity were exact over 49920 samples per timeline, including
+gaps with no rounding or clipping. Source bytes remained unchanged.
+All six source-map/revision refusals and the shorter-source overrun
+refusal passed. The successful witness also verifies the independent
+source/header data and source/inventory preservation described above.
+
+This is genuine physical synthetic WAV verification, typed AAF and
+product relink planning with a fixed injected parser/registry. The
+closed receipt explicitly does not verify application audio rendering,
+native registration, worker subprocess, server validation, host,
+HTTP, MCP, native Mac worker or all QA. The PCM result belongs to the
+independent witness, not the application renderer. XCH-12 remains
+partial. This evidence-only update supersedes the held status for
+this exact proof; no rerun or product modification was made.
