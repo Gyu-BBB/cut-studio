@@ -149,3 +149,27 @@ closed diagnostic/refusal 3/3 tests passed. No actual server, FFmpeg,
 FFprobe, network or browser process, no real animal case and no push
 occurred here. Real held-out animal data remains a separate lane,
 not a tuning source for the synthetic fixture.
+
+### Actual synthetic HTTP first attempt and diagnostic-only follow-up
+
+The first actual guarded attempt at 6ce33f215c383bac032f24faf6d971f88af518b7
+exited 1 (`fixtureFailed`) in the combined track stage. Policy, author,
+server and imports stages were entered; a mask-track call expecting 200
+returned 400. There was no guard evidence; owned session and marker
+cleanup were confirmed. That result does not identify which of the
+three tracking calls refused, and does not prove the feature.
+
+This diagnostic-only follow-up uses exactly the same authored fixtures,
+requests, acceptance criteria, product bytes, runtime identities,
+resource gates and network policy. It splits the combined stage into
+trackLegacy (unchanged default translation), trackClean (experimental
+translation), and trackPartial (experimental partial-occlusion similarity).
+For an unexpected JSON 400 only, an exact, bounded response shape can
+report trackingFailure with known reason and sample (0–5 or a preflight
+null), or errorOnly with a finite pinned error category. Unknown,
+malformed, duplicate, oversized, or keys-bearing responses are marked
+unclassified with noKeys false (no claim that keys were absent).
+Actual error text, body, IDs or paths are never emitted. A valid
+diagnostic remains a failure and cannot produce proof. Pure closed
+diagnostic and exact pin tests pass (4/4 overall). No retry, actual
+media/server execution or push has been performed for this change.

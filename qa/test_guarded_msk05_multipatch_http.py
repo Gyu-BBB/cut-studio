@@ -13,6 +13,31 @@ class GuardFixture(unittest.TestCase):
         self.assertIsNone(g.diagnostic(log(g.EXPECTED)+'\n'+g.PROOF+json.dumps(g.EXPECTED))['proof'])
         self.assertIsNone(g.diagnostic(log(g.EXPECTED)+'\n'+g.MATCH+json.dumps({'route':'mask-track','expected':400,'actual':200}))['proof'])
         self.assertIsNone(g.diagnostic(g.PROOF+json.dumps(g.EXPECTED))['proof'])
+    def test_closed_tracking_failure_diagnostic(self):
+        def details(value):
+            return f.track_refusal(json.dumps(value).encode())
+        good={'error':'arbitrary private body not copied','trackingFailure':{'sample':4,'reason':'weakMatch','sampleRate':6}}
+        refusal=details(good);self.assertEqual(refusal,{'kind':'trackingFailure','reason':'weakMatch','sample':4,'noKeys':True})
+        self.assertNotIn('private',json.dumps(refusal))
+        preflight=details({'error':'private','trackingFailure':{'sample':None,'reason':'seedResolution','phase':'preflight'}})
+        self.assertEqual(preflight,{'kind':'trackingFailure','reason':'seedResolution','sample':None,'noKeys':True})
+        self.assertEqual(details({'error':'private'})['reason'],'otherError')
+        self.assertEqual(details({'error':'추적할 영상 프레임을 읽지 못했어요.'})['reason'],'legacyDecode')
+        unknown={'kind':'unclassified','reason':None,'sample':None,'noKeys':False}
+        for bad in (dict(good,keys=[]),dict(good,trackingFailure={'sample':True,'reason':'weakMatch','sampleRate':6}),dict(good,trackingFailure={'sample':6,'reason':'weakMatch','sampleRate':6}),dict(good,trackingFailure={'sample':4,'reason':'raw private value','sampleRate':6}),dict(good,trackingFailure={'sample':4,'reason':'weakMatch','sampleRate':True}),dict(good,trackingFailure={'sample':None,'reason':'weakMatch','phase':'preflight'})):
+            self.assertEqual(details(bad),unknown)
+        for raw in (b'{',b'{"error":"a","error":"b"}',b'x'*4097):
+            self.assertEqual(f.track_refusal(raw),unknown)
+        def log(stage,evidence):
+            stages=g.STAGES[:g.STAGES.index(stage)+1]
+            return '\n'.join([*(g.PREFIX+x for x in stages),g.MATCH+json.dumps(evidence)])
+        value={'route':'mask-track','expected':200,'actual':400,'refusal':refusal}
+        for stage in ('trackLegacy','trackClean','trackPartial'):
+            r=g.diagnostic(log(stage,value))
+            self.assertEqual(r['lastEnteredStage'],stage);self.assertEqual(r['httpMismatch'],value);self.assertIsNone(r['proof'])
+        for bad in (dict(value,route='assets'),dict(value,actual=500),dict(value,refusal=dict(refusal,reason='private')),dict(value,refusal=dict(refusal,sample=True)),dict(value,refusal=dict(refusal,noKeys=False)),dict(value,refusal=dict(refusal,keys=[]))):
+            r=g.diagnostic(log('trackPartial',bad));self.assertFalse(r['stageSequenceValid']);self.assertIsNone(r['httpMismatch'])
+        self.assertFalse(g.diagnostic(log('imports',value))['stageSequenceValid'])
     def test_exact_source_runtime_policy(self):
         g.verify_pins()
         stage=Path('/private/tmp/msk05-multipatch-http-owned-synthetic')

@@ -11,7 +11,7 @@ PY='/opt/homebrew/bin/python3';MAC='/usr/bin/sandbox-exec'
 PREFIX='MSK05_MULTIPATCH HTTP stage: '
 PROOF='MSK05_MULTIPATCH HTTP proof: '
 MATCH='MSK05_MULTIPATCH HTTP mismatch: '
-STAGES=('policy','author','server','imports','track','save','refusal','cleanup','accepted')
+STAGES=('policy','author','server','imports','trackLegacy','trackClean','trackPartial','save','refusal','cleanup','accepted')
 EXPECTED={'syntheticSourceClips':3,'independentlyDecodedFrames':18,'legacyTranslationSamples':6,'newTranslationSamples':6,
           'newPartialOcclusionSimilaritySamples':6,'knownPoseWithinTolerance':True,'sampleIntervalsExact':True,
           'completeOcclusionRefusedAtSample':3,'noPartialKeysOnRefusal':True,'nativeSaveReopenExact':True,'inputAndPriorProjectUnchanged':True,
@@ -40,6 +40,15 @@ def unique(pairs):
         if k in value:raise ValueError('duplicate')
         value[k]=v
     return value
+def bounded_refusal(value):
+    if type(value) is not dict or set(value)!={'kind','reason','sample','noKeys'} or type(value['noKeys']) is not bool:return False
+    kind,reason,sample=value['kind'],value['reason'],value['sample']
+    if kind=='unclassified':return reason is None and sample is None and not value['noKeys']
+    if not value['noKeys']:return False
+    if kind=='errorOnly':return sample is None and type(reason) is str and reason in ('legacyDuration','legacyDecode','legacyBoundary','multiDecodeOrInput','multiInvalid','multiBusy','otherError')
+    if kind!='trackingFailure' or type(reason) is not str:return False
+    if sample is None:return reason in ('seedResolution','seedBoundary','analysisBudget')
+    return type(sample) is int and 0<=sample<6 and reason in ('weakSeed','weakMatch','ambiguous','analysisBudget')
 def diagnostic(log):
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -51,8 +60,10 @@ def diagnostic(log):
             if mismatch is not None or len(line)>512:valid=False;continue
             try:value=json.loads(line[len(MATCH):],object_pairs_hook=unique)
             except (ValueError,TypeError):valid=False;continue
-            if (type(value) is not dict or set(value)!={'route','expected','actual'} or value['route'] not in ('health','assets','mask-track','save','project')
+            if (type(value) is not dict or set(value) not in ({'route','expected','actual'},{'route','expected','actual','refusal'}) or value['route'] not in ('health','assets','mask-track','save','project')
                 or any(type(value[k]) is not int or not 100<=value[k]<=599 for k in ('expected','actual')) or value['expected']==value['actual']):
+                valid=False;continue
+            if 'refusal' in value and (value['route']!='mask-track' or value['actual']!=400 or stages[-1:] not in (['trackLegacy'],['trackClean'],['trackPartial'],['refusal']) or not bounded_refusal(value['refusal'])):
                 valid=False;continue
             mismatch=value
         elif line.startswith(PROOF):

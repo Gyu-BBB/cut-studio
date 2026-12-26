@@ -13,6 +13,39 @@ PROOF='MSK05_MULTIPATCH HTTP proof: '
 MATCH='MSK05_MULTIPATCH HTTP mismatch: '
 CASES=('translation','partial','complete')
 PID='e'*32
+TRACK_REASONS=frozenset(('weakSeed','weakMatch','ambiguous','seedResolution','seedBoundary','analysisBudget'))
+TRACK_ERRORS={
+    '자동 추적은 0.5~8초 영상 구간에서 사용할 수 있어요.':'legacyDuration',
+    '추적할 영상 프레임을 읽지 못했어요.':'legacyDecode',
+    '영상 가장자리에서는 자동 추적을 시작할 수 없어요.':'legacyBoundary',
+    '다중 영역 추적 근거가 부족해 마스크를 변경하지 않았어요.':'multiDecodeOrInput',
+    '다중 영역 추적은 0.67~6초의 사각형·타원 영상 마스크에서 사용할 수 있어요.':'multiInvalid',
+    '다른 다중 영역 추적이 진행 중이에요. 완료 후 다시 시도하세요.':'multiBusy',
+}
+def unique(pairs):
+    value={}
+    for k,v in pairs:
+        if k in value:raise ValueError('duplicate')
+        value[k]=v
+    return value
+def track_refusal(raw):
+    # Never expose arbitrary HTTP body, error strings, asset IDs or keys.
+    # Only exact pinned product response shapes and finite reason categories.
+    unknown={'kind':'unclassified','reason':None,'sample':None,'noKeys':False}
+    if len(raw)>4096:return unknown
+    try:value=json.loads(raw,object_pairs_hook=unique)
+    except (ValueError,TypeError):return unknown
+    if type(value) is not dict or type(value.get('error')) is not str:return unknown
+    if set(value)=={'error'}:
+        return {'kind':'errorOnly','reason':TRACK_ERRORS.get(value['error'],'otherError'),'sample':None,'noKeys':True}
+    if set(value)!={'error','trackingFailure'} or type(value['trackingFailure']) is not dict:return unknown
+    d=value['trackingFailure'];sample=d.get('sample');reason=d.get('reason')
+    if type(reason) is not str or reason not in TRACK_REASONS:return unknown
+    if sample is None:
+        if set(d)!={'phase','reason','sample'} or d['phase']!='preflight' or reason not in ('seedResolution','seedBoundary','analysisBudget'):return unknown
+    elif (type(sample) is not int or not 0<=sample<N or set(d)!={'sampleRate','reason','sample'}
+          or type(d['sampleRate']) is not int or d['sampleRate']!=FPS or reason not in ('weakSeed','weakMatch','ambiguous','analysisBudget')):return unknown
+    return {'kind':'trackingFailure','reason':reason,'sample':sample,'noKeys':True}
 def need(v):
     if not v:raise RuntimeError('fixed fixture refused')
 def stage(name):print(PREFIX+name,flush=True)
@@ -83,7 +116,10 @@ class Api:
                 raw=resp.read(CAP+1);need(len(raw)<=CAP)
                 if resp.status!=status:
                     label=route.rsplit('/',1)[-1] if route!='/api/project/'+PID else 'project'
-                    print(MATCH+json.dumps({'route':label,'expected':status,'actual':resp.status}),flush=True)
+                    evidence={'route':label,'expected':status,'actual':resp.status}
+                    if label=='mask-track' and resp.status==400 and resp.getheader('Content-Type','').startswith('application/json'):
+                        evidence['refusal']=track_refusal(raw)
+                    print(MATCH+json.dumps(evidence),flush=True)
                     raise RuntimeError('HTTP mismatch')
                 need(resp.getheader('Content-Type','').startswith('application/json'));return json.loads(raw)
     def get(self,route):return self.call('GET',route,200)
@@ -190,11 +226,13 @@ def fixture(directory):
             need((asset['type'],asset['width'],asset['height'],asset['duration'],asset['hasAudio'])==('video',W,H,1.,False))
             aid=asset['id'];need(re.fullmatch('[0-9a-f]{32}',aid));need((data/'media'/(aid+'.mp4')).read_bytes()==sources[case])
             assets[case]=asset
-        stage('track');initial=inventory(data)
+        stage('trackLegacy');initial=inventory(data)
         check_pose(api.post('/api/mask-track',request(assets['translation'])),'translation',legacy=True)
         need(inventory(data)==initial)
+        stage('trackClean')
         check_pose(api.post('/api/mask-track',request(assets['translation'],'multiPatchSimilarity')),'translation')
         need(inventory(data)==initial)
+        stage('trackPartial')
         tracked=api.post('/api/mask-track',request(assets['partial'],'multiPatchSimilarity'))
         keys,sim=check_pose(tracked,'partial');need(inventory(data)==initial)
         stage('save')
