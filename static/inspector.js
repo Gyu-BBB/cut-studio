@@ -162,7 +162,9 @@ window.CutStudioLocale = (() => {
     const trackMask=make('button',null,tr('마스크 추적')), clearTrack=make('button',null,tr('추적 끄기'));
     const similarityTrack=make('button',null,tr('회전·크기 추적'));similarityTrack.dataset.maskSimilarity='track';
     similarityTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'similarity');});
-    for(const b of [trackMask,similarityTrack,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
+    const multiPatchTrack=make('button',null,tr('다중 영역 추적 (실험적)'));multiPatchTrack.dataset.maskMultiPatch='track';
+    multiPatchTrack.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id,'multiPatchSimilarity');});
+    for(const b of [trackMask,similarityTrack,multiPatchTrack,clearTrack]){b.type='button';b.className='ceiSpan';mask.grid.append(b);}
     trackMask.dataset.maskTranslation='track';
     trackMask.addEventListener('click',()=>{if(clip)actions.trackMask?.(clip.id);});
     clearTrack.addEventListener('click',()=>{if(clip)actions.updateClip(clip.id,{maskKeys:null,maskSimilarity:null});});
@@ -318,6 +320,7 @@ window.CutStudioLocale = (() => {
       dissolve.hidden=!visual||typeof actions.dissolveOverlap!=='function';
       trackMask.hidden=clip.kind!=='video'||Boolean(clip.maskCompound)||!(['ellipse','rectangle'].includes(clip.maskShape)||clip.maskShape==='polygon'&&clip.maskPath?.length>=3);
       similarityTrack.hidden=trackMask.hidden||clip.maskShape==='polygon';
+      multiPatchTrack.hidden=similarityTrack.hidden;
       clearTrack.hidden=clip.kind!=='video'||!clip.maskKeys?.length;
       fade.section.hidden=!visual;
       tone.section.hidden=clip.kind!=='video'&&clip.kind!=='image';
