@@ -70,3 +70,25 @@ unverified. No completion status promotion.
 Pure tests check the held exact fixture/contract and mocked refusal paths only.
 No actual witness command, application, package installation, media tool,
 browser, SDK, public push or output upload has run.
+
+## Actual corrected source-slot attempt — refused, held
+
+Exact reviewed source witness `0c269eddd15c1e04b1fcc56f21f6d50fac368fd6`
+(SHA256 `32622252617fe893ec76b41b876d0fed0c48b13a2538426f99d2c14998f4fe2d`)
+received one authorized fresh-guard invocation. It exited 1 after
+0.01053 seconds with the only output `HELD_SOURCE_SLOTS_REFUSED`.
+There was no phase marker, proof JSON, accepted installation-slot result,
+or observed stage/cleanup evidence. The closed refusal does not identify
+which condition failed. It establishes neither actual slot installation,
+archive recreation, re-selection, runtime/host readiness nor QA04 completion.
+The prior product and three pure fixture/mock checks remain source-only.
+No rerun, guard relaxation, or fallback is authorized by this result.
+
+Static source review shows the same generic refusal can originate from
+multiple independent bootstrap, source/runtime pin, kernel network denial,
+resource/ownership, capture, archive or slot conditions. A short exit
+without an acceptance record is not sufficient to identify any one of
+them. Do not infer the failure cause or claim an installer defect. A
+potential separately reviewed diagnostic would need finite stage labels
+at existing gates, without exposing paths, data or raw exceptions, and
+without changing any predicate; no such execution is authorized here.
