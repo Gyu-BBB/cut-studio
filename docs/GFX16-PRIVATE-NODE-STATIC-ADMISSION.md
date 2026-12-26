@@ -94,3 +94,26 @@ original preinstalled Node path and approval remain unchanged.
 Static tests only. No archive download, extraction, code-sign verification
 of a real binary, private runtime slot installation, SDK test, real tablet,
 browser, host or QA completion claim.
+
+## Exact inert declaration mode compatibility, not runtime trust
+
+The prior exact signed archive acquisition passed but its static admission
+refused a combined symlink predicate (source 67b132b, actual run
+51936896608/job 160578405654; failure receipt f2f453e). The separate
+metadata-only diagnostic 8d12d42 succeeded in actual run 51937303013/job
+160579677140 (receipt 699c862), identifying the first mismatch: the
+exact known corepack name and fixed relative target, wire SYMTYPE, and size
+zero passed, but authored tar-header mode was 0755 instead of 0777.
+
+The v24.24.0 official tools/install.py authoring declarations for npm/npx/
+corepack already bound those three exact names and targets. For those
+same inert declarations only, 0755 and the existing 0777 are recognized.
+This mode rule does not authorize any new link, path, target, special bit,
+other write/permission pattern, or absent/nonordinary target. The actual
+diagnosis observed 0755 for corepack only; the other two modes are tested
+synthetically, not asserted for real metadata. No link is followed or
+extracted; no permission is applied to a filesystem object. The immutable
+GPG-authenticated archive SHA and all source/capture/member/guard bounds
+remain unchanged. Admission is still only static, not verified macOS
+code signature, transitive dependency closure, executable installation,
+runtime/SDK use, or GFX completion. A new actual witness requires review.
