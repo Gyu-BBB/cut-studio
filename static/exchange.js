@@ -699,9 +699,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const opacityWords=()=>{fcpOpacityIn.textContent=tr('Final Cut 컷 + 고정 불투명도 가져오기','Import Final Cut cuts + static opacity');fcpOpacityOut.textContent=tr('Final Cut 컷 + 고정 불투명도 내보내기','Export Final Cut cuts + static opacity');};
   opacityWords();window.addEventListener('cutstudio:language',opacityWords);
   const opacityCurrent=()=>JSON.stringify(getProject());
-  const opacityScope=()=>tr('한 무음 영상 트랙, 일반 혼합의 고정 불투명도(0–100%, 소수점 셋째 자리까지의 0–1 값), 지원되는 컷·빈 구간·NDF 시작점만 보존합니다. 효과·애니메이션·오디오는 지원하지 않으며 실제 Final Cut 호스트 및 렌더 호환은 미검증입니다.',
-    'Preserves one silent picture track, normal static opacity (0–1 to three decimal places), supported cuts, gaps and NDF origin. Effects, animation and audio are unsupported; actual Final Cut host/render compatibility is unverified.');
-  const validOpacityResult=r=>r?.profile===opacityProfile&&r.version==='1.14'&&r.hostVerified===false&&r.audioCuts===0&&Number.isSafeInteger(r.cuts)&&r.cuts>=1&&r.cuts<=180&&Number.isSafeInteger(r.opacityCuts)&&r.opacityCuts>=0&&r.opacityCuts<=r.cuts;
+  const opacityScope=()=>tr('한 무음 영상 트랙, 최대 8개의 등록 원본(각 64MiB, 합계 128MiB 이하), 일반 혼합의 고정 불투명도(0–100%, 소수점 셋째 자리까지의 0–1 값), 지원되는 컷·빈 구간·NDF 시작점만 보존합니다. 효과·애니메이션·오디오는 지원하지 않습니다. 선택 원본의 프레임은 검증하지만 실제 원본 동일성 및 Final Cut 호스트·렌더 호환은 미검증입니다.',
+    'Preserves one silent picture track, up to eight registered sources (64MiB each, 128MiB total), normal static opacity (0–1 to three decimal places), supported cuts, gaps and NDF origin. Effects, animation and audio are unsupported. Selected source clocks are checked, not original source identity or actual Final Cut host/render compatibility.');
+  const validOpacityResult=r=>r?.profile===opacityProfile&&r.version==='1.14'&&r.hostVerified===false&&r.selectedRegistryClockVerified===true&&r.originalSourceIdentityVerified===false&&r.audioCuts===0&&Number.isSafeInteger(r.cuts)&&r.cuts>=1&&r.cuts<=180&&Number.isSafeInteger(r.opacityCuts)&&r.opacityCuts>=0&&r.opacityCuts<=r.cuts;
   fcpOpacityIn.addEventListener('click',()=>{if(!busy&&!document.querySelector('dialog[open]')){host.open=false;fcpOpacityFile.click();}});
   fcpOpacityFile.addEventListener('change',async()=>{
     const file=fcpOpacityFile.files?.[0];fcpOpacityFile.value='';if(!file||busy||document.querySelector('dialog[open]'))return;
