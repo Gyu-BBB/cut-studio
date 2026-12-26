@@ -16,11 +16,11 @@ class ApprovedStagedReadStore(ProjectStore):
     suffix=None
     max_bytes=0
 
-    def __init__(self,root,approval):
+    def __init__(self,root,approval,*,pin_package_output=False):
         token,digest=approval
         if type(token) is not str or not TOKEN.fullmatch(token) or type(digest) is not str or not DIGEST.fullmatch(digest):
             raise ReadFault(f'INVALID_{self.prefix}_APPROVAL')
-        super().__init__(root,pin_media_import=True)
+        super().__init__(root,pin_media_import=True,pin_package_output=pin_package_output)
         try:self._privacy()
         except ReadFault:
             self.close()

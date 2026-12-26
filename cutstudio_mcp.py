@@ -5724,6 +5724,41 @@ class ApprovedVideoImportArguments(TypedDict):
     approval_id: Annotated[str,Field(pattern=r'^[0-9a-f]{32}$',strict=True)]
 
 
+class ApprovedPsdBottomFirstPairPreview(TypedDict):
+    kind:Literal['approved_psd_bottom_first_pair_preview']
+    profile:Literal['bottom-first-pair-v1']
+    width:Annotated[int,Field(strict=True,ge=1,le=512)]
+    height:Annotated[int,Field(strict=True,ge=1,le=512)]
+    layerCount:Literal[2]
+    smartTop:bool
+    confirmationDigest:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+    sourceNamesReturned:Literal[False]
+    sourceBytesReturned:Literal[False]
+    projectMutated:Literal[False]
+    published:Literal[False]
+
+
+class ApprovedPsdBottomFirstPairExport(TypedDict):
+    kind:Literal['approved_psd_bottom_first_pair_export']
+    profile:Literal['bottom-first-pair-v1']
+    width:Annotated[int,Field(strict=True,ge=1,le=512)]
+    height:Annotated[int,Field(strict=True,ge=1,le=512)]
+    layerCount:Literal[2]
+    smartTop:bool
+    artifactId:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+    sha256:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+    byteSize:Annotated[int,Field(strict=True,ge=1,le=8*1024**2)]
+    sourceNamesReturned:Literal[False]
+    sourceBytesReturned:Literal[False]
+    projectMutated:Literal[False]
+    published:Literal[True]
+
+
+class ApprovedPsdBottomFirstPairExportArguments(TypedDict):
+    approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')]
+    confirmation_digest:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+
+
 class PremiereUXPManifestAssessment(TypedDict):
     kind: Literal['premiere_uxp_manifest_assessment']
     host: Literal['premierepro']
@@ -6415,6 +6450,8 @@ class ScopedToolServer(MCPServer):
         'inspect_approved_vfr_frame_map': (TypeAdapter(VFRFrameMapArguments),
             VFRFrameMapArguments.__required_keys__, 'INVALID_VFR_FRAME_MAP_ARGUMENTS'),
         'inspect_approved_long_output_plan': (TypeAdapter(LongOutputArguments),LongOutputArguments.__required_keys__, 'INVALID_LONG_OUTPUT_ARGUMENTS'),
+        'preview_approved_psd_bottom_first_pair': (TypeAdapter(ApprovedVideoImportArguments), ApprovedVideoImportArguments.__required_keys__, 'INVALID_PSD_BOTTOM_FIRST_PAIR_PREVIEW_ARGUMENTS'),
+        'export_approved_psd_bottom_first_pair': (TypeAdapter(ApprovedPsdBottomFirstPairExportArguments), ApprovedPsdBottomFirstPairExportArguments.__required_keys__, 'INVALID_PSD_BOTTOM_FIRST_PAIR_EXPORT_ARGUMENTS'),
         'inspect_approved_mask_extent_plan': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_EXTENT_PLAN_ARGUMENTS'),
         'inspect_approved_chunk_checkpoint': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_CHUNK_CHECKPOINT_ARGUMENTS'),
         'apply_approved_chunk_checkpoint_action': (TypeAdapter(ApprovedVideoImportArguments),ApprovedVideoImportArguments.__required_keys__, 'INVALID_CHUNK_CHECKPOINT_ARGUMENTS'),
@@ -11718,6 +11755,26 @@ def create_chunk_checkpoint_server(store):
     return server
 
 
+def create_psd_bottom_first_pair_server(store):
+    """Exclusive staged source mode. No ordinary project tools."""
+    from mcp_approved_psd_bottom_first_pair import ApprovedPsdBottomFirstPairPreviewStore,ApprovedPsdBottomFirstPairExportStore
+    if type(store) not in (ApprovedPsdBottomFirstPairPreviewStore,ApprovedPsdBottomFirstPairExportStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved Bottom-first PSD Asset Pair',instructions='One exact operator-staged PNG pair. Preview returns aggregate metadata only; a separate export mode publishes one new private PSD with exact approval. No ordinary projects, live assets, arbitrary paths or source bytes.')
+    if type(store) is ApprovedPsdBottomFirstPairPreviewStore:
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+        def preview_approved_psd_bottom_first_pair(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPsdBottomFirstPairPreview:
+            """Verify an exact private staged PNG pair and return redacted preview binding. No output or project mutation."""
+            try:return store.preview(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+    else:
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False))
+        def export_approved_psd_bottom_first_pair(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')],confirmation_digest:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')])->ApprovedPsdBottomFirstPairExport:
+            """Publish one exact bottom-first PSD asset pair to owner-private output, no overwrite, project or registered asset changes."""
+            try:return store.export(approval_id,confirmation_digest)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+    return server
+
+
 def build_argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
@@ -11792,6 +11849,8 @@ def build_argument_parser():
     modes.add_argument('--approve-media-bin-assign-copy',nargs=4,action='append',
                        metavar=('PROJECT_ID','ASSET_ID','FOLDER_ID','REVISION'),
                        help='Move one exact saved asset to one existing folder in a private new project.')
+    modes.add_argument('--approve-psd-bottom-first-preview',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),help='Preview one exact owner-staged PNG pair, aggregate metadata and confirmation digest only.')
+    modes.add_argument('--approve-psd-bottom-first-export',nargs=3,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256','CONFIRMATION_DIGEST'),help='Separately approve one exact staged bottom-first PSD output, no overwrite or project mutation.')
     modes.add_argument('--approve-psd-visible-title-copy',nargs=2,action='append',
                        metavar=('APPROVAL_ID','PSD_SHA256'),
                        help='Approve exact staged synthetic visible PSD text as a private raster plus hidden native title copy; no typography parity.')
@@ -12522,6 +12581,18 @@ def main():
     args=build_argument_parser().parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
+    if args.approve_psd_bottom_first_preview is not None or args.approve_psd_bottom_first_export is not None:
+        from mcp_approved_psd_bottom_first_pair import ApprovedPsdBottomFirstPairPreviewStore,ApprovedPsdBottomFirstPairExportStore
+        try:
+            preview=args.approve_psd_bottom_first_preview is not None
+            rows=args.approve_psd_bottom_first_preview if preview else args.approve_psd_bottom_first_export
+            if len(rows)!=1:raise ReadFault('INVALID_PSD_BOTTOM_FIRST_PAIR_APPROVAL')
+            store=(ApprovedPsdBottomFirstPairPreviewStore if preview else ApprovedPsdBottomFirstPairExportStore)(args.data_root,tuple(rows[0]))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_psd_bottom_first_pair_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
     if args.approve_chunk_checkpoint_status is not None or args.approve_chunk_checkpoint_action is not None:
         from mcp_approved_chunk_checkpoint import ApprovedChunkCheckpoint
         try:
