@@ -343,6 +343,36 @@ window.CutStudioPremierePreset=(()=>{
     return {presetName:preset.name,matchName:fx.matchName,parameterName:p.name,recordedScalar:current,recordedUnits:'%',rawUnitsUnverified:true,mappingVerified:false};
   }
   function manualOpacityText(text){return manualOpacityTree(decode(text));}
+  // Operator-authored native linear key sequence, never an Adobe decoder
+  // for key interpolation, time units, anchor semantics or scalar scaling.
+  function manualOpacityKeysTree(root){
+    const plan=parseTree(root),e=projectEvidence(root),r=e.records;
+    if(plan.presets.length!==1||plan.presets[0].effects.length!==1||Object.values(e.coverage).some(n=>n!==0))invalid();
+    const preset=plan.presets[0],fx=preset.effects[0];
+    if(!preset.name||fx.kind!=='video'||fx.matchName!=='AE.ADBE Opacity'||fx.bypassed||fx.hasOpaqueData||fx.parameters.length!==1)invalid();
+    const p=fx.parameters[0];
+    if(p.kind!=='scalar'||p.name!=='Opacity'||p.units!=='%'||!p.animated||p.value===null||
+       !Array.isArray(p.keyframes)||p.keyframes.length<2||p.keyframes.length>16)invalid();
+    const effects=[...r.keys()].filter(k=>k.endsWith('/match'));if(effects.length!==1)invalid();
+    const path=effects[0].slice(0,-6),param=path+'/param/0',current=r.get(param+'/current'),keyCount=r.get(param+'/keys/count');
+    if(r.get(path+'/bypass')!=='false'||r.get(param+'/time-varying')!=='true'||keyCount!==p.keyframes.length||
+       r.get(param+'/kind')!=='VideoComponentParam'||r.get(param+'/units')!=='%'||r.get(param+'/name')!=='Opacity'||
+       r.get(path+'/parameter-count')!==1||r.get(param+'/reference')!==param||r.get(path+'/reference')!==path||
+       typeof current!=='string'||scalar(current)===null||r.get(path+'/timing-code')===null||
+       timing(r.get(path+'/anchor-in'))===null||timing(r.get(path+'/anchor-out'))===null)invalid();
+    const recordedKeys=[];
+    for(let i=0;i<keyCount;i++){
+      const tokens=r.get(param+'/keys/'+i);
+      if(!Array.isArray(tokens)||tokens.length!==8||!tick.test(tokens[0])||tokens.slice(1).some(v=>typeof v!=='string'||scalar(v)===null)||
+         (i&&BigInt(tokens[0])<=BigInt(recordedKeys[i-1][0])))invalid();
+      recordedKeys.push(tokens.slice());
+    }
+    return {presetName:preset.name,matchName:fx.matchName,parameterName:p.name,recordedScalar:current,recordedUnits:'%',
+      recordedTimingCode:r.get(path+'/timing-code'),recordedAnchorIn:r.get(path+'/anchor-in'),recordedAnchorOut:r.get(path+'/anchor-out'),
+      recordedKeys,rawUnitsUnverified:true,sourceInterpolationVerified:false,mappingVerified:false};
+  }
+  function manualOpacityKeysText(text){return manualOpacityKeysTree(decode(text));}
+
 
   function mount(){
     const $=name=>document.getElementById('prfpset-'+name);
@@ -449,5 +479,5 @@ window.CutStudioPremierePreset=(()=>{
       }
     });
   }
-  return Object.freeze({parse,parseTree,summarize,compareTrees,compareText,manualOpacityTree,manualOpacityText,mount});
+  return Object.freeze({parse,parseTree,summarize,compareTrees,compareText,manualOpacityTree,manualOpacityText,manualOpacityKeysTree,manualOpacityKeysText,mount});
 })();
