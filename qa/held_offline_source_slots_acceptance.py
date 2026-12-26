@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import selectors
 import socket
 import stat
 import subprocess
@@ -25,7 +26,6 @@ ROOT = Path('/private/tmp/cut-offline-source-slots-actual-214')
 OLD = Path('/private/tmp/cut-hidden-ffmpeg-integrated-195')
 NEW = Path('/private/tmp/cut-offline-source-slots-213')
 PYTHON = Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13')
-GIT = '/opt/homebrew/Cellar/git/2.47.0/bin/git'
 SELF = ROOT/'qa/held_offline_source_slots_acceptance.py'
 ERROR = 'HELD_SOURCE_SLOTS_REFUSED'
 HEX = re.compile(r'[0-9a-f]{64}\Z')
@@ -55,11 +55,7 @@ FROZEN = (
      'manifestSha256':'d076a6e502b077d59e3b6ef8fed3debe1127468954dddedf8a8d5572788cd58c',
      'inventorySha256':'6a8cde930dfd2fdccf7638eb2cf0bc4e7d60405729524a80cc2c14697d7cf167'},
 )
-GIT_ENV = {'PATH':'/usr/bin:/bin','HOME':'/var/empty','LC_ALL':'C','LANG':'C',
-           'GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_OPTIONAL_LOCKS':'0',
-           'GIT_NO_REPLACE_OBJECTS':'1','GIT_NO_LAZY_FETCH':'1','GIT_TERMINAL_PROMPT':'0'}
-GIT_BASE = [GIT,'--no-optional-locks','-c','core.fsmonitor=false','-c','core.untrackedCache=false',
-            '-c','core.hooksPath=/dev/null','-c','protocol.allow=never']
+PROBE_ENV = {'PATH':'/usr/bin:/bin','HOME':'/var/empty','LC_ALL':'C','LANG':'C'}
 GUARD_COMMANDS = (
     ['/bin/ps','-axo','pid=,ppid=,rss=,pcpu=,nice=,comm='],
     ['/usr/bin/memory_pressure','-Q'],
@@ -82,9 +78,10 @@ def identity(s):
     return s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid
 
 
-def capture(path,cap,pin=None,*,mode=None):
+def capture(path,cap,pin=None,*,mode=None,owner=False):
     first=path.lstat()
     need(stat.S_ISREG(first.st_mode) and first.st_nlink==1 and not first.st_mode&0o022
+         and (not owner or first.st_uid==os.geteuid())
          and 0<first.st_size<=cap and (mode is None or (first.st_uid==os.geteuid() and stat.S_IMODE(first.st_mode)==mode)))
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC),'rb') as f:
         before=os.fstat(f.fileno());need(stamp(before)==stamp(first))
@@ -100,61 +97,116 @@ def owned_dir(path):
     return identity(s)
 
 
-def approved_git(root,args,head):
-    need(root in (ROOT,OLD,NEW))
-    if args in (('rev-parse','--verify','HEAD^{commit}'),('rev-parse','--verify','HEAD'),
-                ('status','--porcelain=v1','--untracked-files=all')):return 256*1024
-    if root==ROOT:raise ValueError(ERROR)
-    expected=next(r['revision'] for r in FROZEN if r['root']==root)
-    need(head==expected)
-    if args==('ls-tree','-rz',expected):return 2*1024**2
-    if len(args)==3 and args[0]=='cat-file' and OID.fullmatch(args[2]):
-        if args[1]=='-s':return 64
-        if args[1]=='blob':return 2*1024**2
-    raise ValueError(ERROR)
+def peek_exit(proc):
+    # Keep the direct leader unreaped, pinning its numeric PID/PGID.
+    result=os.waitid(os.P_PID,proc.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+    if result is None or result.si_pid==0:return None
+    return result.si_status if result.si_code==os.CLD_EXITED else -result.si_status
 
 
-def gone(pid):
-    try:os.killpg(pid,0)
-    except ProcessLookupError:return True
-    return False
+class GuardProbes:
+    """Only pre-existing trusted OS resource/idle probes, never Git/app."""
+    def __init__(self):
+        self.clean=True;self.active=None
+
+    def check_output(self,args,*,timeout,text=False):
+        need(list(args) in GUARD_COMMANDS and timeout==3 and type(text) is bool
+             and self.active is None and self.clean)
+        cap=1024**2 if args[0]=='/bin/ps' else 256*1024
+        proc=subprocess.Popen(args,env=PROBE_ENV,stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+        self.active=proc
+        session_proved=False
+        try:
+            need(os.getpgid(proc.pid)==os.getsid(proc.pid)==proc.pid)
+            session_proved=True
+            end=time.monotonic()+timeout
+            streams={proc.stdout:bytearray(),proc.stderr:bytearray()}
+            with selectors.DefaultSelector() as select:
+                for f in streams:
+                    os.set_blocking(f.fileno(),False);select.register(f,selectors.EVENT_READ)
+                while select.get_map() or peek_exit(proc) is None:
+                    need(time.monotonic()<end)
+                    for key,_ in select.select(.02):
+                        f=key.fileobj;bound=cap if f is proc.stdout else 64*1024
+                        # Hard bound before accumulation; no spool files.
+                        chunk=os.read(f.fileno(),min(65536,bound+1-len(streams[f])))
+                        if not chunk:select.unregister(f)
+                        else:
+                            need(len(streams[f])+len(chunk)<=bound)
+                            streams[f].extend(chunk)
+            need(peek_exit(proc)==0 and not streams[proc.stderr])
+            need(proc.wait(timeout=1)==0)
+            self.active=None
+            return bytes(streams[proc.stdout]).decode('utf-8') if text else bytes(streams[proc.stdout])
+        finally:
+            if self.active is not None:
+                self.clean=False
+                # No group/PID signals after reaping. For these fixed trusted
+                # tools only; not general descendant/escaped-process proof.
+                if proc.returncode is None:
+                    if session_proved:
+                        try:os.killpg(proc.pid,9)
+                        except ProcessLookupError:pass
+                    elif peek_exit(proc) is None:
+                        proc.kill()
+                    proc.wait(timeout=2)
+                self.active=None
+            proc.stdout.close();proc.stderr.close()
 
 
-class Runner:
-    def __init__(self,stage,deadline):
-        self.stage=stage;self.deadline=deadline;self.active=None;self.clean=True
-        self.checkpoint=None;self.calls=0
-
-    def run(self,root,*args):
-        head=next((r['revision'] for r in FROZEN if r['root']==root),None)
-        cap=approved_git(root,args,head)
-        self.calls+=1
-        if self.checkpoint is not None and self.calls%64==0:self.checkpoint(False)
-        need(time.monotonic()<self.deadline)
-        with tempfile.TemporaryFile(dir=self.stage) as out,tempfile.TemporaryFile(dir=self.stage) as err:
-            proc=subprocess.Popen([*GIT_BASE,'-C',str(root),*args],env=GIT_ENV,stdin=subprocess.DEVNULL,
-                                  stdout=out,stderr=err,start_new_session=True)
-            self.active=proc
-            end=min(self.deadline,time.monotonic()+5)
-            try:
-                while proc.poll() is None:
-                    need(time.monotonic()<end and os.fstat(out.fileno()).st_size<=cap and os.fstat(err.fileno()).st_size<=64*1024)
-                    time.sleep(.005)
-                need(proc.returncode==0 and os.fstat(out.fileno()).st_size<=cap and os.fstat(err.fileno()).st_size==0)
-                need(gone(proc.pid))
-                out.seek(0);return out.read(cap+1)
-            finally:
-                if proc.poll() is None:
-                    try:os.killpg(proc.pid,9)
-                    except ProcessLookupError:pass
-                    proc.wait(timeout=5)
-                self.clean=self.clean and gone(proc.pid);self.active=None
-                need(self.clean)
+def source_dir(path):
+    s=path.lstat()
+    need(path==path.resolve(strict=True) and stat.S_ISDIR(s.st_mode)
+         and s.st_uid==os.geteuid() and not s.st_mode&0o022)
+    return identity(s)
 
 
-def clean_head(run,root,revision):
-    need(run(root,'rev-parse','--verify','HEAD')==revision.encode()+b'\n')
-    need(run(root,'status','--porcelain=v1','--untracked-files=all')==b'')
+def frozen_members(index,pin,source):
+    # Exact independently generated Git-object manifest was predeclared in
+    # the previous source-only planning step. Never inspect or invoke Git
+    # in the actual proof. Capture only the named, immutable package inputs.
+    manifest=capture(ROOT/'qa'/f'frozen-source-slot-{index}.json',128*1024,pin['manifestSha256'])
+    doc=json.loads(manifest)
+    need(set(doc)=={'format','revision','files'} and doc['format']=='cut-studio-offline-source-v2'
+         and doc['revision']==pin['revision'] and len(doc['files'])+1==pin['count']
+         and sha(json.dumps(doc['files'],ensure_ascii=False,sort_keys=True,separators=(',',':')).encode())==pin['inventorySha256'])
+    root=pin['root'];root_identity=source_dir(root)
+    folders={}
+    captured={}
+    for name,digest in sorted(doc['files'].items()):
+        need(source.safe_name(name) and HEX.fullmatch(digest))
+        if name=='OFFLINE_START.md':
+            raw=source.TEXT
+        else:
+            path=root/name
+            if path.parent!=root:
+                need(path.parent.parent==root and path.parent.name in ('static','native'))
+                folders.setdefault(path.parent,source_dir(path.parent))
+                need(source_dir(path.parent)==folders[path.parent])
+            raw=capture(path,2*1024**2,digest,owner=True)
+            if path.parent!=root:need(source_dir(path.parent)==folders[path.parent])
+        need(sha(raw)==digest)
+        captured[name]=raw
+    need(source_dir(root)==root_identity and all(source_dir(k)==v for k,v in folders.items()))
+    captured['OFFLINE_SOURCE_MANIFEST.json']=manifest
+    need(sum(map(len,captured.values()))==pin['expanded'])
+    return captured
+
+
+def exact_archive(path,pin,files):
+    # Independent deterministic ZIP from exact captures; deliberately NOT
+    # offline_source_package.build() or tracked_sources().
+    memory=io.BytesIO()
+    with zipfile.ZipFile(memory,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        for name,raw in sorted(files.items()):
+            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+            info.create_system=3
+            info.external_attr=(stat.S_IFREG | (0o755 if name=='컷 스튜디오 열기.command' else 0o644))<<16
+            info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,raw)
+    archive=memory.getvalue()
+    need(len(archive)==pin['archiveBytes'] and sha(archive)==pin['archiveSha256'])
+    with path.open('xb') as f:f.write(archive)
 
 
 def load_module(name,path,raw):
@@ -164,11 +216,12 @@ def load_module(name,path,raw):
     return module
 
 
-def modules(captured):
+def modules(captured,probes):
     load_module('offline_source_package',NEW/'offline_source_package.py',captured['offline_source_package.py'])
     slots=load_module('offline_source_slots',NEW/'offline_source_slots.py',captured['offline_source_slots.py'])
     guard=load_module('chunk_export_resource_guard',NEW/'chunk_export_resource_guard.py',captured['chunk_export_resource_guard.py'])
-    env={'subprocess':subprocess,'re':re}
+    guard.subprocess=probes
+    env={'subprocess':probes,'re':re}
     for file,name in (('offline_runtime_manifest.py','need'),('qa/offline_editor_execution.py','fresh_idle')):
         tree=ast.parse(captured[file]);node=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name]
         need(len(node)==1 and not node[0].decorator_list)
@@ -290,7 +343,6 @@ def main():
          and sys.path==[str(PYTHON.parent.parent/'lib/python313.zip'),str(PYTHON.parent.parent/'lib/python3.13'),str(PYTHON.parent.parent/'lib/python3.13/lib-dynload')])
     capture(SELF,64*1024,sys.argv[3])
     capture(PYTHON,16*1024**2,'34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804')
-    capture(Path(GIT),16*1024**2,'9ee39a8695a042a047f38d001490f17585139694abe7a0795e3fc98741b7dadb')
     capture(Path(zipfile.__file__),256*1024,'6c4dc603a4e63d262a3ddb8671dd68eeacfe26ab868bd8898ca52e85885fca44')
     for root in (ROOT,OLD,NEW):
         need(root==root.resolve(strict=True) and root.stat().st_uid==os.geteuid() and not root.stat().st_mode&0o022)
@@ -305,37 +357,33 @@ def main():
         if event in ('subprocess.Popen','os.posix_spawn'):
             if event=='subprocess.Popen':executable,argv,cwd,env=args
             else:executable,argv,env=args
-            if list(argv) in GUARD_COMMANDS and executable==argv[0]:return
-            need(executable==GIT and list(argv[:len(GIT_BASE)])==GIT_BASE and argv[len(GIT_BASE)]=='-C' and env==GIT_ENV)
-            root=Path(argv[len(GIT_BASE)+1]);tail=tuple(argv[len(GIT_BASE)+2:])
-            approved_git(root,tail,next((r['revision'] for r in FROZEN if r['root']==root),None))
+            need(list(argv) in GUARD_COMMANDS and executable==argv[0] and env==PROBE_ENV)
     sys.addaudithook(audit)
     captured={n:capture(NEW/n,2*1024**2,h) for n,h in {**PRODUCT_PINS,**GUARD_PINS}.items()}
-    source,slots,guard,idle=modules(captured)
+    probes=GuardProbes()
+    source,slots,guard,idle=modules(captured,probes)
     os.umask(0o077)
     stage=Path(tempfile.mkdtemp(prefix='cut-source-slot-owned-',dir='/private/tmp'))
     ident=owned_dir(stage);marker=stage/'OWNER';key=os.urandom(32)
     with marker.open('xb') as f:f.write(key)
     flat=stage/'flat';flat.mkdir(mode=0o700)
-    runner=Runner(stage,time.monotonic()+WALL)
+    deadline=time.monotonic()+WALL
     def checkpoint(starting):
-        need(time.monotonic()<runner.deadline and owned_dir(stage)==ident and capture(marker,32,mode=0o600)==key)
+        need(time.monotonic()<deadline and owned_dir(stage)==ident and capture(marker,32,mode=0o600)==key)
         if starting:idle()
         need(not list(flat.iterdir()))
         sample=guard.sample(flat,None if starting else os.getpid())
         sample['stageBytes'],sample['maxStageFileBytes']=tree_sizes(stage)
         guard.enforce(sample,starting)
-    runner.checkpoint=checkpoint
     try:
         checkpoint(True)
-        clean_head(runner.run,ROOT,sys.argv[2])
-        for pin in FROZEN:clean_head(runner.run,pin['root'],pin['revision'])
-        archives=[];expected=[]
-        source.run_git=runner.run
+        archives=[];expected=[];member_snapshots=[]
         for i,pin in enumerate(FROZEN):
             checkpoint(True)
             path=stage/('source-'+str(i)+'.zip')
-            source.build(pin['root'],path)
+            captured_members=frozen_members(i,pin,source)
+            exact_archive(path,pin,captured_members)
+            member_snapshots.append(captured_members)
             expected.append(archive_check(path,pin));archives.append(path)
         root=stage/'slots';root.mkdir(mode=0o700)
         receipts=[];before=[]
@@ -348,21 +396,20 @@ def main():
         # Manual return to the exact old slot without active pointer changes.
         need(slots.verify(root,FROZEN[0]['archiveSha256'])==receipts[0])
         count=refusals(slots,root,archives,receipts,checkpoint)
-        for pin,path,want,r,inv in zip(FROZEN,archives,expected,receipts,before,strict=True):
-            need(archive_check(path,pin)==want and verify_independent(root,pin,want,r)==inv)
-            clean_head(runner.run,pin['root'],pin['revision'])
-        clean_head(runner.run,ROOT,sys.argv[2])
+        for i,(pin,path,want,r,inv) in enumerate(zip(FROZEN,archives,expected,receipts,before,strict=True)):
+            need(archive_check(path,pin)==want and verify_independent(root,pin,want,r)==inv
+                 and frozen_members(i,pin,source)==member_snapshots[i])
         for n,h in {**PRODUCT_PINS,**GUARD_PINS}.items():need(capture(NEW/n,2*1024**2,h)==captured[n])
         checkpoint(False)
-        need(runner.clean and runner.active is None)
+        need(probes.clean and probes.active is None)
         result={'status':'accepted','sourceArchivePinsExact':True,'sourceSlotsInstalled':2,'previousSlotReselected':True,
-                'sourceFilesVerified':sum(p['count'] for p in FROZEN),'refusals':count,'sourceAndSlotInventoriesUnchanged':True,
-                'networkDenied':True,'ownedGitGroupsGone':True,'runtimeBundled':False,'runtimeExecuted':False,
+                'sourceFilesVerified':sum(p['count'] for p in FROZEN),'refusals':count,'capturedSourceAndSlotInventoriesUnchanged':True,
+                'networkDenied':True,'fixedGuardProbesCompleted':True,'gitExecuted':False,'productPackagerExecuted':False,'wholeCheckoutCleanVerified':False,'runtimeBundled':False,'runtimeExecuted':False,
                 'cleanMacVerified':False,'redistributionRightsVerified':False,'activeAppChanged':False,'qaCompleted':False}
     finally:
         # Never remove a replaced root or unowned process. Failed cleanup
         # cannot yield a success receipt.
-        need(runner.clean and runner.active is None and owned_dir(stage)==ident and capture(marker,32,mode=0o600)==key
+        need(probes.clean and probes.active is None and owned_dir(stage)==ident and capture(marker,32,mode=0o600)==key
              and shutil.rmtree.avoids_symlink_attacks)
         need(set(p.name for p in stage.iterdir())<={'OWNER','flat','source-0.zip','source-1.zip','slots','incomplete-slots'})
         shutil.rmtree(stage);need(not stage.exists() and not stage.is_symlink())
