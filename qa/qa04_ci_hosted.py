@@ -1,5 +1,5 @@
 """Disposable GitHub-hosted QA04 only; no installation or execution on a user Mac."""
-import hashlib, json, os, pathlib, platform, re, selectors, signal, socket, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import hashlib, json, os, pathlib, platform, plistlib, re, selectors, signal, socket, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 # Isolated startup ignores script path; import only the exact sibling source.
 import importlib.util
 own_path=pathlib.Path(__file__).resolve().with_name('qa04_ci_ownership.py')
@@ -19,10 +19,19 @@ POLICY='''(version 1)
 (allow network-bind network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))
 '''
-BREW=P('/opt/homebrew/bin/brew'); CHROME=P('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'); SANDBOX='/usr/bin/sandbox-exec'
+BREW=P('/opt/homebrew/bin/brew'); SANDBOX='/usr/bin/sandbox-exec'
 REV='4af646e22d734b60d93e5442e8086077b38d924b'
+CHROME_VERSION='159.0.8154.59'
+CHROME_URL='https://dl.google.com/release2/chrome/acsnmcfjbwohrn4nfhkyvfjnlwza_159.0.8154.59/GoogleChrome-159.0.8154.59.dmg'
+CHROME_SIZE=290811689
+CHROME_SHA256='083b0fd33525dcbc5a695da315cbe83586798da6e80779547dc7a2a601da864a'
+CHROME_NAME='Google Chrome.app'
+CHROME_EXEC='Google Chrome'
+CHROME_REQUIREMENT='identifier "com.google.Chrome" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "EQHXZ8M8AV"'
+HDI='/usr/bin/hdiutil'
+
 class Refuse(RuntimeError):pass
-PHASES=frozenset(('nodeVersion','chromeVersion','chromeSignature','brewMetadataOnline','brewGraph','brewFetch','brewCache','npmCI','offlineNetworkGuard','brewInstallOffline','brewMetadataOffline','brewLinkage','mediaEncoders','archiveBuild','archiveCheck','archiveInstall','witnessEdit','witnessPSD','witnessExchange'))
+PHASES=frozenset(('nodeVersion','chromeVersion','chromeSignature','chromeNestedSignature','chromeArchitecture','chromeImageInfo','chromeImageAttach','chromeImageDetach','chromeCopy','brewMetadataOnline','brewGraph','brewFetch','brewCache','npmCI','offlineNetworkGuard','brewInstallOffline','brewMetadataOffline','brewLinkage','mediaEncoders','archiveBuild','archiveCheck','archiveInstall','witnessEdit','witnessPSD','witnessExchange'))
 COMMAND_ERRORS={'command timeout':'timeout','command output cap':'outputCap','owned group unconfirmed':'ownership','owned descendants remained after exit':'descendantRemained','nonzero exit':'nonzeroExit','signal exit':'signalExit','owned cleanup unverified':'cleanupUnverified','owned cleanup unverified; VM disposal only':'cleanupUnverified'}
 class CommandRefusal(Refuse):pass
 
@@ -96,6 +105,78 @@ def locked():
     return rows
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw):raise Refuse('unexpected source redirect')
+def download_chrome(dmg):
+    # Official immutable updater payload. Never follow redirects, trust a
+    # mutable latest-version URL, or execute a downloaded updater script.
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    deadline=time.monotonic()+110;total=0;digest=hashlib.sha256()
+    with opener.open(CHROME_URL,timeout=20) as reply:
+        need(reply.status==200 and reply.geturl()==CHROME_URL and reply.headers.get('Content-Length')==str(CHROME_SIZE),'Chrome download metadata')
+        with dmg.open('xb') as out:
+            while True:
+                need(time.monotonic()<deadline,'Chrome download deadline')
+                block=reply.read(min(1048576,CHROME_SIZE-total+1))
+                if not block:break
+                total+=len(block);need(total<=CHROME_SIZE,'Chrome image byte cap')
+                digest.update(block);out.write(block)
+    need(total==CHROME_SIZE and digest.hexdigest()==CHROME_SHA256,'Chrome image byte pin')
+
+def chrome_mount_state(dmg,mount,env,stage):
+    # hdiutil info is global read-only inventory. Select only the exact
+    # newly downloaded image and private mountpoint; never detach by a
+    # guessed /dev/disk, basename, or unrelated volume.
+    try:
+        images=plistlib.loads(command('chromeImageInfo',[HDI,'info','-plist'],env,stage,15))['images']
+        need(isinstance(images,list),'Chrome image inventory format')
+        mine=[];occupants=[]
+        for image in images:
+            for entity in image.get('system-entities',[]):
+                where=entity.get('mount-point')
+                if image.get('image-path')==str(dmg):mine.append(where)
+                if where==str(mount):occupants.append(image.get('image-path'))
+        mounted=[p for p in mine if p is not None]
+        if not mine and not occupants:
+            need(not os.path.ismount(mount),'Chrome mount ownership unknown');return False
+        need(mounted==[str(mount)] and occupants==[str(dmg)] and os.path.ismount(mount),'Chrome mount ownership unknown')
+        return True
+    except (plistlib.InvalidFileException,TypeError,AttributeError,KeyError,ValueError):
+        raise Refuse('Chrome image inventory format') from None
+
+def verified_chrome(app,env,stage):
+    # Validate normal sealed app, not install/update scripts, before it
+    # can ever be passed to subprocess or Puppeteer.
+    contents=app/'Contents';macos=contents/'MacOS';info=contents/'Info.plist';exe=macos/CHROME_EXEC
+    need(all(p.is_dir() and not p.is_symlink() for p in (app,contents,macos)) and info.is_file() and not info.is_symlink() and info.stat().st_size<=1048576 and exe.is_file() and not exe.is_symlink() and os.access(exe,os.X_OK),'Chrome app structure')
+    try:meta=plistlib.loads(info.read_bytes())
+    except (plistlib.InvalidFileException,ValueError,TypeError):raise Refuse('Chrome plist format') from None
+    need(isinstance(meta,dict) and meta.get('CFBundleIdentifier')=='com.google.Chrome' and meta.get('CFBundleShortVersionString')==CHROME_VERSION and meta.get('CFBundleVersion')==CHROME_VERSION and meta.get('CFBundleExecutable')==CHROME_EXEC,'Chrome app identity/version')
+    command('chromeSignature',['/usr/bin/codesign','--verify','--strict','--all-architectures','-R',CHROME_REQUIREMENT,app],env,stage,90)
+    command('chromeNestedSignature',['/usr/bin/codesign','--verify','--strict','--deep','--all-architectures',app],env,stage,90)
+    arches=command('chromeArchitecture',['/usr/bin/lipo','-archs',exe],env,stage,15).split()
+    need(arches in ([b'arm64'],[b'x86_64',b'arm64'],[b'arm64',b'x86_64']),'Chrome executable architecture')
+    return exe
+
+def prepare_chrome(stage,env):
+    dmg=stage/'chrome-pinned.dmg';mount=stage/'chrome-volume';dest=stage/CHROME_NAME
+    mount.mkdir(mode=0o700)
+    need(not dest.exists() and not dest.is_symlink() and not chrome_mount_state(dmg,mount,env,stage),'Chrome initial stage')
+    download_chrome(dmg)
+    try:
+        command('chromeImageAttach',[HDI,'attach','-readonly','-nobrowse','-noautoopen','-mountpoint',mount,'-plist',dmg],env,stage,45)
+        need(chrome_mount_state(dmg,mount,env,stage),'Chrome mount missing')
+        need(bool(os.statvfs(mount).f_flag & os.ST_RDONLY),'Chrome image not read-only')
+        source=mount/CHROME_NAME
+        verified_chrome(source,env,stage)
+        command('chromeCopy',['/usr/bin/ditto',source,dest],env,stage,90)
+    finally:
+        # Includes attach failure/partial attach. Only a positively matched
+        # owned mount may be detached. Any unknown cleanup is a hard failure;
+        # runner disposal is not represented as confirmed cleanup.
+        if chrome_mount_state(dmg,mount,env,stage):
+            command('chromeImageDetach',[HDI,'detach',mount],env,stage,30)
+        need(not chrome_mount_state(dmg,mount,env,stage),'Chrome image cleanup unverified')
+    return verified_chrome(dest,env,stage)
+
 def verify_formula(r):
     path=r['ruby_source_path'];need(re.fullmatch(r'Formula/[A-Za-z0-9@+_.\-/]+\.rb',path) and '..' not in path.split('/'),'formula path')
     url='https://raw.githubusercontent.com/Homebrew/homebrew-core/'+REV+'/'+urllib.parse.quote(path,safe='/'); opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -130,12 +211,12 @@ def main():
     rt=hosted();rows=locked();stage=P(tempfile.mkdtemp(prefix='cut-qa04-ci-',dir=rt));stage.chmod(0o700)
     home=stage/'home';home.mkdir(mode=0o700);cache=stage/'brewcache';cache.mkdir(mode=0o700);np=stage/'npm';np.mkdir(mode=0o700)
     node=P('/usr/local/bin/node');candidate=P(os.environ['RUNNER_TOOL_CACHE'])/'node/24.24.0/arm64/bin/node';node=candidate.resolve(strict=True);npm=node.parent/'npm'
-    need(CHROME.is_file() and os.access(CHROME,os.X_OK) and BREW.is_file() and npm.is_file(),'runner tools')
+    need(BREW.is_file() and npm.is_file(),'runner tools')
     path=':'.join([str(node.parent),str(P(sys.executable).parent),'/opt/homebrew/bin','/usr/bin','/bin','/usr/sbin','/sbin'])
     env={'PATH':path,'HOME':str(home),'TMPDIR':str(stage),'LC_ALL':'C','LANG':'C','HOMEBREW_NO_AUTO_UPDATE':'1','HOMEBREW_NO_ANALYTICS':'1','HOMEBREW_NO_INSTALL_CLEANUP':'1','HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK':'1','HOMEBREW_CACHE':str(cache),'HOMEBREW_NO_ASK':'1','HOMEBREW_NO_ENV_HINTS':'1','NPM_CONFIG_USERCONFIG':str(np/'user.npmrc'),'NPM_CONFIG_GLOBALCONFIG':str(np/'global.npmrc'),'NPM_CONFIG_CACHE':str(np/'cache'),'NPM_CONFIG_REGISTRY':'https://registry.npmjs.org','NPM_CONFIG_UPDATE_NOTIFIER':'false'}
     for n in ('user.npmrc','global.npmrc'):(np/n).write_bytes(b'')
     for n in ('package.json','package-lock.json'):(np/n).write_bytes(exact(DEPS/n,PINS[n]))
-    need(command('nodeVersion',[node,'--version'],env,stage).strip()==b'v24.24.0','node version');need(command('chromeVersion',[CHROME,'--version'],env,stage).strip().endswith(b'159.0.8154.59'),'Chrome version');command('chromeSignature',['/usr/bin/codesign','--verify','--strict',str(CHROME.parents[2])],env,stage)
+    need(command('nodeVersion',[node,'--version'],env,stage).strip()==b'v24.24.0','node version');chrome=prepare_chrome(stage,env)
     for r in rows.values():verify_formula(r)
     def info():return compare_info(rows,json.loads(command('brewMetadataOnline',[BREW,'info','--json=v2','--formula',*sorted(rows)],env,stage,90,8000000)))
     check_installed(rows,info(),True)
@@ -151,6 +232,7 @@ def main():
     # inherit the same OS network denial. Failure is never given an unrestricted retry.
     offline=lambda phase,args,cwd=stage,seconds=90,cap=2097152: command(phase,[SANDBOX,'-p',POLICY,*args],env,cwd,seconds,cap)
     offline('offlineNetworkGuard',[sys.executable,'-I','-S','-B',__file__,'--netprobe'])
+    need(offline('chromeVersion',[chrome,'--version']).strip()==('Google Chrome '+CHROME_VERSION).encode(),'Chrome version')
     offline('brewInstallOffline',[BREW,'install','--force-bottle','--formula','ffmpeg'],seconds=180)
     # Offline metadata query must not refresh its verified cache.
     check_installed(rows,compare_info(rows,json.loads(offline('brewMetadataOffline',[BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000))),False)
@@ -166,7 +248,7 @@ def main():
         source=exact(ROOT/'qa'/n,h);(originals/n).write_bytes(source);(tests/n).write_bytes(derived(n,source))
     (tests/'test_audio_meter_browser.cjs').write_bytes((ROOT/'qa/qa04_ci_launch.cjs').read_bytes())
     (tests/'qa04_ci_sessions.cjs').write_bytes((ROOT/'qa/qa04_ci_sessions.cjs').read_bytes())
-    env.update({'QA04_FIXED_STAGE':str(stage),'QA04_FIXED_APP':str(app),'CUT_STUDIO_PUPPETEER':str(np/'node_modules/puppeteer-core'),'PYTHON':sys.executable,'CHROME_PATH':str(CHROME),'FFMPEG':str(media/'ffmpeg'),'FFPROBE':str(media/'ffprobe'),'CUT_STUDIO_QA_LOOPBACK_ONLY':'1','CUT_BENCH_REPEATS':'1'})
+    env.update({'QA04_FIXED_STAGE':str(stage),'QA04_FIXED_APP':str(app),'CUT_STUDIO_PUPPETEER':str(np/'node_modules/puppeteer-core'),'PYTHON':sys.executable,'CHROME_PATH':str(chrome),'FFMPEG':str(media/'ffmpeg'),'FFPROBE':str(media/'ffprobe'),'CUT_STUDIO_QA_LOOPBACK_ONLY':'1','CUT_BENCH_REPEATS':'1'})
     for name in WITNESSES:
         # The inherited exchange assertion hardcodes /opt/homebrew/bin/ffmpeg.
         # Verify it is exactly the same selected executable, never silently substitute.

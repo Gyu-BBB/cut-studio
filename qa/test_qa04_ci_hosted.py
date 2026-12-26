@@ -1,4 +1,6 @@
 import importlib.util
+import io, os, plistlib, tempfile
+from types import SimpleNamespace
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -24,6 +26,66 @@ class Contract(unittest.TestCase):
    with self.assertRaisesRegex(m.Refuse,'^unknown command phase$'):m.command('unknown private',[],{},Path('/'))
    f.assert_not_called()
    self.assertEqual(m.command('nodeVersion',[],{},Path('/')),b'private stdout')
+ def test_chrome_download_pin(self):
+  class Response(io.BytesIO):
+   status=200
+   def geturl(self):return m.CHROME_URL
+  with tempfile.TemporaryDirectory() as tmp:
+   for i,body,length,digest,ok in [(0,b'abc','3',m.sha(b'abc'),True),(1,b'abcd','3',m.sha(b'abc'),False),(2,b'abc','3','0'*64,False),(3,b'abc','4',m.sha(b'abc'),False)]:
+    reply=Response(body);reply.headers={'Content-Length':length}
+    dest=Path(tmp)/str(i)
+    with patch.object(m,'CHROME_SIZE',3),patch.object(m,'CHROME_SHA256',digest),patch.object(m.urllib.request,'build_opener',return_value=SimpleNamespace(open=lambda *a,**kw:reply)):
+     if ok:m.download_chrome(dest);self.assertEqual(dest.read_bytes(),b'abc')
+     else:
+      with self.assertRaises(m.Refuse):m.download_chrome(dest)
+  with self.assertRaisesRegex(m.Refuse,'unexpected source redirect'):m.NoRedirect().redirect_request(None,None,None,None,None,None)
+ def test_chrome_identity_before_executable(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp);app=root/m.CHROME_NAME;folder=app/'Contents'/'MacOS';folder.mkdir(parents=True);exe=folder/m.CHROME_EXEC;exe.write_bytes(b'never run');exe.chmod(0o700)
+   info=folder.parent/'Info.plist';valid={'CFBundleIdentifier':'com.google.Chrome','CFBundleVersion':m.CHROME_VERSION,'CFBundleShortVersionString':m.CHROME_VERSION,'CFBundleExecutable':m.CHROME_EXEC}
+   for edits in ({'CFBundleIdentifier':'other'},{'CFBundleVersion':'wrong'},{'CFBundleShortVersionString':'wrong'},{'CFBundleExecutable':'other'}):
+    info.write_bytes(plistlib.dumps(valid|edits))
+    with patch.object(m,'command') as command:
+     with self.assertRaises(m.Refuse):m.verified_chrome(app,{},root)
+     command.assert_not_called()
+   info.write_bytes(plistlib.dumps(valid))
+   with patch.object(m,'command',side_effect=[b'',b'',b'arm64']) as command:
+    self.assertEqual(m.verified_chrome(app,{},root),exe)
+    phases=[c.args[0] for c in command.call_args_list];self.assertEqual(phases,['chromeSignature','chromeNestedSignature','chromeArchitecture'])
+    argv=command.call_args_list[0].args[1];self.assertIn(m.CHROME_REQUIREMENT,argv);self.assertIn('--all-architectures',argv);self.assertIn('--strict',argv);self.assertIn('EQHXZ8M8AV',m.CHROME_REQUIREMENT)
+    self.assertIn('--deep',command.call_args_list[1].args[1])
+   with patch.object(m,'command',side_effect=[m.Refuse('bad signature')]) as command:
+    with self.assertRaises(m.Refuse):m.verified_chrome(app,{},root)
+    self.assertEqual(command.call_count,1)
+   with patch.object(m,'command',side_effect=[b'',b'',b'x86_64']):
+    with self.assertRaisesRegex(m.Refuse,'Chrome executable architecture'):m.verified_chrome(app,{},root)
+ def test_chrome_mount_exact_ownership(self):
+  root=Path('/stage');dmg=root/'x.dmg';mount=root/'volume'
+  mine={'image-path':str(dmg),'system-entities':[{'dev-entry':'/dev/disk0'},{'mount-point':str(mount)}]}
+  other={'image-path':'/other.dmg','system-entities':[{'mount-point':str(mount)}]}
+  wrong={'image-path':str(dmg),'system-entities':[{'mount-point':'/other'}]}
+  for images,ismount,outcome in [([],False,False),([mine],True,True),([],True,None),([other],True,None),([wrong],True,None),([mine,other],True,None),([mine],False,None)]:
+   with patch.object(m,'command',return_value=plistlib.dumps({'images':images})),patch.object(m.os.path,'ismount',return_value=ismount):
+    if outcome is None:
+     with self.assertRaises(m.Refuse):m.chrome_mount_state(dmg,mount,{},root)
+    else:self.assertEqual(m.chrome_mount_state(dmg,mount,{},root),outcome)
+ def test_chrome_partial_attach_cleanup(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp)
+   def cmd(phase,*args):
+    if phase=='chromeImageAttach':raise m.CommandRefusal('phase=chromeImageAttach reason=nonzeroExit')
+   with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',side_effect=[False,True,False]),patch.object(m,'command',side_effect=cmd) as command,patch.object(m,'verified_chrome') as verify:
+    with self.assertRaisesRegex(m.CommandRefusal,'phase=chromeImageAttach'):m.prepare_chrome(root,{})
+    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageAttach','chromeImageDetach'])
+    verify.assert_not_called()
+ def test_chrome_copy_and_reverify(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp);dest=root/m.CHROME_NAME/'Contents'/'MacOS'/m.CHROME_EXEC
+   with patch.object(m,'download_chrome'),patch.object(m,'chrome_mount_state',side_effect=[False,True,True,False]),patch.object(m,'command') as command,patch.object(m.os,'statvfs',return_value=SimpleNamespace(f_flag=os.ST_RDONLY)),patch.object(m,'verified_chrome',side_effect=[None,dest]) as verify:
+    self.assertEqual(m.prepare_chrome(root,{}),dest)
+    self.assertEqual([c.args[0] for c in command.call_args_list],['chromeImageAttach','chromeCopy','chromeImageDetach'])
+    self.assertIn('-readonly',command.call_args_list[0].args[1]);self.assertIn('-noautoopen',command.call_args_list[0].args[1])
+    self.assertEqual([c.args[0] for c in verify.call_args_list],[root/'chrome-volume'/m.CHROME_NAME,root/m.CHROME_NAME])
  def test_policy(self):
   self.assertIn('(deny network*)',m.POLICY);self.assertIn('(remote ip "localhost:*")',m.POLICY);self.assertNotIn('192.0.2.1',m.POLICY)
  def test_versions(self):

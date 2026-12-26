@@ -6,8 +6,9 @@ never runs on a user Mac. No user assets, login credentials, secret inputs,
 artifact upload, binary redistribution, or main/release update.
 
 The official runner image's 20261215 inventory lists cached Python 3.13.17,
-Node 24.24.0 and Chrome 159.0.8154.59. The proof refuses if those exact versions
-or known paths are absent. The official Puppeteer supported-browser table
+Node 24.24.0. The proof refuses if those exact versions or known paths are absent.
+Runner-installed Chrome is deliberately unused: a prior strict signature check
+failed and no bypass or retry of that bundled app is allowed. The official Puppeteer supported-browser table
 maps 26.1.0 to Chrome 159.0.8154.59. npm lock v3 contains 25 exact registry
 package integrity hashes and zero marked install scripts; npm ci uses only
 that lock in a private home/cache with scripts/audit/fund disabled.
@@ -26,7 +27,8 @@ are accepted only if their exact installed version and poured status match;
 this is not a byte certification of previously installed runner dependencies.
 
 The network phase is limited to official source verification, pinned Homebrew
-cache provisioning and exact npm dependency installation (no scripts). After
+cache provisioning, authenticated immutable normal Chrome payload download/copy,
+and exact npm dependency installation (no scripts). After
 that, Homebrew installation from the verified cache, source package build,
 check, installation, app launch, Node/FFmpeg/Chrome workflow processes are all
 under the process-local macOS network policy: deny external networking, allow
@@ -79,3 +81,44 @@ reports use a fixed phase and reason enum only (including nonzero vs signaled
 exit, timeout, output cap, ownership failure or unverified cleanup). The raw
 error, process output, command path and environment are never printed. No
 retry is made by the proof.
+
+## Independently pinned ordinary Chrome stable distribution
+
+The hosted run 51903387513 refused the runner's bundled Chrome at
+`phase=chromeSignature reason=nonzeroExit`. No bundled-browser retry and no
+native sandbox, code-signature, quarantine or Gatekeeper bypass is allowed.
+
+Official Google updater metadata, queried using a fixed synthetic macOS/ARM64
+request for the stable app com.google.Chrome and exact target version, returned
+159.0.8154.59 (matching Puppeteer 26.1.0), size 290811689 bytes, and SHA256
+083b0fd33525dcbc5a695da315cbe83586798da6e80779547dc7a2a601da864a.
+Exact official payload URL:
+
+https://dl.google.com/release2/chrome/acsnmcfjbwohrn4nfhkyvfjnlwza_159.0.8154.59/GoogleChrome-159.0.8154.59.dmg
+
+No binary was downloaded to prepare this source. The future disposable runner
+must independently match length and SHA256, with HTTPS and no redirects.
+Only a normal full root-level Google Chrome.app is accepted; updater
+scripts/packages or unfamiliar payload layouts are not executed. Mount
+read-only at a fresh private mountpoint, confirm actual read-only filesystem,
+and copy the intact application using ditto. Both source and copied app must
+have exact plist app ID, executable and version; strict all-architectures
+Apple Developer ID validation (Google Team EQHXZ8M8AV, outer identifier
+com.google.Chrome and exact Developer ID certificate OIDs); strict deep
+all-architectures seal verification; and an ARM64 executable. No executable
+invocation before these checks or external-network denial. No changes to
+preinstalled Chrome, user Mac, xattrs or signature. Only the positively
+matched image at its exact private mountpoint may be detached, and cleanup
+must be confirmed even on a failed/partial attach. Unknown ownership or
+failed detach is refusal, not a verified cleanup receipt.
+
+Google Chrome use is subject to Google's terms; the normal browser is a
+temporary test dependency, not a distributed Cut Studio runtime. Payload
+format, actual signature, basic executable invocation, native sandbox and
+three real workflows remain unverified until the hosted proof actually runs.
+
+Official sources:
+https://chromium.googlesource.com/chromium/src/+/master/docs/updater/protocol_3_1.md
+https://chromium.googlesource.com/chromium/src/+/014ce716f91d9c223e043606d2982ff47bfaa983/chrome/updater/branding.gni
+https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/safe_browsing/incident_reporting/binary_integrity_analyzer_mac.cc
+https://support.google.com/chrome/a/answer/9915669
