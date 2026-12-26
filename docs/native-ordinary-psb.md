@@ -37,13 +37,19 @@ PNG registration. No hidden opt-in accepted. Korean/English control and
 report explicitly identify PSB v2 and visible profile. Existing native
 ordinary layers can be renamed/opacity-adjusted and saved/revalidated;
 `/api/psb/export-ordinary-exact` writes a canonical RAW PSB, not original
-compressed bytes. Existing PSD v1 and PSB legacy/nested routes are unchanged.
+compressed bytes. Only the distinct referenced ordinary raster asset IDs
+are sent by the new control (unused media remains in the project). The new
+route binds exact owner-regular registration JSON and PNG to nonblocking
+nofollow FD identity and full bytes, validates with isolated metadata,
+decodes only captured PNG bytes, and rechecks all source hashes/stamps
+before output. No legacy blocking decoder or arbitrary file path is used. Existing PSD v1 and PSB legacy/nested routes are unchanged.
 
 Pure independent small fixtures cover 3/5 ordinary layers, five compression
 combinations, implicit/explicit base alpha, independent 64-bit RAW wire
 and merged/source oracle, 26 malformed classes in preview/confirm, exact
 digest/render-free mock registration, native JSON revalidation and an
-injected canonical export. KR/EN mocked UI checks scope, replay/consent,
+canonical export from compact synthetic registered PNGs, mocked FIFO/name
+swap before read, and stale metadata/PNG refusal before response output. KR/EN mocked UI checks scope, replay/consent,
 wrong/stale responses, fixed filename and hidden refusal. No actual browser,
 native HTTP, registered user media, external SDK, Photoshop host, MCP,
 rendering/ICC fidelity or full XCH-10 completion is claimed.
