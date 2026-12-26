@@ -7,7 +7,10 @@ snapshot and explicit action; KR/EN tag dialog supports create, update,
 delete (confirmed), apply/remove one tag to multiple selected media. All
 changes use existing mutate history and revision check; tags displayed on
 asset cards. AND/OR filtering composes with existing bin folder/name filter;
-clear filter, filter state session-only, project changes reset. Native save/
+clear filter, filter state session-only, project changes reset. Selected tag and
+editable name/color reconcile atomically after delete/fallback/create, changes
+and reopened project identity; unrelated filter redraw preserves in-progress
+fields and restores checkbox focus where practical. Native save/
 reopen retains validated metadata; absent or empty remains legacy absent.
 Package import and native source relink remap tag assignments, rejecting
 collisions. Existing derived image replacements carry tags with the
