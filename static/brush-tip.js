@@ -45,6 +45,72 @@
     const y=[0,...points,100],j=Math.min(3,Math.floor(p*4)),f=p*4-j;
     return (y[j]+(y[j+1]-y[j])*f)/100;
   }
+  // Local saved-curve draft, bound to a single selected stroke and its tip.
+  // Selecting Custom is not an edit until the explicit Apply action.
+  function mountSavedCurve({select,panel,inputs,apply,getActive,canEdit,onChange,onError}){
+    let selected=null,boundTip=null,draft=false,committedCurve=null,committedPoints=null;
+    const preset=['soft','linear','firm'];
+    const values=()=>inputs.map(input=>input.valueAsNumber);
+    const equal=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+    function same(){
+      return !!selected&&getActive()===selected&&selected.tip===boundTip&&boundTip.curve===committedCurve&&
+        (committedCurve!=='custom'||equal(boundTip.curvePoints,committedPoints));
+    }
+    function refresh(){
+      const enabled=same()&&canEdit();
+      select.disabled=!enabled;
+      panel.hidden=!same()||select.value!=='custom';
+      apply.disabled=!enabled||panel.hidden;
+      for(const input of inputs)input.disabled=apply.disabled;
+    }
+    function show(stroke,discard=false){
+      if(discard||stroke!==selected||stroke?.tip!==boundTip||stroke&&!same()){
+        selected=stroke?.tip?stroke:null;boundTip=selected?.tip??null;draft=false;
+        committedCurve=boundTip?.curve??null;
+        committedPoints=committedCurve==='custom'?boundTip.curvePoints.slice():null;
+        select.value=committedCurve??'linear';
+        const seed=committedPoints??[25,50,75];
+        inputs.forEach((input,i)=>{input.value=String(seed[i]);});
+      }
+      refresh();
+    }
+    select.addEventListener('change',()=>{
+      if(!same()||!canEdit()||select.disabled)return;
+      if(select.value==='custom'){
+        draft=committedCurve!=='custom';
+        const seed=committedPoints??[25,50,75];
+        inputs.forEach((input,i)=>{input.value=String(seed[i]);});
+        refresh();return;
+      }
+      if(!preset.includes(select.value)){show(selected,true);return;}
+      // Existing preset selections still edit immediately, discarding any
+      // un-applied custom draft rather than leaking it into the native doc.
+      boundTip.curve=select.value;delete boundTip.curvePoints;
+      show(selected,true);onError(null);onChange();
+    });
+    apply.addEventListener('click',()=>{
+      if(!same()||!canEdit()||apply.disabled||select.value!=='custom'||!draft&&committedCurve!=='custom')return;
+      const points=values();
+      if(!customCurveValid(points)){onError('invalid');return;}
+      boundTip.curve='custom';boundTip.curvePoints=points.slice();
+      show(selected,true);onError(null);onChange();
+    });
+    function commitIssue(){
+      if(!selected)return getActive()?'pending':null;
+      if(!same())return 'pending';
+      if(draft){
+        if(select.value==='custom'&&!customCurveValid(values()))return 'invalid';
+        return 'pending';
+      }
+      if(select.value!==committedCurve)return 'pending';
+      if(committedCurve!=='custom')return null;
+      const points=values();
+      if(!customCurveValid(points))return 'invalid';
+      return !equal(points,committedPoints)?'pending':null;
+    }
+    show(null,true);
+    return {show,refresh,commitIssue};
+  }
   function radiusFor(s,p){
     const curved=s.tip.curve==='custom'?customCurve(s.tip.curvePoints,p):s.tip.curve==='soft'?Math.sqrt(p):s.tip.curve==='firm'?p*p:p;
     return s.width*.5*(.15+.85*curved);
@@ -83,7 +149,7 @@
       boundsPx:[minX,minY,maxX,maxY].map(rnd),minPressure:Math.min(...s.points.map(p=>p[2])),maxPressure:Math.max(...s.points.map(p=>p[2])),
       widthPx:s.width,curve:s.tip.curve,...(s.tip.curve==='custom'?{curvePoints:s.tip.curvePoints.slice()}:{}),hardness:s.tip.hardness,texture:s.tip.texture,spacing:s.tip.spacing,truncated};
   }
-  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect,movePoints,pressure,customCurveValid,customCurve});return;}
+  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect,movePoints,pressure,customCurveValid,customCurve,mountSavedCurve});return;}
   function mount(ctx){
     const cache=new Map();
     function mask(s){
@@ -131,5 +197,5 @@
     function line(s,a,b,state){return walk(s,a,b,state,dab);}
     return {start,line};
   }
-  window.CutStudioBrushTip={mount,pressure,movePoints,customCurveValid};
+  window.CutStudioBrushTip={mount,pressure,movePoints,customCurveValid,mountSavedCurve};
 })();
