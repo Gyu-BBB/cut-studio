@@ -28,7 +28,7 @@ def stage(name):
 
 
 def owned(mode,directory):
-    assert mode in ('--fixture','--standard-fixture','--standard-compressed-fixture','--serve')
+    assert mode in ('--fixture','--standard-fixture','--standard-compressed-fixture','--standard-hidden-fixture','--serve')
     assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
@@ -39,7 +39,7 @@ def owned(mode,directory):
     assert all(os.environ.get(k)==str(directory) for k in ('TMPDIR','TMP','TEMP'))
     assert Path(os.environ['HOME'])==directory/'home'
     assert Path(sys.executable).resolve(strict=True)==Path('/opt/homebrew/bin/python3').resolve(strict=True)
-    if mode in ('--fixture','--standard-fixture','--standard-compressed-fixture'):
+    if mode in ('--fixture','--standard-fixture','--standard-compressed-fixture','--standard-hidden-fixture'):
         assert os.getpid()==os.getsid(0)==os.getpgrp() and 'CUT_STUDIO_DATA' not in os.environ
     else:
         assert os.getpid()!=os.getsid(0) and os.getsid(0)==os.getpgrp()
@@ -100,7 +100,7 @@ class Api:
         assert type(port) is int and 1024<port<=65535 and port!=8768
         self.port=port
 
-    def call(self,method,route,status,body=None,*,digest=None,capacity=4,standard_order=False):
+    def call(self,method,route,status,body=None,*,digest=None,capacity=4,standard_order=False,include_hidden=False):
         headers={'X-Cut-Studio':'local'};filename='cut-studio-nested-folders.psd'
         assert type(standard_order) is bool and (not standard_order or route=='/api/psd/nested-folders' and method=='POST')
         assert route in ('/api/health','/api/save','/api/psd/nested-folders','/api/psd/export-nested-folders','/api/psd/export-folders') or re.fullmatch(r'/api/project/[0-9a-f]{32}',route)
@@ -112,6 +112,7 @@ class Api:
                 headers.update({'Content-Type':'application/octet-stream','X-PSD-Max-Layers':str(capacity),
                     'X-PSD-Project-Width':'1280','X-PSD-Project-Height':'720'})
                 if standard_order:headers['X-PSD-Standard-Layer-Order']='1'
+                if include_hidden:headers['X-PSD-Include-Hidden']='1'
                 if digest is not None:
                     assert re.fullmatch(r'[0-9a-f]{64}',digest)
                     headers.update({'X-PSD-Confirm-Loss':'1','X-PSD-Nested-Folder-Digest':digest})
@@ -119,6 +120,7 @@ class Api:
                 if route=='/api/psd/export-folders':assert status==400
                 assert type(body)is dict and digest is None
                 if body.get('standardLayerOrder') is True:filename='cut-studio-nested-folders-top-down.psd'
+                if body.get('includeHidden') is True:filename='cut-studio-nested-folders-includes-hidden.psd'
                 body=json.dumps(body,separators=(',',':')).encode()
                 headers['Content-Type']='application/json'
             else:
@@ -199,7 +201,7 @@ def pixels(w,h):
     return rows
 
 
-def merged(w,h):
+def merged(w,h,hidden=()):
     # Independently compute each region between crop edges. Within a row
     # region source colors repeat every four pixels; independent floating
     # arithmetic rounds per layer, not the product writer's integer routine.
@@ -208,7 +210,7 @@ def merged(w,h):
     def color(x,y):
         rgb=list(sample(0,x,y)[:3])
         for i,(l,t,sw,sh) in enumerate(boxes[1:],1):
-            if l<=x<l+sw and t<=y<t+sh:
+            if i not in hidden and l<=x<l+sw and t<=y<t+sh:
                 f=sample(i,x-l,y-t);a=f[3]/255*OPS[i]/255
                 rgb=[round(b*(1-a)+v*a) for b,v in zip(rgb,f)]
         return (*rgb,255)
@@ -233,10 +235,10 @@ def expanded(w,h,box,raw):
 def section(data):return struct.pack('>I',len(data))+data
 
 
-def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=False,compression=((0,0,0,0),0)):
+def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=False,compression=((0,0,0,0),0),hidden=()):
     import psd_icc
     from qa.nested_psd_compression_wire import leaf_streams,merged_stream
-    raw=pixels(w,h);boxes=bounds(w,h);rgb=merged(w,h)
+    raw=pixels(w,h);boxes=bounds(w,h);rgb=merged(w,h,hidden)
     if invalid=='wrong':rgb=bytes([rgb[0]^1])+rgb[1:]
     if invalid=='concealed':
         b=bytearray(raw[2]);b[0]=1;raw[2]=bytes(b)
@@ -244,7 +246,7 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=Fals
         # Change only the outer folder name; all source pixels remain valid.
         outer='Another outer'
     else:outer=RENAME if renamed else OUTER[0]
-    def make(name,box,data,opacity,marker=None,*,bad_leaf=None):
+    def make(name,box,data,opacity,marker=None,*,bad_leaf=None,hidden_leaf=False):
         l,t,sw,sh=box;n=name.encode('mac_roman','replace')
         labels=bytes([len(n)])+n+bytes((-(len(n)+1))%4)
         if name!=n.decode('mac_roman'):
@@ -260,8 +262,8 @@ def build(w=W,h=H,*,renamed=False,invalid=None,changed=False,standard_order=Fals
         blend=b'pass' if standard_order and marker in (1,2) else b'norm'
         if standard_order and invalid=='groupBlend' and marker==2:blend=b'mul '
         if standard_order and invalid=='groupOpacity' and marker==2:opacity=254
-        return record+b'8BIM'+blend+bytes((opacity,0,24 if marker is not None else 8,0))+section(bytes(8)+labels),b''.join(planes)
-    leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op,bad_leaf=invalid if i==2 else None) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
+        return record+b'8BIM'+blend+bytes((opacity,0,24 if marker is not None else 10 if hidden_leaf else 8,0))+section(bytes(8)+labels),b''.join(planes)
+    leaves=[make(n,b,d,255 if invalid=='opaque' and i==3 else op,bad_leaf=invalid if i==2 else None,hidden_leaf=i in hidden) for i,(n,b,d,op) in enumerate(zip(NAMES,boxes,raw,OPS))]
     def boundary():return make('Boundary',(0,0,0,0),b'',255,3)
     def folder(name,closed):return make(name,(0,0,0,0),b'',255,2 if closed else 1)
     if standard_order:
@@ -299,12 +301,12 @@ def paths(rows,renamed=False):
     return tuple(ids.values())
 
 
-def exact_pixels(media,layers,*,renamed=False):
+def exact_pixels(media,layers,*,renamed=False,hidden=()):
     from qa.test_psb_720_crop import png
     import psd_icc
     ids=[];assert len(layers)==4
-    for row,name,op,box,raw in zip(layers,NAMES,OPS,bounds(W,H),pixels(W,H),strict=True):
-        assert (row['name'],row['opacity'],row['visible'])==(name,op/255,True)
+    for i,(row,name,op,box,raw) in enumerate(zip(layers,NAMES,OPS,bounds(W,H),pixels(W,H),strict=True)):
+        assert (row['name'],row['opacity'],row['visible'])==(name,op/255,i not in hidden)
         assert tuple(row['psdRaster']['bounds'])==box
         a=row['asset'];aid=a['id'];assert ID.fullmatch(aid);ids.append(aid)
         assert a['type']=='image' and a['hasAudio'] is False and (a['width'],a['height'])==(W,H)
@@ -322,7 +324,7 @@ def project(pid,layers=None,renamed=False):
     for i,row in enumerate(layers or []):
         aid=row['asset']['id'];assets.append(dict(id=aid));tid=f'layer-{i}'
         folder_path=[{**f,'name':RENAME if renamed and f['name']==OUTER[0] else f['name']} for f in row['psdRaster']['folderPath']]
-        tracks.append(dict(id=tid,type='visual',name=row['name'],muted=False,
+        tracks.append(dict(id=tid,type='visual',name=row['name'],muted=not row.get('visible',True),
             psdRaster={'bounds':list(row['psdRaster']['bounds']),'folderPath':folder_path}))
         clips.append(dict(id=f'clip-{i}',kind='image',trackId=tid,assetId=aid,start=0,sourceIn=0,duration=4,x=.5,y=.5,scale=1,opacity=row['opacity']))
     return dict(version=1,id=pid,name='Owned nested PSD',width=W,height=H,fps=30,tracks=tracks,assets=assets,clips=clips)
@@ -340,7 +342,7 @@ def exact_graph(actual,layers,*,renamed=False):
     return paths(actual['tracks'][1:],renamed)
 
 
-def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=False,compression=((0,0,0,0),0)):
+def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=False,compression=((0,0,0,0),0),hidden=()):
     # Strict independent parser for regular records/markers/planes. For
     # authored compressed inputs compare independently encoded streams, not
     # a product decoder. Canonical export is still independently checked RAW.
@@ -364,7 +366,7 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
     encoded=[]
     for item in expected:
         if type(item)is int:
-            l,t,sw,sh=boxes[item];op=OPS[item];marker=None;flag=8;name=NAMES[item]
+            l,t,sw,sh=boxes[item];op=OPS[item];marker=None;flag=10 if item in hidden else 8;name=NAMES[item]
         else:
             l=t=sw=sh=0;op=255;flag=24
             marker={'boundary':3,'inner':2,'outer':1}[item]
@@ -400,7 +402,7 @@ def exact_export(raw,*,w=W,h=H,renamed=False,standard_order=False,input_wire=Fal
                 if type(item)is int:assert bytes(take(boxes[item][2]*boxes[item][3]))==plane_rows[item][k::4]
     assert 0<=info_end-pos<=1 and not any(take(info_end-pos))
     assert unpack('I')==(0,) and pos==end
-    rgb=merged(w,h)
+    rgb=merged(w,h,hidden)
     if compressed_input:
         compressed_merged=merged_stream(b''.join(rgb[k::4] for k in range(3)),w,h,compression[1])
         assert bytes(take(len(compressed_merged)))==compressed_merged
@@ -534,6 +536,82 @@ def standard_fixture(directory,*,compressed=False):
     print('PSD_NESTED_FOLDERS HTTP proof: '+json.dumps(STANDARD_COMPRESSED_EXPECTED if compressed else STANDARD_EXPECTED,sort_keys=True),flush=True)
 
 
+
+def hidden_fixture(directory):
+    owned('--standard-hidden-fixture',directory)
+    from seatbelt_loopback_child import loopback_ok,reserved_denied
+    from qa.guarded_psd_nested_hidden_http import EXPECTED
+    from qa.nested_psd_compression_wire import PROFILES
+    stage('policy');loopback_ok();reserved_denied()
+    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
+                   check=True,timeout=4,stdin=subprocess.DEVNULL)
+    route='/api/psd/nested-folders';out='/api/psd/export-nested-folders'
+    hidden=(2,);compression=PROFILES[-1]
+    body=build(standard_order=True,compression=compression,hidden=hidden)
+    changed=build(standard_order=True,compression=compression,hidden=hidden,changed=True)
+    pin=digest(body);assert body!=changed
+    assert exact_export(body,standard_order=True,input_wire=True,compression=compression,hidden=hidden)==len(body)
+    source=directory/'source.psd';source.write_bytes(body)
+    prior='a'*32;created='b'*32;edited='c'*32
+    data=directory/'data';data.mkdir(mode=0o700)
+    stage('server')
+    with endpoint(directory) as api:
+        assert api.get('/api/health')['ok'] is True
+        api.post('/api/save',project(prior));initial=inventory(data)
+        stage('preview')
+        for order,include in ((False,False),(True,False),(False,True)):
+            for approval in (None,pin):
+                assert api.post(route,body,422,digest=approval,standard_order=order,include_hidden=include)['report']['issues'][0]['level']=='block'
+                assert inventory(data)==initial
+        report=api.post(route,body,409,standard_order=True,include_hidden=True)
+        assert report['digest']==pin and report['report']['issues']==[dict(code='nested_hidden_exact_ready',level='notice')]
+        assert inventory(data)==initial
+        assert api.post(route,changed,422,digest=pin,standard_order=True,include_hidden=True)['report']['issues'][0]['level']=='block'
+        assert inventory(data)==initial
+        stage('native')
+        result=api.post(route,body,201,digest=pin,standard_order=True,include_hidden=True)
+        assert result['mode']=='nested-folders'
+        layers=result['layers'];ids=exact_pixels(data/'media',layers,hidden=hidden);registered=inventory(data)
+        assert set(registered)==set(initial)|{'media/'+aid+ext for aid in ids for ext in ('.png','.json')}
+        assert all(registered[k]==v for k,v in initial.items())
+        for pid,renamed in ((created,False),(edited,True)):
+            p=project(pid,layers,renamed);api.post('/api/save',p);snap=inventory(data)
+            reopened=api.get('/api/project/'+pid)['project']
+            assert exact_graph(reopened,layers,renamed=renamed)==exact_graph(p,layers,renamed=renamed)
+            assert reopened['tracks'][3]['muted'] is True and inventory(data)==snap
+        assert set(snap)==set(registered)|{'projects/'+pid+'.cutstudio.json' for pid in (created,edited)}
+        stage('reexport')
+        p=api.get('/api/project/'+edited)['project']
+        exported=api.post(out,dict(project=p,frame=1,standardLayerOrder=True,includeHidden=True))
+        assert exact_export(exported,renamed=True,standard_order=True,hidden=hidden)>0 and inventory(data)==snap
+        report=api.post(route,exported,409,standard_order=True,include_hidden=True)
+        assert report['digest']==digest(exported) and report['report']['issues']==[dict(code='nested_hidden_exact_ready',level='notice')]
+        result2=api.post(route,exported,201,digest=digest(exported),standard_order=True,include_hidden=True)
+        ids2=exact_pixels(data/'media',result2['layers'],renamed=True,hidden=hidden);assert set(ids).isdisjoint(ids2)
+        saved=inventory(data);assert set(saved)==set(snap)|{'media/'+aid+ext for aid in ids2 for ext in ('.png','.json')}
+        assert all(saved[k]==v for k,v in snap.items())
+        # Reveal the previously hidden child, retaining its original source and
+        # hierarchy. Export now uses normal standard mode; composite must change.
+        p['tracks'][3]['muted']=False
+        revealed=api.post(out,dict(project=p,frame=1,standardLayerOrder=True))
+        assert exact_export(revealed,renamed=True,standard_order=True)>0
+        assert revealed[-3*W*H:]!=exported[-3*W*H:] and inventory(data)==saved
+        p['tracks'][3]['muted']=True
+        stage('refusals')
+        for extra in ({},{'standardLayerOrder':True},{'includeHidden':True},
+                      {'standardLayerOrder':True,'includeHidden':False},{'standardLayerOrder':True,'includeHidden':1}):
+            assert api.post(out,dict(project=p,frame=1,**extra),400)['error'] and inventory(data)==saved
+        for invalid,hidden_set in (('wrong',hidden),('concealed',hidden),('groupOpacity',hidden),
+                                    ('unclosed',hidden),(None,()),(None,(1,2))):
+            malformed=build(standard_order=True,hidden=hidden_set,invalid=invalid)
+            for approval in (None,digest(malformed)):
+                denied=api.post(route,malformed,422,digest=approval,standard_order=True,include_hidden=True)
+                assert denied['report']['issues'][0]['level']=='block' and inventory(data)==saved
+        assert exact_pixels(data/'media',layers,hidden=hidden)==ids
+        assert source.read_bytes()==body and digest(source.read_bytes())==pin and inventory(data)==saved
+    stage('cleanup');stage('accepted')
+    print('PSD_NESTED_FOLDERS HTTP proof: '+json.dumps(EXPECTED,sort_keys=True),flush=True)
+
 def fixture(directory):
     owned('--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
@@ -612,5 +690,6 @@ if __name__=='__main__':
     if mode=='--fixture':fixture(directory)
     elif mode=='--standard-fixture':standard_fixture(directory)
     elif mode=='--standard-compressed-fixture':standard_fixture(directory,compressed=True)
+    elif mode=='--standard-hidden-fixture':hidden_fixture(directory)
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)
