@@ -42,11 +42,17 @@ exact cached CPython 3.13.17, checkout action commit
 `persist-credentials: false`, no user Mac runtime/access, exact unique proof
 branch push-only trigger, no PR/fork/cloud secrets input or untrusted event
 parameters. No actual execution here. Use a distinctive branch-specific job
-with timeout at most 20 minutes and concurrency max one. Disable cache and
-all artifacts. Owner-private disposable runner scratch (0700; files0600),
+with a workflow concurrency group and fixed five groups of two cases each,
+maximum two matrix jobs in parallel, 15-minute timeout per job, and 480-second
+online deadline per group. Disable cache and all artifacts. Owner-private disposable runner scratch (0700; files0600),
 env empty except minimal trusted PATH/HOME/TMPDIR/locale. No user home data,
-no inherited credentials or broad network from decoder; cleanup on terminal
-success and failure. Runner termination remains external disposal boundary.
+no inherited credentials or broad network from decoder. On normal admission
+case refusal and normal evaluation completion, verified case files are
+removed within the exact private case directory; normal evaluation verifies
+its data directory is empty. Fatal exceptions/cancellation may bypass that
+cleanup: no verified deletion in those cases beyond the disposable runner
+environment teardown. Wheel/venv remain private to the disposable job and
+are not uploaded or cached.
 
 Official PyPI JSON metadata fetched read-only at
 <https://pypi.org/pypi/pillow/12.2.0/json>. Selected binary (not downloaded):
@@ -133,7 +139,8 @@ rights if feasible; if sandbox unavailable, stop.
    attribution, fixed decoder description, boolean false nativeMac/FFmpeg/
    canonicalOrigin/visibility/occlusion/UI/MCP/continuousTracking/fullMSK05.
    No artifact uploads, no network on evaluation step, no media retention,
-   exact scoped scratch deletion; job log failure contains only allowlisted
+   exact normal case-file cleanup, not a fatal/cancellation cleanup guarantee;
+   job log failure contains only allowlisted
    stage/reason, never traceback/path/URL/query or decoded values. No app
    release or workbook completion solely for a successful diagnostic.
 
