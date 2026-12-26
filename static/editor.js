@@ -3641,6 +3641,18 @@
     const abrError=()=>message('지원되는 ABR 6.2 비트맵 브러시가 없어요. 회전·텍스처·다이내믹스 설정은 가져오지 않아요.',
       'No supported ABR 6.2 bitmap brushes were found. Rotation, texture and dynamics are not imported.');
     let strokes=[], current=null, tipState=null, pointer=null, pointCount=0, pending=false, openedTime=0, openedProject=null, editId=null;
+    const newCurve=$('paint-pressure'),newCurvePanel=$('paint-new-curve-points');
+    const newCurveInputs=[25,50,75].map(p=>$('paint-new-curve-'+p));
+    const savedCurvePanel=$('paint-saved-curve-points'),savedCurveApply=$('paint-saved-curve-apply');
+    const savedCurveInputs=[25,50,75].map(p=>$('paint-saved-curve-'+p));
+    const curveValues=inputs=>inputs.map(input=>input.valueAsNumber);
+    const curveError=()=>tr('필압 반응은 0~100 정수 세 개를 낮은 값부터 순서대로 입력하세요.');
+    const curveValid=points=>window.CutStudioBrushTip.customCurveValid(points);
+    function showNewCurve(){
+      newCurvePanel.hidden=newCurve.value!=='custom';
+      for(const input of newCurveInputs)input.disabled=pending||!!current||newCurvePanel.hidden;
+    }
+    newCurve.addEventListener('change',()=>{if(!pending&&!current)showNewCurve();});
     let editedTip=null;
     const savedPanel=$('paint-saved-tip'), savedFields={
       curve:$('paint-saved-curve'),hardness:$('paint-saved-hardness'),
@@ -3648,11 +3660,13 @@
     };
     function showSavedTip(){
       const index=strokes.indexOf(editedTip);
-      if(index<0||!editedTip?.tip){editedTip=null;savedPanel.hidden=true;return;}
+      if(index<0||!editedTip?.tip){editedTip=null;savedPanel.hidden=true;savedCurvePanel.hidden=true;return;}
       const tip=editedTip.tip;
       savedPanel.hidden=false;
       $('paint-saved-tip-heading').textContent=tr('저장된 획 {0} 설정',index+1);
       $('paint-saved-tip-note').hidden=!tip.bitmap;
+      savedCurvePanel.hidden=tip.curve!=='custom';
+      if(tip.curve==='custom')savedCurveInputs.forEach((input,i)=>{input.value=String(tip.curvePoints[i]);});
       for(const [key,input] of Object.entries(savedFields)){
         input.value=String(key==='hardness'||key==='spacing'?Math.round(tip[key]*10000)/100:tip[key]);
       }
@@ -3661,9 +3675,14 @@
       if(!editedTip||!strokes.includes(editedTip)||pending||current||input.disabled)return;
       const tip=editedTip.tip;
       if(key==='curve'||key==='texture'){
-        const options=key==='curve'?['soft','linear','firm']:['smooth','grain'];
+        const options=key==='curve'?['soft','linear','firm','custom']:['smooth','grain'];
         if(!options.includes(input.value)){showSavedTip();return;}
+        if(key==='curve'){
+          if(input.value==='custom'&&tip.curve!=='custom')tip.curvePoints=[25,50,75];
+          else if(input.value!=='custom')delete tip.curvePoints;
+        }
         tip[key]=input.value;
+        if(key==='curve')showSavedTip();
       }else{
         if(!Number.isFinite(input.valueAsNumber)){showSavedTip();return;}
         tip[key]=Math.round(limit(input.valueAsNumber,key==='spacing'?5:0,100))/100;
@@ -3671,7 +3690,16 @@
       }
       redraw();
     });
+    savedCurveApply.addEventListener('click',()=>{
+      if(!editedTip||!strokes.includes(editedTip)||pending||current||savedCurveApply.disabled||editedTip.tip.curve!=='custom')return;
+      const points=curveValues(savedCurveInputs);
+      if(!curveValid(points)){status.textContent=curveError();return;}
+      editedTip.tip.curvePoints=points.slice();status.textContent='';redraw();
+    });
     const update=()=>{
+      newCurve.disabled=pending||!!current;showNewCurve();
+      savedCurveApply.disabled=pending||!!current||!editedTip||editedTip.tip.curve!=='custom';
+      for(const input of savedCurveInputs)input.disabled=savedCurveApply.disabled;
       undoStroke.disabled=pending||!!current||!strokes.length;
       add.disabled=pending||!!current||(!editId&&!strokes.some(s=>!s.erase));
       $('paint-close').disabled=pending;
@@ -3808,6 +3836,11 @@
       const coord=point(e);
       const numeric=(id,fallback,min,max)=>Number(limit(Number.isFinite($(id).valueAsNumber)?$(id).valueAsNumber:fallback,min,max).toFixed(0))/100;
       const tip={curve:$('paint-pressure').value,hardness:numeric('paint-hardness',100,0,100),texture:$('paint-texture').value,spacing:numeric('paint-spacing',15,5,100)};
+      if(tip.curve==='custom'){
+        const points=curveValues(newCurveInputs);
+        if(!curveValid(points)){status.textContent=curveError();return;}
+        tip.curvePoints=points.slice();status.textContent='';
+      }
       if(bitmapTip){
         const bytes=strokes.reduce((sum,s)=>sum+(s.tip?.bitmap?.alpha.length??0),bitmapTip.bitmap.alpha.length);
         if(bytes>abr.MAX_NATIVE_TIP_BYTES){status.textContent=message('이 레이어의 비트맵 브러시 저장 한도에 도달했어요.','This layer reached its bitmap brush storage limit.');return;}
@@ -3832,6 +3865,13 @@
     undoStroke.addEventListener('click',()=>{if(!pending&&!current){strokes.pop();redraw();strokeList();}});
     add.addEventListener('click',async()=>{
       if(add.disabled||pending||current||project.id!==openedProject)return;
+      if(editedTip?.tip.curve==='custom'){
+        const points=curveValues(savedCurveInputs);
+        if(!curveValid(points)){status.textContent=curveError();return;}
+        if(points.some((v,i)=>v!==editedTip.tip.curvePoints[i])){
+          status.textContent=tr('먼저 획에 곡선을 적용하세요.');return;
+        }
+      }
       const editing=editId&&project.clips.find(c=>c.id===editId);
       const track=editing?project.tracks.find(t=>t.id===editing.trackId&&!t.locked):
           [...project.tracks].reverse().find(t=>t.type==='visual'&&t.role!=='caption'&&!t.muted&&!t.locked)

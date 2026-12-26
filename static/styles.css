@@ -501,3 +501,7 @@
 }
 
 .asset-card:has(.hardware-proxy-asset){grid-template-columns:auto minmax(0,1fr) auto auto auto}.asset-card:has(.hardware-proxy-asset):has(.proxy-batch-pick){grid-template-columns:auto minmax(0,1fr) auto auto auto auto}.hardware-proxy-asset{min-width:22px;min-height:22px;padding:1px 3px;font-size:10px}.hardware-proxy-asset[aria-pressed="true"]{color:var(--accent)}
+
+.paint-curve-points{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 9px;min-width:0;border:1px solid var(--border,#393440)}
+.paint-curve-points legend,.paint-curve-points p{font-size:11px}
+.paint-curve-points p{flex-basis:100%}

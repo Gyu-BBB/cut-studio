@@ -2,7 +2,7 @@
 import json,subprocess
 from pathlib import Path
 from typing import Annotated,Literal
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 from pydantic import Field, TypeAdapter
 from brush_strokes import normalize
 from clip_opacity_edit import ordinary_visual_error
@@ -31,7 +31,8 @@ class BrushGeometry(TypedDict):
     minPressure:Float
     maxPressure:Float
     widthPx:Float
-    curve:Literal['soft','linear','firm']
+    curve:Literal['soft','linear','firm','custom']
+    curvePoints:NotRequired[Annotated[list[Annotated[int,Field(strict=True,ge=0,le=100)]],Field(min_length=3,max_length=3)]]
     hardness:Float
     texture:Literal['smooth','grain']
     spacing:Float
@@ -71,7 +72,9 @@ def geometry(store,pid,cid,tid,num,rev):
         proc=subprocess.run([NODE,str(Path(__file__).resolve().parent/'native'/'brush-pressure.cjs')],input=json.dumps(s).encode(),
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True,env={'LANG':'en_US.UTF-8','PATH':'/usr/bin:/bin'})
         if not 0<len(proc.stdout)<=8192:raise ValueError()
-        return TypeAdapter(BrushGeometry).validate_python(json.loads(proc.stdout))
+        result=TypeAdapter(BrushGeometry).validate_python(json.loads(proc.stdout))
+        if result['curve']!=s['tip']['curve'] or result.get('curvePoints')!=s['tip'].get('curvePoints'):raise ValueError()
+        return result
     except (ValueError,OSError,subprocess.SubprocessError):raise ReadFault('BRUSH_PRESSURE_GEOMETRY_UNAVAILABLE') from None
 
 class ApprovedBrushPressureStore(ProjectStore):

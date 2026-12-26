@@ -516,7 +516,14 @@
     <button id="paint-undo" type="button">획 실행 취소</button>
   </div>
   <div id="paint-tip-tools">
-    <label>필압 곡선<select id="paint-pressure"><option value="linear">선형</option><option value="soft">부드러움</option><option value="firm">단단함</option></select></label>
+    <label>필압 곡선<select id="paint-pressure"><option value="linear">선형</option><option value="soft">부드러움</option><option value="firm">단단함</option><option value="custom">사용자 지정</option></select></label>
+    <fieldset id="paint-new-curve-points" class="paint-curve-points" hidden>
+      <legend>필압별 반응 (%)</legend>
+      <label>입력 25%<input type="number" id="paint-new-curve-25" min="0" max="100" step="1" value="25"></label>
+      <label>입력 50%<input type="number" id="paint-new-curve-50" min="0" max="100" step="1" value="50"></label>
+      <label>입력 75%<input type="number" id="paint-new-curve-75" min="0" max="100" step="1" value="75"></label>
+      <p>0·100% 끝점은 고정되며 최소 브러시 반경은 유지돼요.</p>
+    </fieldset>
     <label>브러시 경도 (%)<input type="number" id="paint-hardness" min="0" max="100" step="1" value="100"></label>
     <label>알파 텍스처<select id="paint-texture"><option value="smooth">매끈함</option><option value="grain">입자</option></select></label>
     <label>브러시 간격 (%)<input type="number" id="paint-spacing" min="5" max="100" step="1" value="15"></label>
@@ -530,7 +537,15 @@
   <fieldset id="paint-saved-tip" hidden>
     <legend id="paint-saved-tip-heading">저장된 획 설정</legend>
     <div class="paint-saved-tip-fields">
-      <label>필압 곡선<select id="paint-saved-curve"><option value="linear">선형</option><option value="soft">부드러움</option><option value="firm">단단함</option></select></label>
+      <label>필압 곡선<select id="paint-saved-curve"><option value="linear">선형</option><option value="soft">부드러움</option><option value="firm">단단함</option><option value="custom">사용자 지정</option></select></label>
+      <fieldset id="paint-saved-curve-points" class="paint-curve-points" hidden>
+        <legend>필압별 반응 (%)</legend>
+        <label>입력 25%<input type="number" id="paint-saved-curve-25" min="0" max="100" step="1"></label>
+        <label>입력 50%<input type="number" id="paint-saved-curve-50" min="0" max="100" step="1"></label>
+        <label>입력 75%<input type="number" id="paint-saved-curve-75" min="0" max="100" step="1"></label>
+        <button type="button" id="paint-saved-curve-apply">획에 곡선 적용</button>
+        <p>0·100% 끝점은 고정되며 최소 브러시 반경은 유지돼요.</p>
+      </fieldset>
       <label>브러시 경도 (%)<input type="number" id="paint-saved-hardness" min="0" max="100" step="1"></label>
       <label>알파 텍스처<select id="paint-saved-texture"><option value="smooth">매끈함</option><option value="grain">입자</option></select></label>
       <label>브러시 간격 (%)<input type="number" id="paint-saved-spacing" min="5" max="100" step="1"></label>
