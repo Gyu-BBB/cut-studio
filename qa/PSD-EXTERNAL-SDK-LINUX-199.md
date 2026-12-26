@@ -36,3 +36,30 @@ Run 51915119477/job 160509100060, exact previous commit fadcd61ee65e40b89183bb5f
 Independent grammar arithmetic and the exact product bytes identify the defect: old PlLd raw payload is 479 bytes and SoLd is 1247 bytes. The old writer declares these odd lengths and puts a zero *outside* each declared payload. The parser reads layer tagged blocks by the declared payload length without external padding, then sees the leading zero before the next 8BIM: the observed signature exactly. With PlLd present but SoLd unread, its smart-object ID is absent and the global linked record cannot be matched. The [official Adobe additional layer information framing](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) requires an even length; the independent [layer record reader/writer](https://psd-tools.readthedocs.io/en/latest/_modules/psd_tools/psd/layer_and_mask.html), [tagged-block writer](https://psd-tools.readthedocs.io/en/latest/_modules/psd_tools/psd/tagged_blocks.html), [linked-layer framing](https://psd-tools.readthedocs.io/en/latest/_modules/psd_tools/psd/linked_layer.html), and [smart lookup](https://psd-tools.readthedocs.io/en/latest/_modules/psd_tools/api/smart_object.html) establish the precise independent framing and lookup behavior.
 
 Feature commit 9b5a1376990bb0ef6c4735a99ae52cbd645c51b5 includes the zero alignment bytes *inside* the PlLd and SoLd declared payloads (480 and 1248 bytes). The linked-item 64-bit size stays raw and exact; up to three zero alignment bytes after the item are contained in the enclosing lnk2 payload. Outer lnk2 is 4-byte-aligned. Existing reader is unchanged and accepts previous old authored files as before. No change to PNG, pixel planes, alpha, IDs, descriptor fields, strict rejection policy or independent external oracle. Pure byte-wire tests prove old signature misalignment, canonical adjacent signature, exact raw/padded payload contents, old/new opaque and binary-alpha reader equivalence, all four inner-padding lengths and refusal of changed nonzero padding and existing malformed variants. The independent local expected-byte oracle now specifically requires canonical padded export while retaining legacy input as its reference. The exact product writer hash is updated in the CI closure; every other source pin, all kernel/OCI/SDK and external witness code is unchanged. No actual parser rerun or host compatibility acceptance was performed for this source-only correction.
+
+## Explicit bottom-first pair source correction (held)
+
+The actual later independent parser discovered a second, separate product
+wire issue: the legacy ordinary writer reverses native bottom-up layers and
+emits top-first records while pinned psd-tools 1.29.0 traverses the decoded
+record order bottom-to-top, painting later records above earlier records.
+Do not alter the independent oracle's `[base, top]` order or silently change
+the historical default. Product candidate `84c4694aa145cec7f4c37cbd6a9f9fb706c57a1b`
+adds the explicitly named `bottom-first-pair-v1` native import/export API.
+Only exact full-canvas normal opaque base plus opaque/binary upper, optionally
+with exact embedded smart PNG. Legacy writer and readers are unchanged;
+source indexes are returned by import. See `docs/PSD-bottom-first-pair.md`.
+
+This separate branch extends the *same* pinned dependency set and kernel
+confinement without new wheels or permissions. The independent external
+oracle retains `[Proof base, Proof top]`, original per-plane bytes and
+embedded PNG checks, uses contrasting base/upper fields, and checks four
+explicit pair exports (ordinary/smart crossed with opaque/binary upper).
+In addition to the cached merged preview equality, every pair must match an
+independent source-over reference through `doc.composite(ignore_preview=True,
+apply_icc=False)`. This is independent composition of cached smart raster
+planes, not a dynamic embedded source rerender or Photoshop host test. The
+original two single-smart proofs remain unchanged. No SDK or product CI
+execution has yet occurred on this candidate. If the already pinned SDK
+cannot composite under the same guard/dependency set, record the refusal;
+no extra dependencies or guard relaxation is authorized by this source edit.

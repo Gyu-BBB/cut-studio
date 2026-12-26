@@ -57,7 +57,7 @@ def main():
     for module,version in ((numpy,'2.5.5'),(PIL,'13.0.0'),(psd_tools,'1.29.0')):
         need(module.__version__==version and Path(module.__file__).is_relative_to(SDK))
     need(Path(attrs.__file__).is_relative_to(SDK))
-    import psd_icc,psd_smart_exact,psd_export_layers
+    import psd_icc,psd_smart_exact,psd_bottom_first_pair
     # Independent LittleCMS-generated sRGB fixture, bound to all exact bytes
     # within this run. Apple profile not accessed, cloned or redistributed.
     # Only test provider is injected; production writer logic is unmodified.
@@ -78,11 +78,31 @@ def main():
         transparencies.append(raw[3::4].count(0));smart_count+=1
     need(transparencies==[12,0])
     base,top=pixel('opaque'),pixel('top')
-    out=io.BytesIO();psd_export_layers.encode(out,W,H,memoryview(top),[('Proof base',memoryview(base)),('Proof top',memoryview(top))],profile=profile)
-    doc=read_doc(PSDImage,Resource,out.getvalue(),profile);need(doc.channels==3 and len(doc)==2)
-    need([l.name for l in doc]==['Proof base','Proof top'])
-    exact_layer(doc[0],base,'Proof base');exact_layer(doc[1],top,'Proof top')
-    need(all(l.kind=='pixel' for l in doc));exact_image(doc.topil(apply_icc=False),top,rgba=False)
+    binary=bytes(v for i in range(W*H) for v in ((0,0,0,0) if i%4==0 else top[i*4:i*4+4]))
+    need(base!=top and binary[3::4].count(0)==12)
+    pairs=[]
+    for upper,smart in ((top,False),(binary,False),(top,True),(binary,True)):
+        expected=bytes(v for i in range(W*H) for v in (upper[4*i:4*i+4] if upper[4*i+3]==255 else base[4*i:4*i+4]))
+        source=png(upper,profile) if smart else None
+        data=psd_bottom_first_pair.write(W,H,'Proof base',base,'Proof top',upper,source)
+        doc=read_doc(PSDImage,Resource,data,profile);need(doc.channels==3 and len(doc)==2)
+        # Original independent public oracle, unchanged order and plane identity.
+        need([l.name for l in doc]==['Proof base','Proof top'])
+        exact_layer(doc[0],base,'Proof base');exact_layer(doc[1],upper,'Proof top')
+        need(doc[0].kind=='pixel' and doc[1].kind==('smartobject' if smart else 'pixel'))
+        if smart:
+            linked=doc[1].smart_object;need(linked.kind=='data' and linked.filename=='Embedded.png' and linked.data==source)
+            with Image.open(io.BytesIO(linked.data)) as im:
+                need(im.format=='PNG' and im.info.get('icc_profile')==profile);exact_image(im,upper)
+        exact_image(doc.topil(apply_icc=False),expected,rgba=False)
+        # Explicitly force independent SDK layer compositing; do NOT use
+        # the cached merged preview for this assertion. Smart cache only,
+        # no dynamic embedded document rerender claim.
+        recomposed=doc.composite(ignore_preview=True,apply_icc=False)
+        need(recomposed is not None and recomposed.mode in ('RGB','RGBA'))
+        exact_image(recomposed.convert('RGBA'),expected)
+        pairs.append((smart,upper[3::4].count(0)))
+    need(pairs==[(False,0),(False,12),(True,0),(True,12)])
     need(not list(SCRATCH.iterdir()))
-    print(json.dumps({'schema':'cut-studio.external-psd-fixed-proof.v1','guard':guard,'sdkVersion':psd_tools.__version__,'wheelFiles':file_count,'nativeELF':native_count,'smartSources':smart_count,'binaryAlphaPixels':12,'embeddedPngExact':True,'cachedPlanesExact':True,'mergedPixelsExact':True,'ordinaryLayers':2,'syntheticIccSha256':sha(profile),'syntheticProfileOnly':True,'photoshopHostVerified':False,'macProfileVerified':False,'colorFidelityVerified':False,'smartRerenderVerified':False,'httpVerified':False,'mcpVerified':False,'qaCompleted':False},sort_keys=True))
+    print(json.dumps({'schema':'cut-studio.external-psd-fixed-proof.v1','guard':guard,'sdkVersion':psd_tools.__version__,'wheelFiles':file_count,'nativeELF':native_count,'smartSources':smart_count,'binaryAlphaPixels':12,'embeddedPngExact':True,'cachedPlanesExact':True,'mergedPixelsExact':True,'ordinaryLayers':2,'bottomFirstPairs':4,'forcedLayerRecomposeExact':True,'smartPairEmbeddedExact':True,'syntheticIccSha256':sha(profile),'syntheticProfileOnly':True,'photoshopHostVerified':False,'macProfileVerified':False,'colorFidelityVerified':False,'smartRerenderVerified':False,'httpVerified':False,'mcpVerified':False,'qaCompleted':False},sort_keys=True))
 if __name__=='__main__':main()

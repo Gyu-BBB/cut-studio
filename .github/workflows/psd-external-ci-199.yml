@@ -1,7 +1,7 @@
 name: Fixed external PSD SDK proof
 on:
   push:
-    branches: [feature/psd-external-ci-199]
+    branches: [feature/psd-bottom-first-pair-202]
 permissions:
   contents: read
 jobs:

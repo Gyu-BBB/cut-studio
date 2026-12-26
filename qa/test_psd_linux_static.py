@@ -8,7 +8,7 @@ import psd_linux_stage as stage
 from psd_linux_product_pins import PINS
 class Static(unittest.TestCase):
     def test_module_pins(self):
-        self.assertEqual(len(PINS),16)
+        self.assertEqual(len(PINS),17)
         for n,pin in PINS.items():self.assertEqual(hashlib.sha256((ROOT.parent/n).read_bytes()).hexdigest(),pin)
     def test_elf_closure(self):
         self.assertTrue(closure({'numpy/core/test.so':(('libm.so.6','libowned.so.1'),('$ORIGIN/../../numpy.libs',),()),'numpy.libs/libowned.so.1':(('libc.so.6',),(),('libowned.so.1',))}))
