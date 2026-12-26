@@ -35,6 +35,7 @@ import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, out
 import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
+import project_authored_metadata
 from motion import linear_endpoint_motion, normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES, animated_soft_focus_filter, MAX_SOFT_FOCUS_PIXEL_FRAMES
 
@@ -65,7 +66,7 @@ import aaf_export
 import aaf_relink
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, SUPPORTED_EFFECTS, effect_findings
 
-UI_ASSETS = {'pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'project-authored-metadata.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
@@ -1193,6 +1194,9 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if 'projectMetadata' in d:
+        authored=project_authored_metadata.normalize(d['projectMetadata'])
+        if authored:result['projectMetadata']=authored
     if 'aafReferenceBinding' in d:
         identity=aaf_export.reference_binding(d['aafReferenceBinding'],assets)
         if identity:result['aafReferenceBinding']=identity
@@ -1280,6 +1284,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        project_authored_metadata.require_standard(project,isolated=isolated_assets is not None and export_format in project_authored_metadata.MOV_FORMATS)
+        authored_args=project_authored_metadata.mux_args(project,export_format)
         audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
         if encoding_plan is not None:
             encode_policy.require_h264_scope(project,encoding_plan.policy,export_format,output_fps=output_fps,
@@ -1978,7 +1984,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     args+=['-map','[masterout]','-t',f'{effective:.6f}',*audio_stems.MASTER_CODEC,str(temp/audio_stems.MASTER_FILENAME)]
             else:
                 args+=['-map','[outa]','-t',f'{effective:.6f}',
-                       *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,*output_cadence.container_args(output_fps),str(result)]
+                       *([] if audio_only else ['-r',str(output_fps or fps)]),*codec_args,*output_cadence.container_args(output_fps),*authored_args,str(result)]
             with (temp/'ffmpeg.log').open('w+b') as log, subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True) as proc:
                 with LOCK:
                     already_cancelled=TASKS[token]['state']=='cancelled'
@@ -2051,8 +2057,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         return log_tail
                     normalized=temp/('normalized'+extension)
                     loudness_export.apply(executable,result,normalized,loudness_target,loudness_peak,loudness_stage,
-                                          aac_kbps=(rates[1] or 192) if rates else 192)
+                                          aac_kbps=(rates[1] or 192) if rates else 192,
+                                          **({'authored_project':project} if authored_args else {}))
                     result=normalized
+                if authored_args:
+                    observed=run_staged_reader(token,project_authored_metadata.probe_args(FFPROBE,result),5,False,project_authored_metadata.VERIFY)
+                    if observed is None:return
+                    project_authored_metadata.verify(observed,project)
                 if private_result is not None:
                     # A controlled file in the caller's private staging directory.
                     # The caller publishes separately through its pinned output fd.
@@ -3736,6 +3747,7 @@ class Handler(BaseHTTPRequestHandler):
                         write_json(path,d)
                     return self.payload(200,{'project':d})
                 export_format=request.get('exportFormat','mp4')
+                if self.path=='/api/nested-native/render':project_authored_metadata.require_standard(d,special=True)
                 # Special preset lanes below never reinterpret an explicit H.264 hardware request.
                 if request.get('encodeAcceleration')==encode_policy.H264_POLICY and (
                         export_format!='mp4' or self.path not in ('/api/render','/api/render-range')):
@@ -3752,6 +3764,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
                 if export_format in (rec709_trim_crop.PRESET,rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET,hdr10_trim.PRESET,hdr10_cuts.PRESET,hdr10_crop.PRESET):
+                    project_authored_metadata.require_standard(d,special=True)
                     lane={rec709_trim_crop.PRESET:rec709_trim_crop,rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy,hdr10_trim.PRESET:hdr10_trim,hdr10_cuts.PRESET:hdr10_cuts,hdr10_crop.PRESET:hdr10_crop}[export_format]
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:

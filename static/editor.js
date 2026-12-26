@@ -3271,6 +3271,8 @@
     loadProject(createProject(String(frm.get('name')||'').trim()||tr('새 프로젝트'),size[0]||1920,size[1]||1080,Number(frm.get('fps'))||30));
     changed('new_project_created');updateTitle();$('new-overlay')?.close();notify('새 프로젝트를 만들었어요.');
   });
+  window.CutStudioProjectAuthoredMetadata.mount({get:()=>({id:project.id,revision,metadata:project.projectMetadata??{}}),
+    apply:metadata=>mutate(()=>{if(Object.keys(metadata).length)project.projectMetadata=metadata;else delete project.projectMetadata;}),notify});
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
   button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
