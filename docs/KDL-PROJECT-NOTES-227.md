@@ -16,7 +16,9 @@ time links, jump to saved frame even after a timeline shortened (within
 ordinary cap), create plain timeline marker using one selected saved phrase
 (or first line), reject incompatible marker label rather than silently
 alter it; existing marker bounds/label policy reused. Changes use existing
-undo, dirty/revision/recovery, save/reopen mechanisms. Read-only
+undo, dirty/revision/recovery, save/reopen mechanisms. While the note dialog
+is open, uncommitted note draft or pending edit triggers the existing browser
+close/reload warning (boolean only; draft is not persisted or disclosed). Read-only
 /api/project-notes/plan receives only bounded explicit notes/marker IDs/fps/edit,
 takes no path or project ID, never writes storage. Web commits use the same
 pure project_notes.plan and reject stale project/revision. Future MCP must

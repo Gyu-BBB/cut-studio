@@ -3002,7 +3002,7 @@
       row.append(name,jump,change,del);list.append(row);
     }
   }
-  window.CutStudioProjectNotes.mount({
+  const projectNotesUi=window.CutStudioProjectNotes.mount({
     getProject:()=>project,getRevision:()=>revision,currentFrame:()=>frameCount(playhead),
     stop,jump:at=>{stop();setTime(at/project.fps);},
     plan:request=>json('/api/project-notes/plan',request),
@@ -3973,7 +3973,7 @@
     });
   })();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft();});
-  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();const unsaved=dirtyGuard.warningRequired(dirty);if(!unsaved&&!renderQueue.jobs.some(window.CutStudioRenderQueue.active))return;if(unsaved)flushDraft();ev.preventDefault();ev.returnValue='';});
+  window.addEventListener('beforeunload',ev=>{commitFocusedInlineEdit();const unsaved=dirtyGuard.warningRequired(dirty);if(!unsaved&&!projectNotesUi?.warningRequired()&&!renderQueue.jobs.some(window.CutStudioRenderQueue.active))return;if(unsaved)flushDraft();ev.preventDefault();ev.returnValue='';});
   window.addEventListener('resize',()=>{renderTimeline();syncAndDraw(true);});
   window.addEventListener('cutstudio:language',()=>{
     inspector = mountInspector();
