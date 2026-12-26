@@ -32,6 +32,10 @@ EXPECTED={'nativePreviewReadOnly':True,'nativeSaveReopen':True,'nativeProjectExp
           'syntheticStillsOnly':True,'browserVerified':False,'renderVerified':False,'adobeHostVerified':False,'mcpVerified':False}
 
 
+# Separate proof schema; never promote the historical opaque lane to binary.
+BINARY_EXPECTED={k:v for k,v in EXPECTED.items() if k!="storedMergedRgbExact"}
+BINARY_EXPECTED.update(storedMergedRgbaExact=57600,binaryAlphaSource=True,
+                       invalidBinaryPreviewRefused=11,invalidBinaryConfirmedRefused=11)
 def unique(pairs):
     d={}
     for k,v in pairs:
@@ -40,8 +44,8 @@ def unique(pairs):
     return d
 
 
-def diagnostic(log):
-    expected=EXPECTED
+def diagnostic(log,*,binary_alpha=False):
+    expected=BINARY_EXPECTED if binary_alpha else EXPECTED
     expected_stages=STAGES
     stages=[];valid=True;proof=None;mismatch=None
     for line in log.splitlines():
@@ -80,8 +84,8 @@ def environment(owned):
             'PYTHONDONTWRITEBYTECODE':'1'}
 
 
-def command(owned):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_smart_exact_http_fixture.py'),'--fixture',str(owned)]
+def command(owned,*,binary_alpha=False):
+    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_smart_exact_http_fixture.py'),'--binary-fixture' if binary_alpha else '--fixture',str(owned)]
 
 
 def quiet():
@@ -147,8 +151,8 @@ def checkpoint(scratch,owned,phase,child=None):
     except ValueError:raise runner.Blocked(phase,runner.guard.violated_field(sample,phase=='before-start'),sample) from None
 
 
-def run(scratch,owned):
-    report={'stage':'native-psd-smart-exact-http-only',
+def run(scratch,owned,*,binary_alpha=False):
+    report={'stage':'native-psd-smart-binary-alpha-http-only' if binary_alpha else 'native-psd-smart-exact-http-only',
             'status':'notStarted','guardEvidence':None,'fixtureExit':None,'stageEvidence':None,
             'ownedGroupGone':True,'ownedTempMarkerAbsent':True,'preCleanupStatus':None}
     try:
@@ -161,7 +165,7 @@ def run(scratch,owned):
         report['status']='userIdleUnavailable';return report
     with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
         try:
-            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned)],
+            proc=subprocess.Popen(['/usr/bin/nice','-n',str(runner.guard.NICE),*command(owned,binary_alpha=binary_alpha)],
                 cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
         except OSError:report['status']='runnerFailed';return report
         group=runner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
@@ -178,7 +182,7 @@ def run(scratch,owned):
                 checkpoint(scratch,owned,'child-active',proc.pid);time.sleep(.25)
             report['fixtureExit']=runner.peek_exit(proc)
             if max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)>runner.CAP:raise RuntimeError('QA_OUTPUT_LIMIT')
-            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+            out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),binary_alpha=binary_alpha)
             checkpoint(scratch,owned,'after-exit')
             report['status']='passed' if report['fixtureExit']==0 and report['stageEvidence']['proof'] else 'fixtureFailed'
         except runner.Blocked as exc:report.update(status='guardBlocked',guardEvidence=exc.evidence)
@@ -197,14 +201,14 @@ def run(scratch,owned):
                     except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                 report.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
             if report['stageEvidence'] is None and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=runner.CAP:
-                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'))
+                out.seek(0);report['stageEvidence']=diagnostic(out.read(runner.CAP).decode(errors='replace'),binary_alpha=binary_alpha)
             if not report['ownedGroupGone'] or not report['ownedTempMarkerAbsent']:
                 report['preCleanupStatus']=report['status'];report['status']='cleanupUnverified'
         return report
 
 
 def main():
-    if sys.argv[1:] or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] not in ([],['--binary-alpha']) or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 PSD_SMART_EXACT acceptance opt-in required.')
     if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
@@ -217,7 +221,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='psd-smart-exact-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='psd-smart-exact-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
-            report=run(Path(scratch),owned)
+            report=run(Path(scratch),owned,binary_alpha=sys.argv[1:]==['--binary-alpha'])
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False

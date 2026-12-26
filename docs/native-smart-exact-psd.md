@@ -70,3 +70,41 @@ nine malformed imports and six export refusals stay unchanged. Resource,
 loopback, process group, output bound and cleanup gates are not modified.
 The eight focused in-memory source/diagnostic tests are verified; the new
 actual HTTP witness is held pending a separately approved quiet guard run.
+
+## Binary-alpha smart source (source-only candidate)
+
+The exact source route additionally supports a narrowly bound transparent
+local PNG: RGBA8 sRGB identity object, both 0 and 255 alpha present, and
+RGB=(0,0,0) at every fully transparent pixel. The PSD header has four
+channels and the signed layer count is -1, with the first merged alpha
+channel representing transparency. The authored layer planes, embedded PNG
+bytes and all four RAW merged planes must agree exactly. Canonical
+re-export retains that four-channel layout; the existing opaque three-channel
+positive-count profile, descriptor checks, local restore source and
+legacy source-copy reader remain unchanged. The transparent clip is a native
+linked image source, not a reconstructed Photoshop composition.
+
+The source-only test fixture authors and independently parses both source
+and replacement documents, verifies exact binary alpha and PNG bytes
+during replacement/restore export, and refuses partial or entirely
+transparent data, hidden nonzero RGB, ambiguous all-opaque negative-count
+data, wrong header/count/merged size, wrong merged alpha, cache mismatch,
+and independently mismatching embedded PNG. No Photoshop text/host,
+arbitrary smart object transforms/effects, browser interaction, actual
+renderer or MCP acceptance is claimed.
+
+Adobe Photoshop File Formats Specification, Layer info (layer count and
+merged alpha): https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/
+
+Held native HTTP acceptance candidate (separate explicit mode; requires
+independent review and fresh unchanged resource guard; not yet executed):
+
+    CUT_STUDIO_QA_GUARDED_PSD_SMART_EXACT_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_smart_exact_http --binary-alpha
+
+It uses the same disposable 320×180 owned route/workspace as the original
+opaque witness, independent signed layer count and four-plane wire oracle,
+original/replacement source PNGs, save/reopen/replace/restore/reimport, and
+11 additional malformed inputs refused in both preview and correct-digest
+apply before any registration. Existing nine malformed imports, six export
+refusals and 10+10 descriptor wire refusals remain. This is a held
+no-Adobe-host witness; do not count XCH-10 complete.

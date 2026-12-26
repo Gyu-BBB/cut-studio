@@ -21,9 +21,18 @@ ID='11111111-1111-1111-1111-111111111111'
 INSTANCE='22222222-2222-2222-2222-222222222222'
 
 
-def source(w=W,h=H,changed=False,alpha=False):
-    rgb=bytes(v for y in range(h) for x in range(w)
-              for v in ((30+3*x+int(changed))%256,(123+7*y)%256,(210+x+y)%256,254 if alpha else 255))
+def source(w=W,h=H,changed=False,alpha=False,*,binary_alpha=False,invalid=None):
+    def pixel(x,y):
+        color=((30+3*x+int(changed))%256,(123+7*y)%256,(210+x+y)%256)
+        if binary_alpha:
+            visible=(x+2*y+int(changed))%4!=0
+            if invalid=="binaryAllZero":visible=False
+            if invalid=="binaryAllOpaque":visible=True
+            if not visible:
+                return (*color,0) if invalid=="binaryHiddenRgb" else (0,0,0,0)
+            return (*color,128 if invalid=="binaryPartial" else 255)
+        return (*color,254 if alpha else 255)
+    rgb=bytes(v for y in range(h) for x in range(w) for v in pixel(x,y))
     def chunk(k,v):return struct.pack('>I',len(v))+k+v+struct.pack('>I',zlib.crc32(k+v))
     raw=b''.join(b'\0'+rgb[4*y*w:4*(y+1)*w] for y in range(h))
     png=(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+
@@ -35,10 +44,11 @@ def source(w=W,h=H,changed=False,alpha=False):
 def section(p):return struct.pack('>I',len(p))+p
 
 
-def make(w=W,h=H,*,changed=False,invalid=None):
+def make(w=W,h=H,*,changed=False,invalid=None,binary_alpha=False):
     # Independent typed descriptor byte author. It never calls our writer or
     # the production descriptor serializer to construct the expected input.
-    rgba,png=source(w,h,changed,invalid=='alpha')
+    rgba,png=source(w,h,changed,invalid=='alpha',binary_alpha=binary_alpha,invalid=invalid)
+    if invalid=='binaryPngMismatch':_,png=source(w,h,not changed,binary_alpha=True)
     psc=lambda x:bytes([len(x)])+x.encode('ascii')
     un=lambda x:struct.pack('>I',len(x))+x.encode('utf-16-be')
     k=lambda x:struct.pack('>I',0 if len(x)==4 else len(x))+x
@@ -80,15 +90,19 @@ def make(w=W,h=H,*,changed=False,invalid=None):
         extra+=tag(b'luni',payload)
     planes=[rgba[i::4] for i in range(4)]
     if invalid=='cache':planes[0]=bytes([planes[0][0]^1])+planes[0][1:]
-    info=struct.pack('>hiiiiH',1,0,0,h,w,4)+b''.join(struct.pack('>hI',c,w*h+2) for c in (0,1,2,-1))
+    count=-1 if binary_alpha and invalid!='binaryPositiveCount' else 1
+    info=struct.pack('>hiiiiH',count,0,0,h,w,4)+b''.join(struct.pack('>hI',c,w*h+2) for c in (0,1,2,-1))
     info+=b'8BIMnorm'+bytes((255,0,8,0))+section(extra)+b''.join(bytes(2)+p for p in planes)
     info+=bytes(len(info)%2)
     links=tag(b'lnk2',struct.pack('>Q',len(item))+item)
     if invalid=='extra':links+=tag(b'lnkE',b'')
-    rgb=b''.join(rgba[i::4] for i in range(3))
+    channels=4 if binary_alpha else 3
+    rgb=b''.join(rgba[i::4] for i in range(channels))
+    if invalid=='binaryShortMerge':rgb=rgb[:-w*h]
+    if invalid=='binaryMergedAlpha':rgb=rgb[:-1]+bytes([rgb[-1]^255])
     if invalid=='merged':rgb=bytes([rgb[0]^1])+rgb[1:]
     p=psd_icc.srgb();icc=b'8BIM'+struct.pack('>HBBI',1039,0,0,len(p))+p+bytes(len(p)%2)
-    raw=struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+section(icc)+section(section(info)+bytes(4)+links)+bytes(2)+rgb
+    raw=struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3 if invalid=='binaryHeaderThree' else channels,h,w,8,3)+bytes(4)+section(icc)+section(section(info)+bytes(4)+links)+bytes(2)+rgb
     return raw,rgba,png
 
 

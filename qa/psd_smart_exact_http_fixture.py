@@ -62,7 +62,7 @@ def serve(directory):
     # Do not call server.seed() or read any demo/user files.
     for p in (server.MEDIA,server.PROJECTS,server.EXPORTS):p.mkdir(mode=0o700)
     with server.LocalServer(('127.0.0.1',0),server.Handler) as app:
-        assert 1024<app.server_port<=65535 and app.server_port!=8768
+        assert 1024<app.server_port<=65535 and app.server_port not in (8768,18768)
         print('PSD_SMART_EXACT HTTP ready: '+str(app.server_port),flush=True)
         try:app.serve_forever()
         except KeyboardInterrupt:pass
@@ -97,7 +97,7 @@ def endpoint(directory):
 
 class Api:
     def __init__(self,port):
-        assert type(port) is int and 1024<port<=65535 and port!=8768
+        assert type(port) is int and 1024<port<=65535 and port not in (8768,18768)
         self.port=port
 
     def call(self,method,route,status,body=None,*,digest=None,capacity=1):
@@ -168,12 +168,12 @@ WIRE_CASES=('warpValueLong','warpOrderDouble','timeNumeratorDouble','frameCountD
             'transformLong','descriptorNameNul','textIdNul','instanceNul','openFloat','emptyTailNul')
 
 
-def authored(w=W,h=H,changed=False,invalid=None):
+def authored(w=W,h=H,changed=False,invalid=None,*,binary_alpha=False):
     # The compact independent typed author encodes the verified schema
     # itself, not using any product writer/reader or descriptor functions.
     from qa.test_psd_smart_exact import make
-    if invalid!='luniTrailing':return make(w,h,changed=changed,invalid=invalid)
-    body,rgba,png=make(w,h,changed=changed)
+    if invalid!='luniTrailing':return make(w,h,changed=changed,invalid=invalid,binary_alpha=binary_alpha)
+    body,rgba,png=make(w,h,changed=changed,binary_alpha=binary_alpha)
     # Author a Unicode label with one undeclared extra UTF16 code unit.
     # Update all containing section lengths so only the malformed label is
     # the reason for rejection, not a truncated outer section.
@@ -189,14 +189,14 @@ def authored(w=W,h=H,changed=False,invalid=None):
     return bytes(b),rgba,png
 
 
-def wire_refusals(api,data,initial,first,second,body,changed,rgba,png,*,w=W,h=H):
+def wire_refusals(api,data,initial,first,second,body,changed,rgba,png,*,w=W,h=H,binary_alpha=False):
     # Exact correct digest in both independent malformed preview and
     # confirmed-apply paths. Every request must refuse while the registry
     # and prior project are still empty of smart imports.
     route='/api/psd/smart-exact'
     previews=confirmed=0;seen=set()
     for variant in WIRE_CASES:
-        bad,pixels,encoded=authored(w,h,invalid=variant)
+        bad,pixels,encoded=authored(w,h,invalid=variant,binary_alpha=binary_alpha)
         pin=digest(bad)
         assert pin not in seen and pin!=digest(body) and (pixels,encoded)==(rgba,png)
         seen.add(pin)
@@ -259,14 +259,15 @@ class Reader:
     def left(self):return len(self.data)-self.pos
 
 
-def extracted(raw,w,h):
+def extracted(raw,w,h,*,binary_alpha=False):
     import psd_icc
     r=Reader(raw)
-    assert r.unpack('4sH6sHIIHH')==(b'8BPS',1,bytes(6),3,h,w,8,3)
+    merged_channels=4 if binary_alpha else 3
+    assert r.unpack('4sH6sHIIHH')==(b'8BPS',1,bytes(6),merged_channels,h,w,8,3)
     assert r.n('I')==0
     resources=r.section();assert resources.take(resources.left())==psd_icc.resource_bytes(psd_icc.srgb())
     layers=r.section();info=layers.section();assert layers.n('I')==0
-    assert info.unpack('hiiiiH')==(1,0,0,h,w,4)
+    assert info.unpack('hiiiiH')==(-1 if binary_alpha else 1,0,0,h,w,4)
     assert [info.unpack('hI') for _ in range(4)]==[(k,w*h+2) for k in (0,1,2,-1)]
     assert info.unpack('4s4sBBBB')==(b'8BIM',b'norm',255,0,8,0)
     extra=info.section();assert extra.take(8)==bytes(8)
@@ -291,18 +292,18 @@ def extracted(raw,w,h):
     mime,creator,n,opened=item.unpack('4s4sQB');assert (mime,creator,opened)==(b'png ',bytes(4),0)
     embedded=item.take(n)
     assert item.unpack('IdB')==(0,0.,0) and not item.left()
-    assert r.n('H')==0 and r.left()==3*w*h
+    assert r.n('H')==0 and r.left()==merged_channels*w*h
     merged=r.take(r.left())
     return name,tags,planes,ident,filename,embedded,merged
 
 
-def exact_export(raw,original,rgba,png,*,w=W,h=H):
+def exact_export(raw,original,rgba,png,*,w=W,h=H,binary_alpha=False):
     # Compare complete known descriptor bytes after normalizing only the
     # two freshly authored UUID fields. Validate cross-record identity and
     # exact PNG bytes rather than trusting the product smart parser.
     from qa.test_psd_smart_exact import ID as FIXED,INSTANCE
-    name,tags,planes,ident,filename,embedded,rgb=extracted(raw,w,h)
-    ref_name,ref_tags,_,ref_id,_,_,_=extracted(original,w,h)
+    name,tags,planes,ident,filename,embedded,rgb=extracted(raw,w,h,binary_alpha=binary_alpha)
+    ref_name,ref_tags,_,ref_id,_,_,_=extracted(original,w,h,binary_alpha=binary_alpha)
     assert name==ref_name==LABEL and ref_id==FIXED and filename=='Embedded.png'
     uuid_pattern=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
     assert re.fullmatch(uuid_pattern,ident) and ident!=FIXED
@@ -322,18 +323,35 @@ def exact_export(raw,original,rgba,png,*,w=W,h=H):
         instance.encode('utf-16-be'),old_instance)
     assert normalized==ref
     assert embedded==png and planes==[rgba[i::4] for i in range(4)]
-    assert rgb==b''.join(rgba[i::4] for i in range(3)) and len(rgb)==3*w*h
+    count=4 if binary_alpha else 3
+    assert rgb==b''.join(rgba[i::4] for i in range(count)) and len(rgb)==count*w*h
     return len(raw)
 
 
-def fixture(directory):
+BINARY_CASES=("binaryAllZero","binaryAllOpaque","binaryHiddenRgb","binaryPartial",
+              "binaryPositiveCount","binaryHeaderThree","binaryShortMerge",
+              "binaryMergedAlpha","binaryPngMismatch","cache","merged")
+def binary_refusals(api,data,initial,first,second,body,changed,*,w=W,h=H):
+    route="/api/psd/smart-exact";seen=set()
+    for variant in BINARY_CASES:
+        bad,_,_=authored(w,h,invalid=variant,binary_alpha=True);pin=digest(bad)
+        assert pin not in seen and pin not in (digest(body),digest(changed));seen.add(pin)
+        for approval in (None,pin):
+            denied=api.post(route,bad,422,digest=approval)
+            assert denied["report"]["issues"]==[dict(code="smart_exact_block",level="block")]
+            assert not set(denied)&{"digest","asset","layers"}
+            assert inventory(data)==initial and digest(bad)==pin
+            assert first.read_bytes()==body and second.read_bytes()==changed
+    return len(seen)
+def fixture(directory,*,binary_alpha=False):
     owned('--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
-    from qa.guarded_psd_smart_exact_http import EXPECTED
+    from qa.guarded_psd_smart_exact_http import EXPECTED,BINARY_EXPECTED
+    expected_proof=BINARY_EXPECTED if binary_alpha else EXPECTED
     stage('policy');loopback_ok();reserved_denied()
     subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],
                    check=True,timeout=4,stdin=subprocess.DEVNULL)
-    body,rgba,png=authored();changed,rgba2,png2=authored(changed=True)
+    body,rgba,png=authored(binary_alpha=binary_alpha);changed,rgba2,png2=authored(changed=True,binary_alpha=binary_alpha)
     first=directory/'original.psd';second=directory/'replacement.psd'
     first.write_bytes(body);second.write_bytes(changed)
     sha=digest(body);sha2=digest(changed);assert sha!=sha2 and png!=png2
@@ -350,9 +368,13 @@ def fixture(directory):
             assert report['report']['issues']==[dict(code='smart_exact_ready',level='notice')]
             assert report['digest']==expected and inventory(data)==initial
         assert api.post(route,changed,422,digest=sha)['report']['issues'][0]['level']=='block' and inventory(data)==initial
-        assert wire_refusals(api,data,initial,first,second,body,changed,rgba,png)==(
-            EXPECTED['invalidWirePreviewRefused'],EXPECTED['invalidWireConfirmedRefused'])
-        assert EXPECTED['wireRefusalsUnchangedBeforeRegistration'] is True and inventory(data)==initial
+        assert wire_refusals(api,data,initial,first,second,body,changed,rgba,png,binary_alpha=binary_alpha)==(
+            expected_proof['invalidWirePreviewRefused'],expected_proof['invalidWireConfirmedRefused'])
+        assert expected_proof['wireRefusalsUnchangedBeforeRegistration'] is True and inventory(data)==initial
+        if binary_alpha:
+            assert set(rgba[3::4])==set(rgba2[3::4])=={0,255}
+            assert all(all(v==0 for v in pixels[i:i+3]) for pixels in (rgba,rgba2) for i in range(0,len(pixels),4) if pixels[i+3]==0)
+            assert binary_refusals(api,data,initial,first,second,body,changed)==expected_proof['invalidBinaryPreviewRefused']==expected_proof['invalidBinaryConfirmedRefused']
         stage('native')
         ids=[]
         for src,expected,pixels,png_bytes in ((body,sha,rgba,png),(changed,sha2,rgba2,png2)):
@@ -375,7 +397,7 @@ def fixture(directory):
         for pid,authored_raw,pixels,png_bytes in ((created,body,rgba,png),(replaced,changed,rgba2,png2),(restored,body,rgba,png)):
             p=api.get('/api/project/'+pid)['project']
             exported=api.post(out,dict(project=p,clipId='smartclip'))
-            assert exact_export(exported,authored_raw,pixels,png_bytes)>0 and inventory(data)==snap
+            assert exact_export(exported,authored_raw,pixels,png_bytes,binary_alpha=binary_alpha)>0 and inventory(data)==snap
             report=api.post(route,exported,409);assert report['digest']==digest(exported) and inventory(data)==snap
             if pid==replaced:replacement_output=exported
         assert replacement_output
@@ -400,12 +422,12 @@ def fixture(directory):
         assert first.read_bytes()==body and second.read_bytes()==changed and inventory(data)==saved
         assert (data/'media'/f'{original}.png').read_bytes()==png and (data/'media'/f'{current}.png').read_bytes()==png2
     stage('cleanup');stage('accepted')
-    print('PSD_SMART_EXACT HTTP proof: '+json.dumps(EXPECTED,sort_keys=True),flush=True)
+    print('PSD_SMART_EXACT HTTP proof: '+json.dumps(expected_proof,sort_keys=True),flush=True)
 
 
 if __name__=='__main__':
     assert len(sys.argv)==3
     mode,directory=sys.argv[1],Path(sys.argv[2])
-    if mode=='--fixture':fixture(directory)
+    if mode in ('--fixture','--binary-fixture'):fixture(directory,binary_alpha=mode=='--binary-fixture')
     elif mode=='--serve':serve(directory)
     else:raise SystemExit(1)
