@@ -56,6 +56,8 @@
     const nestedInput=document.createElement('input');nestedInput.type='file';nestedInput.accept=input.accept;nestedInput.hidden=true;nestedInput.id='psd-nested-folders-input';
     const standardNestedButton=document.createElement('button');standardNestedButton.type='button';standardNestedButton.id='psd-standard-nested-button';
     const standardNestedInput=document.createElement('input');standardNestedInput.type='file';standardNestedInput.accept=input.accept;standardNestedInput.hidden=true;standardNestedInput.id='psd-standard-nested-input';
+    const hiddenNestedButton=document.createElement('button');hiddenNestedButton.type='button';hiddenNestedButton.id='psd-hidden-nested-button';
+    const hiddenNestedInput=document.createElement('input');hiddenNestedInput.type='file';hiddenNestedInput.accept=input.accept;hiddenNestedInput.hidden=true;hiddenNestedInput.id='psd-hidden-nested-input';
     const psbNestedButton=document.createElement('button');psbNestedButton.type='button';psbNestedButton.id='psb-nested-folders-button';
     const psbNestedInput=document.createElement('input');psbNestedInput.type='file';psbNestedInput.accept='.psb';psbNestedInput.hidden=true;psbNestedInput.id='psb-nested-folders-input';
     const ordinaryButton=document.createElement('button');ordinaryButton.type='button';ordinaryButton.id='psd-ordinary-exact-button';
@@ -70,7 +72,7 @@
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
     let busy=false;
-    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=normalButton.disabled=nestedButton.disabled=standardNestedButton.disabled=psbNestedButton.disabled=ordinaryButton.disabled=ordinaryHiddenButton.disabled=smartExactButton.disabled=smartExactExport.disabled=positionedButton.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=titleCopyButton.disabled=busy;
+    const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=normalButton.disabled=nestedButton.disabled=standardNestedButton.disabled=hiddenNestedButton.disabled=psbNestedButton.disabled=ordinaryButton.disabled=ordinaryHiddenButton.disabled=smartExactButton.disabled=smartExactExport.disabled=positionedButton.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=titleCopyButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       positionedButton.textContent=en()?'Import exact positioned PSD mask':'정밀 위치 지정 PSD 마스크 가져오기';
       positionedButton.title=en()?'Preserve authored rectangle, outside default, source alpha and opacity':'원본 마스크 영역과 바깥쪽 기본값, 소스 알파 및 불투명도를 유지합니다.';
@@ -84,6 +86,8 @@
       ordinaryButton.title=en()?'Keep authored raster bounds, opacity and layer order; RAW, RLE or ZIP input':'원본 레이어 영역, 불투명도, 순서를 보존합니다. RAW/RLE/ZIP 지원';
       nestedButton.textContent=en()?'Import nested PSD folders':'PSD 중첩 폴더 가져오기';
       standardNestedButton.textContent=en()?'Import standard-order nested PSD':'표준 순서 PSD 중첩 폴더 가져오기';
+      hiddenNestedButton.textContent=en()?'Import nested PSD incl. one hidden child':'숨은 자식 레이어 1개 포함 PSD 중첩 폴더 가져오기';
+      hiddenNestedButton.title=en()?'Includes recoverable hidden source pixels; child remains hidden':'숨은 원본 픽셀도 보관하며 자식은 숨김 상태를 유지합니다.';
       standardNestedButton.title=en()?'Top-down PSD v1 layer and folder record order; exact RAW/RLE/ZIP RGB8 Pass Through subset only':'위에서 아래로 기록된 PSD v1 레이어와 폴더 순서, RAW/RLE/ZIP RGB8 통과 혼합 범위만 지원';
       psbNestedButton.textContent=en()?'Import nested PSB folders':'PSB 중첩 폴더 가져오기';
       psbNestedButton.title=en()?'Exact visible RGB8 RAW raster folders, up to two levels and 1 million canvas pixels':'원본 RGB8 RAW 레이어와 두 단계 폴더, 캔버스 최대 100만 픽셀';
@@ -123,7 +127,7 @@
       blendButton.title=en()?'Two native sRGB layers on an empty matching canvas':'같은 크기의 빈 타임라인에 sRGB 혼합 레이어 두 장 가져오기';
       maskButton.textContent=en()?'Import PSD raster mask':'PSD 래스터 마스크 가져오기';
       maskButton.title=en()?'One simple positioned or full-canvas alpha matte, kept separately':'전체 또는 일부 영역의 단순 마스크 하나를 별도 매트로 보존';};
-    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,titleCopyButton,titleCopyInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput,normalButton,normalInput,nestedButton,nestedInput,standardNestedButton,standardNestedInput,psbNestedButton,psbNestedInput,ordinaryButton,ordinaryInput,ordinaryHiddenButton,ordinaryHiddenInput,smartExactButton,smartExactInput,smartExactExport,positionedButton,positionedInput);
+    toolbar.after(b,input,maskButton,maskInput,psbButton,psbInput,blendButton,blendInput,folderButton,folderInput,invertButton,invertInput,smartButton,smartInput,vectorMaskButton,vectorMaskInput,titleCopyButton,titleCopyInput,rgb16Button,rgb16Input,sourceButton,sourceProof,edit16,floatProof,floatInput,floatEdit,floatEditInput,combinedButton,combinedInput,normalButton,normalInput,nestedButton,nestedInput,standardNestedButton,standardNestedInput,hiddenNestedButton,hiddenNestedInput,psbNestedButton,psbNestedInput,ordinaryButton,ordinaryInput,ordinaryHiddenButton,ordinaryHiddenInput,smartExactButton,smartExactInput,smartExactExport,positionedButton,positionedInput);
     const smartExactLabelOK=value=>typeof value==='string'&&value.length>=1&&value.length<=65&&
       value.trim()===value&&!/^[.]|[.]$|[\/\\:]/u.test(value)&&
       [...value].every(ch=>ch===' '||!/[\p{C}\p{Z}]/u.test(ch));
@@ -364,6 +368,8 @@
     nestedInput.addEventListener('change',()=>selected(nestedInput,'nested-folders'));
     standardNestedButton.addEventListener('click',()=>standardNestedInput.click());
     standardNestedInput.addEventListener('change',()=>selected(standardNestedInput,'nested-folders',false,true));
+    hiddenNestedButton.addEventListener('click',()=>hiddenNestedInput.click());
+    hiddenNestedInput.addEventListener('change',()=>selected(hiddenNestedInput,'nested-folders',true,true));
     psbNestedButton.addEventListener('click',()=>psbNestedInput.click());
     psbNestedInput.addEventListener('change',()=>selected(psbNestedInput,'psb-nested-folders'));
     ordinaryButton.addEventListener('click',()=>ordinaryInput.click());

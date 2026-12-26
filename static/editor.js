@@ -3979,7 +3979,8 @@
       if(mode==='nested-folders'){
         if(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||project.stillWorkingColor||
           project.tracks.some(t=>t.psdRaster)||layers.length<3||layers.length>5||
-          !layers.every(l=>l?.visible===true&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
+          typeof includeHidden!=='boolean'||layers[0]?.visible!==true||layers.filter(l=>l?.visible===false).length!==Number(includeHidden)||
+          !layers.every(l=>typeof l?.visible==='boolean'&&(l.visible||l.psdRaster?.folderPath?.length>0)&&nestedPsdNameOK(l.name)&&!l.matteAsset&&l.opacity>0&&l.opacity<=1&&
             Math.abs(Math.round(l.opacity*255)/255-l.opacity)<1e-10&&l.asset?.width===project.width&&l.asset?.height===project.height&&
             Array.isArray(l.psdRaster?.bounds)&&l.psdRaster.bounds.length===4&&l.psdRaster.bounds.every(Number.isSafeInteger)&&
             Array.isArray(l.psdRaster?.folderPath)&&l.psdRaster.folderPath.length<=2&&

@@ -39,9 +39,9 @@ def top_sequence(rows):
     return entries
 
 
-def fixture(*,sibling=True,bad=None,group_header=b'pass',compression=((0,0,0,0),0)):
+def fixture(*,sibling=True,bad=None,group_header=b'pass',compression=((0,0,0,0),0),hidden=()):
     from qa.nested_psd_compression_wire import leaf_streams,merged_stream
-    rows=expected(sibling);rgb=merged(rows,W,H);entries=top_sequence(rows)
+    rows=expected(sibling);rgb=merged([row for i,row in enumerate(rows) if i not in hidden],W,H);entries=top_sequence(rows)
     if bad=='wrongOrder':entries.reverse()
     if bad=='unclosed':entries.pop(-2)
     if bad=='mixedOrder':entries[1],entries[-1]=entries[-1],entries[1]
@@ -63,7 +63,7 @@ def fixture(*,sibling=True,bad=None,group_header=b'pass',compression=((0,0,0,0),
             divider=b'8BIMlsct'+section(payload)
             if bad=='groupOpacity' and kind==2:opacity=254
         else:
-            row=rows[index];bounds=row['bounds'];opacity=row['opacity'];flags=2 if bad=='hidden' and index==2 else 8
+            row=rows[index];bounds=row['bounds'];opacity=row['opacity'];flags=2 if bad=='hidden' and index==2 or index in hidden else 8
             data=row['rgba'];blend=b'norm'
         x,y,w,h=bounds;pascal=name.encode('mac_roman','replace');uni=name.encode('utf-16-be')
         extra=bytes(8)+bytes([len(pascal)])+pascal+bytes((-(len(pascal)+1))%4)
@@ -82,7 +82,7 @@ def fixture(*,sibling=True,bad=None,group_header=b'pass',compression=((0,0,0,0),
     return struct.pack('>4sH6sHIIHH',b'8BPS',1,bytes(6),3,H,W,8,3)+bytes(4)+section(b'' if bad=='untagged' else icc)+section(section(info)+bytes(4))+merged_stream(b''.join(rgb[k::4] for k in range(3)),W,H,compression[1],invalid=bad)
 
 
-def inspect_top_down(raw,rows):
+def inspect_top_down(raw,rows,*,hidden=()):
     # Independent parser verifies 32-bit section framing, group blend keys,
     # actual on-wire names/kind/order and raw channel bytes (not just reread
     # through the same new direction switch).
@@ -103,7 +103,7 @@ def inspect_top_down(raw,rows):
         if kind:
             rect=(0,0,0,0,4);opacity=255;flags=24;src=b''
         else:
-            row=rows[index];x,y,w,h=row['bounds'];rect=(y,x,y+h,x+w,4);opacity=row['opacity'];flags=8;src=row['rgba']
+            row=rows[index];x,y,w,h=row['bounds'];rect=(y,x,y+h,x+w,4);opacity=row['opacity'];flags=10 if index in hidden else 8;src=row['rgba']
         assert unpack('iiiiH')==rect
         assert [unpack('hI') for _ in range(4)]==[(k,len(src)//4+2) for k in (0,1,2,-1)]
         assert unpack('4s4sBBBB')==(b'8BIM',b'pass' if kind in (1,2) else b'norm',opacity,0,flags,0)
@@ -126,7 +126,7 @@ def inspect_top_down(raw,rows):
     assert take(sum(map(len,pixels)))==b''.join(pixels)
     assert 0<=info_end-pos<=1 and not any(take(info_end-pos))
     assert unpack('I')==(0,) and pos==end and unpack('H')==(0,)
-    rgb=merged(rows,W,H)
+    rgb=merged([row for i,row in enumerate(rows) if i not in hidden],W,H)
     assert take(3*W*H)==b''.join(rgb[k::4] for k in range(3)) and pos==len(raw)
 
 

@@ -55,7 +55,7 @@ def extra_name(extra,*,strict_label=False):
     return name,divider
 
 
-def record(info,w,h,*,version=1,standard_order=False):
+def record(info,w,h,*,version=1,standard_order=False,include_hidden=False):
     require(type(standard_order) is bool and (version==1 or not standard_order))
     t,l,b,r,n=info.unpack('iiiiH')
     require(n==4)
@@ -65,9 +65,9 @@ def record(info,w,h,*,version=1,standard_order=False):
     require(sig==b'8BIM' and not clip and not pad)
     name,divider=extra_name(info.section(),strict_label=version==2)
     if divider is None:
-        require(blend==b'norm' and flags in (0,8) and 1<=op<=255 and 0<=l<r<=w and 0<=t<b<=h
+        require(blend==b'norm' and flags in ((0,8,2,10) if include_hidden else (0,8)) and 1<=op<=255 and 0<=l<r<=w and 0<=t<b<=h
             and all((2<=s<=MAX_BYTES if standard_order or version==2 else s==(r-l)*(b-t)+2) for _,s in channels))
-        return {'name':name,'bounds':(l,t,r-l,b-t),'opacity':op,'layout':channels,'folderPath':[]}
+        return {'name':name,'bounds':(l,t,r-l,b-t),'opacity':op,'layout':channels,'folderPath':[],**({'visible':not bool(flags&2)} if include_hidden else {})}
     require((t,l,b,r)==(0,0,0,0) and flags==24 and op==255 and all(s==2 for _,s in channels))
     if divider==bytes((0,0,0,3)) and blend==b'norm':
         return {'marker':'boundary','layout':channels}
@@ -113,9 +113,17 @@ def validate_pixels(rows,w,h):
                 require(not any(c for c,a in zip(planes[k],alpha,strict=True) if a==0))
 
 
-def read(data,capacity,geometry,*,version=1,standard_order=False):
+def visible_rows(rows,include_hidden):
+    require(type(include_hidden) is bool and rows and all(type(r.get("visible",True)) is bool for r in rows))
+    hidden=[r for r in rows if not r.get("visible",True)]
+    require(rows[0].get("visible",True) and len(hidden)==int(include_hidden) and all(r["folderPath"] for r in hidden))
+    return [r for r in rows if r.get("visible",True)]
+
+
+def read(data,capacity,geometry,*,version=1,standard_order=False,include_hidden=False):
     require(type(data) is bytes and 0<len(data)<=MAX_BYTES and type(capacity) is int and capacity>=3)
     require(version in (1,2) and type(standard_order) is bool and (version==1 or not standard_order))
+    require(type(include_hidden) is bool and (not include_hidden or version==1 and standard_order))
     if version==1:w,h=psd_layers.inspect_psd(data)
     else:
         _,_,_,_,h,w,_,_=HEADER.unpack(psd_layers.Reader(data).take(HEADER.size))
@@ -132,7 +140,7 @@ def read(data,capacity,geometry,*,version=1,standard_order=False):
         info=psd_layers.Reader(lm.take(size))
     require(lm.n('I')==0 and not lm.remaining())
     n=info.n('h');require(7<=n<=MAX_LEAVES+2*MAX_FOLDERS)
-    records=[record(info,w,h,version=version,standard_order=standard_order) for _ in range(n)]
+    records=[record(info,w,h,version=version,standard_order=standard_order,include_hidden=include_hidden) for _ in range(n)]
     # Standard PSD v1 opt-in and PSB v2 use explicit top-down record
     # order. Existing PSD v1 canonical dialect remains unchanged. Plane
     # data always follows the parsed records in original wire order.
@@ -162,10 +170,11 @@ def read(data,capacity,geometry,*,version=1,standard_order=False):
     require(info.remaining()<=(1 if version==1 else 3) and not any(info.take(info.remaining())))
     if not exact_compression:require(root.n('H')==0 and root.remaining()==pixels*3)
     validate_pixels(rows,w,h)
+    visible=visible_rows(rows,include_hidden)
     if exact_compression:
         # Validate all exactly bounded merged planar rows, including the
         # per-row/plane reset for RGB8 prediction. No fallback or tolerance.
-        for decoded,actual in zip(rasters(root,w,h,3,version=version),composite_rows(rows,w,h),strict=True):
+        for decoded,actual in zip(rasters(root,w,h,3,version=version),composite_rows(visible,w,h),strict=True):
             require(decoded==actual)
     else:
         for actual in composite_rows(rows,w,h):require(root.take(w)==actual)
@@ -197,7 +206,7 @@ def registration(w,h,rows,store_media,media,*,ordinary_exact=False):
                 and (not ordinary_exact or saved.get('name')==asset.get('name'))
                 and not set(saved)&{'previewFilename','previewUrl'})
             files.extend((png.name,meta.name))
-            result.append({'name':row['name'],'visible':row.get('visible',True) if ordinary_exact else True,'opacity':row['opacity']/255,'asset':asset,
+            result.append({'name':row['name'],'visible':row.get('visible',True),'opacity':row['opacity']/255,'asset':asset,
                 'psdRaster':{'bounds':row['bounds'],**({'ordinaryExact':True} if ordinary_exact else {'folderPath':row['folderPath']})}})
         require({p.name for p in stage.iterdir()}==set(files))
         linked=[]
@@ -218,15 +227,18 @@ def dispatch_import(handler,store_media,media,*,version=1):
             order=handler.headers.get('X-PSD-Standard-Layer-Order')
             require(order in (None,'1') and (version==1 or order is None))
             standard_order=order=='1'
+            hidden=handler.headers.get('X-PSD-Include-Hidden')
+            require(hidden in (None,'1') and (hidden is None or standard_order))
+            include_hidden=hidden=='1'
             w,h,rows=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),
-                tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')),version=version,standard_order=standard_order)
+                tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')),version=version,standard_order=standard_order,include_hidden=include_hidden)
             digest=hashlib.sha256(body).hexdigest()
             consent=handler.headers.get('X-PSD-Confirm-Loss')
             if version==2 or standard_order:require(consent in (None,'1'))
             if consent!='1':
                 return handler.payload(409,{'digest':digest,'report':{'width':w,'height':h,'mode':'RGB','depth':8,
                     'layerCount':len(rows),'iccProfile':{'state':'srgb'},**({'format':'PSB'} if version==2 else {}),
-                    'issues':[{'code':'nested_standard_order_ready' if standard_order else 'nested_folder_ready','level':'notice'}]}})
+                    'issues':[{'code':'nested_hidden_exact_ready' if include_hidden else 'nested_standard_order_ready' if standard_order else 'nested_folder_ready','level':'notice'}]}})
             require(handler.headers.get('X-PSD-Nested-Folder-Digest' if version==1 else 'X-PSB-Nested-Folder-Digest')==digest)
             result=registration(w,h,rows,store_media,media)
             return handler.payload(201,{'layers':result,'mode':'nested-folders'})
@@ -235,7 +247,8 @@ def dispatch_import(handler,store_media,media,*,version=1):
     finally:GATE.release()
 
 
-def plan(project,frame):
+def plan(project,frame,*,include_hidden=False):
+    require(type(include_hidden) is bool)
     w,h,fps=(project[k] for k in ('width','height','fps'))
     require(type(frame) is int and frame>=0 and 1<=w*h<=MAX_PIXELS and not project.get('stillWorkingColor')
         and not project.get('trackAdjustment') and not project.get('trackColorAdjustment'))
@@ -245,7 +258,7 @@ def plan(project,frame):
         clips=[c for c in project['clips'] if c['trackId']==track['id']]
         if not clips:
             require(not track.get('psdRaster'));continue
-        require(len(clips)==1 and not track['muted'] and track['type']=='visual' and not track.get('role')
+        require(len(clips)==1 and type(track['muted']) is bool and (include_hidden or not track['muted']) and track['type']=='visual' and not track.get('role')
             and name_ok(track['name']) and 'folderPath' in track.get('psdRaster',{}))
         c=clips[0];origin=normalize(track['psdRaster'],w,h)
         require(round(c['start']*fps)<=frame<round((c['start']+c['duration'])*fps) and c['kind']=='image'
@@ -254,17 +267,20 @@ def plan(project,frame):
             and all(c.get(k,v)==v for k,v in NEUTRAL.items() if k!='opacity')
             and not any(c.get(k) for k in UNSUPPORTED if k!='blendMode'))
         op=round(c['opacity']*255);require(1<=op<=255 and abs(op/255-c['opacity'])<=1e-10)
-        active.append((track['name'],c['assetId'],op,tuple(origin['bounds']),origin['folderPath']))
+        active.append((track['name'],c['assetId'],op,tuple(origin['bounds']),origin['folderPath'],not track['muted']))
     require(3<=len(active)<=MAX_LEAVES and len(active)==len(project['clips']) and len({a[1] for a in active})==len(active)
         and max(len(a[4]) for a in active)==2 and not active[0][4])
+    visible_rows([{"visible":a[5],"folderPath":a[4]} for a in active],include_hidden)
     return w,h,active
 
 
-def write(out,w,h,rows,*,version=1,standard_order=False):
+def write(out,w,h,rows,*,version=1,standard_order=False,include_hidden=False):
     # Exact native raw layer planes. Prefix transitions open boundaries,
     # close deepest first, then emit enclosing open/closed divider names.
     require(type(w) is int and type(h) is int and 1<=w*h<=MAX_PIXELS and min(w,h)>0 and 3<=len(rows)<=MAX_LEAVES)
     require(version in (1,2) and type(standard_order) is bool and (version==1 or not standard_order))
+    require(type(include_hidden) is bool and (not include_hidden or version==1 and standard_order))
+    visible=visible_rows(rows,include_hidden)
     if version==2:require(max(w,h)<=8192 and w*h*(4*len(rows)+3)<=MAX_DECODED_BYTES)
     if standard_order:require(max(w,h)<=8192)
     validate_nested_tracks([{'psdRaster':normalize({'bounds':list(r['bounds']),'folderPath':r['folderPath']},w,h)} for r in rows])
@@ -285,7 +301,7 @@ def write(out,w,h,rows,*,version=1,standard_order=False):
         while common<min(len(old),len(path)) and old[common]==path[common]:common+=1
         entries.extend(marker(f['name'],2 if f['closed'] else 1) for f in reversed(old[common:]))
         entries.extend(marker('</Layer group>',3) for _ in path[common:])
-        entries.append((header(row['name'],row['bounds'],row['opacity'],8),row['channels']))
+        entries.append((header(row['name'],row['bounds'],row['opacity'],8 if row.get('visible',True) else 10),row['channels']))
         old=path
     entries.extend(marker(f['name'],2 if f['closed'] else 1) for f in reversed(old))
     if version==2 or standard_order:entries.reverse()
@@ -297,29 +313,31 @@ def write(out,w,h,rows,*,version=1,standard_order=False):
     for _,p in entries:
         for k in (0,1,2,-1):out.write(bytes(2)+(bytes(p[k]) if p is not None else b''))
     out.write(bytes(pad+4+2))
-    for rgb in composite_rows(rows,w,h):out.write(rgb)
+    for rgb in composite_rows(visible,w,h):out.write(rgb)
     if version==2 or standard_order:require(out.tell()<=MAX_BYTES)
 
 
 def dispatch_export(handler,validate,read_asset,*,version=1):
-    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys() in ({'project','frame'},{'project','frame','standardLayerOrder'}))
+    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys() in ({'project','frame'},{'project','frame','standardLayerOrder'},{'project','frame','standardLayerOrder','includeHidden'}))
     standard_order='standardLayerOrder' in req
     require(not standard_order or version==1 and req['standardLayerOrder'] is True)
-    w,h,stack=plan(validate(req['project']),req['frame'])
+    include_hidden='includeHidden' in req
+    require(not include_hidden or (version==1 and standard_order and req['includeHidden'] is True))
+    w,h,stack=plan(validate(req['project']),req['frame'],include_hidden=include_hidden)
     if version==2:require(max(w,h)<=8192 and w*h*(4*len(stack)+3)<=MAX_DECODED_BYTES)
     require(GATE.acquire(blocking=False))
     try:
         rows=[]
-        for name,aid,op,bounds,path in stack:
+        for name,aid,op,bounds,path,visible in stack:
             rgba=cut(decode(*read_asset(aid),w,h),w,h,bounds)
-            rows.append({'name':name,'bounds':bounds,'opacity':op,'folderPath':path,
+            rows.append({'name':name,'bounds':bounds,'opacity':op,'folderPath':path,'visible':visible,
                          'channels':{k:rgba[i::4] for i,k in enumerate((0,1,2,-1))}})
         with tempfile.TemporaryFile(prefix='cut-psd-nested-') as out:
-            write(out,w,h,rows,version=version,standard_order=standard_order)
+            write(out,w,h,rows,version=version,standard_order=standard_order,include_hidden=include_hidden)
             size=out.tell();out.seek(0)
             handler.send_response(200);handler.safety()
             handler.send_header('Content-Type',PSD_MIME)
-            name='cut-studio-nested-folders-top-down.psd' if standard_order else 'cut-studio-nested-folders.'+('psd' if version==1 else 'psb')
+            name='cut-studio-nested-folders-includes-hidden.psd' if include_hidden else 'cut-studio-nested-folders-top-down.psd' if standard_order else 'cut-studio-nested-folders.'+('psd' if version==1 else 'psb')
             handler.send_header('Content-Disposition',f'attachment; filename="{name}"')
             handler.send_header('Content-Length',str(size));handler.end_headers()
             shutil.copyfileobj(out,handler.wfile,length=1024**2)

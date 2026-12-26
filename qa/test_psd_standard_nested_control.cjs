@@ -17,6 +17,7 @@ const env={document:doc,window:{},MutationObserver:class{observe(){}},
   URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},setTimeout:fn=>fn(),TextEncoder,Blob,Uint8Array,Uint8ClampedArray,ArrayBuffer,DataView};
 vm.createContext(env);vm.runInContext(fs.readFileSync(path.join(__dirname,'../static/psd_export_layers.js'),'utf8'),env);
 const request={project:{id:'synthetic'},frame:1};
+  let allowHidden=false;env.window.confirm=()=>allowHidden;
 env.window.CutStudioPSDExportLayers.mount({notify:(...m)=>messages.push(m),getFrameLayers:async()=>null,getMatteRequest:()=>request});
 (async()=>{
   const normal=elements.get('psd-nested-folders-export'),standard=elements.get('psd-standard-nested-export'),psb=elements.get('psb-nested-folders-export');
@@ -27,6 +28,12 @@ env.window.CutStudioPSDExportLayers.mount({notify:(...m)=>messages.push(m),getFr
   assert.equal(downloads[1],'cut-studio-nested-folders-top-down.psd');assert.equal('standardLayerOrder' in request,false);
   await psb.click();assert.equal(calls[2][0],'/api/psb/export-nested-folders');assert.equal('standardLayerOrder' in calls[2][1],false);
 
+  request.project.tracks=[{id:'hidden',muted:true,psdRaster:{folderPath:[{id:'f'}]}}];
+  request.project.clips=[{trackId:'hidden'}];
+  await standard.click();assert.equal(calls.length,3);
+  allowHidden=true;await standard.click();assert.equal(calls[3][1].includeHidden,true);
+  assert.equal(downloads[3],'cut-studio-nested-folders-includes-hidden.psd');
+  assert.equal('includeHidden' in request,false);
   // Extract the actual import request callback only; dialog and fetch are
   // controllable test doubles, no live DOM, network or renderer.
   const source=fs.readFileSync(path.join(__dirname,'../static/psd-report.js'),'utf8');
@@ -52,5 +59,10 @@ env.window.CutStudioPSDExportLayers.mount({notify:(...m)=>messages.push(m),getFr
   reqCalls.length=0;ready='nested_folder_ready';choice='nested-folders';
   await mock.request(file,'nested-folders',4,()=>true,ctx);
   assert.equal(reqCalls.length,2);assert.ok(reqCalls.every(([,h])=>!('X-PSD-Standard-Layer-Order' in h)));
+  reqCalls.length=0;ready='nested_hidden_exact_ready';
+  await mock.request(file,'nested-folders',4,()=>true,ctx,true,true);
+  assert.equal(reqCalls.length,2);assert.ok(reqCalls.every(([,h])=>h['X-PSD-Include-Hidden']==='1'&&h['X-PSD-Standard-Layer-Order']==='1'));
+  reqCalls.length=0;ready='nested_standard_order_ready';
+  await assert.rejects(()=>mock.request(file,'nested-folders',4,()=>true,ctx,true,true));assert.equal(reqCalls.length,1);
   console.log('Nested PSD standard order: explicit header in preview + digest confirmation, cancellation and default legacy/PSB unchanged; top-down output named separately.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

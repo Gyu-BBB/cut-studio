@@ -202,11 +202,17 @@
         standard.disabled=true;
         try{
           const request={...getMatteRequest(),standardLayerOrder:true};
+          const hidden=(request.project.tracks||[]).filter(t=>t.muted===true&&(request.project.clips||[]).some(c=>c.trackId===t.id));
+          if(hidden.length){
+            if(hidden.length!==1||!hidden[0].psdRaster?.folderPath?.length)throw Error();
+            if(!window.confirm(en()?'Include recoverable hidden child pixels in this editable PSD? The child remains hidden but can be revealed. Do not use as a redacted sharing copy.':'숨은 자식 레이어의 원본 픽셀도 편집 PSD에 포함할까요? 숨김 상태지만 표시할 수 있습니다. 가림 처리된 공유용 사본으로 사용하지 마세요.'))return;
+            request.includeHidden=true;
+          }
           const response=await fetch('/api/psd/export-nested-folders',{method:'POST',headers:{
             'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
           if(!response.ok)throw Error();
           const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
-          a.href=url;a.download='cut-studio-nested-folders-top-down.psd';a.click();
+          a.href=url;a.download=request.includeHidden?'cut-studio-nested-folders-includes-hidden.psd':'cut-studio-nested-folders-top-down.psd';a.click();
           setTimeout(()=>URL.revokeObjectURL(url),2000);
           notify(en()?'Saved top-down PSD layer records and editable folder hierarchy.':'위-아래 순서 PSD 레이어 기록과 편집 가능한 중첩 폴더를 저장했어요.');
         }catch{notify(en()?'Requires the exact visible nested folder raster project.':'원본 레이어를 유지하는 중첩 폴더 프로젝트만 지원해요.',true);}
