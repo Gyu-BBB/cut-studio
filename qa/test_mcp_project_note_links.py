@@ -56,6 +56,27 @@ class NoteLinkScope(unittest.TestCase):
         self.assertIsNone(s._media_fd);self.assertIsNone(s._render_output_fd)
         self.assertIsNone(s._package_output_fd);self.assertIsNone(s._media_import_fd)
 
+    def test_tagged_note_anchors_are_anonymous_and_raw_gate_refuses(self):
+        from mcp_read_store import _snapshot
+        p=fixture();p['assets']=[{'id':'asset-one','name':'PRIVATE MEDIA'}]
+        p['assetTags']={'tags':[{'id':'private-tag','name':'PRIVATE TAG','color':'blue'}],
+                        'assignments':{'asset-one':['private-tag']}}
+        s,rev=self.open(p);raw=self.file.read_bytes()
+        with self.assertRaisesRegex(ReadFault,'UNSUPPORTED_ASSET_TAG_METADATA'):
+            _snapshot(raw,PID,include_project=True)
+        result=s.get_approved_project_note_links(PID,rev)
+        self.assertEqual(result['links'],[{'ordinal':1,'frame':12,'afterLastClipEnd':False},
+            {'ordinal':2,'frame':12,'afterLastClipEnd':False},{'ordinal':3,'frame':79,'afterLastClipEnd':True}])
+        self.assertNotIn('PRIVATE',json.dumps(result));self.assertNotIn('asset-one',json.dumps(result));self.assertNotIn('private-tag',json.dumps(result))
+        self.assertEqual(self.file.read_bytes(),raw)
+        changed=copy.deepcopy(p);changed['assetTags']['tags'][0]['color']='red';self.write(changed)
+        with self.assertRaisesRegex(ReadFault,'REVISION_MISMATCH'):s.get_approved_project_note_links(PID,rev)
+        for invalid in ({'tags':[],'assignments':{}},{'tags':p['assetTags']['tags'],'assignments':{'unknown':['private-tag']}},
+                        {'tags':[{'id':'x','name':'bad','color':'unknown'}],'assignments':{}}):
+            bad=dict(p,assetTags=invalid);bad_store,bad_rev=self.open(bad)
+            with self.assertRaisesRegex(ReadFault,'INVALID_PROJECT_NOTE_LINKS'):
+                bad_store.get_approved_project_note_links(PID,bad_rev)
+
     def test_absent_and_empty_notes_same_empty_projection(self):
         a=fixture();del a['projectNotes']
         for p in (a,dict(a,projectNotes=[])):

@@ -1,9 +1,11 @@
 """Read only one exact operator-approved saved project's anonymous note anchors."""
+import json
 import os
 import stat
 
 from mcp_read_store import (
     ID, MAX_BYTES, READ_FLAGS, REVISION, SUFFIX, ProjectStore, ReadFault, _snapshot,
+    _pairs, _unknown_constant, snapshot_revision,
 )
 from project_notes import normalize as normalize_notes
 
@@ -78,7 +80,30 @@ class ApprovedProjectNoteLinksStore(ProjectStore):
                 os.close(fd)
         except OSError:
             raise ReadFault('PROJECT_NOTE_LINKS_UNAVAILABLE') from None
-        return _snapshot(raw,ident,include_project=True)
+        # The generic raw-project gate remains fail-closed for tagged projects.
+        # This exclusive reader consumes only an already revision-approved
+        # complete saved snapshot and projects anonymous coordinates locally.
+        summary,_,_=_snapshot(raw,ident)
+        if summary['revision']!=self._approval[1]:
+            raise ReadFault('PROJECT_NOTE_LINKS_REVISION_MISMATCH')
+        try:
+            project=json.loads(raw.decode('utf-8'),object_pairs_hook=_pairs,parse_constant=_unknown_constant)
+            if snapshot_revision(project)!=summary['revision']:
+                raise ReadFault('PROJECT_NOTE_LINKS_REVISION_MISMATCH')
+            if 'assetTags' in project:
+                from asset_tags import normalize as normalize_tags
+                assets=project.get('assets')
+                if type(assets) is not list or any(type(a) is not dict or 'id' not in a for a in assets):
+                    raise ValueError('invalid tag scope')
+                tags=normalize_tags(project['assetTags'],[a['id'] for a in assets])
+                # Native saved shape omits empty metadata and never silently
+                # normalizes malformed assignments or tag names.
+                if not tags['tags'] or tags!=project['assetTags']:
+                    raise ValueError('invalid tag scope')
+            notes=normalize_notes(project.get('projectNotes',[]),summary['fps'])
+        except (ValueError,TypeError,UnicodeError,RecursionError):
+            raise ReadFault('INVALID_PROJECT_NOTE_LINKS') from None
+        return summary,[row['frame'] for row in notes]
 
     def get_approved_project_note_links(self,project_id,expected_revision):
         if not _approval(project_id,expected_revision):
@@ -86,19 +111,15 @@ class ApprovedProjectNoteLinksStore(ProjectStore):
         if (project_id,expected_revision)!=self._approval:
             raise ReadFault('PROJECT_NOTE_LINKS_NOT_APPROVED')
         with self._lock:
-            summary,_,_,project=self._approved_snapshot()
+            summary,frames=self._approved_snapshot()
             if summary['revision']!=expected_revision:
                 raise ReadFault('PROJECT_NOTE_LINKS_REVISION_MISMATCH')
-            try:
-                notes=normalize_notes(project.get('projectNotes',[]),summary['fps'])
-            except ValueError:
-                raise ReadFault('INVALID_PROJECT_NOTE_LINKS') from None
             # Preserve saved list order including separate notes at the same
             # frame. Never return the ID, text, paths, project name or note body.
             end=summary['durationFrames']
             return {'kind':'approved_project_note_links','fps':summary['fps'],
-                    'lastClipEndFrameExclusive':end,'noteCount':len(notes),
-                    'links':[{'ordinal':n,'frame':row['frame'],
-                              'afterLastClipEnd':row['frame']>end}
-                             for n,row in enumerate(notes,1)],
+                    'lastClipEndFrameExclusive':end,'noteCount':len(frames),
+                    'links':[{'ordinal':n,'frame':frame,
+                              'afterLastClipEnd':frame>end}
+                             for n,frame in enumerate(frames,1)],
                     'noteTextReturned':False,'mediaRead':False,'projectWritten':False}
