@@ -6,9 +6,13 @@ native browser or hosted browser route. Use the earlier actually successful
 04323a7 exact isolated native Mac Node VM/HTTP guard: existing pinned Python,
 Node, FFmpeg, FFprobe, OS controls, explicit local-only kernel controls,
 owner-private temporary namespace, unchanged idle/resource/75-second wall/
-64KiB evidence and owned process-group cleanup. Source capture pins all
-Python source and static editor files; reject repository caches/symlinks and
-unapproved Python/static members. Only parent performs exact HEAD revparse;
+64KiB evidence and owned process-group cleanup. Source capture binds the full sorted frozen tracked ordinary namespace, all
+nonmedia digests, and the separately pinned bootstrap, manifest and inventory.
+The five exact demo media names receive metadata-only presence checks; their
+bytes are never opened or hashed. Reject any extra file/directory, links or
+cache, and verify FD identities/ownership/mode before and after reads.
+No claim of Git index or demo media byte verification. Parent uses only
+absolute Git rev-parse HEAD;
 no Git status/filter, source checkout, child Git or arbitrary program.
 Require exact independently reviewed bootstrap and source manifest bytes.
 No app/user project, protected material, live app ports, real browser, external

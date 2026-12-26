@@ -2,10 +2,13 @@
 import hashlib,importlib.abc,importlib.util,json,os,re,stat,subprocess,sys
 from pathlib import Path
 ROOT=Path('/private/tmp/cut-kdl-batch-move-native-proof-226')
-MANIFEST='d8a34ded8ccdfd4892e408bef36dedca68ccfddc8eb0bf76430bfcec9a059795'
+MANIFEST='bf3a00c468754276e045280980025f4fecdadfa256603454d2860d0c464c654e'
+INVENTORY='a74e5126379198208929816e169501c78d06dc5ea50a90ae725c35b184305662'
+PIN_COUNT=2273
+DEMO_MEDIA=frozenset(('examples/demo/01-orbit.mp4','examples/demo/02-lanes.mp4','examples/demo/03-export.mp4','examples/demo/04-title.png','examples/demo/05-score.wav'))
 RUNTIME={
- '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),
  '/opt/homebrew/bin/node':('/opt/homebrew/Cellar/node/23.11.0/bin/node','01ca46d5dbf4e6fd39e2cca6154b24e867fae029512b125b1b108ecfbcc1b462'),
+ '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),
  '/opt/homebrew/bin/ffmpeg':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffmpeg','48cc76fa936aec61e6459da4366ad8d99da34e4a7f98be66ff5a9130d8ab366f'),
  '/opt/homebrew/bin/ffprobe':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffprobe','28c9fe73413260e2ea4eba2e7ab58f80dcc2e81c5f6f85477bc74c17904b9865'),
  '/usr/bin/nice':('/usr/bin/nice','76ae04ad36346d339fd77a9d290d0777ececdfa642e0d2f4c1cc9781873efe15'),
@@ -30,38 +33,67 @@ def read(path):
         need(len(b)==a.st_size and stamp(a)==stamp(os.fstat(fd))==stamp(path.lstat()));return b
     finally:os.close(fd)
 
-def reject_caches(root,allowed):
-    # Fail closed on any repo executable/import shadow, including ignored
-    # artifacts. Do not remove anything. All approved source imports come
-    # through captured bytes below, not PathFinder / stale bytecode.
-    for base,dirs,files in os.walk(root,followlinks=False):
-        d=Path(base)
-        for name in dirs:
-            q=d/name;need(name!='__pycache__' and not q.is_symlink())
-        for name in files:
-            q=d/name;need(not q.is_symlink())
-            suffix=q.suffix.lower();need(suffix not in ('.pyc','.pyo','.so','.pyd','.dylib'))
-            if suffix=='.py' or q.relative_to(root).parts[0]=='static':need(str(q.relative_to(root)) in allowed)
+def inventory_gate(root,names):
+    # Exact ordinary file/dir namespace, no symlinks, caches or extra
+    # ignored artifacts. .git is an ordinary worktree pointer, not walked.
+    need(type(names)is list and names==sorted(set(names)) and all(type(n)is str and n and not n.startswith('/') and '..' not in Path(n).parts and n!='.git' for n in names))
+    expected=set(names)|{'.git'}
+    directories={str(parent) for n in names for parent in Path(n).parents if str(parent)!='.'}
+    files=set();seen_dirs=set();flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
+    identity=lambda st:(st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink,st.st_mtime_ns,st.st_ctime_ns)
+    rootfd=os.open(root,flags)
+    try:
+        def visit(fd,prefix):
+            before=os.fstat(fd)
+            for name in os.listdir(fd):
+                rel=prefix+'/'+name if prefix else name
+                st=os.stat(name,dir_fd=fd,follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode):
+                    need(rel in directories and name!='__pycache__' and st.st_uid==os.geteuid() and not st.st_mode&0o022)
+                    child=os.open(name,flags,dir_fd=fd)
+                    try:
+                        need(identity(os.fstat(child))==identity(st))
+                        visit(child,rel)
+                        need(identity(os.fstat(child))==identity(st)==identity(os.stat(name,dir_fd=fd,follow_symlinks=False)))
+                    finally:os.close(child)
+                    seen_dirs.add(rel)
+                else:
+                    need(rel in expected and stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and st.st_nlink==1 and not st.st_mode&0o022
+                         and Path(name).suffix.lower() not in ('.pyc','.pyo','.so','.pyd','.dylib'))
+                    files.add(rel)
+            need(identity(before)==identity(os.fstat(fd)))
+        rootstat=root.lstat();need(identity(rootstat)==identity(os.fstat(rootfd)))
+        visit(rootfd,'');need(identity(root.lstat())==identity(os.fstat(rootfd))==identity(rootstat))
+    finally:os.close(rootfd)
+    need(files==expected and seen_dirs==directories)
 
-def parent_head():
+def git_head():
+    # The only Git operation: read HEAD using exact trusted binary. No
+    # status/index refresh, diff, show, filters, hooks, or Git child.
     env={'PATH':'/usr/bin:/bin','HOME':'/var/empty','LC_ALL':'C','LANG':'C','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_OPTIONAL_LOCKS':'0'}
-    return subprocess.check_output(['/usr/bin/git','-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','core.hooksPath=/dev/null','-C',str(ROOT),'rev-parse','HEAD'],env=env,stderr=subprocess.DEVNULL,timeout=10)
-def bind():
+    return subprocess.check_output(['/usr/bin/git','-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','core.hooksPath=/dev/null','-C',str(ROOT),'rev-parse','HEAD'],env=env,stderr=subprocess.DEVNULL,timeout=10).decode().strip()
+
+def bind(*,parent):
     need(ROOT.resolve(strict=True)==ROOT and ROOT.stat().st_uid==os.geteuid() and not ROOT.stat().st_mode&0o022)
-    need(not (ROOT/'data').exists() and not (ROOT/'data').is_symlink())
     head=os.environ.get('CUT_KDL_BATCH_MOVE_EXACT_HEAD','');need(re.fullmatch('[0-9a-f]{40}',head))
-    raw=read(ROOT/'qa/kdl_batch_move_http_source_pins.json');need(sha(raw)==MANIFEST)
-    d=json.loads(raw,object_pairs_hook=unique);need(type(d) is dict and len(d)==1225)
+    if parent:need(git_head()==head)
+    own='qa/kdl_batch_move_http_bootstrap.py';manifest_name='qa/kdl_batch_move_http_source_pins.json';inventory_name='qa/kdl_batch_move_http_tracked_inventory.json'
+    names_raw=read(ROOT/inventory_name);need(sha(names_raw)==INVENTORY)
+    names=json.loads(names_raw);inventory_gate(ROOT,names)
+    raw=read(ROOT/manifest_name);need(sha(raw)==MANIFEST)
+    d=json.loads(raw,object_pairs_hook=unique)
+    # Demo media is metadata-presence only; never open or hash it here.
+    need({n for n in names if Path(n).suffix.lower() in ('.wav','.mp4','.png')}==DEMO_MEDIA)
+    nonmedia=set(names)-DEMO_MEDIA
+    need(type(d)is dict and set(d)==nonmedia-{own,manifest_name,inventory_name} and len(d)==PIN_COUNT)
     captured={}
     for name,pin in d.items():
-        need(type(name) is str and not name.startswith('/') and '..' not in Path(name).parts and re.fullmatch('[0-9a-f]{64}',pin))
+        need(re.fullmatch('[0-9a-f]{64}',pin))
         b=read(ROOT/name);need(sha(b)==pin);captured[name]=b
-    own='qa/kdl_batch_move_http_bootstrap.py';own_bytes=read(ROOT/own)
-    need(sha(own_bytes)==os.environ.get('CUT_KDL_BATCH_MOVE_BOOTSTRAP_PIN'))
-    allowed=set(d)|{own}
-    reject_caches(ROOT,allowed)
+    own_bytes=read(ROOT/own);need(sha(own_bytes)==os.environ.get('CUT_KDL_BATCH_MOVE_BOOTSTRAP_PIN'))
     for name,(target,pin) in RUNTIME.items():
         path=Path(name);need(path.resolve(strict=True)==Path(target) and sha(path.read_bytes())==pin)
+    inventory_gate(ROOT,names)
     return captured
 
 class Loader(importlib.abc.InspectLoader):
@@ -94,10 +126,9 @@ def main():
     need(sys.platform=='darwin' and os.uname().machine=='arm64')
     need(os.environ.get('CUT_STUDIO_QA_GUARDED_KDL_BATCH_MOVE_HTTP')=='1')
     mode=sys.argv[1:];need(mode in (['parent'],['control']) or len(mode)==2 and mode[0] in ('fixture','serve'))
-    if mode==['parent']:need(parent_head().decode().strip()==os.environ.get('CUT_KDL_BATCH_MOVE_EXACT_HEAD'))
-    need(not any(str(ROOT) in x for x in sys.path));captured=bind();finder=RepoFinder(captured)
+    need(not any(str(ROOT) in x for x in sys.path));parent=mode==['parent'];captured=bind(parent=parent);finder=RepoFinder(captured)
     need(not set(finder.modules)&set(sys.modules));sys.meta_path.insert(0,finder)
-    sys._cut_kdl_batch_move_binding=lambda:need(bind()==captured)
+    sys._cut_kdl_batch_move_binding=lambda:need(bind(parent=parent)==captured)
     sys._cut_kdl_batch_move_bootstrap_code=BOOTSTRAP_CODE
     import runpy
     wrapper='qa.guarded_kdl_batch_move_http'

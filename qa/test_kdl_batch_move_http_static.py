@@ -1,5 +1,5 @@
 """Pure fixed graph, source and closed-proof checks; no runtime/HTTP/media."""
-import ast,hashlib,json,struct,unittest,zlib
+import ast,hashlib,json,struct,tempfile,unittest,zlib
 from pathlib import Path
 from qa import kdl_batch_move_http_bootstrap as bootstrap
 from qa import guarded_kdl_batch_move_http as guard
@@ -45,12 +45,34 @@ class Static(unittest.TestCase):
         for n,h in pins.items():self.assertEqual(hashlib.sha256((bootstrap.ROOT/n).read_bytes()).hexdigest(),h,n)
         self.assertEqual(bootstrap.RUNTIME[w.NODE],('/opt/homebrew/Cellar/node/23.11.0/bin/node','01ca46d5dbf4e6fd39e2cca6154b24e867fae029512b125b1b108ecfbcc1b462'))
         tree=ast.parse((bootstrap.ROOT/'qa/kdl_batch_move_http_bootstrap.py').read_text())
-        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='parent_head']
+        calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='git_head']
         self.assertEqual(len(calls),1)
         source=(bootstrap.ROOT/'qa/kdl_batch_move_http_bootstrap.py').read_text()
-        self.assertIn("if mode==['parent']:need(parent_head()",source)
+        self.assertIn("if parent:need(git_head()==head)",source)
         self.assertNotIn("git('status'",source);self.assertNotIn("git('show'",source)
         self.assertNotIn("git('ls-files'",source)
+        inv=(bootstrap.ROOT/'qa/kdl_batch_move_http_tracked_inventory.json').read_bytes()
+        self.assertEqual(hashlib.sha256(inv).hexdigest(),bootstrap.INVENTORY)
+        names=json.loads(inv);self.assertEqual(set(pins),set(names)-bootstrap.DEMO_MEDIA-{
+            'qa/kdl_batch_move_http_bootstrap.py','qa/kdl_batch_move_http_source_pins.json','qa/kdl_batch_move_http_tracked_inventory.json'})
+        self.assertEqual(len(pins),bootstrap.PIN_COUNT)
+        self.assertEqual(len(bootstrap.DEMO_MEDIA),5)
+        self.assertEqual(names,sorted(set(names)))
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'.git').write_bytes(b'synthetic');(root/'native').mkdir();(root/'native/f.cjs').write_bytes(b'fixed')
+            bootstrap.inventory_gate(root,['native/f.cjs'])
+            for item in ('extra','extra.json'):
+                (root/item).write_bytes(b'x')
+                with self.assertRaises(ValueError):bootstrap.inventory_gate(root,['native/f.cjs'])
+                (root/item).unlink()
+            (root/'extra-dir').mkdir()
+            with self.assertRaises(ValueError):bootstrap.inventory_gate(root,['native/f.cjs'])
+            (root/'extra-dir').rmdir()
+            (root/'native/f.cjs').unlink();(root/'native/f.cjs').symlink_to(root/'.git')
+            with self.assertRaises(ValueError):bootstrap.inventory_gate(root,['native/f.cjs'])
+            (root/'native/f.cjs').unlink();(root/'native/f.cjs').write_bytes(b'fixed')
+            (root/'native/f.cjs').chmod(0o666)
+            with self.assertRaises(ValueError):bootstrap.inventory_gate(root,['native/f.cjs'])
         body=(bootstrap.ROOT/'qa/kdl_batch_move_http_fixture.py').read_text()
         self.assertIn("'browserVerified':False",body);self.assertIn("'uiApplyUndoRedoVerified':False",body)
         self.assertIn("'audioOutputVerified':False",body);self.assertIn("port not in (8768,18768)",body)
