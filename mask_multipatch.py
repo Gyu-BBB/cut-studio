@@ -28,6 +28,12 @@ MAX_ANALYSIS_SECONDS=12
 ANALYSIS_GATE=threading.BoundedSemaphore(1)
 BUDGET_FAIL='다중 영역 추적의 시간 또는 작업량 제한을 초과해 마스크를 변경하지 않았어요.'
 BUSY='다른 다중 영역 추적이 진행 중이에요. 완료 후 다시 시도하세요.'
+CYCLE_INVALID='왕복 검증 추적은 0.67~3초의 사각형·타원 영상 마스크에서 사용할 수 있어요.'
+CYCLE_FAIL='앞뒤 프레임의 왕복 추적이 일치하지 않아 마스크를 변경하지 않았어요.'
+CYCLE_SEARCH=6
+CYCLE_MATCH=.82
+CYCLE_RETURN=1.5
+CYCLE_MAX_DURATION=3
 
 
 class Budget:
@@ -126,6 +132,38 @@ def match(frame,w,h,p,anchor,anis,offsets,*,budget=None):
     return bx,by,best
 
 
+def reverse_match(previous_frame,w,h,previous,anchor,current_ref,anis,offsets,*,budget):
+    # Template now comes from the independently sampled accepted current
+    # frame, not the initial seed. Search the preceding observed frame using
+    # its own scale/rotation. An inconsistent or competing backward match
+    # never produces a new forward pose.
+    dx,dy,_=anchor;px,py=pose_xy(previous,dx,dy,anis);a,b=previous[2:]
+    visited={}
+    for j in range(-CYCLE_SEARCH,CYCLE_SEARCH+1):
+        for i in range(-CYCLE_SEARCH,CYCLE_SEARCH+1):
+            xx,yy=px+i,py+j
+            visited[xx,yy]=score(sample_patch(previous_frame,w,h,xx,yy,a,b,anis,offsets,budget=budget),current_ref)
+    bx,by=max(visited,key=visited.get);best=visited[bx,by]
+    far=max((q for (xx,yy),q in visited.items() if math.hypot(xx-bx,(yy-by)*anis)>=4),default=-1.)
+    if best<CYCLE_MATCH or (far>COMPETITOR and best-far<MARGIN):return None
+    if math.hypot(bx-px,(by-py)*anis)>CYCLE_RETURN:return None
+    return bx,by,best
+
+
+def cycle_indices(previous_frame,current_frame,w,h,previous,current,anchors,checked,previous_checked,anis,offsets,*,budget):
+    # Do not use a previously unobserved/occluded anchor as cycle evidence.
+    # Current and previous local templates use their own poses. The initial
+    # seed remains the immutable forward reference in the old analyzer.
+    verified=[]
+    for i in checked:
+        if i not in previous_checked:continue
+        dx,dy,_=anchors[i];px,py=pose_xy(current,dx,dy,anis)
+        ref=normal_template(sample_patch(current_frame,w,h,px,py,current[2],current[3],anis,offsets,budget=budget))
+        if ref is not None and reverse_match(previous_frame,w,h,previous,anchors[i],ref,anis,offsets,budget=budget) is not None:
+            verified.append(i)
+    return verified
+
+
 def distributed(anchors,indices,rx,ry):
     if len(indices)<4:return False
     points=[anchors[i][:2] for i in indices]
@@ -205,12 +243,13 @@ def consensus(anchors,matches,previous,rx,ry,w,h,anis,*,budget=None):
     return (p,inliers,minimum),None
 
 
-def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None):
+def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None,cycle_check=False):
     if (type(w) is not int or type(h) is not int or not 96<=w<=192 or not 54<=h<=384
         or type(aspect) not in (int,float) or not .5<=aspect<=2.4
         or abs(h-round(w/aspect))>1):fail(None,'seedResolution')
     cx,cy,rx,ry,loc,offsets=geometry(w,h,x,y,width,height)
     if (type(duration) not in (int,float) or not .67<=duration<=6):raise ValueError(INVALID)
+    if type(cycle_check) is not bool or cycle_check and duration>CYCLE_MAX_DURATION:raise ValueError(CYCLE_INVALID)
     expected=math.ceil(duration*FPS)
     if (not 4<=expected<=MAX_FRAMES or len(frames)!=expected or
         any(len(f)!=w*h for f in frames)):raise ValueError(FAIL)
@@ -222,6 +261,7 @@ def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None):
         if ref is not None:anchors.append((dx,dy,ref))
     if not distributed(anchors,range(len(anchors)),rx,ry):fail(0,'weakSeed')
     points=[(cx,cy,1.,0.)]
+    previous_checked=set(range(len(anchors)))
     for frame in frames[1:]:
         budget.sample=len(points);budget.check()
         last=points[-1]
@@ -237,6 +277,13 @@ def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None):
             if score(sample_patch(frame,w,h,px,py,p[2],p[3],anis,offsets,budget=budget),ref)>=MATCH:
                 checked.append(i)
         if len(checked)<minimum or not distributed(anchors,checked,rx,ry):fail(len(points),'weakMatch')
+        if cycle_check:
+            backward=cycle_indices(frames[len(points)-1],frame,w,h,last,p,anchors,checked,previous_checked,anis,offsets,budget=budget)
+            if len(backward)<minimum or not distributed(anchors,backward,rx,ry):
+                raise TrackingFailure(CYCLE_FAIL,len(points),'cycleInconsistent')
+            # Newly observed anchors may participate on the next transition
+            # only if actually forward-verified in this frame.
+            previous_checked=set(checked)
         points.append(p)
     budget.check()
     picks=sorted({round(i*(len(points)-1)/min(14,len(points)-1)) for i in range(min(14,len(points)-1)+1)})
@@ -249,8 +296,9 @@ def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None):
     return keys,similarity
 
 
-def track(ffmpeg,source,options,src,duration,x,y,width,height,aspect,*,source_size=None):
+def track(ffmpeg,source,options,src,duration,x,y,width,height,aspect,*,source_size=None,cycle_check=False):
     if type(duration) not in (int,float) or not .67<=duration<=6:raise ValueError(INVALID)
+    if type(cycle_check) is not bool or cycle_check and duration>CYCLE_MAX_DURATION:raise ValueError(CYCLE_INVALID)
     w,h=grid(source_size,aspect);geometry(w,h,x,y,width,height)
     if not ANALYSIS_GATE.acquire(blocking=False):raise ValueError(BUSY)
     try:
@@ -266,6 +314,7 @@ def track(ffmpeg,source,options,src,duration,x,y,width,height,aspect,*,source_si
         if p.returncode or len(p.stdout)!=max_frames*area:raise ValueError(FAIL)
         budget=Budget(min(deadline,time.monotonic()+MAX_ANALYSIS_SECONDS));budget.check()
         frames=[memoryview(p.stdout)[i:i+area] for i in range(0,len(p.stdout),area)]
+        if cycle_check:return analyze(frames,w,h,aspect,duration,x,y,width,height,budget=budget,cycle_check=True)
         return analyze(frames,w,h,aspect,duration,x,y,width,height,budget=budget)
     finally:
         ANALYSIS_GATE.release()

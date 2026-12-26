@@ -709,6 +709,7 @@
       const t=(begin+Math.min(length-1,Math.round(f.sample*fps/f.sampleRate)))/fps;
       const reason=f.reason==='weakSeed'?say('시작 영역의 특징이 부족해요.','The starting area does not have enough detail.') :
         f.reason==='ambiguous'?say('비슷한 영역이 여러 곳이었어요.','Multiple regions looked similar.') :
+        f.reason==='cycleInconsistent'?say('앞뒤 프레임을 왕복했을 때 위치가 일치하지 않았어요.','Forward/backward tracking did not return to the same position.') :
         say('선택 영역을 확실하게 찾지 못했어요.','The selected area could not be located reliably.');
       const status=el('p','ceiHint',reason+' '+say('타임라인의 대략적인 위치: ','Approximate timeline position: ')+timecode(t));
       status.setAttribute('role','status');panel.append(status);
@@ -741,7 +742,7 @@
       alertError(e);
       const preflight=f?.phase==='preflight'&&f.sample===null&&['seedResolution','seedBoundary'].includes(f.reason);
       const sample=Number.isInteger(f?.sample)&&f.sample>=0&&f.sampleRate===6&&f.sample/f.sampleRate<c.duration&&
-         ['weakSeed','weakMatch','ambiguous'].includes(f.reason);
+         ['weakSeed','weakMatch','ambiguous','cycleInconsistent'].includes(f.reason);
       if(preflight||sample){
         maskFailure={...f,pid,clipId:id,revision:rev};
         renderMaskFailure(c);
