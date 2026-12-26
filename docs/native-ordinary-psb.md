@@ -1,4 +1,12 @@
-# Exact flat ordinary PSB v2 (XCH-10, partial)
+# Experimental flat ordinary PSB v2 (XCH-10, partial)
+
+The original top-down route below is retained unchanged as an explicitly
+experimental profile. Actual hosted independent psd-tools 1.29.0 proof
+85c36e0 (run 51930217949, job 160557280478) failed its combined layer count/name
+order assertion after the version/dimension/channel/depth/ICC gate passed.
+This does not disambiguate the reason. It is not evidence of external
+compatibility. A distinct explicit bottom-first candidate is described in
+[native-ordinary-psb-bottom-first.md](native-ordinary-psb-bottom-first.md).
 
 Existing flat PSB `psb_layers` admits the earlier bottom-first RAW/RLE
 raster profile (including sparse crops), and the explicit top-down nested
