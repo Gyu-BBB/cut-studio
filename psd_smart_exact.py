@@ -32,7 +32,11 @@ def require(ok):
 def block(value):return struct.pack('>I',len(value))+value
 
 
-def tag(key,value):return b'8BIM'+key+block(value)+bytes(len(value)%2)
+def tag(key,value):
+    # Smart descriptor padding belongs inside the declared block length.
+    # An odd length followed by a separate zero makes external readers
+    # see an invalid signature instead of the following SoLd record.
+    return b'8BIM'+key+block(value+bytes((-len(value))%4))
 
 
 def key(value):
@@ -115,7 +119,9 @@ def write(w,h,name,png,rgba):
     # no open descriptor, no external/alias target or executable data.
     item=b'liFD'+struct.pack('>I',7)+pascal_id(ident)+text('Embedded.png')
     item+=struct.pack('>4s4sQB',b'png ',bytes(4),len(png),0)+png+text('')+struct.pack('>dB',0.,0)
-    linked=struct.pack('>Q',len(item))+item
+    # The linked item keeps its raw 64-bit size; each item's alignment
+    # lives inside the enclosing lnk2 payload, never in the item bytes.
+    linked=struct.pack('>Q',len(item))+item+bytes((-len(item))%4)
     extra=bytes(8)+label_bytes(name)+tag(b'PlLd',placed)+tag(b'SoLd',sold)
     info=(struct.pack('>hiiiiH',-1 if merged_channels==4 else 1,0,0,h,w,4)+
         b''.join(struct.pack('>hI',k,w*h+2) for k in (0,1,2,-1))+
