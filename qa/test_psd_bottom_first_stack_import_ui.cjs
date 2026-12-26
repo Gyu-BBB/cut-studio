@@ -40,3 +40,29 @@ test('cancel, stale, malformed and publication uncertainty never add project ass
   if(['stale-after','bad-result','uncertain'].includes(kind))assert.match(f.notes.at(-1)[0],/일부 등록/);
  }
 });
+
+test('explicit hidden import restores visibility; malformed or stale profile refuses project mutation',async()=>{
+ const hiddenProfile='bottom-first-raster-stack-visibility-import-v1',sourceProfile='bottom-first-raster-stack-visibility-v1',visibilities=[true,false,true];
+ const hiddenPreview={digest:dig,report:{...preview.report,profile:hiddenProfile,sourceProfile,visibilities,previewRounding:'exact-rational-nearest-byte'}};
+ const hiddenResult={...result,mode:hiddenProfile,report:hiddenPreview.report,layers:result.layers.map((r,i)=>({...r,visible:visibilities[i]}))};
+ assert.equal(api.importPreviewOK(hiddenPreview,8,true),true);assert.equal(api.importPreviewOK(hiddenPreview,8),false);
+ assert.equal(api.importResultOK(hiddenResult,hiddenPreview,true),true);
+ for(const kind of ['success','malformed','stale','bad-result']){
+   const f=setup();f.nodes['psd-stack-hidden-import'].checked=true;f.setLanguage('en');
+   f.setChange((r,final)=>{
+     if(kind==='stale'&&!final)f.nodes['psd-stack-hidden-import'].checked=false;
+     const value=final?hiddenResult:hiddenPreview;
+     return {...r,json:async()=>kind==='malformed'&&!final?{...hiddenPreview,report:{...hiddenPreview.report,visibilities:[true,0,true]}}:kind==='bad-result'&&final?{...hiddenResult,layers:hiddenResult.layers.map(r=>({...r,visible:true}))}:value};
+   });
+   await f.nodes['psd-stack-import'].fire('click');
+   assert.equal(f.calls[0][0],'/api/psd/import-bottom-first-raster-stack-visibility');
+   assert.equal(f.calls[0][1].headers['X-PSD-Stack-Import-Profile'],hiddenProfile);
+   assert.equal(f.mutations.length,kind==='success'?1:0,kind);
+   if(kind==='success'){
+     assert.equal(f.nodes['psd-stack-visible-1'].checked,false);
+     assert.match(f.prompts[0],/0\/255, hidden/);
+     const selected=api.selected(f.context,ids.map((assetId,i)=>({assetId,name:names[i],opacityByte:ops[i],visible:visibilities[i]})));
+     assert.equal(selected.req.profile,sourceProfile);
+   }
+ }
+});
