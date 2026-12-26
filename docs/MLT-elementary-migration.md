@@ -119,3 +119,27 @@ stale source/clock/overrun/unsupported flags/paths refusal, and verify static
 endpoint/UI consent contracts. No actual browser, native HTTP, media probe,
 Kdenlive host, gap rendering, MCP, or full QA-05 claim. This adds a usable
 bounded export contract, not general Kdenlive file interoperability.
+
+### Accepted actual scoped native MLT export/reimport
+
+Actual guarded Mac ARM64 native HTTP acceptance of exact source commit
+dca0990d4b918696b0300f3b317d66db81458b12 completed with exit 0 in owned
+QA session 82490. The complete closed stage sequence reached accepted.
+Independent actual media evidence: 2 physical silent synthetic sources,
+30 independently decoded source frames, 2 actual registrations, 3 exact
+editable cuts across 15 timeline frames with 6 gap frames. The independent
+XML oracle accepted exact inclusive bounds, declared profile/clock and
+reused producer; only operator-declared basenames were serialized.
+Export and reimport preview were read-only; the separate new project was
+saved and reopened with exact cut timing. All 12 invalid requests refused
+without changing the private inventory. Original media bytes, unrelated
+prior project and authored source project were unchanged. Kernel loopback
+boundary and owned cleanup passed.
+
+This is actual elementary native HTTP and media-clock evidence, superseding
+the held/not-executed status above for this exact witness only. The
+application renderer and gap/picture parity, real Kdenlive host and rich
+Kdenlive project support, browser UI, MCP and source identity remain
+unverified. QA-05 is still partial; no general compatibility or completion
+claim is made. No rerun or change to product code was made by this
+evidence-only update.
