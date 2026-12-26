@@ -133,6 +133,13 @@
   "출력 메타데이터가 일치하지 않아 파일을 저장하지 않았어요.": "Output metadata did not match; no file was saved.",
   "프로젝트가 변경됐어요. 메타데이터 창을 다시 열어 주세요.": "The project changed. Reopen the metadata dialog.",
   "프로젝트 메타데이터를 적용했어요.": "Project metadata applied.",
+  "FLAC 내보내기를 시작했어요.": "Started FLAC export.",
+  "FLAC 내보내기를 완료했어요.": "FLAC export complete.",
+  "FLAC를 저장했어요: {0}": "Saved FLAC: {0}",
+  "FLAC 받기": "Download FLAC",
+  "FLAC 인코더를 확인하지 못해 내보내지 않았어요.": "FLAC encoder could not be verified; no export started.",
+  "FLAC 비트 깊이, 채널 또는 샘플 길이가 일치하지 않아 저장하지 않았어요.": "FLAC bit depth, channels or sample length did not match; no file was saved.",
+  "FLAC는 편집 믹스를 그대로 저장하므로 별도 음량 정상화를 지원하지 않아요.": "FLAC saves the edit mix without separate loudness normalization.",
   "내보내기 취소": "Cancel export",
   "내보내기를 취소했어요.": "Export cancelled.",
 

@@ -3019,7 +3019,7 @@
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
     for(const k of ['in','out'])$('range-'+k+'-value').textContent=Number.isFinite(bounds[k])?timecode(bounds[k]):tr('지정하지 않음');
-    $('range-export').disabled=$('range-export-stems').disabled=$('range-export-wav').disabled=$('range-measure-loudness').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
+    $('range-export').disabled=$('range-export-stems').disabled=$('range-export-wav').disabled=$('range-export-flac').disabled=$('range-measure-loudness').disabled=$('range-png-sequence').disabled=$('range-tiff-sequence').disabled=!rangeOk()||exporting;
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
@@ -3063,6 +3063,7 @@
   button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
   button('range-export-stems',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavTrackStems');}});
   button('range-measure-loudness',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavPcm24',true);}});
+  button('range-export-flac',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'flacPcm24');}});
   button('range-export-wav',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavPcm24');}});
   button('range-tiff-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'tiffSequence');}});
   const sequenceFormat={start:'이 맥에서 PNG 시퀀스 렌더링을 시작했어요.',finished:'PNG 시퀀스 ZIP을 만들었어요.',
@@ -3077,6 +3078,7 @@
   };
   const stemsFormat={start:'트랙 스템 내보내기를 시작했어요.',finished:'트랙 스템 ZIP을 만들었어요.',
                      saved:'트랙 스템을 저장했어요: {0}',download:'트랙 스템 ZIP 받기'};
+  const flacFormat={start:'FLAC 내보내기를 시작했어요.',finished:'FLAC 내보내기를 완료했어요.',saved:'FLAC를 저장했어요: {0}',download:'FLAC 받기'};
   const wavFormat={start:'WAV 내보내기를 시작했어요.',finished:'WAV 내보내기를 완료했어요.',
                    saved:'WAV를 저장했어요: {0}',download:'WAV 받기'};
   const hdr10CropFormat={start:'HDR10 10비트 자르기를 검증하는 중…',finished:'HDR10 10비트 자르기 출력을 저장했어요.',saved:'HDR10 자르기 MP4를 저장했어요: {0}',download:'HDR10 자르기 MP4 받기'};
@@ -3111,11 +3113,14 @@
       'Measures EBU R128 program loudness and true peak from the final WAV mix. Does not change or save audio. Up to 120 seconds overall.':
       '최종 WAV 믹스의 EBU R128 음량과 트루 피크를 측정해요. 음량을 변경하거나 파일을 저장하지 않아요. 전체 120초까지 지원해요.';
     $('range-measure-loudness').title=$('measure-program-note').textContent;
+    $('range-export-flac').textContent=en?'Export range FLAC':'구간 FLAC 내보내기';
+    $('export-flac').textContent=en?'Export full FLAC':'전체 FLAC 내보내기';
+    $('export-flac-note').textContent=en?'48 kHz · 24-bit stereo FLAC · Lossless compression of the edit mix.':'48 kHz · 24비트 스테레오 FLAC · 편집 믹스 무손실 압축.';
     $('range-export-wav').textContent=en?'Export range WAV':'구간 WAV 내보내기';
     $('export-wav').textContent=en?'Export full WAV':'전체 WAV 내보내기';
     $('export-wav-note').textContent=en?'48 kHz · 24-bit stereo PCM · Edit mix without video or additional loudness normalization.':
        '48 kHz · 24비트 스테레오 PCM · 영상과 별도 음량 정상화 없이 편집 믹스를 저장합니다.';
-    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709TrimCrop'?rec709TrimFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:completedFormat==='hdr10NativeCrop'?hdr10CropFormat:['hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts'].includes(completedFormat)?hdr10Format:renderFormats[completedFormat]).download);
+    if(completedFormat)$('export-link').textContent=tr((completedFormat==='wavTrackStems'?stemsFormat:completedFormat==='wavPcm24'?wavFormat:completedFormat==='flacPcm24'?flacFormat:completedFormat==='pngSequence'?sequenceFormat:completedFormat==='tiffSequence'?tiffSequenceFormat:completedFormat==='rec709TrimCrop'?rec709TrimFormat:completedFormat==='rec709Copy'?rec709Format:completedFormat==='rec709HardCuts'?rec709CutsFormat:completedFormat==='hdr10NativeCrop'?hdr10CropFormat:['hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts'].includes(completedFormat)?hdr10Format:renderFormats[completedFormat]).download);
   }
   const formatDialog=$('export-format-dialog'), formatForm=$('export-format-form');
   const loudnessChoices=new Set(['','-24','-23','-16','-14']);
@@ -3190,6 +3195,7 @@
   button('export-format-close',()=>formatDialog.close());
   button('export-stems',()=>{formatDialog.close();void exportProject(false,'wavTrackStems');});
   button('measure-program-loudness',()=>{formatDialog.close();void exportProject(false,'wavPcm24',true);});
+  button('export-flac',()=>{formatDialog.close();void exportProject(false,'flacPcm24');});
   button('export-wav',()=>{formatDialog.close();void exportProject(false,'wavPcm24');});
   button('export-hdr10-cuts',()=>{formatDialog.close();void exportProject(false,'hdr10HardCuts');});
   button('export-hdr10-native-crop',()=>{formatDialog.close();void exportProject(false,'hdr10NativeCrop');});
@@ -3287,7 +3293,7 @@
   function renderQueueChanged(job,previous){
     exporting=!renderQueue.canSubmit();
     for(const id of ['project-export','export-format-open'])$(id).disabled=exporting;
-    for(const id of ['range-export','range-export-stems','range-export-wav','range-measure-loudness','range-png-sequence','range-tiff-sequence'])$(id).disabled=exporting||!rangeOk();
+    for(const id of ['range-export','range-export-stems','range-export-wav','range-export-flac','range-measure-loudness','range-png-sequence','range-tiff-sequence'])$(id).disabled=exporting||!rangeOk();
     trackLoudnessButtons();
     const cancel=$('export-cancel'), selectedJob=footerJob();
     cancel.hidden=!selectedJob;cancel.disabled=!selectedJob||!renderQueue.canCancel(selectedJob);
@@ -3325,8 +3331,8 @@
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
     if(!anim()){notify('내보낼 타임라인이 비어 있어요.',true);return;}
     const link=$('export-link'), selectedFormat=override??exportFormat,
-          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709TrimCrop'?rec709TrimFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:selectedFormat==='hdr10NativeCrop'?hdr10CropFormat:['hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts'].includes(selectedFormat)?hdr10Format:renderFormats[selectedFormat];
-    const payload=['rec709TrimCrop','rec709Copy','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts','hdr10NativeCrop','wavPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
+          fmt=selectedFormat==='wavTrackStems'?stemsFormat:selectedFormat==='wavPcm24'?wavFormat:selectedFormat==='flacPcm24'?flacFormat:selectedFormat==='pngSequence'?sequenceFormat:selectedFormat==='tiffSequence'?tiffSequenceFormat:selectedFormat==='rec709TrimCrop'?rec709TrimFormat:selectedFormat==='rec709Copy'?rec709Format:selectedFormat==='rec709HardCuts'?rec709CutsFormat:selectedFormat==='hdr10NativeCrop'?hdr10CropFormat:['hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts'].includes(selectedFormat)?hdr10Format:renderFormats[selectedFormat];
+    const payload=['rec709TrimCrop','rec709Copy','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts','hdr10NativeCrop','wavPcm24','flacPcm24','wavTrackStems'].includes(selectedFormat)?{...project,exportFormat:selectedFormat,
         ...(measureProgram?{measureProgramLoudness:true}:{}),
         ...(measureTrack!==null?{measureTrackLoudness:measureTrack}:{}),
         ...(selectedFormat==='wavTrackStems'?{stemsMasterReference:measureTrack===null&&$(range===true?'range-stems-master':'export-stems-master').checked}:{})}:{

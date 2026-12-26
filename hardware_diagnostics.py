@@ -40,6 +40,7 @@ def media_encoder(args):
         try:return args[args.index(name)+1]
         except (IndexError,ValueError):return None
     codec=value('-c:v')
+    if codec is None and value('-c:a')=='flac':return 'flac','software'
     if codec in ('libx264','libx265','prores_ks'):
         return codec,'software'
     if codec in ('hevc_videotoolbox','h264_videotoolbox'):

@@ -8,7 +8,7 @@
   function output(result){
     const {url,filename}=result;
     if(typeof url!=='string'||typeof filename!=='string'||!filename||filename.length>512||
-       /[\\/\x00-\x1f\x7f]/.test(filename)||!/\.(mp4|mov|wav|zip)$/.test(filename)||
+       /[\\/\x00-\x1f\x7f]/.test(filename)||!/\.(mp4|mov|wav|flac|zip)$/.test(filename)||
        !url.startsWith('/exports/')||/[?#]/.test(url))return null;
     try{if(decodeURIComponent(url.slice('/exports/'.length))!==filename)return null;}catch{return null;}
     return {url,filename};

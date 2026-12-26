@@ -36,6 +36,7 @@ import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 import project_authored_metadata
+import flac_export
 from motion import linear_endpoint_motion, normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES, animated_soft_focus_filter, MAX_SOFT_FOCUS_PIXEL_FRAMES
 
@@ -67,10 +68,11 @@ import aaf_relink
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, SUPPORTED_EFFECTS, effect_findings
 
 UI_ASSETS = {'render-queue.js','timeline-view-zoom.js','project-authored-metadata.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-batch-move.js','ase-swatches.js','still-formats.js'}
-HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
+HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.flac':'audio/flac','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
     WAV_EXPORT: ('.wav', None, ('-vn','-c:a','pcm_s24le','-ar','48000','-ac','2','-f','wav')),
+    flac_export.PRESET: ('.flac', None, flac_export.CODEC),
     'mp4': ('.mp4', 'yuv420p', (
         '-c:v','libx264','-threads','4','-preset','veryfast','-crf','18',
         '-c:a','aac','-b:a','192k','-movflags','+faststart')),
@@ -1290,7 +1292,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     try:
         project_authored_metadata.require_standard(project,isolated=isolated_assets is not None and export_format in project_authored_metadata.MOV_FORMATS)
         authored_args=project_authored_metadata.mux_args(project,export_format)
-        audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
+        audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET,flac_export.PRESET)
         if encoding_plan is not None:
             encode_policy.require_h264_scope(project,encoding_plan.policy,export_format,output_fps=output_fps,
                 output_dimensions=output_dimensions,loudness_target=loudness_target,isolated=isolated_assets is not None)
@@ -1309,7 +1311,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             if encoding_plan is not None:codec_args=encoding_plan.args
             codec_args=export_bitrate.codec_args(codec_args,rates)
         transparent=bool(sequence) or export_format=='prores4444Alpha'
-        observed_codec,observed_path=(('pcm_f32le' if export_format==audio_stems.PRESET else 'pcm_s24le'),'software') if audio_only else hardware_diagnostics.media_encoder(codec_args)
+        observed_codec,observed_path=(('pcm_f32le' if export_format==audio_stems.PRESET else 'flac' if export_format==flac_export.PRESET else 'pcm_s24le'),'software') if audio_only else hardware_diagnostics.media_encoder(codec_args)
         if not project['clips']:raise ValueError('타임라인에 클립을 추가한 뒤 내보내세요.')
         duration=track_matte.end_time(project)
         if not duration:raise ValueError(track_matte.ERROR)
@@ -2064,6 +2066,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                           aac_kbps=(rates[1] or 192) if rates else 192,
                                           **({'authored_project':project} if authored_args else {}))
                     result=normalized
+                if export_format==flac_export.PRESET:
+                    with result.open('rb') as candidate:flac_export.verify_streaminfo(candidate.read(42),flac_export.expected_samples(selected_ticks,fps))
                 if authored_args:
                     observed=run_staged_reader(token,project_authored_metadata.probe_args(FFPROBE,result),5,False,project_authored_metadata.VERIFY)
                     if observed is None:return
@@ -2745,7 +2749,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(MEDIA/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
-                if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav')) or audio_stems.SUFFIX.fullmatch(name) or
+                if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav','.flac')) or audio_stems.SUFFIX.fullmatch(name) or
                         re.fullmatch(r'.+ · (?:PNG|TIFF) sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
                     raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))
@@ -3769,7 +3773,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(audio_stems.TRACK_OPTION)
                 if type(measure_program) is not bool or measure_program and export_format!=WAV_EXPORT:
                     raise ValueError(program_loudness.OPTION)
-                audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET)
+                audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET,flac_export.PRESET)
                 muted_tracks={t['id'] for t in d['tracks'] if t['muted']}
                 if not audio_only and any(c['kind']=='text' and c['trackId'] not in muted_tracks and not title_typography.resolve_font(c['fontFamily']) for c in d['clips']):
                     raise ValueError('내보내기 전에 누락 글꼴을 선택해 교체하세요.')
@@ -3817,7 +3821,7 @@ class Handler(BaseHTTPRequestHandler):
                     layer_style_output.plans(d,region,read_asset,track_matte.sources(d)[0],png_sequence.PRESET if export_format in png_sequence.PRESETS else export_format,output_dimensions)
                     rgb_video_adjustment.plan(d,region,track_matte.sources(d)[0])
                 elif any(request.get(k) is not None for k in ('loudnessTarget','loudnessPeak')):
-                    raise ValueError(audio_stems.LOUDNESS if export_format==audio_stems.PRESET else
+                    raise ValueError(audio_stems.LOUDNESS if export_format==audio_stems.PRESET else flac_export.LOUDNESS if export_format==flac_export.PRESET else
                                      'WAV는 편집 믹스를 그대로 저장하므로 별도 음량 정상화를 지원하지 않아요.')
                 rates=export_bitrate.configuration(export_format,request.get('videoBitrateKbps'),request.get('audioBitrateKbps'))
                 try:target=loudness_export.target(request.get('loudnessTarget'),export_format in png_sequence.PRESETS)
@@ -3828,6 +3832,9 @@ class Handler(BaseHTTPRequestHandler):
                     output_dimensions=output_dimensions,loudness_target=target)
                 plan=None
                 if export_format in png_sequence.PRESETS:png_sequence.plan(region,d['width'],d['height'],export_format)
+                elif export_format==flac_export.PRESET:
+                    listed=hardware_diagnostics.build_encoders(FFMPEG)
+                    if listed is None or 'flac' not in listed:raise ValueError(flac_export.UNAVAILABLE)
                 elif not audio_only:
                     listed=hardware_diagnostics.build_encoders(FFMPEG)
                     plan=encode_policy.choose(export_format,policy,EXPORT_PROFILES[export_format][2],listed).require()
