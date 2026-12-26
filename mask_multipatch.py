@@ -8,6 +8,8 @@ consensus refuses the whole operation; no predicted output is emitted.
 import math
 import statistics
 import subprocess
+import threading
+import time
 from itertools import combinations
 
 from mask_tracking import FPS, TrackingFailure
@@ -20,6 +22,24 @@ COMPETITOR=.70
 RESIDUAL=1.75
 SEARCH=10
 MAX_FRAMES=36
+MAX_PATCH_SAMPLES=9_000_000
+MAX_CALL_SECONDS=30
+MAX_ANALYSIS_SECONDS=12
+ANALYSIS_GATE=threading.BoundedSemaphore(1)
+BUDGET_FAIL='다중 영역 추적의 시간 또는 작업량 제한을 초과해 마스크를 변경하지 않았어요.'
+BUSY='다른 다중 영역 추적이 진행 중이에요. 완료 후 다시 시도하세요.'
+
+
+class Budget:
+    def __init__(self,deadline):
+        self.deadline=deadline
+        self.remaining=MAX_PATCH_SAMPLES
+        self.sample=0
+
+    def check(self,work=0):
+        self.remaining-=work
+        if self.remaining<0 or time.monotonic()>=self.deadline:
+            raise TrackingFailure(BUDGET_FAIL,self.sample,'analysisBudget')
 
 
 def fail(sample,reason):
@@ -61,7 +81,8 @@ def pose_xy(p,dx,dy,anis):
     return x+a*dx-b*dy*anis,y+(b*dx+a*dy*anis)/anis
 
 
-def sample_patch(frame,w,h,px,py,a,b,anis,offsets):
+def sample_patch(frame,w,h,px,py,a,b,anis,offsets,*,budget=None):
+    if budget is not None:budget.check(len(offsets))
     vals=[]
     for i,j in offsets:
         x=px+a*i-b*j*anis;y=py+(b*i+a*j*anis)/anis
@@ -85,7 +106,7 @@ def score(vals,ref):
     return sum(a*b for a,b in zip(vals,ref))/math.sqrt(variance)
 
 
-def match(frame,w,h,p,anchor,anis,offsets):
+def match(frame,w,h,p,anchor,anis,offsets,*,budget=None):
     dx,dy,ref=anchor;px,py=pose_xy(p,dx,dy,anis)
     _,_,a,b=p
     # Use prior accepted local rotation/scale, not an updated template.
@@ -95,7 +116,7 @@ def match(frame,w,h,p,anchor,anis,offsets):
     def add(x,y):
         if abs(x-px)>SEARCH or abs(y-py)>SEARCH:return
         if (x,y) not in visited:
-            visited[x,y]=score(sample_patch(frame,w,h,x,y,a,b,anis,offsets),ref)
+            visited[x,y]=score(sample_patch(frame,w,h,x,y,a,b,anis,offsets,budget=budget),ref)
     for j in range(-SEARCH,SEARCH+1):
         for i in range(-SEARCH,SEARCH+1):add(px+i,py+j)
     if not visited:return None
@@ -151,7 +172,7 @@ def residuals(p,anchors,matches,anis):
     return out
 
 
-def consensus(anchors,matches,previous,rx,ry,w,h,anis):
+def consensus(anchors,matches,previous,rx,ry,w,h,anis,*,budget=None):
     # Count against the original textured anchors, not just this frame's
     # successful matches. At least two-thirds, four patches and broad 2-D
     # support are required. Missing/occluded patches never become evidence.
@@ -159,6 +180,7 @@ def consensus(anchors,matches,previous,rx,ry,w,h,anis):
     if len(matches)<minimum:return None,'weakMatch'
     models=[]
     for i,j in combinations(matches,2):
+        if budget is not None:budget.check(1)
         if math.dist(anchors[i][:2],anchors[j][:2])<7:continue
         p=fit(anchors,matches,(i,j),anis)
         if not valid(p,previous,w,h):continue
@@ -183,24 +205,28 @@ def consensus(anchors,matches,previous,rx,ry,w,h,anis):
     return (p,inliers,minimum),None
 
 
-def analyze(frames,w,h,aspect,duration,x,y,width,height):
+def analyze(frames,w,h,aspect,duration,x,y,width,height,*,budget=None):
     if (type(w) is not int or type(h) is not int or not 96<=w<=192 or not 54<=h<=384
         or type(aspect) not in (int,float) or not .5<=aspect<=2.4
         or abs(h-round(w/aspect))>1):fail(None,'seedResolution')
     cx,cy,rx,ry,loc,offsets=geometry(w,h,x,y,width,height)
-    if (type(duration) not in (int,float) or not .67<=duration<=6 or
-        len(frames)<4 or len(frames)>min(MAX_FRAMES,math.ceil(duration*FPS)) or
-        any(len(f)!=w*h for f in frames)):raise ValueError(INVALID)
+    if (type(duration) not in (int,float) or not .67<=duration<=6):raise ValueError(INVALID)
+    expected=math.ceil(duration*FPS)
+    if (not 4<=expected<=MAX_FRAMES or len(frames)!=expected or
+        any(len(f)!=w*h for f in frames)):raise ValueError(FAIL)
+    if budget is None:budget=Budget(time.monotonic()+MAX_ANALYSIS_SECONDS)
+    budget.check()
     anis=w/(h*aspect);anchors=[]
     for dx,dy in loc:
-        ref=normal_template(sample_patch(frames[0],w,h,cx+dx,cy+dy,1.,0.,anis,offsets))
+        ref=normal_template(sample_patch(frames[0],w,h,cx+dx,cy+dy,1.,0.,anis,offsets,budget=budget))
         if ref is not None:anchors.append((dx,dy,ref))
     if not distributed(anchors,range(len(anchors)),rx,ry):fail(0,'weakSeed')
     points=[(cx,cy,1.,0.)]
     for frame in frames[1:]:
+        budget.sample=len(points);budget.check()
         last=points[-1]
-        matches={i:m for i,anchor in enumerate(anchors) if (m:=match(frame,w,h,last,anchor,anis,offsets)) is not None}
-        result,reason=consensus(anchors,matches,last,rx,ry,w,h,anis)
+        matches={i:m for i,anchor in enumerate(anchors) if (m:=match(frame,w,h,last,anchor,anis,offsets,budget=budget)) is not None}
+        result,reason=consensus(anchors,matches,last,rx,ry,w,h,anis,budget=budget)
         if reason:fail(len(points),reason)
         p,inliers,minimum=result
         # Verify every accepted anchor under the newly fitted transform,
@@ -208,27 +234,38 @@ def analyze(frames,w,h,aspect,duration,x,y,width,height):
         checked=[]
         for i in inliers:
             dx,dy,ref=anchors[i];px,py=pose_xy(p,dx,dy,anis)
-            if score(sample_patch(frame,w,h,px,py,p[2],p[3],anis,offsets),ref)>=MATCH:
+            if score(sample_patch(frame,w,h,px,py,p[2],p[3],anis,offsets,budget=budget),ref)>=MATCH:
                 checked.append(i)
         if len(checked)<minimum or not distributed(anchors,checked,rx,ry):fail(len(points),'weakMatch')
         points.append(p)
+    budget.check()
     picks=sorted({round(i*(len(points)-1)/min(14,len(points)-1)) for i in range(min(14,len(points)-1)+1)})
     keys=[];similarity=[]
     for i in picks:
         p=points[i];a,s=angle_scale(p)
         keys.append({'t':i/(FPS*duration),'x':(p[0]+.5)/w,'y':(p[1]+.5)/h,'ease':'linear'})
         similarity.append({'t':i/(FPS*duration),'angle':a,'scale':s})
+    budget.check()
     return keys,similarity
 
 
 def track(ffmpeg,source,options,src,duration,x,y,width,height,aspect,*,source_size=None):
     if type(duration) not in (int,float) or not .67<=duration<=6:raise ValueError(INVALID)
     w,h=grid(source_size,aspect);geometry(w,h,x,y,width,height)
-    max_frames=math.ceil(duration*FPS);area=w*h
-    args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
-          '-an','-vf',f'fps={FPS}:round=up,scale={w}:{h}:flags=area,format=gray','-frames:v',str(max_frames),
-          '-f','rawvideo','-']
-    p=subprocess.run(args,capture_output=True,timeout=25)
-    if p.returncode or len(p.stdout)%area or not 4*area<=len(p.stdout)<=max_frames*area:raise ValueError(FAIL)
-    frames=[memoryview(p.stdout)[i:i+area] for i in range(0,len(p.stdout),area)]
-    return analyze(frames,w,h,aspect,duration,x,y,width,height)
+    if not ANALYSIS_GATE.acquire(blocking=False):raise ValueError(BUSY)
+    try:
+        deadline=time.monotonic()+MAX_CALL_SECONDS
+        max_frames=math.ceil(duration*FPS);area=w*h
+        args=[ffmpeg,'-v','error','-nostdin',*options,'-ss',str(src),'-t',str(duration),'-i',str(source),
+              '-an','-vf',f'fps={FPS}:round=up,scale={w}:{h}:flags=area,format=gray','-frames:v',str(max_frames),
+              '-f','rawvideo','-']
+        try:p=subprocess.run(args,capture_output=True,timeout=25)
+        except subprocess.TimeoutExpired:raise TrackingFailure(BUDGET_FAIL,None,'analysisBudget') from None
+        # Exact terminal sample coverage: never hold a partially observed
+        # mask pose across a truncated decode or an unobserved clip tail.
+        if p.returncode or len(p.stdout)!=max_frames*area:raise ValueError(FAIL)
+        budget=Budget(min(deadline,time.monotonic()+MAX_ANALYSIS_SECONDS));budget.check()
+        frames=[memoryview(p.stdout)[i:i+area] for i in range(0,len(p.stdout),area)]
+        return analyze(frames,w,h,aspect,duration,x,y,width,height,budget=budget)
+    finally:
+        ANALYSIS_GATE.release()

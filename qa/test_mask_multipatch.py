@@ -1,5 +1,6 @@
 """Pure independent synthetic pixel/pose tests; never invoke media decoding."""
-import ast,math,random,unittest
+import ast,math,random,subprocess,unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 import mask_multipatch as m
@@ -61,18 +62,65 @@ class MultiPatch(unittest.TestCase):
     def test_occlusion_weak_and_scene_cut_refuse_whole_result(self):
         raw=texture()
         for last in (bytes([127])*(W*H),texture(987)):
-            frames=[raw,render(raw,1,1),last,last]
+            frames=[raw,render(raw,1,1),last,last,last,last]
             with self.assertRaises(TrackingFailure) as exc:m.analyze(frames,W,H,W/H,D,.5,.5,MW,MH)
             self.assertEqual(exc.exception.sample,2)
             self.assertIn(exc.exception.reason,('weakMatch','ambiguous'))
     def test_flat_seed_and_unsupported_geometry_preflight(self):
-        frames=[bytes([127])*(W*H)]*4
+        frames=[bytes([127])*(W*H)]*6
         with self.assertRaises(TrackingFailure) as exc:m.analyze(frames,W,H,W/H,D,.5,.5,MW,MH)
         self.assertEqual((exc.exception.sample,exc.exception.reason),(0,'weakSeed'))
         with patch('mask_multipatch.subprocess.run') as decode:
             for values in ((.01,.5,MW,MH),(.5,.5,.04,.04)):
                 with self.assertRaises(TrackingFailure):m.track('ffmpeg','never-open',[],0,D,*values,4/3,source_size=(192,144))
             decode.assert_not_called()
+    def test_exact_terminal_coverage_refuses_before_analysis(self):
+        raw=texture()
+        for duration,count in ((6,4),(6,35),(D,5)):
+            with self.subTest(duration=duration,count=count),patch('mask_multipatch.sample_patch') as sample:
+                with self.assertRaises(ValueError):
+                    m.analyze([raw]*count,W,H,W/H,duration,.5,.5,MW,MH)
+                sample.assert_not_called()
+        # Decoder's byte count must also reject missing terminal samples,
+        # before a candidate is analyzed. All bytes are synthetic mocks.
+        area=192*144
+        for count in (4,35):
+            with patch('mask_multipatch.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout=bytes(area*count))),patch('mask_multipatch.analyze') as analyze:
+                with self.assertRaises(ValueError):m.track('ffmpeg','never-open',[],0,6,.5,.5,MW,MH,4/3,source_size=(192,144))
+                analyze.assert_not_called()
+            self.assertTrue(m.ANALYSIS_GATE.acquire(blocking=False))
+            m.ANALYSIS_GATE.release()
+    def test_budget_refuses_mid_analysis_and_gate_releases(self):
+        raw=texture();frames=[render(raw,i,i) for i in range(6)]
+        # Work limit reached inside a later-frame patch search; no result.
+        with patch('mask_multipatch.MAX_PATCH_SAMPLES',3000):
+            with self.assertRaises(TrackingFailure) as exc:m.analyze(frames,W,H,W/H,D,.5,.5,MW,MH)
+            self.assertEqual(exc.exception.reason,'analysisBudget')
+            self.assertGreaterEqual(exc.exception.sample,1)
+        times=iter([0.]*20+[99.]*10)
+        with patch('mask_multipatch.time.monotonic',side_effect=lambda:next(times,99.)):
+            with self.assertRaises(TrackingFailure) as exc:m.analyze(frames,W,H,W/H,D,.5,.5,MW,MH)
+            self.assertEqual(exc.exception.reason,'analysisBudget')
+        # Product gate is nonblocking; no second decode may start.
+        self.assertTrue(m.ANALYSIS_GATE.acquire(blocking=False))
+        try:
+            with patch('mask_multipatch.subprocess.run') as decode:
+                with self.assertRaisesRegex(ValueError,m.BUSY):
+                    m.track('ffmpeg','never-open',[],0,D,.5,.5,MW,MH,4/3,source_size=(192,144))
+                decode.assert_not_called()
+        finally:m.ANALYSIS_GATE.release()
+        with patch('mask_multipatch.subprocess.run',side_effect=subprocess.TimeoutExpired('synthetic',25)):
+            with self.assertRaises(TrackingFailure) as exc:m.track('ffmpeg','never-open',[],0,D,.5,.5,MW,MH,4/3,source_size=(192,144))
+            self.assertEqual(exc.exception.reason,'analysisBudget')
+        self.assertTrue(m.ANALYSIS_GATE.acquire(blocking=False))
+        m.ANALYSIS_GATE.release()
+        # Gate also releases when a fully decoded input reaches the pure
+        # analyzer but is refused by its exact deadline/work policy.
+        with patch('mask_multipatch.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout=bytes(192*144*6))),patch('mask_multipatch.MAX_PATCH_SAMPLES',1):
+            with self.assertRaises(TrackingFailure) as exc:m.track('ffmpeg','never-open',[],0,D,.5,.5,MW,MH,4/3,source_size=(192,144))
+            self.assertEqual(exc.exception.reason,'analysisBudget')
+        self.assertTrue(m.ANALYSIS_GATE.acquire(blocking=False))
+        m.ANALYSIS_GATE.release()
     def test_explicit_opt_in_route_and_ui(self):
         root=Path(__file__).resolve().parents[1]
         server=(root/'server.py').read_text();ast.parse(server)

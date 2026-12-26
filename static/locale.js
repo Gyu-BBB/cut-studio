@@ -391,6 +391,8 @@
   "회전·크기 추적": "Track rotation and scale",
   "다중 영역 추적 (실험적)": "Track multiple regions (experimental)",
   "다중 영역 추적 근거가 부족해 마스크를 변경하지 않았어요.": "There was insufficient multi-region tracking evidence. The mask was left unchanged.",
+  "다중 영역 추적의 시간 또는 작업량 제한을 초과해 마스크를 변경하지 않았어요.": "Multi-region tracking exceeded its time or work limit. The mask was left unchanged.",
+  "다른 다중 영역 추적이 진행 중이에요. 완료 후 다시 시도하세요.": "Another multi-region tracking analysis is running. Try again after it finishes.",
   "다중 영역 추적은 0.67~6초의 사각형·타원 영상 마스크에서 사용할 수 있어요.": "Multi-region tracking supports rectangle and ellipse masks in video clips of 0.67–6 seconds.",
   "회전·크기를 안정적으로 추적하지 못해 마스크를 변경하지 않았어요.": "The tracker could not reliably follow rotation and scale. The mask was not changed.",
   "회전·크기 추적은 0.67~6초, 가로세로 비율 0.5~2.4인 영상 구간에서 사용할 수 있어요.": "Rotation and scale tracking supports clips of 0.67–6 seconds with a 0.5–2.4 aspect ratio.",

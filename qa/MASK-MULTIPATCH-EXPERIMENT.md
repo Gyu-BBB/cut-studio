@@ -69,3 +69,35 @@ independent real-camera and end-to-end editor/render verification can
 promote the corresponding feature's remaining acceptance. Do not change
 the workbook completion/MCP status or call this a production-quality
 tracker based on these pure synthetic results.
+
+## Terminal coverage and bounded experimental work
+
+A source review identified the risk of accepting a decoder's four returned
+frames for a requested six-second interval. The experimental adapter and
+pure analyzer now each require exactly ceil(duration × 6) complete frames
+(up to 36). A truncated or missing terminal sample refuses the entire
+operation before analysis; no last accepted pose is held across an
+unobserved tail. No change to legacy frame-count behavior.
+
+Only the experimental adapter acquires a new nonblocking one-analysis gate.
+Busy requests refuse before decode; all success, decode failure, timeout
+and analysis refusal paths release it in finally. Decode remains bounded
+by the existing 25-second subprocess timeout, total call deadline is
+30 monotonic seconds, and the pure analysis deadline is restricted to at
+most 12 seconds within that total. Every patch evaluation charges its
+actual bounded sample-point count (<=81) and checks the monotonic
+deadline; every pair hypothesis charges work and checks the deadline;
+each frame and final return also checks. Hard per-call maximum is nine
+million charged patch-samples/work units; the bounded worst-case
+7×441×81×35 plus initial/final evaluations and hypotheses fits the cap.
+An exhausted count or time limit raises a whole-operation failure, never
+a partial track. Busy and limit errors have explicit localized messages.
+No tracking confidence/consensus gates changed.
+
+Pure tests now additionally refuse six seconds/four frames, six
+seconds/35 frames and one-second/missing final sample; assert no patch
+or analyzer runs for truncated data. Synthetic mock decoder and
+monotonic clock verify inner budget refusal, timeout, busy gate no-decode
+behavior and gate release after budget/decoder refusal. All nine scoped
+tests (including unchanged legacy preflight) pass; no actual decoder,
+camera, browser or model was invoked.
