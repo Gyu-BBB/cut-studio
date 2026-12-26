@@ -3833,7 +3833,7 @@ class Handler(BaseHTTPRequestHandler):
                 plan=None
                 if export_format in png_sequence.PRESETS:png_sequence.plan(region,d['width'],d['height'],export_format)
                 elif export_format==flac_export.PRESET:
-                    listed=hardware_diagnostics.build_encoders(FFMPEG)
+                    listed=hardware_diagnostics.build_audio_encoders(FFMPEG)
                     if listed is None or 'flac' not in listed:raise ValueError(flac_export.UNAVAILABLE)
                 elif not audio_only:
                     listed=hardware_diagnostics.build_encoders(FFMPEG)
