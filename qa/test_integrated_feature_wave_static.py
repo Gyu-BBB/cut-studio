@@ -16,7 +16,9 @@ PINS={
     'vst3_copy_publish.py':'e1d2f3a6e143dbd01c3bb44a5182bcd8ab308724baab1978eb04ac91ddcb73e1',
     'static/fixed-vst3-parameter.js':'99e93b683efa1350a8975eca2189832793d936b1255262b9a9f26f535f074a19',
     'psd_bottom_first_stack.py':'0e8db2236207d4e8bf7656a09b0709344156c8f67c098efc0207385eeabd09b2',
-    'static/psd_bottom_first_stack.js':'2517ea51e9a998692b9a8a6d0815d1660c1ebfed345f53684e0b622fd2a3b063',
+    'static/psd_bottom_first_stack.js':'b5cca335278060f4a3b4dd9b6f3ab8f452e4a7c87fdb1c4276dc328950a1ce16',
+    'psd_bottom_first_stack.py':'0e8db2236207d4e8bf7656a09b0709344156c8f67c098efc0207385eeabd09b2',
+    'psd_bottom_first_stack_opacity.py':'c66214152c5e5e06e34f7ebf79e30837fade24dd3ea1b93d2ccdcf0ce65f6d28',
     'fixed_vst3_parameter_local.py':'58fef69d577b82170bfbc9864711ffafd20d2558d058a21941ed956c3bd01069',
     'mcp_fixed_vst3_parameter_copy.py':'4ca4de51f012adba86d93931c9c41ddfaea821bd40887eed23f4f1fcbb7db20d',
     'psd_bottom_first_pair.py':'15870ea118904d8f452d457d9ba96b756c415d9c1d0c98b4ef2a7d27a4db120c',
@@ -46,6 +48,7 @@ class WaveStatic(unittest.TestCase):
             self.assertEqual(html.count('id="'+id_+'"'),1)
         self.assertEqual(server.count("if self.path=='/api/psd/export-bottom-first-pair':"),1)
         self.assertEqual(server.count("if self.path=='/api/psd/export-bottom-first-raster-stack':"),1)
+        self.assertEqual(server.count("if self.path=='/api/psd/export-bottom-first-raster-stack-opacity':"),1)
         for path,module in (('pair','psd_bottom_first_pair'),('raster-stack','psd_bottom_first_stack')):
             block=server.split("if self.path=='/api/psd/export-bottom-first-"+path+"':",1)[1].split('if self.path==',1)[0]
             self.assertIn(module+'.dispatch_export',block)
