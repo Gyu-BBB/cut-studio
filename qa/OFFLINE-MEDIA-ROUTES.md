@@ -10,7 +10,7 @@ The explicit Finder dependency check and `--offline-toolchain-check` now
 show the same route catalog in Korean, separately identifying basic
 requirements, optional routes, missing exact names, unknown queries and the
 existing 32×32 H.264/AAC smoke outcome. The report adds VideoToolbox HEVC,
-ProRes MOV, WAV and PNG/TIFF sequence component floors. These diagnostic
+ProRes MOV, 24-bit WAV, float PCM audio stems with 24-bit master, and PNG/TIFF sequence component floors. These diagnostic
 queries do not change the existing startup/check exit decision; a listed
 optional route is not verified as executable.
 
