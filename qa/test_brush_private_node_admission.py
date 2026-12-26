@@ -53,6 +53,25 @@ class Static(unittest.TestCase):
             self.assertEqual(receipt['binarySha256'],info['binarySha256'])
             for key in ('executableWritten','runtimeInstalled','runtimeExecuted','runtimeReady','sdkExecuted','productPathChanged'):
                 self.assertIs(receipt[key],False)
+    def test_exact_inert_link_permission_profiles(self):
+        for name,target in a.INERT_LINKS.items():
+            absolute=a.PREFIX+'/lib/node_modules/'+target.removeprefix('../lib/node_modules/')
+            parts=absolute.split('/')
+            parents=[('/'.join(parts[:i]),tarfile.DIRTYPE,b'',0o755,'') for i in range(2,len(parts))]
+            regular=(absolute,tarfile.REGTYPE,b'inert',0o644,'')
+            for mode in (0o755,0o777):
+                link=(name,tarfile.SYMTYPE,b'',mode,target)
+                with self.subTest(name=name,mode=mode):
+                    self.assertEqual(a.archive_member(authored(extra=[*parents,regular,link]))['inertLinkDeclarations'],1)
+            for mode in (0o700,0o644,0o775,0o757,0o7777,0o4755,0o2755,0o1755):
+                with self.subTest(name=name,mode=mode),self.assertRaises(ValueError):
+                    a.archive_member(authored(extra=[*parents,regular,(name,tarfile.SYMTYPE,b'',mode,target)]))
+            for n,t in ((name,target+'/other'),(name,'/etc/passwd'),(name+'-other',target)):
+                with self.subTest(name=n,target=t),self.assertRaises(ValueError):
+                    a.archive_member(authored(extra=[*parents,regular,(n,tarfile.SYMTYPE,b'',0o755,t)]))
+            # A known target still has to exist as an ordinary file.
+            with self.assertRaises(ValueError):
+                a.archive_member(authored(extra=[*parents,(name,tarfile.SYMTYPE,b'',0o755,target)]))
     def test_unknown_links_alias_special_and_unsafe_traversal_refused(self):
         p=a.PREFIX
         for entry in ((p+'/bin/other',tarfile.SYMTYPE,b'',0o777,'../other'),
