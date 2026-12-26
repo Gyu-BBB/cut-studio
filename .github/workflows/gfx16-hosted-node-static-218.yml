@@ -1,0 +1,72 @@
+name: Fixed public Node ARM64 corrected static admission
+on:
+  push:
+    branches: [feature/gfx16-hosted-node-static-218]
+permissions:
+  contents: read
+jobs:
+  static-admission:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/gfx16-hosted-node-static-218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact immutable source and isolated interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/feature/gfx16-hosted-node-static-218
+          test -z "$(git status --porcelain)"
+          echo '346a4b91ee7a2eff1ce6ed213a72e4cb4ac934cd8f2f9057c61c533d59f07ca9  brush_private_node_admission.py' | sha256sum --check --status
+          echo '6961d8760c252c7750d5cc930300e814ec11c9f5861c84cfeaa1de2329a018d0  qa/psd_linux_isolation.py' | sha256sum --check --status
+          echo 'ccff138060eeaf5b8d9ca5319e448f9414145efda6244138ce661ca22e3ab54d  qa/brush_hosted_node_static_witness.py' | sha256sum --check --status
+          d="$RUNNER_TEMP/cut-gfx16-node-static-218"
+          mkdir -m 700 "$d" "$d/app" "$d/sdk" "$d/home"
+          cp brush_private_node_admission.py qa/psd_linux_isolation.py qa/brush_hosted_node_static_witness.py "$d/app/"
+          chmod 400 "$d/app/"*.py
+          printf '%s' 'negative control' > "$d/deny"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          docker pull --platform linux/arm64 "$image"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+      - name: One bounded exact official HTTPS acquisition
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-gfx16-node-static-218"
+          fetch() {
+            local cap="$1" url="$2" pin="$3" code
+            local name="${url##*/}"
+            test ! -e "$d/sdk/$name"
+            code="$(env -i PATH=/usr/bin:/bin HOME="$d/home" /usr/bin/curl --disable --fail --silent --show-error --proto '=https' --tlsv1.2 --max-redirs 0 --noproxy '*' --connect-timeout 15 --max-time 120 --max-filesize "$cap" --output "$d/sdk/$name" --write-out '%{http_code}' "$url")"
+            test "$code" = 200
+            test "$(stat -c '%a/%h/%u' "$d/sdk/$name")" = "600/1/$(id -u)"
+            test "$(stat -c '%s' "$d/sdk/$name")" -le "$cap"
+            printf '%s  %s\n' "$pin" "$d/sdk/$name" | sha256sum --check --status
+          }
+          ulimit -f 98304
+          fetch 3449 https://nodejs.org/download/release/v24.24.0/SHASUMS256.txt.asc c72c1756262c6a8e044c73da5773727c8a693a5d30122216afd2e13ffee52e18
+          fetch 924 https://raw.githubusercontent.com/nodejs/release-keys/main/keys/5BE8A3F6C8A5C01D106C0AD820B1A390B168D356.asc 5115095e2f8010c75da052ecb1cfb3af630e084f0f8daa93a863557b01b0f90a
+          fetch 100663296 https://nodejs.org/download/release/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+      - name: Static in-memory parser under identical kernel guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-gfx16-node-static-218"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          u="$(id -u)"; g="$(id -g)"; test "$u" -gt 0
+          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/brush_hosted_node_static_witness.py)"
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}/{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.PidsLimit}}' "$id")" = none/true/1
+          timeout -k 10s 120s docker start -a "$id"
+          test "$(docker inspect --format '{{.State.ExitCode}}/{{.State.Running}}' "$id")" = 0/false
+          docker rm "$id" >/dev/null
+          trap - EXIT
