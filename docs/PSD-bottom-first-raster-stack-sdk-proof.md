@@ -26,3 +26,21 @@ or published; only bounded aggregate pass receipt after all checks. This
 is executable source prepared for peer approval, not an actual execution
 receipt; UI/HTTP/MCP, actual Photoshop host and general PSD compatibility,
 fractional alpha/opacity, full XCH09/QA completion remain unverified.
+
+## Actual hosted execution receipt
+
+The exact held source above, commit
+`e7086cb7bd452bda001a10b834cba0172e9a70e8`, subsequently succeeded on the
+disposable GitHub Actions ARM runner:
+[run 51925857431, job 160543555885](https://github.com/Gyu-BBB/cut-studio/actions/runs/51925857431/job/160543555885).
+
+The independently checked bounded aggregate reported official SDK 1.29.0,
+620 wheel files, 47 native ELFs, all guard checks true, five fixed flat-stack
+cases (maximum eight layers), exact source channel planes, exact cached
+preview, exact forced layer recomposition, and seven explicit unsupported
+profile refusals. This is evidence for the exact synthetic flat normal
+full-opacity, opaque/binary-alpha profile only. The receipt marked browser,
+HTTP, MCP, Mac profile, color fidelity, Photoshop host, and QA completion
+false. It is not evidence of native Photoshop compatibility, fractional
+alpha/opacity, general PSD support, or full XCH09 completion. No product
+code, release or installation changed in recording this receipt.
