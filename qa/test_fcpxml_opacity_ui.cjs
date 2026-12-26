@@ -8,7 +8,7 @@ function withFile(){
  let lang='ko',consent=true,safe=true,change=null,current={id:'prior',name:'Project',assets:[{id:'a',type:'video',hasAudio:false},{id:'b',type:'video',hasAudio:true}],clips:[]};
  const nodes={},all=[],calls=[],opened=[],downloads=[],questions=[],events={};
  class E{constructor(){this.events={};this.value='';all.push(this);}set id(v){nodes[v]=this;}addEventListener(k,f){this.events[k]=f;}fire(k){return this.events[k]?.();}click(){if(this.download)downloads.push(this.download);}}
- const base={profile,version:'1.14',hostVerified:false,audioCuts:0,cuts:1,opacityCuts:1};
+ const base={profile,version:'1.14',hostVerified:false,selectedRegistryClockVerified:true,originalSourceIdentityVerified:false,audioCuts:0,cuts:1,opacityCuts:1};
  const output={...base,xml:'<fcpxml/>',omittedClips:0,omittedEffects:0,omittedMarkers:0,omittedAudioCuts:0,ignoredRange:false,omittedAudioEdits:0};
  const input={...base,projectSaved:false,project:{id:'new',tracks:[{type:'visual'}],clips:[{kind:'video',assetId:'a',volume:1,opacity:.375}]}};
  const env={document:{createElement:()=>new E(),querySelector:()=>null},list:{append(){}},host:{append(){}},tr:(ko,en)=>lang==='ko'?ko:en,

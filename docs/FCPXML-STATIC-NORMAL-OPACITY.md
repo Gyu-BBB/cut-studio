@@ -33,10 +33,27 @@ registered silent videos; duplicate aliases and conflicting declared source
 duration refuse. Imported URI contributes basename only, never a file open;
 the operator is responsible for selecting the actual corresponding source.
 Original media identity and real host semantics are not certified.
-Export checks existing local source stream shape, square/progressive silent
-picture, same geometry, exact integer duration on timeline grid and stated
-registered/stream duration agreement. This is not a full packet-level CFR
-or color/render equivalence test.
+The new routes use the already independently reviewed declared-picture
+held-FD capture/probe instead of the old path-based FCPXML probe. On both
+import and export, at most eight candidate registered sources are captured
+under the canonical owner directory FD, exact nofollow/nonblocking single-link
+owner-controlled registration JSON (2MiB each) and MOV/MP4 filename keyed
+by ID; at most 64MiB per source / 128MiB aggregate. All exact source and
+metadata bytes are hashed initially and after native validation, with
+identity/time/size checks and directory recheck. The fixed existing held-FD
+MOV demuxer probe disables external data references and absolute paths,
+file protocol only, bounded stdout/stderr and five-second command budget;
+whole 15-second nonblocking single-request budget. Only single silent
+progressive square-pixel H264/ProRes video at the exact integer-rate frame
+clock with zero start, exact contiguous packet timing, geometry, source
+extent and registry duration agreement is admitted. The exported local
+URI is the exact captured registry basename/path, not a re-resolved XML URI.
+No global registry reread for validation: use only the captured minimal
+public picture metadata; optional existing registered metadata may be
+compared for loss checks but derivative/proxy paths are not used. The
+unverified original identity and host flags remain false. The exact held FD
+probe behavior itself still requires actual Mac acceptance, not just mocks.
+Subsequent media changes after the response are not certified.
 
 The export route `/api/exchange/fcpxml/export-static-opacity` accepts only
 profile + current native project, runs a strict neutral baseline comparison
@@ -68,7 +85,7 @@ roundtrip required. Unsupported blend/missing explicit normal mode,
 precision, values, animation, duplicate adjustment, audio, geometry,
 remote URL, duration, unknown metadata, duplicate source declaration,
 gap/offset, native extra/clamped fields and actual audio metadata refuse.
-Twenty-five prior pure FCPXML tests pass unchanged. Two mounted event/HTTP
+Six additional pure held-FD registry tests cover exact captured snapshot and URI, malformed metadata/stream/packets, source-size refusal, metadata or source replacement during probe/validation, symlink and changed-byte refusal, with no global validator reread. Thirty-five Python tests total (including twenty-five prior pure FCPXML) pass unchanged. Two mounted event/HTTP
 mock cases verify bilingual import/export, scope and unsaved addition,
 cancel/stale/dirty and malformed/omitted result refusal. No actual browser,
 HTTP, media probe, Final Cut host, rendering comparison, MCP or full XCH
