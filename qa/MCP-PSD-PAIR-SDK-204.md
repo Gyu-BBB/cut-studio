@@ -32,3 +32,19 @@ separate pure unit test, not claimed as actual protocol fault injection.
 No dynamic smart rerender, host/browser, rendering, full 188-feature or
 full MCP coverage claim. If runner/platform/profile/SDK/guard refuses, retain
 failure as failure; do not widen the policy or change the oracle.
+
+## Actual official SDK result
+
+GitHub Actions run 51921593111, job 160529857275, exact proof commit
+`9674a75320c14f45e3fe69a56a8709134ae37717`, succeeded. All five named
+actual tests ran in 16.097 seconds with zero skips. Closed result: official
+MCP SDK 2.4.0, stdio transport, `pairModesTested=true`; full feature
+coverage, browser, Photoshop host and render verification remained false.
+The fixed two-synthetic-pair test demonstrated redacted preview without
+output, separately approved exclusive export, exact independent raw wire
+and native readback (including original embedded PNG for the smart upper),
+stale byte/token/digest/extra argument and one-shot refusals, unchanged
+staged source and prior output, unchanged empty project and media stores.
+The output-substitution/fsync uncertainty scenarios remain pure mocked
+coverage, not actual concurrent race or forced-name collision evidence.
+No full MCP feature, host, render, or QA completion claim follows.
