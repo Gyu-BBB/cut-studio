@@ -259,7 +259,7 @@ class Reader:
     def left(self):return len(self.data)-self.pos
 
 
-def extracted(raw,w,h,*,binary_alpha=False):
+def extracted(raw,w,h,*,binary_alpha=False,canonical=False):
     import psd_icc
     r=Reader(raw)
     merged_channels=4 if binary_alpha else 3
@@ -275,6 +275,7 @@ def extracted(raw,w,h,*,binary_alpha=False):
     tags={}
     while extra.left():
         sig,key,size=extra.unpack('4s4sI');assert sig==b'8BIM' and key in (b'PlLd',b'SoLd',b'luni') and key not in tags
+        if canonical and key in (b'PlLd',b'SoLd'):assert size%4==0
         tags[key]=extra.take(size);assert not any(extra.take(size%2))
     if b'luni' in tags:
         label=Reader(tags.pop(b'luni'));count=label.n('I');name=label.take(count*2).decode('utf-16-be');assert not label.left()
@@ -284,8 +285,11 @@ def extracted(raw,w,h,*,binary_alpha=False):
         assert info.n('H')==0;planes.append(info.take(w*h))
     assert info.left()<=1 and not any(info.take(info.left()))
     sig,link,size=layers.unpack('4s4sI');assert sig==b'8BIM' and link==b'lnk2'
+    if canonical:assert size%4==0
     blob=Reader(layers.take(size));assert not any(layers.take(size%2)) and not layers.left()
-    item=Reader(blob.take(blob.n('Q')));assert not blob.left()
+    length=blob.n('Q');item=Reader(blob.take(length))
+    if canonical:assert blob.take((-length)%4)==bytes((-length)%4)
+    assert not blob.left()
     assert item.unpack('4sI')==(b'liFD',7)
     ident=item.take(item.n('B')).decode('ascii')
     name_size=item.n('I');filename=item.take(name_size*2).decode('utf-16-be')
@@ -302,7 +306,7 @@ def exact_export(raw,original,rgba,png,*,w=W,h=H,binary_alpha=False):
     # two freshly authored UUID fields. Validate cross-record identity and
     # exact PNG bytes rather than trusting the product smart parser.
     from qa.test_psd_smart_exact import ID as FIXED,INSTANCE
-    name,tags,planes,ident,filename,embedded,rgb=extracted(raw,w,h,binary_alpha=binary_alpha)
+    name,tags,planes,ident,filename,embedded,rgb=extracted(raw,w,h,binary_alpha=binary_alpha,canonical=True)
     ref_name,ref_tags,_,ref_id,_,_,_=extracted(original,w,h,binary_alpha=binary_alpha)
     assert name==ref_name==LABEL and ref_id==FIXED and filename=='Embedded.png'
     uuid_pattern=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -310,7 +314,7 @@ def exact_export(raw,original,rgba,png,*,w=W,h=H,binary_alpha=False):
     placed=Reader(tags[b'PlLd']);assert placed.unpack('4sI')==(b'plcL',3)
     assert placed.take(placed.n('B')).decode('ascii')==ident
     normalized=tags[b'PlLd'].replace(ident.encode('ascii'),FIXED.encode('ascii'))
-    assert normalized==ref_tags[b'PlLd']
+    ref_placed=ref_tags[b'PlLd'];assert normalized==ref_placed+bytes((-len(ref_placed))%4)
     sold=tags[b'SoLd'];assert sold.count(ident.encode('utf-16-be'))==1
     # Locate the second identity by comparing the independently authored
     # descriptor, whose exact field order and size are fixed in this profile.
@@ -321,7 +325,7 @@ def exact_export(raw,original,rgba,png,*,w=W,h=H,binary_alpha=False):
     assert re.fullmatch(uuid_pattern,instance) and instance not in (ident,INSTANCE)
     normalized=sold.replace(ident.encode('utf-16-be'),FIXED.encode('utf-16-be')).replace(
         instance.encode('utf-16-be'),old_instance)
-    assert normalized==ref
+    assert normalized==ref+bytes((-len(ref))%4)
     assert embedded==png and planes==[rgba[i::4] for i in range(4)]
     count=4 if binary_alpha else 3
     assert rgb==b''.join(rgba[i::4] for i in range(count)) and len(rgb)==count*w*h
