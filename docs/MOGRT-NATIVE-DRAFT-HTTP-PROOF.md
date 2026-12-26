@@ -60,3 +60,29 @@ must not be confused with full template host compatibility. PST-05
 remains partial. Caller uses explicit
 CUT_STUDIO_QA_GUARDED_MOGRT_DRAFT_HTTP=1 and reviewed exact HEAD and
 bootstrap pin via the existing verified bootstrap parent mode.
+
+## Actual isolated native receipt
+
+Guarded parent session 5042 ran the exact reviewed witness commit
+`04323a7009b74f87ff2f7845691f545c96f0ebb7`, exit 0, status passed;
+all stages entered in the required order, evidence sequence valid.
+Actual native HTTP read-only declaration inspection, actual Node draft
+planner, two declared text controls and two explicit native title drafts
+passed. Declaration order, text values/color/size/duration and native
+default centered geometry were exact. Actual native save/reopen passed.
+Existing title, separate prior and capacity-blocked projects, and
+independently authored declaration bytes remained unchanged.
+
+Both bounded one-frame native PNG output jobs actually passed the fixed
+independent RGBA color/transparency oracle. The ten invalid/stale draft
+refusals and two invalid native inspect refusals left inventory unchanged.
+No media assets were added. Kernel loopback-only controls and owned-server
+cleanup passed; ownedGroupGone, ownedTempMarkerAbsent and ownedTempRemoved
+were true. The actual fixed proof did not send media or outputs elsewhere.
+
+This proves the explicit editable native title draft workflow and two tiny
+native title frame outputs, not a real Adobe MOGRT archive/template runtime
+or original layout/animation/render. AdobeHost, browser, UI apply/undo/redo,
+glyph-shape parity/OCR, original MOGRT render, MCP and full QA remain
+unverified/false. PST-05 remains partial; no completion promotion or new
+feature/release is claimed solely from this receipt.
