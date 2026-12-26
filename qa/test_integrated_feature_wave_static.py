@@ -10,7 +10,8 @@ PINS={
     'static/mogrt-inspect.js':'1a38ee396bc035e18d2573810d277e9e94a3e3f86c967917233fa49eab1593e5',
     'static/premiere-opacity-handoff.js':'0cee76c4aba4444497af18c16c2fc6d75d0927d4a61a91e3f42a8e35cf0fc716',
     'static/premiere-opacity-draft.js':'ea1589c8c8ee72b56f40eb066c42d3c1d9915561921ce3abec51c047a2a614d5',
-    'static/premiere-preset-inspect.js':'176c32d978a41482b6ca521a00446da0f1166c52be3600419c75832ef39c014c',
+    'static/premiere-opacity-keys-draft.js':'5b2134150777e95707c55b70fd694186a94ca5e5d579a97c1f065924f8bcfa7b',
+    'static/premiere-preset-inspect.js':'41b257e11becf0d38c8cf1385c90f8b06f29e599b03842e272044d1ca5df17dd',
     'fixed_vst3_parameter_extended.py':'5d93f08c2e14a3df8d4772443578c3a5ab7fbcb062a2c978b40a08248b8e47a3',
     'mcp_fixed_vst3_extended_copy.py':'672e37ff2e4c91eb8f9768ad80d605ac8d7f24b9c94fbfbd67c3b31603063a15',
     'vst3_copy_publish.py':'e1d2f3a6e143dbd01c3bb44a5182bcd8ab308724baab1978eb04ac91ddcb73e1',
@@ -39,12 +40,13 @@ class WaveStatic(unittest.TestCase):
         assets=ast.literal_eval(assignment.value)
         for script,mount in (('premiere-opacity-handoff.js','CutStudioPremiereOpacityHandoff'),
                              ('premiere-opacity-draft.js','CutStudioPremiereOpacityDraft'),
+                             ('premiere-opacity-keys-draft.js','CutStudioPremiereOpacityKeysDraft'),
                              ('psd_bottom_first_pair.js','CutStudioPSDBottomFirstPair'),
                              ('psd_bottom_first_stack.js','CutStudioPSDBottomFirstStack'),
                              ('mogrt-inspect.js','CutStudioMogrtText')):
             self.assertIn(script,assets);self.assertEqual(html.count('src="/'+script+'"'),1)
             self.assertEqual(editor.count(mount+'?.mount('),1)
-        for id_ in ('premiere-opacity-handoff-open','premiere-opacity-draft-open'):
+        for id_ in ('premiere-opacity-handoff-open','premiere-opacity-draft-open','premiere-opacity-keys-draft-open'):
             self.assertEqual(html.count('id="'+id_+'"'),1)
         self.assertEqual(server.count("if self.path=='/api/psd/export-bottom-first-pair':"),1)
         self.assertEqual(server.count("if self.path=='/api/psd/export-bottom-first-raster-stack':"),1)
