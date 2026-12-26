@@ -22,16 +22,21 @@ test('explicit local file inspect and compare, no paths or raw data displayed',a
  await n['vst3-envelope-run'].fire('click');assert.equal(f.calls.length,2);assert.equal(f.calls[1].opts.headers['X-VST3-Expected-Processor'],cid);assert.match(n['vst3-envelope-result'].textContent,/Opaque state bytes differ/);
 });
 test('stale selection, malformed result, invalid file and bad declared ID fail closed',async()=>{
- for(const kind of ['stale','malformed','bad-file','bad-id']){
+ for(const kind of ['stale','malformed','array-sha','object-sha','bad-file','bad-id']){
   const f=setup(),n=f.nodes;n['vst3-envelope-a'].files=[file(kind==='bad-file'?'a.txt':'a.vstpreset')];n['vst3-envelope-b'].files=[];
   if(kind==='bad-id')n['vst3-envelope-expected'].value='not-class';
   if(kind==='stale')f.change(r=>{n['vst3-envelope-a'].files=[file('different.vstpreset')];return r;});
   if(kind==='malformed')f.change(r=>({...r,json:async()=>({...report(raw),pluginLoaded:true})}));
+  if(['array-sha','object-sha'].includes(kind))f.change(r=>({...r,json:async()=>{const q=report(raw),d=q.a.chunks[0].sha256;q.a.chunks[0].sha256=kind==='array-sha'?[d]:{sha256:d};return q;}}));
   await n['vst3-envelope-run'].fire('click');assert.doesNotMatch(n['vst3-envelope-result'].textContent,/Comp|AAAA/);
   if(['bad-file','bad-id'].includes(kind))assert.equal(f.calls.length,0);
  }
 });
 test('response identity and flags closed',()=>{
  const a={size:raw.length,sha:sha(raw)},r=report(raw);assert.equal(api.resultOK(r,a,null,''),true);
+ for(const digest of [[r.a.chunks[0].sha256],{sha256:r.a.chunks[0].sha256}]){
+  assert.equal(api.resultOK({...r,a:{...r.a,chunks:[{...r.a.chunks[0],sha256:digest}]}},a,null,''),false);
+  assert.equal(api.resultOK({...r,a:{...r.a,sha256:digest}},a,null,''),false);
+ }
  for(const bad of [{...r,grantsApproval:true},{...r,a:{...r.a,processorClassId:'0'.repeat(32)}},{...r,a:{...r.a,sha256:'a'.repeat(64)}}])assert.equal(api.resultOK(bad,a,null,''),false);
 });
