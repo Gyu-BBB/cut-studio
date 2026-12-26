@@ -59,3 +59,26 @@ and exact SHA of `qa/fcpxml_opacity_http_bootstrap.py`,
 `CUT_FCP_OPACITY_EXACT_HEAD`, `CUT_FCP_OPACITY_BOOTSTRAP_PIN` and pinned
 `/opt/homebrew/bin/python3 -I -S -B` using the embedded BOOTSTRAP_CODE.
 No actual run, retry or policy change is authorized by this preparation.
+
+## Actual guarded native receipt
+
+Exact witness commit `9f2914f6fc7be51beef7fc6fd5a0be072f8297ab`;
+session 42483, exit 0. Fixture exit 0, guard evidence null; all stages
+entered in valid sequence, last stage accepted, no HTTP mismatch or
+pre-cleanup status. Owned group gone, temp marker absent, and owned
+temp directory removed.
+
+Both independently authored synthetic silent sources registered exactly
+and 30 decoded frames were independently verified. Native import retained
+three exact cuts, static opacity values 0, 0.375 and 1, and 25fps NDF
+sequence origin 91,357. Selected held-file-descriptor clock verification
+passed in both import and export directions. The imported native draft
+was unsaved; separate native save/reopen succeeded. Independent XML
+roundtrip was exact. All eight invalid requests were refused. Input and
+prior data remained unchanged; kernel loopback and owned server cleanup
+were verified.
+
+This is a synthetic, bounded native static normal-opacity FCPXML profile
+proof only. Original external source identity, Adobe host, browser,
+timeline rendering, MCP and full QA were not verified. No host interchange
+or broader effects/opacity fidelity is inferred from this receipt.
