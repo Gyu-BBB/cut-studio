@@ -269,7 +269,7 @@
     if(getMatteRequest){
       const exactPsb=document.createElement('button');exactPsb.type='button';exactPsb.id='psb-ordinary-exact-export';viewer.append(exactPsb);
       const en=()=>document.documentElement.lang==='en';
-      const labels=()=>{exactPsb.textContent=en()?'Exact ordinary PSB (RAW)':'정밀 일반 PSB 저장 (RAW)';};labels();
+      const labels=()=>{exactPsb.textContent=en()?'Exact ordinary PSB (experimental top-down RAW)':'정밀 일반 PSB 저장 (실험적 위→아래 RAW)';};labels();
       new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
       exactPsb.addEventListener('click',async()=>{
         if(exactPsb.disabled)return;exactPsb.disabled=true;
@@ -284,6 +284,26 @@
           notify(en()?'Saved exact visible ordinary raster PSB in RAW format.':'표시 일반 레이어의 픽셀·영역을 RAW PSB로 저장했어요.');
         }catch{notify(en()?'Requires an exact visible ordinary raster project.':'정밀 표시 일반 래스터 프로젝트만 지원합니다.',true);}
         finally{exactPsb.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
+      const bottomPsb=document.createElement('button');bottomPsb.type='button';bottomPsb.id='psb-ordinary-bottom-first-export';viewer.append(bottomPsb);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{bottomPsb.textContent=en()?'Ordinary PSB (experimental bottom-first RAW)':'일반 PSB 저장 (실험적 아래→위 RAW)';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      bottomPsb.addEventListener('click',async()=>{
+        if(bottomPsb.disabled)return;bottomPsb.disabled=true;
+        try{
+          const original=getMatteRequest(),ids=new Set(original.project.clips.map(c=>c.assetId));
+          const request={...original,project:{...original.project,assets:original.project.assets.filter(a=>ids.has(a.id))}};
+          if(request.project.tracks.some(t=>t.muted===true&&request.project.clips.some(c=>c.trackId===t.id)))throw Error();
+          const response=await fetch('/api/psb/export-ordinary-bottom-first',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-ordinary-bottom-first.psb';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved bottom-first ordinary PSB in RAW format; external compatibility is unverified.':'아래→위 일반 PSB를 RAW로 저장했어요. 외부 호환은 미검증입니다.');
+        }catch{notify(en()?'Requires an exact visible ordinary raster project.':'정밀 표시 일반 래스터 프로젝트만 지원합니다.',true);}
+        finally{bottomPsb.disabled=false;}
       });
     }
     if(getMatteRequest){

@@ -1,4 +1,4 @@
-"""Explicit standard top-down flat RGB8 PSB v2 exact ordinary raster profile.
+"""Explicit flat RGB8 PSB v2 exact ordinary raster profiles (candidate order).
 
 Existing PSB v2 legacy and nested profiles, and PSD v1 ordinary wire, stay
 unchanged. The native ordinaryExact geometry is container-independent.
@@ -28,6 +28,7 @@ LIMIT=ordinary.LIMIT
 MAX_PIXELS=ordinary.MAX_PIXELS
 MAX_LAYERS=ordinary.MAX_LAYERS
 ERROR='Requires 3–5 visible ordinary top-down RGB8 sRGB PSB layers, exact source bounds, supported compression and exact RGB composite.'
+BOTTOM_ERROR=ERROR.replace('top-down','bottom-first')
 GATE=threading.BoundedSemaphore(1)
 
 
@@ -40,7 +41,8 @@ def dimensions(w,h,n):
             and type(n) is int and 3<=n<=MAX_LAYERS and w*h*(4*n+3)<=MAX_DECODED_BYTES)
 
 
-def read(data,capacity,geometry):
+def read(data,capacity,geometry,*,bottom_first=False):
+    require(type(bottom_first) is bool)
     require(type(data) is bytes and 0<len(data)<=LIMIT and type(capacity) is int and capacity>=3)
     w,h=map(int,geometry);require(geometry==(str(w),str(h)))
     dimensions(w,h,3)
@@ -53,7 +55,7 @@ def read(data,capacity,geometry):
     records=[]
     for index in range(n):
         t,l,b,r,nc=info.unpack('iiiiH');sw,sh=r-l,b-t
-        implicit_base=nc==3 and index==n-1
+        implicit_base=nc==3 and index==(0 if bottom_first else n-1)
         require((nc==4 or implicit_base) and 0<=l<r<=w and 0<=t<b<=h)
         layout=[info.unpack('hQ') for _ in range(nc)]
         # PSB RLE row lengths are four bytes, independently bounded by
@@ -75,34 +77,41 @@ def read(data,capacity,geometry):
         if -1 not in planes:planes[-1]=b'\xff'*(sw*sh)
         row['channels']=planes
     require(info.remaining()<=3 and not any(info.take(info.remaining())))
-    rows=list(reversed(records))
+    rows=records if bottom_first else list(reversed(records))
     validate_pixels(rows,w,h)
     for stored,actual in zip(ordinary.rasters(root,w,h,3,version=2),composite_rows(rows,w,h),strict=True):require(stored==actual)
     require(not root.remaining())
     return w,h,rows
 
 
-def dispatch_import(handler,store_media,media):
-    if not GATE.acquire(blocking=False):return handler.payload(429,{'error':ERROR})
+def dispatch_import(handler,store_media,media,*,bottom_first=False):
+    require(type(bottom_first) is bool)
+    mode='psb-ordinary-bottom-first' if bottom_first else 'psb-ordinary-exact'
+    issue='psb_ordinary_bottom_first' if bottom_first else 'psb_ordinary_exact'
+    error=BOTTOM_ERROR if bottom_first else ERROR
+    digest_header='X-PSB-Ordinary-Bottom-First-Digest' if bottom_first else 'X-PSB-Ordinary-Exact-Digest'
+    other_header='X-PSB-Ordinary-Exact-Digest' if bottom_first else 'X-PSB-Ordinary-Bottom-First-Digest'
+    if not GATE.acquire(blocking=False):return handler.payload(429,{'error':error})
     try:
         try:
             body=handler.data(LIMIT)
-            require(handler.headers.get('X-PSD-Include-Hidden') is None and handler.headers.get('X-PSD-Standard-Layer-Order') is None)
+            require(handler.headers.get('X-PSD-Include-Hidden') is None and handler.headers.get('X-PSD-Standard-Layer-Order') is None and handler.headers.get(other_header) is None)
             w,h,rows=read(body,int(handler.headers.get('X-PSD-Max-Layers','0')),
-                         tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')))
+                         tuple(handler.headers.get('X-PSD-Project-'+k) for k in ('Width','Height')),bottom_first=bottom_first)
             digest=hashlib.sha256(body).hexdigest();consent=handler.headers.get('X-PSD-Confirm-Loss');require(consent in (None,'1'))
             if consent is None:
                 return handler.payload(409,{'digest':digest,'report':{'format':'PSB','width':w,'height':h,'mode':'RGB','depth':8,
-                    'layerCount':len(rows),'iccProfile':{'state':'srgb'},'issues':[{'code':'psb_ordinary_exact_ready','level':'notice'}]}})
-            require(handler.headers.get('X-PSB-Ordinary-Exact-Digest')==digest)
+                    'layerCount':len(rows),'iccProfile':{'state':'srgb'},'issues':[{'code':issue+'_ready','level':'notice'}]}})
+            require(handler.headers.get(digest_header)==digest)
             result=registration(w,h,rows,store_media,media,ordinary_exact=True)
-            return handler.payload(201,{'layers':result,'mode':'psb-ordinary-exact'})
+            return handler.payload(201,{'layers':result,'mode':mode})
         except (ValueError,OSError,TypeError,KeyError):
-            return handler.payload(422,{'error':ERROR,'report':{'issues':[{'code':'psb_ordinary_exact_block','level':'block'}]}})
+            return handler.payload(422,{'error':error,'report':{'issues':[{'code':issue+'_block','level':'block'}]}})
     finally:GATE.release()
 
 
-def write(out,w,h,rows):
+def write(out,w,h,rows,*,bottom_first=False):
+    require(type(bottom_first) is bool)
     dimensions(w,h,len(rows))
     ordinary.visibility(rows,False);validate_pixels(rows,w,h)
     require(all(not r['folderPath'] and ordinary.label_ok(r['name']) for r in rows))
@@ -112,11 +121,12 @@ def write(out,w,h,rows):
         return (struct.pack('>iiiiH',t,l,t+sh,l+sw,4)+
                 b''.join(struct.pack('>hQ',k,sw*sh+2) for k in (0,1,2,-1))+
                 b'8BIMnorm'+bytes((row['opacity'],0,0,0))+ordinary.section(extra))
-    info=struct.pack('>h',len(rows))+b''.join(record(row) for row in reversed(rows))
+    wire=rows if bottom_first else list(reversed(rows))
+    info=struct.pack('>h',len(rows))+b''.join(record(row) for row in wire)
     size=len(info)+sum(8+sum(map(len,row['channels'].values())) for row in rows);pad=(-size)%4
     out.write(HEADER.pack(b'8BPS',2,bytes(6),3,h,w,8,3)+bytes(4)+ordinary.section(psd_icc.resource_bytes(profile)))
     out.write(struct.pack('>QQ',size+pad+12,size+pad)+info)
-    for row in reversed(rows):
+    for row in wire:
         for k in (0,1,2,-1):out.write(bytes(2)+bytes(row['channels'][k]))
     out.write(bytes(pad+4+2))
     for rgb in composite_rows(rows,w,h):out.write(rgb)
@@ -196,16 +206,22 @@ def source_snapshot(raw_project,read_metadata,media,validate,frame):
     unchanged();return w,h,rows,unchanged
 
 
-def dispatch_export(handler,validate,read_metadata,media):
+def dispatch_export(handler,validate,read_metadata,media,*,bottom_first=False):
+    require(type(bottom_first) is bool)
     req=parse_bytes(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'project','frame'})
     require(GATE.acquire(blocking=False))
     try:
         w,h,rows,unchanged=source_snapshot(req['project'],read_metadata,media,validate,req['frame'])
         with tempfile.TemporaryFile(prefix='cut-psb-ordinary-exact-') as out:
-            write(out,w,h,rows);size=out.tell();out.seek(0)
+            if bottom_first:write(out,w,h,rows,bottom_first=True)
+            else:write(out,w,h,rows)
+            size=out.tell();out.seek(0)
             unchanged()  # rebind exact metadata/source bytes before output
             handler.send_response(200);handler.safety();handler.send_header('Content-Type',PSD_MIME)
-            handler.send_header('Content-Disposition','attachment; filename="cut-studio-ordinary-exact.psb"')
+            handler.send_header('Content-Disposition','attachment; filename="cut-studio-ordinary-bottom-first.psb"' if bottom_first else 'attachment; filename="cut-studio-ordinary-exact.psb"')
             handler.send_header('Content-Length',str(size));handler.end_headers();shutil.copyfileobj(out,handler.wfile,length=1024**2)
-    except (OSError,TypeError,KeyError,RecursionError):raise ValueError(ERROR) from None
+    except ValueError:
+        if bottom_first:raise ValueError(BOTTOM_ERROR) from None
+        raise
+    except (OSError,TypeError,KeyError,RecursionError):raise ValueError(BOTTOM_ERROR if bottom_first else ERROR) from None
     finally:GATE.release()

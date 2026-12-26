@@ -3084,6 +3084,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-smart-exact':
                 import psd_smart_exact
                 return psd_smart_exact.dispatch_export(self,validate,read_asset)
+            if self.path=='/api/psb/ordinary-bottom-first':
+                import psb_ordinary_exact
+                return psb_ordinary_exact.dispatch_import(self,store_media,MEDIA,bottom_first=True)
+            if self.path=='/api/psb/export-ordinary-bottom-first':
+                import psb_ordinary_exact
+                return psb_ordinary_exact.dispatch_export(self,validate,read_relink_asset_metadata,MEDIA,bottom_first=True)
             if self.path=='/api/psb/ordinary-exact':
                 import psb_ordinary_exact
                 return psb_ordinary_exact.dispatch_import(self,store_media,MEDIA)
