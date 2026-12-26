@@ -143,6 +143,35 @@ class WitnessPure(unittest.TestCase):
             with patch.object(w.subprocess,'check_output',side_effect=OSError('private diagnostic string')):
                 with self.assertRaisesRegex(w.IdleUnavailable,'^userIdleUnavailable$'):w.require_idle(idle)
 
+    def test_bootstrap_canonical_prefix_independent_of_stage_marker(self):
+        import contextlib,io
+        expected=boot.PY.parent.parent
+        self.assertEqual(boot.PREFIX,expected)
+        self.assertIsInstance(boot.PREFIX,Path)
+        self.assertEqual(boot.STAGE_PREFIX,w.STAGE_PREFIX.decode('ascii'))
+        stderr=io.StringIO()
+        with contextlib.redirect_stderr(stderr):boot.child_stage('bootstrapEntry')
+        self.assertEqual(stderr.getvalue(),'CUT_CAPABILITY_STAGE:bootstrapEntry\n')
+        with self.assertRaises(ValueError):boot.child_stage('invalid')
+        stdlib=[str(expected/'lib/python313.zip'),str(expected/'lib/python3.13'),str(expected/'lib/python3.13/lib-dynload')]
+        flags=SimpleNamespace(isolated=True,no_site=True,no_user_site=True,dont_write_bytecode=True,
+                              ignore_environment=True,safe_path=True,optimize=0)
+        head,pin,wpin='a'*40,'b'*64,'c'*64
+        # Run the exact boundary expression with mocked runtime identity;
+        # capture returns inert source, Git check is mocked, no program run.
+        for paths,accepted in ((stdlib,True),(stdlib+[str(boot.ROOT)],False)):
+            argv=[str(boot.SELF),'--parent',head,pin,wpin,'--approve-fixed-capability-actual']
+            with patch.dict(sys.modules,{},clear=False),patch.dict(boot.os.environ,{boot.MODE:'1'},clear=True),patch.object(boot.sys,'argv',argv),patch.object(boot.sys,'flags',flags),patch.object(boot.sys,'path',paths),patch.object(boot.sys,'platform','darwin'),patch.object(boot.sys,'version_info',(3,13,3)),patch.object(boot.sys,'executable',str(boot.PY)),patch.object(boot.os,'uname',return_value=SimpleNamespace(machine='arm64')),patch.object(Path,'cwd',return_value=boot.ROOT),patch.object(boot,'capture',return_value=b'pass') as capture,patch.object(boot,'clean_head') as clean:
+                sys.modules.pop('site',None)
+                if accepted:
+                    boot.main()
+                    self.assertEqual(capture.call_args_list[0].args,(boot.SELF,pin))
+                    self.assertEqual(capture.call_args_list[1].args,(boot.WITNESS,wpin))
+                    clean.assert_called_once_with(head)
+                else:
+                    with self.assertRaises(ValueError):boot.main()
+                    capture.assert_not_called();clean.assert_not_called()
+
     def test_bootstrap_exact_clean_head_and_bound_child(self):
         head='a'*40
         result=lambda body:SimpleNamespace(returncode=0,stdout=body,stderr=b'')

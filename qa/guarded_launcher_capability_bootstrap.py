@@ -15,7 +15,7 @@ PY=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Ver
 PREFIX=PY.parent.parent
 MODE='CUT_STUDIO_QA_CAPABILITY_ACTUAL'
 ERROR='CAPABILITY_BOOTSTRAP_REFUSED'
-PREFIX='CUT_CAPABILITY_STAGE:'
+STAGE_PREFIX='CUT_CAPABILITY_STAGE:'
 BOOTSTRAP_STAGES=('bootstrapEntry','bootstrapBoundary','selfPin','ownedStage','witnessPin')
 
 
@@ -48,7 +48,7 @@ def clean_head(head):
 
 def child_stage(name):
     need(name in BOOTSTRAP_STAGES)
-    print(PREFIX+name,file=sys.stderr,flush=True)
+    print(STAGE_PREFIX+name,file=sys.stderr,flush=True)
 
 
 def main():
