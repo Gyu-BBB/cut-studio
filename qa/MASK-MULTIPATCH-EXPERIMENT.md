@@ -205,3 +205,28 @@ criteria. No claim of legacy pass from its known prior failure or
 real camera/browser/render/MCP/QA completion. Pure mocked independent
 request/order, skip-save, mutation abort, closed evidence and exact
 pin tests passed 5/5; no actual execution or push.
+
+### Actual independent comparison (not full acceptance)
+
+Exact comparison commit 459931034eb7cfb684af9c132068ee3dbe30986d,
+actual parent session 7025, exit 0 with comparisonComplete:
+
+- Default legacy clean translation: HTTP 400, weakMatch at sample 1,
+  no keys; it did not pass.
+- Experimental clean translation: HTTP 200, poseAccepted. All six
+  samples met the unchanged independent time, position, angle and
+  scale acceptance criteria.
+- Experimental partial-occlusion translation/rotation/scale: HTTP 400,
+  weakMatch at sample 3, no keys; not solved.
+- Experimental complete-occlusion case: HTTP 400, expected weakMatch
+  at sample 3, no keys.
+
+All four observations confirmed the registered data inventory unchanged.
+Three independently decoded source clips, 18 independent frames;
+kernel loopback and owned group/temporary cleanup verified. Native
+save/reopen was skipped because the partial-similarity case did not
+produce verified poses. This was a genuine bounded synthetic clean
+comparison improvement over the old tracker, with a correct complete
+occlusion refusal, not full acceptance or proof of partial occlusion,
+real camera, browser, render, MCP or QA completion. Diagnostic
+completion is not feature completion.
