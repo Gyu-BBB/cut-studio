@@ -19,7 +19,7 @@ PINS={
     'mlt_elementary_import.py':'ac647917b08cdc5283f7edc51a30317c751174b645edac639eb4e983e521d8af',
     'mlt_elementary_export.py':'619ae7b381465bedd811d3783a3682a28f22de049cdc5d530be23137aa008132',
     'mcp_mlt_elementary_plan.py':'804b9ee69d44bd58a7ed195c41161dce5bdd42aca0e01cc89590d7e2b79773db',
-    'cutstudio_mcp.py':'a2e01ab3632a2bf5268c7ebd75abc3d4ef60e9d4e3afdebb8741400b18a2d938',
+    'cutstudio_mcp.py':'c9104671467d4c47f025d26ff30be7e5bde42c10767150cb73fb502b103766b3',
 }
 
 
