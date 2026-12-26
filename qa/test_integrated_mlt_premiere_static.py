@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
-FLAGS={'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mlt-elementary-plan'}
+FLAGS={'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mlt-elementary-plan','--approve-mlt-native-profile-plan'}
 
 
 def tree(name):
@@ -39,6 +39,7 @@ class CombinedStatic(unittest.TestCase):
         self.assertEqual(len(flags),len(set(flags)));self.assertEqual(set(flags),set(rows))
         self.assertTrue(FLAGS<=set(rows))
         self.assertEqual(rows['--approve-mlt-elementary-plan'][1:5],(('get_approved_mlt_elementary_plan',),'read_only',True,False))
+        self.assertEqual(rows['--approve-mlt-native-profile-plan'][1:5],(('get_approved_mlt_native_profile_plan',),'read_only',True,False))
         self.assertEqual(rows['--approve-psd-bottom-first-preview'][1],('preview_approved_psd_bottom_first_pair',))
         self.assertEqual(rows['--approve-psd-bottom-first-export'][1],('export_approved_psd_bottom_first_pair',))
         test=tree('qa/test_mcp_capability_report.py')
@@ -49,16 +50,19 @@ class CombinedStatic(unittest.TestCase):
         self.assertTrue(FLAGS<=ast.literal_eval(scope))
         main=named_function(product,'main')
         for label,call in [('approve_psd_bottom_first_preview','create_psd_bottom_first_pair_server'),
-                           ('approve_mlt_elementary_plan','create_mlt_elementary_plan_server')]:
+                           ('approve_mlt_elementary_plan','create_mlt_elementary_plan_server'),
+                           ('approve_mlt_native_profile_plan','create_mlt_native_profile_plan_server')]:
             gate=next(n for n in main.body if isinstance(n,ast.If) and label in ast.unparse(n.test))
             self.assertIsInstance(gate.body[-1],ast.Return)
             self.assertEqual(ast.literal_eval(gate.body[-1].value),0)
             body=ast.unparse(gate);self.assertIn(call+'(store).run(transport=',body)
             self.assertTrue(any(isinstance(n,ast.Try) and any(ast.unparse(x)=='store.close()' for x in n.finalbody) for n in gate.body))
         self.assertNotIn('get_approved_mlt_elementary_plan',ast.literal_eval(named_assignment(report,'DEFAULT_TOOLS')))
+        self.assertNotIn('get_approved_mlt_native_profile_plan',ast.literal_eval(named_assignment(report,'DEFAULT_TOOLS')))
         self.assertNotIn('preview_approved_psd_bottom_first_pair',ast.literal_eval(named_assignment(report,'DEFAULT_TOOLS')))
         routing=ast.literal_eval(named_assignment(tree('mcp_feature_routing.py'),'ROUTE_GROUPS'))
         self.assertIn('approve-mlt-elementary-plan',routing['QA'][4].split())
+        self.assertIn('approve-mlt-native-profile-plan',routing['QA'][4].split())
         self.assertIn('approve-psd-bottom-first-preview',routing['XCH'][9].split())
         self.assertIn('approve-psd-bottom-first-export',routing['XCH'][9].split())
 
