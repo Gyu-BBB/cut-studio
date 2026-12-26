@@ -13,16 +13,20 @@ ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
 SIZES={'1280x720','1920x1080','1080x1920','1080x1080','720x1280','720x720','3840x2160','2160x3840'}
 
 
-def check(data):
-    report=aaf_inspect.inspect(data,offline=True)
+def check(data,*,audio_only_gain=False):
+    if type(audio_only_gain) is not bool:raise aaf_inspect.InspectorError('structure')
+    report=aaf_inspect.inspect(data,offline=True,**({"audio_only_gain":True} if audio_only_gain else {}))
+    if audio_only_gain and report.get("audioOnlyGain") is not True or not audio_only_gain and "audioOnlyGain" in report:raise aaf_inspect.InspectorError("structure")
     return {**report,'revision':hashlib.sha256(data).hexdigest()}
 
 
-def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,check_report=None):
+def relink(data,video,audio,size,revision,read_asset,validate,*,source_map=None,check_report=None,audio_only_gain=False):
+    if type(audio_only_gain) is not bool:raise aaf_inspect.InspectorError('structure')
     if not re.fullmatch('[0-9a-f]{64}',revision) or not hmac.compare_digest(revision,hashlib.sha256(data).hexdigest()):
         raise aaf_inspect.InspectorError('revision')
     if size not in SIZES:raise aaf_inspect.InspectorError('selection')
-    report=aaf_inspect.inspect(data,offline=True,bindings=True)
+    report=aaf_inspect.inspect(data,offline=True,bindings=True,**({"audio_only_gain":True} if audio_only_gain else {}))
+    if audio_only_gain and report.get("audioOnlyGain") is not True or not audio_only_gain and "audioOnlyGain" in report:raise aaf_inspect.InspectorError("structure")
     if check_report is not None:check_report(report)
     audio_only=report.get('audioOnly') is True
     if audio_only and (report['fps']!=25 or report['tracks'].keys()!={'audio'}):raise aaf_inspect.InspectorError('structure')

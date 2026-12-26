@@ -37,13 +37,15 @@ class InspectorError(ValueError):
     pass
 
 
-def inspect(data, *, offline=False, bindings=False):
+def inspect(data, *, offline=False, bindings=False,audio_only_gain=False):
+    if type(audio_only_gain) is not bool or audio_only_gain and not offline:raise InspectorError('offline')
     if not LOCK.acquire(blocking=False):raise InspectorError('limit')
-    try:return inspect_one(data,offline=offline,bindings=bindings)
+    try:return inspect_one(data,offline=offline,bindings=bindings,**({"audio_only_gain":True} if audio_only_gain else {}))
     finally:LOCK.release()
 
 
-def inspect_one(data, *, offline=False, bindings=False):
+def inspect_one(data, *, offline=False, bindings=False,audio_only_gain=False):
+    if type(audio_only_gain) is not bool or audio_only_gain and not offline:raise InspectorError('offline')
     if not data.startswith(CFBF) or not 512<=len(data)<=MAX_BYTES:
         raise InspectorError('format')
     configured=os.environ.get('CUT_STUDIO_AAF_PYTHON')
@@ -53,7 +55,7 @@ def inspect_one(data, *, offline=False, bindings=False):
     with tempfile.TemporaryDirectory(prefix='cut-aaf-inspect-') as d:
         p=Path(d)/'document.aaf';p.write_bytes(data)
         try:
-            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p),*(['--offline-bindings'] if offline and bindings else ['--offline'] if offline else [])],cwd=d,
+            job=subprocess.run([str(python),'-I','-B',str(Path(__file__).resolve()),str(p),*(['--offline-audio-only-gain-bindings'] if audio_only_gain and bindings else ['--offline-audio-only-gain'] if audio_only_gain else ['--offline-bindings'] if offline and bindings else ['--offline'] if offline else [])],cwd=d,
                 env={'PATH':'/usr/bin:/bin','LC_ALL':'C'},capture_output=True,timeout=5)
         except (OSError,subprocess.TimeoutExpired) as exc:
             raise InspectorError('limit') from exc
@@ -63,6 +65,7 @@ def inspect_one(data, *, offline=False, bindings=False):
         if type(answer) is not dict:raise InspectorError('structure')
         if answer.get('reason') in ('parser','limit','composition','structure','offline'):raise InspectorError(answer['reason'])
         if answer.get('mode')!=('offline-cuts' if offline else 'inspect-only'):raise InspectorError('structure')
+        if audio_only_gain and answer.get('audioOnlyGain') is not True or not audio_only_gain and 'audioOnlyGain' in answer:raise InspectorError('structure')
         return answer
 
 
@@ -174,7 +177,7 @@ def document(aaf2,p):
         return {'mode':'inspect-only','compositionId':uid(comp.mob_id),'tracks':tracks}
 
 
-def offline_document(aaf2,p,*,bindings=False):
+def offline_document(aaf2,p,*,bindings=False,audio_only_gain=False):
     from aaf2 import components as c, essence as e, mobs as m, mobslots as slots
     with aaf2.open(p,'r') as f:
         if len(f.content.mobs) not in (3,5,7,9) or len(f.content.essencedata):
@@ -190,6 +193,7 @@ def offline_document(aaf2,p,*,bindings=False):
         def check(ok):
             if not ok:raise InspectorError('offline')
         order=None
+        check(type(audio_only_gain) is bool and (not audio_only_gain or audio_only))
         if audio_only:
             check(len(f.content.mobs) in (3,5) and all(type(s) is slots.TimelineMobSlot for s in slots_list))
             sound,tc=slots_list
@@ -314,8 +318,8 @@ def offline_document(aaf2,p,*,bindings=False):
                     continue
                 gain=None
                 if type(item) is c.OperationGroup:
-                    check(not audio_only and key=='audio' and dissolve is None)
-                    item,gain=aaf_gain.unwrap(item,check)
+                    check((not audio_only or audio_only_gain) and key=='audio' and dissolve is None)
+                    item,gain=(aaf_gain.unwrap_audio_only_clip(item,check) if audio_only else aaf_gain.unwrap(item,check))
                     check(track_gain is None or aaf_gain.exact_stack(track_gain,gain))
                 clean_source_clip(item,kind)
                 check(len(cuts)<limits[key])
@@ -364,6 +368,8 @@ def offline_document(aaf2,p,*,bindings=False):
             else:
                 metas[key]={**base,'cuts':cuts,'sources':[{k:v for k,v in x.items() if k in ('key','sourceTotal')}
                                                            for x in sources.values()]}
+        if audio_only_gain:
+            check(any('linearGainPpm' in cut for cut in metas['audio'].get('cuts',[metas['audio']])))
         if paired_stereo:
             metas['audio']=aaf_stereo.inspect(slots_list[1:3],fps,seen,check,rate,bounded,uid,aaf_gain.unwrap,aaf_gain.exact_stack,aaf_gain.check_dissolve)
         check(len(seen)==len(f.content.mobs))
@@ -378,6 +384,7 @@ def offline_document(aaf2,p,*,bindings=False):
         check(start+ending<=86400*fps)
         return {'mode':'offline-cuts','fps':fps,'tracks':metas,'length':ending,
                 **({'audioOnly':True} if audio_only else {}),
+                **({'audioOnlyGain':True} if audio_only_gain else {}),
                 **({'compositionStartFrame':start} if start else {}),
                 **({'implicitTrailingFillers':{kind:item['span'] for kind,item in trailing.items()}} if trailing else {}),
                 **({'directSourceClipLanes':direct} if direct else {}),
@@ -394,8 +401,9 @@ if __name__=='__main__':
         if aaf2.__version__!=PIN:raise InspectorError('parser')
         container_bounds(sys.argv[1])
         flags=sys.argv[2:]
-        result=(offline_document(aaf2,sys.argv[1],bindings=flags==['--offline-bindings'])
-                if flags in (['--offline'],['--offline-bindings']) else document(aaf2,sys.argv[1]))
+        result=(offline_document(aaf2,sys.argv[1],bindings=flags in (['--offline-bindings'],['--offline-audio-only-gain-bindings']),
+                audio_only_gain=flags in (['--offline-audio-only-gain'],['--offline-audio-only-gain-bindings']))
+                if flags in (['--offline'],['--offline-bindings'],['--offline-audio-only-gain'],['--offline-audio-only-gain-bindings']) else document(aaf2,sys.argv[1]))
     except MemoryError:
         result={'reason':'limit'}
     except ImportError:

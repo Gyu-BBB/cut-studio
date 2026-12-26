@@ -6,6 +6,7 @@
       timingBusy:'방금 받은 AAF의 타이밍을 다시 확인하고 있어요…',timingDone:'AAF 타이밍 CSV를 저장했어요.',
       note:'검증된 원본은 트랙당 두 개까지 연결해요. 일반 영상과 48kHz PCM16 모노 WAV는 각각 네 컷까지 내보내요. L/R 분리 출력은 영상 두 컷까지예요. 24/25/30fps의 컷 시각, 원본 범위와 앞뒤 여유만 저장해요. 검증된 모노 WAV의 고정 클립·트랙 음량을 보존해요. 둘을 함께 쓸 때는 계산 결과가 정확히 일치해야 해요. 모노 컷 사이 선형 오디오 전환 한 개도 보존할 수 있어요. 다른 효과·전환은 허용하지 않아요.',
       audioOnly:'음성 전용 AAF (25fps, 모노 PCM16 WAV 원본 최대 2개·하드 컷 최대 4개, 영상 없음)',
+      audioOnlyGain:'일정한 클립 음량도 보존 (0–200%, 음량이 다른 컷 1개 이상, 트랙 음량·자동화·페이드 제외)',
       stereo:'스테레오 원본의 L/R 채널을 별도 오프라인 트랙으로 기록 (원본 2개·컷 4개까지)',
       pairedStereo:'48 kHz PCM16/PCM24 스테레오 WAV 원본 두 개까지, 지원 외 효과 없는 최대 4컷을 선택하세요. 고정 음량 또는 2컷 사이 선형 오디오 전환 하나는 좌우에 똑같이 적용돼요.',
       ack:'파일 경로와 미디어 데이터가 없으며, 대상 편집기에서 원본을 수동으로 연결해야 한다는 점을 확인했어요.',
@@ -24,6 +25,7 @@
       timingBusy:'Checking the timing in the downloaded AAF…',timingDone:'AAF timing CSV downloaded.',
       note:'Supports up to four silent video cuts and up to four audio cuts when all 48 kHz PCM16 WAV originals are mono, with two verified sources per lane. L/R export still supports up to two video cuts. At 24/25/30 fps it records cut timing, source extent and available handles only. Preserves constant clip and track gain for verified mono WAV. Combined gain must match the native mixer exactly. One linear audio dissolve between mono cuts is supported without gain adjustments. Other effects and transitions are rejected.',
       audioOnly:'Audio-only AAF (25 fps, up to two mono PCM16 WAV originals, up to four hard cuts, no picture)',
+      audioOnlyGain:'Preserve constant clip gain (0–200%, at least one changed cut; no track gain, automation or fades)',
       stereo:'Write separate offline L/R tracks (up to two stereo originals and four cuts)',
       pairedStereo:'Choose up to four cuts from one or two registered 48 kHz stereo PCM16/PCM24 WAV files, without other effects. Constant gain or one linear dissolve between two cuts must match on both channels.',
       ack:'I understand this file has no paths or media data and that originals must be relinked manually in the destination editor.',
@@ -41,10 +43,12 @@
   const $=id=>document.getElementById('aaf-export-'+id);
   function timingCsv(data){
     const good=n=>Number.isSafeInteger(n)&&n>=0;
-    const {mode,fps,length,tracks,revision,compositionStartFrame,audioOnly}=data;
+    const {mode,fps,length,tracks,revision,compositionStartFrame,audioOnly,audioOnlyGain}=data;
     const onlyAudio=audioOnly===true;
     if(audioOnly!==undefined&&!onlyAudio)throw Error('structure');
-    if(onlyAudio&&(fps!==25||!tracks||Object.keys(tracks).length!==1||!tracks.audio||tracks.audio.pairedStereo||tracks.audio.trackGainPpm!==undefined||tracks.audio.linearDissolveSamples!==undefined||(tracks.audio.cuts??[tracks.audio]).some(c=>c.linearGainPpm!==undefined)))throw Error('structure');
+    const onlyGain=audioOnlyGain===true;
+    if(audioOnlyGain!==undefined&&(!onlyGain||!onlyAudio))throw Error('structure');
+    if(onlyAudio&&(fps!==25||!tracks||Object.keys(tracks).length!==1||!tracks.audio||tracks.audio.pairedStereo||tracks.audio.trackGainPpm!==undefined||tracks.audio.linearDissolveSamples!==undefined||(!onlyGain&&(tracks.audio.cuts??[tracks.audio]).some(c=>c.linearGainPpm!==undefined))))throw Error('structure');
     if(mode!=='offline-cuts'||![24,25,30].includes(fps)||!good(length)||length<1||length>fps*1800||
        typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision))throw Error('structure');
     const rows=[['track','unit','edit_rate_num','edit_rate_den','timeline_start','timeline_end_exclusive',
@@ -57,6 +61,7 @@
     const multi=Object.values(tracks??{}).some(t=>Array.isArray(t?.sources));
     if(multi)rows[0].push('source_key');
     const hasGain=(tracks?.audio?.cuts??[tracks?.audio]).some(c=>c?.linearGainPpm!==undefined);
+    if(onlyGain&&(!hasGain||(tracks.audio.cuts??[tracks.audio]).some(c=>c.linearGainPpm===1000000)))throw Error('structure');
     if(hasGain)rows[0].push('linear_gain_ppm');
     const trackGain=tracks?.audio?.trackGainPpm;
     if(trackGain!==undefined){
@@ -120,7 +125,7 @@
   }
   function mount(getProject){
     const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
-    let ticket=0,msg=null,latest=null,busy=false;
+    let ticket=0,msg=null,latest=null,latestGain=false,busy=false;
     function tell(m){msg=m;$('status').textContent=m?w()[m]||w().structure:'';}
     function labels(){
       const stamp=getProject()?.aafTimecode;
@@ -128,13 +133,15 @@
       $('open').textContent=$('heading').textContent=w().title;
       $('note').textContent=w().note;$('ack').textContent=w().ack;
       $('references-label').textContent=w().references;
-      $('save').textContent=w().save;$('stereo-label').textContent=w().stereo;$('audio-only-label').textContent=w().audioOnly;
+      $('save').textContent=w().save;$('stereo-label').textContent=w().stereo;$('audio-only-label').textContent=w().audioOnly;$('audio-only-gain-label').textContent=w().audioOnlyGain;
       $('timing').textContent=w().timing;$('timing').title=w().timingHint;$('close').setAttribute('aria-label',w().close);tell(msg);
     }
     function buttons(){
       $('approved').disabled=busy;
       const audioOnly=$('audio-only').checked;
       $('audio-only').disabled=busy;
+      $('audio-only-gain-row').hidden=!audioOnly;$('audio-only-gain').disabled=busy||!audioOnly;
+      if(!audioOnly)$('audio-only-gain').checked=false;
       $('stereo').disabled=busy||audioOnly;
       if(audioOnly)$('stereo').checked=false;
       const bound=!!getProject()?.aafReferenceBinding&&!$('stereo').checked&&!audioOnly;
@@ -145,7 +152,7 @@
       $('timing').disabled=busy||!latest;
     }
     $('open').addEventListener('click',()=>{
-      ticket++;latest=null;busy=false;$('approved').checked=false;$('references').checked=false;$('audio-only').checked=false;buttons();tell(null);labels();$('dialog').showModal();
+      ticket++;latest=null;latestGain=false;busy=false;$('approved').checked=false;$('references').checked=false;$('audio-only').checked=false;$('audio-only-gain').checked=false;buttons();tell(null);labels();$('dialog').showModal();
     });
     $('close').addEventListener('click',()=>$('dialog').close());
     $('dialog').addEventListener('close',()=>{ticket++;latest=null;busy=false;buttons();});
@@ -155,14 +162,15 @@
     $('save').addEventListener('click',async()=>{
       if(!$('approved').checked||$('save').disabled)return;
       const current=++ticket;
-      latest=null;busy=true;buttons();tell('busy');
+      const gain=$('audio-only').checked&&$('audio-only-gain').checked;
+      latest=null;latestGain=false;busy=true;buttons();tell('busy');
       try{
         const response=await fetch('/api/exchange/aaf/export-offline',{method:'POST',headers:{
           'X-Cut-Studio':'local','Content-Type':'application/json',
-        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true,...($('audio-only').checked?{audioOnly:true}:$('stereo').checked?{pairedStereo:true}:$('references').checked?{preserveReferences:true}:{})})});
+        },body:JSON.stringify({project:getProject(),acknowledgeOffline:true,...($('audio-only').checked?{audioOnly:true,...(gain?{audioOnlyGain:true}:{})}:$('stereo').checked?{pairedStereo:true}:$('references').checked?{preserveReferences:true}:{})})});
         if(!response.ok){const data=await response.json();if(current===ticket)tell(data.reason||'structure');return;}
         const body=await response.blob();if(current!==ticket||!$('dialog').open)return;
-        latest=body;saveBlob(body,'cut-studio-offline-cuts.aaf');
+        latest=body;latestGain=gain;saveBlob(body,'cut-studio-offline-cuts.aaf');
         tell('done');
       }catch{if(current===ticket)tell('structure');}
       finally{if(current===ticket){busy=false;buttons();}}
@@ -173,7 +181,7 @@
       busy=true;buttons();tell('timingBusy');
       try{
         const response=await fetch('/api/exchange/aaf/relink-check',{method:'POST',headers:{
-          'X-Cut-Studio':'local','Content-Type':'application/octet-stream',
+          'X-Cut-Studio':'local','Content-Type':'application/octet-stream',...(latestGain?{'X-AAF-Audio-Only-Gain':'1'}:{}),
         },body:latest});
         const data=await response.json();
         if(current!==ticket||!$('dialog').open)return;
