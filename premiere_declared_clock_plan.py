@@ -87,6 +87,7 @@ def strict_graph(raw):
     ti=shape(_single(ct,'Track'),(),('Index',));need(leaf(ti,'Index')=='0')
     ci=shape(_single(ct,'ClipItems'),(),('TrackItems',));refs=repeated(_single(ci,'TrackItems'),'TrackItem')
     need(1<=len(refs)<=MAX_ITEMS)
+    master_sources={}
     for i,entry in enumerate(refs):
         need(entry.attrib.keys()=={'Index','ObjectRef'} and entry.get('Index')==str(i))
         item=_reference(entry,'ObjectRef',byid);need(item.tag=='VideoClipTrackItem' and item not in seen);seen.add(item)
@@ -105,6 +106,10 @@ def strict_graph(raw):
         src=ref(clip,'Source','ObjectRef',byid);need(src.tag=='VideoMediaSource');seen.add(src)
         shape(src,('ObjectID',),('MediaSource',));ms=shape(_single(src,'MediaSource'),(),('Media',))
         media=ref(ms,'Media','ObjectURef',byuid);need(media.tag=='Media');seen.add(media)
+        # One declared master must never be interpreted as two different
+        # source/Media associations even if both objects are reachable.
+        previous=master_sources.setdefault(master,(src,media))
+        need(previous==(src,media))
         shape(media,('ObjectUID',),(),('FilePath',));leaf(media,'FilePath',optional=True,maximum=4096)
         # FilePath, when present, is only inert declared text. No path access,
         # matching or basename extraction; user supplies ordinal clocks only.
