@@ -2892,7 +2892,7 @@
   function packageStatus(message){$('project-package-status').textContent=tr(message);}
   function packageBlocked(value){
     packageBusy=value;
-    for(const id of ['project-package-export','project-package-export-rgb16','project-package-export-hdr10','project-package-open','project-migration-open','close-project-open'])$(id).disabled=value;
+    for(const id of ['project-package-export','project-package-export-used','project-package-export-rgb16','project-package-export-hdr10','project-package-open','project-migration-open','close-project-open'])$(id).disabled=value;
     for(const node of $('open-overlay').querySelectorAll('#project-list button, #recovery-list button'))node.disabled=value;
   }
   $('open-overlay').addEventListener('cancel',e=>{if(packageBusy)e.preventDefault();});
@@ -2918,6 +2918,30 @@
       packageStatus('원본 미디어를 포함한 패키지를 저장했어요.');
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
   }
+  button('project-package-export-used',async()=>{
+    if(packageBusy)return;
+    commitFocusedInlineEdit();const graph=project,rev=revision,snapshot=clone(project);
+    const current=()=>project===graph&&revision===rev;
+    const en=locale()==='en-US';
+    packageBlocked(true);packageStatus('프로젝트 패키지 확인 중…');
+    try{
+      const info=await json('/api/package/used-preview',snapshot);
+      if(!current())return;
+      if(!info||Object.keys(info).length!==4||!['included','omitted','includedBytes'].every(k=>Number.isSafeInteger(info[k])&&info[k]>0)
+        ||info.included+info.omitted!==snapshot.assets.length||info.includedBytes>64*1024**2
+        ||typeof info.revision!=='string'||!/^[0-9a-f]{64}$/.test(info.revision))throw Error('사용 미디어만 포함하는 패키지는 검증된 일반 타임라인에서만 지원해요.');
+      const message=en
+        ?'Include '+info.included+' used assets ('+info.includedBytes+' bytes). Omit '+info.omitted+' unused assets from this ZIP. The original project and media remain unchanged. Omitted assets will not be restored from this ZIP. Continue?'
+        :'사용 자산 '+info.included+'개 ('+info.includedBytes+'바이트)를 포함하고 미사용 자산 '+info.omitted+'개를 ZIP에서 제외합니다. 원본 프로젝트와 미디어는 변경하지 않습니다. 제외한 자산은 이 ZIP에서 복원할 수 없습니다. 계속할까요?';
+      if(!window.confirm(message)||!current()){packageStatus('');return;}
+      const r=await fetch('/api/package/export-used',{method:'POST',headers:{'Content-Type':'application/json','X-Cut-Studio':'local'},body:JSON.stringify({project:snapshot,revision:info.revision,approved:true})});
+      if(!r.ok)throw Error((await r.json()).error);
+      const blob=await r.blob();if(!current())return;
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download=en?'Cut Studio used media.zip':'Cut Studio 사용 미디어.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),15000);
+      packageStatus('원본 미디어를 포함한 패키지를 저장했어요.');
+    }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
+  });
   button('project-package-export',()=>exportPackage(false));
   button('project-package-export-rgb16',()=>exportPackage('rgb16'));
   button('project-package-export-hdr10',()=>exportPackage('hdr10'));

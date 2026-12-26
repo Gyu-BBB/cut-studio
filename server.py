@@ -3042,6 +3042,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not ready:return self.payload(409,{'error':project_migration.BLOCKED})
                 copy=project_migration.make_copy(ready,PROJECTS,write_json)
                 return self.payload(201,{'project':copy})
+            if self.path in ('/api/package/used-preview','/api/package/export-used'):
+                import timeline_used_package as used_package
+                if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
+                try:
+                    check=lambda p:project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
+                    raw=used_package.decode(self.data(used_package.MAX_BODY))
+                    if self.path.endswith('/used-preview'):
+                        return self.payload(200,used_package.preview(raw,MEDIA,validate,check))
+                    with tempfile.TemporaryDirectory(prefix='.package-used-',dir=DATA) as temp:
+                        target=Path(temp)/'Cut Studio 사용 미디어.zip'
+                        used_package.export(target,raw,MEDIA,validate,check)
+                        return self.file(target,downloadable=True)
+                finally:PACKAGE_LOCK.release()
             if self.path in ('/api/package/export','/api/package/export-rgb16','/api/package/export-hdr10','/api/package/import'):
                 if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
                 try:
