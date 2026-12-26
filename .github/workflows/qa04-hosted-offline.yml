@@ -1,0 +1,26 @@
+name: QA04 hosted source-install offline proof
+on:
+  push:
+    branches: ['feature/qa04-ci-offline-199']
+permissions:
+  contents: read
+concurrency:
+  group: qa04-hosted-offline-199
+  cancel-in-progress: true
+jobs:
+  source-install-offline:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/qa04-ci-offline-199' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact official dependency provisioning and isolated proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$py"
+          "$py" -I -S -B qa/qa04_ci_hosted.py
