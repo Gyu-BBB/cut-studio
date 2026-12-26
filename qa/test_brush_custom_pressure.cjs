@@ -71,13 +71,55 @@ test('fixed native geometry worker exposes approved custom curve without changin
  assert.match(py,/curvePoints:NotRequired\[/);
  assert.match(py,/result.get\('curvePoints'\)!=s\['tip'\].get\('curvePoints'\)/);
 });
+test('real saved-curve mocked controls isolate draft, apply, discard and stale events',()=>{
+ class Control{
+  constructor(value=''){this.value=value;this.disabled=false;this.hidden=false;this.events={};}
+  get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
+  addEventListener(name,handler){this.events[name]=handler;}
+  dispatch(name){this.events[name]?.();}
+ }
+ const a=make('firm'),b=make('custom',[10,60,90]);let active=a,allowed=true,redraws=0,lastError=null;
+ const select=new Control(),panel=new Control(),inputs=[new Control(),new Control(),new Control()],apply=new Control();
+ const draft=brush.mountSavedCurve({select,panel,inputs,apply,getActive:()=>active,canEdit:()=>allowed,
+     onChange:()=>redraws++,onError:e=>{lastError=e;}});
+ const choose=v=>{select.value=v;select.dispatch('change');};
+ const fields=vals=>inputs.forEach((input,i)=>{input.value=String(vals[i]);});
+ const before=JSON.stringify(a),second=JSON.stringify(b);
+ draft.show(a);assert.equal(select.value,'firm');assert.equal(panel.hidden,true);
+ choose('custom');
+ assert.equal(JSON.stringify(a),before,'selection is only a draft');
+ assert.equal(draft.commitIssue(),'pending');assert.equal(panel.hidden,false);assert.equal(apply.disabled,false);
+ select.value='firm';assert.equal(draft.commitIssue(),'pending');select.value='custom';
+ fields([40,20,90]);apply.dispatch('click');assert.equal(lastError,'invalid');assert.equal(JSON.stringify(a),before);
+ assert.equal(draft.commitIssue(),'invalid');assert.equal(redraws,0);
+ fields([10,20,80]);apply.dispatch('click');
+ assert.equal(a.tip.curve,'custom');assert.deepEqual(a.tip.curvePoints,[10,20,80]);assert.equal(redraws,1);
+ assert.equal(draft.commitIssue(),null);assert.equal(JSON.stringify(b),second);
+ const applied=JSON.stringify(a);fields([20,70,90]);assert.equal(draft.commitIssue(),'pending');
+ allowed=false;draft.refresh();assert.equal(apply.disabled,true);apply.dispatch('click');assert.equal(JSON.stringify(a),applied);
+ allowed=true;draft.refresh();
+ // A stale event after external active selection changes is inert before
+ // the new panel is bound. Selecting B discards A's pending field values.
+ active=b;apply.dispatch('click');assert.equal(JSON.stringify(a),applied);assert.equal(JSON.stringify(b),second);
+ assert.equal(draft.commitIssue(),'pending');draft.show(b);assert.deepEqual(inputs.map(i=>i.valueAsNumber),[10,60,90]);
+ assert.equal(draft.commitIssue(),null);fields([1,2,3]);
+ // Model the actual undo/reopen/close reset and reselect same object.
+ draft.show(null,true);active=b;assert.equal(draft.commitIssue(),'pending');draft.show(b);assert.deepEqual(inputs.map(i=>i.valueAsNumber),[10,60,90]);
+ assert.equal(JSON.stringify(b),second);
+ choose('linear');assert.equal(b.tip.curve,'linear');assert.equal('curvePoints'in b.tip,false);
+ choose('custom');assert.equal(b.tip.curve,'linear');assert.equal(draft.commitIssue(),'pending');
+ choose('soft');assert.equal(b.tip.curve,'soft');assert.equal('curvePoints'in b.tip,false);assert.equal(draft.commitIssue(),null);
+ choose('custom');const oldTip=b.tip;b.tip={...oldTip};apply.dispatch('click');
+ assert.equal(b.tip.curve,'soft','replaced tip makes stale apply inert');
+ draft.show(b);assert.equal(select.value,'soft');assert.equal(draft.commitIssue(),null);
+});
 test('saved and new controls, locale, data-only commit and no silent custom field',()=>{
  const root=path.join(__dirname,'..'),editor=fs.readFileSync(path.join(root,'static/editor.js'),'utf8'),html=fs.readFileSync(path.join(root,'static/index.html'),'utf8'),locale=fs.readFileSync(path.join(root,'static/locale.js'),'utf8');
  for(const prefix of ['new','saved'])for(const knot of [25,50,75])assert.match(html,new RegExp('id="paint-'+prefix+'-curve-'+knot+'"'));
  assert.match(editor,/if\(!curveValid\(points\)\)\{status.textContent=curveError\(\);return;\}\s*tip.curvePoints=points.slice\(\)/);
- assert.match(editor,/editedTip.tip.curvePoints=points.slice\(\);status.textContent='';redraw\(\)/);
- assert.match(editor,/if\(points.some\(\(v,i\)=>v!==editedTip.tip.curvePoints\[i\]\)\)/);
- assert.match(editor,/delete tip.curvePoints/);
+ assert.match(editor,/const issue=savedCurve.commitIssue\(\)/);
+ assert.match(editor,/savedCurve.show\(null,true\);redraw\(\);strokeList\(\)/);
+ assert.match(editor,/mountSavedCurve\(\{/);
  assert.match(editor,/version:1,width:ink.width,height:ink.height,strokes:clone\(strokes\)/);
  assert.match(locale,/"필압별 반응 \(%\)": "Pressure response \(%\)"/);
  assert.match(locale,/"획에 곡선 적용": "Apply curve to stroke"/);
