@@ -1,0 +1,52 @@
+name: OTIO official SDK ARM64 origin proof
+on:
+  push:
+    branches: ['feature/otio-sdk-ci-200']
+permissions:
+  contents: read
+concurrency:
+  group: otio-sdk-ci-200
+  cancel-in-progress: true
+jobs:
+  otio-sdk-origin:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/otio-sdk-ci-200' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Provision exact official SDK wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/cut-otio-sdk-ci-200"
+          mkdir "$stage" "$stage/home" "$stage/tmp" "$stage/wheels"
+          python="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$python"
+          "$python" -I -B -c 'import sys,platform; assert sys.version_info[:3]==(3,13,17) and platform.machine()=="arm64"'
+          "$python" -I -B -m venv "$stage/venv"
+          wheel=opentimelineio-0.18.1-cp313-cp313-macosx_11_0_arm64.whl
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            /usr/bin/curl --disable --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 1236643 'https://files.pythonhosted.org/packages/b5/61/10ddc4ca5a4d67965a6500ab137ca1fda7a44f6595501597e4b3cdbbdc64/opentimelineio-0.18.1-cp313-cp313-macosx_11_0_arm64.whl' -o "$stage/wheels/$wheel"
+          test "$(wc -c < "$stage/wheels/$wheel" | tr -d ' ')" = 1236643
+          (cd "$stage/wheels"; printf '%s\n' 'ae5677b6864bd48879f77d2b5fe141a7674664b9f43c87b3e0b6d3c49b5f62a9  opentimelineio-0.18.1-cp313-cp313-macosx_11_0_arm64.whl' | /usr/bin/shasum -a 256 -c)
+      - name: Offline SDK installation and nonzero-origin round-trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/cut-otio-sdk-ci-200"
+          profile='(version 1)(allow default)(deny network*)'
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check \
+            install --no-index --no-deps --find-links "$stage/wheels" --only-binary=:all: \
+            --require-hashes -r qa/otio-sdk-arm64-ci-lock.txt
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check check
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            CUT_OTIO_CI_PROOF=1 /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B qa/otio_sdk_ci_proof.py
