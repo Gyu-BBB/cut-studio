@@ -3921,6 +3921,7 @@
     });
     return true;
   });
+  window.CutStudioPSDBottomFirstStack?.mount({notify,getContext:()=>({id:project.id,assets:project.assets})});
   window.CutStudioPSDBottomFirstPair?.mount({notify,
     getContext:()=>({id:project.id,assets:project.assets}),
     addAssets:(assets,pid,previousIds)=>{
