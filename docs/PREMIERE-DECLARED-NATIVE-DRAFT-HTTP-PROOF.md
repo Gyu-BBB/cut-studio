@@ -61,3 +61,25 @@ Only use the parent bootstrap mode with exact clean HEAD and exact SHA of
 pinned `/opt/homebrew/bin/python3 -I -S -B` loader code embedded as
 BOOTSTRAP_CODE. No retry or runtime/policy changes are authorized by this
 held preparation.
+
+## Actual bounded native acceptance receipt
+
+The exact reviewed witness `2dfd42655008a0938f75bd1e647a86306ed39dcf`
+completed one isolated local session (24448, exit 0). All stages entered
+in the required sequence and the closed acceptance result was verified:
+
+- Both fixed synthetic declared profiles (revision 38 and revision 45),
+  exact three native cut intervals and distinct unsaved native drafts.
+- Exact source registration and actual held-FD selected-source clock
+  checks, without a fallback to reopening the original XML path. One
+  separate native draft saved and reopened exactly; input and prior
+  registry/project remained unchanged.
+- Seven invalid or stale requests refused; kernel loopback controls and
+  owned server/group cleanup and owned temporary stage removal verified.
+
+The earlier held-only statement above is superseded for this exact narrow
+synthetic witness. This does not establish original Adobe source identity,
+real Premiere-authored project/host behavior, reverse `.prproj` writing,
+browser/UI, MCP, final rendering or full XCH04/QA acceptance. No original
+source-clock or canvas identification beyond the explicit declarations
+and verified registered synthetic sources is implied.
