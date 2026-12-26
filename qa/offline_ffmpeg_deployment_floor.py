@@ -254,7 +254,17 @@ def main():
             if event.startswith(('subprocess.','socket.','ctypes.')) or event in ('os.system','os.exec','os.posix_spawn','os.fork','os.forkpty','os.rename','os.remove','os.mkdir','os.rmdir','os.link','os.symlink','os.chmod','os.chown','os.chdir','os.truncate','os.putenv','os.unsetenv'):
                 raise ValueError(ERROR)
             if event=='open':
-                need(not args[2]&(os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))
+                name,_,flags=args
+                need(type(flags) is int and not flags&(os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))
+                # Every actual os.open in collect() is descriptor-relative
+                # after the one exact /private/tmp open. Binary leaves are
+                # further constrained to exact receipt entries by inventory.
+                need(type(name) in (str,bytes))
+                name=os.fsdecode(name)
+                need(name in ('/private/tmp',PARENT,RUNTIME,'bin','lib','plan.json','RELOCATION.json','ffmpeg','ffprobe')
+                     or re.fullmatch(r'd[0-9]{4}\.dylib',name))
+            elif event in ('os.listdir','os.scandir'):
+                need(type(args[0]) is int)
         sys.addaudithook(audit)
         print(json.dumps(collect(),sort_keys=True))
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,struct.error,RecursionError):

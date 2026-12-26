@@ -22,7 +22,7 @@ def floor(raw,kind=2):return p.min_target(lambda o,n:raw[o:o+n],len(raw),kind)
 class TargetBytes(unittest.TestCase):
     def test_executable_and_library_target_projection(self):
         # LC_LOAD_DYLINKER/LC_MAIN are opaque frames here, not loader admission.
-        self.assertEqual(floor(macho([struct.pack('<II',0xe,8),modern(),struct.pack('<II',0x80000028,8)])),(13,3,1))
+        self.assertEqual(floor(macho([struct.pack('<III',0xe,32,12)+b'/usr/lib/dyld\0'+bytes(6),modern(),struct.pack('<IIQQ',0x80000028,24,4096,0)])),(13,3,1))
         self.assertEqual(floor(macho([legacy()],6),6),(11,2,0))
         for raw in (macho([modern()],6),macho([modern()],cpu=0x01000007),macho([modern()],sub=2)):
             with self.assertRaises(ValueError):floor(raw)
@@ -69,3 +69,27 @@ class TargetBytes(unittest.TestCase):
         receipt['files']['bin/ffmpeg']['bytes']+=1;bad=json.dumps(receipt).encode()
         with patch.object(p,'PLAN_PIN',p.sha(plan)),patch.object(p,'RECEIPT_PIN',p.sha(bad)):
             with self.assertRaises(ValueError):p.inventory(plan,bad)
+
+    def test_descriptor_pin_read_mismatch_before_or_after_parser(self):
+        import os,stat
+        from types import SimpleNamespace
+        raw=macho([modern()])
+        def st(inode=7,mode=stat.S_IFREG|0o700):
+            return SimpleNamespace(st_dev=1,st_ino=inode,st_uid=501,st_mode=mode,st_nlink=1,
+                                   st_size=len(raw),st_mtime_ns=1,st_ctime_ns=1)
+        for case in ('ok','hash','swap','symlink','short'):
+            before=st(mode=stat.S_IFLNK|0o700) if case=='symlink' else st()
+            after=st(inode=9) if case=='swap' else before
+            def pread(fd,n,o):
+                self.assertEqual(fd,9)
+                return b'' if case=='short' else raw[o:o+n]
+            with self.subTest(case=case),patch.object(p.os,'geteuid',return_value=501),patch.object(p.os,'stat',side_effect=[before,after]) as metadata,patch.object(p.os,'open',return_value=9) as opened,patch.object(p.os,'fstat',return_value=before),patch.object(p.os,'pread',side_effect=pread),patch.object(p.os,'close') as closed:
+                pin='0'*64 if case=='hash' else p.sha(raw)
+                if case=='ok':
+                    result,_=p.read_bound(8,'ffmpeg',pin,p.MAX_FILE,0o700,expected_size=len(raw),kind=2)
+                    self.assertEqual(result,(13,3,1));opened.assert_called_once_with('ffmpeg',p.FILE_FLAGS,dir_fd=8)
+                    self.assertTrue(all(c.kwargs=={'dir_fd':8,'follow_symlinks':False} for c in metadata.call_args_list))
+                else:
+                    with self.assertRaises(ValueError):p.read_bound(8,'ffmpeg',pin,p.MAX_FILE,0o700,expected_size=len(raw),kind=2)
+                if case=='symlink':opened.assert_not_called();closed.assert_not_called()
+                else:closed.assert_called_once_with(9)
