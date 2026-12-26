@@ -212,12 +212,16 @@ def plan(project,frame):
     return w,h,[tracks[c['trackId']]['name'] for c in (base,upper)],[c['assetId'] for c in (base,upper,matte)],op
 
 
-def decode(asset,path,w,h,*,with_encoded=False):
+def check_png_asset(asset,path,w,h):
     # Strict app-shaped PNG: tagged exact sRGB, RGBA8, unfiltered rows
     # (the format produced by psd_layers.image), no external decoder.
     require(asset.get('type')=='image' and asset.get('hasAudio') is False and path.suffix=='.png'
             and (asset.get('width'),asset.get('height'))==(w,h)
             and not set(asset)&{'previewFilename','previewUrl','colorConversion','nativeHdr10'})
+
+
+def decode(asset,path,w,h,*,with_encoded=False):
+    check_png_asset(asset,path,w,h)
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:
         st=os.fstat(f.fileno())
         require(stat.S_ISREG(st.st_mode) and 0<st.st_size<=MAX_PNG)
@@ -225,6 +229,12 @@ def decode(asset,path,w,h,*,with_encoded=False):
         after=os.fstat(f.fileno())
         now=path.stat(follow_symlinks=False)
         require((now.st_dev,now.st_ino)==(st.st_dev,st.st_ino) and len(data)==st.st_size and (st.st_size,st.st_mtime_ns,st.st_ctime_ns)==(after.st_size,after.st_mtime_ns,after.st_ctime_ns))
+    pixels=decode_bytes(data,w,h)
+    return (pixels,data) if with_encoded else pixels
+
+
+def decode_bytes(data,w,h):
+    """Decode already captured exact PNG bytes; no file access."""
     require(data.startswith(b'\x89PNG\r\n\x1a\n'))
     r=psd_layers.Reader(data[8:]);chunks=[];profile=False
     for i in range(4096):
@@ -245,7 +255,7 @@ def decode(asset,path,w,h,*,with_encoded=False):
     except zlib.error:raise ValueError(ERROR) from None
     require(len(raw)==expected and d.eof and not d.unused_data and not d.unconsumed_tail and not any(raw[::stride]))
     pixels=b''.join(raw[y*stride+1:(y+1)*stride] for y in range(h))
-    return (pixels,data) if with_encoded else pixels
+    return pixels
 
 
 def dispatch_export(handler,validate,read_asset):

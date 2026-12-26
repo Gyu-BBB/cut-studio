@@ -18,6 +18,7 @@ from psd_export_layers import label_bytes
 from psd_io import HEADER, PSD_MIME
 from psd_layers import Reader,chunk
 from psd_smart_raster import read as read_smart
+from psd_normal_matte import check_png_asset,decode_bytes
 
 PROFILE='bottom-first-pair-v1'
 require=smart.require
@@ -188,6 +189,20 @@ def selection(req):
 def stamp(s):return (s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
 
 
+def owned_png(path):
+    before=path.lstat()
+    require(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and 0<before.st_size<=smart.PNG_CAP)
+    # NONBLOCK prevents an adversarial FIFO substitution between lstat and
+    # open from stalling the server. No bytes are read before full fd identity
+    # and owner/regular/type/size checks against the initial path stamp.
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+        current=os.fstat(f.fileno());require(stamp(current)==stamp(before))
+        require(stat.S_ISREG(current.st_mode) and current.st_uid==os.geteuid() and 0<current.st_size<=smart.PNG_CAP)
+        data=f.read(smart.PNG_CAP+1)
+        require(len(data)==current.st_size and stamp(current)==stamp(os.fstat(f.fileno()))==stamp(path.lstat()))
+    return data
+
+
 def source(selection,read_metadata,media):
     ident=selection['assetId'];asset=read_metadata(ident)
     # The server's bounded metadata reader verifies owner, regular file,
@@ -195,10 +210,9 @@ def source(selection,read_metadata,media):
     require(type(asset) is dict and asset.get('id')==ident and asset.get('filename')==ident+'.png' and
             asset.get('url')=='/media/'+ident and asset.get('type')=='image' and asset.get('hasAudio') is False)
     w,h=asset.get('width'),asset.get('height');require(smart.size_ok(w,h))
-    path=media/(ident+'.png');before=path.lstat()
-    require(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and 0<before.st_size<=smart.PNG_CAP)
-    rgba,encoded=smart.verify_png(asset,path,w,h)
-    require(stamp(before)==stamp(path.lstat()))
+    path=media/(ident+'.png');check_png_asset(asset,path,w,h)
+    encoded=owned_png(path);rgba=decode_bytes(encoded,w,h)
+    require(32<=len(encoded)<=smart.PNG_CAP);smart.alpha_profile(rgba,w,h)
     # Re-read metadata after verified source bytes; neither metadata nor
     # actual bytes are fetched again during PSD generation.
     require(read_metadata(ident)==asset)
