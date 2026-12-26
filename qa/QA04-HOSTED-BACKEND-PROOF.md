@@ -1,0 +1,76 @@
+# Held QA04 independent hosted backend proof
+
+Separate disposable standard GitHub-hosted macOS-26 ARM64 branch
+`feature/qa04-ci-backend-199` only. No Chrome, Puppeteer, npm, Node acquisition,
+browser launch, UI or GUI claim. Previous browser workflow never triggers on
+this branch. No user files, secrets, artifacts, normal ports, normal project
+store or user Mac installation. Browser-specific refusals remain unresolved.
+
+The same exact reviewed source pins, Python 3.13.17 cached runner entry,
+official Homebrew immutable formula revision/receipt/bottle hashes and
+15-formula runtime closure are reused. Fresh private cache/home; metadata
+must match and every cached bottle digest must match before offline install.
+No source build, alternate dependency fallback, or unpinned download. Existing
+runner dependencies are accepted only by exact version and poured receipt,
+not asserted byte certification. Installation from the verified cache and
+all source archive/application/fixture children use the unchanged process-local
+network policy, immediate EPERM/EACCES external TCP negative control with
+working loopback positive control, and previously reviewed process ownership,
+bounded parent output/time, exact observed child exit and orphan marker check.
+No network-policy relaxation, no browser signature/OS security bypass, no
+runtime redistribution.
+
+The exact committed source archive is built, checked and installed into a
+fresh path using its own package implementation, with runtimeBundled false
+and matching GITHUB_SHA. Each backend workflow runs a separately bounded
+worker with actual installed `컷 스튜디오 열기.command --offline-workspace`
+and explicit verified local Python/FFmpeg pair. Four fixed exclusive loopback
+ports 23160–23163, fresh private store/home; no client request until exact
+owned launcher ready message, media paths, owner/private store and process
+liveness are checked. Direct loopback HTTP client rejects nonlocal/unrecognized
+routes, redirects, mismatched response/length and oversized content. Capture
+logs stay private, capped. Each direct server child is terminated by its own
+SIGINT and confirmed exited; the outer reviewed process group verifies all
+observed descendants. No global or by-name kill, no deletion, no claim of
+cleanup merely from VM disposal.
+
+1. **Edit, preset, actual video/audio**: same synthetic 1280x720/30fps one-second
+   gray and blue videos / 421 and 733Hz sources as the previous benchmark.
+   Raw source bytes must match actual media HTTP roundtrip. Native visual
+   preset +25% brightness is validated by `/api/preset/apply`; the client uses
+   returned settings and constructs exact three-cut representation. Save and
+   GET reopen via installed server, then queue and retrieve actual ordinary
+   MP4 render. FFprobe verifies H.264/AAC, 60 decoded frames and resolution;
+   exact same prior benchmark RGB ranges and 421/733Hz tone/crosstalk
+   thresholds. No claim the UI split operation, preview or file chooser was
+   verified.
+2. **Transparent still, layered PSD, native reopen**: same 1280x720 synthetic
+   RGBA rectangle (560:720,300:420; 32,144,224,128). Upload and save; actual
+   server range PNG sequence one frame, decode and verify same six benchmark
+   pixel locations at exact alpha and RGB tolerance ±1. Supply this actual
+   rendered RGBA to the ordinary layered PSD export endpoint (client-supplied
+   snapshot, not a verified Canvas). Independent strict RAW PSD single-layer
+   reader verifies exact bounds, four channel sizes and every stored layer
+   pixel, alpha and section boundary. Actual editable layered import,
+   registered PNG source check, save/reopen and actual PNG re-export at
+   same samples. Unexpected PSD import notices/refusal are not pre-approved.
+3. **Portable package, new store**: same red 320x180/30fps one-second
+   source with 719Hz tone. New project, actual package export, expected
+   manifest and byte-exact source member. A separate synthetic bad ZIP with
+   traversal member is refused (no extraction by witness). Second empty
+   store inventory of project, media and export files must be unchanged;
+   valid package restores fresh linked IDs, source exact bytes, GET reopen
+   and actual MP4 via installed server. Same original red pixel and
+   nonzero decoded audio criteria, plus independent 719Hz tone/30 frame
+   checks.
+
+This is a new source-install **backend API** proof, not identical to the prior
+browser witnesses. Success would still leave browser/native sandbox,
+interactive editing, fully dependency-free clean Mac install, broader runtime
+coverage, independent runtime redistribution rights and QA04 completion
+**unverified**. No result claimed before actual hosted execution.
+
+Pure tests exercise exact source pins, four fixed ports, alpha PNG sample
+checks, PSD snapshot and independent layer reader, PCM frequency separation,
+HTTP route refusal and client cut representation. They do not start a server,
+create actual media, install or run dependencies.
