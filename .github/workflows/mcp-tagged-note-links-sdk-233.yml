@@ -1,0 +1,76 @@
+name: MCP official SDK ARM64 tagged-note snapshot compatibility
+on:
+  push:
+    branches: ['feature/mcp-tagged-note-links-sdk-233']
+permissions:
+  contents: read
+concurrency:
+  group: mcp-tagged-note-links-sdk-233
+  cancel-in-progress: true
+jobs:
+  mcp-sdk-stdio:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/mcp-tagged-note-links-sdk-233' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact product source and added proof scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3205a85e41d1cb475ab57e96a6413719ccba6421
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/mcp-tagged-note-links-sdk-233.yml docs/MCP-TAGGED-NOTE-LINKS-SDK-233.md qa/mcp_tagged_note_links_sdk_ci_proof.py qa/test_mcp_tagged_note_links_sdk.py qa/test_mcp_tagged_note_links_sdk_static.py | LC_ALL=C sort)"
+          test "$(git diff --diff-filter=ACMRTUXB --name-only HEAD^ HEAD -- qa/mcp-sdk-arm64-ci-lock.txt cutstudio_mcp.py mcp_approved_project_note_links.py mcp_read_store.py asset_tags.py project_notes.py marker_placement.py project_authored_metadata.py mcp_capability_report.py mcp_feature_routing.py qa/test_mcp_project_note_links.py)" = ''
+          test "$(shasum -a 256 qa/mcp-sdk-arm64-ci-lock.txt | cut -d' ' -f1)" = d46dd07ad9d0490b0078b962909e4377955929d0aee788b6c49a00660c3c4c72
+          test "$(shasum -a 256 cutstudio_mcp.py | cut -d' ' -f1)" = d5148c48eac4af755e6508bb3f9bf05c756a98fdd41751f6944dad4a3b464b17
+          test "$(shasum -a 256 mcp_approved_project_note_links.py | cut -d' ' -f1)" = 17e9c6e115c8fe5a00ae48e9c76e969f1e5d29396a389c7d0cd4d21ea86e4eb5
+          test "$(shasum -a 256 mcp_read_store.py | cut -d' ' -f1)" = d0af105264783b8d258c509fd4e7c13503cd2cabcbf6838aa4ceb435b15caf0e
+          test "$(shasum -a 256 asset_tags.py | cut -d' ' -f1)" = 728bd1beeda34c85eb452884213e5e73a0208129012734d2dc2a61ec630d31c5
+          test "$(shasum -a 256 project_notes.py | cut -d' ' -f1)" = ed99e02517a7404e010f14d51e10b6a271a82cacaa9cbcec9038d9ad1ca17d68
+          test "$(shasum -a 256 marker_placement.py | cut -d' ' -f1)" = 6d8e45d9d42428a9ef3c1ed19da31f1a9cfcf7384afddc7c3430ef28bff7702f
+          test "$(shasum -a 256 project_authored_metadata.py | cut -d' ' -f1)" = 4ba594eaa79e4b6ecece63e6bcf2201a89856dd2ed3c983219d4b606c3ba3356
+          test "$(shasum -a 256 mcp_capability_report.py | cut -d' ' -f1)" = 2b54072ed1336b263ff723f20e8f8e4c44458ca7da8d0f9ea8242c5f3d589b24
+          test "$(shasum -a 256 mcp_feature_routing.py | cut -d' ' -f1)" = 85d73678df3bdb7ed989fd8ef4381453c07c94308f1d15646fd06dc31781a466
+          test "$(shasum -a 256 qa/test_mcp_project_note_links.py | cut -d' ' -f1)" = 8194333edd0e017f0d60841b9e92645028a825a50ef6b052fbc46dc6c42a1c21
+          test "$(shasum -a 256 docs/MCP-TAGGED-NOTE-LINKS-SDK-233.md | cut -d' ' -f1)" = b06c0caedf58a2078c3e59239e33db2a242c385c8bb9f4284c8b095242e707ab
+          test "$(shasum -a 256 qa/mcp_tagged_note_links_sdk_ci_proof.py | cut -d' ' -f1)" = 9c9aeae79db7f77964c3e2468029ea608ce4609e202c0127bc00bc893c118301
+          test "$(shasum -a 256 qa/test_mcp_tagged_note_links_sdk.py | cut -d' ' -f1)" = 7642bdb53639fe1115a14ab5c62bdd0c6f56450513475acd91b9b3de3c99875a
+          test "$(shasum -a 256 qa/test_mcp_tagged_note_links_sdk_static.py | cut -d' ' -f1)" = 4064edda8c4a525d64399279da626dd5575e8721a1e8b11992f8ff5b964eff19
+      - name: Provision exact official SDK wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/cut-mcp-tagged-note-links-sdk-233"
+          mkdir "$stage" "$stage/home" "$stage/tmp" "$stage/wheels"
+          python="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$python"
+          "$python" -I -B -c 'import sys,platform; assert sys.version_info[:3]==(3,13,17) and platform.machine()=="arm64"'
+          "$python" -I -B -m venv "$stage/venv"
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null "$stage/venv/bin/python" -I -B -m pip \
+            --isolated --disable-pip-version-check download --no-cache-dir \
+            --index-url https://pypi.org/simple --only-binary=:all: --require-hashes \
+            -r qa/mcp-sdk-arm64-ci-lock.txt --dest "$stage/wheels"
+      - name: Offline SDK installation and exact stdio protocol proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/cut-mcp-tagged-note-links-sdk-233"
+          profile='(version 1)(allow default)(deny network*)'
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check \
+            install --no-index --find-links "$stage/wheels" --only-binary=:all: \
+            --require-hashes -r qa/mcp-sdk-arm64-ci-lock.txt
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check check
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            CUT_MCP_CI_PROOF=1 /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B qa/mcp_tagged_note_links_sdk_ci_proof.py
