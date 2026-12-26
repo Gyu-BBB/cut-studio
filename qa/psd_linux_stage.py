@@ -62,7 +62,7 @@ def put(p,b):
     with p.open('xb') as f:f.write(b)
     p.chmod(0o400)
 def main():
-    need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and os.environ.get('GITHUB_REF')=='refs/heads/feature/psd-external-ci-199')
+    need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and os.environ.get('GITHUB_REF')=='refs/heads/feature/psd-bottom-first-pair-202')
     stage=Path(os.environ['RUNNER_TEMP'])/'cut-psd-external-199';root=Path(__file__).resolve().parents[1]
     need(stage.resolve(strict=True)==stage and stage.stat().st_uid==os.getuid() and stage.stat().st_mode&0o777==0o700)
     all_files={};native={}

@@ -41,6 +41,19 @@ class Static(unittest.TestCase):
         self.assertFalse(stage.selected('numpy/tests/a.py','numpy.dist-info',('numpy','numpy.libs')))
         self.assertFalse(stage.selected('numpy.data/scripts/f2py','numpy.dist-info',('numpy','numpy.libs')))
         self.assertFalse(stage.selected('numpy/run.pth','numpy.dist-info',('numpy','numpy.libs')))
+    def test_exact_branch_binding(self):
+        expected='feature/psd-bottom-first-pair-202'
+        workflow=(ROOT.parent/'.github/workflows/psd-external-ci-199.yml').read_text()
+        branches=[line.strip() for line in workflow.splitlines() if line.strip().startswith('branches:')]
+        self.assertEqual(branches,[f'branches: [{expected}]'])
+        tree=ast.parse((ROOT/'psd_linux_stage.py').read_text())
+        comparisons=[node for node in ast.walk(tree) if isinstance(node,ast.Compare) and
+                     ast.unparse(node.left)=="os.environ.get('GITHUB_REF')"]
+        self.assertEqual(len(comparisons),1)
+        compare=comparisons[0]
+        self.assertEqual(len(compare.ops),1);self.assertIsInstance(compare.ops[0],ast.Eq)
+        self.assertEqual(len(compare.comparators),1);self.assertIsInstance(compare.comparators[0],ast.Constant)
+        self.assertEqual(compare.comparators[0].value,'refs/heads/'+expected)
     def test_guard_unchanged_and_order(self):
         self.assertEqual(hashlib.sha256((ROOT/'psd_linux_isolation.py').read_bytes()).hexdigest(),'6961d8760c252c7750d5cc930300e814ec11c9f5861c84cfeaa1de2329a018d0')
         body=(ROOT/'psd_linux_witness.py').read_text();ast.parse(body)
