@@ -42,3 +42,27 @@ engine tuning to make the proof pass. If wall/cap cannot admit all three
 tiny cases, report incomplete and preserve the scope rather than broadening
 it. Source and syntax preparation only; even prepared pure checks are held
 pending resource approval and exact independent peer review.
+
+## Actual guarded receipt
+
+Exact witness `417d630a820f664c2eaf545ba020ceb2030c64d6` (product
+`593bbf7a607efd3b85bd306a64fbebe93c767ff7`), native session 19556:
+exit 0, fixture exit 0, all expected stages entered in order and accepted.
+No guard evidence or HTTP mismatch. Owned group gone, temp marker absent,
+and owned temp removed all true. No second run was performed.
+
+Three independently saved/reopened synthetic projects preserved exact
+authored fields with opt-in/opt-out and legacy absent shape. Three actual
+tiny video outputs passed: opted-in H.264 MP4 and ProRes MOV contained
+exact author/description/copyright tags; opted-out MP4 omitted those
+three authored tags in this synthetic fixture. Independent stream/frame
+geometry and color samples passed. Three invalid save refusals and one
+source-preserving opt-in refusal left project/inventory unchanged;
+original saved projects unchanged by renders; no media assets.
+Kernel loopback and owned server cleanup verified.
+
+Audio sample clock, loudness remux, legacy general source-tag sanitization,
+browser/UI undo/redo, external host, MCP and full QA remain false/not
+verified. This is scoped native ordinary MP4/MOV metadata evidence, not
+a claim that all mux formats, special exchange paths or Kdenlive parity
+are complete.
