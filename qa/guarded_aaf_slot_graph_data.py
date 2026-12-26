@@ -21,7 +21,7 @@ import types
 
 MODE='CUT_STUDIO_QA_AAF_SLOT_GRAPH_DATA'
 APPROVE='--approve-fixed-aaf-slot-graph-data'
-FIXED_ROOT=Path('/private/tmp/cut-hidden-ffmpeg-integrated-195')
+FIXED_ROOT=Path('/private/tmp/cut-mcp-192-integrated-200')
 SOURCE=Path(__file__).resolve().parents[1]
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}

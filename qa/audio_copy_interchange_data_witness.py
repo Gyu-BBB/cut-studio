@@ -28,7 +28,7 @@ FRAMES=24000
 RATE=48000
 ROUTES={'/api/save','/api/relink','/api/project-migration/check','/api/project-migration/copy'}
 ERROR='AUDIO_COPY_DATA_WITNESS_REFUSED'
-ALLOWLIST_SHA='a68ad8362f341d9b6f251d4185b5a95b342ff63d19624f793d26836b7e56982d'
+ALLOWLIST_SHA='d5de8e7542bfce61e0fbab3ba48b7c458ac044d1d34dad19502d90b7d52a336b'
 ENV={'PATH':'/usr/bin:/bin','LC_ALL':'C','LANG':'C',MODE:'1'}
 MAC_CF_ENV='__CF_USER_TEXT_ENCODING'
 
@@ -102,7 +102,7 @@ def boundary():
          and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
-         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-hidden-ffmpeg-integrated-195'
+         and SOURCE.parent==Path('/private/tmp') and SOURCE.name=='cut-mcp-192-integrated-200'
          and Path.cwd()==SOURCE and 'site' not in sys.modules)
     expected=startup_environment(os.environ,os.geteuid())
     os.environ.pop(MAC_CF_ENV,None)

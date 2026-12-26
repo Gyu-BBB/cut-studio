@@ -15,7 +15,7 @@ from contextlib import ExitStack
 
 MODE='CUT_STUDIO_QA_FFMPEG_DEPLOYMENT_FLOOR'
 APPROVE='--approve-fixed-copied-ffmpeg-deployment-floor'
-CHECKOUT=Path('/private/tmp/cut-hidden-ffmpeg-integrated-195')
+CHECKOUT=Path('/private/tmp/cut-mcp-192-integrated-200')
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 PARENT='cut-158-runtime-private'
 RUNTIME='private-runtime'

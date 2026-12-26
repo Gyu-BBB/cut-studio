@@ -21,7 +21,7 @@ SOURCE=Path(__file__).resolve().parents[1]
 ROOT=Path('/private/tmp/cut-fcpxml-origin-media-fixture-explicit-vui-185')
 PREFIX=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13')
 MANIFEST='qa/fcpxml_origin_adopted_source_allowlist.json'
-MANIFEST_SHA='ee659914ccfd29fd8609beecb99e2c24f36ec15e6da2a607c7073e02f318b5fe'
+MANIFEST_SHA='9027736c1443364242a478058e7e247e178c42240df9245f390480d126160787'
 XML='qa/fixtures/fcpxml-ndf-origin-proof.fcpxml'
 QA_NAMES=frozenset((
     'qa/fcpxml_origin_media_contract.py','qa/fcpxml_origin_probe_contract.py',
@@ -68,7 +68,7 @@ def boundary():
          and Path(sys._base_executable).resolve(strict=True)==PREFIX/'bin/python3.13'
          and all(Path(x)==PREFIX for x in (sys.prefix,sys.base_prefix,sys.exec_prefix,sys.base_exec_prefix))
          and sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')]
-         and SOURCE==Path('/private/tmp/cut-hidden-ffmpeg-integrated-195')
+         and SOURCE==Path('/private/tmp/cut-mcp-192-integrated-200')
          and Path.cwd()==SOURCE and 'site' not in sys.modules)
     expect=startup_environment(os.environ,os.geteuid())
     os.environ.pop(MAC_CF_ENV,None)

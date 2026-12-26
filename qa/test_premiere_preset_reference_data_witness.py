@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class FixedReferenceWitness(unittest.TestCase):
     def test_exact_checked_in_synthetic_xml_and_source_scope(self):
-        self.assertEqual(w.ROOT,Path('/private/tmp/cut-hidden-ffmpeg-integrated-195'))
+        self.assertEqual(w.ROOT,Path('/private/tmp/cut-mcp-192-integrated-200'))
         for name,pin in w.PINS.items():self.assertEqual(w.digest((ROOT/name).read_bytes()),pin)
         raw=(ROOT/'qa/premiere_preset_diagnostic_synthetic.prfpset').read_bytes()
         rows=w.fixtures(raw);self.assertEqual(len(rows),7)

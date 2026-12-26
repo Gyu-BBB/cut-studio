@@ -74,7 +74,7 @@ Future fresh separately approved invocation (source-only candidate; do not
 run before independent exact clean commit/worktree/source/interpreter/resource
 preflight):
 
-    cd /private/tmp/cut-hidden-ffmpeg-integrated-195
+    cd /private/tmp/cut-mcp-192-integrated-200
     env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_MACOS_FLOOR_DATA=1 /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -I -S -B qa/guarded_macos_deployment_floor_data.py --approve-fixed-macos-floor-data
 
 The normal pure tests exercise the fixed in-memory fixture/oracle directly,

@@ -37,7 +37,7 @@ After separate exact source/clean-worktree review and approval, and fresh
 resource and idle checks, the fixed witness invocation is:
 
 ```sh
-cd /private/tmp/cut-hidden-ffmpeg-integrated-195
+cd /private/tmp/cut-mcp-192-integrated-200
 CUT_STUDIO_QA_GUARDED_PSD_NESTED_FOLDERS_HTTP=1 PYTHONPATH=. /opt/homebrew/bin/python3 -B -m qa.guarded_psd_nested_hidden_http --hidden
 ```
 

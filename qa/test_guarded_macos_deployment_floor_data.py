@@ -7,7 +7,7 @@ from qa import offline_macos_deployment_floor as product
 
 class FixedFloorWitness(unittest.TestCase):
     def test_fixed_oracle_and_no_runtime_claim(self):
-        self.assertEqual(witness.ROOT,Path("/private/tmp/cut-hidden-ffmpeg-integrated-195"))
+        self.assertEqual(witness.ROOT,Path("/private/tmp/cut-mcp-192-integrated-200"))
         proof=witness.observe(product)
         self.assertEqual(proof,witness.EXPECTED)
         self.assertEqual(proof['maximumFloor'],'13.3.1')
