@@ -3218,6 +3218,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/exchange/preflight':
                 return self.payload(200,exchange_preflight.check(json.loads(self.data(2*1024**2)),run_exchange_export,
                     lambda raw,paired,**opts:aaf_export.preflight(raw,validate,paired,**opts)))
+            if self.path=='/api/exchange/fcpxml/export-static-opacity':
+                import fcpxml_opacity
+                deadline=time.monotonic()+15
+                return self.payload(200,fcpxml_opacity.export(json.loads(self.data(2*1024**2)),read_asset,
+                    lambda path:inspect_fcpxml_asset(path,deadline),validate))
+            if self.path=='/api/exchange/fcpxml/import-static-opacity':
+                import fcpxml_opacity
+                return self.payload(200,fcpxml_opacity.import_project(json.loads(self.data(6*1024**2)),read_asset,validate))
             if self.path=='/api/exchange/fcpxml/export-origin':
                 return self.payload(200,run_exchange_export('fcpxml-origin',json.loads(self.data(2*1024**2))))
             if self.path=='/api/exchange/fcpxml/export-origin-with-wav':
