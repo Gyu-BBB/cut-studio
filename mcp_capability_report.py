@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-project-note-links',('get_approved_project_note_links',),'read_only',True,False,'KDL-PRJ-04 / KUX-49: sole exact owner-approved saved project revision, anonymous note-frame anchors only; no note text, media, UI seek or writes.'),
     ('--approve-aaf-offline-export',('export_approved_aaf_offline',),'approved_aaf_offline_output_only',True,True,'Native locator-free private AAF, exact saved one 25 fps picture cut and one mono PCM cut, with source hash proof; no media or labels returned.'),
     ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
     ('--approve-fcp7-relink-import',('import_approved_fcp7_relink',),'approved_new_project_only',True,True,'New private native linked project from exact owner-staged canonical FCP 7 XML and operator-selected registered source; no caller paths.'),

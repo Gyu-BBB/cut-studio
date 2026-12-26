@@ -1059,6 +1059,23 @@ class TimelineGuidesArguments(TypedDict):
     expected_revision: Revision
 
 
+class ApprovedProjectNoteLink(TypedDict):
+    ordinal:Annotated[int,Field(ge=1,le=50,strict=True)]
+    frame:Frame
+    afterLastClipEnd:bool
+
+
+class ApprovedProjectNoteLinks(TypedDict):
+    kind:Literal['approved_project_note_links']
+    fps:Literal[24,25,30,50,60]
+    lastClipEndFrameExclusive:Frame
+    noteCount:Annotated[int,Field(ge=0,le=50,strict=True)]
+    links:Annotated[list[ApprovedProjectNoteLink],Field(max_length=50)]
+    noteTextReturned:Literal[False]
+    mediaRead:Literal[False]
+    projectWritten:Literal[False]
+
+
 class SourceStatus(TypedDict):
     schemaVersion: Literal[1]
     projectId: str
@@ -6595,6 +6612,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'get_approved_project_note_links': (TypeAdapter(TimelineGuidesArguments),
+            TimelineGuidesArguments.__required_keys__, 'INVALID_PROJECT_NOTE_LINKS_ARGUMENTS'),
         'export_approved_aaf_offline': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_AAF_EXPORT_ARGUMENTS'),
         'import_approved_aaf_offline': (TypeAdapter(ApprovedVideoImportArguments),
@@ -12004,6 +12023,20 @@ def create_mlt_native_profile_plan_server(store):
     return server
 
 
+def create_project_note_links_server(store):
+    """Exclusive one-project note-anchor mode; no ordinary tools or note text."""
+    from mcp_approved_project_note_links import ApprovedProjectNoteLinksStore
+    if not isinstance(store,ApprovedProjectNoteLinksStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved Project Note Anchors',
+        instructions='Read only anonymous note-frame anchors in one operator-approved saved project and revision. No note text, IDs in output, ordinary project tools, paths, media, writes or seek.')
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+    def get_approved_project_note_links(project_id:ProjectId,expected_revision:Revision)->ApprovedProjectNoteLinks:
+        """Anonymous saved note ordinals and sequence-frame positions only. No note labels, edit authorization or actual UI navigation."""
+        try:return store.get_approved_project_note_links(project_id,expected_revision)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+    return server
+
+
 def create_premiere_declared_plan_server(store):
     """Separate exact stage scope: no ordinary saved-project tools."""
     from mcp_approved_premiere_declared_plan import ApprovedPremiereDeclaredPlanStore
@@ -12064,6 +12097,8 @@ def build_argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-project-note-links',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
+                       help='Read anonymous note-frame anchors of exactly one approved saved project and canonical revision; no text or writes.')
     modes.add_argument('--approve-aaf-offline-export',nargs=7,action='append',
                        metavar=('APPROVAL_ID','PROJECT_ID','REVISION','VIDEO_ID','VIDEO_SHA256','AUDIO_ID','AUDIO_SHA256'),
                        help='Approve one exact saved private short 25fps picture and PCM cut for locator-free AAF output.')
@@ -12880,6 +12915,16 @@ def main():
     args=build_argument_parser().parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
+    if args.approve_project_note_links is not None:
+        from mcp_approved_project_note_links import ApprovedProjectNoteLinksStore
+        try:
+            if len(args.approve_project_note_links)!=1:raise ReadFault('INVALID_PROJECT_NOTE_LINKS_APPROVAL')
+            store=ApprovedProjectNoteLinksStore(args.data_root,tuple(args.approve_project_note_links[0]))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_project_note_links_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
     if args.approve_psd_bottom_first_preview is not None or args.approve_psd_bottom_first_export is not None:
         from mcp_approved_psd_bottom_first_pair import ApprovedPsdBottomFirstPairPreviewStore,ApprovedPsdBottomFirstPairExportStore
         try:
