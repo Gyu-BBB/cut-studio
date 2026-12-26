@@ -104,6 +104,7 @@ class CapabilityReportQA(unittest.TestCase):
                 '--approve-png-import':('1'*32,'2'*64),
                 '--approve-project-migration-summary':('1'*32,'2'*64),
                 '--approve-migration-acceptance':('1'*32,'2'*64,'3'*64,'4'*64),
+                '--approve-mlt-elementary-plan':('1'*32,'2'*64),
                 '--approve-premiere-native-inventory':('1'*32,'2'*64),
                 '--approve-premiere-native-timing':('1'*32,'2'*64),
                 '--approve-premiere-xml-comparison':('1'*32,'2'*64),
@@ -429,7 +430,7 @@ class CapabilityReportQA(unittest.TestCase):
                 for flag,row in rows.items():
                     observed=await inventory(flag,*args.get(flag,()))
                     extra=set(row['additionalTools'])
-                    self.assertEqual(set(observed),extra if flag in {'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
+                    self.assertEqual(set(observed),extra if flag in {'--approve-psd-bottom-first-preview','--approve-psd-bottom-first-export','--approve-mlt-elementary-plan','--approve-mask-extent-plan','--approve-fixed-vst3-copy','--approve-fixed-vst3-parameter-copy','--approve-audio-plugin-selection','--approve-offline-assembly-readiness','--approve-chunk-checkpoint-status','--approve-chunk-checkpoint-action'} else set(default)|extra,flag)
                     self.assertEqual(row['requiresExactOperatorApproval'],flag in args,flag)
                     self.assertTrue(all(not t.annotations.open_world_hint for t in observed.values()),flag)
                     self.assertEqual(row['opensMedia'],flag in OPEN_MEDIA_FLAGS,flag)

@@ -5817,6 +5817,34 @@ class PremiereUXPManifestAssessment(TypedDict):
     permissionsGranted: Literal[False]
 
 
+class MltDeclaredSource(TypedDict):
+    sourceOrdinal: Annotated[int,Field(strict=True,ge=1,le=4)]
+    declaredFrames: Annotated[int,Field(strict=True,ge=1,le=10800)]
+
+
+class MltElementaryPlan(TypedDict):
+    kind: Literal['mlt_elementary_declared_clock_plan']
+    profile: Literal['cut-studio-mlt-elementary-v1']
+    planSha256: Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+    width: Literal[1280,1920]
+    height: Literal[720,1080]
+    fps: Literal[24,25,30]
+    sourceCount: Annotated[int,Field(strict=True,ge=1,le=4)]
+    declaredSources: Annotated[list[MltDeclaredSource],Field(min_length=1,max_length=4)]
+    cutCount: Annotated[int,Field(strict=True,ge=1,le=64)]
+    cutFrames: Annotated[int,Field(strict=True,ge=1,le=54000)]
+    gapCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    gapFrames: Annotated[int,Field(strict=True,ge=0,le=54000)]
+    totalFrames: Annotated[int,Field(strict=True,ge=1,le=54000)]
+    declarationsOnly: Literal[True]
+    originalPathsUsed: Literal[False]
+    sourceIdentityVerified: Literal[False]
+    selectedSourceClockVerified: Literal[False]
+    hostVerified: Literal[False]
+    renderParityVerified: Literal[False]
+    projectWritten: Literal[False]
+
+
 class MogrtDeclarationAssessment(TypedDict):
     kind: Literal['mogrt_declaration_assessment']
     apiVersion: Literal['1.5','1.7']
@@ -6545,6 +6573,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PROJECT_MIGRATION_ARGUMENTS'),
         'get_approved_premiere_uxp_manifest': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
+        'get_approved_mlt_elementary_plan': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_MLT_ELEMENTARY_PLAN_ARGUMENTS'),
         'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MOGRT_DECLARATIONS_ARGUMENTS'),
         'get_approved_psd_structure': (TypeAdapter(ApprovedVideoImportArguments),
@@ -11805,6 +11835,21 @@ def create_extent_plan_server(store):
     return server
 
 
+def create_mlt_elementary_plan_server(store):
+    from mcp_mlt_elementary_plan import ApprovedMltElementaryPlanStore
+    if not isinstance(store,ApprovedMltElementaryPlanStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved Elementary MLT Declaration',
+        instructions='Exactly one operator-approved staged elementary MLT declaration summary, no ordinary project tools, source lookup or media verification.')
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+    def get_approved_mlt_elementary_plan(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->MltElementaryPlan:
+        """Anonymous declared source capacities and aggregate timing only. No MLT execution, native project, media or paths."""
+        try:return store.get_approved_mlt_elementary_plan(approval_id)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    return server
+
+
 def create_chunk_checkpoint_server(store):
     from mcp_approved_chunk_checkpoint import ApprovedChunkCheckpoint
     if not isinstance(store,ApprovedChunkCheckpoint):raise TypeError('Explicit operator approval required')
@@ -11948,6 +11993,8 @@ def build_argument_parser():
                        help='Native migration summary for an exact private old title-only snapshot, no copy.')
     modes.add_argument('--approve-premiere-uxp-manifest',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
+    modes.add_argument('--approve-mlt-elementary-plan',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Exclusive exact owner-staged elementary MLT declared-clock summary, no source lookup, project tools or media probes.')
     modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged tiny MOGRT definition; no AE project open or project write.')
     modes.add_argument('--approve-psd-structure',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12664,6 +12711,16 @@ def main():
         except ReadFault as exc:
             print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
         try:create_psd_bottom_first_pair_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
+    if args.approve_mlt_elementary_plan is not None:
+        from mcp_mlt_elementary_plan import ApprovedMltElementaryPlanStore
+        try:
+            if len(args.approve_mlt_elementary_plan)!=1:raise ReadFault('INVALID_MLT_ELEMENTARY_PLAN_APPROVAL')
+            store=ApprovedMltElementaryPlanStore(args.data_root,tuple(args.approve_mlt_elementary_plan[0]))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_mlt_elementary_plan_server(store).run(transport='stdio')
         finally:store.close()
         return 0
     if args.approve_chunk_checkpoint_status is not None or args.approve_chunk_checkpoint_action is not None:

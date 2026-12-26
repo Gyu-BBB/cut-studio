@@ -58,3 +58,25 @@ access, and static read-only route/explicit UI consent boundaries. These are
 not actual media/FFprobe, native HTTP/browser, Kdenlive host, MCP, actual
 render or complete QA-05 verification. The existing richer `.kdenlive` host
 acceptance remains blocked and feature count is unchanged.
+
+### Approved local MCP declaration-only summary
+
+For one explicit private owner-staged `mcp-media-import/<32 hex token>.mlt`
+(regular owner-only file, at most 128 KiB), start the exclusive local stdio
+mode with `--approve-mlt-elementary-plan TOKEN SOURCE_SHA256`. The single
+read-only tool `get_approved_mlt_elementary_plan` takes only
+`approval_id`, the exact approved token. No ordinary project tools are
+exposed in this mode. The staged bytes must still match the approved digest
+and stable owner-private file identity on each call.
+
+It invokes the same strict declared MLT parser as the editor preflight:
+all producer extents and rate must be present, and unsupported structures
+are refused rather than flattened. The result provides anonymous ordinal
+declared source extents, canvas/rate, cut/gap/frame totals and an opaque
+canonical complete-plan digest. It does not disclose source filenames,
+paths, producer IDs, individual cut geometry or bytes. It does not run
+MLT, expand paths, inspect registered media, probe source clocks, create
+projects, write data, render or certify external-host interoperability.
+Actual official SDK protocol verification for this new mode is not yet
+claimed; source-level store and wiring tests are distinct. QA-05 remains
+partial.
