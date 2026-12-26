@@ -3234,6 +3234,10 @@ class Handler(BaseHTTPRequestHandler):
                 request=json.loads(self.data(2*premiere_cut_import.MAX_JSON))
                 if type(request) is not dict or request.keys()!={'manifest'}:raise ValueError(premiere_cut_import.FORMAT)
                 return self.payload(200,premiere_cut_import.summarize(request['manifest']))
+            if self.path in ('/api/exchange/premiere-declared-clock/native-draft-preview','/api/exchange/premiere-declared-clock/native-draft-confirm'):
+                import premiere_declared_clock_draft as native_draft
+                return self.payload(200,native_draft.draft(self.data(native_draft.MAX_REQUEST),MEDIA,FFPROBE,validate,
+                    confirmed=self.path.endswith('-confirm')))
             if self.path=='/api/exchange/premiere-declared-clock/preview':
                 import premiere_declared_clock_plan
                 return self.payload(200,premiere_declared_clock_plan.preview_request(self.data(premiere_declared_clock_plan.MAX_REQUEST)))
