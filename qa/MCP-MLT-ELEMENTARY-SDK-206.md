@@ -30,3 +30,20 @@ The two static tests validate the fixed independent oracle against the
 product parser and the immutable lock, exact CI branch/product and
 scope. There is no source-media/probe/native import/render/host/browser
 or all-features completion claim. QA-05 remains partial.
+
+## Actual isolated official SDK result
+
+The exact held candidate `e596cdf3c3d3b29b78ff1c5a4d91d1919950987a`
+passed GitHub Actions run **51924320015**, job **160538682196**. The five
+selected official MCP SDK 2.4.0 stdio tests ran in 8.874 seconds with
+zero skips. The declaration-plan test and all four named prior protocol
+regression tests passed. This is actual isolated SDK protocol evidence
+for the scoped elementary MLT declaration tool, not source media,
+native import, rendering, browser, external host or all-feature proof.
+The proof receipt reported `declarationPlanTested=true` and
+`sourceMediaTested=false`, `nativeImportTested=false`,
+`renderTested=false`, `browserTested=false`,
+`externalHostTested=false`, `allFeatureCoverage=false`.
+
+[Exact run](https://github.com/Gyu-BBB/cut-studio/actions/runs/51924320015/job/160538682196).
+QA-05 and feature-wide MCP remain partial.
