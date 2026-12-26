@@ -19,7 +19,11 @@ explicitly confirm: only that chosen value becomes the native opacity
 fraction. All other native v1 preset settings are explicitly neutral, with
 no effects, motion, transform keys or LUT; no PRFPSET is rewritten, applied
 or generated. A native `.cutpreset.json` draft is downloaded without project
-mutation. A separately requested local JSON receipt binds the original
+mutation. This is a **full visual preset**, not an opacity-only patch:
+applying it later replaces position/scale/rotation/crop and other visual
+settings with defaults and clears effects, motion/transform keyframes
+and LUTs. Both language versions warn about this before saving. A
+separately requested local JSON receipt binds the original
 reference bytes and generated native canonical bytes by SHA-256, stores the
 bounded recorded evidence and explicit user-entered percent, and marks
 mapping/host verification false. No network, media import, path disclosure,
@@ -39,3 +43,7 @@ lexical scalar, strict refusals, distinct manual value, digest/serializer
 roundtrip, valid/invalid consent, Korean/English, and stale/cancel mocked UI;
 8 unchanged reference comparator tests also pass. No actual browser, Adobe
 host, source sample download, external data, MCP, or actual effect execution.
+
+The pure native Python check validates the exact JavaScript-generated draft
+with `visual_presets.validate_preset` and checks the data-only replacement
+patch (including cleared LUT); no project or media is changed.
