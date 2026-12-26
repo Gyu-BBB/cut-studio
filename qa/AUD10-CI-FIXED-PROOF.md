@@ -35,3 +35,24 @@ registration, and no changes to product artifact pins. This candidate has
 not been executed, built, signed or pushed. Independent source review
 required before any one-branch push. If policy is not accepted by the
 fresh runner, hold and report; do not relax it.
+
+## One-shot disposable bootstrap diagnostic (next held candidate)
+
+Prior exact public CI run 51897722893 failed at first VST compiler child
+(SIGABRT, zero stderr). No confirmed root cause. This revision instruments
+only that first fixed compiler child, with unchanged strict policy, one
+attempt and terminal failure. If it succeeds, the original fixed native
+checks still follow. The hosted-only diagnostic snapshots the literal
+runner-owned DiagnosticReports directory, not the user's Mac, before the
+child starts; only newly named clang/sandbox-exec .ips files, owner-safe
+regular files <=1 MiB, <=8 candidates, 5 seconds after exit, are considered.
+It requires exact child PID, process name/path and launch/capture time
+match. It reports only closed match/termination namespace and DYLD mmap
+classification from explicit wording in termination indicator/details/
+reasons; wording supported by Apple's [dyld Loader.cpp](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/Loader.cpp).
+No raw report text, file names, PID, timestamps, paths, user data, or secrets
+are printed. Missing, malformed, foreign or ambiguous reports cannot give
+a positive discriminator. No broad system logs or fallback, no permission
+changes, no rerun on failure. This is evidence collection, not a correction
+to the compiler/runtime isolation or a feature acceptance claim. Independent
+review before one exact branch push is still required; source-only prepared.

@@ -1,4 +1,5 @@
 """One public GitHub-hosted disposable ARM64 runner; never run on a user Mac."""
+import datetime
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SANDBOX = Path('/usr/bin/sandbox-exec')
@@ -122,12 +124,141 @@ def tools():
     return toolchain, sdk, paths
 
 
-def run(args, stage, *, policy, data=b'', timeout=75):
+# One-shot crash classification, only on the disposable hosted image. No raw
+# report content, names, paths, process IDs or timestamps are emitted.
+REPORT_DIR = Path('/Users/runner/Library/Logs/DiagnosticReports')
+REPORT_NAMES = re.compile(r'(clang|sandbox-exec)[-_][A-Za-z0-9_.-]{1,100}\.ips')
+REPORT_CAP = 1024**2
+REPORT_COUNT = 8
+REPORT_NS = frozenset(('DYLD','SIGNAL','CODESIGNING','SANDBOX','LIBSYSTEM'))
+
+
+def timestamp(value):
+    if type(value) is not str or not 10 <= len(value) <= 40:
+        raise ValueError('invalid report time')
+    try: d = datetime.datetime.fromisoformat(value)
+    except ValueError: d = datetime.datetime.strptime(value,'%Y-%m-%d %H:%M:%S.%f %z')
+    if d.tzinfo is None: raise ValueError('missing report timezone')
+    return d.timestamp()
+
+
+def report_json(raw, pid, commands, started, ended):
+    # Two JSON objects in Apple's .ips format: metadata line and body.
+    # Require PID, process name AND path and launch/capture time together.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs): raise ValueError('duplicate report key')
+        return obj
+    try:
+        if not 0 < len(raw) <= REPORT_CAP: return None
+        header, body = raw.split(b'\n',1)
+        meta = json.loads(header, object_pairs_hook=unique)
+        obj = json.loads(body, object_pairs_hook=unique)
+        if not isinstance(meta,dict) or not isinstance(obj,dict): return None
+        if type(obj.get('pid')) is not int or obj['pid'] != pid: return None
+        if (obj.get('procName'),obj.get('procPath')) not in commands: return None
+        launch = timestamp(obj['procLaunch']); capture = timestamp(obj['captureTime'])
+        if not started - .1 <= launch <= ended + .1 or not launch <= capture <= ended + 7: return None
+        term = obj.get('termination')
+        if not isinstance(term,dict): return None
+        ns = term.get('namespace')
+        if type(ns) is not str: return None
+        ns = ns if ns in REPORT_NS else 'other'
+        mmap = 'notExplicit'
+        if ns == 'DYLD':
+            # Exact wording from Apple's dyld Loader.cpp; restrict inspection
+            # to known termination fields, never dump an exception/report.
+            parts = []
+            for key in ('indicator','details','reasons'):
+                v = term.get(key)
+                if isinstance(v,str): parts.append(v)
+                elif isinstance(v,list) and all(isinstance(x,str) for x in v): parts.extend(v)
+            text = '\n'.join(parts)
+            sandbox = 'file system sandbox blocked mmap() of' in text
+            signing = 'code signing blocked mmap() of' in text
+            if sandbox != signing: mmap = 'sandbox' if sandbox else 'signing'
+            elif sandbox: mmap = 'ambiguous'
+        return {'processMatch':'exact','terminationNamespace':ns,'dyldMmap':mmap}
+    except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+        return None
+
+
+def report_dir_fd():
+    # Hard literal disposable runner root, no symlink or other user paths.
+    hosted()
+    fd = os.open('/',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        for part in REPORT_DIR.parts[1:]:
+            new = os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd); fd = new
+            s = os.fstat(fd)
+            if s.st_uid not in (0,os.getuid()) or s.st_mode & 0o022: raise ValueError('unsafe report root')
+        if os.fstat(fd).st_uid != os.getuid(): raise ValueError('unsafe report owner')
+        return fd
+    except BaseException:
+        os.close(fd); raise
+
+
+def report_names(fd):
+    # Limit enumeration; never open unrelated preexisting report bodies.
+    names = set()
+    with os.scandir(fd) as entries:
+        for i,entry in enumerate(entries):
+            if i >= 1024: raise ValueError('report inventory limit')
+            if REPORT_NAMES.fullmatch(entry.name): names.add(entry.name)
+    return names
+
+
+def report_snapshot():
+    try:
+        fd = report_dir_fd()
+        try: return report_names(fd)
+        finally: os.close(fd)
+    except (OSError,ValueError,RuntimeError): return None
+
+
+def classify_crash(before,pid,commands,started,ended):
+    unavailable = {'processMatch':'unavailable','terminationNamespace':'unknown','dyldMmap':'notExplicit'}
+    if before is None: return unavailable
+    try:
+        root = report_dir_fd()
+        try:
+            deadline = time.monotonic()+5
+            seen = set(); matches = []
+            while time.monotonic() < deadline:
+                names = report_names(root)-before
+                if len(names)>REPORT_COUNT: return unavailable
+                for name in sorted(names-seen):
+                    try:
+                        fd = os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=root)
+                        with os.fdopen(fd,'rb') as f:
+                            s = os.fstat(f.fileno())
+                            if (not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or s.st_nlink!=1
+                                    or s.st_mode&0o022 or not 0<s.st_size<=REPORT_CAP
+                                    or not started-.1<=s.st_mtime<=ended+7):
+                                seen.add(name); continue
+                            raw = f.read(s.st_size+1)
+                            a = os.fstat(f.fileno())
+                        if len(raw)!=s.st_size or (s.st_ino,s.st_mtime_ns,s.st_ctime_ns)!=(a.st_ino,a.st_mtime_ns,a.st_ctime_ns): continue
+                        result = report_json(raw,pid,commands,started,ended)
+                        if result is not None: matches.append(result); seen.add(name)
+                    except (OSError,ValueError): continue
+                time.sleep(.2)
+            if len(matches)==1: return matches[0]
+            if len(matches)>1: return {'processMatch':'ambiguous','terminationNamespace':'unknown','dyldMmap':'notExplicit'}
+            return unavailable
+        finally: os.close(root)
+    except (OSError,ValueError,RuntimeError): return unavailable
+
+
+def run(args, stage, *, policy, data=b'', timeout=75, startup_probe=False):
     env = {'PATH': '/usr/bin:/bin', 'HOME': str(stage), 'TMPDIR': str(stage),
            'LC_ALL': 'C', 'LANG': 'C'}
     cmd = [str(x) for x in args]
     require(type(policy) is str and policy.startswith('(version 1)\n(deny default)\n(deny network*)'), 'missing strict policy')
     cmd = [str(SANDBOX), '-p', policy, *cmd]
+    before = report_snapshot() if startup_probe else None
+    started = time.time()
     p = subprocess.Popen(cmd, cwd=stage, env=env, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          start_new_session=True, close_fds=True, umask=0o077)
@@ -137,12 +268,17 @@ def run(args, stage, *, policy, data=b'', timeout=75):
         os.killpg(p.pid, signal.SIGKILL)
         p.communicate(timeout=5)
         raise RuntimeError('guarded process timeout') from None
+    ended = time.time()
+    if startup_probe and p.returncode == -6:
+        compiler = Path(args[0])
+        commands = {(compiler.name,str(compiler)),(compiler.resolve().name,str(compiler.resolve())),(SANDBOX.name,str(SANDBOX))}
+        print(json.dumps({'schema':'cut-studio.aud10-bootstrap-diagnostic.v1',**classify_crash(before,p.pid,commands,started,ended)},sort_keys=True),flush=True)
     require(len(out) <= 1024**2 and len(err) <= 65536, 'unexpected output size')
     return p.returncode, out, err
 
 
-def checked(args, stage, policy):
-    rc, out, err = run(args, stage, policy=policy)
+def checked(args, stage, policy, *, startup_probe=False):
+    rc, out, err = run(args, stage, policy=policy, startup_probe=startup_probe)
     require(rc == 0, f'isolated compile/sign failed (rc={rc}, stderr_bytes={len(err)})')
     require(not out, 'unexpected compiler stdout')
 
@@ -174,7 +310,7 @@ def vst(stage, toolchain, sdk, path, fetched):
     policy = compiler_profile(stage, toolchain, sdk, executables)
     common = [path['clang'], '-std=c11', '-arch', 'arm64', '-O2', '-isysroot', sdk, '-I.']
     checked([*common, '-fvisibility=hidden', '-bundle', 'gain.c', '-o',
-             'GainProof.vst3/Contents/MacOS/GainProof'], stage, policy)
+             'GainProof.vst3/Contents/MacOS/GainProof'], stage, policy, startup_probe=True)
     checked([*common, 'host.c', '-framework', 'CoreFoundation', '-o', 'HostProof'], stage, policy)
     checked(['/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', 'GainProof.vst3'], stage, policy)
     checked(['/usr/bin/codesign', '--verify', '--strict', 'GainProof.vst3'], stage, policy)
