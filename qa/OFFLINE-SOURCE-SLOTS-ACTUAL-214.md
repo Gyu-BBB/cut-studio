@@ -1,0 +1,68 @@
+# Held actual private source-only installation slot acceptance
+
+This is a distinct, source-only QA04 witness, not a retry of the previously
+blocked nested runtime launch, Homebrew install, browser, or FFmpeg proof.
+It must not be executed until the exact source and commands are independently
+reviewed and the fresh Mac resource check is permitted. No dependency install,
+runtime launch, live app, user project, port, media or redistribution.
+
+Two fixed clean reviewed Git worktrees supply the actual source archives:
+public dfd977b4bfefad94fe4e7270755e9c8af6174179 (.191.0), and the reviewed
+developer source-slot product e293e33f812f5d615679754f0f45a90a973da150 (.192.0,
+not a new public release). Their complete source inventory/manifest SHA256 and
+compressed archive sizes/SHA256 were independently calculated in memory from
+immutable Git blobs and the existing deterministic documented ZIP spelling.
+No product packager or installer was called to calculate those pins. The
+calculation used exact CPython 3.13.3/ARM64 and zlib 1.2.12, pinned zipfile
+stdlib source and local executable hashes, without writing archives.
+
+On approval, invoke once, with the exact reviewed witness commit and
+source SHA256, from the witness's isolated clean worktree, under the existing
+Mac process/idle/resource thresholds, nice 15 and one **network-only** outer
+Seatbelt for trusted source operations (not the previous strict runtime
+bootstrap that was refused). For example, fill the two reviewed pins:
+
+```sh
+env -i HOME=/var/empty PATH=/usr/bin:/bin LC_ALL=C CUT_QA_SOURCE_SLOTS_ACTUAL=1 \
+  /usr/bin/nice -n 15 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 \
+  -I -S -B qa/held_offline_source_slots_acceptance.py \
+  --approve-fixed-source-slot-proof <reviewed-witness-commit> <reviewed-witness-sha256>
+```
+
+Refuse on a missing or changed exact Python/Git/zipfile/source/hash/version,
+worktree, resource/idle check or actual kernel loopback denial. No retry,
+guard relaxation, interpreter fallback or runtime path. Only exact local
+Git read operations on the three pinned worktrees and existing system
+resource-check commands can spawn. Git uses a scrubbed no-prompt/no-protocol/
+no-replace/no-lazy-fetch/no-optional-lock environment and disabled hooks/
+fsmonitor. Direct owned Git sessions have bounded output/time and verified
+exit. The audit hook excludes other Python process/network requests; it is
+not a general OS filesystem sandbox claim. The source-slot app itself is
+never started.
+
+Create two actual archives using the unchanged pinned existing product
+packager with an exact bounded Git-call adapter, in one owned temporary
+root. Each compressed archive must match its predeclared byte SHA and
+size BEFORE prepare. Independently verify all ZIP member/manifest digests.
+Use the actual new prepare/verify operations to create and check both
+private slots, compare the app file inventories/modes/hashes against the
+independent archive oracle, verify the earlier slot again without any
+active pointer, and ensure nine wrong SHA/mode/extra/source-tamper/duplicate/
+interrupted-slot refusals. The interrupted case is a controlled injected
+write failure in a separate private slot root, not a real installation
+failure. Restore only the witness's owned synthetic mutations and check
+both original archive/app inventories and source worktree identities/no
+edits unchanged. Owned private marker and scratch removal must succeed
+for acceptance. Closed aggregate receipt only; no paths, media, source code
+or private errors in output.
+
+This proves only the actual private source slot install/verify/reselection
+capability from two pinned source archives with already installed local
+Python. Native editor/runtime, browser, 3 representative interactive
+workflows, clean dependency-free Mac and redistribution rights remain
+unverified. No completion status promotion.
+
+The two pure static tests check the held exact fixture/contract only.
+No actual witness command, application, package installation, media tool,
+browser, SDK, public push or output upload has run.
