@@ -6,10 +6,10 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 PINS={
-    'psb_ordinary_exact.py':'fceebdd8e3840319bec7eb99ab6a7df26cabb3f1449d33dc9125fc395f0f854d',
-    'static/psd-report.js':'a074293d7def206da681916b1d2693558e342772969c68c3553889e75e354e0a',
-    'static/psd_export_layers.js':'6d059ce5bb8eb063c54795c401b43ee59637aaea26f164828cc4119261d395a6',
-    'static/psd_layers.js':'f7de8cc3730dbc0b4d1ffb881170bd8cb4fa82ae266a2eb4378281fbc5db6918',
+    'psb_ordinary_exact.py':'59ca414d448be97a206b0e20696ff93ab80cfee3332d2a9954040ae3e13224dc',
+    'static/psd-report.js':'3106345b2d4fc145bf1e539d97da2fb2b07c114ca5893717c416d3296c3bc43b',
+    'static/psd_export_layers.js':'40b3f937f7b5350316d5cfd8af93ab2032283bda31e0edb9e616120b815eab39',
+    'static/psd_layers.js':'bed943795d86437498a572f766ec2381d68e7c19eabc591fd51e9aac306fbe51',
     'psb_layers.py':'b0c671b9c6a0cd53b84b65e6dd930ff94dd16d6375b28b1dcf4ef0c9ba18e8f7',
     'psb_export.py':'f8b258743ae5aa6236bfef0146cb842983c5ca06796b7b031d5d1eef4ab91257',
     'psd_ordinary_exact.py':'da91bd607f3a35686d465601647165d8c947943b8d0a1bacac20997b3bc73a96',
@@ -30,14 +30,16 @@ class PsbOrdinaryIntegration(unittest.TestCase):
 
     def test_distinct_native_psb_psd_and_prior_routes(self):
         source=(ROOT/'server.py').read_text();tree=ast.parse(source)
-        paths={path for path in ('/api/psb/ordinary-exact','/api/psb/export-ordinary-exact','/api/psd/ordinary-exact',
+        paths={path for path in ('/api/psb/ordinary-exact','/api/psb/export-ordinary-exact','/api/psb/ordinary-bottom-first','/api/psb/export-ordinary-bottom-first','/api/psd/ordinary-exact',
             '/api/psb/nested-folders','/api/psb/export-nested-folders','/api/psb/editable-layers','/api/psb/export-layers',
             '/api/psd/export-bottom-first-raster-stack-opacity','/api/exchange/mlt-elementary/export')}
         for path in paths:self.assertEqual(source.count("if self.path=='"+path+"':"),1,path)
         for path,call in (('/api/psb/ordinary-exact','psb_ordinary_exact.dispatch_import(self, store_media, MEDIA)'),
-                          ('/api/psb/export-ordinary-exact','psb_ordinary_exact.dispatch_export(self, validate, read_relink_asset_metadata, MEDIA)')):
+                          ('/api/psb/export-ordinary-exact','psb_ordinary_exact.dispatch_export(self, validate, read_relink_asset_metadata, MEDIA)'),
+                          ('/api/psb/ordinary-bottom-first','psb_ordinary_exact.dispatch_import(self, store_media, MEDIA, bottom_first=True)'),
+                          ('/api/psb/export-ordinary-bottom-first','psb_ordinary_exact.dispatch_export(self, validate, read_relink_asset_metadata, MEDIA, bottom_first=True)')):
             n=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and ast.unparse(n.test)=="self.path == '"+path+"'")
             self.assertIn(call,ast.unparse(n))
         ui=(ROOT/'static/psd-report.js').read_text()
-        for h in ('X-PSB-Ordinary-Exact-Digest','X-PSD-Ordinary-Exact-Digest','X-PSB-Nested-Folder-Digest'):
+        for h in ('X-PSB-Ordinary-Exact-Digest','X-PSB-Ordinary-Bottom-First-Digest','X-PSD-Ordinary-Exact-Digest','X-PSB-Nested-Folder-Digest'):
             self.assertIn(h,ui)
