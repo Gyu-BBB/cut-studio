@@ -94,6 +94,23 @@ class WitnessPure(unittest.TestCase):
             # Already-loaded even valid named module is refused; no stale reuse.
             with self.assertRaises(ValueError):w.product_modules(sources)
 
+    def test_captured_idle_helper_exact_two_argument_binding_and_refusals(self):
+        with patch.dict(sys.modules,{},clear=False):
+            for name in ('chunk_export_resource_guard','guarded_hidden_psd_browser'):sys.modules.pop(name,None)
+            sources={file:w.checked_pin(w.ROOT/file,pin,capture=True) for file,pin in w.GUARD_PINS.items()}
+            _,idle=w.guard_modules(sources)
+            self.assertEqual(idle.__globals__['need'].__code__.co_filename,str(w.ROOT/'offline_runtime_manifest.py'))
+            with patch.object(w.subprocess,'check_output',return_value=b'"HIDIdleTime" = 90000000000') as run:
+                w.require_idle(idle)
+                run.assert_called_once_with(['/usr/sbin/ioreg','-r','-d','1','-c','IOHIDSystem'],timeout=3)
+            for body in (b'"HIDIdleTime" = 89999999999',b'',b'"HIDIdleTime" = 90000000000\n"HIDIdleTime" = 90000000000',
+                         b'"HIDIdleTime" = '+b'9'*21,b'x'*(256*1024)+b'"HIDIdleTime" = 90000000000'):
+                with self.subTest(body=body[:60]),patch.object(w.subprocess,'check_output',return_value=body):
+                    with self.assertRaisesRegex(ValueError,'^Mac user idle unavailable$'):idle()
+                    with self.assertRaisesRegex(w.IdleUnavailable,'^userIdleUnavailable$'):w.require_idle(idle)
+            with patch.object(w.subprocess,'check_output',side_effect=OSError('private diagnostic string')):
+                with self.assertRaisesRegex(w.IdleUnavailable,'^userIdleUnavailable$'):w.require_idle(idle)
+
     def test_bootstrap_exact_clean_head_and_bound_child(self):
         head='a'*40
         result=lambda body:SimpleNamespace(returncode=0,stdout=body,stderr=b'')

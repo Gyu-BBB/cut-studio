@@ -33,7 +33,8 @@ SOURCE_PINS={'launcher_preflight.py':'8c921adcf6a6b304dfb584a0230b7a3a014c456b08
              'offline_media_routes.py':'8fed42a479daf29ed618294256b71a91757180a00fcf0425006e659cbf9db46b'}
 GUARD_PINS={'chunk_export_resource_guard.py':'36845375706362c7edacd801d1fc190ab17c0d01dacf4e3fefb9b671279d047f',
             'qa/guarded_hidden_psd_browser.py':'5100cf3be298bdcf070eaed73aca22047e2b40ec84f3086005c10277b3b4bba2',
-            'qa/offline_editor_execution.py':'726d8df0971420649ce16370ac3418cdd8c88e22772d12d499ffea9e68da4510'}
+            'qa/offline_editor_execution.py':'726d8df0971420649ce16370ac3418cdd8c88e22772d12d499ffea9e68da4510',
+            'offline_runtime_manifest.py':'6d87ef8cf227ff24adf9aeec3fb84341b86b61ccb282ff57b955e55c1964db48'}
 # More restrictive than the existing loopback-only control: no loopback
 # exception is needed here. No child file writes and no user-home reads.
 PROFILE='''(version 1)
@@ -98,14 +99,23 @@ def guard_modules(sources):
     source_module(sources,'chunk_export_resource_guard','chunk_export_resource_guard.py')
     owner=source_module(sources,'guarded_hidden_psd_browser','qa/guarded_hidden_psd_browser.py')
     # Re-use the exact validated idle check, not the unrelated offline
-    # renderer/import closure. This one source function refers only to
-    # stdlib subprocess/re and a fail-closed need() callback.
+    # renderer/import closure. Capture the exact two-argument need()
+    # helper as well as fresh_idle(), rather than substituting the
+    # witness's one-argument assertion function.
+    helper_path='offline_runtime_manifest.py'
+    helper_tree=ast.parse(sources[helper_path],filename=str(ROOT/helper_path))
+    helpers=[n for n in helper_tree.body if isinstance(n,ast.FunctionDef) and n.name=='need']
+    need(len(helpers)==1 and not helpers[0].decorator_list
+         and [a.arg for a in helpers[0].args.args]==['condition','message']
+         and not helpers[0].args.posonlyargs and not helpers[0].args.kwonlyargs
+         and not helpers[0].args.vararg and not helpers[0].args.kwarg and not helpers[0].args.defaults)
+    env={'subprocess':subprocess,'re':re}
+    exec(compile(ast.Module(body=helpers,type_ignores=[]),str(ROOT/helper_path),'exec'),env)
     path='qa/offline_editor_execution.py'
     tree=ast.parse(sources[path],filename=str(ROOT/path))
     found=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='fresh_idle']
     need(len(found)==1 and not found[0].decorator_list and not found[0].args.args
          and not found[0].args.kwonlyargs and not found[0].args.vararg and not found[0].args.kwarg)
-    env={'subprocess':subprocess,'re':re,'need':need}
     exec(compile(ast.Module(body=found,type_ignores=[]),str(ROOT/path),'exec'),env)
     return owner,env['fresh_idle']
 
@@ -226,6 +236,15 @@ def valid_proof(raw):
     return value
 
 
+class IdleUnavailable(RuntimeError):pass
+
+
+def require_idle(fresh_idle):
+    try:fresh_idle()
+    except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):
+        raise IdleUnavailable('userIdleUnavailable') from None
+
+
 def parent():
     need(sys.argv[1:]==[APPROVE] and os.environ.get(MODE)=='1' and Path.cwd()==ROOT
          and ROOT.resolve(strict=True)==ROOT and ROOT.stat().st_uid==os.geteuid()
@@ -241,7 +260,7 @@ def parent():
             owned=Path(tempfile.mkdtemp(prefix='cut-capability-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
             try:
-                fresh_idle();owner.checkpoint(Path(scratch),'before-start')
+                require_idle(fresh_idle);owner.checkpoint(Path(scratch),'before-start')
                 with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
                     proc=subprocess.Popen(command(owned),cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,
                                           stdout=out,stderr=err,start_new_session=True)
@@ -268,6 +287,7 @@ def parent():
                             try:owner._last_resort(proc,group)
                             except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                             status.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
+            except IdleUnavailable:status.update(status='userIdleUnavailable',proof=None)
             except owner.Blocked as exc:status.update(status='guardBlocked',guardEvidence=exc.evidence,proof=None)
             except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):status.update(status='proofRefused',proof=None)
             finally:
@@ -275,7 +295,7 @@ def parent():
                     shutil.rmtree(owned);status['ownedTempRemoved']=True
                 else:status.update(status='cleanupUnverified',ownedTempRemoved=False,proof=None)
             print(json.dumps(status,sort_keys=True))
-            return 0 if status['status']=='passed' else 75 if status['status']=='guardBlocked' else 1
+            return 0 if status['status']=='passed' else 75 if status['status'] in ('guardBlocked','userIdleUnavailable') else 1
     finally:os.umask(old)
 
 
