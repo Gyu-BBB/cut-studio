@@ -947,6 +947,7 @@ def validate(d, *, isolated_assets=None, allow_clip_groups=False):
     if group_version:
         if not allow_clip_groups:raise ValueError(clip_groups.UNSUPPORTED)
         if type(d.get(clip_groups.KEY)) is not list:raise ValueError(clip_groups.INVALID)
+        clip_groups.raw_scope(d)
     elif not isinstance(d,dict) or d.get('version')!=1 or clip_groups.KEY in d:
         raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
@@ -1229,6 +1230,7 @@ def validate(d, *, isolated_assets=None, allow_clip_groups=False):
         result['trackColorAdjustment']=adjustment_layers.normalize(d['trackColorAdjustment'],tracks,color=True)
     bin_=media_bin.normalize(d.get('mediaBin'),assets)
     if bin_:result['mediaBin']=bin_
+    if group_version:clip_groups.authored_safe(d,result)
     return result
 
 def seed():
@@ -3752,7 +3754,8 @@ class Handler(BaseHTTPRequestHandler):
                     request={'exportFormat':'mp4'}
                 else:
                     request=json.loads(self.data(2*1024**2))
-                    d=validate(request,allow_clip_groups=True)
+                    native_request=clip_groups.render_project(request) if self.path!='/api/save' and type(request)is dict and request.get('version')==clip_groups.VERSION else request
+                    d=validate(native_request,allow_clip_groups=True)
                 if self.path=='/api/save':
                     path=PROJECTS/(d['id']+'.cutstudio.json')
                     group_revision=clip_groups.revision(d) if d.get('version')==clip_groups.VERSION else None

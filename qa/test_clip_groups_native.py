@@ -42,6 +42,30 @@ class GroupSchema(unittest.TestCase):
             with self.assertRaises(ValueError):g.normalize(groups,clips,tracks,30)
         groups,clips,tracks=self.fixture();raw=copy.deepcopy(clips);raw[2]['start']=10.5/30
         with self.assertRaises(ValueError):g.normalize(groups,clips,tracks,30,raw_clips=raw)
+    def test_raw_declaration_and_render_refusals(self):
+        groups,clips,tracks=self.fixture()
+        p=dict(version=2,id='p',clipGroups=groups,clips=clips,tracks=tracks,assets=[{'id':'shared'},{'id':'image'}])
+        g.raw_scope(p);g.authored_safe(p,copy.deepcopy(p))
+        for edit in (
+            lambda d:d['clips'][2].update(transition=None),
+            lambda d:d['clips'][2].update(audioCrossfade={'wrong':'discarded'}),
+            lambda d:d['clips'][2].update(adjustmentLayer={}),
+            lambda d:d['tracks'][0].update(role='unknown'),
+            lambda d:d.update(trackGroups=[]),
+            lambda d:d['clips'][2].update(multicamGroup=None)):
+            raw=copy.deepcopy(p);edit(raw)
+            with self.assertRaises(ValueError):g.raw_scope(raw)
+        for edit in (lambda d:d['clips'][2].update(opacity=0.4),lambda d:d['tracks'][0].update(unknown='x'),
+                     lambda d:d.update(ignored={'unknown':1}),lambda d:d['assets'].reverse()):
+            raw=copy.deepcopy(p);edit(raw)
+            with self.assertRaises(ValueError):g.authored_safe(raw,p)
+        added=copy.deepcopy(p);added['clips'][0]['opacity']=1
+        g.authored_safe(p,added)
+        for fmt in g.FLAT_FORMATS:
+            self.assertEqual(g.render_project({**p,'exportFormat':fmt}),p)
+        for format in ('rec709Copy','rec709TrimCrop','rec709HardCuts','hdr10SourceCopy','hdr10SourceTrim','hdr10HardCuts','hdr10NativeCrop','wavTrackStems','missing'):
+            with self.assertRaises(ValueError):g.render_project({**p,'exportFormat':format})
+        with self.assertRaises(ValueError):g.render_project({**p,'exportFormat':'wavPcm24','measureProgramLoudness':True})
     def test_native_revision_exact_changes(self):
         groups,clips,tracks=self.fixture();p=dict(version=2,id='p',clipGroups=groups,clips=clips,tracks=tracks)
         expected=g.revision(p);self.assertEqual(len(expected),64)

@@ -20,7 +20,7 @@
   try{snapEnabled=localStorage.getItem('cutStudioTimelineSnap')!=='0';}catch{}
   const recoveryWriter=uid().replaceAll('-','');
   let draftTimer=null, draftQueue=Promise.resolve(), revision=0, capturedRevision=-1, saving=false;
-  let groupSaveRevision=null;
+  let groupSaveRevision=null, projectGeneration=0;
   function changed(event='edit') {
     dirty=dirtyGuard.transition(dirty,event).dirty;revision++;
     if(draftTimer===null)draftTimer=setTimeout(flushDraft,1800);
@@ -2732,26 +2732,28 @@
   async function save() {
     if(saving)return false;
     saving=true;
+    const generation=projectGeneration;
     const button=$('project-save');button.disabled=true;
     try {
       const title=$('project-name');
       if(title?.value.trim()&&title.value!==project.name){project.name=title.value;changed();}
       const id=project.id, rev=revision, payload=clone(project);
       const result=groupSaveRevision?await api('/api/save',JSON.stringify(payload),{'Content-Type':'application/json','X-Cut-Group-Revision':groupSaveRevision}):await json('/api/save',payload);
-      if(project.id===id&&result.project?.version===groups?.VERSION){
+      if(projectGeneration!==generation||project.id!==id)return true;
+      if(result.project?.version===groups?.VERSION){
         if(typeof result.groupRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.groupRevision))throw Error(groupNotice());
         groupSaveRevision=result.groupRevision;
         if(project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
       }
-      if(project.id!==id||revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
+      if(revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
       project=result.project;dirty=dirtyGuard.transition(dirty,'save_current_success').dirty;localStorage.setItem('cutStudioLast',project.id);
       discardOwnDraft(id,rev);renderAll();notify('편집 가능한 프로젝트를 이 맥에 저장했어요.');
       return true;
-    }catch(e){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);return false;}
+    }catch(e){if(projectGeneration===generation){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);}return false;}
     finally{saving=false;button.disabled=false;}
   }
   function loadProject(p,groupToken=null) {
-    groupSaveRevision=groupToken;
+    projectGeneration++;groupSaveRevision=groupToken;
     stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
     localStorage.setItem('cutStudioLast',p.id);
   }

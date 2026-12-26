@@ -53,3 +53,52 @@ test('source wiring explicitly protects native group state and old version',()=>
  assert.match(server,/if d\.get\('version'\)!=clip_groups\.VERSION:raise ValueError\(clip_groups\.UNSUPPORTED\)/);
  assert.match(server,/if self\.path=='\/api\/clip-groups\/ordinary-copy'/);
 });
+
+test('prepared delayed save and GET mock: same-ID reload is a different group save session',async()=>{
+ const vm=require('node:vm');
+ const source=fs.readFileSync(path.join(__dirname,'../static/editor.js'),'utf8');
+ const block=source.slice(source.indexOf('  async function save() {'),source.indexOf('  function commitFocusedInlineEdit(){'));
+ function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+ function harness(){
+   const pending=[],notices=[],button={disabled:false};
+   const context=vm.createContext({pending,notices,button,console,JSON,groups:{VERSION:2},
+     dirtyGuard:{transition:(_state,event)=>({dirty:event})},localStorage:{setItem(){}},
+     $:id=>id==='project-save'?button:null,clone:p=>JSON.parse(JSON.stringify(p)),
+     json:(path,payload)=>{const d=deferred();pending.push({path,payload,token:null,...d});return d.promise;},
+     api:(path,payload,headers)=>{const d=deferred();pending.push({path,payload:JSON.parse(payload),token:headers['X-Cut-Group-Revision'],...d});return d.promise;},
+     stop(){},clearCurveAudition(){},releaseAll(){},renderAll(){},discardOwnDraft(){},
+     notify:m=>notices.push(m),alertError:e=>notices.push(e.message),groupNotice:()=> 'group-refused'});
+   vm.runInContext(`let project={id:'same',version:2,clipGroups:[{id:'old'}],tracks:[]},projectGeneration=1,groupSaveRevision='a'.repeat(64),revision=5,dirty='edit',saving=false,past=[],future=[],capturedRevision=-1,selected=null,playhead=0,activeTrack=null; function changed(){revision++;}
+   ${block}
+   globalThis.actions={save,loadProject,edit:()=>{project.clipGroups=[{id:'local'}];revision++;},state:()=>({project,groupSaveRevision,projectGeneration,revision,dirty,saving})};`,context);
+   return {actions:context.actions,pending,notices};
+ }
+ // Delayed GET response arrives while old same-ID v2 save is pending.
+ const h=harness(),saving=h.actions.save(),get=deferred();
+ const reopen=get.promise.then(r=>h.actions.loadProject(r.project,r.groupRevision));
+ get.resolve({project:{id:'same',version:2,clipGroups:[{id:'new-load'}],tracks:[]},groupRevision:'b'.repeat(64)});await reopen;
+ h.pending[0].resolve({project:{id:'same',version:2,clipGroups:[{id:'old-saved'}],tracks:[]},groupRevision:'c'.repeat(64)});
+ await saving;
+ assert.equal(h.actions.state().groupSaveRevision,'b'.repeat(64));assert.equal(h.actions.state().project.clipGroups[0].id,'new-load');
+ assert.equal(h.actions.state().dirty,'open_success');assert.equal(h.notices.length,0);
+ // Reopened same-ID v1 must not be forced into empty v2 by old response.
+ const j=harness(),old=j.actions.save();
+ j.actions.loadProject({id:'same',version:1,tracks:[]},null);
+ j.pending[0].resolve({project:{id:'same',version:2,clipGroups:[{id:'old-saved'}],tracks:[]},groupRevision:'c'.repeat(64)});
+ await old;assert.equal(j.actions.state().project.version,1);assert.equal(j.actions.state().groupSaveRevision,null);assert.equal(j.notices.length,0);
+ // Old failure also cannot change newer project dirty state or display stale error.
+ const k=harness(),failed=k.actions.save();k.actions.loadProject({id:'same',version:2,clipGroups:[],tracks:[]},'d'.repeat(64));
+ k.pending[0].reject(Error('old-save-failed'));await failed;assert.equal(k.actions.state().dirty,'open_success');assert.equal(k.notices.length,0);
+ // Save completion before delayed GET: its loaded stale revision is not replaced.
+ const l=harness(),first=l.actions.save(),laterGet=deferred(),later=laterGet.promise.then(r=>l.actions.loadProject(r.project,r.groupRevision));
+ l.pending[0].resolve({project:{id:'same',version:2,clipGroups:[{id:'saved'}],tracks:[]},groupRevision:'e'.repeat(64)});await first;
+ laterGet.resolve({project:{id:'same',version:2,clipGroups:[{id:'old-get'}],tracks:[]},groupRevision:'a'.repeat(64)});await later;
+ const next=l.actions.save();assert.equal(l.pending[1].token,'a'.repeat(64));l.pending[1].reject(Error('stale-server-token'));await next;
+ assert.equal(l.actions.state().project.clipGroups[0].id,'old-get');assert.equal(l.actions.state().dirty,'save_failed');
+ // Same session concurrent local edit: adopt actual committed server token
+ // but do not replace the newer unsaved graph.
+ const m=harness(),save=m.actions.save();m.actions.edit();
+ m.pending[0].resolve({project:{id:'same',version:2,clipGroups:[{id:'saved'}],tracks:[]},groupRevision:'f'.repeat(64)});await save;
+ assert.equal(m.actions.state().groupSaveRevision,'f'.repeat(64));assert.equal(m.actions.state().project.clipGroups[0].id,'local');
+ assert.equal(m.actions.state().dirty,'save_stale');
+});

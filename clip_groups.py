@@ -11,6 +11,16 @@ UNSUPPORTED='그룹 네이티브 프로젝트는 이 작업에서 지원하지 �
 STALE='그룹 프로젝트의 저장본이 변경됐어요. 다시 열어 확인하세요.'
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z',re.ASCII)
 FIELDS={'clipId','trackId','kind','assetId','offsetFrames','durationFrames','sourceInFrame','avPeerId'}
+# Initial v2 lane is deliberately ordinary only. Presence is binding even
+# when a legacy normalizer would discard a null/malformed declaration.
+ROOT_SPECIAL=frozenset(('trackGroups','trackAdjustment','trackColorAdjustment','nestedTimeline','schema'))
+TRACK_SPECIAL=frozenset(('role','psdRaster'))
+CLIP_SPECIAL=frozenset(('angleGroup','multicamGroup','trackMatte','adjustmentLayer','transition','audioCrossfade',
+                        'linkedSource','stampDocument','fillDocument','regionDocument','brushDocument','vectorDocument'))
+FLAT_FORMATS=frozenset(('mp4','hevc','prores422','prores4444Alpha','wavPcm24','pngSequence','tiffSequence'))
+RENDER_OPTIONS=frozenset(('exportFormat','encodeAcceleration','outputSize','outputFps','videoBitrateKbps',
+                         'audioBitrateKbps','loudnessTarget','loudnessPeak'))
+
 
 
 def need(ok):
@@ -25,6 +35,46 @@ def frame(v,fps):
     need(type(v) in (int,float) and math.isfinite(v))
     n=round(v*fps);need(abs(v*fps-n)<1e-6)
     return n
+
+
+def raw_scope(project):
+    need(type(project)is dict and not ROOT_SPECIAL.intersection(project))
+    for key,blocked,cap in (('tracks',TRACK_SPECIAL,16),('clips',CLIP_SPECIAL,180)):
+        rows=project.get(key)
+        need(type(rows)is list and len(rows)<=cap)
+        need(all(type(row)is dict and not blocked.intersection(row) for row in rows))
+
+
+def authored_safe(raw,normalized):
+    # Existing authored fields cannot be silently changed or omitted.
+    # Registry asset metadata is refreshed by the ordinary trusted reader;
+    # authored asset IDs and order must be identical.
+    old,new=raw.get('assets'),normalized.get('assets')
+    need(type(old)is list and type(new)is list and all(type(a)is dict and ident(a.get('id')) for a in old+new))
+    need([a['id'] for a in old]==[a['id'] for a in new])
+    count=0
+    def same(a,b,depth=0):
+        nonlocal count
+        count+=1;need(depth<=18 and count<=150000)
+        if type(a)is dict:
+            need(type(b)is dict and a.keys()<=b.keys())
+            for k,v in a.items():same(v,b[k],depth+1)
+        elif type(a)is list:
+            need(type(b)is list and len(a)==len(b))
+            for x,y in zip(a,b,strict=True):same(x,y,depth+1)
+        elif type(a) in (int,float):
+            need(type(b) in (int,float) and a==b and (type(a)is int or math.isfinite(a)) and (type(b)is int or math.isfinite(b)))
+        else:need(type(a)is type(b) and a==b)
+    same({k:v for k,v in raw.items() if k!='assets'},
+         {k:v for k,v in normalized.items() if k!='assets'})
+
+
+def render_project(request):
+    need(type(request)is dict and request.get('version')==VERSION)
+    fmt=request.get('exportFormat','mp4')
+    if type(fmt)is not str or fmt not in FLAT_FORMATS or any(k in request for k in ('measureProgramLoudness','measureTrackLoudness','stemsMasterReference')):
+        raise ValueError(UNSUPPORTED)
+    return {k:v for k,v in request.items() if k not in RENDER_OPTIONS}
 
 
 def normalize(raw,clips,tracks,fps,*,raw_clips=None):

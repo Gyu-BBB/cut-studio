@@ -2,6 +2,12 @@
 (()=>{
  'use strict';
  const KEY='clipGroups',VERSION=2,id=/^[A-Za-z0-9_-]{1,64}$/;
+ const ROOT_SPECIAL=['trackGroups','trackAdjustment','trackColorAdjustment','nestedTimeline','schema'];
+ const TRACK_SPECIAL=['role','psdRaster'];
+ const CLIP_SPECIAL=['angleGroup','multicamGroup','trackMatte','adjustmentLayer','transition','audioCrossfade',
+   'linkedSource','stampDocument','fillDocument','regionDocument','brushDocument','vectorDocument'];
+ const ordinaryRaw=p=>!ROOT_SPECIAL.some(k=>Object.hasOwn(p,k))&&p.tracks.every(t=>!TRACK_SPECIAL.some(k=>Object.hasOwn(t,k)))&&p.clips.every(c=>!CLIP_SPECIAL.some(k=>Object.hasOwn(c,k)));
+
  const compare=(a,b)=>a<b?-1:a>b?1:0;
  const deep=o=>JSON.stringify(o,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
  const frame=(n,fps)=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n*fps-Math.round(n*fps))<1e-6?Math.round(n*fps):null;
@@ -38,7 +44,7 @@
  function valid(p){
    if(!p||!Array.isArray(p.clips)||!Array.isArray(p.tracks)||![24,25,30,50,60].includes(p.fps))return false;
    if(p.version===1)return !Object.hasOwn(p,KEY);
-   if(p.version!==VERSION||!Array.isArray(p.clipGroups)||p.clipGroups.length>90)return false;
+   if(p.version!==VERSION||!Array.isArray(p.clipGroups)||p.clipGroups.length>90||!ordinaryRaw(p))return false;
    const by=map(p.clips),used=new Set();let previous='';
    if(by.size!==p.clips.length||map(p.tracks).size!==p.tracks.length)return false;
    for(const g of p.clipGroups){
@@ -56,6 +62,7 @@
  function create(p,ids,newId){
    if(!valid(p)||typeof newId!=='string'||!id.test(newId)||p.clipGroups?.some(g=>g.id===newId)||p.clipGroups?.length>=90||
       !Array.isArray(ids)||ids.length<2||new Set(ids).size!==ids.length)return error('selection');
+   if(!ordinaryRaw(p))return error('special');
    const by=map(p.clips),chosen=new Set(ids);
    for(const key of ids){const c=by.get(key);if(!c)return error('selection');if(c.avPeerId)chosen.add(c.avPeerId);}
    const all=[...chosen].sort(compare);
