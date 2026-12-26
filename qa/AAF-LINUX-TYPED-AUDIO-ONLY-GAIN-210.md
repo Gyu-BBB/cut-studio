@@ -51,3 +51,28 @@ remain held pending independent review. A successful result establishes
 typed AAF offline graph/gain and metadata-only native plan only, not
 physical source media, actual relink/native validation, HTTP/native
 Mac worker, Adobe/Avid host, MCP or full QA-05/XCH-12.
+
+## Accepted actual typed offline AAF clip-gain evidence
+
+Exact proof source 1c58ff5eafa63a6409390c861005e673ddace077 completed
+successfully on disposable ARM64 Linux GitHub Actions run 51933929535,
+job 160569014804, with all six kernel guard controls true. Actual
+independently authored typed source graph: two offline mono original
+sample extents 86400 and 53760, four audio cuts, NDF origin 513.
+Standard Rational clip gain values were exactly 0, 500000, 2000000
+and unwrapped unity (null) ppm. The fixed edited graph yielded exactly
+0, 750000, 1250000 and unwrapped unity (null) ppm with typed reexport
+and independent typed reader accepted. The exact metadata-only native
+plan using synthetic registry facts, old default gain refusal, and
+all nine typed refusal variants passed. This is genuine pyaaf2 1.7.1
+typed AAF graph/operation/parameter read-write evidence, not a mock
+adapter result; the exact original bytes and private scratch checks
+were part of the successful guard fixture.
+
+The closed receipt explicitly reports no actual host, HTTP, MCP,
+native Mac worker, relink handler, server validation, physical
+source media or full QA completion. It establishes this bounded
+audio-only constant-gain profile and typed reexport, not generic
+AAF or Premiere/Avid compatibility. XCH-12 remains partial.
+This evidence-only update supersedes the held status of the exact
+proof above; no product change or rerun was made.
