@@ -72,6 +72,19 @@ def selection(req):
     return req
 
 
+def metadata_digest(path,expected_stamp):
+    # Full registration bytes, not a normalized subset, are bound across
+    # preview and confirmation. Do not expose an individual metadata hash.
+    cap=2*1024**2
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+        current=os.fstat(f.fileno())
+        require(pair.stamp(current)==expected_stamp and stat.S_ISREG(current.st_mode) and
+                current.st_uid==os.geteuid() and not current.st_mode&0o022 and 0<current.st_size<=cap)
+        raw=f.read(cap+1)
+        require(len(raw)==current.st_size and pair.stamp(os.fstat(f.fileno()))==expected_stamp==pair.stamp(path.lstat()))
+        return hashlib.sha256(raw).hexdigest()
+
+
 def snapshot(rows,read_metadata,media):
     # Inventory and byte budgets are checked before any PNG decoding. Bind
     # every source and metadata registration, and recheck the entire set after
@@ -82,22 +95,23 @@ def snapshot(rows,read_metadata,media):
     for r in rows:
         ident=r['assetId'];meta_path=media/(ident+'.json');ms=meta_path.lstat()
         require(stat.S_ISREG(ms.st_mode) and ms.st_uid==os.geteuid() and not ms.st_mode&0o022 and 0<ms.st_size<=2*1024**2)
-        meta=read_metadata(ident);require(pair.stamp(meta_path.lstat())==pair.stamp(ms) and type(meta) is dict and meta.get('id')==ident and meta.get('filename')==ident+'.png')
+        meta_stamp=pair.stamp(ms);meta_sha=metadata_digest(meta_path,meta_stamp)
+        meta=read_metadata(ident);require(pair.stamp(meta_path.lstat())==meta_stamp and type(meta) is dict and meta.get('id')==ident and meta.get('filename')==ident+'.png')
         w,h=meta.get('width'),meta.get('height');limits(w,h,len(rows))
         if dims is None:dims=(w,h)
         require(dims==(w,h))
         path=media/(ident+'.png');s=path.lstat();require(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and not s.st_mode&0o022 and 0<s.st_size<=smart.PNG_CAP)
         sizes+=s.st_size;require(sizes<=MAX_ENCODED_BYTES)
-        before.append((r,meta,path,pair.stamp(s),meta_path,pair.stamp(ms)))
+        before.append((r,meta,path,pair.stamp(s),meta_path,meta_stamp,meta_sha))
     layers=[];bindings=[]
-    for r,meta,path,stamp,meta_path,meta_stamp in before:
-        require(pair.stamp(path.lstat())==stamp and pair.stamp(meta_path.lstat())==meta_stamp and read_metadata(r['assetId'])==meta and pair.stamp(meta_path.lstat())==meta_stamp)
+    for r,meta,path,stamp,meta_path,meta_stamp,meta_sha in before:
+        require(pair.stamp(path.lstat())==stamp and pair.stamp(meta_path.lstat())==meta_stamp and read_metadata(r['assetId'])==meta and pair.stamp(meta_path.lstat())==meta_stamp and metadata_digest(meta_path,meta_stamp)==meta_sha)
         w,h,raw,png=pair.source(r,read_metadata,media);require((w,h)==dims and pair.stamp(path.lstat())==stamp)
-        layers.append((r['name'],raw));bindings.append({**r,'sha256':hashlib.sha256(png).hexdigest()})
+        layers.append((r['name'],raw));bindings.append({**r,'sha256':hashlib.sha256(png).hexdigest(),'metadataSha256':meta_sha})
     def unchanged():
         require(pair.stamp(media.lstat())==pair.stamp(owner))
-        for r,meta,path,stamp,meta_path,meta_stamp in before:
-            require(pair.stamp(path.lstat())==stamp and pair.stamp(meta_path.lstat())==meta_stamp and read_metadata(r['assetId'])==meta and pair.stamp(meta_path.lstat())==meta_stamp)
+        for r,meta,path,stamp,meta_path,meta_stamp,meta_sha in before:
+            require(pair.stamp(path.lstat())==stamp and pair.stamp(meta_path.lstat())==meta_stamp and read_metadata(r['assetId'])==meta and pair.stamp(meta_path.lstat())==meta_stamp and metadata_digest(meta_path,meta_stamp)==meta_sha)
     unchanged();return dims[0],dims[1],layers,bindings,unchanged
 
 

@@ -28,7 +28,8 @@ clients. Metadata/PNG initial/full stamps and complete source-set rechecks,
 shared nonblocking exact smart/PSD gate, dimension/byte/pixel budget before
 decode, and immutable captured byte SHA values. The 409 response is read-only
 and contains a digest of exact ordered source IDs, labels, dimensions and
-PNG hashes plus bounded report; confirmation must resubmit exact selection
+PNG hashes and full exact captured registration-byte hashes plus bounded
+report (individual metadata hashes are never exposed); confirmation must resubmit exact selection
 with `confirmationDigest`. Changed source, metadata, selection or order is
 refused. Confirmed output is sent as a bounded PSD response with fixed
 filename; no server output publication or project modification. The interface
@@ -39,7 +40,9 @@ Pure verification: independent struct offsets and Unicode layer names,
 channel planes and topmost-source RGB oracle for 2–8 layers, including opaque
 upper layer preserving hidden-underneath source planes; unsupported alpha,
 geometry, names, limits and mutated wire/refused metadata; exact source
-hash/ordered digest, owner-local registered metadata, stale source/metadata,
+hash/ordered digest, owner-local registered metadata, stale source/metadata
+including valid registration renaming or byte-only formatting changes between
+preview and confirmation,
 source symlink and unsupported request refusals. Node mock confirms Korean/
 English labels, row budget, distinct ordered selection, digest confirmation,
 cancel and stale project. Existing 6 pure pair tests pass unchanged.
