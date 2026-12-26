@@ -3384,7 +3384,7 @@
       (multiple?'Imported titles':'Imported title'):(multiple?'가져온 제목들':'가져온 제목'),muted:false};
     const clips=plan.rows.map(row=>normaliseClip({...baseClip(),id:uid(),trackId:track.id,kind:'text',
       ...row}));
-    if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==3||c.text!==plan.rows[i].text||
+    if(clips.some((c,i)=>c.start!==plan.rows[i].start||c.duration!==plan.rows[i].duration||c.text!==plan.rows[i].text||
        c.fontSize!==plan.rows[i].fontSize||c.fontFamily!==plan.rows[i].fontFamily||c.color!==plan.rows[i].color))return false;
     stop();
     mutate(()=>{
@@ -3405,6 +3405,11 @@
     sequence:(ctx,controls,indices,colorIndex)=>{
       const plan=window.CutStudioMogrtSequencePlan?.sequencePlan({context:ctx,project,revision,at:frame(playhead),
         controls,indices,colorIndex,maxTime:UPPER_TIME,font:availableTitleFonts[0]});
+      return applyMogrtTitlePlan(plan,true);
+    },
+    draft:(ctx,controls,drafts,confirmed)=>{
+      const plan=window.CutStudioMogrtSequencePlan?.draftPlan({context:ctx,project,revision,at:frame(playhead),
+        controls,drafts,confirmed,maxTime:UPPER_TIME,font:availableTitleFonts[0]});
       return applyMogrtTitlePlan(plan,true);
     }
   });

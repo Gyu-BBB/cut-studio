@@ -96,7 +96,8 @@ function dialogFixture(){
     Option,AbortController,fetch:(route,options)=>new Promise(resolve=>{pending.push({route,options,resolve});})};
   vm.createContext(env);vm.runInContext(fs.readFileSync(path.join(root,'static/mogrt-inspect.js'),'utf8'),env);
   win.CutStudioMogrtText.mount({context:()=>context,add:(ctx,value)=>{calls.push([ctx.id,ctx.revision,value]);return true;},
-    sequence:(ctx,rows,indices)=>{calls.push([ctx.id,ctx.revision,indices.map(i=>rows[i].value).join('|')]);return true;}});
+    sequence:(ctx,rows,indices)=>{calls.push([ctx.id,ctx.revision,indices.map(i=>rows[i].value).join('|')]);return true;},
+    draft:(ctx,rows,drafts,consent)=>{calls.push([ctx.id,ctx.revision,JSON.parse(JSON.stringify(drafts)),consent]);return true;}});
   const file=()=>{ids['mogrt-file'].files=[{name:'fixture.mogrt',size:1}];return ids['mogrt-file'].fire('change');};
   const resolve=(n,value,localized=false)=>pending[n].resolve({ok:true,json:async()=>({
     name:'Fixture',apiVersion:'1.7',fonts:[],effects:[],fileTypes:[],renderers:[],
@@ -148,4 +149,48 @@ test('dialog captures an immutable context snapshot at open, not a mutable refer
   const p=d.file();d.resolve(0,'Text');await p;
   const action=d.ids['mogrt-report'].querySelector('[data-mogrt-plain-title]');
   await action.fire('click');assert.deepEqual(d.calls,[['captured',4,'Text']]);
+});
+
+
+test('actual mounted draft applies one transaction with explicit native values and rejects stale/invalid input',()=>{
+  const drafts=[{index:1,text:'B edited',duration:5,fontSize:123,color:'#001122'},
+    {index:0,text:'한글\r\n편집',duration:2,fontSize:16,color:'#ee6611'}];
+  const {env,mounted,mutations}=editorCallbacks(), captured=mounted.context(), before=JSON.stringify(env.project);
+  assert.equal(mounted.draft(captured,controls,drafts,false),false);
+  assert.equal(mounted.draft({...captured,revision:99},controls,drafts,true),false);
+  assert.equal(mounted.draft(captured,controls,[{...drafts[0],duration:999}],true),false);
+  assert.equal(JSON.stringify(env.project),before);assert.equal(mutations(),0);
+  assert.equal(mounted.draft(captured,controls,drafts,true),true);assert.equal(mutations(),1);
+  const rows=JSON.parse(JSON.stringify(env.project.clips.slice(1)));
+  assert.deepEqual(rows.map(({text,duration,fontSize,color,start})=>({text,duration,fontSize,color,start})),[
+    {text:'한글\n편집',duration:2,fontSize:16,color:'#ee6611',start:2},
+    {text:'B edited',duration:5,fontSize:123,color:'#001122',start:4}]);
+  assert.ok(rows.every(r=>r.kind==='text'&&r.trackId==='ordinary'));
+});
+
+test('native draft UI has clear bilingual consent, edits, consent invalidation and locale reset',async()=>{
+  for(const language of ['ko','en']){
+    const d=dialogFixture();d.ids['ui-language'].value=language;
+    await d.ids['mogrt-open'].fire('click');
+    const toggle=d.nodes.find(n=>n.id==='mogrt-localized-text');
+    toggle.checked=true;await toggle.fire('change');
+    const pending=d.file();d.resolve(0,'Original',true);await pending;
+    const field=(key,value)=>d.nodes.find(n=>n.dataset[key]===value);
+    const choice=field('mogrtSourceLocale','0'),check=field('mogrtDraftIndex','0'),
+      editor=field('mogrtDraftText','0'),size=field('mogrtDraftSize','0'),
+      duration=field('mogrtDraftDuration','0'),color=field('mogrtDraftColor','0'),
+      consent=field('mogrtDraftConsent','1'),apply=field('mogrtDraftApply','1');
+    assert.ok(check.disabled&&apply.disabled);
+    assert.match(apply.textContent,language==='en'?/Apply selected/:/초안 적용/);
+    choice.value='ko_KR';await choice.fire('change');assert.equal(editor.value,'선택');
+    check.checked=true;await check.fire('change');
+    consent.checked=true;await consent.fire('change');assert.equal(apply.disabled,false);
+    editor.value='Edited';await editor.fire('input');assert.equal(consent.checked,false);assert.ok(apply.disabled);
+    await apply.fire('click');assert.deepEqual(d.calls,[]);
+    size.value='88';duration.value='9';color.value='#123456';await size.fire('change');
+    consent.checked=true;await consent.fire('change');await apply.fire('click');
+    assert.deepEqual(d.calls,[['first',1,[{index:0,text:'Edited',fontSize:88,duration:9,color:'#123456'}],true]]);
+    assert.equal(d.dialog.open,false);
+    await apply.fire('click');assert.equal(d.calls.length,1);
+  }
 });

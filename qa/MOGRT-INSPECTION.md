@@ -240,3 +240,30 @@ This is callback/plan evidence, not an actual browser session or new
 HTTP, rendered output, or Adobe-host evidence.
 
     node --test qa/test_mogrt_stale_callbacks.cjs qa/test_mogrt_sequence_plan.cjs qa/test_mogrt_localized_plan.cjs
+
+
+## Explicit native title drafts from inspected Source Text
+
+The existing plain-title and three-second declaration sequence actions are
+unchanged. In the same inspector, explicitly select 1–8 eligible Source Text
+controls for a **new native title draft**. Each selected control may be
+independently edited before insertion: text (including line breaks), integer
+font size 16–240 px, opaque RGB color and integer duration 1–30 seconds.
+These are user-created native values, not recovered template defaults. An
+exact locale must first be selected if localized inspection is enabled.
+Changing an input clears explicit consent. The warning and consent describe
+the loss of original font, position, layout, animation and effects in both
+Korean and English. The input archive is never altered, installed or run.
+
+The native planner verifies eligible source declarations, unique selection,
+native values, exact captured project context, entire combined interval,
+track and clip capacities. The existing editor transaction validates all
+normalized native clips before applying one undoable mutation. New clips
+are ordinary editable titles in declaration order, use the existing
+available native font, and carry only user-selected data. No unsupported
+authored controls, AE template execution, Adobe compatibility, MCP or
+browser/renderer acceptance is implied. Pure planner and mocked editor/
+dialog callbacks check explicit consent, stale and invalid refusal, LF,
+declaration order, native settings and serialized title fields.
+
+    node --test qa/test_mogrt_sequence_plan.cjs qa/test_mogrt_stale_callbacks.cjs qa/test_mogrt_localized_plan.cjs
