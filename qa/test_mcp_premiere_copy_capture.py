@@ -72,6 +72,48 @@ class Checkpoint(unittest.TestCase):
         self.assertEqual(len(fn),1);self.assertEqual(len(owners),1);self.assertIn(fn[0],owners[0].body)
         self.assertEqual([x.arg for x in fn[0].args.args],['approval_id'])
         self.assertIn('Explicit operator approval required',ast.unparse(owners[0]))
+        # Branch must occur before the ordinary shared server creation and
+        # all ordinary decorators, and return immediately after its sole tool.
+        factory=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and owners[0] in n.body)
+        branch=owners[0]
+        self.assertIsInstance(branch.body[-1],ast.Return)
+        self.assertEqual(ast.unparse(branch.body[-1].value),'server')
+        ordinary=next(n for n in factory.body if isinstance(n,ast.FunctionDef) and n.name=='list_projects')
+        self.assertLess(factory.body.index(branch),factory.body.index(ordinary))
+        shared=[n for n in factory.body if isinstance(n,ast.Assign) and ast.unparse(n.targets[0])=='server']
+        self.assertEqual(len(shared),1);self.assertLess(factory.body.index(branch),factory.body.index(shared[0]))
+        self.assertEqual([n.name for n in ast.walk(branch) if isinstance(n,ast.FunctionDef)],['get_approved_premiere_copy_capture_preflight'])
         self.assertIn("('--approve-premiere-copy-capture',('get_approved_premiere_copy_capture_preflight',),'read_only',True,False,",(ROOT/'mcp_capability_report.py').read_text())
         self.assertIn("UNLINKED=frozenset(('XCH-15','PST-04'))",(ROOT/'mcp_feature_routing.py').read_text())
+    def test_isolated_branch_registers_only_exact_pair_with_fake_server(self):
+        # Execute only the branch source under synthetic recorder classes.
+        # No real SDK import, server startup or external calls.
+        tree=ast.parse((ROOT/'cutstudio_mcp.py').read_text())
+        branch=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and isinstance(n.test,ast.Name) and n.test.id=='allow_premiere_copy_capture')
+        f=ast.parse('def selected(store,allow_premiere_copy_capture=True):\n    pass\n').body[0]
+        f.body=[branch]
+        unit=ast.Module(body=[ast.parse('from __future__ import annotations').body[0],f],type_ignores=[])
+        def annotations(**kw):return kw
+        class FakeServer:
+            def __init__(self,name,instructions):
+                self.name=name;self.instructions=instructions;self.tools={}
+            def tool(self,annotations):
+                def register(fn):
+                    self.tools[fn.__name__]=(fn,annotations);return fn
+                return register
+        class FakeToolError(Exception):pass
+        ns={'ScopedToolServer':FakeServer,'ToolAnnotations':annotations,'ReadFault':ReadFault,'ToolError':FakeToolError}
+        exec(compile(ast.fix_missing_locations(unit),'<synthetic-branch>','exec'),ns)
+        with self.assertRaisesRegex(TypeError,'Explicit operator approval'):ns['selected'](object())
+        approved=object.__new__(m.ApprovedPremiereCopyCaptureStore)
+        result=m.check_pair(pack())
+        with patch.object(m.ApprovedPremiereCopyCaptureStore,'get_approved_premiere_copy_capture_preflight',return_value=result) as get:
+            server=ns['selected'](approved)
+            self.assertEqual(set(server.tools),{'get_approved_premiere_copy_capture_preflight'})
+            self.assertIn('No ordinary projects',server.instructions)
+            fn,flags=server.tools['get_approved_premiere_copy_capture_preflight']
+            self.assertEqual(flags,{'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':False})
+            self.assertEqual(fn(TOKEN),result);get.assert_called_once_with(TOKEN)
+        with patch.object(m.ApprovedPremiereCopyCaptureStore,'get_approved_premiere_copy_capture_preflight',side_effect=ReadFault('PREMIERE_COPY_CAPTURE_NOT_APPROVED')):
+            with self.assertRaisesRegex(FakeToolError,'NOT_APPROVED'):ns['selected'](approved).tools['get_approved_premiere_copy_capture_preflight'][0]('a'*32)
 if __name__=='__main__':unittest.main()
