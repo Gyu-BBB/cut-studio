@@ -68,3 +68,54 @@ Mac HTTP, actual ICC color fidelity, smart-object rerender, MCP or full QA
 acceptance. The separate native HTTP pair path remains to be tested; no
 project/canvas support is added by the pair API. Feature status remains
 partial/reverification, and no full compatibility claim is made.
+## Actual native HTTP asset-pair proof
+
+Separately approved native Mac synthetic HTTP witness at exact source
+`9d93a2c6b6556cd61c9a440aca957a6eda0ab446` (session87809, exit0) returned
+`passed`, ordered stages accepted and no mismatch. Native asset-pair
+read-only preview, independently bound confirmed export, import and reimport
+all passed. Six registered PNGs, 288 exact pixels; three stored merged RGB
+fields, 144 exact pixels. Bottom-first wire order, independent re-export
+source/cache planes and byte-identical embedded smart PNG verified. Four
+invalid imports, five invalid exports and stale owned source digest request
+refused; input/prior/refusal inventories unchanged. Parent/child kernel
+loopback control and owned process/temporary cleanup verified. Exact scope
+synthetic stills only; no project created and no save/reopen, native canvas
+render, Adobe host, browser or MCP verification. This distinct native HTTP
+wire/registration proof and earlier actual external SDK recomposition proof
+support the explicit asset-pair profile only, not general Photoshop/PSD or
+full QA completion. Existing feature and MCP specification states unchanged.
+The earlier deterministic bootstrap-path failure was corrected solely by
+pinning the canonical framework executable path without changing its SHA or
+guard thresholds; no guard relaxation or third-hardlink accommodation.
+## Explicit editor controls (source-only candidate)
+
+The Korean-default/English-switchable **Compatible PSD asset pair** panel is
+separate from ordinary PSD import/export. It lists provisional eligible PNGs
+already registered in the current project's media (same-size exact-profile
+eligibility is still checked by the server), and allows distinct base/top
+selection, editable exact layer names and optional embedded smart upper.
+The export button requests the server's selection digest preview, shows the
+chosen names/dimensions/mode for confirmation, and downloads only a bounded
+PSD v1 response with the expected media type and signature. Changed selection
+or project media identity refuses the operation before confirmation/download.
+
+A separate explicitly selected PSD file and import button show the existing
+legacy order warning and require server preview plus user confirmation before
+registration. The validated two ordered assets are attached in one existing
+project mutation (no timeline clips, canvas change or inferred legacy order),
+refresh the panel, and select the base/top IDs and exact names in wire order.
+The smart-source marker remains the exchange selection, not a new project
+linked-source field. If the project changes after confirmed registration, the
+panel does not attach to another project and explains that the server may
+already have registered assets. Source files are not edited or converted by
+this UI. Project/media limits and exact ID collision checks remain enforced.
+The panel makes no general Photoshop interoperability claim.
+
+Pure JavaScript DOM/transport mock tests cover Korean/English labels,
+provisional eligibility, explicit selected source binding, invalid labels,
+wrong/malformed preview, cancel/stale before confirmation, stale during
+download, PSD signature refusal, exact confirmation digest, ordered atomic
+media-only update, malformed confirmed report, stale project after registration
+and transport failure. Actual browser interaction, render or host compatibility
+have not been run for this UI candidate.

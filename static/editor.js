@@ -3921,6 +3921,15 @@
     });
     return true;
   });
+  window.CutStudioPSDBottomFirstPair?.mount({notify,
+    getContext:()=>({id:project.id,assets:project.assets}),
+    addAssets:(assets,pid,previousIds)=>{
+      if(project.id!==pid||project.assets.length>498||!Array.isArray(assets)||assets.length!==2||
+          JSON.stringify(project.assets.map(a=>a.id))!==JSON.stringify(previousIds)||
+          assets.some(a=>!a||a.type!=='image'||project.assets.some(prior=>prior.id===a.id))||assets[0].id===assets[1].id)return false;
+      mutate(()=>project.assets.push(...assets));return true;
+    }
+  });
   window.CutStudioPSDLayers?.mount({api,notify,
     getSelectedClip:()=>selected,
     getContext:()=>({id:project.id,width:project.width,height:project.height,fps:project.fps,tracks:project.tracks.length,clips:project.clips.length,assets:project.assets.length,hasAdjustment:!!(project.trackAdjustment||project.trackColorAdjustment),stillWorkingColor:project.stillWorkingColor,hasPsdRaster:project.tracks.some(t=>t.psdRaster),hasNestedPsd:project.tracks.some(t=>Array.isArray(t.psdRaster?.folderPath)),hasOrdinaryExactPsd:project.tracks.some(t=>t.psdRaster?.ordinaryExact===true),hasPositionedMask:project.tracks.some(t=>t.psdRaster?.positionedMaskDefault!==undefined)}),
