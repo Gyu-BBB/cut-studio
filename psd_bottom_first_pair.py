@@ -6,6 +6,8 @@ Original wire indexes are exactly 0=base and 1=top. Exact app sRGB profile.
 import hashlib
 import json
 import os
+import re
+import stat
 import struct
 import tempfile
 from pathlib import Path
@@ -16,7 +18,6 @@ from psd_export_layers import label_bytes
 from psd_io import HEADER, PSD_MIME
 from psd_layers import Reader,chunk
 from psd_smart_raster import read as read_smart
-from srgb_still import NEUTRAL,UNSUPPORTED
 
 PROFILE='bottom-first-pair-v1'
 require=smart.require
@@ -169,40 +170,61 @@ def dispatch_import(handler,store_media,media):
     finally:smart.GATE.release()
 
 
-def plan(project,frame,smart_top):
-    require(type(frame) is int and frame>=0 and type(smart_top) is bool and len(project['clips'])==2 and
-            not any(project.get(k) for k in ('trackAdjustment','trackColorAdjustment','stillWorkingColor')))
-    w,h,fps=(project[k] for k in ('width','height','fps'));require(smart.size_ok(w,h))
-    rows=[]
-    for t in project['tracks']:
-        clips=[c for c in project['clips'] if c['trackId']==t['id']]
-        if not clips:require(not t.get('psdRaster'));continue
-        require(len(clips)==1 and t['type']=='visual' and not t['muted'] and not t.get('role') and not t.get('psdRaster') and smart.exact_label(t['name']))
-        c=clips[0];top=len(rows)==1;linked=c.get('linkedSource')
-        require(c['kind']=='image' and round(c['start']*fps)<=frame<round((c['start']+c['duration'])*fps) and
-                (c.get('x'),c.get('y'))==(.5,.5) and not c.get('maskPath') and not c.get('sourceIn',0) and c.get('freezeAt') is None and
-                c.get('blendMode','normal') in (None,'normal') and all(c.get(k,v)==v for k,v in NEUTRAL.items()) and
-                not any(c.get(k) for k in UNSUPPORTED if k not in ('blendMode','linkedSource')))
-        if top and smart_top:
-            require(type(linked) is dict and linked.keys()=={'version','originalId'} and type(linked['version']) is int and linked['version']==1)
-        else:require(not linked)
-        rows.append((t['name'],c['assetId'],linked['originalId'] if linked else None))
-    require(len(rows)==2 and rows[0][0]!=rows[1][0] and rows[0][1]!=rows[1][1])
-    return w,h,rows
+def selection(req):
+    # Native project canvases deliberately remain unchanged; this explicit
+    # two-source exchange is limited to registered same-sized PNG assets.
+    require(type(req) is dict and req.keys() in ({'profile','base','top','smartTop'}, {'profile','base','top','smartTop','confirmationDigest'}))
+    require(req['profile']==PROFILE and type(req['smartTop']) is bool)
+    for key in ('base','top'):
+        value=req[key]
+        require(type(value) is dict and value.keys()=={'assetId','name'} and type(value['assetId']) is str and
+                re.fullmatch('[0-9a-f]{32}',value['assetId']) is not None and smart.exact_label(value['name']))
+    require(req['base']['assetId']!=req['top']['assetId'] and req['base']['name']!=req['top']['name'])
+    if 'confirmationDigest' in req:
+        value=req['confirmationDigest'];require(type(value) is str and re.fullmatch('[0-9a-f]{64}',value) is not None)
+    return req
 
 
-def dispatch_export(handler,validate,read_asset):
-    req=json.loads(handler.data(2*1024**2));require(type(req) is dict and req.keys()=={'profile','project','frame','smartTop'} and req['profile']==PROFILE)
-    # Validate raw and normalized geometry, order and names independently.
+def stamp(s):return (s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+
+def source(selection,read_metadata,media):
+    ident=selection['assetId'];asset=read_metadata(ident)
+    # The server's bounded metadata reader verifies owner, regular file,
+    # nofollow, duplicate keys and inode/time stability before returning.
+    require(type(asset) is dict and asset.get('id')==ident and asset.get('filename')==ident+'.png' and
+            asset.get('url')=='/media/'+ident and asset.get('type')=='image' and asset.get('hasAudio') is False)
+    w,h=asset.get('width'),asset.get('height');require(smart.size_ok(w,h))
+    path=media/(ident+'.png');before=path.lstat()
+    require(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and 0<before.st_size<=smart.PNG_CAP)
+    rgba,encoded=smart.verify_png(asset,path,w,h)
+    require(stamp(before)==stamp(path.lstat()))
+    # Re-read metadata after verified source bytes; neither metadata nor
+    # actual bytes are fetched again during PSD generation.
+    require(read_metadata(ident)==asset)
+    return w,h,rgba,encoded
+
+
+def dispatch_export(handler,read_metadata,media):
+    def unique(rows):
+        result=dict(rows);require(len(result)==len(rows));return result
+    req=selection(json.loads(handler.data(4096),object_pairs_hook=unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError(PROFILE))))
+    require(not handler.headers.get('Range'))
+    require(smart.GATE.acquire(blocking=False))
     try:
-        raw=plan(req['project'],req['frame'],req['smartTop']);checked=plan(validate(req['project']),req['frame'],req['smartTop']);require(raw==checked)
-    except (KeyError,TypeError,OverflowError,AttributeError):raise ValueError(PROFILE) from None
-    w,h,rows=checked;require(smart.GATE.acquire(blocking=False))
-    try:
-        (bn,ba,_),(tn,ta,original)=rows
-        base,_=smart.verify_png(*read_asset(ba),w,h);top,source=smart.verify_png(*read_asset(ta),w,h)
-        if original and original!=ta:smart.verify_png(*read_asset(original),w,h)
-        data=write(w,h,bn,base,tn,top,source if req['smartTop'] else None)
+        owner=media.lstat();require(stat.S_ISDIR(owner.st_mode) and owner.st_uid==os.geteuid())
+        w,h,base,base_png=source(req['base'],read_metadata,media)
+        tw,th,top,top_png=source(req['top'],read_metadata,media)
+        require((tw,th)==(w,h));merged(base,top,w,h)
+        require(stamp(owner)==stamp(media.lstat()))
+        binding={'profile':PROFILE,'width':w,'height':h,'smartTop':req['smartTop'],
+                 'base':{**req['base'],'sha256':hashlib.sha256(base_png).hexdigest()},
+                 'top':{**req['top'],'sha256':hashlib.sha256(top_png).hexdigest()}}
+        digest=hashlib.sha256(json.dumps(binding,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        if 'confirmationDigest' not in req:
+            return handler.payload(409,{'digest':digest,'report':{'profile':PROFILE,'width':w,'height':h,'layerCount':2,'wireOrder':['base','top'],'smartTop':req['smartTop']}})
+        require(req['confirmationDigest']==digest)
+        data=write(w,h,req['base']['name'],base,req['top']['name'],top,top_png if req['smartTop'] else None)
         handler.send_response(200);handler.safety();handler.send_header('Content-Type',PSD_MIME)
         handler.send_header('Content-Disposition','attachment; filename="cut-studio-bottom-first-pair.psd"')
         handler.send_header('Content-Length',str(len(data)));handler.end_headers();handler.wfile.write(data)
