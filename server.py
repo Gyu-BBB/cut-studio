@@ -1219,6 +1219,10 @@ def validate(d, *, isolated_assets=None):
         result['trackColorAdjustment']=adjustment_layers.normalize(d['trackColorAdjustment'],tracks,color=True)
     bin_=media_bin.normalize(d.get('mediaBin'),assets)
     if bin_:result['mediaBin']=bin_
+    if 'projectNotes' in d:
+        import project_notes
+        notes=project_notes.normalize(d['projectNotes'],fps)
+        if notes:result['projectNotes']=notes
     return result
 
 def seed():
@@ -3051,6 +3055,12 @@ class Handler(BaseHTTPRequestHandler):
                             validate,check,PROJECTS,MEDIA,write_json,hdr_tools=(FFMPEG,FFPROBE,file_input))
                         return self.payload(201,{'project':p})
                 finally:PACKAGE_LOCK.release()
+            if self.path=='/api/project-notes/plan':
+                import project_notes
+                if self.headers.get('Content-Type')!='application/json':
+                    raise ValueError(project_notes.ERROR)
+                request=project_notes.decode_request(self.data(project_notes.MAX_BODY))
+                return self.payload(200,project_notes.plan(request,marker_name=slug))
             if self.path=='/api/kdenlive/effect-stack/export':
                 import kdenlive_effect_stack
                 return self.payload(200,{'xml':kdenlive_effect_stack.write(json.loads(self.data(16384)))})
