@@ -1,0 +1,44 @@
+name: Fixed disposable typed audio-only two-source AAF proof
+on:
+  push:
+    branches: [feature/aaf-typed-audio-only-two-source-203]
+permissions:
+  contents: read
+jobs:
+  isolated-fixed-proof:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Acquire exact official wheel and OCI platform image
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = aarch64
+          d="$RUNNER_TEMP/cut-aaf-typed-audio-only-two-203"
+          mkdir -m 700 "$d"
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 45 --max-filesize 105656 --output "$d/official.whl" https://files.pythonhosted.org/packages/21/a6/4d89acdb0cfa4791166103e4c8d4392fb1026bdb339705189d472c107d3c/pyaaf2-1.7.1-py2.py3-none-any.whl
+          /usr/bin/python3 -I -S -B qa/aaf_linux_audio_only_two_stage.py
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          docker pull --platform linux/arm64 "$image"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+      - name: One fixed proof, kernel enforcement before SDK import
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-aaf-typed-audio-only-two-203"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          u="$(id -u)"; g="$(id -g)"; test "$u" -gt 0
+          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/aaf_linux_typed_audio_only_two_witness.py)"
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}/{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.PidsLimit}}' "$id")" = none/true/1
+          timeout -k 10s 120s docker start -a "$id"
+          test "$(docker inspect --format '{{.State.ExitCode}}/{{.State.Running}}' "$id")" = 0/false
+          docker rm "$id" >/dev/null
+          trap - EXIT
