@@ -42,7 +42,7 @@ class ParameterCopyQA(unittest.TestCase):
 
     def test_independent_pcm_verifier_and_exact_replay_using_mock_only(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);sourcefile=root/'source.wav'
+            root=Path(d).resolve(strict=True);sourcefile=root/'source.wav'
             original=struct.pack('<'+'h'*(native.FRAMES*2),*(i%511-255 for i in range(native.FRAMES*2)))
             with wave.open(str(sourcefile),'wb') as out:
                 out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(original)
@@ -72,7 +72,7 @@ class ParameterCopyQA(unittest.TestCase):
         server=ast.parse((root/'server.py').read_text())
         route=next(n for n in ast.walk(server) if isinstance(n,ast.If) and ast.unparse(n.test)=="self.path == '/api/assets/fixed-vst3-parameter-gain'")
         text=ast.unparse(route)
-        for required in ('source_frames(source)','nativeWavSamples','outputPcmSha256','verify_inputs(source, source_path, recipe, previous)','private_wav_import=True','publication_deadline'):
+        for required in ('source_frames(source)','nativeWavSamples','captured_registration(temp, aid, result, recipe)','verify_inputs(source, source_path, recipe, previous)','publication.publish_pair','private_wav_import=True','publication_deadline'):
             self.assertIn(required,text)
         mcp=ast.parse((root/'cutstudio_mcp.py').read_text())
         def field(name):
@@ -86,7 +86,7 @@ class ParameterCopyQA(unittest.TestCase):
 
     def test_segmented_exact_frames_and_legacy_recipe(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d)
+            root=Path(d).resolve(strict=True)
             for frames,step in ((1,0),(23999,1),(24000,2),(24001,3),(48000,1),(192000,2)):
                 with self.subTest(frames=frames):
                     sourcefile=root/('source-%s.wav'%frames);dest=root/('derived-%s.wav'%frames)
@@ -125,7 +125,7 @@ class ParameterCopyQA(unittest.TestCase):
 
     def test_segmented_padding_failure_stale_and_bounds_no_publication(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);frames=24001;path=root/'source.wav'
+            root=Path(d).resolve(strict=True);frames=24001;path=root/'source.wav'
             raw=struct.pack('<'+'h'*(frames*2),*([123,-321]*frames))
             with wave.open(str(path),'wb') as out:
                 out.setnchannels(2);out.setsampwidth(2);out.setframerate(48000);out.writeframes(raw)

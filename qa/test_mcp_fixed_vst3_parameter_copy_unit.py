@@ -12,6 +12,7 @@ from unittest.mock import patch
 import wave
 
 import fixed_vst3_parameter_local as native
+import vst3_copy_publish as publication
 from mcp_fixed_vst3_parameter_copy import ApprovedFixedVst3ParameterCopyStore,ReadFault
 
 SOURCE='a'*32
@@ -44,7 +45,7 @@ def fake_store_media(out,aid,name,*,media_dir,source_ext,preview_timeout,private
     with wave.open(str(out),'rb') as w:frames=w.getnframes()
     row=metadata(aid,24,frames)
     (media_dir/(aid+'.json')).write_text(json.dumps(row))
-    return row
+    return {k:v for k,v in row.items() if k!='filename'}
 
 
 def fake_write_json(path,row):path.write_text(json.dumps(row))
@@ -179,6 +180,38 @@ class ApprovedParameterCopyQA(unittest.TestCase):
             self.assertEqual((self.media/(replay['id']+'.wav')).read_bytes(),out.read_bytes())
             self.assertTrue(all((self.media/k).read_bytes()==v for k,v in self.before.items()))
             self.assertEqual(list((self.root/'projects').iterdir()),[])
+    def test_post_create_marker_collision_consumes_and_leaves_private_uncertainty(self):
+        s=self.store();real_new=publication.open_new;real_stage=publication.private_stage
+        # Inject only the synthetic final marker race; never a user path.
+        def collision(fd,name):
+            if name.endswith('.json'):
+                existing=real_new(fd,name)
+                try:os.write(existing,b'collision')
+                finally:os.close(existing)
+            return real_new(fd,name)
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication,'open_new',side_effect=collision),patch.object(publication,'private_stage',side_effect=lambda prefix:real_stage(prefix,self.root)):
+            with self.assertRaisesRegex(ReadFault,publication.UNCERTAIN):s.apply(SOURCE,2,None)
+            with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
+        added={p.name:p for p in self.media.iterdir() if p.name not in self.before}
+        self.assertEqual(len(added),2)
+        self.assertEqual(next(p for n,p in added.items() if n.endswith('.json')).read_bytes(),b'collision')
+        self.assertTrue(next(p for n,p in added.items() if n.endswith('.wav')).is_file())
+        self.assertTrue(all((self.media/n).read_bytes()==raw for n,raw in self.before.items()))
+        self.assertEqual(list((self.root/'projects').iterdir()),[])
+        self.assertEqual(len(list(self.root.glob('cut-mcp-fixed-vst3-parameter-*'))),1)
+
+    def test_post_create_source_change_consumes_without_marker(self):
+        s=self.store();real_write=publication.HeldOutput.write;real_stage=publication.private_stage
+        def mutate(output,body):
+            real_write(output,body)
+            if output.name.endswith('.wav') and len(output.name)==36 and output.name not in (SOURCE+'.wav',PRIOR+'.wav'):
+                os.utime(self.row,ns=(self.row.stat().st_atime_ns,self.row.stat().st_mtime_ns+1_000_000))
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication.HeldOutput,'write',mutate),patch.object(publication,'private_stage',side_effect=lambda prefix:real_stage(prefix,self.root)):
+            with self.assertRaisesRegex(ReadFault,publication.UNCERTAIN):s.apply(SOURCE,2,None)
+            with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
+        added={p.name:p for p in self.media.iterdir() if p.name not in self.before}
+        self.assertEqual(len(added),1);self.assertTrue(next(iter(added.values())).name.endswith('.wav'))
+        self.assertEqual(list((self.root/'projects').iterdir()),[])
     def test_invalid_approval_and_private_root_required(self):
         for step in (True,2.0,-1,4,'2'):
             with self.assertRaisesRegex(ReadFault,'INVALID_FIXED_VST3_PARAMETER_APPROVAL'):self.store(step=step)

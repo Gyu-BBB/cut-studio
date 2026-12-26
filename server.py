@@ -3304,47 +3304,69 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('실행할 내장 Apple 필터를 선택하고 테스트 실행에 동의하세요.')
                 return self.payload(200,apple_au_runtime_probe.inspect(req['effect']))
             if self.path=='/api/assets/fixed-vst3-parameter-gain':
-                import fixed_vst3_parameter_local
+                import fixed_vst3_parameter_local as native
+                import vst3_copy_publish as publication
                 req=json.loads(self.data(1024))
-                if (type(req) is not dict or req.keys() not in ({'assetId','approve','stepIndex'},{'assetId','approve','stepIndex','previousAssetId'})
+                required={'assetId','approve','stepIndex'}
+                if (type(req) is not dict or not required<=req.keys()<=required|{'previousAssetId','operationId'}
                         or req['approve'] is not True or not cleanid(req['assetId'])
                         or type(req['stepIndex']) is not int or not 0<=req['stepIndex']<=3
-                        or 'previousAssetId' in req and not cleanid(req['previousAssetId'])):
+                        or 'previousAssetId' in req and not cleanid(req['previousAssetId'])
+                        or 'operationId' in req and (type(req['operationId']) is not str or not publication.ID.fullmatch(req['operationId']))):
                     raise ValueError('선택형 VST3 시험 사본의 원본과 게인을 확인하고 생성에 동의하세요.')
-                if not fixed_vst3_parameter_local.available():raise ValueError(fixed_vst3_parameter_local.UNAVAILABLE)
+                if not native.available():raise ValueError(native.UNAVAILABLE)
                 source,source_path=read_asset(req['assetId'])
                 previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
-                frames=fixed_vst3_parameter_local.source_frames(source)
-                publication_deadline=time.monotonic()+fixed_vst3_parameter_local.MAX_TRANSACTION_WALL
-                sig=fixed_vst3_parameter_local.fixed._sig
-                before=sig(source_path.stat(follow_symlinks=False))
-                prior_before=sig(previous[1].stat(follow_symlinks=False)) if previous else None
-                aid=uuid.uuid4().hex
-                with tempfile.TemporaryDirectory(prefix='.fixed-vst3-parameter-media-',dir=MEDIA) as d:
-                    temp=Path(d);output_wave=temp/'derived.wav'
-                    recipe=fixed_vst3_parameter_local.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
-                    result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
-                                       media_dir=temp,source_ext='.wav',preview_timeout=8,private_wav_import=True)
-                    if (result.get('type')!='audio' or result.get('hasAudio') is not True
-                        or result.get('appleEqPcmSource')!={'frames':frames,'bits':24}
-                        or result.get('nativeWavSamples')!=frames or result.get('duration')!=round(frames/48000,6)
-                        or fixed_vst3_parameter_local.fixed.sha(fixed_vst3_parameter_local.pcm(temp/(aid+'.wav'),24,frames))!=recipe['outputPcmSha256']):
-                        raise ValueError(fixed_vst3_parameter_local.FAILED)
-                    item=temp/(aid+'.json');metadata=load(item);metadata['fixedVst3Gain']=recipe
-                    write_json(item,metadata)
-                    # Refuse stale registered source/prior before publishing
-                    # either materialized file; never change original/timeline.
-                    if (read_asset(req['assetId'])!=(source,source_path) or sig(source_path.stat(follow_symlinks=False))!=before
-                        or previous and (read_asset(req['previousAssetId'])!=previous or sig(previous[1].stat(follow_symlinks=False))!=prior_before)):
-                        raise ValueError(fixed_vst3_parameter_local.FAILED)
-                    fixed_vst3_parameter_local.require_enabled();fixed_vst3_parameter_local.checked_artifacts()
-                    fixed_vst3_parameter_local.verify_inputs(source,source_path,recipe,previous)
-                    if time.monotonic()>=publication_deadline:raise ValueError(fixed_vst3_parameter_local.FAILED)
-                    output=MEDIA/(aid+'.wav')
-                    os.link(temp/(aid+'.wav'),output)
-                    try:os.link(item,MEDIA/item.name)
-                    except OSError:
-                        output.unlink(missing_ok=True);raise ValueError(fixed_vst3_parameter_local.FAILED) from None
+                frames=native.source_frames(source)
+                # New segmented scope requires a client one-shot operation
+                # token. Keep the original 24k request shape compatible.
+                if frames!=native.FRAMES and 'operationId' not in req:raise ValueError('새 VST3 사본 승인 ID가 필요해요.')
+                operation=req.get('operationId') or uuid.uuid4().hex
+                publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
+                def witness(asset_id,path):
+                    side_path=MEDIA/(asset_id+'.json')
+                    raw=path.lstat();side=side_path.lstat()
+                    if not publication.ordinary(raw) or not publication.ordinary(side):raise ValueError(native.FAILED)
+                    wav_sha=native.fixed.sha(native.fixed._read(path,cap=native.MAX_WAV))
+                    side_sha=native.fixed.sha(native.fixed._read(side_path,cap=publication.MAX_META))
+                    if publication.stamp(raw)!=publication.stamp(path.lstat()) or publication.stamp(side)!=publication.stamp(side_path.lstat()):
+                        raise ValueError(native.FAILED)
+                    return publication.stamp(raw),publication.stamp(side),wav_sha,side_sha
+                before=witness(req['assetId'],source_path)
+                prior_before=witness(req['previousAssetId'],previous[1]) if previous else None
+                aid=uuid.uuid4().hex;did_create=False
+                try:
+                    with publication.HTTP_APPROVALS.reserve(operation) as approval_consume,publication.open_directory(MEDIA) as (media_fd,verify_dir):
+                        def consume():
+                            nonlocal did_create
+                            did_create=True;approval_consume()
+                        with publication.private_stage('.fixed-vst3-parameter-media-',MEDIA) as temp:
+                            output_wave=temp/'derived.wav'
+                            recipe=native.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
+                            result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
+                                               media_dir=temp,source_ext='.wav',preview_timeout=8,private_wav_import=True)
+                            if (result.get('type')!='audio' or result.get('hasAudio') is not True
+                                or result.get('appleEqPcmSource')!={'frames':frames,'bits':24}
+                                or result.get('nativeWavSamples')!=frames or result.get('duration')!=round(frames/48000,6)):
+                                raise ValueError(native.FAILED)
+                            wav_body,meta_body=native.captured_registration(temp,aid,result,recipe)
+                            def check_inputs():
+                                if (read_asset(req['assetId'])!=(source,source_path) or witness(req['assetId'],source_path)!=before
+                                    or previous and (read_asset(req['previousAssetId'])!=previous or witness(req['previousAssetId'],previous[1])!=prior_before)):
+                                    raise ValueError(native.FAILED)
+                                native.require_enabled();native.checked_artifacts()
+                                native.verify_inputs(source,source_path,recipe,previous)
+                                if (witness(req['assetId'],source_path)!=before or previous and witness(req['previousAssetId'],previous[1])!=prior_before
+                                    or time.monotonic()>=publication_deadline):raise ValueError(native.FAILED)
+                            publication.publish_pair(media_fd,aid,wav_body,meta_body,check_inputs=check_inputs,consume=consume,verify_dir=verify_dir)
+                except publication.PublishUncertain:
+                    return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                except publication.StageUncertain:
+                    if did_create:return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                    return self.payload(409,{'error':'임시 사본 검증에 실패했어요. 비공개 임시 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.STAGE_UNCERTAIN})
+                except (OSError,ValueError,RuntimeError,TypeError,KeyError):
+                    if did_create:return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
+                    raise
                 return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe}})
             if self.path=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local

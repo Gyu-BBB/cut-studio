@@ -5,15 +5,14 @@ import os
 from pathlib import Path
 import re
 import stat
-import tempfile
 import time
 from uuid import uuid4
 
 import fixed_vst3_parameter_local as native
+import vst3_copy_publish as publication
 from mcp_approved_audio_import import pcm_layout
 from mcp_approved_render import _private
-from mcp_approved_video_import import _ApprovedStagedImportStore
-from mcp_range_plan_store import _ordinary,_signature
+from mcp_range_plan_store import _ordinary
 from mcp_read_store import ProjectStore,READ_FLAGS,ReadFault,_pairs,_unknown_constant
 
 ID=re.compile(r'[0-9a-f]{32}')
@@ -30,14 +29,32 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                 ((prior,prior_digest)==('-','-') or
                  ID.fullmatch(prior) and SHA.fullmatch(prior_digest) and aid!=prior)):
             raise ReadFault('INVALID_FIXED_VST3_PARAMETER_APPROVAL')
+        self._root_path=Path(root);self._root_fd=None
         super().__init__(root,pin_media=True)
-        try:self._privacy()
-        except ReadFault:self.close();raise
+        try:
+            self._root_fd=os.open(self._root_path,publication.DIR_FLAGS)
+            self._privacy()
+        except (ReadFault,ValueError,OSError):
+            self.close();raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE') from None
         self._approval=approval;self._used=False
 
+    def close(self):
+        super().close()
+        if self._root_fd is not None:
+            fd=self._root_fd;self._root_fd=None;os.close(fd)
+
     def _privacy(self):
-        if not all(_private(fd) for fd in (self._fd,self._media_fd)):
-            raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE')
+        try:
+            if not all(_private(fd) for fd in (self._fd,self._media_fd)):
+                raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE')
+            root_id=publication.directory(self._root_fd)
+            if root_id!=publication.dir_ident(self._root_path.lstat()):
+                raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE')
+            for name,fd in (('projects',self._fd),('media',self._media_fd)):
+                if publication.directory(fd,private=True)!=publication.dir_ident(os.stat(name,dir_fd=self._root_fd,follow_symlinks=False)):
+                    raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE')
+        except (ValueError,OSError,TypeError):
+            raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE') from None
 
     def _read_pinned(self,name,cap,witnesses):
         fd=self._media_fd
@@ -46,15 +63,15 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
             or stat.S_IMODE(before.st_mode)&0o022 or before.st_size>cap):
             raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
         with os.fdopen(os.open(name,READ_FLAGS,dir_fd=fd),'rb') as src:
-            if _signature(os.fstat(src.fileno()))!=_signature(before):
+            if publication.stamp(os.fstat(src.fileno()))!=publication.stamp(before):
                 raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
             raw=src.read(cap+1)
-            if len(raw)!=before.st_size or _signature(os.fstat(src.fileno()))!=_signature(before):
+            if len(raw)!=before.st_size or publication.stamp(os.fstat(src.fileno()))!=publication.stamp(before) or publication.stamp(os.stat(name,dir_fd=fd,follow_symlinks=False))!=publication.stamp(before):
                 raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
-        witnesses.append((name,before))
+        witnesses.append((name,before,hashlib.sha256(raw).hexdigest(),cap))
         return raw
 
-    def _snapshot(self,aid,digest,stage,bits,witnesses):
+    def _snapshot(self,aid,digest,stage,bits,witnesses,deadline):
         raw=self._read_pinned(aid+'.wav',CAP,witnesses)
         if hashlib.sha256(raw).hexdigest()!=digest:raise ReadFault('FIXED_VST3_PARAMETER_DIGEST_MISMATCH')
         meta=json.loads(self._read_pinned(aid+'.json',META,witnesses).decode('utf-8'),
@@ -75,9 +92,12 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                              or type(meta['fixedVst3Gain'].get('stepIndex')) is not int
                              or meta['fixedVst3Gain']['stepIndex']!=self._approval[2])):
             raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
-        loc=stage/(aid+'.wav');loc.write_bytes(raw)
+        loc=stage/(aid+'.wav')
+        def deadline_check():
+            if time.monotonic()>=deadline:raise ReadFault('FIXED_VST3_PARAMETER_PROOF_UNAVAILABLE')
+        publication.stage_write(loc,raw,deadline_check)
         if pcm_layout(loc)!=(frames,2,bits):raise ReadFault('FIXED_VST3_PARAMETER_INPUT_INVALID')
-        return meta,loc
+        return meta,loc,hashlib.sha256(native.pcm_bytes(raw,bits,frames)).hexdigest()
 
     def apply(self,source_id,step_index,previous_id):
         aid,digest,step,prior,prior_digest=self._approval
@@ -89,14 +109,18 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                 publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
                 self._privacy();native.require_enabled();native.checked_artifacts()
                 witnesses=[]
-                with tempfile.TemporaryDirectory(prefix='cut-mcp-fixed-vst3-parameter-') as folder:
-                    stage=Path(folder)
-                    source,src=self._snapshot(aid,digest,stage,16,witnesses)
+                with publication.private_stage('cut-mcp-fixed-vst3-parameter-') as stage:
+                    source,src,input_pcm=self._snapshot(aid,digest,stage,16,witnesses,publication_deadline)
                     frames=native.source_frames(source)
-                    previous=None if prior=='-' else self._snapshot(prior,prior_digest,stage,24,witnesses)
+                    prior_snapshot=None if prior=='-' else self._snapshot(prior,prior_digest,stage,24,witnesses,publication_deadline)
+                    previous=None if prior_snapshot is None else prior_snapshot[:2]
                     out=stage/'derived.wav'
-                    recipe=native.derive(source,src,out,stage,step,previous=previous)
-                    from server import store_media,write_json
+                    recipe=native.derive(source,src,out,stage,step,previous=previous,expected_input_sha=input_pcm,
+                                         expected_previous_sha=None if prior_snapshot is None else prior_snapshot[2])
+                    if (hashlib.sha256(publication.capture(src,CAP)).hexdigest()!=digest
+                        or previous and hashlib.sha256(publication.capture(previous[1],CAP)).hexdigest()!=prior_digest):
+                        raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
+                    from server import store_media
                     new_id=uuid4().hex
                     asset=store_media(out,new_id,'Selectable VST3 gain.wav',media_dir=stage,
                                       source_ext='.wav',preview_timeout=8,private_wav_import=True)
@@ -104,26 +128,30 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                         or asset.get('nativeWavSamples')!=frames or asset.get('duration')!=round(frames/48000,6)
                         or asset.get('type')!='audio' or asset.get('hasAudio') is not True):
                         raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID')
-                    registered=stage/(new_id+'.wav')
-                    if (pcm_layout(registered)!=(frames,2,24)
-                        or hashlib.sha256(native.pcm(registered,24,frames)).hexdigest()!=recipe['outputPcmSha256']):
-                        raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID')
-                    item=stage/(new_id+'.json');doc=json.loads(item.read_text())
-                    if doc.get('id')!=new_id or doc.get('filename')!=new_id+'.wav':
-                        raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID')
-                    doc['fixedVst3Gain']=recipe
-                    write_json(item,doc)
+                    try:wav_body,meta_body=native.captured_registration(stage,new_id,asset,recipe)
+                    except publication.StageUncertain:raise
+                    except (ValueError,OSError,TypeError,KeyError):raise ReadFault('FIXED_VST3_PARAMETER_OUTPUT_INVALID') from None
                     def verify():
                         if time.monotonic()>=publication_deadline:raise ReadFault('FIXED_VST3_PARAMETER_PROOF_UNAVAILABLE')
                         native.require_enabled();native.checked_artifacts()
-                        for name,before in witnesses:
-                            if _signature(os.stat(name,dir_fd=self._media_fd,follow_symlinks=False))!=_signature(before):
+                        for name,before,approved_sha,cap in witnesses:
+                            now=[]
+                            raw=self._read_pinned(name,cap,now)
+                            if publication.stamp(now[0][1])!=publication.stamp(before) or hashlib.sha256(raw).hexdigest()!=approved_sha:
                                 raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
-                    _ApprovedStagedImportStore._publish(self,new_id,((stage/(new_id+'.wav'),'.wav',CAP),
-                                                                    (item,'.json',META)),check_inputs=verify)
+                        self._privacy()
+                    def consume():self._used=True
+                    publication.publish_pair(self._media_fd,new_id,wav_body,meta_body,check_inputs=verify,consume=consume,verify_dir=self._privacy)
                 return {'id':new_id,'sourceId':aid,'frames':frames,'channels':2,
                         'sampleRate':48000,'bitsPerSample':24,'strictSeatbeltRequired':True,
                         'stateVerified':True,'stepIndex':step,'replay':previous is not None}
-            except ReadFault:raise
+            except publication.PublishUncertain:
+                self._used=True;raise ReadFault(publication.UNCERTAIN) from None
+            except publication.StageUncertain:
+                code=publication.UNCERTAIN if self._used else publication.STAGE_UNCERTAIN
+                self._used=True;raise ReadFault(code) from None
+            except ReadFault:
+                if self._used:raise ReadFault(publication.UNCERTAIN) from None
+                raise
             except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError,UnicodeError):
-                raise ReadFault('FIXED_VST3_PARAMETER_PROOF_UNAVAILABLE') from None
+                raise ReadFault(publication.UNCERTAIN if self._used else 'FIXED_VST3_PARAMETER_PROOF_UNAVAILABLE') from None

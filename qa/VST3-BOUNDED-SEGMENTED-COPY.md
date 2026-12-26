@@ -117,3 +117,73 @@ passes.
 
 No install, download, native execution or push performed in this
 source-only candidate.
+
+## Scoped publication correction (source-only)
+
+Independent review held the initial candidate because the stage WAV
+was closed/reopened, a failure could unlink a replacement, the app
+hardlinked stage WAV/metadata paths into the registry, and the
+generic MCP pending-link publisher has a similar name-race window.
+This correction is limited to the selectable app-owned VST copy
+(v1 24,000-frame receipt unchanged; v2 segmentation unchanged).
+The old fixed gain route, generic MCP publisher, Apple effects,
+native worker, ABI, binaries, runtime policy and numeric bounds
+are not changed.
+
+- The generated private-stage WAV and final registry files use
+  exclusive O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC
+  at mode 0600, descriptor-relative to a checked owner directory.
+  Write and fsync on the same continuously held FD, verify full
+  device/inode/UID/GID/mode/link/size/time identity, exact bytes by
+  pread and current name identity. No reopen for generated
+  write verification, no unlink/replacement recovery.
+- The registered stage WAV is captured as stable immutable bytes,
+  independently checked against canonical PCM24 WAV and recipe PCM
+  hash; captured sidecar must equal the actual private-registration
+  return shape (only filename omitted) and contain no preview/proxy
+  or prior VST provenance. Metadata with exact new recipe constructed
+  in memory. No stage filename is linked into the registry.
+- Dedicated VST publisher creates final WAV directly and checks the
+  source/prior, directory and held WAV again before creating metadata
+  last. Both final FDs remain open through post-marker source/prior,
+  directory and exact byte/name verification. Native captures exact
+  full source and registered sidecar hashes plus stat witnesses;
+  MCP pins private root/media/projects identities and re-reads exact
+  approved source/prior and sidecar bytes/stat witnesses before and
+  after both creations. The private MCP staged input itself is
+  bound to approved whole-file and PCM hashes, not merely its path.
+- Pre-first-creation collision/refusal leaves existing files intact.
+  The MCP one-use approval is consumed immediately on first final
+  creation (even if output write, metadata creation, witness or
+  cleanup then fails). An observed post-create failure yields fixed
+  FIXED_VST3_PARAMETER_PUBLICATION_UNCERTAIN (native HTTP409 with
+  exact new asset ID); no blind cleanup, no auto-retry, no success
+  receipt. A detected uncertain private stage is retained with its
+  own fixed status and same approval consumed; ordinary already
+  owned stage cleanup only when no such uncertainty was detected.
+- New segmented app calls require a 32-hex operationId generated on
+  explicit user approval. A bounded process-local reservation/used
+  ledger prevents simultaneous or repeated use of that operation
+  ID, including uncertainty. Legacy exact 24k requests without ID
+  remain an explicitly separate per-request approval contract;
+  current UI supplies an ID in both cases. This is not durable
+  idempotency across app restart, and no new authorization is implied
+  by an operation ID. Any later attempt needs a fresh explicit
+  approval after the uncertain result is reviewed.
+- Since two files cannot be made atomically visible with these POSIX
+  primitives, metadata-last does not hide a partially written WAV
+  or JSON from a same-UID observer, and another same-UID process
+  could replace names after any verification. No claim of atomic
+  invisible pair, adversarial same-UID protection, or automatic
+  recovery. No direct link/unlink/rename of a final name in this
+  publisher; detected uncertainty leaves owner-private artifacts
+  (or observed replacements) for a separate reviewed recovery.
+
+Pure tests cover normal marker ordering, initial symlink collision,
+late marker collision, WAV/metadata replacement, partial write,
+stage replacement/retention, concurrent/replayed operation IDs,
+MCP final marker collision and post-create source mutation with
+one-shot refusal on repeated approval, exact preserved source/
+existing collision bytes, legacy/v2 positive/negative frame and
+receipt tests. 24/24 scoped pure tests passed. No actual native,
+HTTP/browser/MCP wire, worker, installation or push.

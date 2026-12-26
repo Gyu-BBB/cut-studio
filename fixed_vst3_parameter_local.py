@@ -14,10 +14,10 @@ import subprocess
 import sys
 import tempfile
 import time
-import stat
 import wave
 
 import fixed_vst3_local as fixed
+import vst3_copy_publish as publication
 
 ROOT=Path(__file__).resolve().parent
 INSTALL=ROOT/'.fixed-vst3-parameter-copy-v1'
@@ -143,11 +143,11 @@ def schema_for_frames(frames):
     return SCHEMA if frame_count(frames)==FRAMES else SEGMENTED_SCHEMA
 
 
-def pcm(path,bits,frames):
+def pcm_bytes(raw,bits,frames):
     frames=frame_count(frames)
-    if type(bits) is not int or bits not in (16,24) or Path(path).suffix.lower()!='.wav':raise ValueError(INPUT)
+    if type(bits) is not int or bits not in (16,24) or type(raw) is not bytes or not 0<len(raw)<=frames*(bits//8)*2+65536:
+        raise ValueError(INPUT)
     try:
-        raw=fixed._read(path,cap=frames*(bits//8)*2+65536)
         with wave.open(io.BytesIO(raw),'rb') as w:
             if (w.getnchannels(),w.getframerate(),w.getsampwidth(),w.getnframes(),w.getcomptype())!=(2,48000,bits//8,frames,'NONE'):
                 raise ValueError(INPUT)
@@ -155,6 +155,38 @@ def pcm(path,bits,frames):
             if len(data)!=frames*2*(bits//8):raise ValueError(INPUT)
         return data
     except (OSError,EOFError,wave.Error,ValueError) as e:raise ValueError(INPUT) from e
+
+
+def pcm(path,bits,frames):
+    frames=frame_count(frames)
+    if type(bits) is not int or bits not in (16,24) or Path(path).suffix.lower()!='.wav':raise ValueError(INPUT)
+    try:return pcm_bytes(fixed._read(path,cap=frames*(bits//8)*2+65536),bits,frames)
+    except (OSError,ValueError) as e:raise ValueError(INPUT) from e
+
+
+def wav_bytes(out,frames):
+    frames=frame_count(frames)
+    if type(out) is not bytes or len(out)!=frames*6:raise ValueError(FAILED)
+    payload=io.BytesIO()
+    with wave.open(payload,'wb') as w:
+        w.setnchannels(2);w.setsampwidth(3);w.setframerate(48000);w.writeframes(out)
+    return payload.getvalue()
+
+
+def captured_registration(stage,asset_id,asset,recipe):
+    # Capture the exact registered WAV/metadata as stable bytes. Never link
+    # stage names into the asset registry. Canonical WAV and exact PCM digest.
+    frames=frame_count(recipe['frames'])
+    wav=publication.capture(stage/(asset_id+'.wav'),MAX_WAV)
+    data=pcm_bytes(wav,24,frames)
+    if wav!=wav_bytes(data,frames) or fixed.sha(data)!=recipe['outputPcmSha256']:raise ValueError(FAILED)
+    metadata=json.loads(publication.capture(stage/(asset_id+'.json'),publication.MAX_META).decode('utf-8'),object_pairs_hook=publication.unique)
+    if (type(metadata) is not dict or metadata.get('id')!=asset_id or metadata.get('filename')!=asset_id+'.wav'
+        or any(k in metadata for k in ('fixedVst3Gain','previewFilename','previewUrl','proxyFilename','proxyUrl'))
+        or {k:v for k,v in metadata.items() if k!='filename'}!=asset):
+        raise ValueError(FAILED)
+    metadata['fixedVst3Gain']=recipe
+    return wav,publication.metadata_bytes(metadata,asset_id)
 
 
 def plan(frames):
@@ -218,25 +250,12 @@ def process_pcm(raw,frames,root,step,deadline):
 
 
 def write_verified(dest,out,frames,deadline):
-    # No destination until every worker block is verified. O_EXCL avoids
-    # overwriting anything, and failure cleanup targets only our own inode.
-    dest=Path(dest);payload=io.BytesIO()
-    with wave.open(payload,'wb') as w:
-        w.setnchannels(2);w.setsampwidth(3);w.setframerate(48000);w.writeframes(out)
-    fd=os.open(dest,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-    identity=os.fstat(fd)
-    try:
-        with os.fdopen(fd,'wb') as stream:stream.write(payload.getvalue())
-        if pcm(dest,24,frames)!=out or time.monotonic()>=deadline:raise ValueError(FAILED)
-    except BaseException:
-        try:
-            current=dest.lstat()
-            if stat.S_ISREG(current.st_mode) and (current.st_dev,current.st_ino,current.st_uid)==(identity.st_dev,identity.st_ino,identity.st_uid):dest.unlink()
-        except OSError:pass
-        raise
+    def check():
+        if time.monotonic()>=deadline:raise ValueError(FAILED)
+    publication.stage_write(dest,wav_bytes(out,frames),check)
 
 
-def derive(source,path,dest,root,step,*,previous=None):
+def derive(source,path,dest,root,step,*,previous=None,expected_input_sha=None,expected_previous_sha=None):
     step=checked_step(step);frames=source_frames(source)
     if Path(dest).exists() or Path(dest).is_symlink():raise ValueError(FAILED)
     if not fixed.LOCK.acquire(blocking=False):raise ValueError(FAILED)
@@ -245,9 +264,12 @@ def derive(source,path,dest,root,step,*,previous=None):
         require_enabled();checked_artifacts()
         before=fixed._sig(path.stat(follow_symlinks=False));raw=pcm(path,16,frames)
         original_digest=fixed.sha(raw);prior_digest=None;prior_before=None
+        if expected_input_sha is not None and original_digest!=expected_input_sha:raise ValueError(FAILED)
+        if expected_previous_sha is not None and previous is None:raise ValueError(FAILED)
         if previous is not None:
             prior,prior_path=previous;prior_before=fixed._sig(prior_path.stat(follow_symlinks=False))
             prior_pcm=pcm(prior_path,24,frames);prior_digest=fixed.sha(prior_pcm)
+            if expected_previous_sha is not None and prior_digest!=expected_previous_sha:raise ValueError(FAILED)
             if prior.get('fixedVst3Gain')!=recipe(source,original_digest,prior_digest,step):raise ValueError(FAILED)
         out=process_pcm(raw,frames,root,step,deadline);output_digest=fixed.sha(out)
         if prior_digest is not None and prior_digest!=output_digest:raise ValueError(FAILED)

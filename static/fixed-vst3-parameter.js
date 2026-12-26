@@ -14,11 +14,11 @@ window.CutStudioFixedVst3Parameter=(()=>{
   const eligible=a=>a?.type==='audio'&&a.appleEqPcmSource?.bits===16&&Number.isInteger(a.appleEqPcmSource?.frames)&&a.appleEqPcmSource.frames>=1&&a.appleEqPcmSource.frames<=192000&&
     !['fixedVst3Gain','appleEq','appleHighpass','appleDynamics'].some(k=>Object.hasOwn(a,k))&&/\.wav$/i.test(a.name);
   function mount({api,json,notify,getProject,addAsset}){
-    let enabled=false,busy=false,ticket=0,pid,previous=new Map(),status='';
+    let enabled=false,busy=false,ticket=0,pid,previous=new Map(),status='',approvalId='';
     const w=()=>words[document.documentElement.lang==='en'?'en':'ko'];
     const tell=value=>{status=value;$('status').textContent=w()[value]??value;};
     function controls(){
-      $('create').disabled=busy||!enabled||!$('source').value||!$('approved').checked||!['0','1','2','3'].includes($('step').value);
+      $('create').disabled=busy||!enabled||!$('source').value||!$('approved').checked||!approvalId||!['0','1','2','3'].includes($('step').value);
       $('step').disabled=!!$('previous').value||busy&&status==='processing';
       for(const key of ['source','previous','approved','close'])$(key).disabled=busy&&status==='processing';
     }
@@ -32,7 +32,7 @@ window.CutStudioFixedVst3Parameter=(()=>{
     }
     $('open').addEventListener('click',async()=>{
       const p=getProject();if(!p||$('dialog').open||p.assets.length>=500)return;
-      const current=++ticket;pid=p.id;enabled=false;busy=true;$('approved').checked=false;$('step').value='1';
+      const current=++ticket;pid=p.id;enabled=false;busy=true;$('approved').checked=false;approvalId='';$('step').value='1';
       const sources=p.assets.filter(eligible),ids=new Set(sources.map(a=>a.id));
       const copies=p.assets.filter(a=>a.type==='audio'&&['cut-studio.fixed-vst3-parameter-gain-copy.v1','cut-studio.fixed-vst3-parameter-gain-segmented-copy.v2'].includes(a.fixedVst3Gain?.schema)&&ids.has(a.fixedVst3Gain.sourceId));
       previous=new Map(copies.map(a=>[a.id,a.fixedVst3Gain]));
@@ -46,23 +46,23 @@ window.CutStudioFixedVst3Parameter=(()=>{
     $('close').onclick=()=>$('dialog').close();
     $('dialog').addEventListener('cancel',e=>{if(busy&&status==='processing')e.preventDefault();});
     $('dialog').addEventListener('close',()=>{ticket++;busy=false;enabled=false;});
-    $('source').onchange=()=>{$('previous').value='';$('approved').checked=false;tell('');controls();};
+    $('source').onchange=()=>{$('previous').value='';$('approved').checked=false;approvalId='';tell('');controls();};
     $('previous').onchange=()=>{
       const prior=previous.get($('previous').value);$('source').value=prior?.sourceId??'';
-      $('step').value=prior?String(prior.stepIndex):'1';$('approved').checked=false;tell(prior?'restored':'');controls();
+      $('step').value=prior?String(prior.stepIndex):'1';$('approved').checked=false;approvalId='';tell(prior?'restored':'');controls();
     };
-    $('step').onchange=()=>{$('approved').checked=false;controls();};
-    $('approved').onchange=controls;
+    $('step').onchange=()=>{$('approved').checked=false;approvalId='';controls();};
+    $('approved').onchange=()=>{approvalId=$('approved').checked?crypto.randomUUID().replaceAll('-',''):'';controls();};
     $('create').onclick=async()=>{
       if($('create').disabled||pid!==getProject().id)return;
-      const current=ticket,assetId=$('source').value,previousAssetId=$('previous').value;
+      const current=ticket,assetId=$('source').value,previousAssetId=$('previous').value,operationId=approvalId;
       busy=true;tell('processing');controls();
       try{
-        const result=await json('/api/assets/fixed-vst3-parameter-gain',{assetId,stepIndex:Number($('step').value),approve:true,...(previousAssetId?{previousAssetId}:{})});
+        const result=await json('/api/assets/fixed-vst3-parameter-gain',{assetId,stepIndex:Number($('step').value),approve:true,operationId,...(previousAssetId?{previousAssetId}:{})});
         if(current!==ticket)return;if(!addAsset(result.asset,pid)){tell('stale');return;}
         $('dialog').close();notify(w().done);
       }catch(e){if(current===ticket)tell(e?.message||String(e));}
-      finally{if(current===ticket){busy=false;$('approved').checked=false;controls();}}
+      finally{if(current===ticket){busy=false;$('approved').checked=false;approvalId='';controls();}}
     };
     window.addEventListener('cutstudio:language',labels);labels();
   }
