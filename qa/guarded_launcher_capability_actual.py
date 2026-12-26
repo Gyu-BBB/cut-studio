@@ -1,4 +1,5 @@
 """Explicit fixed installed-tool capability witness. No app, user media or network."""
+import ast
 import errno
 import hashlib
 import json
@@ -7,24 +8,32 @@ from pathlib import Path
 import shutil
 import socket
 import stat
+import re
 import subprocess
 import sys
 import tempfile
 import time
+import types
 
 ROOT=Path('/private/tmp/cut-qa04-toolchain-capability-199')
 MODE='CUT_STUDIO_QA_CAPABILITY_ACTUAL'
 APPROVE='--approve-fixed-capability-actual'
 MAC='/usr/bin/sandbox-exec'
+BOOTSTRAP=ROOT/'qa/guarded_launcher_capability_bootstrap.py'
 PY=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13')
 FFMPEG=Path('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffmpeg')
 FFPROBE=FFMPEG.with_name('ffprobe')
 MEDIA_PINS={PY:'34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804',
             FFMPEG:'48cc76fa936aec61e6459da4366ad8d99da34e4a7f98be66ff5a9130d8ab366f',
-            FFPROBE:'28c9fe73413260e2ea4eba2e7ab58f80dcc2e81c5f6f85477bc74c17904b9865'}
+            FFPROBE:'28c9fe73413260e2ea4eba2e7ab58f80dcc2e81c5f6f85477bc74c17904b9865',
+            Path(MAC):'5979d92a67df6cd1a8e3d3ffdcbc8d98107a049b52012ad96cc6aa1e8525d350',
+            Path('/usr/bin/nice'):'76ae04ad36346d339fd77a9d290d0777ececdfa642e0d2f4c1cc9781873efe15'}
 SOURCE_PINS={'launcher_preflight.py':'8c921adcf6a6b304dfb584a0230b7a3a014c456b08876885aaa358c3fb4f2a3f',
              'media_toolchain.py':'a77d91282065de8e42ff9d08dd704f2b52d26999d1179472c22d63729c62b291',
              'offline_media_routes.py':'8fed42a479daf29ed618294256b71a91757180a00fcf0425006e659cbf9db46b'}
+GUARD_PINS={'chunk_export_resource_guard.py':'36845375706362c7edacd801d1fc190ab17c0d01dacf4e3fefb9b671279d047f',
+            'qa/guarded_hidden_psd_browser.py':'5100cf3be298bdcf070eaed73aca22047e2b40ec84f3086005c10277b3b4bba2',
+            'qa/offline_editor_execution.py':'726d8df0971420649ce16370ac3418cdd8c88e22772d12d499ffea9e68da4510'}
 # More restrictive than the existing loopback-only control: no loopback
 # exception is needed here. No child file writes and no user-home reads.
 PROFILE='''(version 1)
@@ -49,21 +58,57 @@ def need(ok):
     if not ok:raise ValueError('CAPABILITY_ACTUAL_REFUSED')
 
 
-def checked_pin(path,pin):
+def checked_pin(path,pin,*,capture=False):
     need(path.is_absolute() and path.resolve(strict=True)==path)
     stamp=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mode,s.st_uid,s.st_nlink,s.st_mtime_ns,s.st_ctime_ns)
     with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
         before=os.fstat(f.fileno())
         need(stat.S_ISREG(before.st_mode) and not before.st_mode&0o022
              and 0<before.st_size<=16*1024**2 and stamp(before)==stamp(path.lstat()))
-        h=hashlib.sha256()
-        for chunk in iter(lambda:f.read(64*1024),b''):h.update(chunk)
-        need(h.hexdigest()==pin and stamp(before)==stamp(os.fstat(f.fileno()))==stamp(path.lstat()))
+        h=hashlib.sha256();parts=[];size=0
+        for chunk in iter(lambda:f.read(64*1024),b''):
+            size+=len(chunk);need(size<=before.st_size);h.update(chunk)
+            if capture:parts.append(chunk)
+        need(size==before.st_size and h.hexdigest()==pin and stamp(before)==stamp(os.fstat(f.fileno()))==stamp(path.lstat()))
+        return b''.join(parts) if capture else None
 
 
 def pins():
     for path,pin in MEDIA_PINS.items():checked_pin(path,pin)
-    for name,pin in SOURCE_PINS.items():checked_pin(ROOT/name,pin)
+    return {name:checked_pin(ROOT/name,pin,capture=True) for name,pin in {**SOURCE_PINS,**GUARD_PINS}.items()}
+
+
+def source_module(sources,name,file):
+    # No worktree sys.path, no importlib file loader, no pyc, no sourceless
+    # module. Dependencies are introduced in fixed topological order.
+    need(name not in sys.modules and file in sources)
+    module=types.ModuleType(name);module.__file__=str(ROOT/file)
+    sys.modules[name]=module
+    exec(compile(sources[file],module.__file__,'exec'),module.__dict__)
+    return module
+
+
+def product_modules(sources):
+    source_module(sources,'media_toolchain','media_toolchain.py')
+    source_module(sources,'offline_media_routes','offline_media_routes.py')
+    return source_module(sources,'launcher_preflight','launcher_preflight.py')
+
+
+def guard_modules(sources):
+    source_module(sources,'chunk_export_resource_guard','chunk_export_resource_guard.py')
+    owner=source_module(sources,'guarded_hidden_psd_browser','qa/guarded_hidden_psd_browser.py')
+    # Re-use the exact validated idle check, not the unrelated offline
+    # renderer/import closure. This one source function refers only to
+    # stdlib subprocess/re and a fail-closed need() callback.
+    path='qa/offline_editor_execution.py'
+    tree=ast.parse(sources[path],filename=str(ROOT/path))
+    found=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='fresh_idle']
+    need(len(found)==1 and not found[0].decorator_list and not found[0].args.args
+         and not found[0].args.kwonlyargs and not found[0].args.vararg and not found[0].args.kwarg)
+    env={'subprocess':subprocess,'re':re,'need':need}
+    exec(compile(ast.Module(body=found,type_ignores=[]),str(ROOT/path),'exec'),env)
+    return owner,env['fresh_idle']
+
 
 
 def sequences():
@@ -145,14 +190,8 @@ def child(owned):
     with socket.socket() as connection:
         connection.settimeout(.5)
         need(connection.connect_ex(('192.0.2.1',80)) in (errno.EPERM,errno.EACCES))
-    pins()
-    sys.path.insert(0,str(ROOT))
-    import launcher_preflight as product
-    import media_toolchain
-    import offline_media_routes
-    for module,name in ((product,'launcher_preflight.py'),(media_toolchain,'media_toolchain.py'),
-                        (offline_media_routes,'offline_media_routes.py')):
-        need(Path(module.__file__)==ROOT/name)
+    sources=pins()
+    product=product_modules(sources)
     trace=Trace(product._run);product._run=trace;notes=[]
     need(product.evaluate(notes.append,detail=True,capabilities=True) is True)
     proof=report_proof(notes,trace)
@@ -160,8 +199,10 @@ def child(owned):
     print(json.dumps(proof,sort_keys=True))
 
 
-def command(owned):
-    return ['/usr/bin/nice','-n','15',MAC,'-p',PROFILE,str(PY),'-I','-S','-B',str(ROOT/'qa/guarded_launcher_capability_actual.py'),'--child',str(owned)]
+def command(owned,binding=None):
+    binding=BOOTSTRAP_BINDING if binding is None else binding
+    need(type(binding) is tuple and len(binding)==3 and re.fullmatch('[0-9a-f]{40}',binding[0]) and all(re.fullmatch('[0-9a-f]{64}',x) for x in binding[1:]))
+    return ['/usr/bin/nice','-n','15',MAC,'-p',PROFILE,str(PY),'-I','-S','-B',str(BOOTSTRAP),'--child',*binding,str(owned)]
 
 
 def valid_proof(raw):
@@ -191,10 +232,8 @@ def parent():
          and not ROOT.stat().st_mode&0o022 and os.uname().machine=='arm64'
          and sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
          and Path(sys.executable).resolve(strict=True)==PY and sys.version_info[:3]==(3,13,3))
-    pins()
-    sys.path.insert(0,str(ROOT))
-    from qa import guarded_hidden_psd_browser as owner
-    from qa import offline_editor_execution as resource
+    sources=pins()
+    owner,fresh_idle=guard_modules(sources)
     status={'status':'notStarted','proof':None,'ownedGroupGone':True,'ownedTempMarkerAbsent':True}
     old=os.umask(0o077)
     try:
@@ -202,7 +241,7 @@ def parent():
             owned=Path(tempfile.mkdtemp(prefix='cut-capability-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
             try:
-                resource.fresh_idle();owner.checkpoint(Path(scratch),'before-start')
+                fresh_idle();owner.checkpoint(Path(scratch),'before-start')
                 with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
                     proc=subprocess.Popen(command(owned),cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,
                                           stdout=out,stderr=err,start_new_session=True)
@@ -241,6 +280,7 @@ def parent():
 
 
 if __name__=='__main__':
+    need(type(globals().get('BOOTSTRAP_BINDING')) is tuple)
     if len(sys.argv)==3 and sys.argv[1]=='--child':
         try:child(Path(sys.argv[2]))
         except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):raise SystemExit('CAPABILITY_ACTUAL_CHILD_REFUSED') from None

@@ -2,6 +2,11 @@
 import json
 from types import SimpleNamespace
 import unittest
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from qa import guarded_launcher_capability_bootstrap as boot
 from qa import guarded_launcher_capability_actual as w
 import offline_media_routes as routes
 
@@ -61,7 +66,7 @@ class WitnessPure(unittest.TestCase):
         with self.assertRaises(ValueError):w.valid_proof(json.dumps(result).encode())
 
     def test_command_no_port_network_or_user_data(self):
-        self.assertEqual(w.command(w.ROOT)[2],'15')
+        self.assertEqual(w.command(w.ROOT,('a'*40,'b'*64,'c'*64))[2],'15')
         self.assertIn('(deny network*)',w.PROFILE)
         self.assertIn('(deny file-write*)',w.PROFILE)
         self.assertIn('(deny file-read* (subpath "/Users"))',w.PROFILE)
@@ -69,6 +74,55 @@ class WitnessPure(unittest.TestCase):
         self.assertTrue(all('http' not in a and 'localhost' not in a for args in w.sequences() for a in args))
         self.assertEqual(w.environment(w.ROOT)['CUT_STUDIO_MEDIA_BIN'],str(w.FFMPEG.parent))
         self.assertEqual(set(w.EXPECTED_LABELS),set(routes.ROUTE_LABELS.values()))
+
+    def test_captured_sources_never_use_repo_import_or_bytecode(self):
+        original=list(sys.path)
+        with patch.dict(sys.modules,{},clear=False):
+            names=('media_toolchain','offline_media_routes','launcher_preflight','chunk_export_resource_guard','guarded_hidden_psd_browser')
+            for name in names:sys.modules.pop(name,None)
+            sources={}
+            for file,pin in {**w.SOURCE_PINS,**w.GUARD_PINS}.items():
+                sources[file]=w.checked_pin(w.ROOT/file,pin,capture=True)
+            product=w.product_modules(sources)
+            owner,idle=w.guard_modules(sources)
+            self.assertEqual(product.__file__,str(w.ROOT/'launcher_preflight.py'))
+            self.assertIs(owner.guard,sys.modules['chunk_export_resource_guard'])
+            self.assertEqual(idle.__code__.co_filename,str(w.ROOT/'qa/offline_editor_execution.py'))
+            self.assertEqual(sys.path,original)
+            self.assertNotIn('offline_editor_execution',sys.modules)
+            self.assertNotIn('offline_editor_smoke_plan',sys.modules)
+            # Already-loaded even valid named module is refused; no stale reuse.
+            with self.assertRaises(ValueError):w.product_modules(sources)
+
+    def test_bootstrap_exact_clean_head_and_bound_child(self):
+        head='a'*40
+        result=lambda body:SimpleNamespace(returncode=0,stdout=body,stderr=b'')
+        with patch.object(boot.subprocess,'run',side_effect=[result(head.encode()+b'\n'),result(b'')]) as run:
+            boot.clean_head(head)
+            self.assertEqual(run.call_count,2)
+            self.assertIn('core.fsmonitor=false',run.call_args_list[0].args[0])
+            self.assertEqual(run.call_args_list[1].args[0][-2:],['--porcelain=v1','--untracked-files=all'])
+        for dirty in (b' M qa/file.py\n',b'?? stale.pyc\n'):
+            with patch.object(boot.subprocess,'run',side_effect=[result(head.encode()+b'\n'),result(dirty)]):
+                with self.assertRaises(ValueError):boot.clean_head(head)
+        with patch.object(boot.subprocess,'run',return_value=result(b'b'*40+b'\n')):
+            with self.assertRaises(ValueError):boot.clean_head(head)
+        cmd=w.command(w.ROOT,(head,'b'*64,'c'*64))
+        self.assertEqual(cmd[-6:],[str(w.BOOTSTRAP),'--child',head,'b'*64,'c'*64,str(w.ROOT)])
+        with self.assertRaises(ValueError):w.command(w.ROOT,('bad','b'*64,'c'*64))
+
+    def test_no_source_file_reopened_for_execution(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder).resolve()/'module.py'
+            data=b'x=1\n';path.write_bytes(data)
+            captured=boot.capture(path,__import__('hashlib').sha256(data).hexdigest())
+            path.write_bytes(b'x=2\n')
+            self.assertEqual(captured,data)
+            with self.assertRaises(ValueError):boot.capture(path,__import__('hashlib').sha256(data).hexdigest())
+            module_name='_fixed_capability_pure_capture'
+            with patch.dict(sys.modules,{},clear=False):
+                m=w.source_module({'module.py':captured},module_name,'module.py')
+                self.assertEqual(m.x,1)
 
 
 if __name__=='__main__':unittest.main()
