@@ -68,3 +68,26 @@ shadow refusal, captured loader, pre-import and family binding, independent
 styled PNG filter parsing/refusal and font geometry/opaque color oracle (pure
 fixed font metrics, no renderer). No actual HTTP/media/renderer/browser
 has been run. Do not promote feature/MCP or claim full integration QA.
+
+## Actual combined-source pair observation
+
+The prospective pair run above was subsequently executed against exact QA
+candidate `2672b2a03db6eca897a042add7acc3651a68fae7` on the Mac, based on
+combined product `4fdac638373e6b29247ba8531889b692d95a4c92`. Session37491
+exited 0 with accepted closed evidence. The reviewed `pair` family only was
+selected; the independent `styled` family has **not** been executed on this
+combined source. No combined full regression or release is implied.
+
+Observed pair results: native asset-pair preview/export/import/reimport,
+288 registered PNG pixels and 144 stored merged RGB pixels exact, bottom-first
+wire order, re-export source planes and exact embedded smart PNG bytes all
+accepted. Five invalid export requests, four invalid imports and stale source
+were refused. Input, prior and refusal inventories were unchanged. Kernel
+loopback restriction and owned cleanup were confirmed. This is a native
+asset-pair data/HTTP witness, not project creation, save/reopen, timeline
+render, browser/Adobe host, or MCP; those fields were explicitly false.
+
+This actual result is distinct from the earlier single-feature HTTP witness
+9d93a2c and from the external psd-tools SDK witness. It is evidence for exactly
+the reviewed combined candidate and fixed synthetic pair only. No authority
+to promote full feature status, publish/deploy or repeat another proof.
