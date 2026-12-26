@@ -144,18 +144,22 @@ def embedded(block,expected,*,exact=False):
     return png
 
 
-def read(data,*,exact=False):
+def read(data,*,exact=False,allow_binary_alpha=False):
+    # New profile is opt-in to the strict exact-source caller only. Legacy
+    # identity source-copy semantics remain byte-for-byte unchanged.
+    if allow_binary_alpha is not False and (allow_binary_alpha is not True or exact is not True):raise ValueError(ERROR)
     w,h=inspect_psd(data)
     if not 1<=min(w,h)<=max(w,h)<=512 or w*h>262144:raise ValueError(ERROR)
     root=Reader(data);_,_,_,n,_,_,depth,mode=HEADER.unpack(root.take(HEADER.size))
-    if (n,depth,mode)!=(3,8,3) or root.section().remaining():raise ValueError(ERROR)
+    merged_channels=n
+    if (depth,mode)!=(8,3) or n not in ((3,4) if allow_binary_alpha else (3,)) or root.section().remaining():raise ValueError(ERROR)
     resources=root.section()
     if exact:
         from psd_icc import resource_bytes
         if not srgb() or bytes(resources.d)!=resource_bytes(srgb()):raise ValueError(ERROR)
     profile=psb_layers.profile_for(resources)
     layers=root.section();info=layers.section()
-    if not profile or info.n('h')!=1 or layers.section().remaining():raise ValueError(ERROR)
+    if not profile or info.n('h')!=(-1 if merged_channels==4 else 1) or layers.section().remaining():raise ValueError(ERROR)
     t,l,b,r,n=info.unpack('iiiiH')
     if not (0<=t<b<=h and 0<=l<r<=w and n==4):raise ValueError(ERROR)
     parts=[info.unpack('hI') for _ in range(n)]
@@ -207,7 +211,7 @@ def read(data,*,exact=False):
         if exact and any(pad):raise ValueError(ERROR)
     result=w,h,clean_name(name,'Embedded PNG'),(l,t,r,b),channels,embedded(tagged[b'lnk2'],ident,exact=exact),profile
     if exact:
-        if set(tagged)!={b'lnk2'} or root.n('H')!=0 or root.remaining()!=3*w*h:raise ValueError(ERROR)
+        if set(tagged)!={b'lnk2'} or root.n('H')!=0 or root.remaining()!=merged_channels*w*h:raise ValueError(ERROR)
         result=(*result,bytes(root.take(root.remaining())))
     return result
 

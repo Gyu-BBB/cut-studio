@@ -22,7 +22,7 @@ from srgb_still import NEUTRAL, UNSUPPORTED
 LIMIT=8*1024**2
 PNG_CAP=2*1024**2
 GATE=threading.BoundedSemaphore(1)
-ERROR='Requires one exact opaque, locally embedded sRGB PNG smart source, identity placement and no external links, effects or unsupported descriptors.'
+ERROR='Requires one exact opaque or binary-alpha locally embedded sRGB PNG smart source, zero RGB under transparent pixels, identity placement and no external links, effects or unsupported descriptors.'
 
 
 def require(ok):
@@ -75,16 +75,27 @@ def size_ok(w,h):
     return type(w) is int and type(h) is int and 1<=w<=512 and 1<=h<=512 and w*h<=262144
 
 
+def alpha_profile(rgba,w,h):
+    # Full opaque retains the original three-channel positive-count profile.
+    # Binary transparency has no partially associated RGB ambiguity. Do not
+    # disclose, restore or infer RGB hidden under transparent source pixels.
+    require(size_ok(w,h) and len(rgba)==4*w*h)
+    alpha=rgba[3::4]
+    if alpha==b"\xff"*(w*h):return 3
+    require(set(alpha)=={0,255})
+    require(not any(any(rgba[i:i+3]) for i in range(0,len(rgba),4) if rgba[i+3]==0))
+    return 4
+
 def verify_png(asset,path,w,h):
     require(size_ok(w,h))
     rgba,encoded=decode(asset,path,w,h,with_encoded=True)
-    require(32<=len(encoded)<=PNG_CAP and rgba[3::4]==b'\xff'*(w*h))
+    require(32<=len(encoded)<=PNG_CAP);alpha_profile(rgba,w,h)
     return rgba,encoded
 
 
 def write(w,h,name,png,rgba):
-    require(size_ok(w,h) and exact_label(name) and len(rgba)==4*w*h
-        and rgba[3::4]==b'\xff'*(w*h) and 32<=len(png)<=PNG_CAP)
+    require(size_ok(w,h) and exact_label(name) and 32<=len(png)<=PNG_CAP)
+    merged_channels=alpha_profile(rgba,w,h)
     profile=psd_icc.srgb();require(profile)
     ident=str(uuid.uuid4());instance=str(uuid.uuid4())
     points=(0.,0.,float(w),0.,float(w),float(h),0.,float(h))
@@ -106,25 +117,30 @@ def write(w,h,name,png,rgba):
     item+=struct.pack('>4s4sQB',b'png ',bytes(4),len(png),0)+png+text('')+struct.pack('>dB',0.,0)
     linked=struct.pack('>Q',len(item))+item
     extra=bytes(8)+label_bytes(name)+tag(b'PlLd',placed)+tag(b'SoLd',sold)
-    info=(struct.pack('>hiiiiH',1,0,0,h,w,4)+
+    info=(struct.pack('>hiiiiH',-1 if merged_channels==4 else 1,0,0,h,w,4)+
         b''.join(struct.pack('>hI',k,w*h+2) for k in (0,1,2,-1))+
         b'8BIMnorm'+bytes((255,0,8,0))+block(extra)+b''.join(bytes(2)+rgba[i::4] for i in range(4)))
     info+=bytes(len(info)%2)
     layers=block(info)+bytes(4)+tag(b'lnk2',linked)
-    result=(HEADER.pack(b'8BPS',1,bytes(6),3,h,w,8,3)+bytes(4)+block(psd_icc.resource_bytes(profile))+
-            block(layers)+bytes(2)+b''.join(rgba[i::4] for i in range(3)))
+    result=(HEADER.pack(b'8BPS',1,bytes(6),merged_channels,h,w,8,3)+bytes(4)+block(psd_icc.resource_bytes(profile))+
+            block(layers)+bytes(2)+b''.join(rgba[i::4] for i in range(merged_channels)))
     require(len(result)<=LIMIT);return result
 
 
 def verify_document(body,src):
     require(type(body) is bytes and 0<len(body)<=LIMIT)
-    w,h,name,bounds,channels,png,profile,merged=read(body,exact=True)
+    w,h,name,bounds,channels,png,profile,merged=read(body,exact=True,allow_binary_alpha=True)
     require(size_ok(w,h) and exact_label(name) and bounds==(0,0,w,h) and profile==psd_icc.srgb())
+    merged_channels=HEADER.unpack_from(body)[3]
+    # Match the claimed merge layout to cached layer first; verify against
+    # the independently decoded exact PNG before registration.
+    cached=bytes(v for pixel in zip(*(channels[k] for k in (0,1,2,-1)),strict=True) for v in pixel)
+    require(alpha_profile(cached,w,h)==merged_channels and merged==b''.join(cached[i::4] for i in range(merged_channels)))
     src.write_bytes(png)
     rgba,encoded=verify_png({'type':'image','width':w,'height':h,'hasAudio':False},src,w,h)
     require(encoded==png)
     prove(rgba,w,h,bounds,channels)
-    require(merged==b''.join(rgba[i::4] for i in range(3)))
+    require(alpha_profile(rgba,w,h)==merged_channels and merged==b''.join(rgba[i::4] for i in range(merged_channels)))
     return w,h,name
 
 

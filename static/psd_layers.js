@@ -77,7 +77,7 @@
       positionedButton.textContent=en()?'Import exact positioned PSD mask':'정밀 위치 지정 PSD 마스크 가져오기';
       positionedButton.title=en()?'Preserve authored rectangle, outside default, source alpha and opacity':'원본 마스크 영역과 바깥쪽 기본값, 소스 알파 및 불투명도를 유지합니다.';
       smartExactButton.textContent=en()?'Import exact embedded smart PNG':'정밀 내장 스마트 PNG 가져오기';
-      smartExactButton.title=en()?'Exact local opaque embedded PNG identity source, no external links':'외부 링크 없는 불투명 내장 PNG 원본';
+      smartExactButton.title=en()?'Exact local opaque or binary-alpha embedded PNG identity source, no external links':'외부 링크 없는 불투명 또는 이진 알파 내장 PNG 원본';
       smartExactExport.textContent=en()?'Export selected smart PNG source PSD':'선택한 스마트 PNG 원본 PSD 저장';
       smartExactExport.title=en()?'Export the selected linked image source, not the timeline frame':'타임라인 화면이 아닌 선택된 연결 이미지 원본을 저장합니다.';
       ordinaryButton.textContent=en()?'Import exact multilayer PSD (RAW/RLE/ZIP)':'정밀 PSD 레이어 가져오기 (RAW/RLE/ZIP)';
