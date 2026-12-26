@@ -98,3 +98,23 @@ for this application. `libx264` is part of the current default route; FFmpeg's
 [licensing guidance](https://ffmpeg.org/legal.html) requires separate scrutiny
 of enabled components and corresponding source redistribution. An independent
 verified runtime and distribution rights remain distinct acceptance work.
+
+## Installed-pair guarded diagnostic: bounded refusal (not acceptance)
+
+At exact reviewed commit `26510c1829bc6ae69b7b855650fd1505e52c8ea5`,
+the explicit installed-pair diagnostic exited 1 in approximately 0.188 s.
+The bounded result was `status=proofRefused`, `parentPhase=childExit`,
+`childExitClass=nonzero`, `childExitObservedBeforeCleanup=true`,
+`childStageEvidence={complete:false,lastChildStage:null,sequenceValid:true}`,
+and `proof=null`. The owned process group was gone and the owned temporary
+marker and directory were removed. The first child bootstrap marker was
+never reached. This locates the refusal before that marker (sandbox,
+execution or Python startup), but does not establish the precise cause.
+There is no verified actual FFmpeg route listing or 32×32 output from this
+new diagnostic.
+
+Do not repeat this Mac lane or weaken the existing Seatbelt/ownership,
+resource, source, or interpreter guards to make it pass. The earlier
+disposable Mac runner offline Homebrew installation refusal is a separate
+blocked lane; neither is an independent dependency-free Mac installation.
+The source-only capability matrix remains useful, but QA-04 remains partial.
