@@ -1,0 +1,50 @@
+name: MCP official SDK ARM64 stdio proof
+on:
+  push:
+    branches: ['feature/mcp-sdk-ci-199']
+permissions:
+  contents: read
+concurrency:
+  group: mcp-sdk-ci-199
+  cancel-in-progress: true
+jobs:
+  mcp-sdk-stdio:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/mcp-sdk-ci-199' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Provision exact official SDK wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/cut-mcp-sdk-ci-199"
+          mkdir "$stage" "$stage/home" "$stage/tmp" "$stage/wheels"
+          python3 -I -B -c 'import sys,platform; assert sys.version_info[:2]==(3,13) and platform.machine()=="arm64"'
+          python3 -I -B -m venv "$stage/venv"
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null "$stage/venv/bin/python" -I -B -m pip \
+            --isolated --disable-pip-version-check download --no-cache-dir \
+            --index-url https://pypi.org/simple --only-binary=:all: --require-hashes \
+            -r qa/mcp-sdk-arm64-ci-lock.txt --dest "$stage/wheels"
+      - name: Offline SDK installation and exact stdio protocol proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/cut-mcp-sdk-ci-199"
+          profile='(version 1)(allow default)(deny network*)'
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check \
+            install --no-index --find-links "$stage/wheels" --only-binary=:all: \
+            --require-hashes -r qa/mcp-sdk-arm64-ci-lock.txt
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check check
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" \
+            CUT_MCP_CI_PROOF=1 /usr/bin/sandbox-exec -p "$profile" \
+            "$stage/venv/bin/python" -I -B qa/mcp_sdk_ci_proof.py
