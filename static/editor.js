@@ -918,6 +918,14 @@
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
+  const assetUsage=window.CutStudioAssetUsage.mount({
+    getProject:()=>project,locale,retime:window.CutStudioRetime,
+    go:(row,fps)=>{
+      stop();select(row.clipId);setTime(row.start/fps);
+      const node=[...document.querySelectorAll('.tl-clip')].find(n=>n.dataset.clipId===row.clipId);
+      node?.scrollIntoView({block:'nearest',inline:'nearest'});node?.focus({preventScroll:true});
+    }
+  });
   const approvedAttach=$('attach-approved-video');
   const approvedText=(kr,en)=>locale()==='en-US'?en:kr;
   const approvedDialog=$('attach-approved-dialog');
@@ -1163,7 +1171,7 @@
   void recoverProxyBatch();
   function renderAssets(){
     const root=$('asset-list');if(!root)return;root.replaceChildren();
-    const shown=visibleAssets();refreshProxyBatch();
+    const shown=visibleAssets(),usage=assetUsage.build();assetUsage.refresh(usage);refreshProxyBatch();
     if(!shown.length){
       root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
     }
@@ -1200,7 +1208,7 @@
           card.append(pick);
         }
       }
-      root.append(card);
+      card.append(assetUsage.button(a,usage));root.append(card);
     }
   }
   let sourceSession=null;

@@ -505,3 +505,13 @@
 .paint-curve-points{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 9px;min-width:0;border:1px solid var(--border,#393440)}
 .paint-curve-points legend,.paint-curve-points p{font-size:11px}
 .paint-curve-points p{flex-basis:100%}
+
+/* Asset usage navigation: local list only, no preview or render dependency. */
+.asset-usage-open{grid-column:1/-1;justify-self:end;font-size:10px;min-height:22px;padding:1px 7px}
+.asset-usage-dialog{width:min(660px,94vw);max-height:85vh}
+.asset-usage-body{padding:12px;overflow:auto;max-height:70vh}
+.asset-usage-count,.asset-usage-status{margin:0 0 8px;color:var(--muted)}
+.asset-usage-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.asset-usage-row{display:grid;gap:4px;padding:8px;border:1px solid var(--line,#41434e);border-radius:5px;overflow-wrap:anywhere}
+.asset-usage-row span{font-size:11px}.asset-usage-clip-id{font-family:var(--mono)}
+.asset-usage-row button{justify-self:start}
