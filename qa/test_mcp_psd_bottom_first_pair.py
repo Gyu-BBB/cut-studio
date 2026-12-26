@@ -73,6 +73,36 @@ class Pair(unittest.TestCase):
         self.inp.chmod(0o600);self.inp.unlink();self.inp.symlink_to(self.root/'base.png')
         with self.assertRaises(ReadFault):store.export(TOKEN,confirmation)
         self.assertEqual(list(self.out.iterdir()),[self.prior]);self.assertEqual(self.prior.read_bytes(),b'prior')
+    def test_concurrent_replacement_and_uncertain_creation_consumed(self):
+        confirmation=self.preview()['confirmationDigest']
+        original_open=os.open;original_fsync=os.fsync
+        for n,stage in enumerate(('afterOpenRegular','afterOpenSymlink','afterFsync','fsyncFailure'),1):
+            ident=str(n)*32;name=ident+'.psd';target=self.out/name;retained=self.out/(ident+'.retained')
+            store=self.export(confirmation)
+            def replacement():
+                target.rename(retained)
+                if stage=='afterOpenSymlink':target.symlink_to(self.prior)
+                else:target.write_bytes(b'replacement')
+            def opened(*args,**kwargs):
+                handle=original_open(*args,**kwargs)
+                if args[0]==name and args[1]&os.O_EXCL and stage.startswith('afterOpen'):
+                    assert args[1]&os.O_NONBLOCK and args[1]&os.O_NOFOLLOW
+                    replacement()
+                return handle
+            def synced(fd):
+                if stage=='fsyncFailure':raise OSError('test failure')
+                original_fsync(fd)
+                if stage=='afterFsync':replacement()
+            with self.subTest(stage=stage),patch.object(s,'uuid4',return_value=SimpleNamespace(hex=ident)),patch.object(s.os,'open',side_effect=opened),patch.object(s.os,'fsync',side_effect=synced),patch.object(s.os,'unlink',side_effect=AssertionError('unsafe unlink')):
+                with self.assertRaisesRegex(ReadFault,'PUBLICATION_UNCERTAIN'):store.export(TOKEN,confirmation)
+                with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):store.export(TOKEN,confirmation)
+            if stage=='afterOpenSymlink':self.assertTrue(target.is_symlink());self.assertEqual(target.read_bytes(),b'prior')
+            elif stage!='fsyncFailure':self.assertEqual(target.read_bytes(),b'replacement')
+            else:self.assertTrue(target.exists())
+            if stage.startswith('afterOpen'):self.assertEqual(retained.read_bytes(),b'')
+            if stage=='afterFsync':self.assertEqual(native.read(retained.read_bytes())[0:2],(W,H))
+            self.assertEqual(self.prior.read_bytes(),b'prior');self.assertEqual(self.inp.read_bytes(),self.raw)
+
     def test_bad_pair_refused_before_publish(self):
         for v in ({**self.value,'width':513},{**self.value,'smartTop':1},{**self.value,'extra':'path'},
                   {**self.value,'top':{'name':'Private base','pngBase64':self.value['top']['pngBase64']}},
