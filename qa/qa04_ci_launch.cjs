@@ -1,5 +1,7 @@
 // Only staged as the historical assertion scripts' launch adapter by hosted proof.
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process'),assert=require('node:assert/strict'),net=require('node:net');
+const {SessionRegistry}=require('./qa04_ci_sessions.cjs');
+const sessions=new SessionRegistry();
 const stage=process.env.QA04_FIXED_STAGE,app=process.env.QA04_FIXED_APP;
 assert.ok(stage&&app&&path.dirname(app)===stage&&path.basename(app)==='Cut Studio Offline');
 assert.equal(process.env.CUT_STUDIO_QA_LOOPBACK_ONLY,'1');
@@ -24,7 +26,7 @@ function boundedExit(proc,send){return new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>{reject(Error('owned child exit not verified'));},6000);
  proc.once('exit',()=>{clearTimeout(timer);resolve();});if(send)proc.kill(send);
 });}
-async function launch(){
+async function launchOne(){
  await denied();const n=ports[script][counter++];assert.ok(n);
  const home=fs.mkdtempSync(path.join(stage,'browser-home-'));fs.chmodSync(home,0o700);
  const python=process.env.PYTHON,media=path.dirname(process.env.FFMPEG);
@@ -32,16 +34,16 @@ async function launch(){
  const env={...process.env,HOME:home,CFFIXED_USER_HOME:home,PYTHONDONTWRITEBYTECODE:'1',PYTHONPATH:''};
  const server=spawn(launchFile,['--offline-workspace',String(n),python,media],{cwd:app,env,stdio:['ignore','pipe','pipe']});
  let browser,store,logs='',errBytes=0;let external=0;const errors=[];
- const cleanup=async()=>{
+ const cleanup=sessions.own(async()=>{
    let failure=null;
-   if(browser){const child=browser.process();try{await Promise.race([browser.close(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Chrome close timeout')),6000))]);if(child)await boundedExit(child,null);}catch(e){failure=e;}}
+   if(browser){const child=browser.process();try{let timer;try{await Promise.race([browser.close(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Chrome close timeout')),6000);})]);}finally{clearTimeout(timer);}if(child)await boundedExit(child,null);}catch(e){failure=e;}}
    try{await boundedExit(server,'SIGINT');}catch(e){failure=failure||e;}
    if(failure)throw failure;
    assert.equal(external,0);assert.ok(errBytes<65536);
    // The isolated CI runner owns these stores; do not recursively delete or
    // inspect anything outside the exact child-owned store. Runner disposal
    // removes them after all owned processes are confirmed exited.
- };
+ });
  try{
   const info=await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(Error('own server startup timeout')),20000);
@@ -67,6 +69,15 @@ async function launch(){
   p.on('request',r=>{const u=new URL(r.url());if(u.origin===origin||u.protocol==='data:'||u.href==='about:blank')return r.continue();external++;return r.abort('blockedbyclient');});
   p.on('pageerror',()=>errors.push('pageerror'));p.on('dialog',d=>d.accept());await p.setViewport({width:1480,height:920});
   return {page:p,info,cleanup,errors,store,emptyStart:true};
- }catch(e){await cleanup();throw e;}
+ }catch(e){throw e;}
 }
-module.exports={launch};
+// The exact exchange witness starts two sessions before entering its finally.
+// Any later launch failure drains this registry, including earlier sessions.
+async function launch(){return sessions.launch(()=>launchOne());}
+async function finish(ok){
+ try{await sessions.drain();if(ok===true){console.log('QA04_OWNED_SESSIONS_DRAINED');return;}}
+ catch(_){console.error('QA04 session cleanup unverified');}
+ if(ok!==true)console.error('QA04 witness failed');
+ process.exitCode=1;
+}
+module.exports={launch,finish};

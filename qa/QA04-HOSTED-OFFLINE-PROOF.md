@@ -39,13 +39,20 @@ The actual source-only package is built from the pushed committed tree,
 checked, installed to a new path, and launched with its explicit
 `--offline-workspace` command and the verified local media pair. Four distinct
 fixed non-live ports 23160-23163 are bound exclusively by the app. New
-browser profiles, app stores and homes are private. The three historical
-assertion scripts are byte-exact; their old shared launch helper is **not**
-executed. A new adapter limits page requests to the exact own origin, verifies
+browser profiles, app stores and homes are private. The three original historical assertion scripts are copied byte-exact and
+preserved separately. Their executable derivatives replace only one exact,
+hash-pinned terminal catch with a session-drain success/failure wrapper. All
+preceding assertion bytes are unchanged and derivative SHA256 is fixed. The
+old shared launch helper is **not** executed. A new adapter limits page requests to the exact own origin, verifies
 own launcher/store identity and initial empty project list, retains Chrome's
-native sandbox, and confirms its Chrome and server child exits. Abort if
-cleanup is not verified. No global deletion or process enumeration/kill;
-the disposable runner disposes scratch outputs at job end.
+native sandbox, and confirms its Chrome and server child exits. The idempotent session
+registry drains earlier contexts if a second launch or a fixture fails before
+the witness finally. The parent retains its exact direct leader with WNOWAIT,
+observes PID/UID/start-time and ancestry, verifies group and observed escaping
+children, and signals only known session/child identities on failure. Final
+marker absence is an additional orphan check, never a kill selector. Abort if
+cleanup is unverified; VM disposal is not a verified cleanup receipt. No
+global deletion or kill. The disposable runner disposes scratch outputs.
 
 Actual work witnesses: local effect preset, two cuts, save/reopen, decoded
 60-frame H.264/AAC and independent 421/733Hz samples; transparent PNG/PSD

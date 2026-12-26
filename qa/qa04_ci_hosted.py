@@ -1,10 +1,18 @@
 """Disposable GitHub-hosted QA04 only; no installation or execution on a user Mac."""
 import hashlib, json, os, pathlib, platform, re, selectors, signal, socket, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+# Isolated startup ignores script path; import only the exact sibling source.
+import importlib.util
+own_path=pathlib.Path(__file__).resolve().with_name('qa04_ci_ownership.py')
+if hashlib.sha256(own_path.read_bytes()).hexdigest()!="46a26621b9577a4ef2a6cc8aaa2bc1643edaca77fd0fb1c9525e46ca681166c5":raise RuntimeError('ownership source pin')
+own_spec=importlib.util.spec_from_file_location('qa04_ci_ownership',own_path);own=importlib.util.module_from_spec(own_spec);own_spec.loader.exec_module(own)
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[1]
 DEPS=ROOT/'qa/qa04-ci-deps'
 PINS={'package.json':'3030dbfbc89651d28304bebbf99d88291f6d66e824f2b5627c40d4d2c43b8fc8','package-lock.json':'054ada86ab5ac6bfa7e7125bc28ddb4b42a45b9c97cf43c0cb3c378d8bb51ee2','homebrew-bottle-lock.json':'ad7e552522f427dd0ae720720086e8e0e46475357eccefd3b2eaa72397b9ff5b','formula-source-receipt.json':'a36041b6117f62703a5ac0297efe7f207aa61c8441d273fc210b4e928658f690'}
 WITNESSES={'benchmark_edit_workflow.cjs':'b70d92abd5996869ba808355961c02b8b7bc866f2895d8b7e5bff84b4b9e3c0e','test_offline_transparent_psd_browser.cjs':'3938b5490332ea4d9bf4d04826164166e240d1f00213008d54263186a15455c2','test_project_package_browser.cjs':'82ad2183fd80f2852f872adc194377172ddf9681b433ea1063b0bee6bdab8774'}
+TERMINALS={'benchmark_edit_workflow.cjs': b'})().catch(e=>{console.error(e);process.exitCode=1;});\n', 'test_offline_transparent_psd_browser.cjs': b'})().catch(e=>{console.error(e);process.exitCode=1;});\n', 'test_project_package_browser.cjs': b'})().catch(e=>{console.error(e);process.exitCode=1});\n'}
+FINISH=b"})().then(()=>require('./test_audio_meter_browser.cjs').finish(true),()=>require('./test_audio_meter_browser.cjs').finish(false));\n"
+DERIVED_PINS={'benchmark_edit_workflow.cjs': '8fdcf41e8ff2e0a3fbaea47ada715e28a750caa54b75f1fd60c6a606e76085c9', 'test_offline_transparent_psd_browser.cjs': 'dd9602a944e333d40d2042ca3f30b52d654a5174ce90cb4b27a8b40563003007', 'test_project_package_browser.cjs': 'c8ca5a6911142fad5d0d9b0a03e245df2d4266d796294319069cfd0e26be9a8f'}
 POLICY='''(version 1)
 (allow default)
 (deny network*)
@@ -22,27 +30,46 @@ def exact(p,digest):
     need(p.is_file() and not p.is_symlink() and p.stat().st_size<=262144,'source file boundary');b=p.read_bytes();need(sha(b)==digest,'source pin');return b
 def hosted():
     e=os.environ
-    need(e.get('GITHUB_ACTIONS')=='true' and e.get('RUNNER_ENVIRONMENT')=='github-hosted' and e.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and e.get('GITHUB_REF')=='refs/heads/feature/qa04-ci-offline-199' and e.get('GITHUB_EVENT_NAME')=='push' and platform.system()=='Darwin' and platform.machine()=='arm64' and platform.mac_ver()[0].split('.')[0]=='26' and sys.version_info[:3]==(3,13,17),'hosted environment');return P(e['RUNNER_TEMP']).resolve(strict=True)
+    need(e.get('GITHUB_ACTIONS')=='true' and e.get('RUNNER_ENVIRONMENT')=='github-hosted' and e.get('GITHUB_REPOSITORY')=='Gyu-BBB/cut-studio' and e.get('GITHUB_REF')=='refs/heads/feature/qa04-ci-offline-199' and e.get('GITHUB_EVENT_NAME')=='push' and platform.system()=='Darwin' and platform.machine()=='arm64' and platform.mac_ver()[0].split('.')[0]=='26' and sys.version_info[:3]==(3,13,17) and sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode and not sys.flags.optimize,'hosted environment');return P(e['RUNNER_TEMP']).resolve(strict=True)
+def derived(name,source):
+    need(name in WITNESSES and sha(source)==WITNESSES[name],'witness source pin')
+    t=TERMINALS[name];need(source.endswith(t) and source.count(t)==1,'witness terminal pin')
+    result=source[:-len(t)]+FINISH
+    need(sha(result)==DERIVED_PINS[name],'executable witness pin')
+    return result
+
 def run(args,env,cwd,seconds=60,cap=1048576):
-    """Bound output before printing; only kill own session if still leader."""
+    """Bound output and confirm observed descendants; CI teardown isn't a cleanup receipt."""
     p=subprocess.Popen([str(x) for x in args],env=env,cwd=cwd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
-    total=0; out=bytearray(); deadline=time.monotonic()+seconds
+    owner=own.Ownership(p.pid,os.geteuid());total=0;out=bytearray();deadline=time.monotonic()+seconds;clean=False;cleanup_attempted=False
     try:
+        need(os.getpgid(p.pid)==p.pid and os.getsid(p.pid)==p.pid,'owned group unconfirmed');owner.confirm(own.process_rows());next_sample=0
         with selectors.DefaultSelector() as sel:
             for f in (p.stdout,p.stderr):sel.register(f,selectors.EVENT_READ)
-            while sel.get_map():
-                need(time.monotonic()<deadline,'command timeout')
-                for key,_ in sel.select(.2):
-                    b=os.read(key.fd,8192)
-                    if not b:sel.unregister(key.fileobj);continue
-                    total+=len(b);need(total<=cap,'command output cap')
-                    if key.fileobj is p.stdout:out.extend(b)
-        need(p.wait(timeout=max(.1,deadline-time.monotonic()))==0,'command failed')
+            while sel.get_map() or own.peek(p) is None:
+                now=time.monotonic();need(now<deadline,'command timeout')
+                if now>=next_sample:owner.observe(own.process_rows());next_sample=now+.2
+                for key,_ in sel.select(.1):
+                    data=os.read(key.fd,8192)
+                    if not data:sel.unregister(key.fileobj);continue
+                    total+=len(data);need(total<=cap,'command output cap')
+                    if key.fileobj is p.stdout:out.extend(data)
+        rc=own.peek(p);need(not owner.remaining(own.process_rows()),'owned descendants remained after exit');need(rc==0,'command failed')
+        cleanup_attempted=True;clean=own.cleanup_owned(p,owner);need(clean,'owned cleanup unverified')
         return bytes(out)
     finally:
-        if p.poll() is None:
-            need(os.getpgid(p.pid)==p.pid and os.getsid(p.pid)==p.pid,'owned session lost');os.killpg(p.pid,signal.SIGKILL);p.wait(timeout=3)
-        p.stdout.close();p.stderr.close()
+        try:
+            if not clean and not cleanup_attempted:
+                cleanup_attempted=True
+                need(own.cleanup_owned(p,owner),'owned cleanup unverified; VM disposal only')
+        finally:p.stdout.close();p.stderr.close()
+
+def marker_absent(stage):
+    # Final orphan check of the freshly allocated stage only. Never print
+    # arguments or signal a process by a path match.
+    row=subprocess.run(['/bin/ps','-axww','-o','pid=,args='],capture_output=True,check=True,timeout=3,env={'PATH':'/usr/bin:/bin','LC_ALL':'C'})
+    need(len(row.stdout)<=2097152,'owned marker sample cap')
+    return not any(str(stage).encode() in line.split(None,1)[-1] for line in row.stdout.splitlines())
 
 def locked():
     for name,h in PINS.items():exact(DEPS/name,h)
@@ -118,20 +145,22 @@ def main():
     for args in (['build',bundle],['check',bundle],['install',bundle,app]):
         r=json.loads(offline([sys.executable,'-B',src,*args],ROOT));need(r['bundledRuntime'] is False and r['revision']==os.environ['GITHUB_SHA'],'archive revision')
     need(not (app/'data').exists(),'installed app not empty')
-    tests=stage/'tests';tests.mkdir(mode=0o700)
-    for n,h in WITNESSES.items():(tests/n).write_bytes(exact(ROOT/'qa'/n,h))
+    tests=stage/'tests';tests.mkdir(mode=0o700);originals=tests/'original';originals.mkdir(mode=0o700)
+    for n,h in WITNESSES.items():
+        source=exact(ROOT/'qa'/n,h);(originals/n).write_bytes(source);(tests/n).write_bytes(derived(n,source))
     (tests/'test_audio_meter_browser.cjs').write_bytes((ROOT/'qa/qa04_ci_launch.cjs').read_bytes())
+    (tests/'qa04_ci_sessions.cjs').write_bytes((ROOT/'qa/qa04_ci_sessions.cjs').read_bytes())
     env.update({'QA04_FIXED_STAGE':str(stage),'QA04_FIXED_APP':str(app),'CUT_STUDIO_PUPPETEER':str(np/'node_modules/puppeteer-core'),'PYTHON':sys.executable,'CHROME_PATH':str(CHROME),'FFMPEG':str(media/'ffmpeg'),'FFPROBE':str(media/'ffprobe'),'CUT_STUDIO_QA_LOOPBACK_ONLY':'1','CUT_BENCH_REPEATS':'1'})
     for name in WITNESSES:
         # The inherited exchange assertion hardcodes /opt/homebrew/bin/ffmpeg.
         # Verify it is exactly the same selected executable, never silently substitute.
         need(P('/opt/homebrew/bin/ffmpeg').resolve(strict=True)==media/'ffmpeg','fixture media mismatch')
-        offline([node,tests/name],app,120);print('QA04_WORKFLOW_PASS '+name,flush=True)
+        body=offline([node,tests/name],app,120);need(body.splitlines().count(b'QA04_OWNED_SESSIONS_DRAINED')==1 and marker_absent(stage),'witness cleanup receipt');print('QA04_WORKFLOW_PASS '+name,flush=True)
     need(not (app/'data').exists(),'unexpected ordinary data')
     print(json.dumps({'schema':'cut-studio.qa04-hosted-source-proof.v1','sourceArchiveSha256':hashlib.sha256(bundle.read_bytes()).hexdigest(),'threeWorkflows':True,'runtimeBundled':False,'redistributionVerified':False,'qa04Completed':False},sort_keys=True))
 if __name__=='__main__':
     try:
         if sys.argv[1:]==['--netprobe']:netprobe()
         else:main()
-    except (Refuse,OSError,ValueError,KeyError,subprocess.SubprocessError,TimeoutError) as e:
+    except (Refuse,OSError,ValueError,KeyError,subprocess.SubprocessError,TimeoutError,own.OwnershipError) as e:
         print('QA04 proof refused: '+(str(e) if isinstance(e,Refuse) else type(e).__name__),file=sys.stderr);sys.exit(1)
