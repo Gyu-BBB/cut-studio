@@ -48,3 +48,29 @@ Fresh guard and independent review are required before the one actual attempt.
 Any failure/guard denial stops without retry. No real browser/keyboard/locale,
 UI undo/redo, host, MCP, audio output or complete QA claim. Actual overall
 acceptance is conditional on all stages and verified owned cleanup.
+
+## Actual isolated native receipt
+
+The single approved fresh guarded session 1773 ran exact reviewed witness
+799a1d87b4629655a470a99be1030ddad15bea18, exit 0, status passed,
+fixtureExit 0, every closed stage accepted in order, no guard denial or HTTP
+mismatch. The actual exact SHA-pinned Node product planner consumed the
+actual native registered data from three fixed synthetic sources. At 30 fps
+two explicitly selected clips and one automatically included reciprocal
+linked audio peer moved by six frames (three clips total); linked source
+windows, unaffected clips and other project fields stayed exact. Actual
+native save/reopen and explicit restore/recompute/replay passed. All twelve
+invalid planner cases refused with unchanged inventory; the separate prior
+project and source bytes remained unchanged.
+
+All three one-frame native PNG outputs passed the independent 48 center
+RGBA-sample oracle: clear at frame 3, dominant red at moved video frame 9,
+dominant green at moved still frame 17. Kernel loopback controls and
+owned-server cleanup passed; ownedGroupGone, ownedTempMarkerAbsent and
+ownedTempRemoved were all true. No output was shared.
+
+No actual browser, UI apply/undo/redo, keyboard or bilingual UI, audio
+output, full-frame parity, Kdenlive host, MCP or complete QA was verified.
+This is actual bounded data-planner and native persistence/output evidence,
+not general timeline selection, persistent grouping (KDL-CUT-03), real UI
+undo, or all KDL-CUT-01/02 acceptance. No additional run was made.
