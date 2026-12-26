@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path('/private/tmp/cut-psd-external-ci-199')
 MANIFEST='6ab70731146ca75ea9c1398fea8c83c31607d46ba8aff9afc5f080ce92cd3810'
 RUNTIME={
- '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),
+ '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),
  '/opt/homebrew/bin/ffmpeg':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffmpeg','48cc76fa936aec61e6459da4366ad8d99da34e4a7f98be66ff5a9130d8ab366f'),
  '/opt/homebrew/bin/ffprobe':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffprobe','28c9fe73413260e2ea4eba2e7ab58f80dcc2e81c5f6f85477bc74c17904b9865'),
  '/usr/bin/sandbox-exec':('/usr/bin/sandbox-exec','5979d92a67df6cd1a8e3d3ffdcbc8d98107a049b52012ad96cc6aa1e8525d350'),
