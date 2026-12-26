@@ -7775,6 +7775,22 @@ def create_server(
         allow_color_controls_copy,
     )) > 1:
         raise TypeError('Choose one isolated opt-in mode')
+    if allow_premiere_copy_capture:
+        from mcp_approved_premiere_copy_capture import ApprovedPremiereCopyCaptureStore
+        if not isinstance(store,ApprovedPremiereCopyCaptureStore):raise TypeError('Explicit operator approval required')
+        # This exact staged pair approval never permits ordinary project
+        # reads. Return the sole tool before the shared server/decorators.
+        server=ScopedToolServer('Cut Studio Approved Premiere Before-Edit Capture Checkpoint',
+            instructions='Read one exact operator-staged synthetic capture pair; metadata check booleans only. No ordinary projects, media, paths, host identity, edit authorization or writes.')
+        safety=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+
+        @server.tool(annotations=safety)
+        def get_approved_premiere_copy_capture_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereCopyCapturePreflight:
+            """Compare two approved fixed synthetic before-edit capture metadata documents; never verify copy identity, host, media or authorize an edit."""
+            try:return store.get_approved_premiere_copy_capture_preflight(approval_id)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+        return server
+
     server=ScopedToolServer(
         'Cut Studio Approved Directional Blur Copy' if allow_directional_blur_copy else
         'Cut Studio Approved Static Grain Copy' if allow_static_grain_copy else
@@ -8825,16 +8841,6 @@ def create_server(
         def get_approved_premiere_preset_reference(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremierePresetReference:
             """Compare recorded fields in one exact approved pair of tiny presets; aggregate counts only, not whole equivalence or effect application."""
             try:return store.get_approved_premiere_preset_reference(approval_id)
-            except ReadFault as exc:raise ToolError(str(exc)) from None
-
-    if allow_premiere_copy_capture:
-        from mcp_approved_premiere_copy_capture import ApprovedPremiereCopyCaptureStore
-        if not isinstance(store,ApprovedPremiereCopyCaptureStore):raise TypeError('Explicit operator approval required')
-
-        @server.tool(annotations=safety)
-        def get_approved_premiere_copy_capture_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedPremiereCopyCapturePreflight:
-            """Compare two approved fixed synthetic before-edit capture metadata documents; never verify copy identity, host, media or authorize an edit."""
-            try:return store.get_approved_premiere_copy_capture_preflight(approval_id)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_atn_posterize:

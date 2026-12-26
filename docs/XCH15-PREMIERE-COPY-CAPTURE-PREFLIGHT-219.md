@@ -35,3 +35,11 @@ feature index pending appropriate future host/SDK evidence. PST-04
 manual native opacity handoff exists but native .prfpset generation
 has no verified on-disk serialization/mapping contract, so no new
 preset writer or redundant static route was added.
+
+The exact capture approval uses a dedicated early-return server branch
+before shared ordinary project tool registration. Only the one capture
+checkpoint is registered; list_projects, get_timeline and every other
+ordinary tool are unavailable in this mode even though the stage boundary
+inherits the normal store. A pure AST/control-flow regression and an
+executed synthetic recorder (no MCP SDK) confirm the sole tool, exact
+read-only flags, fixed instructions and wrong-store refusal.
