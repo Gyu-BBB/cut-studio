@@ -79,3 +79,14 @@ class CombinedStatic(unittest.TestCase):
         block=source.split("if self.path=='/api/exchange/mlt-elementary/preview':",1)[1].split('if self.path==',1)[0]
         self.assertIn('mlt.stream_probe(path,FFPROBE,deadline)',block)
         self.assertIn('mlt.packet_probe(path,FFPROBE,deadline)',block)
+
+    def test_explicit_native_premiere_draft_route_and_ui_union(self):
+        source=(ROOT/'server.py').read_text();tree_=ast.parse(source)
+        assignment=named_assignment(tree_,'UI_ASSETS')
+        self.assertIn('premiere-declared-draft.js',ast.literal_eval(assignment))
+        for path in ('/api/exchange/premiere-declared-clock/preview','/api/exchange/premiere-declared-clock/native-draft-describe','/api/exchange/premiere-declared-clock/native-draft-preview','/api/exchange/premiere-declared-clock/native-draft-confirm'):
+            self.assertEqual(source.count("'"+path+"'"),1,path)
+        self.assertEqual((ROOT/'static/index.html').read_text().count('src="/premiere-declared-draft.js"'),1)
+        exchange=(ROOT/'static/exchange.js').read_text()
+        self.assertEqual(exchange.count('CutStudioPremiereDeclaredDraft?.mount('),1)
+        self.assertIn("confirmed=self.path.endswith('-confirm')",source)

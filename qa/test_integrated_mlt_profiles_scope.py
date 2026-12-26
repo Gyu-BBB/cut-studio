@@ -26,6 +26,6 @@ class ProfileScope(unittest.TestCase):
             'mlt_elementary_import.py':'ac647917b08cdc5283f7edc51a30317c751174b645edac639eb4e983e521d8af',
             'mlt_elementary_export.py':'619ae7b381465bedd811d3783a3682a28f22de049cdc5d530be23137aa008132',
             'mcp_mlt_elementary_plan.py':'804b9ee69d44bd58a7ed195c41161dce5bdd42aca0e01cc89590d7e2b79773db',
-            'static/exchange.js':'1807764ab20e2356aaee281d87e6596ce34211ae2877f7053830ca64324d3ac4',
+            'static/exchange.js':'f95ebdebc4a0a1f35c5bcb861eea49ec7e3fd72294400f92f24633c455657473',
         }.items():
             self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(),digest,path)
