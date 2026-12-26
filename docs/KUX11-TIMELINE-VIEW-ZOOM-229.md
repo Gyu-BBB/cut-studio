@@ -13,6 +13,20 @@ only to the focused range input, no global shortcut or IME handling; no zoom
 during clip drag, ruler scrub or modal. Status/ARIA gives actual scale and
 tool hints; selection button disabled without selected primary clip.
 
+Overview safety: below one CSS pixel per sequence frame, clips are exact
+subpixel-width visual spans (no artificially enlarged minimum widths), never
+interactive/focusable clip hitboxes; marker symbols are noninteractive visual
+lines. Track/ruler seeks remain available, with selection preserved on
+overview lane seeks. Direct timeline asset drop and clip move/trim are blocked.
+At detail scale, a clip must be at least 24 CSS pixels wide to leave distinct
+native 7px trim handles and a body. Narrow detail clips have true width,
+no pointer or trim hitboxes, and retain deliberate tab/Enter selection using
+stable identity. Existing precise inspector/keyboard commands still operate
+on consciously selected native clips; zoom alone never changes selection.
+Visible KR/EN mode indicator and aria-live announcement distinguish overview,
+short-clip keyboard state and detail. Subpixel visuals may not be physically
+visible at extreme fit; no false clickable area is drawn.
+
 All viewport math is deterministic and separate from project time,
 clip geometry, markers, selection, undo/dirty/revision, storage and media
 files. Existing timeline renderer reused with bounded adaptive ruler density

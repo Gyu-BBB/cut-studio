@@ -48,6 +48,19 @@ test('invalid input and clamp physical edges honestly',()=>{
   assert.equal(Z.clampScroll(-1,1500,800),0);assert.equal(Z.clampScroll(1000,1500,800),700);
   assert.equal(Z.scale(.001),.05);assert.equal(Z.scale(999),200);
 });
+test('low-scale fit never invents clip hitboxes; detail needs pixel/frame and body between trim edges',()=>{
+  const whole=Z.fit({width:800,header:136,scroll:0},0,600);
+  assert.ok(Z.overview(whole.zoom,30));
+  const short=Z.interaction(whole.zoom,30,1/30);
+  near(short.width,whole.zoom/30);assert.equal(short.pointer,false);assert.equal(short.keyboard,false);
+  const long=Z.interaction(whole.zoom,30,100);
+  assert.ok(long.width>=24);assert.equal(long.pointer,false);assert.equal(long.keyboard,false);
+  assert.deepEqual(Z.interaction(30,30,1/30),{width:1,pointer:false,keyboard:true});
+  const narrow=Z.interaction(72,30,.1);near(narrow.width,7.2);assert.equal(narrow.keyboard,true);assert.equal(narrow.pointer,false);
+  assert.deepEqual(Z.interaction(60,30,.4),{width:24,pointer:true,keyboard:true});
+  assert.equal(Z.overview(59.99,60),true);assert.equal(Z.overview(60,60),false);
+  assert.equal(Z.interaction(30,30,1801).pointer,false);
+});
 test('static wiring preserves actual scale value, existing rendering, narrow wheel and keyboard scope',()=>{
   const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8'),html=read('static/index.html'),editor=read('static/editor.js'),server=read('server.py');
   assert.match(html,/id="timeline-zoom" min="0\.05" max="200" value="72" step="0\.01"/);
@@ -59,4 +72,12 @@ test('static wiring preserves actual scale value, existing rendering, narrow whe
   assert.ok(editor.includes("!drag&&!timelineScrubbing&&!document.querySelector('dialog[open]')"));
   assert.ok(editor.includes("if(ev.isComposing||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey||!zoomAllowed())return"));
   assert.ok(editor.includes('cancelWheelZoom();zoomExtentAnchor=0'));
+  assert.ok(editor.includes("if(!hit.keyboard)"));
+  assert.ok(editor.includes("bar.style.width=hit.width+'px'"));
+  assert.ok(editor.includes("if(hit.pointer)clip.append"));
+  assert.ok(editor.includes("!timelineZoom.interaction(zoom,project.fps,c.duration).pointer"));
+  assert.ok(editor.includes("if(overview){ev.dataTransfer.dropEffect='none'"));
+  assert.doesNotMatch(editor,/clip\.style\.width=Math\.max\(9,c\.duration\*zoom\)/);
+  assert.ok(read('static/styles.css').includes('.tl-clip.tl-keyboard-only{pointer-events:none;min-width:0;padding:0;border:0'));
+  assert.ok(read('static/styles.css').includes('.tl-overview-clip{position:absolute'));
 });
