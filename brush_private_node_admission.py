@@ -188,11 +188,11 @@ def archive_member(raw):
                     need(item.size==0 and not item.linkname and item.type==tarfile.DIRTYPE and not item.mode&0o7022)
                     kind='dir'
                 elif item.issym():
-                    # Exact signed distribution contains a known corepack declaration
-                    # at 0755. Inert links are never followed/extracted; recognize
-                    # only these two exact modes for the same three known names
-                    # and exact existing regular relative targets.
-                    need(item.type==tarfile.SYMTYPE and item.size==0 and item.mode in (0o755,0o777) and name in INERT_LINKS and item.linkname==INERT_LINKS[name])
+                    # Exact signed distribution diagnosis observed corepack at
+                    # 0755 only. The other two declarations remain 0777.
+                    # Inert links are never followed or extracted.
+                    mode_ok=item.mode==0o777 or (name==PREFIX+'/bin/corepack' and item.mode==0o755)
+                    need(item.type==tarfile.SYMTYPE and item.size==0 and mode_ok and name in INERT_LINKS and item.linkname==INERT_LINKS[name])
                     kind='inert-link'
                 else:
                     need(item.type in (tarfile.REGTYPE,tarfile.AREGTYPE) and not item.linkname and not item.mode&0o7022

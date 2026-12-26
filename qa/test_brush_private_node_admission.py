@@ -59,11 +59,13 @@ class Static(unittest.TestCase):
             parts=absolute.split('/')
             parents=[('/'.join(parts[:i]),tarfile.DIRTYPE,b'',0o755,'') for i in range(2,len(parts))]
             regular=(absolute,tarfile.REGTYPE,b'inert',0o644,'')
-            for mode in (0o755,0o777):
+            corepack=name==a.PREFIX+'/bin/corepack'
+            for mode in ((0o755,0o777) if corepack else (0o777,)):
                 link=(name,tarfile.SYMTYPE,b'',mode,target)
                 with self.subTest(name=name,mode=mode):
                     self.assertEqual(a.archive_member(authored(extra=[*parents,regular,link]))['inertLinkDeclarations'],1)
-            for mode in (0o700,0o644,0o775,0o757,0o7777,0o4755,0o2755,0o1755):
+            refused=(0o700,0o644,0o775,0o757,0o7777,0o4755,0o2755,0o1755)+(() if corepack else (0o755,))
+            for mode in refused:
                 with self.subTest(name=name,mode=mode),self.assertRaises(ValueError):
                     a.archive_member(authored(extra=[*parents,regular,(name,tarfile.SYMTYPE,b'',mode,target)]))
             for n,t in ((name,target+'/other'),(name,'/etc/passwd'),(name+'-other',target)):
