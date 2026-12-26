@@ -15,11 +15,8 @@ import sys
 # Allow direct invocation from repository root as well as python -m qa...
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from premiere_cut_import import EXCLUSIONS,SCHEMA,TICKS,parse
+from premiere_host_capture import FPS,SIZE,STEP,SOURCES,INITIAL,EDITED,expected,evidence
 
-FPS=30
-SIZE=(1280,720)
-STEP=TICKS//FPS
-SOURCES=('source-a.mp4','source-b.mp4')
 ORIGINAL='original.prproj'
 COPY='copy.prproj'
 WITNESS='original-witness.json'
@@ -27,30 +24,8 @@ VERSION=re.compile(r'([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(?:\+([0-9]{1,8}))?
 MAX_FILE=16*1024**2
 MAX_MANIFEST=64*1024
 SHA=re.compile(r'[0-9a-f]{64}')
-INITIAL=(('source-a.mp4',3,13,4,14),('source-b.mp4',18,28,11,21),('source-a.mp4',31,37,21,27))
-EDITED=(INITIAL[0],('source-b.mp4',18,25,11,18),INITIAL[2])
 CAPTURES={'original-before.json':INITIAL,'copy-before-edit.json':INITIAL,
           'copy-after-reopen.json':EDITED,'original-after-reopen.json':INITIAL}
-
-
-def expected(rows):
-    return {'schema':SCHEMA,'ticksPerSecond':TICKS,'ticksPerFrame':STEP,'width':SIZE[0],'height':SIZE[1],
-            'sources':[{'id':f'src{i+1}','name':name} for i,name in enumerate(SOURCES)],
-            'cuts':[dict(zip(('sourceId','start','end','sourceIn','sourceOut'),
-                            (f'src{SOURCES.index(name)+1}',*(v*STEP for v in frame))))
-                    for name,*frame in rows],'exclusions':list(EXCLUSIONS)}
-
-
-def evidence(raw,rows):
-    """Compare actual Cut Studio interchange JSON; never interpret project file bytes."""
-    try:
-        fps,w,h,sources,cuts=parse(raw)
-        names={x['id']:x['name'] for x in sources}
-        observed=tuple((names[id_],*frames) for id_,*frames in cuts)
-        return ((fps,w,h)==(FPS,*SIZE) and set(names.values())==set(SOURCES) and observed==rows)
-    except (ValueError,TypeError,KeyError):
-        return False
-
 
 def _ordinary(root,name,cap):
     path=root/name
