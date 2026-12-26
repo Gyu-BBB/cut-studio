@@ -1,0 +1,73 @@
+name: Fixed public Node ARM64 symlink refusal diagnostic
+on:
+  push:
+    branches: [feature/gfx16-hosted-node-links-217]
+permissions:
+  contents: read
+jobs:
+  link-diagnostic:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/gfx16-hosted-node-links-217' && github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact immutable source and isolated interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/feature/gfx16-hosted-node-links-217
+          test -z "$(git status --porcelain)"
+          echo '1ecf2c54bcbb3d95e39ce438d8c7885767939287ca2b8a0d9bc628d25bc9c3dc  brush_private_node_admission.py' | sha256sum --check --status
+          echo '6961d8760c252c7750d5cc930300e814ec11c9f5861c84cfeaa1de2329a018d0  qa/psd_linux_isolation.py' | sha256sum --check --status
+          echo 'd491cbb16a3094be2eff8446939fd02adde24c50558752f560e3075aff6088c7  qa/brush_hosted_node_static_witness.py' | sha256sum --check --status
+          echo '1417fb4969db4b6da8034df84d2eee65f4d0bbf08058ef1f57d91cbc9651f1eb  qa/brush_hosted_node_links_diagnostic.py' | sha256sum --check --status
+          d="$RUNNER_TEMP/cut-gfx16-node-links-217"
+          mkdir -m 700 "$d" "$d/app" "$d/sdk" "$d/home"
+          cp brush_private_node_admission.py qa/psd_linux_isolation.py qa/brush_hosted_node_static_witness.py qa/brush_hosted_node_links_diagnostic.py "$d/app/"
+          chmod 400 "$d/app/"*.py
+          printf '%s' 'negative control' > "$d/deny"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          docker pull --platform linux/arm64 "$image"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+      - name: One bounded exact official HTTPS acquisition
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-gfx16-node-links-217"
+          fetch() {
+            local cap="$1" url="$2" pin="$3" code
+            local name="${url##*/}"
+            test ! -e "$d/sdk/$name"
+            code="$(env -i PATH=/usr/bin:/bin HOME="$d/home" /usr/bin/curl --disable --fail --silent --show-error --proto '=https' --tlsv1.2 --max-redirs 0 --noproxy '*' --connect-timeout 15 --max-time 120 --max-filesize "$cap" --output "$d/sdk/$name" --write-out '%{http_code}' "$url")"
+            test "$code" = 200
+            test "$(stat -c '%a/%h/%u' "$d/sdk/$name")" = "600/1/$(id -u)"
+            test "$(stat -c '%s' "$d/sdk/$name")" -le "$cap"
+            printf '%s  %s\n' "$pin" "$d/sdk/$name" | sha256sum --check --status
+          }
+          ulimit -f 98304
+          fetch 3449 https://nodejs.org/download/release/v24.24.0/SHASUMS256.txt.asc c72c1756262c6a8e044c73da5773727c8a693a5d30122216afd2e13ffee52e18
+          fetch 924 https://raw.githubusercontent.com/nodejs/release-keys/main/keys/5BE8A3F6C8A5C01D106C0AD820B1A390B168D356.asc 5115095e2f8010c75da052ecb1cfb3af630e084f0f8daa93a863557b01b0f90a
+          fetch 100663296 https://nodejs.org/download/release/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
+      - name: Static first-refusal metadata diagnostic under identical kernel guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cut-gfx16-node-links-217"
+          image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
+          u="$(id -u)"; g="$(id -g)"; test "$u" -gt 0
+          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/brush_hosted_node_links_diagnostic.py)"
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}/{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.PidsLimit}}' "$id")" = none/true/1
+          timeout -k 10s 120s docker start -a "$id"
+          test "$(docker inspect --format '{{.State.ExitCode}}/{{.State.Running}}' "$id")" = 0/false
+          docker rm "$id" >/dev/null
+          trap - EXIT
