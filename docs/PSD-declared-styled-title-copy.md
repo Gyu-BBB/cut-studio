@@ -80,3 +80,34 @@ Use existing owned-session WNOWAIT/idle/resource guard limits with fresh
 read-only source verification, private scratch, fixed loopback exclusion and
 explicit authorization; no old browser/live server launcher. This profile
 does not satisfy XCH-10 general Photoshop compatibility.
+
+## Held HTTP and native PNG witness source
+
+A separate fixed native fixture and guarded entry now implement the four
+acceptance cases above without the legacy browser launcher. They are **held
+pending independent review and a fresh guarded run**. The guard pins the
+reviewed styled-title source, exact fixture and original guard helper bytes,
+requires the reviewed clean single-commit witness scope, and reuses the
+existing ownership/idle/resource limits. HTTP is only to its own new
+ephemeral loopback server; ports 8768 and 18768 are not accepted. The source
+fixture never reads real user files, and the server starts with no seed and
+an empty private data root.
+
+The actual native PNG export candidate uses four one-frame PNG sequences:
+source initially visible, declared title revealed, changed text/size/color,
+and source restored. An independent bounded PNG decoder handles CRC, zlib,
+filters 0–4 and exact dimensions. Source and restored frames must match the
+independently authored cached RGBA bytes exactly. For the editable text
+frames, an independent bounded Arial TrueType cmap/hmtx/glyf metric envelope
+checks the declared native baseline/geometry; visible alpha and fully
+opaque core color must match, with a fixed 5-pixel metric rasterization
+tolerance for hinted placement. This is not original Adobe glyph parity.
+Eight malformed profile cases are refused at preview and confirmed apply;
+wrong/stale digest and abandoned preview leave private inventory unchanged.
+No browser or external host execution is claimed.
+
+Only after exact source review and current resource approval:
+
+    CUT_STUDIO_QA_GUARDED_PSD_STYLED_TITLE_HTTP=1 /opt/homebrew/bin/python3 -I -S -B -c 'import sys,runpy;sys.path.insert(0,"/private/tmp/cut-psd-styled-title-copy-201");runpy.run_module("qa.guarded_psd_styled_title_http",run_name="__main__")'
+
+The actual witness has not been executed at source-preparation time.
