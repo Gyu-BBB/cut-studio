@@ -22,6 +22,10 @@ POLICY='''(version 1)
 BREW=P('/opt/homebrew/bin/brew'); CHROME=P('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'); SANDBOX='/usr/bin/sandbox-exec'
 REV='4af646e22d734b60d93e5442e8086077b38d924b'
 class Refuse(RuntimeError):pass
+PHASES=frozenset(('nodeVersion','chromeVersion','chromeSignature','brewMetadataOnline','brewGraph','brewFetch','brewCache','npmCI','offlineNetworkGuard','brewInstallOffline','brewMetadataOffline','brewLinkage','mediaEncoders','archiveBuild','archiveCheck','archiveInstall','witnessEdit','witnessPSD','witnessExchange'))
+COMMAND_ERRORS={'command timeout':'timeout','command output cap':'outputCap','owned group unconfirmed':'ownership','owned descendants remained after exit':'descendantRemained','nonzero exit':'nonzeroExit','signal exit':'signalExit','owned cleanup unverified':'cleanupUnverified','owned cleanup unverified; VM disposal only':'cleanupUnverified'}
+class CommandRefusal(Refuse):pass
+
 
 def need(ok,msg):
     if not ok:raise Refuse(msg)
@@ -54,7 +58,7 @@ def run(args,env,cwd,seconds=60,cap=1048576):
                     if not data:sel.unregister(key.fileobj);continue
                     total+=len(data);need(total<=cap,'command output cap')
                     if key.fileobj is p.stdout:out.extend(data)
-        rc=own.peek(p);need(not owner.remaining(own.process_rows()),'owned descendants remained after exit');need(rc==0,'command failed')
+        rc=own.peek(p);need(not owner.remaining(own.process_rows()),'owned descendants remained after exit');need(rc==0,'signal exit' if type(rc) is int and rc<0 else 'nonzero exit')
         cleanup_attempted=True;clean=own.cleanup_owned(p,owner);need(clean,'owned cleanup unverified')
         return bytes(out)
     finally:
@@ -63,6 +67,18 @@ def run(args,env,cwd,seconds=60,cap=1048576):
                 cleanup_attempted=True
                 need(own.cleanup_owned(p,owner),'owned cleanup unverified; VM disposal only')
         finally:p.stdout.close();p.stderr.close()
+
+def command(phase,args,env,cwd,seconds=60,cap=1048576):
+    # Only fixed phase/reason enums leave this boundary. Never emit argv,
+    # paths, exception values, child stdout/stderr or the runner environment.
+    need(phase in PHASES,'unknown command phase')
+    try:return run(args,env,cwd,seconds,cap)
+    except Refuse as e:kind=COMMAND_ERRORS.get(str(e),'refused')
+    except own.OwnershipError:kind='ownership'
+    except subprocess.TimeoutExpired:kind='timeout'
+    except OSError:kind='osError'
+    except (subprocess.SubprocessError,ValueError,KeyError,TimeoutError):kind='commandError'
+    raise CommandRefusal('phase='+phase+' reason='+kind) from None
 
 def marker_absent(stage):
     # Final orphan check of the freshly allocated stage only. Never print
@@ -119,31 +135,31 @@ def main():
     env={'PATH':path,'HOME':str(home),'TMPDIR':str(stage),'LC_ALL':'C','LANG':'C','HOMEBREW_NO_AUTO_UPDATE':'1','HOMEBREW_NO_ANALYTICS':'1','HOMEBREW_NO_INSTALL_CLEANUP':'1','HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK':'1','HOMEBREW_CACHE':str(cache),'HOMEBREW_NO_ASK':'1','HOMEBREW_NO_ENV_HINTS':'1','NPM_CONFIG_USERCONFIG':str(np/'user.npmrc'),'NPM_CONFIG_GLOBALCONFIG':str(np/'global.npmrc'),'NPM_CONFIG_CACHE':str(np/'cache'),'NPM_CONFIG_REGISTRY':'https://registry.npmjs.org','NPM_CONFIG_UPDATE_NOTIFIER':'false'}
     for n in ('user.npmrc','global.npmrc'):(np/n).write_bytes(b'')
     for n in ('package.json','package-lock.json'):(np/n).write_bytes(exact(DEPS/n,PINS[n]))
-    need(run([node,'--version'],env,stage).strip()==b'v24.24.0','node version');need(run([CHROME,'--version'],env,stage).strip().endswith(b'159.0.8154.59'),'Chrome version');run(['/usr/bin/codesign','--verify','--strict',str(CHROME.parents[2])],env,stage)
+    need(command('nodeVersion',[node,'--version'],env,stage).strip()==b'v24.24.0','node version');need(command('chromeVersion',[CHROME,'--version'],env,stage).strip().endswith(b'159.0.8154.59'),'Chrome version');command('chromeSignature',['/usr/bin/codesign','--verify','--strict',str(CHROME.parents[2])],env,stage)
     for r in rows.values():verify_formula(r)
-    def info():return compare_info(rows,json.loads(run([BREW,'info','--json=v2','--formula',*sorted(rows)],env,stage,90,8000000)))
+    def info():return compare_info(rows,json.loads(command('brewMetadataOnline',[BREW,'info','--json=v2','--formula',*sorted(rows)],env,stage,90,8000000)))
     check_installed(rows,info(),True)
-    actual_deps=run([BREW,'deps','--formula','ffmpeg'],env,stage).decode().splitlines();need(set(actual_deps)==set(rows)-{'ffmpeg'},'brew runtime graph changed')
+    actual_deps=command('brewGraph',[BREW,'deps','--formula','ffmpeg'],env,stage).decode().splitlines();need(set(actual_deps)==set(rows)-{'ffmpeg'},'brew runtime graph changed')
     for n,r in sorted(rows.items()):
-        run([BREW,'fetch','--force-bottle','--formula',n],env,stage,90,2097152)
-        cached=P(run([BREW,'--cache','--force-bottle',n],env,stage).decode().strip()).resolve(strict=True);need(cached.is_relative_to(cache.resolve()) and cached.is_file(),'bottle cache location')
+        command('brewFetch',[BREW,'fetch','--force-bottle','--formula',n],env,stage,90,2097152)
+        cached=P(command('brewCache',[BREW,'--cache','--force-bottle',n],env,stage).decode().strip()).resolve(strict=True);need(cached.is_relative_to(cache.resolve()) and cached.is_file(),'bottle cache location')
         with cached.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
         need(digest==r['bottle']['sha256'],'cached bottle SHA mismatch')
     check_installed(rows,info(),True)
-    run([npm,'ci','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=0','--fetch-timeout=15000'],env,np,120,2097152);need(sha((np/'package-lock.json').read_bytes())==PINS['package-lock.json'],'npm lock changed')
+    command('npmCI',[npm,'ci','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=0','--fetch-timeout=15000'],env,np,120,2097152);need(sha((np/'package-lock.json').read_bytes())==PINS['package-lock.json'],'npm lock changed')
     # Online setup ends. All subsequent dependency install/application/fixture children
     # inherit the same OS network denial. Failure is never given an unrestricted retry.
-    offline=lambda args,cwd=stage,seconds=90,cap=2097152: run([SANDBOX,'-p',POLICY,*args],env,cwd,seconds,cap)
-    offline([sys.executable,'-I','-S','-B',__file__,'--netprobe'])
-    offline([BREW,'install','--force-bottle','--formula','ffmpeg'],seconds=180)
+    offline=lambda phase,args,cwd=stage,seconds=90,cap=2097152: command(phase,[SANDBOX,'-p',POLICY,*args],env,cwd,seconds,cap)
+    offline('offlineNetworkGuard',[sys.executable,'-I','-S','-B',__file__,'--netprobe'])
+    offline('brewInstallOffline',[BREW,'install','--force-bottle','--formula','ffmpeg'],seconds=180)
     # Offline metadata query must not refresh its verified cache.
-    check_installed(rows,compare_info(rows,json.loads(offline([BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000))),False)
-    offline([BREW,'linkage','--test','ffmpeg'])
+    check_installed(rows,compare_info(rows,json.loads(offline('brewMetadataOffline',[BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000))),False)
+    offline('brewLinkage',[BREW,'linkage','--test','ffmpeg'])
     media=P('/opt/homebrew/Cellar/ffmpeg')/version(rows['ffmpeg'])/'bin';need(all((media/n).is_file() and not (media/n).is_symlink() for n in ('ffmpeg','ffprobe')),'media pair')
-    enc=offline([media/'ffmpeg','-hide_banner','-encoders']);need(b'libx264' in enc and b' aac ' in enc,'required encoders')
+    enc=offline('mediaEncoders',[media/'ffmpeg','-hide_banner','-encoders']);need(b'libx264' in enc and b' aac ' in enc,'required encoders')
     bundle=stage/'source.zip';app=stage/'Cut Studio Offline';src=ROOT/'offline_source_package.py'
     for args in (['build',bundle],['check',bundle],['install',bundle,app]):
-        r=json.loads(offline([sys.executable,'-B',src,*args],ROOT));need(r['bundledRuntime'] is False and r['revision']==os.environ['GITHUB_SHA'],'archive revision')
+        r=json.loads(offline({'build':'archiveBuild','check':'archiveCheck','install':'archiveInstall'}[args[0]],[sys.executable,'-B',src,*args],ROOT));need(r['bundledRuntime'] is False and r['revision']==os.environ['GITHUB_SHA'],'archive revision')
     need(not (app/'data').exists(),'installed app not empty')
     tests=stage/'tests';tests.mkdir(mode=0o700);originals=tests/'original';originals.mkdir(mode=0o700)
     for n,h in WITNESSES.items():
@@ -155,7 +171,7 @@ def main():
         # The inherited exchange assertion hardcodes /opt/homebrew/bin/ffmpeg.
         # Verify it is exactly the same selected executable, never silently substitute.
         need(P('/opt/homebrew/bin/ffmpeg').resolve(strict=True)==media/'ffmpeg','fixture media mismatch')
-        body=offline([node,tests/name],app,120);need(body.splitlines().count(b'QA04_OWNED_SESSIONS_DRAINED')==1 and marker_absent(stage),'witness cleanup receipt');print('QA04_WORKFLOW_PASS '+name,flush=True)
+        body=offline({'benchmark_edit_workflow.cjs':'witnessEdit','test_offline_transparent_psd_browser.cjs':'witnessPSD','test_project_package_browser.cjs':'witnessExchange'}[name],[node,tests/name],app,120);need(body.splitlines().count(b'QA04_OWNED_SESSIONS_DRAINED')==1 and marker_absent(stage),'witness cleanup receipt');print('QA04_WORKFLOW_PASS '+name,flush=True)
     need(not (app/'data').exists(),'unexpected ordinary data')
     print(json.dumps({'schema':'cut-studio.qa04-hosted-source-proof.v1','sourceArchiveSha256':hashlib.sha256(bundle.read_bytes()).hexdigest(),'threeWorkflows':True,'runtimeBundled':False,'redistributionVerified':False,'qa04Completed':False},sort_keys=True))
 if __name__=='__main__':

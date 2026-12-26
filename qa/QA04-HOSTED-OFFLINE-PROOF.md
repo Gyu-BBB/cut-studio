@@ -68,3 +68,14 @@ https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-R
 https://pptr.dev/supported-browsers
 https://formulae.brew.sh/formula/ffmpeg
 https://docs.brew.sh/Manpage
+
+## Closed command diagnostics
+
+The initial hosted attempt failed with generic `command failed` 1.8 seconds
+after entering the proof. This is insufficient to identify whether Node
+version, Chrome version/signature or another command failed. No input, lock,
+policy, command argv or cleanup behavior is changed. Future command failure
+reports use a fixed phase and reason enum only (including nonzero vs signaled
+exit, timeout, output cap, ownership failure or unverified cleanup). The raw
+error, process output, command path and environment are never printed. No
+retry is made by the proof.
