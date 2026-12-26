@@ -8,7 +8,9 @@ all settings explicitly present, neutral except for static opacity and no
 LUT/effects/motion/transform keys. Opacity must map exactly to an integer
 percentage in 0–100; finer values and unsupported fields are refused rather
 than rounded or silently omitted. Duplicate JSON fields, noncanonical
-serialization, malformed UTF-8 and oversized input are refused.
+serialization, malformed UTF-8 and oversized input are refused. Exact key
+counts and own-property membership also reject empty or delimiter-bearing
+field names rather than treating them as neutral transform settings.
 
 After explicit Save confirmation, the fixed `.json` handoff contains the
 exact native preset, SHA256 of its original canonical bytes, and the integer

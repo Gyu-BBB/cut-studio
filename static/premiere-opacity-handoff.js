@@ -4,7 +4,7 @@
   const CAP=32*1024, FILE='cut-studio-premiere-opacity-handoff.json';
   const NEUTRAL=Object.freeze({x:.5,y:.5,endX:null,endY:null,rotation:0,scale:1,brightness:0,contrast:1,saturation:1,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0});
   const need=ok=>{if(!ok)throw Error('UNSUPPORTED_NATIVE_OPACITY_PRESET');};
-  const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===[...keys].sort().join('|');
+  const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
   const safeName=s=>typeof s==='string'&&s.length>=1&&s.length<=80&&s.trim()===s&&!/[\p{C}]/u.test(s);
   function parse(text){
     need(typeof text==='string'&&text.length>0&&new TextEncoder().encode(text).length<=CAP);
