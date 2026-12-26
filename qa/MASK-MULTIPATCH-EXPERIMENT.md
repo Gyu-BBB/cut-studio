@@ -101,3 +101,51 @@ monotonic clock verify inner budget refusal, timeout, busy gate no-decode
 behavior and gate release after budget/decoder refusal. All nine scoped
 tests (including unchanged legacy preflight) pass; no actual decoder,
 camera, browser or model was invoked.
+
+## Guarded native synthetic HTTP acceptance candidate (not executed)
+
+An additional source-only actual-proof harness at exact product commit
+6a0256775bd3146001ff08abeaec0d17b534fff7 prepares three independent,
+fixed 192×144 six-frame/6fps one-second synthetic textured ellipse
+videos from procedural luma fields with distinct source seeds. Translation
+has known (2i,i) pixel displacement; the partial-occlusion case has
+known (1.25i,.75i) translation, 1.2i degrees and 1+.022i scale, plus a
+moving independently specified rectangle after sample 2. Complete
+occlusion covers the target and background from sample 3. These bytes
+are authored independently of the tracker; synthetic only, no user,
+public animal or private media, and no model. Bounded lossless full-range
+H.264 input is independently decoded to confirm exact frame count,
+dimensions, FPS, duration and luma within a two-code quantization
+tolerance before actual HTTP registration.
+
+The actual fixture will call the unmodified product default translation
+route on the clean translation, experimental route on clean and partly
+occluded similarity clips, and require all six exact temporal sample
+keys and independent known pose tolerance (legacy ≤4 source pixels,
+experimental ≤2 pixels, ≤4 degrees, ≤.08 scale; predetermined).
+It will save/reopen the partial-occlusion keyframes through the native
+project API and require exact equality; complete-occlusion must return
+400 at known sample 3 with no keys, no modified registered input or
+saved project. All imported MP4 bytes are checked against authored
+bytes; no rendered alpha/browser/Adobe/MCP/real-camera claim.
+
+Guard uses the unchanged prior guarded hidden-PSD owned process group
+and positioned-mask resource/idle checkpoint helpers, no threshold
+change; exact 75-second wall and existing 64KiB output cap, nice 15,
+owner-only private stage, no ordinary launched app or live user
+project. Browser is not involved. The actual server binds OS-assigned
+ephemeral 127.0.0.1 high port only (49152–65535, never live 8768);
+fixture and separately spawned server/child verify inherited strict
+loopback-only policy. Exact 416 source files, policy SHA256
+9988d55bcfc6aa31054c514fb299ede34c952bd90b67475c5a64d9c2107a28d5
+and existing resolved Python, FFmpeg, FFprobe, sandbox-exec and nice
+executable bytes/size/path/mode are pinned, not a full independently
+certified dynamic-library closure. No alternate runtime/download or
+fallback if identity/resource/policy checks fail. Evidence parser
+accepts only closed fields and stage sequence. Parent and child
+cleanup must be verified before success; no retries on resource
+deferral. Source-only pure author/pose oracle, exact pin check,
+closed diagnostic/refusal 3/3 tests passed. No actual server, FFmpeg,
+FFprobe, network or browser process, no real animal case and no push
+occurred here. Real held-out animal data remains a separate lane,
+not a tuning source for the synthetic fixture.
