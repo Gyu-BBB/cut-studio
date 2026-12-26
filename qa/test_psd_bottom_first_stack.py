@@ -80,7 +80,7 @@ class Stack(unittest.TestCase):
             with patch.object(server,'MEDIA',media):
                 read=server.read_relink_asset_metadata;before={p.name:p.read_bytes() for p in media.iterdir()};h=handler(req);status,result=s.dispatch_export(h,read,media)
                 self.assertEqual(status,409);self.assertEqual(result['report']['wireOrder'],'bottom-to-top');self.assertEqual(result['report']['layerCount'],4);h.send_response.assert_not_called()
-                binding={'profile':s.PROFILE,'width':W,'height':H,'layers':[{**r,'sha256':hashlib.sha256(before[r['assetId']+'.png']).hexdigest()} for r in selections]}
+                binding={'profile':s.PROFILE,'width':W,'height':H,'layers':[{**r,'sha256':hashlib.sha256(before[r['assetId']+'.png']).hexdigest(),'metadataSha256':hashlib.sha256(before[r['assetId']+'.json']).hexdigest()} for r in selections]}
                 digest=hashlib.sha256(json.dumps(binding,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest();self.assertEqual(result['digest'],digest)
                 h=handler({**req,'confirmationDigest':digest});s.dispatch_export(h,read,media);h.send_response.assert_called_once_with(200);self.assertEqual(wire(h.wfile.getvalue())[0],rows)
                 self.assertEqual({p.name:p.read_bytes() for p in media.iterdir()},before)
@@ -88,6 +88,20 @@ class Stack(unittest.TestCase):
                     h=handler(bad)
                     with self.assertRaises(ValueError):s.dispatch_export(h,read,media)
                     h.send_response.assert_not_called()
+                # Existing valid registration bytes are part of the preview
+                # even when selection labels and all PNG bytes stay identical.
+                meta_path=media/(ids[-1]+'.json')
+                meta=json.loads(before[meta_path.name]);meta['name']='Renamed source.png'
+                changed=json.dumps(meta).encode()
+                for changed in (changed,before[meta_path.name]+b' '):
+                    meta_path.write_bytes(changed)
+                    h=handler({**req,'confirmationDigest':digest})
+                    with self.assertRaises(ValueError):s.dispatch_export(h,read,media)
+                    h.send_response.assert_not_called()
+                    status,new_result=s.dispatch_export(handler(req),read,media)
+                    self.assertEqual(status,409);self.assertNotEqual(new_result['digest'],digest)
+                    self.assertNotIn('metadataSha256',json.dumps(new_result))
+                meta_path.write_bytes(before[meta_path.name])
                 path=media/(ids[-1]+'.png');path.unlink();pair.png(path,W,H,bytes((40,80,110,255))*(W*H))
                 with self.assertRaises(ValueError):s.dispatch_export(handler({**req,'confirmationDigest':digest}),read,media)
                 path.unlink();path.symlink_to(media/(ids[0]+'.png'))
