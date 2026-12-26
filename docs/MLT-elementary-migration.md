@@ -32,8 +32,10 @@ gap count. Original names, resource text and producer IDs are not returned.
 acknowledgment, complete unique sourceOrdinal→registered assetId selection and
 a list of available registered asset IDs. Invalid graph/map is refused before
 any media read. It probes only selected app-owned registered silent MP4/MOV
-originals (existing file-protocol-only stream and packet probe, bounded shared
-clock checks), verifies exact declared source extent, dimensions, integer CFR
+originals (new route-specific fixed MOV/MP4 demuxer, file-protocol-only
+stream and packet probes, disabled data references/absolute reference paths,
+existing bounded packet-clock acceptance and an independent per-route
+single-scan semaphore; no changes to Premiere probes), verifies exact declared source extent, dimensions, integer CFR
 packet grid, and builds a new native editable project through actual native
 validation without writing a project. Cut order, asset assignments, source
 in and duration, and record positions must survive validation exactly. No
