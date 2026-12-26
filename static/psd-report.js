@@ -21,6 +21,8 @@
       extra_channels:'추가 문서 채널은 개별 편집 채널로 가져오지 않아요.',icc:'이 ICC 프로필이나 색상 정책은 유지하지 않아요. 가져온 색이 달라질 수 있어요.',icc_srgb:'이 Mac의 sRGB와 동일한 프로필을 PNG에도 유지해요.',icc_unverified:'확인하지 못한 ICC',icc_invalid:'손상되었거나 읽을 수 없는 ICC',icc_ambiguous:'중복 ICC',icc_untagged:'프로필을 적용하지 않도록 지정된 원본',
       no_layers:'분리 가능한 픽셀 레이어가 없어요.',no_composite:'포함된 합성 이미지가 없어요. Photoshop에서 호환성을 최대로 저장해 다시 시도하세요.',capacity:'레이어 수나 픽셀 크기가 현재 프로젝트의 한도를 넘어요.',
       text:'Photoshop 문자 레이어',group:'레이어 그룹',layer_style:'레이어 스타일',smart_object:'스마트 오브젝트',
+      styled_title_block:'명시된 한 개의 단순 문자 스타일만 지원합니다. 지원하지 않는 글꼴·레이아웃·효과는 가져오지 않아요.',
+      styled_title_ready:'파일에 선언된 글자/스타일을 편집 가능한 제목으로 복사합니다. 원본 래스터를 표시하고 새 제목은 숨김으로 유지해요. 기록된 문자와 원본 화면의 실제 글자 일치는 검증하지 않습니다. Photoshop의 글꼴·배치·렌더와 다를 수 있습니다.',
       visible_title_block:'보이는 글자가 정확히 확인되는 단순 실험용 문자 파일만 지원합니다. 다른 문자 구조는 가져오지 않았어요.',
       visible_title_ready:'원본 래스터는 표시 상태로 유지하고 새 편집 제목은 숨김으로 추가합니다. 원본 글꼴·스타일·배치는 보존하지 않습니다.',
       vector_rectangle_block:'숨겨진 픽셀이 없고 합성과 일치하는 단순 벡터 사각형 PSD만 지원해요. 복합 마스크 및 효과는 지원하지 않아요.',
@@ -93,6 +95,8 @@
       extra_channels:'Additional document channels are not retained as separate editable channels.',icc:'This ICC profile or color policy is not retained. Imported colors may look different.',icc_srgb:'The embedded profile matches the local Mac sRGB profile and is carried into the PNG.',icc_unverified:'Unverified ICC',icc_invalid:'Invalid or unreadable ICC',icc_ambiguous:'Duplicate ICC profiles',icc_untagged:'Source intentionally untagged',
       no_layers:'No separable pixel layers were found.',no_composite:'No embedded composite was found. Save with Maximize Compatibility in Photoshop and try again.',capacity:'Layer count or pixel dimensions exceed the project limit.',
       text:'Photoshop text layer',group:'Layer group',layer_style:'Layer style',smart_object:'Smart object',
+      styled_title_block:'Only one explicitly declared simple text style is supported. Unrecognized font, layout or effects are refused.',
+      styled_title_ready:'Copy the declared text and style into an editable native title. Keep the source raster visible and the native title hidden. The declared literal is not verified against the visible glyphs. Photoshop font rendering and layout may differ.',
       visible_title_block:'Only the verified visible synthetic text profile is supported. Other text structures are not imported.',
       visible_title_ready:'Keep the source raster visible and add a hidden editable title copy. Original typography, styles and layout are not carried over.',
       vector_rectangle_block:'Requires a simple vector rectangle with no concealed pixels and matching composite. Mixed masks and effects are unsupported.',
@@ -169,12 +173,23 @@
     else if(!list.childElementCount)panel.append(el('p',t.structure_zero));
     return panel;
   }
+  function validStyledTitle(v){
+    return v!==null&&typeof v==="object"&&!Array.isArray(v)&&
+      Object.keys(v).sort().join(",")==="color,fontFamily,fontSize,text,textAlign,x,y"&&
+      typeof v.text==="string"&&/^[A-Za-z0-9][A-Za-z0-9 .!?:,-]{0,47}$/.test(v.text)&&v.text.trim()===v.text&&
+      v.fontFamily==="Arial"&&Number.isInteger(v.fontSize)&&v.fontSize>=24&&v.fontSize<=96&&
+      typeof v.color==='string'&&/^#[0-9a-f]{6}$/.test(v.color)&&v.textAlign==="left"&&[v.x,v.y].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1);
+  }
+  function validStyledPreview(report){
+    return validStyledTitle(report.styledTitleCandidate)&&typeof report.titlePreview==="string"&&
+      /^[A-Za-z0-9+/=]+$/.test(report.titlePreview)&&report.titlePreview.length<65536;
+  }
   function dialog(report, mode){
     return new Promise(resolve=>{
       const d=el('dialog');d.className='psd-import-report';
       const t=tr(), title=el('h2',t.title);title.id='psd-report-title';
       d.setAttribute('aria-labelledby',title.id);
-      const issue=blocked(report);
+      const issue=blocked(report)||(mode==='styled-title-copy'&&!validStyledPreview(report));
       const doc=[report.mode,report.depth?report.depth+'-bit':null,report.width&&report.height?report.width+' × '+report.height:null,
         Number.isInteger(report.depthChannels)?t.channel_count.replace('{0}',report.depthChannels):null].filter(Boolean).join(' · ');
       const count=Number.isInteger(report.layerRecords)?t.recordCount.replace('{0}',report.layerRecords):
@@ -194,7 +209,7 @@
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
       const masked=mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask',blend=mode==='blend-pair',folder=mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact',psbLayers=mode==='psb-layers';
-      const choices=mode==='ordinary-exact'?(!issue?[[mode,document.documentElement.lang==='en'?'Import exact raster layers':'정밀 픽셀 레이어 가져오기']]:[]):mode==='visible-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Create editable title copy':'편집 제목 사본 만들기']]:[]):mode==='vector-rectangle'?(!issue?[[mode,document.documentElement.lang==='en'?'Import editable rectangle':'편집 가능한 사각형 가져오기']]:[]):['smart-raster','smart-exact'].includes(mode)?(!issue?[[mode,document.documentElement.lang==='en'?'Import embedded PNG clip':'내장 PNG 클립 가져오기']]:[]):mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import raster layers and folder names':'픽셀 레이어와 폴더 이름 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
+      const choices=mode==='ordinary-exact'?(!issue?[[mode,document.documentElement.lang==='en'?'Import exact raster layers':'정밀 픽셀 레이어 가져오기']]:[]):mode==='styled-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Copy declared title (keep source)':'선언된 제목 복사 (원본 유지)']]:[]):mode==='visible-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Create editable title copy':'편집 제목 사본 만들기']]:[]):mode==='vector-rectangle'?(!issue?[[mode,document.documentElement.lang==='en'?'Import editable rectangle':'편집 가능한 사각형 가져오기']]:[]):['smart-raster','smart-exact'].includes(mode)?(!issue?[[mode,document.documentElement.lang==='en'?'Import embedded PNG clip':'내장 PNG 클립 가져오기']]:[]):mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import raster layers and folder names':'픽셀 레이어와 폴더 이름 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
         const button=el('button',label);button.type='button';button.addEventListener('click',()=>d.close(value));controls.append(button);
@@ -210,16 +225,22 @@
         const candidate=el('p',report.titleCandidate);candidate.id='psd-title-candidate';d.append(candidate);
         const picture=el('img');picture.id='psd-title-preview';picture.alt=report.titleCandidate;picture.style.maxWidth='100%';picture.src='data:image/png;base64,'+report.titlePreview;d.append(picture);
       }
+      if(mode==="styled-title-copy"&&!issue&&validStyledPreview(report)){
+        const t=report.styledTitleCandidate;
+        const candidate=el("p",t.text);candidate.id="psd-styled-title-candidate";d.append(candidate);
+        d.append(el("p",t.fontFamily+" · "+t.fontSize+" px · "+t.color+" · "+t.textAlign+" · X "+(t.x*1280).toFixed(1)+" / Y "+(t.y*720).toFixed(1)));
+        const picture=el("img");picture.id="psd-styled-title-preview";picture.alt=t.text;picture.style.maxWidth="100%";picture.src="data:image/png;base64,"+report.titlePreview;d.append(picture);
+      }
       d.append(controls);document.body.append(d);
       d.addEventListener('close',()=>{const action=d.returnValue||'cancel';d.remove();resolve(action);},{once:true});
       try{d.showModal();}catch(e){d.remove();resolve('cancel');}
     });
   }
   async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false, standardLayerOrder=false){
-    let consent=false,vectorDigest=null,blendDigest=null;
+    let consent=false,vectorDigest=null,blendDigest=null,styledPreview=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask'||mode==='blend-pair'||mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact'||mode==='rgb16-copy'||mode==='psb-layers'){
+      if(mode==='styled-title-copy'||mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask'||mode==='blend-pair'||mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact'||mode==='rgb16-copy'||mode==='psb-layers'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
@@ -229,17 +250,23 @@
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
-      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;if(mode==='nested-folders')headers['X-PSD-Nested-Folder-Digest']=blendDigest;if(mode==='psb-nested-folders')headers['X-PSB-Nested-Folder-Digest']=blendDigest;if(mode==='ordinary-exact')headers['X-PSD-Ordinary-Exact-Digest']=blendDigest;if(mode==='smart-exact')headers['X-PSD-Smart-Exact-Digest']=blendDigest;if(mode==='positioned-mask')headers['X-PSD-Positioned-Mask-Digest']=blendDigest;}
-      const result=await fetch(mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='styled-title-copy')headers['X-PSD-Styled-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;if(mode==='nested-folders')headers['X-PSD-Nested-Folder-Digest']=blendDigest;if(mode==='psb-nested-folders')headers['X-PSB-Nested-Folder-Digest']=blendDigest;if(mode==='ordinary-exact')headers['X-PSD-Ordinary-Exact-Digest']=blendDigest;if(mode==='smart-exact')headers['X-PSD-Smart-Exact-Digest']=blendDigest;if(mode==='positioned-mask')headers['X-PSD-Positioned-Mask-Digest']=blendDigest;}
+      const result=await fetch(mode==='styled-title-copy'?'/api/psd/styled-title-copy':mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
       const body=await result.json().catch(()=>({}));
-      if(result.ok)return {mode,...body};
+      if(result.ok){
+        if(mode==="styled-title-copy"&&(!consent||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==1||
+            !validStyledTitle(body.layers[0]?.nativeStyledTitle)||!styledPreview||
+            Object.keys(styledPreview).some(k=>styledPreview[k]!==body.layers[0].nativeStyledTitle[k])))throw Error("Invalid styled title conversion");
+        return {mode,...body};
+      }
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
         if(mode==='ordinary-exact'&&includeHidden&&!blocked(body.report)&&!body.report.issues.some(i=>i.code==='ordinary_hidden_exact_ready'))throw Error('Invalid hidden PSD report');
         if(mode==='nested-folders'&&standardLayerOrder&&!blocked(body.report)&&!body.report.issues.some(i=>i.code===(includeHidden?'nested_hidden_exact_ready':'nested_standard_order_ready')))throw Error('Invalid standard PSD report');
         const choice=await dialog(body.report,mode);
         if(choice==='cancel')return null;
         if(beforeApply&&!beforeApply())return {mode:'changed'};
-        if(['vector-rectangle','visible-title-copy'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');vectorDigest=body.digest;}
+        if(mode==='styled-title-copy'){if(!validStyledPreview(body.report)||!body.report.issues.some(i=>i.code==='styled_title_ready'))throw Error('Invalid styled title preview');styledPreview={...body.report.styledTitleCandidate};}
+        if(['vector-rectangle','visible-title-copy','styled-title-copy'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');vectorDigest=body.digest;}
         if(['normal-matte','nested-folders','psb-nested-folders','ordinary-exact','smart-exact','positioned-mask'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         if(mode==='blend-pair'&&body.report.issues.some(i=>i.code==='blend_pair_overlay_ready')){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         mode=choice;consent=true;continue;
@@ -264,5 +291,5 @@
     await dialog(body.report,'composite');
     return true;
   }
-  window.CutStudioPSDReport={request,psbHeaderBlocked};
+  window.CutStudioPSDReport={request,psbHeaderBlocked,validStyledTitle};
 })();
