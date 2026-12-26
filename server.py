@@ -3306,8 +3306,13 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get('speedCurve') or q.get('reverseVideo') or q.get('ratePercent',100)!=100 or q.get('freezeAt') is not None:raise ValueError(clip_retime.INVALID)
                 a,p=read_asset(q.get('assetId'))
                 if a['type']!='video':raise ValueError('영상만 추적할 수 있어요.')
-                src=number(q.get('sourceIn'),0,0,a['duration'])
-                d=min(a['duration']-src,number(q.get('duration'),0,0,1800))
+                cycle_mode=q.get('mode')=='multiPatchCycle'
+                if cycle_mode:
+                    import mask_multipatch
+                    src,d=mask_multipatch.cycle_span(q.get('sourceIn'),q.get('duration'),a['duration'])
+                else:
+                    src=number(q.get('sourceIn'),0,0,a['duration'])
+                    d=min(a['duration']-src,number(q.get('duration'),0,0,1800))
                 try:
                     if q.get('mode')=='multiPatchSimilarity':
                         import mask_multipatch

@@ -34,6 +34,21 @@ CYCLE_SEARCH=6
 CYCLE_MATCH=.82
 CYCLE_RETURN=1.5
 CYCLE_MAX_DURATION=3
+CYCLE_TAIL_EPSILON=1e-9  # seconds, floating-point boundary noise only
+
+
+def cycle_span(source_in,duration,asset_duration):
+    # Explicit opt-in must cover the requested interval, not an interval
+    # silently shortened or clamped by inherited route normalization.
+    def finite(v):
+        if type(v) not in (int,float):return False
+        try:return math.isfinite(v)
+        except OverflowError:return False
+    if (not all(finite(v) for v in (source_in,duration,asset_duration))
+        or not 0<=source_in<=asset_duration or not .67<=duration<=CYCLE_MAX_DURATION
+        or duration-(asset_duration-source_in)>CYCLE_TAIL_EPSILON):
+        raise ValueError(CYCLE_INVALID)
+    return source_in,duration
 
 
 class Budget:
