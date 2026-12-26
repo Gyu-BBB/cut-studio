@@ -76,7 +76,7 @@ ROUTE_GROUPS={
   'enable-frei0r-video-capability','approve-effect-package-policy'),
  'QA':(
   'approve-package-roundtrip-audit','approve-kdenlive-stock-stack-copy','approve-bounded-cut-preflight approve-chunk-checkpoint-status approve-chunk-checkpoint-action',
-  'approve-offline-source-readiness approve-offline-assembly-readiness','approve-migration-acceptance approve-mlt-elementary-plan'),
+  'approve-offline-source-readiness approve-offline-assembly-readiness','approve-migration-acceptance approve-mlt-elementary-plan approve-mlt-native-profile-plan'),
 }
 ROUTES={f'{prefix}-{n:02d}':tuple(entry.split()) for prefix,records in ROUTE_GROUPS.items() for n,entry in enumerate(records,1)}
 # Static feature labels and partial-coverage brief follow the checked-in 1.0

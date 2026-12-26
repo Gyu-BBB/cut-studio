@@ -5845,6 +5845,33 @@ class MltElementaryPlan(TypedDict):
     projectWritten: Literal[False]
 
 
+class MltNativeProfilePlan(TypedDict):
+    kind: Literal['mlt_native_profile_declared_clock_plan']
+    profile: Literal['cut-studio-mlt-elementary-native-profiles-v2']
+    planSha256: Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{64}$')]
+    width: Literal[720,1080,1280,1920,2160,2560,3840]
+    height: Literal[720,1080,1280,1440,1920,2160,3840]
+    fps: Literal[24,25,30,50,60]
+    declaredDisplayAspectNumerator: Literal[1,9,16]
+    declaredDisplayAspectDenominator: Literal[1,9,16]
+    declaredSquarePixels: Literal[True]
+    declaredProgressive: Literal[True]
+    sourceCount: Annotated[int,Field(strict=True,ge=1,le=4)]
+    declaredSources: Annotated[list[MltDeclaredSource],Field(min_length=1,max_length=4)]
+    cutCount: Annotated[int,Field(strict=True,ge=1,le=64)]
+    cutFrames: Annotated[int,Field(strict=True,ge=1,le=108000)]
+    gapCount: Annotated[int,Field(strict=True,ge=0,le=64)]
+    gapFrames: Annotated[int,Field(strict=True,ge=0,le=108000)]
+    totalFrames: Annotated[int,Field(strict=True,ge=1,le=108000)]
+    declarationsOnly: Literal[True]
+    originalPathsUsed: Literal[False]
+    sourceIdentityVerified: Literal[False]
+    selectedSourceClockVerified: Literal[False]
+    hostVerified: Literal[False]
+    renderParityVerified: Literal[False]
+    projectWritten: Literal[False]
+
+
 class MogrtDeclarationAssessment(TypedDict):
     kind: Literal['mogrt_declaration_assessment']
     apiVersion: Literal['1.5','1.7']
@@ -6604,6 +6631,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_UXP_MANIFEST_ARGUMENTS'),
         'get_approved_mlt_elementary_plan': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MLT_ELEMENTARY_PLAN_ARGUMENTS'),
+        'get_approved_mlt_native_profile_plan': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_MLT_NATIVE_PROFILE_PLAN_ARGUMENTS'),
         'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MOGRT_DECLARATIONS_ARGUMENTS'),
         'get_approved_psd_structure': (TypeAdapter(ApprovedVideoImportArguments),
@@ -11896,6 +11925,21 @@ def create_mlt_elementary_plan_server(store):
     return server
 
 
+def create_mlt_native_profile_plan_server(store):
+    from mcp_mlt_native_profile_plan import ApprovedMltNativeProfilePlanStore
+    if not isinstance(store,ApprovedMltNativeProfilePlanStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved Native Profile MLT Declaration',
+        instructions='Exactly one operator-approved staged elementary MLT v2 declaration summary, no ordinary project tools, source lookup or media verification.')
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+    def get_approved_mlt_native_profile_plan(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->MltNativeProfilePlan:
+        """Anonymous declared native profile, aspect, capacities and aggregate frame timing only. No MLT execution, native project, media or paths."""
+        try:return store.get_approved_mlt_native_profile_plan(approval_id)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    return server
+
+
 def create_chunk_checkpoint_server(store):
     from mcp_approved_chunk_checkpoint import ApprovedChunkCheckpoint
     if not isinstance(store,ApprovedChunkCheckpoint):raise TypeError('Explicit operator approval required')
@@ -12041,6 +12085,8 @@ def build_argument_parser():
                        help='Inspect one exact staged Premiere UXP v5 manifest subset; no archives, plugin code or permissions.')
     modes.add_argument('--approve-mlt-elementary-plan',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Exclusive exact owner-staged elementary MLT declared-clock summary, no source lookup, project tools or media probes.')
+    modes.add_argument('--approve-mlt-native-profile-plan',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
+                       help='Exclusive exact owner-staged elementary MLT v2 native-size/rate declared-clock summary, no source lookup, project tools or media probes.')
     modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Inspect one exact staged tiny MOGRT definition; no AE project open or project write.')
     modes.add_argument('--approve-psd-structure',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12770,6 +12816,16 @@ def main():
         except ReadFault as exc:
             print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
         try:create_mlt_elementary_plan_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
+    if args.approve_mlt_native_profile_plan is not None:
+        from mcp_mlt_native_profile_plan import ApprovedMltNativeProfilePlanStore
+        try:
+            if len(args.approve_mlt_native_profile_plan)!=1:raise ReadFault('INVALID_MLT_NATIVE_PROFILE_PLAN_APPROVAL')
+            store=ApprovedMltNativeProfilePlanStore(args.data_root,tuple(args.approve_mlt_native_profile_plan[0]))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_mlt_native_profile_plan_server(store).run(transport='stdio')
         finally:store.close()
         return 0
     if args.approve_chunk_checkpoint_status is not None or args.approve_chunk_checkpoint_action is not None:
