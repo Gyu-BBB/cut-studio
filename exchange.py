@@ -195,9 +195,12 @@ def native_track_lock(track):
 
 
 def xml_track_lock(track):
-    if any(c.tag.rsplit('}',1)[-1].lower()=='locked' and c.tag!='locked' for c in track):
-        raise ValueError(TRACK_LOCK_ERROR)
     fields=track.findall('locked')
+    # Only the direct, exact Apple track child represents this native lock.
+    # Reject lock-like descendants in unsupported nested track/data wrappers
+    # instead of silently treating the explicit declaration as absent.
+    if any(c.tag.rsplit('}',1)[-1].lower()=='locked' and c not in fields for c in track.iter() if c is not track):
+        raise ValueError(TRACK_LOCK_ERROR)
     if not fields:return False  # Apple specifies absent lock as FALSE.
     if len(fields)!=1 or fields[0].attrib or len(fields[0]) or (fields[0].tail or '').strip():
         raise ValueError(TRACK_LOCK_ERROR)
