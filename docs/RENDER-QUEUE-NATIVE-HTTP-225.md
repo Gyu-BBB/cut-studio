@@ -40,3 +40,26 @@ overlap, third admission refusal and actual cancel race are not asserted;
 pure controller mocks cover those states. No artificial delay, extra jobs,
 cancel a completed output, or retry to force concurrency. No real UI,
 durable job/reload, MCP, Kdenlive parity or full QA claim.
+
+## Actual guarded receipt
+
+On exact witness commit `61ca0390d11f1a45743e091beff8477aa36fa8fc`
+(product `fa7549af972efc6eb0052e687a27c52d91644ee4`), one guarded local
+native HTTP execution, session 88617, exited 0. Fixture exit was 0; all
+seven expected stages entered in order, accepted; no guard evidence or
+HTTP mismatch. Owned process group gone, temp marker absent and owned
+temp removed all true. No second run was performed.
+
+Observed two explicitly submitted native POSTs and two successful output
+files, distinct accepted IDs, exact captured project snapshots, native
+GET polling, one intentionally dropped GET response at the adapter and
+explicit native GET resume without POST retry. Both expected download
+basenames and actual native HTTP download bytes matched the produced files.
+Independent PNG colors/transparency passed. Original saved project unchanged,
+no media assets, kernel loopback verified and owned server cleanup true.
+
+Actual cancel race, concurrent workers/overlap, browser/UI, durable reload,
+MCP and full QA remain false/not verified. The GET loss was simulated at
+the adapter boundary, not a network outage. This receipt supports only
+the current-page render queue's scoped native data/HTTP behavior, not
+Kdenlive parity or completion of the full queue requirement.
