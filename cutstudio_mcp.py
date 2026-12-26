@@ -6458,6 +6458,31 @@ class ApprovedPremiereCopyCapturePreflight(TypedDict):
     pathsReturned:Literal[False]
 
 
+class ApprovedVst3PresetChunkComparison(TypedDict):
+    kind:Literal['Comp','Cont','Info']
+    status:Literal['different-processor','only-a','only-b','identical','different']
+
+
+class ApprovedVst3PresetPairPreflight(TypedDict):
+    kind:Literal['approved_vst3_preset_pair_preflight']
+    sameProcessorClassDeclaration:bool
+    sameFileBytes:bool
+    opaqueStateBytesMatch:bool|None
+    aChunkCount:Annotated[int,Field(strict=True,ge=1,le=3)]
+    bChunkCount:Annotated[int,Field(strict=True,ge=1,le=3)]
+    chunkComparisons:list[ApprovedVst3PresetChunkComparison]
+    stateDecoded:Literal[False]
+    processorIdentityVerified:Literal[False]
+    pluginLoaded:Literal[False]
+    hostCompatibilityVerified:Literal[False]
+    effectApplied:Literal[False]
+    projectWritten:Literal[False]
+    pathsReturned:Literal[False]
+    classIdsReturned:Literal[False]
+    rawStateReturned:Literal[False]
+    grantsApproval:Literal[False]
+
+
 class ApprovedATNPosterize(TypedDict):
     kind: Literal['approved_atn_posterize_preflight']
     version: Literal[16]
@@ -6675,6 +6700,8 @@ class ScopedToolServer(MCPServer):
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MLT_ELEMENTARY_PLAN_ARGUMENTS'),
         'get_approved_mlt_native_profile_plan': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_MLT_NATIVE_PROFILE_PLAN_ARGUMENTS'),
+        'get_approved_vst3_preset_pair_preflight': (TypeAdapter(ApprovedVideoImportArguments),
+            ApprovedVideoImportArguments.__required_keys__, 'INVALID_VST3_PRESET_PAIR_ARGUMENTS'),
         'get_approved_premiere_declared_plan': (TypeAdapter(ApprovedVideoImportArguments),
             ApprovedVideoImportArguments.__required_keys__, 'INVALID_PREMIERE_DECLARED_PLAN_ARGUMENTS'),
         'get_approved_mogrt_declarations': (TypeAdapter(ApprovedVideoImportArguments),
@@ -12004,6 +12031,21 @@ def create_mlt_native_profile_plan_server(store):
     return server
 
 
+def create_vst3_preset_pair_server(store):
+    from mcp_approved_vst3_preset_pair import ApprovedVst3PresetPairStore
+    if not isinstance(store,ApprovedVst3PresetPairStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved VST3 Preset Pair',
+        instructions='Exactly one operator-approved private inert V3P1 pair. Anonymous chunk-kind/equality summary only; no ordinary projects, class IDs, state bytes, paths, plugin loading or effect application.')
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+    def get_approved_vst3_preset_pair_preflight(approval_id:Annotated[str,Field(strict=True,pattern=r'^[0-9a-f]{32}$')])->ApprovedVst3PresetPairPreflight:
+        """Compare bounded serialized preset declarations using the native editor analyzer. No processor identity, decoded state, plugin host or applied effects."""
+        try:return store.get_approved_vst3_preset_pair_preflight(approval_id)
+        except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    return server
+
+
 def create_premiere_declared_plan_server(store):
     """Separate exact stage scope: no ordinary saved-project tools."""
     from mcp_approved_premiere_declared_plan import ApprovedPremiereDeclaredPlanStore
@@ -12167,6 +12209,8 @@ def build_argument_parser():
                        help='Exclusive exact owner-staged elementary MLT declared-clock summary, no source lookup, project tools or media probes.')
     modes.add_argument('--approve-mlt-native-profile-plan',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
                        help='Exclusive exact owner-staged elementary MLT v2 native-size/rate declared-clock summary, no source lookup, project tools or media probes.')
+    modes.add_argument('--approve-vst3-preset-pair',nargs=2,action='append',metavar=('STAGED_TOKEN','PAIR_SHA256'),
+                       help='Read only one exact private inert V3P1 pair; no plugin, project or class ID returned.')
     modes.add_argument('--approve-premiere-declared-plan',nargs=2,action='append',metavar=('STAGED_TOKEN','PLAN_REQUEST_SHA256'),
                        help='Exclusive exact owner-staged declared Premiere clock request, no source lookup, project tools, media or native import.')
     modes.add_argument('--approve-mogrt-declarations',nargs=2,action='append',metavar=('STAGED_TOKEN','SOURCE_SHA256'),
@@ -12910,6 +12954,16 @@ def main():
         except ReadFault as exc:
             print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
         try:create_mlt_native_profile_plan_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
+    if args.approve_vst3_preset_pair is not None:
+        from mcp_approved_vst3_preset_pair import ApprovedVst3PresetPairStore
+        try:
+            if len(args.approve_vst3_preset_pair)!=1:raise ReadFault('INVALID_VST3_PRESET_PAIR_APPROVAL')
+            store=ApprovedVst3PresetPairStore(args.data_root,tuple(args.approve_vst3_preset_pair[0]))
+        except ReadFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_vst3_preset_pair_server(store).run(transport='stdio')
         finally:store.close()
         return 0
     if args.approve_premiere_declared_plan is not None:
