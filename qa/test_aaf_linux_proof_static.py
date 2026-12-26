@@ -44,6 +44,7 @@ class StaticProof(unittest.TestCase):
         for required in ('--network none','--read-only','--cap-drop ALL','--security-opt no-new-privileges','--pids-limit 1','--pull never','--platform linux/arm64','--entrypoint /usr/local/bin/python3.13','--user "$u:$g"'):
             self.assertIn(required,source)
         self.assertNotIn('--privileged',source)
+        self.assertIn('--log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false',source)
         body=(ROOT/'aaf_linux_typed_witness.py').read_text()
         self.assertLess(body.index('guards=confine()'),body.index('import aaf2,aaf_inspect,aaf_export'))
 if __name__=='__main__':unittest.main()

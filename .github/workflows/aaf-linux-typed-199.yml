@@ -34,7 +34,7 @@ jobs:
           d="$RUNNER_TEMP/cut-aaf-typed-199"
           image=docker.io/library/python@sha256:608b27b2db85abf38d81685085cd1166a5ed7ada66549f0dfe53a75bb830cd5d
           u="$(id -u)"; g="$(id -g)"; test "$u" -gt 0
-          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/aaf_linux_typed_witness.py)"
+          id="$(docker create --pull never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 1 --memory 512m --memory-swap 512m --cpus 1 --user "$u:$g" --log-driver local --log-opt max-size=32k --log-opt max-file=1 --log-opt compress=false --mount "type=bind,source=$d/app,target=/app,readonly" --mount "type=bind,source=$d/sdk,target=/sdk,readonly" --mount "type=bind,source=$d/deny,target=/deny,readonly" --tmpfs "/scratch:rw,noexec,nosuid,nodev,size=33554432,mode=0700,uid=$u,gid=$g" --entrypoint /usr/local/bin/python3.13 "$image" -I -S -B /app/aaf_linux_typed_witness.py)"
           [[ "$id" =~ ^[0-9a-f]{64}$ ]]
           trap 'docker rm -f "$id" >/dev/null' EXIT
           test "$(docker inspect --format '{{.HostConfig.NetworkMode}}/{{.HostConfig.ReadonlyRootfs}}/{{.HostConfig.PidsLimit}}' "$id")" = none/true/1
