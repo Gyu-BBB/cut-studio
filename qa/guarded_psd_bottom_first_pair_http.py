@@ -11,29 +11,13 @@ import sys
 import tempfile
 import time
 
-from qa import guarded_hidden_psd_browser as runner
-from qa.seatbelt_loopback_child import FILTER
-
 ROOT=Path(__file__).resolve().parents[1]
 EXACT_ROOT=Path('/private/tmp/cut-psd-external-ci-199')
-PIN_MANIFEST='79b18fb045bb21c837064aa10e29d3f904295342ed41c2ff8bb36f9fc539ec47'
-RUNTIME={
- '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),
- '/opt/homebrew/bin/ffmpeg':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffmpeg','48cc76fa936aec61e6459da4366ad8d99da34e4a7f98be66ff5a9130d8ab366f'),
- '/opt/homebrew/bin/ffprobe':('/opt/homebrew/Cellar/ffmpeg/7.1.1_2/bin/ffprobe','28c9fe73413260e2ea4eba2e7ab58f80dcc2e81c5f6f85477bc74c17904b9865'),
- '/usr/bin/sandbox-exec':('/usr/bin/sandbox-exec','5979d92a67df6cd1a8e3d3ffdcbc8d98107a049b52012ad96cc6aa1e8525d350'),
- '/System/Library/ColorSync/Profiles/sRGB Profile.icc':('/System/Library/ColorSync/Profiles/sRGB Profile.icc','2b3aa1645779a9e634744faf9b01e9102b0c9b88fd6deced7934df86b949af7e')}
 
 def exact_pins():
-    raw=(ROOT/'qa/psd_bottom_first_http_source_pins.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest()!=PIN_MANIFEST:raise ValueError('source manifest changed')
-    d=json.loads(raw,object_pairs_hook=unique)
-    for name,pin in d.items():
-        path=ROOT/name
-        if path.resolve(strict=True)!=path or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=pin:raise ValueError('source changed')
-    for name,(target,pin) in RUNTIME.items():
-        path=Path(name)
-        if path.resolve(strict=True)!=Path(target) or hashlib.sha256(path.read_bytes()).hexdigest()!=pin:raise ValueError('runtime changed')
+    binding=getattr(sys,'_cut_psd_binding',None)
+    if not callable(binding):raise ValueError('verified bootstrap required')
+    binding()
 
 OPT='CUT_STUDIO_QA_GUARDED_PSD_BOTTOM_FIRST_PAIR_HTTP'
 MAC='/usr/bin/sandbox-exec'
@@ -96,11 +80,13 @@ def environment(owned):
             'LANG':'en_US.UTF-8','LC_ALL':'en_US.UTF-8','TMPDIR':str(owned),'TMP':str(owned),'TEMP':str(owned),
             OPT:'1','CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
             'CUT_STUDIO_QA_LOOPBACK_ONLY':'1',
-            'PYTHONDONTWRITEBYTECODE':'1'}
+            'PYTHONDONTWRITEBYTECODE':'1',
+            'CUT_PSD_EXACT_HEAD':os.environ['CUT_PSD_EXACT_HEAD'],
+            'CUT_PSD_BOOTSTRAP_PIN':os.environ['CUT_PSD_BOOTSTRAP_PIN']}
 
 
 def command(owned):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/psd_bottom_first_pair_http_fixture.py'),'--fixture',str(owned)]
+    return [MAC,'-p',FILTER,PY,'-I','-S','-B','-c',sys._cut_psd_bootstrap_code,'fixture',str(owned)]
 
 
 def quiet():
@@ -232,6 +218,9 @@ def main():
     for executable in (PY,MAC,'/opt/homebrew/bin/ffprobe'):
         if not os.access(executable,os.X_OK):raise SystemExit('Exact existing local tools required.')
     exact_pins()
+    global runner,FILTER
+    from qa import guarded_hidden_psd_browser as runner
+    from qa.seatbelt_loopback_child import FILTER
     old_umask=os.umask(0o077)
     try:
         with tempfile.TemporaryDirectory(prefix='psd-bottom-first-pair-http-evidence-',dir='/private/tmp') as scratch:

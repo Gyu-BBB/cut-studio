@@ -51,7 +51,7 @@ def owned(mode,directory):
         assert stat.S_ISDIR(ds.st_mode) and stat.S_IMODE(ds.st_mode)==0o700 and ds.st_uid==os.geteuid()
         # Only a new private application root, no pre-existing children.
         assert not list(data.iterdir())
-    sys.path[:0]=[str(ROOT),str(HERE)]
+    assert callable(getattr(sys,'_cut_psd_binding',None));sys._cut_psd_binding()
 
 
 def serve(directory):
@@ -73,7 +73,7 @@ def serve(directory):
 @contextlib.contextmanager
 def endpoint(directory):
     env=dict(os.environ,CUT_STUDIO_DATA=str(directory/'data'))
-    with subprocess.Popen([sys.executable,'-I','-B',str(__file__),'--serve',str(directory)],
+    with subprocess.Popen([sys.executable,'-I','-S','-B','-c',sys._cut_psd_bootstrap_code,'serve',str(directory)],
             cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=sys.stderr) as proc:
         try:
             os.set_blocking(proc.stdout.fileno(),False)
@@ -203,7 +203,7 @@ def fixture(directory):
     from qa.guarded_psd_bottom_first_pair_http import EXPECTED as PROOF
     import psd_bottom_first_pair as pair
     stage('policy');loopback_ok();reserved_denied()
-    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],check=True,timeout=4,stdin=subprocess.DEVNULL)
+    subprocess.run([sys.executable,'-I','-S','-B','-c',sys._cut_psd_bootstrap_code,'control'],check=True,timeout=4,stdin=subprocess.DEVNULL)
     body=pair.write(W,H,'Base',BASE,'Top',TOP);changed=pair.write(W,H,'Base',BASE,'Changed',TOP)
     assert body!=changed and parse_wire(body)==(['Base','Top'],[BASE,TOP],b''.join(EXPECTED[i::4] for i in range(3)))
     source=directory/'source.psd';source.write_bytes(body);data=directory/'data';data.mkdir(mode=0o700)

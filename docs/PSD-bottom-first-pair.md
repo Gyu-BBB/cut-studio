@@ -111,3 +111,24 @@ module `qa.guarded_psd_bottom_first_pair_http` without arguments. No retries
 after resource deferral or permission refusal. This will be native HTTP
 asset-pair wire/registration proof only if it passes, not actual Photoshop,
 native canvas rendering, browser, saved project, MCP or full QA acceptance.
+
+The peer-requested source bootstrap correction supersedes the previous direct
+module command. No repository source helper is imported until stdlib-only
+bootstrap verifies exact caller-specified reviewed HEAD, clean worktree,
+canonical isolated CPython 3.13.3 `-I -S -B`, all 1,061 captured source/release
+files, fixed runtime/profile hashes, no ignored data root, no source shadow,
+symlink, sourceless/compiled module or bytecode cache. The original 1,057
+source files remain pinned; added wrapper, native worker and two pure tests
+are also captured. Parent, fixture, server and network-control children all
+use the same hash-checked bootstrap and captured source loader, with no
+repo path inserted into Python import search; no stale `.pyc` lookup. The
+bootstrap itself is pinned by reviewed invocation and compared against the
+exact Git blob. Existing resource/idle/loopback/group cleanup unchanged,
+including the nlink<=2 inventory condition: a possible transient third hard
+link is a deferral, not authorization to relax or retry the guard. No product
+or native API change. Pure bootstrap/captured loader/cache rejection tests.
+Actual only after peer review and fresh scope: trusted `-I -S -B -c` with
+literal `BOOTSTRAP_CODE` from reviewed `qa/psd_bottom_first_http_bootstrap.py`,
+exact `CUT_PSD_EXACT_HEAD` and `CUT_PSD_BOOTSTRAP_PIN` in the minimal opted-in
+environment, argument `parent` only. This command reads the bootstrap bytes,
+checks exact SHA256 and compiles those captured bytes; no direct `-m` wrapper.
