@@ -3046,6 +3046,8 @@
       if(result.marker)(project.markers??=[]).push(result.marker);
     })
   });
+  window.CutStudioGuideExchange.mount({getProject:()=>project,getRevision:()=>revision,busy:()=>saving||exporting||importing,locale,
+    commit:markers=>{mutate(()=>{project.markers=markers;});refreshMarkers();}});
   button('sequence-marks',()=>{stop();refreshMarkers();$('marks-dialog').showModal();});
   button('marks-close',()=>$('marks-dialog').close());
   $('mark-new').addEventListener('submit',ev=>{

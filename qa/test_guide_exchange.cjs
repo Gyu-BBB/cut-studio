@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict');const fs=require('node:fs');
+const g=require('../static/guide-exchange.js');
+const p={version:1,fps:30,clips:[{start:0,duration:40}],markers:[{id:'last',name:'끝 장면',time:20},{id:'start',name:'첫 장면',time:0},{id:'middle',name:'Middle 😀',time:10}]};
+const orig=JSON.stringify(p),out=g.serialize(p);assert.equal(typeof out.text,'string');
+assert.deepEqual(JSON.parse(out.text),{format:'cut-studio-point-markers-v1',fps:30,markers:[{id:'last',name:'끝 장면',frame:600},{id:'start',name:'첫 장면',frame:0},{id:'middle',name:'Middle 😀',frame:300}]});
+assert.deepEqual(g.parse(out.text,{...p,markers:[]}),{before:0,after:3,markers:p.markers,changed:true});
+assert.equal(g.parse(out.text,p).changed,false);assert.equal(g.parse(out.text,{...p,fps:25}).error,'fps');
+assert.equal(g.chapters(p).text,'00:00 첫 장면\n00:10 Middle 😀\n00:20 끝 장면\n');
+for(const fps of [24,25,30,50,60]){const q={...p,fps,markers:[{id:'one',name:'frame exact',time:1/fps}]};assert.deepEqual(g.parse(g.serialize(q).text,{...q,markers:[]}).markers,q.markers);}
+for(const raw of [out.text.trim(),out.text.replace('"fps": 30','"fps": 30, "fps": 30'),out.text.replace('"frame": 600','"frame": 600, "other": 1'),out.text.replace('"start"','"last"'),out.text.replace('"last"','"last\\n"'),out.text.replace('"frame": 600','"frame": 600.5'),out.text.replace('"끝 장면"','"/bad"'),'x'.repeat(65537)])assert.equal(g.parse(raw,p).error,'file');
+for(const [markers,error] of [[p.markers.slice(0,1),'zero'],[p.markers.slice(1),'count'],[p.markers.map(x=>x.id==='middle'?{...x,time:301/30}:x),'whole'],[p.markers.map(x=>x.id==='middle'?{...x,time:9}:x),'gap'],[p.markers.map(x=>x.id==='middle'?{...x,time:20}:x),'gap']])assert.equal(g.chapters({...p,markers}).error,error);
+assert.equal(g.chapters({...p,clips:[{start:0,duration:29}]}).error,'gap');
+assert.equal(g.chapters({...p,clips:[{start:0,duration:40,trackMatte:{}}]}).error,'invalid');
+assert.equal(g.serialize({...p,version:2,clipGroups:[]}).error,'invalid');
+assert.equal(g.serialize({...p,markers:[{id:'bad',name:'line\u2028break',time:0}]}).error,'invalid');
+assert.deepEqual(g.parse(out.text,{...p,markers:undefined}),{error:'invalid'});
+const fresh={...p};delete fresh.markers;assert.equal(g.parse(out.text,fresh).after,3);
+assert.equal(JSON.stringify(p),orig);
+const editor=fs.readFileSync(require('node:path').join(__dirname,'../static/editor.js'),'utf8');assert.match(editor,/CutStudioGuideExchange\.mount\(\{getProject:\(\)=>project,getRevision:\(\)=>revision,busy:.*\n\s*commit:markers=>\{mutate\(\(\)=>\{project\.markers=markers;\}\);refreshMarkers\(\);\}/);

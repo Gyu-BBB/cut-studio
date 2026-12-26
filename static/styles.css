@@ -135,6 +135,9 @@
 #marks-list{display:grid;gap:5px}
 .marks-range output,.marks-body output{font-variant-numeric:tabular-nums;color:#bef0dd}
 .marks-actions{justify-content:flex-end}
+#guide-exchange{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#guide-exchange h3,#guide-exchange p,#guide-exchange output,#guide-exchange ol{flex-basis:100%;margin:0}
+#guide-exchange ol{max-height:9rem;overflow:auto;padding-left:1.5rem;overflow-wrap:anywhere}
 .tl-marker-pin{position:absolute;bottom:0;width:9px;height:9px;min-height:0;transform:translateX(-4px);padding:0;border:1px solid #ffecbc;border-radius:2px;background:#ffba57;z-index:2}
 .tl-marker-pin:hover{background:#ffe0a1}
 .tl-range{position:absolute;inset-block:0;background:#77deb533;pointer-events:none}
