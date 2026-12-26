@@ -56,7 +56,24 @@ def _smoke(ffmpeg, ffprobe):
     return proof is not None and not proof.returncode and proof.stdout.splitlines()==[b'h264',b'aac']
 
 
-def evaluate(report=print, detail=False):
+# Read the same source-known route catalog as the optional JSON diagnostic.
+# Only explicit checks collect extra inventories; ordinary startup is unchanged.
+def _report_capability_matrix(report,ffmpeg=None,*,encoders=None,filters=None,smoke=None):
+    from offline_media_routes import report_rows, parse_diagnostic_listing, LISTS
+    inventory={}
+    previous={'encoder':encoders,'filter':filters}
+    if ffmpeg is not None:
+        for kind,option in [(k,v[0]) for k,v in LISTS.items()]+[('protocol','-protocols')]:
+            result=previous[kind] if kind in previous else _run([ffmpeg,'-hide_banner',option])
+            if result is None or result.returncode:continue
+            try:inventory.update(parse_diagnostic_listing(kind,result.stdout.decode('utf-8','strict')))
+            except (UnicodeError,ValueError):pass
+    for line in report_rows(inventory,smoke=smoke):report(line)
+
+
+def evaluate(report=print, detail=False, *, capabilities=False):
+
+    if capabilities:detail=True
     report(f'[확인] Python {sys.version_info.major}.{sys.version_info.minor}: {sys.executable}')
     try:explicit=media_toolchain.configured_pair()
     except ValueError as exc:
@@ -64,17 +81,24 @@ def evaluate(report=print, detail=False):
     a,b=explicit or (None,None)
     ffmpeg, ffprobe = _tool('ffmpeg', report, a), _tool('ffprobe', report, b)
     if ffmpeg is None or ffprobe is None:
+        if capabilities:_report_capability_matrix(report)
         return False
     result = _run([ffmpeg,'-hide_banner','-encoders'])
     listing = result.stdout.decode('utf-8','replace') if result is not None and not result.returncode else ''
     if not re.search(r'^\s*Encoders:\s*$',listing,re.MULTILINE):
         report(f'[확인 불가] FFmpeg 인코더 목록: {ffmpeg}')
+        if capabilities:
+            filters=_run([ffmpeg,'-hide_banner','-filters'])
+            _report_capability_matrix(report,ffmpeg,encoders=result,filters=filters)
         return False
     codecs = set(_ENCODER.findall(listing))
     missing = _REQUIRED.keys() - codecs
     for encoder in sorted(missing):
         report(f'[필수 인코더 없음] {encoder} ({_REQUIRED[encoder]})')
     if missing:
+        if capabilities:
+            filters=_run([ffmpeg,'-hide_banner','-filters'])
+            _report_capability_matrix(report,ffmpeg,encoders=result,filters=filters)
         return False
     report('[확인] 기본 MP4 인코더 목록: libx264, aac')
     if detail:
@@ -88,7 +112,10 @@ def evaluate(report=print, detail=False):
             present = set(_FILTER.findall(filters.stdout.decode('utf-8','replace')))
             for filt in ('zscale','tonemap'):
                 report(f'[{"목록에 있음 · 실행 미검증" if filt in present else "선택 기능 없음"}] {filt} (PQ → SDR)')
-        if not _smoke(ffmpeg,ffprobe):
+        smoke=_smoke(ffmpeg,ffprobe)
+        if capabilities:
+            _report_capability_matrix(report,ffmpeg,encoders=result,filters=filters,smoke=smoke)
+        if not smoke:
             report('[실행 불가] 32×32 H.264/AAC MP4 인코딩 및 FFprobe 확인')
             return False
         report('[확인] 32×32 H.264/AAC MP4 인코딩 및 FFprobe 확인')
@@ -102,7 +129,7 @@ def main():
     if sys.version_info < (3,10):
         print('[필수] Python 3.10 이상이 필요해요.')
         return 1
-    if not evaluate(detail=args.detail):
+    if not evaluate(detail=args.detail,capabilities=args.detail):
         print('오프라인에서 준비한 로컬 도구를 확인하세요. 자동 설치나 다운로드는 하지 않았어요.')
         return 1
     return 0

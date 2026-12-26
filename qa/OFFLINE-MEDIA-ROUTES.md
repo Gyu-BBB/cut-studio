@@ -1,10 +1,18 @@
 # Opt-in offline media route inventory (QA-04 partial)
 
-The existing Finder launcher and `--offline-toolchain-check` remain unchanged:
+The ordinary Finder launcher and workspace startup decisions remain unchanged:
 `launcher_preflight.evaluate()` requires **libx264 and aac**. The explicit
 H.264 VideoToolbox ordinary MP4 export introduced in the separate encode policy
 does not replace that requirement. This diagnostic deliberately does not
 launch a hardware-only editor or alter any encoding path.
+
+The explicit Finder dependency check and `--offline-toolchain-check` now
+show the same route catalog in Korean, separately identifying basic
+requirements, optional routes, missing exact names, unknown queries and the
+existing 32×32 H.264/AAC smoke outcome. The report adds VideoToolbox HEVC,
+ProRes MOV, WAV and PNG/TIFF sequence component floors. These diagnostic
+queries do not change the existing startup/check exit decision; a listed
+optional route is not verified as executable.
 
 For an already prepared, trusted local ffmpeg/ffprobe pair, run:
 
@@ -58,7 +66,7 @@ must not publish a different preview as equivalent without proof. The next
 real hardware-only launcher lane needs all automatic derivatives either
 explicitly supported or safely refused, not merely a bypassed quick check.
 
-Read-only actual Mac inventory check: installed FFmpeg/FFprobe 7.1.1, seven
+Earlier read-only actual Mac inventory check (previous catalog): installed FFmpeg/FFprobe 7.1.1, seven
 named inventory queries and two versions all returned successfully, 204
 encoders, 519 decoders, 492 filters, 363 demuxers, 180 muxers, three input
 devices, 38 input and 30 output protocols. All named route floors were listed.
@@ -71,3 +79,22 @@ installation or live editor change was performed. See
 Update: the explicit short native hardware proxy lane is now implemented (see
 `qa/H264-HARDWARE-PROXY.md`). It is a separate opt-in cache and route, not an
 x264 replacement for standard proxy or automatic browser-import preview.
+
+
+The strict diagnostic table parser follows the official FFmpeg
+[n7.1.6](https://github.com/FFmpeg/FFmpeg/blob/n7.1.6/fftools/opt_common.c)
+and [n9.1](https://github.com/FFmpeg/FFmpeg/blob/n9.1/fftools/opt_common.c)
+listing formats. A malformed/oversized/unrecognized table is unknown.
+Source-only mocked checks cover these cases; the new report has not been
+executed against actual tools or a clean macOS installation.
+
+QA-04 remains partial: the dependency-free clean-runner backend proof did not
+reach its workflows (hosted run 51914768345, job 160507976801, offline Brew
+install rejected with nestedSandbox/permission). This report does not bypass
+that isolation or change it. FFmpeg's official [download page](https://ffmpeg.org/download.html)
+provides source and links to separately distributed binaries; its linked
+macOS build does not establish a complete native Apple Silicon distribution
+for this application. `libx264` is part of the current default route; FFmpeg's
+[licensing guidance](https://ffmpeg.org/legal.html) requires separate scrutiny
+of enabled components and corresponding source redistribution. An independent
+verified runtime and distribution rights remain distinct acceptance work.
