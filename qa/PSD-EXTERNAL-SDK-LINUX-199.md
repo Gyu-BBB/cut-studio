@@ -63,3 +63,16 @@ original two single-smart proofs remain unchanged. No SDK or product CI
 execution has yet occurred on this candidate. If the already pinned SDK
 cannot composite under the same guard/dependency set, record the refusal;
 no extra dependencies or guard relaxation is authorized by this source edit.
+
+Source peer review found that the initial project-export route could never
+admit a native canvas (minimum native canvas 720x720, exact pair source cap
+512x512). The corrected route explicitly selects two owner-local registered
+PNG assets, not a native project canvas. It uses the server's actual bounded
+nofollow owner metadata validation, fixed canonical asset filenames, exact
+source bytes, and a selection+source SHA-bound read-only preview before
+confirmed export. Pure dispatch integration exercises actual metadata
+validation on a private synthetic media directory, including wrong/stale
+consent, altered selection and symlink refusals, and checks zero source changes.
+The external SDK fixture and independent expected stacking/composition oracle
+are byte-unchanged. No browser, real HTTP, native project editing or actual
+external SDK run is claimed by this correction.

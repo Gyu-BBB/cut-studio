@@ -3069,7 +3069,7 @@ class Handler(BaseHTTPRequestHandler):
                 return psd_bottom_first_pair.dispatch_import(self,store_media,MEDIA)
             if self.path=='/api/psd/export-bottom-first-pair':
                 import psd_bottom_first_pair
-                return psd_bottom_first_pair.dispatch_export(self,validate,read_asset)
+                return psd_bottom_first_pair.dispatch_export(self,read_relink_asset_metadata,MEDIA)
             if self.path=='/api/psd/smart-exact':
                 import psd_smart_exact
                 return psd_smart_exact.dispatch_import(self,store_media,MEDIA)

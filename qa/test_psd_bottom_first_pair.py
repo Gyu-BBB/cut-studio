@@ -1,9 +1,10 @@
 """Independent bounded wire fixture and route/profile refusal; no SDK, host or network."""
-import hashlib,io,struct,tempfile,unittest
+import hashlib,io,json,struct,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch,Mock
 import psd_bottom_first_pair as p
 import psd_icc,psd_smart_raster
+import server
 from psd_export_layers import encode
 from qa.test_psd_smart_exact import make
 from qa.test_psd_overlay_pair import fake_store
@@ -78,4 +79,36 @@ class Pair(unittest.TestCase):
             code,obj=p.dispatch_import(request({'X-PSD-Confirm-Loss':'1','X-PSD-Bottom-First-Digest':hashlib.sha256(data).hexdigest()}),store,media)
             self.assertEqual(code,201);self.assertEqual([(r['name'],r['originalLayerIndex'],r['smartSource']) for r in obj['layers']],[('Base',0,False),('Top',1,False)])
             self.assertEqual(len(list(media.iterdir())),4)
+    def test_asset_export_dispatch_with_real_metadata_validation(self):
+        baseid,topid='a'*32,'b'*32
+        with tempfile.TemporaryDirectory() as root:
+            media=Path(root)/'media';media.mkdir()
+            for ident,raw in ((baseid,BASE),(topid,TOP)):
+                p.png(media/(ident+'.png'),W,H,raw)
+                (media/(ident+'.json')).write_text(json.dumps(dict(id=ident,filename=ident+'.png',name=ident+'.png',type='image',width=W,height=H,hasAudio=False,url='/media/'+ident)))
+            def request(**patches):
+                req=dict(profile=p.PROFILE,base=dict(assetId=baseid,name='Base'),top=dict(assetId=topid,name='Top'),smartTop=True);req.update(patches)
+                h=Mock();h.headers={};h.data.return_value=json.dumps(req).encode();h.payload.side_effect=lambda status,obj:(status,obj);h.wfile=io.BytesIO();return h
+            with patch.object(server,'MEDIA',media):
+                before={x.name:x.read_bytes() for x in media.iterdir()}
+                self.assertEqual(server.read_relink_asset_metadata(baseid)['id'],baseid)
+                h=request();status,obj=p.dispatch_export(h,server.read_relink_asset_metadata,media);self.assertEqual(status,409);digest=obj['digest'];h.send_response.assert_not_called();self.assertEqual(h.wfile.getvalue(),b'')
+                h=request(confirmationDigest=digest);p.dispatch_export(h,server.read_relink_asset_metadata,media);h.send_response.assert_called_once_with(200)
+                self.assertEqual(p.read(h.wfile.getvalue()),(W,H,'Base',BASE,'Top',TOP,before[topid+'.png']))
+                self.assertEqual({x.name:x.read_bytes() for x in media.iterdir()},before)
+                for args in ({'confirmationDigest':'0'*64},{'confirmationDigest':digest,'smartTop':False},{'confirmationDigest':digest,'top':{'assetId':topid,'name':'Changed'}},{'base':{'assetId':'../source','name':'Base'}},{'project':{}},{'top':{'assetId':baseid,'name':'Top'}}):
+                    h=request(**args)
+                    with self.assertRaises(ValueError):p.dispatch_export(h,server.read_relink_asset_metadata,media)
+                    h.send_response.assert_not_called();self.assertEqual(h.wfile.getvalue(),b'')
+                path=media/(topid+'.png');path.unlink();p.png(path,W,H,bytes((88,21,97,255))*(W*H))
+                h=request(confirmationDigest=digest)
+                with self.assertRaises(ValueError):p.dispatch_export(h,server.read_relink_asset_metadata,media)
+                h.send_response.assert_not_called()
+                path.unlink();path.symlink_to(media/(baseid+'.png'))
+                with self.assertRaises(ValueError):p.dispatch_export(request(),server.read_relink_asset_metadata,media)
+                path.unlink();path.write_bytes(before[topid+'.png'])
+                meta=media/(topid+'.json');meta.unlink();meta.symlink_to(media/(baseid+'.json'))
+                with self.assertRaises(ValueError):p.dispatch_export(request(),server.read_relink_asset_metadata,media)
+                meta.unlink();meta.write_bytes(before[topid+'.json'])
+                self.assertEqual({x.name:x.read_bytes() for x in media.iterdir()},before)
 if __name__=='__main__':unittest.main()

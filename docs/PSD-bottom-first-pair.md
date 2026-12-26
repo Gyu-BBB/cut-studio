@@ -21,14 +21,19 @@ four exact owned links; refusal leaves no registered assets.
   that digest is required for registration. Import does not create or edit a
   project. Legacy routes do not accept this profile automatically.
 * `POST /api/psd/export-bottom-first-pair`, JSON object with exactly
-  `profile: bottom-first-pair-v1`, `project`, `frame`, `smartTop` boolean.
-  Exactly two active visual still clips in native bottom-up track order,
-  neutral geometry and controls, distinct names/assets. Smart upper must be
-  an existing native linked-source clip; current exact PNG is embedded, and
-  original exact source is validated and retained. Ordinary upper cannot have
-  a linked source. Raw and validated order/geometry/labels must agree.
+  `profile: bottom-first-pair-v1`, `base: {assetId,name}`, `top: {assetId,name}`,
+  `smartTop` boolean. The two explicitly selected registered owner-local
+  canonical PNG assets must have matching dimensions (each axis <=512),
+  distinct lowercase 32-hex IDs and exact distinct layer names. No project or
+  timeline canvas is accepted. The server's bounded nofollow metadata reader
+  checks ownership, identity and stability; source PNGs are exact bounded
+  owner-regular files. Preview is read-only 409 and returns a SHA-256 binding
+  of selected IDs, names, dimensions, smart mode and exact source PNG hashes.
+  Resubmit the same object with `confirmationDigest` equal to that binding.
+  Any changed source, label, order or smart mode is refused; confirmed smart
+  upper embeds that selected PNG's exact bytes. Sources are never changed.
 
-An API caller must explicitly choose the profile. No browser control or
+An API caller must explicitly choose the profile. This is an asset-pair exchange API, not native project export or canvas rendering. No browser control or
 project schema migration is added; original layer indexes are returned in
 the profile import response and fixed by the pair's order, not persisted as
 new project metadata. No general Photoshop compatibility is claimed. The
