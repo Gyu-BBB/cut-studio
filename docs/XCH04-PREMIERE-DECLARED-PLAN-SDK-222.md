@@ -34,3 +34,28 @@ Adobe host. Receipt flags explicitly false for those claims.
 Pure static fixture and exact prior guard comparison passes; actual
 SDK execution held until independent source review. Failure is
 preserved without retries or guard/permission relaxation.
+
+## Actual official SDK outcome
+
+Exact source 8c7311f9c65eabe11f0b6c4fd5544d58b56021e6, GitHub Actions
+run 51948813858/job 160615826022: SUCCESS. Official MCP SDK 2.4.0
+stdio, one actual test in 11.700 seconds, zero skips.
+declaredClockPlanWireVerified, defaultToolsUnchanged,
+exactDedicatedToolVerified and ordinaryProjectToolsAbsent were true.
+
+The reviewed passing test exercised raw revision38, gzip revision45
+with reordered source clocks, and explicit raw-source origin rebind
+against an independently authored 30fps/two-source/three-cut graph.
+Exact anonymous source-relative frame arithmetic, counts/action-independent
+plan digests, repeated reads and default/sole-tool schemas matched.
+Five malformed requests (speed, unaligned origin, added path,
+concatenated gzip, duplicate profile key), wrong token, extra path,
+ordinary project-tool calls and stale stage digest refused. The fixed
+synthetic fixture inventory remained unchanged and private paths, labels
+and identifiers were not returned.
+
+The result is bounded declared-clock metadata wire verification only.
+actualHostVerified, nativePremiereImportVerified, sourceMediaTested,
+renderTested, browserTested and allFeatureCoverage were false. No actual
+Adobe host, source identity, media mapping or native import claim;
+no feature-index/workbook promotion or product/runtime change.
