@@ -1626,7 +1626,7 @@
     if($('playhead-time')) $('playhead-time').textContent=timecode(playhead);
     if($('duration-time')) $('duration-time').textContent=timecode(anim());
   }
-  function desiredExtent() {return Math.max(20,Math.ceil((Math.max(anim(),...(project.markers||[]).map(m=>m.time),project.exportRange?.out||0)+3)/5)*5,Math.ceil((($('timeline-scroll')?.clientWidth||700)-HEADER)/zoom));}
+  function desiredExtent() {return Math.max(20,Math.ceil((Math.max(anim(),...(project.markers||[]).map(m=>m.time),window.CutStudioProjectNotes.extent(project),project.exportRange?.out||0)+3)/5)*5,Math.ceil((($('timeline-scroll')?.clientWidth||700)-HEADER)/zoom));}
   function cutAt(event,line) {return frame(limit((event.clientX-line.getBoundingClientRect().left)/zoom,0,UPPER_TIME));}
   function snapTo(target,exclude=null,bypass=false,companion=null){
     const geometry=window.CutStudioTimelineSnap;
@@ -3002,6 +3002,15 @@
       row.append(name,jump,change,del);list.append(row);
     }
   }
+  window.CutStudioProjectNotes.mount({
+    getProject:()=>project,getRevision:()=>revision,currentFrame:()=>frameCount(playhead),
+    stop,jump:at=>{stop();setTime(at/project.fps);},
+    plan:request=>json('/api/project-notes/plan',request),
+    commit:result=>mutate(()=>{
+      if(result.notes.length)project.projectNotes=result.notes;else delete project.projectNotes;
+      if(result.marker)(project.markers??=[]).push(result.marker);
+    })
+  });
   button('sequence-marks',()=>{stop();refreshMarkers();$('marks-dialog').showModal();});
   button('marks-close',()=>$('marks-dialog').close());
   $('mark-new').addEventListener('submit',ev=>{
