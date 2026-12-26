@@ -114,17 +114,38 @@ class ApprovedPsdBottomFirstPairExportStore(ApprovedPsdBottomFirstPairPreviewSto
                 (bn,base,_),(tn,top,source)=rows
                 data=native.write(w,h,bn,base,tn,top,source if smart else None)
                 need(type(data) is bytes and 0<len(data)<=native.smart.LIMIT and native.read(data)==(w,h,bn,base,tn,top,source if smart else None))
-                # One owner-private new file, no overwrite. Check the exact
-                # staged source immediately before publication, not after.
-                fd=self._package_output_fd;artifact=uuid4().hex;pending='.'+artifact+'.pending';created=False
+                # Darwin has no atomic inode-anchored create/link/unlink
+                # exposed here. Create one opaque final name exclusively and
+                # keep its FD through verified content/identity. Never unlink
+                # a path after a possible same-UID replacement. The name is
+                # not exposed through MCP until verification, but a local
+                # owner can see a partial file; uncertain creation consumes
+                # this one-shot approval and is reported explicitly.
+                fd=self._package_output_fd;artifact=uuid4().hex;name=artifact+'.psd'
+                unchanged()
+                handle=os.open(name,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600,dir_fd=fd)
+                self._used=True
                 try:
-                    handle=os.open(pending,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=fd);created=True
-                    with os.fdopen(handle,'wb') as out:
-                        out.write(data);out.flush();os.fsync(out.fileno())
-                    unchanged();os.link(pending,artifact+'.psd',src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
-                    self._used=True
-                finally:
-                    if created:os.unlink(pending,dir_fd=fd)
+                    try:opened=os.fdopen(handle,'r+b')
+                    except (OSError,ValueError):
+                        os.close(handle);raise
+                    with opened as out:
+                        def stamp(info):return (_signature(info),info.st_uid)
+                        def check(info,size):
+                            need(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and stat.S_IMODE(info.st_mode)==0o600
+                                 and info.st_nlink==1 and info.st_size==size)
+                            need(stamp(info)==stamp(os.stat(name,dir_fd=fd,follow_symlinks=False)))
+                        before=os.fstat(out.fileno());check(before,0)
+                        unchanged()
+                        need(out.write(data)==len(data));out.flush();os.fsync(out.fileno())
+                        after=os.fstat(out.fileno());check(after,len(data))
+                        need((after.st_dev,after.st_ino)==(before.st_dev,before.st_ino))
+                        out.seek(0);need(out.read(len(data)+1)==data)
+                        need(stamp(after)==stamp(os.fstat(out.fileno())))
+                        unchanged();check(os.fstat(out.fileno()),len(data))
+                        need(stamp(after)==stamp(os.fstat(out.fileno())))
+                except (ReadFault,ValueError,OSError,TypeError,KeyError,UnicodeError,RecursionError,ArithmeticError):
+                    raise ReadFault(PREFIX+'_PUBLICATION_UNCERTAIN') from None
                 return {'kind':'approved_psd_bottom_first_pair_export','profile':native.PROFILE,'width':w,'height':h,
                         'layerCount':2,'smartTop':smart,'artifactId':artifact,'sha256':digest(data),'byteSize':len(data),
                         'sourceNamesReturned':False,'sourceBytesReturned':False,'projectMutated':False,'published':True}

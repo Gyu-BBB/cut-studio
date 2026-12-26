@@ -163,9 +163,10 @@ is never registered as project media or exposed in tool results.
   Re-read exact private pair, revalidate binding, write through the same
   native bottom-first codec and verify exact readback and original embedded
   PNG bytes, then publish one new mode-0600 PSD in owner-private
-  `mcp-package-output` by exclusive pending file and no-overwrite hard link.
-  The staged file identity is rechecked before publication. A successful
-  approval is one-shot for the process; receipt is opaque artifact ID/hash,
+  `mcp-package-output` using an exclusive opaque final name and continuously held file descriptor.
+  The staged file identity is rechecked before creation, before writing and
+  after verified content. Creation consumes the one-shot approval; a verified
+  receipt is opaque artifact ID/hash,
   dimensions and byte count without source names, source pixels or paths.
 
 Preview and export are mutually exclusive with one another and all ordinary
@@ -175,3 +176,25 @@ changed source digest, prepublication source mutation, existing output
 collision, symlink and ownership-mode refusal, malformed private JSON and
 one-shot approval. Actual official SDK stdio protocol verification has not
 been run for these new specific modes, and XCH-09/10 remain partial.
+
+### Publication race boundary
+
+Darwin does not expose an atomic inode-anchored link/unlink primitive for this
+workflow. The staged MCP export therefore does **not** hard-link or unlink a
+pending pathname. It exclusively creates one opaque owner-private final PSD
+with `O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK`, retains that FD, verifies full
+owner/mode/regular-file/link-count/size/device/inode/time identity before and
+after write, reads back exact bytes, and rechecks source and directory privacy.
+A path replaced by another file or symlink is detected and never written
+through or removed. Existing output is never overwritten. The final opaque
+name is returned only after verification, but a local owner who enumerates
+the private directory may see an incomplete file; this is not atomic hidden
+publication or a claim against arbitrary same-UID changes after verification.
+Once exclusive creation succeeds the approval is consumed. Any post-creation
+verification/write/cleanup uncertainty returns only the finite
+`PSD_BOTTOM_FIRST_PAIR_PUBLICATION_UNCERTAIN` error; a new or partial private
+file may remain and must be inspected by the operator, not blindly deleted or
+retried. No path or replacement is removed on failure. A pre-creation collision
+leaves the existing file untouched. Pure controlled race tests cover regular
+replacement, symlink replacement, after-fsync replacement and fsync failure,
+with one-shot consumption and no unlink invocation.
