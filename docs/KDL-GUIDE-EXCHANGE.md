@@ -10,7 +10,7 @@ formats; no coercion. Point markers only. Import reads the selected local file,
 previews count, labels and frame positions, then explicitly replaces the marker
 list in one existing native mutation/undo snapshot. Cancel, changed project or
 revision, invalid file, and an identical marker list do not mutate. Project
-format remains v1, no new schema or server route. Ordinary save/reopen carries
+format remains v1, no new schema or server route. The static module is explicitly admitted to the existing local UI asset allowlist and loaded before the editor. Ordinary save/reopen carries
 existing marker ID/name/time fields. No host/Kdenlive interchange claim.
 
 Separate chapter export sorts a copy by frame, not the authored marker array.
