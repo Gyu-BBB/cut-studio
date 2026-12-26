@@ -13,6 +13,45 @@ class Contract(unittest.TestCase):
         self.assertEqual(h.g.sha((root/'qa04_backend_worker.py').read_bytes()),h.WORKER_SHA)
         self.assertEqual(w.PORTS,{'edit':(23160,), 'psd':(23161,), 'exchange':(23162,23163)})
         self.assertEqual(len(h.g.locked()),15)
+    def test_dual_immutable_live_head(self):
+        rows=h.g.locked();head='a'*40
+        def metadata():
+            return {'formulae':[{'name':n,'tap_git_head':head,'versions':{'stable':r['stable']},'revision':r['revision'],'version_scheme':r['version_scheme'],'ruby_source_checksum':{'sha256':r['ruby_source_sha256']},'dependencies':r['dependencies'],'recommended_dependencies':[],'bottle':{'stable':{'manifest_sha256':r['manifest_sha256'],'rebuild':r['rebuild'],'files':{r['bottle_tag']:r['bottle']}}},**{k:r[k] for k in ('license','requirements','uses_from_macos','uses_from_macos_bounds','ruby_source_path')}} for n,r in sorted(rows.items())]}
+        valid=metadata()
+        with patch.object(h,'verify_live_formula') as verify:
+            self.assertEqual(h.bind_live(rows,valid),head)
+            self.assertEqual(verify.call_count,15)
+            self.assertEqual({c.args[1] for c in verify.call_args_list},{head})
+        with patch.object(h,'verify_live_formula',side_effect=h.g.Refuse('source mismatch')) as verify:
+            with self.assertRaises(h.g.Refuse):h.bind_live(rows,valid)
+            self.assertEqual(verify.call_count,1)
+        for field,bad in [('tap_git_head','b'*40),('tap_git_head','A'*40),('revision',-1),('dependencies',['unexpected']),('ruby_source_checksum',{'sha256':'0'*64}),('license','unknown'),('requirements',[{'name':'unknown'}]),('ruby_source_path','other')]:
+            invalid=metadata();invalid['formulae'][0][field]=bad
+            with patch.object(h,'verify_live_formula') as verify:
+                with self.assertRaises(h.g.Refuse):h.bind_live(rows,invalid)
+                verify.assert_not_called()
+        for field,bad in [('manifest_sha256','0'*64),('rebuild',-1),('files',{'all':{'sha256':'0'*64}})]:
+            invalid=metadata();invalid['formulae'][0]['bottle']['stable'][field]=bad
+            with patch.object(h,'verify_live_formula') as verify:
+                with self.assertRaises((h.g.Refuse,KeyError)):h.bind_live(rows,invalid)
+                verify.assert_not_called()
+        changed=metadata()
+        for x in changed['formulae']:x['tap_git_head']='b'*40
+        with self.assertRaisesRegex(h.g.Refuse,'brew live head changed during proof'):h.compare_live(rows,changed,head)
+    def test_live_source_exact_bytes(self):
+        # Mock remote metadata only. No network fetch in unit tests.
+        payload=b'pinned bottle hash '+b'a'*64
+        row={'ruby_source_path':'Formula/x/x.rb','ruby_source_sha256':h.g.sha(payload),'bottle':{'sha256':'a'*64}}
+        head='b'*40;url='https://raw.githubusercontent.com/Homebrew/homebrew-core/'+head+'/Formula/x/x.rb'
+        class Response(io.BytesIO):
+            status=200
+            def geturl(self):return url
+        for body,ok in ((payload,True),(payload+b'x',False),(b'?'*len(payload),False)):
+            opener=SimpleNamespace(open=lambda *a,**kw:Response(body))
+            with patch.object(h.urllib.request,'build_opener',return_value=opener):
+                if ok:h.verify_live_formula(row,head,len(payload))
+                else:
+                    with self.assertRaisesRegex(h.g.Refuse,'brew immutable live source mismatch'):h.verify_live_formula(row,head,len(payload))
     def test_alpha_exact_and_refusal(self):
         raw=w.alpha_fixture();w.rgba_check(raw)
         for x,y in ((560,300),(640,360),(719,419),(559,300),(720,420),(1,1)):

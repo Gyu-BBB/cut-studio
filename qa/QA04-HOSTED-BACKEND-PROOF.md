@@ -83,3 +83,35 @@ ZIP stored method, encryption, regular-file type and exact compressed and
 uncompressed lengths (manifest <=2MiB and source exact original length) are
 checked before any member read. Mocked cap and pre-read refusal tests cover
 these boundaries; no new execution or acceptance claim.
+
+
+## Global core commit drift is not formula drift
+
+Hosted job 160491541457 refused at immutable Homebrew metadata comparison.
+Independent official metadata from every one of the 15 exact formulae
+showed only global `tap_git_head` moving from original
+4af646e22d734b60d93e5442e8086077b38d924b to
+cd48aced257a14dcfba6edeace0dad33bd9c8773. All pinned formula versions,
+revisions, source checksums, dependency graph, bottle tag/cellar/URL/hash,
+manifest hash/rebuild, license and locked requirements matched. All 15
+immutable raw sources at the second exact revision also matched the
+original exact sizes, SHA256 and embedded bottle hash.
+
+The original lock and revision remain unchanged and verified. The hosted
+backend proof may bind a different globally-identical lower-case 40-hex
+live core revision only after every existing strict package field matches
+and independent raw Ruby source retrieval from that exact immutable revision
+also matches the original exact source SHA, size and pinned bottle digest.
+The old strict comparator is reused after independently enforcing the actual
+head field against the bound live revision, projecting only that already-checked
+field to the original hardcoded revision; added lock checks cover exact
+license, requirements and source path. The bound head may not change within
+a run, including before each fetch and immediately before/after offline
+bottle-only install; stale, mixed or changed metadata/source refuses.
+No source Ruby downloaded for verification is executed, no mutable-source
+fallback, no source-build fallback and no bottle/hash change is allowed.
+Official bottle-only install and original provenance protections remain.
+Mocked tests cover full 15-source binding, source mismatch, mixed/invalid
+head, version/metadata/graph/bottle/requirement drift and later head changes.
+No actual dependency installation or hosted execution occurred in preparing
+this correction.
