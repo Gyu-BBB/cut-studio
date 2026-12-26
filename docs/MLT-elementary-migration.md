@@ -173,3 +173,26 @@ guard. Even a passing run will establish only these two native source
 profiles and exact elementary cut/gap interchange; 4K profiles were
 pure-tested only, and no rendered pixels, Kdenlive host, rich project,
 browser, MCP or overall QA-05 completion are claimed.
+
+### Accepted actual tiny native-profile v2 proof
+
+Exact source e0ca218c647473be67109ba740195fa5c3c70227 completed the
+guarded native Mac ARM64 HTTP witness in owned session 95393 with exit 0,
+all closed stages accepted. Two physical synthetic sources were actually
+registered and eight source frames independently decoded. Both portrait
+720×1280 at 50fps and square 720×720 at 60fps passed the independently
+observed square-pixel, progressive and exact declared DAR checks.
+Four editable cuts across eight total record frames with four gap
+frames were verified. Independent authored native v2 imports, explicit
+basename exports, exact independent XML and reimports all passed, with
+four separate saved native projects reopened. Ten v1/aspect/clock scope
+refusals preserved the complete private inventory. Original and
+registered source media remained unchanged. Kernel loopback controls and
+owned cleanup passed.
+
+This actual physical media and native HTTP evidence supersedes the
+held status above only for those two tiny profiles. It does not establish
+actual 4K/60 operation, application render or visual/gap parity, browser
+UI, external Kdenlive host, rich projects, MCP or source identity.
+QA-05 remains partial. This receipt changes documentation only; no
+product code change or actual rerun was performed.
