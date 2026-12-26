@@ -27,3 +27,14 @@ Same fixed HTTPS downloads and exact body/hash limits as the original
 witness; no alternate source, network inside containment, Node execution,
 installation, SDK, artifacts, or GFX completion. This is a separate
 diagnostic branch, not a successful retry, held pending independent review.
+
+## Actual bounded outcome
+
+Source 8d12d427a5fe2104a2f02d1eb778b3eff335b8b2 ran at GitHub Actions
+run 51937303013/job 160579677140, SUCCESS. The distinct diagnosis found
+the first mismatch at the known corepack archive symlink: exact declared
+name and exact fixed relative target, SYMTYPE and zero size all matched.
+Mode was 0755 rather than the prior exact 0777 predicate; this was the
+only false property. This is a successful diagnosis of the earlier
+refusal, not admission. No native binary summary, extraction, execution,
+runtime, SDK or GFX completion. The prior static-admission refusal remains.
