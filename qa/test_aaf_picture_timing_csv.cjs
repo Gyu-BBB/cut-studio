@@ -50,3 +50,29 @@ for(const mutate of [r=>delete r.audioOnly,r=>r.audioOnly=false,r=>r.fps=30,r=>r
  const bad=audioOnly();mutate(bad);assert.throws(()=>csv(bad),/structure/);
 }
 console.log('AAF audio-only timing CSV: two exact sample rows, no picture, unsupported variants refused');
+
+function twoAudioOnly(){
+ const r=audioOnly();r.length=20;
+ const t=r.tracks.audio;delete t.sourceTotal;
+ t.sources=[{key:'audio-1',sourceTotal:76800},{key:'audio-2',sourceTotal:48000}];
+ t.cuts=[{offset:1920,sourceStart:9600,length:5760,sourceKey:'audio-1'},
+ {offset:11520,sourceStart:3840,length:7680,sourceKey:'audio-2'},
+ {offset:23040,sourceStart:38400,length:5760,sourceKey:'audio-1'},
+ {offset:34560,sourceStart:19200,length:3840,sourceKey:'audio-2'}];return r;
+}
+const twoOnly=csv(twoAudioOnly()).trimEnd().split('\r\n').map(r=>r.split(','));
+const sourceColumn=twoOnly[0].indexOf('source_key');
+assert.deepEqual(twoOnly.slice(1).map(r=>[r[sourceColumn],...r.slice(4,12).map(Number)]),[
+ ['audio-1',1920,7680,9600,15360,5760,76800,9600,61440],
+ ['audio-2',11520,19200,3840,11520,7680,48000,3840,36480],
+ ['audio-1',23040,28800,38400,44160,5760,76800,38400,32640],
+ ['audio-2',34560,38400,19200,23040,3840,48000,19200,24960]]);
+for(const mutate of [r=>r.tracks.audio.cuts[0].sourceKey='audio-2',r=>r.tracks.audio.cuts.forEach(c=>c.sourceKey='audio-1'),
+ r=>r.tracks.audio.cuts[1].sourceStart=48000,r=>r.tracks.audio.sources[1].sourceBits=24,
+ r=>r.tracks.audio.sources.pop(),r=>r.tracks.audio.sourceTotal=48000,r=>delete r.tracks.audio.cuts[0].sourceKey,
+ r=>r.tracks.audio.sources[0].private='no',r=>r.tracks.audio.sourceId='mixed',
+ r=>r.tracks.audio.cuts.push({offset:38400,sourceStart:0,length:1920,sourceKey:'audio-1'}),
+ r=>r.tracks.audio.cuts[1].linearGainPpm=500000]){
+ const bad=twoAudioOnly();mutate(bad);assert.throws(()=>csv(bad),/structure/);
+}
+console.log('AAF audio-only two-original timing CSV: exact distinct source keys and handles, four hard cuts');

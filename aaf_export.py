@@ -22,6 +22,8 @@ RATE=48_000
 MAX_CUTS={'video':4,'audio':4}
 PAIRED_MAX_CUTS={'video':2,'audio':4}
 MAX_SOURCES=2
+AUDIO_ONLY_MAX_SOURCES=2
+AUDIO_ONLY_MAX_CUTS=4
 MAX_BYTES=4*1024**2
 PIN='1.7.1'
 KEYS={'id','kind','assetId','trackId','start','duration','sourceIn'}
@@ -176,7 +178,7 @@ def _writer_bindings(plan):
 
 
 def audio_only_ready(raw,validate):
-    """Explicit native 25fps single mono original, 1-2 ordinary audio cuts."""
+    """Explicit native 25fps 1-2 distinct mono originals, 1-4 hard cuts."""
     allowed={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','aafTimecode'}
     if (type(raw) is not dict or raw.keys()-allowed or type(raw.get('fps')) is not int or raw['fps']!=25
             or raw.get('markers') or raw.get('exportRange')):
@@ -186,11 +188,13 @@ def audio_only_ready(raw,validate):
         ts[0].get('type')!='audio' or not isinstance(ts[0].get('id'),str) or
         ts[0].keys()-{'id','name','type','muted','locked','syncRipple','audioSolo','audioGainDb'} or
         any(ts[0].get(k) for k in ('muted','locked','syncRipple','audioSolo','audioGainDb')) or
-        type(assets) is not list or len(assets)!=1 or type(assets[0]) is not dict or not isinstance(assets[0].get('id'),str) or
-        type(items) is not list or not 1<=len(items)<=2 or any(type(c) is not dict or c.get('kind')!='audio' or
-        c.get('trackId')!=ts[0]['id'] or c.get('assetId')!=assets[0]['id'] or not isinstance(c.get('id'),str) for c in items)):
+        type(assets) is not list or not 1<=len(assets)<=AUDIO_ONLY_MAX_SOURCES or
+        any(type(a) is not dict or not isinstance(a.get('id'),str) for a in assets) or
+        type(items) is not list or not 1<=len(items)<=AUDIO_ONLY_MAX_CUTS or any(type(c) is not dict or c.get('kind')!='audio' or
+        c.get('trackId')!=ts[0]['id'] or not isinstance(c.get('assetId'),str) or not isinstance(c.get('id'),str) for c in items)):
         raise ExportError('scope')
-    if len({c['id'] for c in items})!=len(items):raise ExportError('scope')
+    ids={a['id'] for a in assets}
+    if len(ids)!=len(assets) or {c['assetId'] for c in items}!=ids or len({c['id'] for c in items})!=len(items):raise ExportError('scope')
     for c in items:
         if any(k not in KEYS and (k not in DEFAULTS or v!=DEFAULTS[k]) for k,v in c.items()):
             raise ExportError('unsupported')
@@ -203,22 +207,28 @@ def audio_only_ready(raw,validate):
     if dependency(project['assets']):raise ExportError('unsupported')
     before={c['id']:c for c in items}
     if ({c['id'] for c in project['clips']}!=before.keys() or len(project['clips'])!=len(items)
-            or project['fps']!=25 or len(project['tracks'])!=1 or len(project['assets'])!=1):
+            or project['fps']!=25 or len(project['tracks'])!=1 or len(project['assets'])!=len(ids)
+            or {asset['id'] for asset in project['assets']}!=ids):
         raise ExportError('scope')
-    asset=project['assets'][0];clock=asset.get('aafPcmSource',{})
-    total=clock.get('samples') if type(clock) is dict else None
-    if (asset.get('type')!='audio' or asset.get('aafMonoSource') is not True or
-        asset.get('hasAudio') is not True or type(total) is not int or not 0<total<=2**31-1 or
-        asset.get('id')!=assets[0]['id']):raise ExportError('audio')
-    cuts=[];cursor=0
+    totals={}
+    for asset in project['assets']:
+        clock=asset.get('aafPcmSource',{})
+        total=clock.get('samples') if type(clock) is dict else None
+        if (asset.get('type')!='audio' or asset.get('aafMonoSource') is not True or
+            asset.get('hasAudio') is not True or type(total) is not int or not 0<total<=2**31-1):
+            raise ExportError('audio')
+        totals[asset['id']]=total
+    cuts=[];sources={};cursor=0
     for c in sorted(project['clips'],key=lambda c:c['start']):
         old=before[c['id']]
         if any(c[k]!=old[k] for k in ('start','sourceIn','duration','assetId','trackId','kind')):
             raise ExportError('timing')
         at,src,dur=[round(c[k]*25)*1920 for k in ('start','sourceIn','duration')]
+        total=totals[c['assetId']]
         if at<cursor or src<0 or dur<1 or src+dur>total or at+dur>1800*RATE:raise ExportError('timing')
-        cuts.append([at,src,dur,0]);cursor=at+dur
-    plan={'fps':25,'audioOnly':True,'tracks':{'audio':{'sourceTotals':[total],'cuts':cuts}}}
+        index=sources.setdefault(c['assetId'],len(sources))
+        cuts.append([at,src,dur,index]);cursor=at+dur
+    plan={'fps':25,'audioOnly':True,'tracks':{'audio':{'sourceTotals':[totals[aid] for aid in sources],'cuts':cuts}}}
     if 'aafTimecode' in raw:
         origin=raw['aafTimecode']
         if (type(origin) is not dict or origin.keys()!={'fps','startFrame'} or origin!=project.get('aafTimecode') or
@@ -239,16 +249,21 @@ def check_audio_only_plan(plan):
         raise ExportError('scope')
     lane=plan['tracks']['audio']
     if (type(lane) is not dict or lane.keys()!={'sourceTotals','cuts'} or type(lane['sourceTotals']) is not list or
-        len(lane['sourceTotals'])!=1 or type(lane['sourceTotals'][0]) is not int or
-        not 0<lane['sourceTotals'][0]<=2**31-1 or type(lane['cuts']) is not list or not 1<=len(lane['cuts'])<=2):
+        not 1<=len(lane['sourceTotals'])<=AUDIO_ONLY_MAX_SOURCES or
+        any(type(total) is not int or not 0<total<=2**31-1 for total in lane['sourceTotals']) or
+        type(lane['cuts']) is not list or not 1<=len(lane['cuts'])<=AUDIO_ONLY_MAX_CUTS):
         raise ExportError('scope')
-    total=lane['sourceTotals'][0];cursor=0
+    totals=lane['sourceTotals'];cursor=0;used=[]
     for row in lane['cuts']:
         if type(row) is not list or len(row)!=4 or any(type(v) is not int for v in row):raise ExportError('timing')
         at,src,dur,index=row
-        if at<cursor or src<0 or dur<1 or index!=0 or any(v%1920 for v in (at,src,dur)) or src+dur>total or at+dur>1800*RATE:
+        if at<cursor or src<0 or dur<1 or not 0<=index<len(totals) or any(v%1920 for v in (at,src,dur)) or src+dur>totals[index] or at+dur>1800*RATE:
             raise ExportError('timing')
+        if index not in used:
+            if index!=len(used):raise ExportError('scope')
+            used.append(index)
         cursor=at+dur
+    if len(used)!=len(totals):raise ExportError('scope')
     origin=plan.get('compositionStartFrame',0)
     if type(origin) is not int or origin<0 or origin+cursor//1920>86400*25:raise ExportError('timing')
 

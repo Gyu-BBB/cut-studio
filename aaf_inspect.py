@@ -27,6 +27,8 @@ PIN='1.7.1'
 OFFLINE_MAX_CUTS={'video':4,'audio':4}
 OFFLINE_PAIRED_MAX_CUTS={'video':2,'audio':4}
 OFFLINE_MAX_SOURCES=2
+OFFLINE_AUDIO_ONLY_MAX_SOURCES=2
+OFFLINE_AUDIO_ONLY_MAX_CUTS=4
 LOCK=threading.BoundedSemaphore(1)
 UMID=re.compile(r'urn:smpte:umid:[0-9a-f]{8}(?:\.[0-9a-f]{8}){7}')
 
@@ -184,12 +186,12 @@ def offline_document(aaf2,p,*,bindings=False):
         paired_stereo=len(slots_list)==4
         audio_only=len(slots_list)==2
         if not audio_only and len(f.content.mobs) not in (5,7,9):raise InspectorError('offline')
-        limits={'audio':2} if audio_only else OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
+        limits={'audio':OFFLINE_AUDIO_ONLY_MAX_CUTS} if audio_only else OFFLINE_PAIRED_MAX_CUTS if paired_stereo else OFFLINE_MAX_CUTS
         def check(ok):
             if not ok:raise InspectorError('offline')
         order=None
         if audio_only:
-            check(len(f.content.mobs)==3 and all(type(s) is slots.TimelineMobSlot for s in slots_list))
+            check(len(f.content.mobs) in (3,5) and all(type(s) is slots.TimelineMobSlot for s in slots_list))
             sound,tc=slots_list
             check(sound.media_kind=='Sound' and tc.media_kind=='Timecode')
             picture=None
@@ -319,7 +321,7 @@ def offline_document(aaf2,p,*,bindings=False):
                 check(len(cuts)<limits[key])
                 ref=uid(item.mob_id)
                 if ref not in sources:
-                    check(len(sources)<(1 if audio_only else OFFLINE_MAX_SOURCES))
+                    check(len(sources)<(OFFLINE_AUDIO_ONLY_MAX_SOURCES if audio_only else OFFLINE_MAX_SOURCES))
                     sources[ref]=source_record(item,ref)
                 source=sources[ref]
                 check(item.slot_id==source['slot'])
