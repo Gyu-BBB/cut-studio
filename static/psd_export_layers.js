@@ -267,6 +267,25 @@
       });
     }
     if(getMatteRequest){
+      const exactPsb=document.createElement('button');exactPsb.type='button';exactPsb.id='psb-ordinary-exact-export';viewer.append(exactPsb);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{exactPsb.textContent=en()?'Exact ordinary PSB (RAW)':'정밀 일반 PSB 저장 (RAW)';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      exactPsb.addEventListener('click',async()=>{
+        if(exactPsb.disabled)return;exactPsb.disabled=true;
+        try{
+          const request=getMatteRequest();
+          if(request.project.tracks.some(t=>t.muted===true&&request.project.clips.some(c=>c.trackId===t.id)))throw Error();
+          const response=await fetch('/api/psb/export-ordinary-exact',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(request)});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-ordinary-exact.psb';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+          notify(en()?'Saved exact visible ordinary raster PSB in RAW format.':'표시 일반 레이어의 픽셀·영역을 RAW PSB로 저장했어요.');
+        }catch{notify(en()?'Requires an exact visible ordinary raster project.':'정밀 표시 일반 래스터 프로젝트만 지원합니다.',true);}
+        finally{exactPsb.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const positioned=document.createElement('button');positioned.type='button';positioned.id='psd-positioned-mask-export';viewer.append(positioned);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{positioned.textContent=en()?'Positioned bitmap mask PSD':'위치 지정 PSD 마스크 저장';};labels();
