@@ -40,13 +40,19 @@ under the canonical owner directory FD, exact nofollow/nonblocking single-link
 owner-controlled registration JSON (2MiB each) and MOV/MP4 filename keyed
 by ID; at most 64MiB per source / 128MiB aggregate. All exact source and
 metadata bytes are hashed initially and after native validation, with
-identity/time/size checks and directory recheck. The fixed existing held-FD
-MOV demuxer probe disables external data references and absolute paths,
+identity/time/size checks and directory recheck. The fixed existing held-FD MOV packet probe is unchanged. The new
+profile-only stream query uses the same bounded held-FD command and
+also requests container metadata (show-format), disables external data references and absolute paths,
 file protocol only, bounded stdout/stderr and five-second command budget;
 whole 15-second nonblocking single-request budget. Only single silent
 progressive square-pixel H264/ProRes video at the exact integer-rate frame
 clock with zero start, exact contiguous packet timing, geometry, source
-extent and registry duration agreement is admitted. The exported local
+extent and registry duration agreement is admitted. The same existing
+writer.video_fields check is required in both directions and must agree
+with the independently checked packet dimensions/count. Stream and
+container start timestamps must be explicitly zero; conflicting embedded
+timecode, HDR/BT.2020, rotation, rate or geometry refuse rather than
+permit an import that cannot be exported. The exported local
 URI is the exact captured registry basename/path, not a re-resolved XML URI.
 No global registry reread for validation: use only the captured minimal
 public picture metadata; optional existing registered metadata may be
@@ -85,7 +91,9 @@ roundtrip required. Unsupported blend/missing explicit normal mode,
 precision, values, animation, duplicate adjustment, audio, geometry,
 remote URL, duration, unknown metadata, duplicate source declaration,
 gap/offset, native extra/clamped fields and actual audio metadata refuse.
-Six additional pure held-FD registry tests cover exact captured snapshot and URI, malformed metadata/stream/packets, source-size refusal, metadata or source replacement during probe/validation, symlink and changed-byte refusal, with no global validator reread. Thirty-five Python tests total (including twenty-five prior pure FCPXML) pass unchanged. Two mounted event/HTTP
+Eight additional pure held-FD registry tests cover exact captured snapshot and URI, malformed metadata/stream/packets, source-size refusal, metadata or source replacement during probe/validation, symlink and changed-byte refusal, with no global validator reread; symmetric stream/container metadata
+contradictions (HDR/BT.2020, timecode, start, rotation, extent), missing
+container and fixed probe arguments are checked with pure mocks. Thirty-seven Python tests total (including twenty-five prior pure FCPXML) pass unchanged. Two mounted event/HTTP
 mock cases verify bilingual import/export, scope and unsaved addition,
 cancel/stale/dirty and malformed/omitted result refusal. No actual browser,
 HTTP, media probe, Final Cut host, rendering comparison, MCP or full XCH

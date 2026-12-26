@@ -1,7 +1,7 @@
 """Explicit static normal picture opacity in a closed FCPXML 1.14 profile."""
 from decimal import Decimal
 from fractions import Fraction
-import math,re,json,os,stat,time,hashlib,threading,subprocess
+import math,re,json,os,stat,time,hashlib,threading,subprocess,selectors
 from contextlib import contextmanager,ExitStack
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -225,6 +225,32 @@ def rehash(fd,size,expected,check,deadline):
         digest.update(data);remaining-=len(data)
     need(not os.read(fd,1) and digest.hexdigest()==expected);check()
 
+def probe_opacity_fd(fd,ffprobe,deadline,packets):
+    # Same previously approved held-FD packet probe. For the new profile
+    # only, also inspect container metadata because timecode/start/color
+    # acceptance must agree in both import and export.
+    if packets:return held.probe_fd(fd,ffprobe,deadline,True)
+    limit=min(deadline,time.monotonic()+5)
+    need(time.monotonic()<limit);os.lseek(fd,0,os.SEEK_SET)
+    cmd=[ffprobe,'-v','error','-f','mov','-protocol_whitelist','file','-enable_drefs','0','-use_absolute_path','0',
+         '-show_streams','-show_format','-of','json',f'/dev/fd/{fd}']
+    with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=(fd,),close_fds=True) as proc:
+        try:
+            with selectors.DefaultSelector() as sel:
+                sel.register(proc.stdout,selectors.EVENT_READ);sel.register(proc.stderr,selectors.EVENT_READ)
+                data=bytearray();error=bytearray()
+                while sel.get_map():
+                    left=limit-time.monotonic();need(left>0)
+                    for key,_ in sel.select(left):
+                        chunk=os.read(key.fileobj.fileno(),65536)
+                        if not chunk:sel.unregister(key.fileobj);continue
+                        target=data if key.fileobj is proc.stdout else error
+                        need(len(target)+len(chunk)<=held.MAX_OUTPUT);target.extend(chunk)
+                need(proc.wait(timeout=max(.001,limit-time.monotonic()))==0 and not error)
+            return bytes(data)
+        finally:
+            if proc.poll() is None:proc.kill();proc.wait(timeout=2)
+
 @contextmanager
 def registry(media,ids,ffprobe,validate,probe):
     """Exact captured source/metadata FDs; no global registry reread."""
@@ -275,6 +301,13 @@ def registry(media,ids,ffprobe,validate,probe):
                     value=probe(fd,ffprobe,deadline,True);need(type(value)is bytes and 0<len(value)<=held.MAX_OUTPUT);return value
                 count=clock.media_capacity(a,path,lambda _:info,packets,fps,*dims)
                 need(abs(Fraction(str(a['duration']))-Fraction(count,fps))<=Fraction(1,1_000_000))
+                container=info.get('format')
+                need(type(container)is dict and writer._as_fraction(container.get('start_time'))==0
+                     and writer._as_fraction(v.get('start_time'))==0)
+                # Exactly the shared writer check on BOTH directions:
+                # HDR/BT.2020, nonzero timecode/start, rotation and source
+                # geometry/rate must not pass import but fail export.
+                need(writer.video_fields(info,a,fps)==(*dims,count))
                 # Actual fixed probe already verified exact packet count/rate;
                 # writer uses same captured stream descriptor, not a second probe.
                 observed[key]=info;return info
@@ -286,7 +319,7 @@ def registry(media,ids,ffprobe,validate,probe):
 def reader_unique(rows):
     out=dict(rows);need(len(out)==len(rows));return out
 
-def export_registered(payload,media,ffprobe,validate,*,probe=held.probe_fd):
+def export_registered(payload,media,ffprobe,validate,*,probe=probe_opacity_fd):
     try:
         need(type(payload)is dict and payload.keys()=={'project','profile'} and payload['profile']==PROFILE and type(payload['project'])is dict)
         p=payload['project'];assets=p.get('assets');need(type(assets)is list and all(type(a)is dict for a in assets))
@@ -298,7 +331,7 @@ def export_registered(payload,media,ffprobe,validate,*,probe=held.probe_fd):
     except (ValueError,OSError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError,AttributeError,subprocess.SubprocessError):
         raise ValueError(ERROR) from None
 
-def import_registered(payload,media,ffprobe,validate,*,probe=held.probe_fd):
+def import_registered(payload,media,ffprobe,validate,*,probe=probe_opacity_fd):
     try:
         need(type(payload)is dict and payload.keys()=={'profile','xml','assetIds'} and payload['profile']==PROFILE)
         # Closed XML refusal precedes registry reads.
