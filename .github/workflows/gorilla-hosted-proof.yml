@@ -1,0 +1,53 @@
+name: Gorilla hosted sampled diagnostic
+on:
+  push:
+    branches: ['feature/msk05-gorilla-hosted-201']
+permissions:
+  contents: read
+concurrency:
+  group: gorilla-hosted-201
+  cancel-in-progress: true
+jobs:
+  group:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/msk05-gorilla-hosted-201' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        group: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact wheel and isolated public ingestion
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/cut-gorilla-201"
+          mkdir "$stage" "$stage/home" "$stage/tmp" "$stage/wheels" "$stage/data"
+          python="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$python"
+          "$python" -I -B -c 'import sys,platform; assert sys.version_info[:3]==(3,13,17) and platform.machine()=="arm64"'
+          "$python" -I -B -m venv "$stage/venv"
+          wheel=pillow-12.2.0-cp313-cp313-macosx_11_0_arm64.whl
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" /usr/bin/curl --disable --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 4695402 'https://files.pythonhosted.org/packages/71/43/905a14a8b17fdb1ccb58d282454490662d2cb89a6bfec26af6d3520da5ec/pillow-12.2.0-cp313-cp313-macosx_11_0_arm64.whl' -o "$stage/wheels/$wheel"
+          test "$(wc -c < "$stage/wheels/$wheel" | tr -d ' ')" = 4695402
+          (cd "$stage/wheels"; printf '%s\n' '56b25336f502b6ed02e889f4ece894a72612fe885889a6e8c4c80239ff6e5f5f  pillow-12.2.0-cp313-cp313-macosx_11_0_arm64.whl' | /usr/bin/shasum -a 256 -c)
+          repo="$PWD/qa/gorilla_hosted"
+          cd "$stage/data"
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" LC_ALL=C LANG=C CUT_GORILLA_HOSTED=1 "$python" -I -S -B -c 'import sys,runpy; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("proof",run_name="__main__")' "$repo" ingest '${{ matrix.group }}'
+      - name: Network denied independent decoder and tracking
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/cut-gorilla-201"
+          profile='(version 1)(allow default)(deny network*)'
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check install --no-index --no-deps --find-links "$stage/wheels" --only-binary=:all: --require-hashes -r qa/gorilla_hosted/pillow-lock.txt
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" PIP_CONFIG_FILE=/dev/null /usr/bin/sandbox-exec -p "$profile" "$stage/venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check check
+          repo="$PWD/qa/gorilla_hosted"
+          cd "$stage/data"
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" LC_ALL=C LANG=C CUT_GORILLA_HOSTED=1 /usr/bin/sandbox-exec -p "$profile" "$stage/venv/bin/python" -I -B -c 'import sys,runpy; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module("proof",run_name="__main__")' "$repo" evaluate '${{ matrix.group }}'
