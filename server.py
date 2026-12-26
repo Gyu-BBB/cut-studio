@@ -2602,9 +2602,12 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-196'})
             if route=='/api/assets/fixed-vst3-parameter-gain':
                 import fixed_vst3_parameter_local
+                return self.payload(200,{'available':fixed_vst3_parameter_local.available()})
+            if route=='/api/assets/fixed-vst3-parameter-gain-extended':
+                import fixed_vst3_parameter_extended
                 import vst3_copy_publish as publication
                 retention=publication.retention_status(MEDIA)
-                return self.payload(200,{'available':fixed_vst3_parameter_local.available() and retention['status']=='ready','retention':retention})
+                return self.payload(200,{'available':fixed_vst3_parameter_extended.available() and retention['status']=='ready','retention':retention})
             if route=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 return self.payload(200,{'available':fixed_vst3_local.available()})
@@ -3306,11 +3309,38 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('실행할 내장 Apple 필터를 선택하고 테스트 실행에 동의하세요.')
                 return self.payload(200,apple_au_runtime_probe.inspect(req['effect']))
             if self.path=='/api/assets/fixed-vst3-parameter-gain':
-                import fixed_vst3_parameter_local as native
+                import fixed_vst3_parameter_local
+                req=json.loads(self.data(1024))
+                if (type(req) is not dict or req.keys() not in ({'assetId','approve','stepIndex'},{'assetId','approve','stepIndex','previousAssetId'})
+                        or req['approve'] is not True or not cleanid(req['assetId'])
+                        or type(req['stepIndex']) is not int or not 0<=req['stepIndex']<=3
+                        or 'previousAssetId' in req and not cleanid(req['previousAssetId'])):
+                    raise ValueError('선택형 VST3 시험 사본의 원본과 게인을 확인하고 생성에 동의하세요.')
+                if not fixed_vst3_parameter_local.available():raise ValueError(fixed_vst3_parameter_local.UNAVAILABLE)
+                source,source_path=read_asset(req['assetId'])
+                previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
+                aid=uuid.uuid4().hex
+                with tempfile.TemporaryDirectory(prefix='.fixed-vst3-parameter-media-',dir=MEDIA) as d:
+                    temp=Path(d);output_wave=temp/'derived.wav'
+                    recipe=fixed_vst3_parameter_local.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
+                    result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
+                                       media_dir=temp,source_ext='.wav')
+                    if result.get('appleEqPcmSource')!={'frames':fixed_vst3_parameter_local.FRAMES,'bits':24}:
+                        raise ValueError(fixed_vst3_parameter_local.FAILED)
+                    item=temp/(aid+'.json');metadata=load(item);metadata['fixedVst3Gain']=recipe
+                    write_json(item,metadata)
+                    output=MEDIA/(aid+'.wav')
+                    os.link(temp/(aid+'.wav'),output)
+                    try:os.link(item,MEDIA/item.name)
+                    except OSError:
+                        output.unlink(missing_ok=True);raise ValueError(fixed_vst3_parameter_local.FAILED) from None
+                return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe}})
+            if self.path=='/api/assets/fixed-vst3-parameter-gain-extended':
+                import fixed_vst3_parameter_extended as native
                 import vst3_copy_publish as publication
                 req=json.loads(self.data(1024))
-                required={'assetId','approve','stepIndex'}
-                if (type(req) is not dict or not required<=req.keys()<=required|{'previousAssetId','operationId'}
+                required={'assetId','approve','stepIndex','operationId'}
+                if (type(req) is not dict or not required<=req.keys()<=required|{'previousAssetId'}
                         or req['approve'] is not True or not cleanid(req['assetId'])
                         or type(req['stepIndex']) is not int or not 0<=req['stepIndex']<=3
                         or 'previousAssetId' in req and not cleanid(req['previousAssetId'])
@@ -3320,10 +3350,7 @@ class Handler(BaseHTTPRequestHandler):
                 source,source_path=read_asset(req['assetId'])
                 previous=read_asset(req['previousAssetId']) if 'previousAssetId' in req else None
                 frames=native.source_frames(source)
-                # New segmented scope requires a client one-shot operation
-                # token. Keep the original 24k request shape compatible.
-                if frames!=native.FRAMES and 'operationId' not in req:raise ValueError('새 VST3 사본 승인 ID가 필요해요.')
-                operation=req.get('operationId') or uuid.uuid4().hex
+                operation=req['operationId']
                 publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
                 def witness(asset_id,path):
                     side_path=MEDIA/(asset_id+'.json')

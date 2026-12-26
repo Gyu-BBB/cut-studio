@@ -254,3 +254,56 @@ scoped module. Existing exact legacy/v2 gain and MCP one-shot/
 publication tests still pass. Total scoped pure tests 30/30. No
 actual worker, server, native SDK, browser, MCP wire, install, push
 or user file cleanup.
+
+## Scope isolation correction: established 24k mode is not capped
+
+The retention safety tradeoff above was held in review because it
+unnecessarily blocked the established selectable 24,000-frame
+operation once twelve extended work stages were retained. The
+extension is now a separate approval/scope, never used for the
+exact 24,000-frame source.
+
+- Exact .191 `fixed_vst3_parameter_local.py` and
+  `mcp_fixed_vst3_parameter_copy.py` source and original pure tests
+  are byte-for-byte unchanged. Existing native selectable GET/POST
+  excerpts are also identical to .191 (SHA256
+  e4fb61b8553077d997ca55969338752ccf5c04fd58cf91d28848448306357c22 and
+  bb4ac210aa099a8750ae6de60ca15f05cda3a19c2ffa52449dfc6a5f0048058d).
+  Existing approved MCP flag/tool, typed Literal[24000] output and
+  legacy v1 recipe remain unchanged. No new retention or cleanup
+  added to this established mode, and no claim it was newly
+  publication-race-hardened. The separate old fixed-gain mode
+  remains untouched too.
+- New `fixed_vst3_parameter_extended.py` only accepts 1–192000
+  frames except exactly 24000, uses the exact unchanged legacy
+  worker/artifact/state functions, and always creates the segmented
+  v2 recipe. New `/api/assets/fixed-vst3-parameter-gain-extended`
+  GET/POST, explicit operationId and extended approval; new
+  exclusive MCP `--approve-fixed-vst3-extended-copy` flag and
+  `apply_approved_fixed_vst3_extended_copy` tool with its own
+  receipt and retention counts. Legacy frame count rejected before
+  new retained stage allocation. Same optional exact previous replay,
+  no source/ABI/worker identity change or general host.
+- UI retrieves independent legacy and extended availability and
+  selects by registered source frame count. Exact 24k request sends
+  original approval fields only, not an extended operationId.
+  Other supported lengths use explicit extended approval wording
+  (private retained copies and up-to-four-second scope) and the
+  new operationId/route. Full or uncertain extended retention
+  disables only the extended path; the established 24k path remains
+  selectable, including when the cap is full. Korean/English owner
+  review instructions remain for extended retained work only.
+- Direct cap test creates twelve synthetic retained stages, verifies
+  extended approval refuses before calling any worker, then verifies
+  the original 24k approval using the unchanged legacy store and
+  mocked worker succeeds without even consulting the retention
+  manager. Existing v1 provenance and result shape stay unchanged;
+  retained count stays at twelve. Separate static tests verify old
+  exact HTTP excerpt hashes, distinct endpoints/typed output and UI
+  independent availability logic.
+
+All 37 scoped pure mock, retention, legacy/extended contract and
+publication tests passed. Original actual native proof claims are
+not expanded. No actual native/SDK, HTTP/browser, MCP stdio, install
+or push; independent review required. This is still an app-owned
+stateless gain extension, not a generic VST3/AU host.
