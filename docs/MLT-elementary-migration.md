@@ -96,3 +96,44 @@ stale source/clock/overrun/unsupported flags/paths refusal, and verify static
 endpoint/UI consent contracts. No actual browser, native HTTP, media probe,
 Kdenlive host, gap rendering, MCP, or full QA-05 claim. This adds a usable
 bounded export contract, not general Kdenlive file interoperability.
+
+### Held native MLT export/reimport witness (not executed)
+
+The separate source-only QA candidate reuses the earlier reviewed exact
+Mac ARM64 bootstrap, fixed runtime pins, source-byte import isolation,
+kernel loopback-only positive/negative controls, scoped process ownership,
+idle and resource caps, wall/log bounds and cleanup. Its source closure
+is freshly pinned for the exact export feature; no native execution or
+probe has yet occurred. Caller must supply the reviewed exact HEAD and
+bootstrap SHA. The private staging root and opt-in are distinct from the
+earlier import-only witness. No browser, existing data, user media, live
+app port, external download, MLT executable or Kdenlive host.
+
+Two fixed independent synthetic 30fps 1280×720 silent H.264 videos are
+authored as MP4 and MOV (12 and 18 frames), using the unchanged
+single-thread small gray-grid generator, bounded independent source decode
+and explicit MOV-only FFprobe clock oracles. Register both via the native
+API. Save an independently authored native three-cut project with two
+blank runs and repeat use of source A, plus an unrelated saved sentinel.
+Export from that saved native project, explicitly consenting to two
+different handoff basenames. The independent standard-library XML oracle
+checks every profile attribute, source length, resource, and inclusive
+cut and blank length against literal expected wire values, with no
+original source names/IDs/paths. The native export must not modify the
+private data inventory. Remap the exact output bytes to those same
+registered originals, import preview, save only the separate new project
+and reopen it, checking all native frame intervals. Existing authored
+and prior projects, registered and source media, and full inventory
+outside the single new project must remain byte-identical. Twelve
+unsupported requests cover false consent, missing mapping, path/URL,
+wrong source extension, locked track, visual transform, audio, markers,
+export range, source overflow and mismatched clock; native rejection
+must preserve the complete stage inventory.
+
+Pure static tests verify independent fixture/XML/native roundtrip oracle,
+mutation/refusal of claimed host or changed XML, proof schema/order and
+exact source hashes without spawning any subprocess, calling HTTP, using
+the native media tools or invoking a Kdenlive host. Actual native HTTP
+acceptance remains held until fresh approved guard and review. Even a
+successful result is elementary cut and gap timing, not picture/render
+parity, rich project compatibility, browser, MCP or full QA-05.
