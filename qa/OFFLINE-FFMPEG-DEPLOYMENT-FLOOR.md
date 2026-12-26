@@ -43,7 +43,7 @@ Future fresh separately approved run (fixed exact clean candidate, source
 SHA, trusted CPython and fresh independent resource/ownership preflight;
 no actual authorization is implied by this file):
 
-    cd /private/tmp/cut-ffmpeg-macos-floor-191
+    cd /private/tmp/cut-hidden-ffmpeg-integrated-195
     env -i PATH=/usr/bin:/bin LC_ALL=C LANG=C CUT_STUDIO_QA_FFMPEG_DEPLOYMENT_FLOOR=1 /opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -I -S -B qa/offline_ffmpeg_deployment_floor.py --approve-fixed-copied-ffmpeg-deployment-floor
 
 Python audit checks deny process/network/ctypes/write attempts and constrain

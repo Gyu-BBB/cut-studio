@@ -27,7 +27,7 @@ class GuardParity(unittest.TestCase):
         for name in ('need','sha','stamp','startup_environment','read_bound','unique','pinned_source_paths','read_fixture','AuditBoundary'):
             self.assertEqual(inspect.getsource(getattr(guard,name)),inspect.getsource(getattr(earlier,name)))
         text=inspect.getsource(guard.boundary)
-        bound="/private/tmp/cut-psb-floor-integrated-193"
+        bound="/private/tmp/cut-hidden-ffmpeg-integrated-195"
         self.assertEqual(text.count(bound),1)
         self.assertEqual(text,inspect.getsource(earlier.boundary))
         text=inspect.getsource(guard.source_manifest)
