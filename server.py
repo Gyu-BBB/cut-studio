@@ -3199,6 +3199,9 @@ class Handler(BaseHTTPRequestHandler):
                 request=json.loads(self.data(2*premiere_cut_import.MAX_JSON))
                 if type(request) is not dict or request.keys()!={'manifest'}:raise ValueError(premiere_cut_import.FORMAT)
                 return self.payload(200,premiere_cut_import.summarize(request['manifest']))
+            if self.path=='/api/exchange/premiere-declared-clock/preview':
+                import premiere_declared_clock_plan
+                return self.payload(200,premiere_declared_clock_plan.preview_request(self.data(premiere_declared_clock_plan.MAX_REQUEST)))
             if self.path=='/api/exchange/premiere-cuts/preview':
                 deadline=time.monotonic()+15
                 return self.payload(200,premiere_cut_import.preview(json.loads(self.data(2*premiere_cut_import.MAX_JSON)),
