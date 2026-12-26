@@ -1,7 +1,7 @@
 """Pure independent documented MLT XML fixture, packet witnesses and native validation."""
 import base64,hashlib,json,unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
 import mlt_elementary_import as m
 
 ROWS=((1,3,7,2,6),(2,10,13,1,4),(1,13,15,7,9))
@@ -71,9 +71,25 @@ class ElementaryMlt(unittest.TestCase):
             elif mutate=='extent':probe.side_effect=lambda _:stream(11)
             else:probe.side_effect=lambda _:{'streams':[stream(12)['streams'][0]|{'width':1920}]}
             with self.assertRaisesRegex(ValueError,m.ERROR):m.preview(enc(p),read,probe,packet,validate)
+    def test_fixed_mov_demuxer_probe_commands_and_refusal(self):
+        from types import SimpleNamespace
+        path=Path('/not-read-owner-registry/chosen-A.mp4');ffprobe='/fixed/ffprobe'
+        prefix=[ffprobe,'-v','error','-f','mov','-protocol_whitelist','file','-enable_drefs','0','-use_absolute_path','0']
+        with patch.object(m.time,'monotonic',return_value=10),patch.object(m.subprocess,'run',return_value=SimpleNamespace(stdout=b'{"streams":[]}')) as run:
+            self.assertEqual(m.stream_probe(path,ffprobe,25),{'streams':[]})
+            run.assert_called_once_with(prefix+['-show_streams','-of','json',str(path)],capture_output=True,check=True,timeout=5)
+            run.reset_mock();run.return_value=SimpleNamespace(stdout=b'0,1000\n')
+            self.assertEqual(m.packet_probe(path,ffprobe,12),b'0,1000\n')
+            run.assert_called_once_with(prefix+['-read_intervals','%+#10801','-select_streams','v:0','-show_entries','packet=pts,duration','-of','csv=p=0',str(path)],capture_output=True,check=True,timeout=2)
+            run.reset_mock()
+            for bad,deadline in ((Path('relative.mp4'),25),(Path('/not-read-owner-registry/unknown.m3u'),25),(path,10)):
+                with self.assertRaisesRegex(ValueError,m.ERROR):m.stream_probe(bad,ffprobe,deadline)
+            run.assert_not_called()
+            run.return_value=SimpleNamespace(stdout=b'x'*(512*1024+1))
+            with self.assertRaisesRegex(ValueError,m.ERROR):m.packet_probe(path,ffprobe,25)
     def test_route_and_consent_contract_static(self):
         root=Path(__file__).resolve().parents[1];src=(root/'server.py').read_text();ui=(root/'static/exchange.js').read_text()
         block=src.split("if self.path=='/api/exchange/mlt-elementary/inspect':",1)[1].split("if self.path=='/api/exchange/otio/import-preview':",1)[0]
-        self.assertIn('mlt.preview(self.data(mlt.MAX_REQUEST),read_asset',block);self.assertNotIn('write_json',block)
+        self.assertIn('mlt.preview(self.data(mlt.MAX_REQUEST),read_asset',block);self.assertIn('lambda path:mlt.stream_probe(path,FFPROBE,deadline)',block);self.assertIn('lambda path:mlt.packet_probe(path,FFPROBE,deadline)',block);self.assertNotIn('premiere_cut_import',block);self.assertNotIn('write_json',block)
         block=ui.split('const mltOpen=',1)[1].split('const premiere=',1)[0];self.assertIn('acknowledged:true',block);self.assertIn('!safeToChange()||!current()',block);self.assertIn('openUnsavedProject(reply.project)',block);self.assertIn("openUnsavedProject:p=>{loadProject(p);changed('new_project_created');updateTitle();}",(root/'static/editor.js').read_text());self.assertNotIn('/api/save',block)
 if __name__=='__main__':unittest.main()

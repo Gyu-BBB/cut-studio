@@ -2,7 +2,7 @@
 
 No MLT execution, external paths, host claims or direct project publication.
 """
-import base64,hashlib,json,re,threading
+import base64,hashlib,json,re,subprocess,threading,time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import premiere_cut_import as clock
@@ -101,6 +101,26 @@ def request(raw,preview=False):
 def inspect(raw):
     try:_,data=request(raw);return parse(data)
     except (ValueError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError):raise ValueError(ERROR) from None
+
+def _probe_selected(path,ffprobe,deadline,*,packets):
+    # This new route accepts only registered MOV/MP4 media. Do not auto-detect
+    # a disguised playlist/image/other demuxer or reinterpret any XML resource.
+    path=Path(path);need(path.is_absolute() and path.suffix.lower() in ('.mov','.mp4'))
+    timeout=min(5,deadline-time.monotonic());need(timeout>0)
+    options=(['-read_intervals',f'%+#{MAX_SOURCE_FRAMES+1}','-select_streams','v:0',
+              '-show_entries','packet=pts,duration','-of','csv=p=0'] if packets else ['-show_streams','-of','json'])
+    result=subprocess.run([ffprobe,'-v','error','-f','mov','-protocol_whitelist','file',
+        '-enable_drefs','0','-use_absolute_path','0',*options,str(path)],capture_output=True,check=True,timeout=timeout)
+    need(len(result.stdout)<=512*1024);return result.stdout
+
+
+def stream_probe(path,ffprobe,deadline):
+    return json.loads(_probe_selected(path,ffprobe,deadline,packets=False))
+
+
+def packet_probe(path,ffprobe,deadline):
+    return _probe_selected(path,ffprobe,deadline,packets=True)
+
 
 def preview(raw,read_asset,probe,packets,validate):
     try:
