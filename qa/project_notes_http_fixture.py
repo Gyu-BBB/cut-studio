@@ -27,7 +27,7 @@ def stage(name):
 
 def owned(mode,directory):
     assert mode in ('--fixture','--serve')
-    assert ROOT.parent==Path('/private/tmp') and ROOT==ROOT.resolve(strict=True)
+    assert ROOT==Path('/private/tmp/cut-kdl-project-notes-227')==ROOT.resolve(strict=True)
     assert sys.platform=='darwin' and os.uname().machine=='arm64'
     assert all(os.environ.get(k)=='1' for k in (OPT,'CUT_STUDIO_QA_OWNED_GROUP','CUT_STUDIO_QA_LOOPBACK_ONLY'))
     assert directory==Path(os.environ['CUT_STUDIO_QA_OWNED_TEMP'])==directory.resolve(strict=True)
@@ -47,7 +47,7 @@ def owned(mode,directory):
         assert stat.S_ISDIR(ds.st_mode) and stat.S_IMODE(ds.st_mode)==0o700 and ds.st_uid==os.geteuid()
         # Only a new private application root, no pre-existing children.
         assert not list(data.iterdir())
-    sys.path[:0]=[str(ROOT),str(HERE)]
+    assert callable(getattr(sys,'_cut_project_notes_binding',None));sys._cut_project_notes_binding()
 
 
 def serve(directory):
@@ -60,7 +60,7 @@ def serve(directory):
     # Do not call server.seed() or read any demo/user files.
     for p in (server.MEDIA,server.PROJECTS,server.EXPORTS):p.mkdir(mode=0o700)
     with server.LocalServer(('127.0.0.1',0),server.Handler) as app:
-        assert 1024<app.server_port<=65535 and app.server_port!=8768
+        assert 1024<app.server_port<=65535 and app.server_port not in (8768,18768)
         print('PROJECT_NOTES HTTP ready: '+str(app.server_port),flush=True)
         try:app.serve_forever()
         except KeyboardInterrupt:pass
@@ -69,7 +69,7 @@ def serve(directory):
 @contextlib.contextmanager
 def endpoint(directory):
     env=dict(os.environ,CUT_STUDIO_DATA=str(directory/'data'))
-    with subprocess.Popen([sys.executable,'-I','-B',str(__file__),'--serve',str(directory)],
+    with subprocess.Popen([sys.executable,'-I','-S','-B','-c',sys._cut_project_notes_bootstrap_code,'serve',str(directory)],
             cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=sys.stderr) as proc:
         try:
             os.set_blocking(proc.stdout.fileno(),False)
@@ -95,7 +95,7 @@ def endpoint(directory):
 
 class Api:
     def __init__(self,port):
-        assert type(port) is int and 1024<port<=65535 and port!=8768
+        assert type(port) is int and 1024<port<=65535 and port not in (8768,18768)
         self.port=port
 
     def call(self,method,route,status=200,body=None,*,content_type='application/json',authority=True):
@@ -180,7 +180,7 @@ def fixture(directory):
     owned('--fixture',directory)
     from seatbelt_loopback_child import loopback_ok,reserved_denied
     stage('policy');loopback_ok();reserved_denied()
-    subprocess.run([sys.executable,'-I','-B',str(HERE/'seatbelt_loopback_child.py'),'--child'],check=True,timeout=4,stdin=subprocess.DEVNULL)
+    subprocess.run([sys.executable,'-I','-S','-B','-c',sys._cut_project_notes_bootstrap_code,'control'],check=True,timeout=4,stdin=subprocess.DEVNULL)
     data=directory/'data';data.mkdir(mode=0o700)
     stage('server')
     with endpoint(directory) as api:

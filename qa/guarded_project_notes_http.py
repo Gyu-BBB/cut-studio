@@ -11,18 +11,20 @@ import sys
 import tempfile
 import time
 
-from qa import guarded_hidden_psd_browser as runner
-from qa.seatbelt_loopback_child import FILTER
 
 ROOT=Path(__file__).resolve().parents[1]
+EXACT_ROOT=Path('/private/tmp/cut-kdl-project-notes-227')
+
+def exact_pins():
+    binding=getattr(sys,'_cut_project_notes_binding',None)
+    if not callable(binding):raise ValueError('verified bootstrap required')
+    binding()
 OPT='CUT_STUDIO_QA_GUARDED_PROJECT_NOTES_HTTP'
 MAC='/usr/bin/sandbox-exec'
 PY='/opt/homebrew/bin/python3'
 PREFIX='PROJECT_NOTES HTTP stage: '
 MATCH='PROJECT_NOTES HTTP mismatch: '
 PROOF='PROJECT_NOTES HTTP proof: '
-PRODUCT_PARENT='06b10ea159ca44f696e6ca7872a87092361e4339'
-PRODUCT_PINS={'server.py': '6134191dfe8971de310161bfcc55d246ddd0d9d5bfabf83409ff73e16dc9f682', 'project_notes.py': 'ed99e02517a7404e010f14d51e10b6a271a82cacaa9cbcec9038d9ad1ca17d68', 'static/project-notes.js': '3cbd7e067b3a7301d942e9869dcd0ed45fcaba9fb9847ec57175dbc9c7138a5e', 'static/editor.js': '975a891b5d9f67880e53e9af901446276b39e1d3959a42cb023820923b72ce9b', 'static/index.html': '1577da9df72dfc460a8b19bbe816d71d5cbf12459c22e425eb7f99a8810ee89e', 'static/locale.js': '110963e0582d126f75336f1be0f936cb4b6359155fdf701d521898aab93f8ac3', 'marker_placement.py': '6d8e45d9d42428a9ef3c1ed19da31f1a9cfcf7384afddc7c3430ef28bff7702f'}
 STAGES=('policy','server','legacy','plans','save-reopen','marker-copy','refusals','cleanup','accepted')
 EXPECTED={'legacyAbsent': True, 'threeExactNotesSavedReopened': True, 'updatedNoteExact': True, 'removedNotePlanExact': True, 'markerPlanExact': True, 'markedCopySavedReopened': True, 'readOnlyPlansUnchanged': True, 'priorProjectsUnchanged': True, 'invalidRequestsRefused': 8, 'invalidSaveRefused': True, 'staticAssetBytesExact': True, 'noMediaFiles': True, 'kernelLoopbackVerified': True, 'ownedServerCleanup': True, 'browserVerified': False, 'uiUndoRedoVerified': False, 'staleUiRevisionRuntimeVerified': False, 'mcpVerified': False}
 
@@ -72,11 +74,13 @@ def environment(owned):
             'LANG':'en_US.UTF-8','LC_ALL':'en_US.UTF-8','TMPDIR':str(owned),'TMP':str(owned),'TEMP':str(owned),
             OPT:'1','CUT_STUDIO_QA_OWNED_GROUP':'1','CUT_STUDIO_QA_OWNED_TEMP':str(owned),
             'CUT_STUDIO_QA_LOOPBACK_ONLY':'1',
-            'PYTHONDONTWRITEBYTECODE':'1'}
+            'PYTHONDONTWRITEBYTECODE':'1',
+            'CUT_PROJECT_NOTES_EXACT_HEAD':os.environ['CUT_PROJECT_NOTES_EXACT_HEAD'],
+            'CUT_PROJECT_NOTES_BOOTSTRAP_PIN':os.environ['CUT_PROJECT_NOTES_BOOTSTRAP_PIN']}
 
 
 def command(owned):
-    return [MAC,'-p',FILTER,PY,'-I','-B',str(ROOT/'qa/project_notes_http_fixture.py'),'--fixture',str(owned)]
+    return [MAC,'-p',FILTER,PY,'-I','-S','-B','-c',sys._cut_project_notes_bootstrap_code,'fixture',str(owned)]
 
 
 def quiet():
@@ -199,34 +203,26 @@ def run(scratch,owned):
 
 
 def main():
-    if sys.argv[1:]!=['--notes'] or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
+    if sys.argv[1:] or os.environ.get(OPT)!='1' or os.uname().sysname!='Darwin' or os.uname().machine!='arm64':
         raise SystemExit('Explicit guarded Mac ARM64 PROJECT_NOTES acceptance opt-in required.')
-    if ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
+    if ROOT!=EXACT_ROOT or ROOT.parent!=Path('/private/tmp') or ROOT!=ROOT.resolve(strict=True) or ROOT.stat().st_uid!=os.geteuid():
         raise SystemExit('Owned disposable worktree required.')
     for file in (ROOT/'.git',ROOT/'server.py',ROOT/'qa/project_notes_http_fixture.py'):
         if file.resolve(strict=True)!=file or not file.is_file():raise SystemExit('Exact disposable source required.')
-    # Trusted parent only: no Git command inside the sandboxed child.
-    if subprocess.check_output(['/usr/bin/git','-C',str(ROOT),'rev-parse','--verify','HEAD^'],
-            timeout=3).decode('ascii').strip()!=PRODUCT_PARENT:
-        raise SystemExit('Exact product parent required.')
-    if subprocess.check_output(['/usr/bin/git','-C',str(ROOT),'status','--porcelain','--untracked-files=all'],timeout=3):
-        raise SystemExit('Clean reviewed witness source required.')
-    for name,pin in PRODUCT_PINS.items():
-        p=ROOT/name
-        if p.resolve(strict=True)!=p:raise SystemExit('No source symlink.')
-        with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
-            s=os.fstat(f.fileno())
-            if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.geteuid() or not 0<s.st_size<=2*1024*1024:
-                raise SystemExit('Exact reviewed regular source required.')
-            if hashlib.sha256(f.read(s.st_size+1)).hexdigest()!=pin:raise SystemExit('Source pin mismatch.')
     for executable in (PY,MAC):
         if not os.access(executable,os.X_OK):raise SystemExit('Exact existing local tools required.')
+    exact_pins()
+    global runner,FILTER
+    from qa import guarded_hidden_psd_browser as runner
+    from qa.seatbelt_loopback_child import FILTER
     old_umask=os.umask(0o077)
     try:
         with tempfile.TemporaryDirectory(prefix='project-notes-http-evidence-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='project-notes-http-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
             report=run(Path(scratch),owned)
+            try:exact_pins()
+            except (ValueError,OSError):report['status']='sourceOrRuntimeChanged'
             if report['ownedGroupGone'] and report['ownedTempMarkerAbsent']:
                 shutil.rmtree(owned);report['ownedTempRemoved']=True
             else:report['ownedTempRemoved']=False

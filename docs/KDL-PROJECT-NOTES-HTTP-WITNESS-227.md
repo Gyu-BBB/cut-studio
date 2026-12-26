@@ -5,8 +5,14 @@ The witness adds only this document and two QA source files, no product code.
 Source-only preparation; no actual socket, server, media, browser, MCP SDK,
 or pure process acceptance was launched. Existing approved Mac idle/resource,
 owned process-group, wall/output, cleanup and network seatbelt rules retained.
-The trusted parent alone resolves and checks the exact Git parent and clean
-worktree plus no-follow SHA pins. A fresh private owner-only temporary root is
+The trusted parent alone resolves the exact separately reviewed witness HEAD via
+absolute Git rev-parse. No status/diff/show/index operations or Git descendants.
+The bootstrap, manifest and inventory bind the exact entire ordinary namespace;
+all tracked nonmedia bytes captured via stable no-follow checks before repo
+imports, five known demo media files metadata-presence only. Captured Python
+loader prevents repo bytecode or alternate source imports. Parent rebinds after
+the run; server, fixture and denied-network control inherit captured binding.
+The prior exact pinned runtime and resource/process guard are unchanged. A fresh private owner-only temporary root is
 required. Only three fixed synthetic project JSON files may exist in its
 projects directory; media/exports must stay empty. Directory traversal and
 hashing are via fixed no-follow dirfds, stable inode/size/mtime/ctime and
