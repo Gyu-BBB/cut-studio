@@ -21,6 +21,7 @@
     const chosen=text.trim().split('\n',1)[0].trim();
     return Array.from(chosen).slice(0,80).join('').trim();
   }
+  const needsCloseWarning=(open,pending,draft)=>Boolean(open&&(pending||draft));
   // This is a display-only module. The server-side pure planner is authoritative.
   function mount({getProject,getRevision,currentFrame,stop,jump,plan,commit}){
     const open=document.getElementById('project-notes-open');
@@ -140,8 +141,9 @@
     });
     window.addEventListener('cutstudio:language',localize);
     localize();
+    return {warningRequired:()=>needsCloseWarning(dialog.open,pending,dialog.open&&dirty())};
   }
-  const api={extent,timecode,selectedLabel,mount};
+  const api={extent,timecode,selectedLabel,needsCloseWarning,mount};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioProjectNotes=api;
 })(typeof window==='object'?window:null);

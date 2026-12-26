@@ -14,4 +14,7 @@ assert.equal(n.selectedLabel('x'.repeat(90),0,90),'x'.repeat(90)); // never sile
 assert.equal(n.selectedLabel('x'.repeat(90),0,0),'x'.repeat(80));
 assert.equal(n.selectedLabel('x',0,2),'');
 assert.equal(n.selectedLabel('hello world',5,6),'');
-console.log('Project notes display helpers: exact linked time, extent and plain selection.');
+for(const open of [false,true])for(const pending of [false,true])for(const draft of [false,true]){
+  assert.equal(n.needsCloseWarning(open,pending,draft),open&&(pending||draft));
+}
+console.log('Project notes display helpers: exact linked time, extent, plain selection and draft close warning.');
