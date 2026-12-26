@@ -68,3 +68,46 @@ Mac HTTP, actual ICC color fidelity, smart-object rerender, MCP or full QA
 acceptance. The separate native HTTP pair path remains to be tested; no
 project/canvas support is added by the pair API. Feature status remains
 partial/reverification, and no full compatibility claim is made.
+
+## Held separate native HTTP asset-pair witness
+
+The new `qa/guarded_psd_bottom_first_pair_http.py` uses the same prior
+owned disposable PSD HTTP runner shape, idle >=90s, resource checkpoints,
+output/time/storage bounds, owned group cleanup, inherited loopback-only
+kernel policy and user-port exclusion (ephemeral 127.0.0.1, never 8768).
+It pins the exact 1,057 Python/release source files including the new
+fixture, installed Python/FFprobe/FFmpeg/sandbox executable paths and SHA256,
+and exact local system sRGB profile bytes before and after; not a proof
+of the complete dynamic loader closure or actual ICC color fidelity.
+No original user data, seed/demo import, browser, project or render call.
+Existing policy is loopback denial, not a comprehensive filesystem sandbox;
+actual source uses a new owner-private data root and exact generated inputs.
+No widening of prior guard/timeout/port policy.
+
+The fixed synthetic 8x6 pair has 48 RGBA pixels/layer, 12 transparent upper
+pixels (RGB=0), opaque base and independently computed source-over RGB.
+The first native import previews the exact SHA read-only, confirms and
+registers two PNGs. The same registered asset IDs then supply ordinary and
+smart pair export independently. Verify exact digest from names/order/IDs/
+PNG SHA/dimensions/profile/smart mode; independent struct parser validates
+base/top record order, four source/cache channel planes and stored merged
+RGB. Confirmed smart output embeds exactly the original top PNG bytes.
+Each export independently previews and reimports, checks registered PNG
+pixel/channel/order/metadata and smart original bytes. Six PNGs total (288
+pixels), three PSD merged RGB fields (144 pixels). Four invalid imports
+(wrong/changed digest, wrong explicit profile, insufficient capacity), five
+invalid exports (wrong digest, smart mode/name mutation, project injection,
+duplicate asset), and one stale actual owned source mutation are refused
+with unchanged inventory; restore exact owned source bytes and verify no
+projects/exports created. No save/reopen or native placement claim because
+this API intentionally accepts asset pairs, not projects.
+
+Source-only tests: manifest pins, closed evidence parser, refusal of inflated
+project claim, exact scope and synthetic counts. Actual fixture/HTTP has not
+run. After independent peer review and fresh scope/guard, exact clean root
+`/private/tmp/cut-psd-external-ci-199`, trusted CPython -I -S -B explicit root
+insertion, exact opt-in CUT_STUDIO_QA_GUARDED_PSD_BOTTOM_FIRST_PAIR_HTTP=1,
+module `qa.guarded_psd_bottom_first_pair_http` without arguments. No retries
+after resource deferral or permission refusal. This will be native HTTP
+asset-pair wire/registration proof only if it passes, not actual Photoshop,
+native canvas rendering, browser, saved project, MCP or full QA acceptance.
