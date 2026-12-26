@@ -32,10 +32,19 @@ def normalize(doc, asset):
             or type(stroke['color']) is not str or not COLOR.fullmatch(stroke['color'])):
             raise ValueError(INVALID)
         tip=stroke.get('tip')
-        if ('tip' in stroke and (type(tip) is not dict or set(tip) not in ({'curve','hardness','texture','spacing'},{'curve','hardness','texture','spacing','bitmap'})
-                or tip['curve'] not in ('soft','linear','firm') or not _inside(tip['hardness'],0,1)
-                or tip['texture'] not in ('smooth','grain') or not _inside(tip['spacing'],.05,1))):
-            raise ValueError(INVALID)
+        if 'tip' in stroke:
+            if type(tip) is not dict:raise ValueError(INVALID)
+            fields={'curve','hardness','texture','spacing'}
+            if 'bitmap' in tip:fields.add('bitmap')
+            if tip.get('curve')=='custom':fields.add('curvePoints')
+            if (set(tip)!=fields or tip['curve'] not in ('soft','linear','firm','custom') or not _inside(tip['hardness'],0,1)
+                    or tip['texture'] not in ('smooth','grain') or not _inside(tip['spacing'],.05,1)):
+                raise ValueError(INVALID)
+            if tip['curve']=='custom':
+                pts=tip['curvePoints']
+                if (type(pts) is not list or len(pts)!=3 or any(type(v) is not int or not 0<=v<=100 for v in pts)
+                        or pts!=sorted(pts)):
+                    raise ValueError(INVALID)
         bitmap=tip.get('bitmap') if tip else None
         if tip and 'bitmap' in tip:
             if (type(bitmap) is not dict or set(bitmap)!={'width','height','alpha'} or
@@ -55,6 +64,8 @@ def normalize(doc, asset):
                 not _inside(pt[0],0,w) or not _inside(pt[1],0,h) or (tip and not _inside(pt[2],.01,1)) for pt in pts):
             raise ValueError(INVALID)
         result={'erase':stroke['erase'],'width':stroke['width'],'color':stroke['color'],'points':[p.copy() for p in pts]}
-        if tip:result['tip']=tip.copy()
+        if tip:
+            result['tip']=tip.copy()
+            if tip['curve']=='custom':result['tip']['curvePoints']=tip['curvePoints'].copy()
         strokes.append(result)
     return {'version':1,'width':w,'height':h,'strokes':strokes}

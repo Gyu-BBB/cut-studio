@@ -35,8 +35,18 @@
     }
     return {points,limited:false};
   }
+  // Three explicitly authored integer radius responses at quarter pressure
+  // intervals. Endpoints are fixed; mouse/touch still uses full radius.
+  function customCurveValid(points){
+    return Array.isArray(points)&&points.length===3&&[0,1,2].every(i=>Number.isInteger(points[i])&&points[i]>=0&&points[i]<=100&&(i===0||points[i]>=points[i-1]));
+  }
+  function customCurve(points,p){
+    if(!customCurveValid(points)||!Number.isFinite(p)||p<0||p>1)throw new RangeError('Invalid custom pressure curve');
+    const y=[0,...points,100],j=Math.min(3,Math.floor(p*4)),f=p*4-j;
+    return (y[j]+(y[j+1]-y[j])*f)/100;
+  }
   function radiusFor(s,p){
-    const curved=s.tip.curve==='soft'?Math.sqrt(p):s.tip.curve==='firm'?p*p:p;
+    const curved=s.tip.curve==='custom'?customCurve(s.tip.curvePoints,p):s.tip.curve==='soft'?Math.sqrt(p):s.tip.curve==='firm'?p*p:p;
     return s.width*.5*(.15+.85*curved);
   }
   function strokeState(s){
@@ -71,9 +81,9 @@
     const rnd=v=>Math.round(v*1000)/1000;
     return {pointCount:s.points.length,dabCount:state.count,spacingPx:rnd(state.spacing),minRadiusPx:rnd(minRadius),maxRadiusPx:rnd(maxRadius),
       boundsPx:[minX,minY,maxX,maxY].map(rnd),minPressure:Math.min(...s.points.map(p=>p[2])),maxPressure:Math.max(...s.points.map(p=>p[2])),
-      widthPx:s.width,curve:s.tip.curve,hardness:s.tip.hardness,texture:s.tip.texture,spacing:s.tip.spacing,truncated};
+      widthPx:s.width,curve:s.tip.curve,...(s.tip.curve==='custom'?{curvePoints:s.tip.curvePoints.slice()}:{}),hardness:s.tip.hardness,texture:s.tip.texture,spacing:s.tip.spacing,truncated};
   }
-  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect,movePoints,pressure});return;}
+  if(typeof module==='object'&&module.exports){module.exports=Object.freeze({inspect,movePoints,pressure,customCurveValid,customCurve});return;}
   function mount(ctx){
     const cache=new Map();
     function mask(s){
@@ -121,5 +131,5 @@
     function line(s,a,b,state){return walk(s,a,b,state,dab);}
     return {start,line};
   }
-  window.CutStudioBrushTip={mount,pressure,movePoints};
+  window.CutStudioBrushTip={mount,pressure,movePoints,customCurveValid};
 })();

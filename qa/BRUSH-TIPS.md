@@ -126,3 +126,13 @@ browser actually provides multiple samples; it does not invent detail.
   pen diagnostic tests pass. No hardware, browser, local HTTP or actual
   project file was used. Physical tablet calibration and real editor/browser
   acceptance remain open; GFX-16 remains partial/reverification.
+
+## Custom pressure response (GFX-16, software-only candidate)
+
+The new **Custom** pressure curve has three authored integer response percentages at 25%, 50% and 75% input pressure. Enter values 0–100 in nondecreasing order; endpoints 0 and 100 are fixed, linear interpolation connects the five points, and the existing 15% minimum radius is unchanged. This is a normalized radius-response editor, not a hardware calibration or opacity/tilt curve. Mouse/touch continues to use full pressure and the same radius as the former presets.
+
+Choose Custom in new-stroke controls, enter three values, then draw. Invalid or descending values refuse a stroke before any points are recorded. For a saved stroke, open its **Stroke settings**, choose Custom, edit all three fields and explicitly choose **Apply curve to stroke**. The preview replays exact existing samples; a pending un-applied curve cannot be silently committed for the selected stroke. Closing still discards local changes. The top controls affect new strokes only. Bitmap alpha/edge and the existing texture, spacing, eraser, capture, coalescing and point caps are unchanged.
+
+Native v1 documents add `tip.curvePoints` (exactly three bounded monotonic integer values) **only** when `tip.curve` is `custom`; older built-in/geometry-only strokes remain unchanged and cannot carry that field. Switching back to a built-in curve removes it. Source/native project normalization and JSON reopen preserve the exact optional values and original samples. Older builds that predate Custom can refuse such a new document; no backward-editor compatibility is claimed. The operator-approved read-only MCP pressure geometry result can expose the custom curve and optional three response percentages, with exact output cross-check; bitmap/erase geometry remain outside this existing tool scope. Actual MCP SDK and write support are not demonstrated.
+
+Pure source tests: five old plus three new native Python schema and project normalization tests; Node deterministic knot/radius interpolation, malformed/sparse options, real renderer dab-rectangle/alpha command model, simulated eraser and bitmap shape, JSON replay and unchanged old curves, fixed native Node geometry worker, KR/EN control/commit binding. Software alpha sampling is an independent command model, not actual browser Canvas rasterization. Physical tablet, browser, real project file and MCP SDK actual acceptance remain unverified. GFX-16 stays partial/reverification.
