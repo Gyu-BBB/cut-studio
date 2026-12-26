@@ -5090,6 +5090,48 @@ class TrimHistoryCopy(TrimHistoryFields):
     revision: Revision
 
 
+class SplitHistoryArguments(TypedDict):
+    before_project_id: ProjectId
+    after_project_id: ProjectId
+    clip_id: ProjectId
+    right_clip_id: ProjectId
+    track_id: ProjectId
+    split_frame: Frame
+    before_revision: Revision
+    after_revision: Revision
+    direction: Literal['undo','redo']
+
+
+class SplitHistoryFields(TypedDict):
+    ok: Literal[True]
+    direction: Literal['undo','redo']
+    beforeProjectId: ProjectId
+    afterProjectId: ProjectId
+    beforeRevision: Revision
+    afterRevision: Revision
+    clipId: ProjectId
+    rightClipId: ProjectId
+    trackId: ProjectId
+    atFrame: int
+    fps: int
+    before: SplitTailSpan
+    after: list[SplitTailSpan]
+    nativeBrowserHistoryAccessed: Literal[False]
+    filesVerified: Literal[False]
+
+
+class SplitHistoryPreview(SplitHistoryFields):
+    kind: Literal['split_history_preview']
+    createdProject: Literal[False]
+
+
+class SplitHistoryCopy(SplitHistoryFields):
+    kind: Literal['split_history_copy']
+    createdProject: Literal[True]
+    projectId: ProjectId
+    revision: Revision
+
+
 class MixedTransactionArguments(TypedDict):
     project_id: ProjectId
     plan: MixedEditPlan
@@ -6813,6 +6855,10 @@ class ScopedToolServer(MCPServer):
             TrimHistoryArguments.__required_keys__, 'INVALID_TRIM_HISTORY_ARGUMENTS'),
         'apply_approved_trim_history_copy': (TypeAdapter(TrimHistoryArguments),
             TrimHistoryArguments.__required_keys__, 'INVALID_TRIM_HISTORY_ARGUMENTS'),
+        'preview_split_history': (TypeAdapter(SplitHistoryArguments),
+            SplitHistoryArguments.__required_keys__, 'INVALID_SPLIT_HISTORY_ARGUMENTS'),
+        'apply_approved_split_history_copy': (TypeAdapter(SplitHistoryArguments),
+            SplitHistoryArguments.__required_keys__, 'INVALID_SPLIT_HISTORY_ARGUMENTS'),
         'preview_split_tail_plan': (TypeAdapter(SplitTailArguments),
             SplitTailArguments.__required_keys__, 'INVALID_SPLIT_TAIL_ARGUMENTS'),
         'apply_approved_split_tail_copy': (TypeAdapter(SplitTailArguments),
@@ -7035,6 +7081,7 @@ def create_server(
     allow_property_batch_preview=False,
     allow_property_batch_copy=False,
     allow_trim_history_copy=False,
+    allow_split_history_copy=False,
     allow_split_tail_copy=False,
     allow_mixed_transaction_preview=False,
     allow_mixed_transaction_copy=False,
@@ -7357,6 +7404,7 @@ def create_server(
         allow_property_batch_preview,
         allow_property_batch_copy,
         allow_trim_history_copy,
+        allow_split_history_copy,
         allow_split_tail_copy,
         allow_mixed_transaction_preview,
         allow_mixed_transaction_copy,
@@ -7719,6 +7767,7 @@ def create_server(
         'Cut Studio Approved Source Insert Copy' if allow_source_insert_copy else
         'Cut Studio Approved Shot Sequence Copy' if allow_shot_copy else
         'Cut Studio Approved Trim History Copy' if allow_trim_history_copy else
+        'Cut Studio Approved Split History Copy' if allow_split_history_copy else
         'Cut Studio Approved Split Tail Copy' if allow_split_tail_copy else
         'Cut Studio Approved Mixed Transaction Copy' if allow_mixed_transaction_copy else
         'Cut Studio Approved Property Batch Copy' if allow_property_batch_copy else
@@ -9460,6 +9509,27 @@ def create_server(
                                              direction:Literal['undo','redo'])->TrimHistoryCopy:
             """Undo or redo that exact saved trim into a fresh private project; never alter live history."""
             try:return store.apply(before_project_id,after_project_id,clip_id,track_id,before_revision,after_revision,direction)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+    if allow_split_history_copy:
+        from mcp_split_history import ApprovedSplitHistoryStore
+        if not isinstance(store,ApprovedSplitHistoryStore):raise TypeError('Explicit operator approval required')
+        writes=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False)
+
+        @server.tool(annotations=safety)
+        def preview_split_history(before_project_id:ProjectId,after_project_id:ProjectId,clip_id:ProjectId,right_clip_id:ProjectId,
+                                 track_id:ProjectId,split_frame:Frame,before_revision:Revision,after_revision:Revision,
+                                 direction:Literal['undo','redo'])->SplitHistoryPreview:
+            """Prove two saved snapshots differ only by one guarded ordinary split; preview without writes."""
+            try:return store.preview(before_project_id,after_project_id,clip_id,right_clip_id,track_id,split_frame,before_revision,after_revision,direction)
+            except ReadFault as exc:raise ToolError(str(exc)) from None
+
+        @server.tool(annotations=writes)
+        def apply_approved_split_history_copy(before_project_id:ProjectId,after_project_id:ProjectId,clip_id:ProjectId,right_clip_id:ProjectId,
+                                             track_id:ProjectId,split_frame:Frame,before_revision:Revision,after_revision:Revision,
+                                             direction:Literal['undo','redo'])->SplitHistoryCopy:
+            """Undo or redo that exact saved split into a fresh private project; never alter live history."""
+            try:return store.apply(before_project_id,after_project_id,clip_id,right_clip_id,track_id,split_frame,before_revision,after_revision,direction)
             except ReadFault as exc:raise ToolError(str(exc)) from None
 
     if allow_split_tail_copy:
@@ -12019,6 +12089,9 @@ def build_argument_parser():
     modes.add_argument('--approve-trim-history-copy',nargs=7,action='append',
                        metavar=('BEFORE_ID','AFTER_ID','CLIP_ID','TRACK_ID','BEFORE_REV','AFTER_REV','DIRECTION'),
                        help='Allow exact saved-pair ordinary trim undo or redo as one private new project only.')
+    modes.add_argument('--approve-split-history-copy',nargs=9,action='append',
+                       metavar=('BEFORE_ID','AFTER_ID','CLIP_ID','RIGHT_ID','TRACK_ID','FRAME','BEFORE_REV','AFTER_REV','DIRECTION'),
+                       help='Allow exact saved-pair ordinary split undo or redo as one private new project only.')
     modes.add_argument('--approve-split-tail-copy',nargs=5,action='append',
                        metavar=('SOURCE_ID','CLIP_ID','SPLIT_FRAME','END_FRAME','REVISION'),
                        help='Allow an exact dependent split and shortened right segment in one new project.')
@@ -13252,6 +13325,12 @@ def main():
             from mcp_trim_history import ApprovedTrimHistoryStore
             if len(args.approve_trim_history_copy)!=1:raise ReadFault('INVALID_TRIM_HISTORY_APPROVAL')
             store=ApprovedTrimHistoryStore(args.data_root,tuple(args.approve_trim_history_copy[0]))
+        elif args.approve_split_history_copy is not None:
+            from mcp_split_history import ApprovedSplitHistoryStore
+            if len(args.approve_split_history_copy)!=1:raise ReadFault('INVALID_SPLIT_HISTORY_APPROVAL')
+            before,after,clip,right,track,at,before_rev,after_rev,direction=args.approve_split_history_copy[0]
+            if not at.isascii() or not at.isdecimal() or len(at)>6:raise ReadFault('INVALID_SPLIT_HISTORY_APPROVAL')
+            store=ApprovedSplitHistoryStore(args.data_root,(before,after,clip,right,track,int(at),before_rev,after_rev,direction))
         elif args.approve_split_tail_copy is not None:
             from mcp_split_tail_plan import ApprovedSplitTailPlanStore
             if len(args.approve_split_tail_copy)!=1:
@@ -14193,6 +14272,7 @@ def main():
                       allow_property_batch_preview=args.enable_property_batch_preview,
                       allow_property_batch_copy=args.approve_property_batch_copy is not None,
                       allow_trim_history_copy=args.approve_trim_history_copy is not None,
+                      allow_split_history_copy=args.approve_split_history_copy is not None,
                       allow_split_tail_copy=args.approve_split_tail_copy is not None,
                       allow_mixed_transaction_preview=args.enable_mixed_transaction_preview,
                       allow_mixed_transaction_copy=args.approve_mixed_transaction_copy is not None,
