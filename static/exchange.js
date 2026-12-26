@@ -215,6 +215,38 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     }catch{if(current()){mltState='bad';mltWords();}}
     finally{if(r===mltReview&&r.t===mltTicket&&mltDialog.open){if(!current()){mltReset();mltDialog.close();}else{mltBusy=false;mltClose.disabled=false;for(const s of r.selects)s.disabled=false;mltApply.disabled=false;if(mltState==='probing'){mltState='ready';mltWords();}}}}
   });
+  const mltExport=document.createElement('button');mltExport.type='button';mltExport.id='mlt-elementary-export';list.append(mltExport);
+  const mltExportWords=()=>{mltExport.textContent=tr('기본 MLT 영상 컷 내보내기','Export elementary MLT picture cuts');};
+  mltExportWords();window.addEventListener('cutstudio:language',mltExportWords);
+  let mltExportBusy=false;
+  mltExport.addEventListener('click',async()=>{
+    if(mltExportBusy||document.querySelector('dialog[open]'))return;
+    host.open=false;mltExportBusy=true;mltExport.disabled=true;
+    try{
+      const snapshot=JSON.stringify(getProject()),p=JSON.parse(snapshot);
+      const current=()=>JSON.stringify(getProject())===snapshot;
+      const ids=[...new Set(p.clips.map(c=>c.assetId))];
+      if(p.tracks.length!==1||p.tracks[0].type!=='visual'||!ids.length||ids.length>4||p.assets.length!==ids.length||p.clips.some(c=>c.kind!=='video')
+        ||ids.some(id=>!p.assets.some(a=>a.id===id&&a.type==='video'&&a.hasAudio===false)))throw Error();
+      const mapping=[];
+      for(const id of ids){
+        const name=p.assets.find(a=>a.id===id).name||id;
+        const resource=window.prompt(tr('선택 원본에 사용할 영문 파일명(MP4/MOV, 경로 없이 직접 지정): ','Enter a basename (MP4/MOV, no path) for selected source: ')+name,'');
+        if(resource===null||!current())return;
+        if(!/^[A-Za-z0-9_-]{1,80}\.(mp4|mov)$/i.test(resource)||mapping.some(r=>r.resource.toLowerCase()===resource.toLowerCase()))throw Error();
+        mapping.push({assetId:id,resource});
+      }
+      if(!window.confirm(tr('무음 영상의 컷과 공백 타이밍만 내보냅니다. 프로젝트·트랙 이름, ID, 미디어 메타데이터 및 원본 파일 자체는 포함되지 않습니다. 지정한 이름의 영상 파일을 직접 준비해야 하며 Kdenlive 호스트 및 렌더링 일치는 미검증입니다. 계속할까요?','Export only silent picture cuts and gap timing. Project/track names, IDs, media metadata and the source files themselves are not included. Prepare media with the specified basenames yourself. Kdenlive host and rendering parity are unverified. Continue?'))||!current())return;
+      const reply=await json('/api/exchange/mlt-elementary/export',{profile:'cut-studio-mlt-elementary-v1',project:p,mapping,acknowledged:true});
+      if(!current())return;
+      if(reply.profile!=='cut-studio-mlt-elementary-v1'||typeof reply.xml!=='string'||reply.hostVerified!==false||reply.renderParityVerified!==false||
+        reply.selectedSourceClockVerified!==true||reply.sourceLabelsOperatorDeclared!==true||reply.originalPathsUsed!==false||reply.projectSaved!==false)throw Error();
+      const url=URL.createObjectURL(new Blob([reply.xml],{type:'application/xml;charset=utf-8'}));
+      const a=document.createElement('a');a.download='picture-cuts.mlt';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify(tr('기본 MLT 영상 컷을 내보냈어요.','Exported elementary MLT picture cuts.'));
+    }catch{notify(tr('지원하는 기본 MLT 컷 또는 선택 원본을 확인하지 못했어요.','Could not verify supported elementary MLT cuts or selected sources.'),true);}
+    finally{mltExportBusy=false;mltExport.disabled=false;}
+  });
   const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
   const premiereOut=document.createElement('button');premiereOut.type='button';premiereOut.id='premiere-cut-export';list.append(premiereOut);
   function mountUxpManifestInspector(hostName,prefix,photoshop,versions){

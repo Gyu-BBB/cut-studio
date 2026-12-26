@@ -58,3 +58,41 @@ access, and static read-only route/explicit UI consent boundaries. These are
 not actual media/FFprobe, native HTTP/browser, Kdenlive host, MCP, actual
 render or complete QA-05 verification. The existing richer `.kdenlive` host
 acceptance remains blocked and feature count is unchanged.
+
+## Elementary native picture-cut export (source-only)
+
+The separate `POST /api/exchange/mlt-elementary/export` and Korean/English
+exchange action write the same strict MLT grammar documented above. The raw
+native project is checked directly before register access (not normalized
+through a potentially lossy transform): one ordinary unlocked, unmuted
+visual track, 1–64 plain video clips, no extra tracks/assets, no effects,
+transforms, retiming, audio, markers, range, nonzero sequence start or unknown
+project/clip/track properties. Default geometry only. Fractional frames,
+overlaps and excessive intervals refuse. One to four sources must cover all
+registered assets used and every independent label must be an explicit,
+unique, case-insensitive simple MP4/MOV basename with the same real extension.
+No actual private filename/path, URL, asset ID, title or track name is
+serialized. The UI names the chosen assets locally, asks for each label with
+no default, explains that project/track names, IDs, media metadata and the
+media bytes are not represented, and requires separate explicit consent.
+The user must supply the matching named media separately; no copying,
+renaming or resolving of external resources occurs.
+
+The route shares the import's single scan gate and fixed MOV/MP4-only
+stream/packet probes, exact dimensions, silent single video stream and
+integer CFR frame extent. Exact source in/out and all leading/interior gaps
+are serialized in the MLT frame clock; inclusive out = native exclusive out
+minus one. Repeated cuts reuse one producer, and no trailing blank is invented.
+Unknown or unsupported content refuses before registry access where possible;
+source timing/extent mismatch refuses before returning XML. The returned XML
+is independently parsed by the existing strict importer as a self-check,
+then the browser downloads a fixed basename rather than a private title.
+No project or media publication occurs, no MLT execution.
+
+Pure tests inspect raw XML with a separate standard ElementTree oracle,
+verify explicit profile, two producers, repeated source, two blank runs,
+exact inclusive intervals, native roundtrip timing via independent fixture,
+stale source/clock/overrun/unsupported flags/paths refusal, and verify static
+endpoint/UI consent contracts. No actual browser, native HTTP, media probe,
+Kdenlive host, gap rendering, MCP, or full QA-05 claim. This adds a usable
+bounded export contract, not general Kdenlive file interoperability.
