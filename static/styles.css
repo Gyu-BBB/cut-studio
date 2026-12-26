@@ -540,3 +540,13 @@
 #project-notes-form{display:grid;gap:8px}
 #project-notes-text{width:100%;box-sizing:border-box;resize:vertical;min-height:80px;background:#15171c;color:inherit;border:1px solid var(--line);border-radius:6px;padding:8px}
 #project-notes-status.is-error{color:#ffab9b}
+
+/* Asset usage navigation: local list only, no preview or render dependency. */
+.asset-usage-open{grid-column:1/-1;justify-self:end;font-size:10px;min-height:22px;padding:1px 7px}
+.asset-usage-dialog{width:min(660px,94vw);max-height:85vh}
+.asset-usage-body{padding:12px;overflow:auto;max-height:70vh}
+.asset-usage-count,.asset-usage-status{margin:0 0 8px;color:var(--muted)}
+.asset-usage-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.asset-usage-row{display:grid;gap:4px;padding:8px;border:1px solid var(--line,#41434e);border-radius:5px;overflow-wrap:anywhere}
+.asset-usage-row span{font-size:11px}.asset-usage-clip-id{font-family:var(--mono)}
+.asset-usage-row button{justify-self:start}
