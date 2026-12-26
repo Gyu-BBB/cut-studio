@@ -25,10 +25,10 @@ def plan(raw):
     need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
     obj=json.loads(raw.decode('utf-8'),object_pairs_hook=m.unique,parse_constant=lambda _:need(False))
     need(type(obj)is dict and obj.keys()=={'profile','project','mapping','acknowledged'}
-         and obj['profile']==m.PROFILE and obj['acknowledged'] is True)
+         and type(obj['profile'])is str and obj['profile'] in (m.PROFILE,m.PROFILE_V2) and obj['acknowledged'] is True)
     p=obj['project'];need(type(p)is dict and not p.keys()-PROJECT_KEYS and p.get('version')==1 and type(p['version'])is int)
     w,h,fps=(p[k] for k in ('width','height','fps'))
-    need(all(type(v)is int for v in (w,h,fps)) and (w,h) in m.SIZES and fps in m.RATES)
+    form=obj['profile'];dar_num,dar_den=m.profile_aspect(form,w,h,fps)
     need(type(p.get('markers',[]))is list and not p.get('markers') and type(p.get('exportRange',{}))is dict and not p.get('exportRange'))
     tracks=p['tracks'];need(type(tracks)is list and len(tracks)==1)
     t=tracks[0];need(type(t)is dict and not t.keys()-{'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'} and t.get('type')=='visual')
@@ -59,11 +59,11 @@ def plan(raw):
         need(type(r)is dict and r.keys()=={'assetId','resource'} and type(r['assetId'])is str and r['assetId'] in source_ids and r['assetId'] not in labels)
         label=r['resource'];need(type(label)is str and m.RESOURCE.fullmatch(label) and label.casefold() not in seen)
         labels[r['assetId']]=label;seen.add(label.casefold())
-    return w,h,fps,sorted(timed),labels
+    return form,w,h,fps,dar_num,dar_den,sorted(timed),labels
 
 def export(raw,read_asset,probe,packets):
     try:
-        w,h,fps,timed,labels=plan(raw)
+        form,w,h,fps,dar_num,dar_den,timed,labels=plan(raw)
         sources={};need(m._SCAN.acquire(blocking=False))
         try:
             for _,_,_,aid in timed:
@@ -75,6 +75,7 @@ def export(raw,read_asset,probe,packets):
                     result=probe(path)
                     need(type(result)is dict and type(result.get('streams'))is list and len(result['streams'])==1
                          and type(result['streams'][0])is dict and result['streams'][0].get('codec_type')=='video')
+                    if form==m.PROFILE_V2:need(result['streams'][0].get('sample_aspect_ratio')=='1:1' and result['streams'][0].get('field_order')=='progressive')
                     return result
                 extent=m.clock.media_capacity(asset,path,silent,packets,fps,w,h)
                 need(0<extent<=m.MAX_SOURCE_FRAMES)
@@ -82,7 +83,7 @@ def export(raw,read_asset,probe,packets):
         finally:m._SCAN.release()
         root=ET.Element('mlt')
         ET.SubElement(root,'profile',{'width':str(w),'height':str(h),'progressive':'1','sample_aspect_num':'1','sample_aspect_den':'1',
-            'display_aspect_num':'16','display_aspect_den':'9','frame_rate_num':str(fps),'frame_rate_den':'1','colorspace':'709'})
+            'display_aspect_num':dar_num,'display_aspect_den':dar_den,'frame_rate_num':str(fps),'frame_rate_den':'1','colorspace':'709'})
         for aid,(sid,extent) in sources.items():
             producer=ET.SubElement(root,'producer',{'id':sid})
             for key,value in (('resource',labels[aid]),('mlt_service','avformat'),('length',str(extent)),('audio_index','-1'),('video_index','0')):
@@ -94,8 +95,8 @@ def export(raw,read_asset,probe,packets):
             ET.SubElement(playlist,'entry',{'producer':sid,'in':str(b),'out':str(b+d-1)})
             cursor=a+d
         data=ET.tostring(root,encoding='utf-8')
-        report=m.parse(data)
-        return {'profile':m.PROFILE,'xml':data.decode('utf-8'),'projectSha256':m.sha(data),'cuts':len(timed),
+        report=m.parse(data,form)
+        return {'profile':form,'xml':data.decode('utf-8'),'projectSha256':m.sha(data),'cuts':len(timed),
                 'gapCount':report['gapCount'],'frames':cursor,'sourceCount':len(sources),'selectedSourceClockVerified':True,
                 'sourceLabelsOperatorDeclared':True,'originalPathsUsed':False,'projectSaved':False,'hostVerified':False,'renderParityVerified':False}
     except (ValueError,OSError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError):raise ValueError(ERROR) from None

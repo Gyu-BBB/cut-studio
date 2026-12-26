@@ -96,3 +96,42 @@ stale source/clock/overrun/unsupported flags/paths refusal, and verify static
 endpoint/UI consent contracts. No actual browser, native HTTP, media probe,
 Kdenlive host, gap rendering, MCP, or full QA-05 claim. This adds a usable
 bounded export contract, not general Kdenlive file interoperability.
+
+## Native profile v2 (source-only)
+
+A separate explicit native-profile exchange option extends the existing
+elementary picture-only route to the nine native project sizes and five
+integer frame rates (24/25/30/50/60). It includes landscape HD/QHD/4K,
+portrait HD/4K and the two square sizes. The profile is still progressive
+with square sample pixels and declared 709. The profile's display aspect
+is the exact reduced width:height ratio (16:9, 9:16 or 1:1), not a stretch
+or a rescale. This follows the same MLT profile and integer time property
+definitions linked above; a nonreduced or wrong DAR, non-square SAR,
+interlace, fractional clock or non-native dimensions are refused.
+
+The API envelope explicitly opts into
+cut-studio-mlt-elementary-native-profiles-v2 for inspect, preview and
+export using the same request endpoints; the existing v1 profile still
+accepts exactly its prior HD/24/25/30 grammar and emits the same profile
+attributes. The two new Korean/English UI menu entries select v2 without
+changing the old menu actions. The response profile must match the
+requested one before opening or downloading. v2 requires selected source
+probe evidence explicitly reporting 1:1 SAR and progressive scan; source
+dimension, exact CFR packet extent, single silent stream and selected
+basename rules remain strict. Source frame limit remains 10,800, up to
+180 seconds of source at 60fps; the same source count, clip count, scan
+gate, XML/request limits, no writes, and explicit consent apply. No effects,
+marker/range, extra tracks, locks, audio, compositing, nonzero clock origin
+or general Kdenlive project support is added.
+
+Pure tests independently enumerate 45 size/rate combinations, build
+literal XML profiles, mock exact registered stream and packet clocks,
+validate editable native project, export and inspect literal profile
+and inclusive cut/blank wire intervals, and roundtrip to identical
+native frame timings. Wrong aspect, fractional clock, field/SAR
+mismatch, dimensions and source-clock mismatch refuse; v1 retains its
+prior behavior. No native FFprobe/FFmpeg, actual 4K/60 media, native HTTP,
+browser, MLT/Kdenlive, render parity or MCP was executed. QA-05 remains
+partial. A later distinct guarded actual test is required for physical
+source compatibility and render behavior; no assumption of multi-track
+tractor compositing is made.

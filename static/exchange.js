@@ -148,7 +148,9 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   // Strict documented elementary MLT, not a general Kdenlive project reader.
   const mltOpen=document.createElement('button'),mltFile=document.createElement('input');
   mltOpen.type='button';mltOpen.id='mlt-elementary-open';mltFile.type='file';mltFile.accept='.mlt,.xml';mltFile.hidden=true;
-  list.append(mltOpen);host.append(mltFile);
+  const mltOpenV2=document.createElement('button');mltOpenV2.type='button';mltOpenV2.id='mlt-native-profile-open';
+  const MLT_V1='cut-studio-mlt-elementary-v1',MLT_V2='cut-studio-mlt-elementary-native-profiles-v2';
+  let mltImportForm=MLT_V1;list.append(mltOpen,mltOpenV2);host.append(mltFile);
   const mltDialog=document.createElement('dialog'),mltTitle=document.createElement('h2'),mltStatus=document.createElement('p'),mltFields=document.createElement('div'),mltApply=document.createElement('button'),mltClose=document.createElement('button');
   mltDialog.id='mlt-elementary-dialog';mltTitle.id='mlt-elementary-heading';mltDialog.setAttribute('aria-labelledby',mltTitle.id);
   mltDialog.style.cssText='width:min(580px,95vw);background:#1e1f27;color:#e9edf3;border:1px solid #494855;padding:16px';
@@ -159,7 +161,8 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   const mltCurrent=()=>{const p=getProject();return JSON.stringify([p.id,p.fps,p.width,p.height,p.assets.map(a=>[a.id,a.name,a.type,a.hasAudio])]);};
   function mltReadyText(r){return tr('원본 번호별로 동일한 무음 영상을 직접 선택하세요. 리치 Kdenlive 프로젝트는 지원하지 않아요. 원본 동일성 및 화면·공백 렌더링은 미검증입니다.','Select the corresponding silent video for every source ordinal. Rich Kdenlive projects are unsupported. Source identity and picture/gap rendering are unverified.')+'\n'+tr('컷 / 공백 / 전체 프레임: ','Cuts / gaps / total frames: ')+[r.cuts.length,r.gapCount,r.frames].join(' / ')+' · '+r.fps+' fps';}
   function mltWords(){
-    mltOpen.textContent=mltTitle.textContent=tr('기본 MLT 영상 컷 가져오기','Import elementary MLT picture cuts');
+    mltOpen.textContent=tr('기본 MLT 영상 컷 가져오기','Import elementary MLT picture cuts');
+    mltOpenV2.textContent=tr('네이티브 해상도·50/60fps MLT 컷 가져오기','Import native-size / 50–60fps MLT cuts');mltTitle.textContent=mltImportForm===MLT_V2?mltOpenV2.textContent:mltOpen.textContent;
     mltApply.textContent=tr('선택 원본 확인 및 열기','Verify sources and open');mltClose.textContent=tr('닫기','Close');
     if(mltState==='checking')mltStatus.textContent=tr('구조 확인 중…','Checking structure…');
     if(mltState==='ready'&&mltReview)mltStatus.textContent=mltReadyText(mltReview.report);
@@ -170,22 +173,23 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   }
   function mltReset(){mltTicket++;mltReview=null;mltBusy=false;mltState='idle';mltFields.replaceChildren();mltApply.disabled=true;mltClose.disabled=false;mltStatus.textContent='';}
   mltWords();window.addEventListener('cutstudio:language',mltWords);
-  mltOpen.addEventListener('click',()=>{if(!document.querySelector('dialog[open]')){host.open=false;mltFile.click();}});
+  const chooseMltForm=form=>{if(!document.querySelector('dialog[open]')){mltImportForm=form;host.open=false;mltFile.click();}};
+  mltOpen.addEventListener('click',()=>chooseMltForm(MLT_V1));mltOpenV2.addEventListener('click',()=>chooseMltForm(MLT_V2));
   mltDialog.addEventListener('close',()=>{if(!mltDialog.open)mltReset();});
   mltDialog.addEventListener('cancel',e=>{if(mltBusy)e.preventDefault();});
   mltClose.addEventListener('click',()=>{if(!mltBusy){mltReset();mltDialog.close();}});
   mltFile.addEventListener('change',async()=>{
     const file=mltFile.files?.[0];mltFile.value='';if(!file||document.querySelector('dialog[open]'))return;
-    mltReset();const t=mltTicket,snapshot=mltCurrent();mltState='checking';mltWords();mltDialog.showModal();
+    mltReset();const t=mltTicket,snapshot=mltCurrent(),form=mltImportForm;mltState='checking';mltWords();mltDialog.showModal();
     const current=()=>t===mltTicket&&mltDialog.open&&mltCurrent()===snapshot;
     try{
       if(!/\.(mlt|xml)$/i.test(file.name)||!file.size||file.size>131072)throw Error();
       const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.length!==file.size||!current())return;
       let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-      const body={profile:'cut-studio-mlt-elementary-v1',projectBase64:btoa(binary),projectSha256:digest};if(!current())return;
+      const body={profile:form,projectBase64:btoa(binary),projectSha256:digest};if(!current())return;
       const report=await json('/api/exchange/mlt-elementary/inspect',body);if(!current())return;
-      if(report.projectSha256!==digest||!Array.isArray(report.sources)||!report.sources.length||report.sources.length>4)throw Error();
+      if(report.profile!==form||report.projectSha256!==digest||!Array.isArray(report.sources)||!report.sources.length||report.sources.length>4)throw Error();
       const candidates=getProject().assets.filter(a=>a.type==='video'&&a.hasAudio===false);
       const selects=[];
       for(const src of report.sources){
@@ -208,7 +212,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     try{
       const mapping=r.report.sources.map((s,i)=>({sourceOrdinal:s.sourceOrdinal,assetId:ids[i]}));
       const reply=await json('/api/exchange/mlt-elementary/preview',{...r.body,mapping,assetIds:getProject().assets.map(a=>a.id),acknowledged:true});
-      if(!current()||reply.projectSha256!==r.body.projectSha256||!reply.project||reply.projectSaved!==false)return;
+      if(!current()||reply.profile!==r.body.profile||reply.projectSha256!==r.body.projectSha256||!reply.project||reply.projectSaved!==false)return;
       if(!window.confirm(tr('검증한 컷을 별도의 새 편집 프로젝트로 열까요? 저장된 프로젝트 파일은 생성하지 않으므로 직접 저장하세요. 기존 자동 복구 사본은 남을 수 있으며 현재 프로젝트를 덮어쓰지 않아요.','Open verified cuts in a separate new editable project? Save manually; the existing recovery mechanism may keep a draft, but no saved project is created or overwritten.'))||!safeToChange()||!current())return;
       if(typeof openUnsavedProject!=='function')throw Error();
       mltReset();mltDialog.close();openUnsavedProject(reply.project);notify(tr('기본 MLT 영상 컷을 새 프로젝트로 열었어요.','Opened elementary MLT picture cuts as a new project.'));
@@ -216,12 +220,13 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     finally{if(r===mltReview&&r.t===mltTicket&&mltDialog.open){if(!current()){mltReset();mltDialog.close();}else{mltBusy=false;mltClose.disabled=false;for(const s of r.selects)s.disabled=false;mltApply.disabled=false;if(mltState==='probing'){mltState='ready';mltWords();}}}}
   });
   const mltExport=document.createElement('button');mltExport.type='button';mltExport.id='mlt-elementary-export';list.append(mltExport);
-  const mltExportWords=()=>{mltExport.textContent=tr('기본 MLT 영상 컷 내보내기','Export elementary MLT picture cuts');};
+  const mltExportV2=document.createElement('button');mltExportV2.type='button';mltExportV2.id='mlt-native-profile-export';list.append(mltExportV2);
+  const mltExportWords=()=>{mltExport.textContent=tr('기본 MLT 영상 컷 내보내기','Export elementary MLT picture cuts');mltExportV2.textContent=tr('네이티브 해상도·50/60fps MLT 컷 내보내기','Export native-size / 50–60fps MLT cuts');};
   mltExportWords();window.addEventListener('cutstudio:language',mltExportWords);
   let mltExportBusy=false;
-  mltExport.addEventListener('click',async()=>{
+  const exportMltForm=async form=>{
     if(mltExportBusy||document.querySelector('dialog[open]'))return;
-    host.open=false;mltExportBusy=true;mltExport.disabled=true;
+    host.open=false;mltExportBusy=true;mltExport.disabled=mltExportV2.disabled=true;
     try{
       const snapshot=JSON.stringify(getProject()),p=JSON.parse(snapshot);
       const current=()=>JSON.stringify(getProject())===snapshot;
@@ -237,16 +242,17 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
         mapping.push({assetId:id,resource});
       }
       if(!window.confirm(tr('무음 영상의 컷과 공백 타이밍만 내보냅니다. 프로젝트·트랙 이름, ID, 미디어 메타데이터 및 원본 파일 자체는 포함되지 않습니다. 지정한 이름의 영상 파일을 직접 준비해야 하며 Kdenlive 호스트 및 렌더링 일치는 미검증입니다. 계속할까요?','Export only silent picture cuts and gap timing. Project/track names, IDs, media metadata and the source files themselves are not included. Prepare media with the specified basenames yourself. Kdenlive host and rendering parity are unverified. Continue?'))||!current())return;
-      const reply=await json('/api/exchange/mlt-elementary/export',{profile:'cut-studio-mlt-elementary-v1',project:p,mapping,acknowledged:true});
+      const reply=await json('/api/exchange/mlt-elementary/export',{profile:form,project:p,mapping,acknowledged:true});
       if(!current())return;
-      if(reply.profile!=='cut-studio-mlt-elementary-v1'||typeof reply.xml!=='string'||reply.hostVerified!==false||reply.renderParityVerified!==false||
+      if(reply.profile!==form||typeof reply.xml!=='string'||reply.hostVerified!==false||reply.renderParityVerified!==false||
         reply.selectedSourceClockVerified!==true||reply.sourceLabelsOperatorDeclared!==true||reply.originalPathsUsed!==false||reply.projectSaved!==false)throw Error();
       const url=URL.createObjectURL(new Blob([reply.xml],{type:'application/xml;charset=utf-8'}));
       const a=document.createElement('a');a.download='picture-cuts.mlt';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
       notify(tr('기본 MLT 영상 컷을 내보냈어요.','Exported elementary MLT picture cuts.'));
     }catch{notify(tr('지원하는 기본 MLT 컷 또는 선택 원본을 확인하지 못했어요.','Could not verify supported elementary MLT cuts or selected sources.'),true);}
-    finally{mltExportBusy=false;mltExport.disabled=false;}
-  });
+    finally{mltExportBusy=false;mltExport.disabled=mltExportV2.disabled=false;}
+  };
+  mltExport.addEventListener('click',()=>exportMltForm(MLT_V1));mltExportV2.addEventListener('click',()=>exportMltForm(MLT_V2));
   const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
   const premiereOut=document.createElement('button');premiereOut.type='button';premiereOut.id='premiere-cut-export';list.append(premiereOut);
   function mountUxpManifestInspector(hostName,prefix,photoshop,versions){
