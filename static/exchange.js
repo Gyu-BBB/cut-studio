@@ -1,5 +1,5 @@
 /* Local bounded FCP 7 exchange. No network references from XML are fetched. */
-window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadProject,safeToChange}){
+window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadProject,openUnsavedProject,safeToChange}){
   const tr=(ko,en)=>document.documentElement.lang==='en'?en:ko;
   const toolbar=document.querySelector('.top-actions');
   if(!toolbar||document.getElementById('exchange-menu'))return;
@@ -144,6 +144,76 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
       notify(tr('OTIO 영상 컷을 새 프로젝트로 가져왔어요.','Imported OTIO video cuts as a new project.'));
     }catch(e){handleError(e);}
     finally{busy=false;}
+  });
+  // Strict documented elementary MLT, not a general Kdenlive project reader.
+  const mltOpen=document.createElement('button'),mltFile=document.createElement('input');
+  mltOpen.type='button';mltOpen.id='mlt-elementary-open';mltFile.type='file';mltFile.accept='.mlt,.xml';mltFile.hidden=true;
+  list.append(mltOpen);host.append(mltFile);
+  const mltDialog=document.createElement('dialog'),mltTitle=document.createElement('h2'),mltStatus=document.createElement('p'),mltFields=document.createElement('div'),mltApply=document.createElement('button'),mltClose=document.createElement('button');
+  mltDialog.id='mlt-elementary-dialog';mltTitle.id='mlt-elementary-heading';mltDialog.setAttribute('aria-labelledby',mltTitle.id);
+  mltDialog.style.cssText='width:min(580px,95vw);background:#1e1f27;color:#e9edf3;border:1px solid #494855;padding:16px';
+  mltStatus.setAttribute('role','status');mltApply.type=mltClose.type='button';mltApply.disabled=true;
+  mltApply.id='mlt-elementary-apply';mltClose.id='mlt-elementary-close';mltFields.id='mlt-elementary-sources';
+  mltDialog.append(mltTitle,mltStatus,mltFields,mltApply,mltClose);document.body.append(mltDialog);
+  let mltTicket=0,mltReview=null,mltBusy=false,mltState='idle';
+  const mltCurrent=()=>{const p=getProject();return JSON.stringify([p.id,p.fps,p.width,p.height,p.assets.map(a=>[a.id,a.name,a.type,a.hasAudio])]);};
+  function mltReadyText(r){return tr('원본 번호별로 동일한 무음 영상을 직접 선택하세요. 리치 Kdenlive 프로젝트는 지원하지 않아요. 원본 동일성 및 화면·공백 렌더링은 미검증입니다.','Select the corresponding silent video for every source ordinal. Rich Kdenlive projects are unsupported. Source identity and picture/gap rendering are unverified.')+'\n'+tr('컷 / 공백 / 전체 프레임: ','Cuts / gaps / total frames: ')+[r.cuts.length,r.gapCount,r.frames].join(' / ')+' · '+r.fps+' fps';}
+  function mltWords(){
+    mltOpen.textContent=mltTitle.textContent=tr('기본 MLT 영상 컷 가져오기','Import elementary MLT picture cuts');
+    mltApply.textContent=tr('선택 원본 확인 및 열기','Verify sources and open');mltClose.textContent=tr('닫기','Close');
+    if(mltState==='checking')mltStatus.textContent=tr('구조 확인 중…','Checking structure…');
+    if(mltState==='ready'&&mltReview)mltStatus.textContent=mltReadyText(mltReview.report);
+    if(mltState==='probing')mltStatus.textContent=tr('선택 영상의 프레임 확인 중…','Checking selected video frame clocks…');
+    if(mltState==='bad')mltStatus.textContent=tr('지원하는 기본 MLT 형식 또는 선택 영상을 확인하지 못했어요.','Could not verify the supported elementary MLT format or selected sources.');
+    for(const label of mltFields.querySelectorAll('label[data-mlt-source]'))label.firstChild.textContent=tr('원본 ','Source ')+label.dataset.mltSource+' · '+label.dataset.frames+tr(' 프레임',' frames')+' ';
+    for(const option of mltFields.querySelectorAll('option[value=""]'))option.textContent=tr('직접 선택','Choose explicitly');
+  }
+  function mltReset(){mltTicket++;mltReview=null;mltBusy=false;mltState='idle';mltFields.replaceChildren();mltApply.disabled=true;mltClose.disabled=false;mltStatus.textContent='';}
+  mltWords();window.addEventListener('cutstudio:language',mltWords);
+  mltOpen.addEventListener('click',()=>{if(!document.querySelector('dialog[open]')){host.open=false;mltFile.click();}});
+  mltDialog.addEventListener('close',()=>{if(!mltDialog.open)mltReset();});
+  mltDialog.addEventListener('cancel',e=>{if(mltBusy)e.preventDefault();});
+  mltClose.addEventListener('click',()=>{if(!mltBusy){mltReset();mltDialog.close();}});
+  mltFile.addEventListener('change',async()=>{
+    const file=mltFile.files?.[0];mltFile.value='';if(!file||document.querySelector('dialog[open]'))return;
+    mltReset();const t=mltTicket,snapshot=mltCurrent();mltState='checking';mltWords();mltDialog.showModal();
+    const current=()=>t===mltTicket&&mltDialog.open&&mltCurrent()===snapshot;
+    try{
+      if(!/\.(mlt|xml)$/i.test(file.name)||!file.size||file.size>131072)throw Error();
+      const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.length!==file.size||!current())return;
+      let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      const body={profile:'cut-studio-mlt-elementary-v1',projectBase64:btoa(binary),projectSha256:digest};if(!current())return;
+      const report=await json('/api/exchange/mlt-elementary/inspect',body);if(!current())return;
+      if(report.projectSha256!==digest||!Array.isArray(report.sources)||!report.sources.length||report.sources.length>4)throw Error();
+      const candidates=getProject().assets.filter(a=>a.type==='video'&&a.hasAudio===false);
+      const selects=[];
+      for(const src of report.sources){
+        const label=document.createElement('label'),text=document.createTextNode(''),select=document.createElement('select');
+        label.dataset.mltSource=String(src.sourceOrdinal);label.dataset.frames=String(src.declaredFrames);label.style.display='block';
+        const placeholder=document.createElement('option');placeholder.value='';select.append(placeholder);
+        for(const a of candidates){const o=document.createElement('option');o.value=a.id;o.textContent=a.name||a.id;select.append(o);}
+        select.addEventListener('change',()=>{const values=selects.map(s=>s.value);mltApply.disabled=mltBusy||!current()||values.some(v=>!v)||new Set(values).size!==values.length;});
+        label.append(text,select);mltFields.append(label);selects.push(select);
+      }
+      mltReview={body,report,snapshot,selects,t};mltState='ready';mltWords();
+    }catch{if(current()){mltState='bad';mltWords();}}
+  });
+  mltApply.addEventListener('click',async()=>{
+    const r=mltReview;if(!r||mltBusy||!mltDialog.open||r.t!==mltTicket||mltCurrent()!==r.snapshot)return;
+    const ids=r.selects.map(s=>s.value);if(ids.some(v=>!v)||new Set(ids).size!==ids.length)return;
+    if(!window.confirm(tr('직접 선택한 원본의 프레임·해상도만 확인합니다. 원본 경로는 읽지 않으며, 동일한 미디어라는 사실과 공백 배경·화면 일치는 직접 판단해야 합니다. 계속할까요?','Verify only the selected media frame clock and dimensions. Original paths are not read; exact source identity and gap/picture rendering are your responsibility. Continue?')))return;
+    mltBusy=true;mltApply.disabled=true;mltClose.disabled=true;for(const s of r.selects)s.disabled=true;mltState='probing';mltWords();
+    const current=()=>r===mltReview&&r.t===mltTicket&&mltDialog.open&&mltCurrent()===r.snapshot;
+    try{
+      const mapping=r.report.sources.map((s,i)=>({sourceOrdinal:s.sourceOrdinal,assetId:ids[i]}));
+      const reply=await json('/api/exchange/mlt-elementary/preview',{...r.body,mapping,assetIds:getProject().assets.map(a=>a.id),acknowledged:true});
+      if(!current()||reply.projectSha256!==r.body.projectSha256||!reply.project||reply.projectSaved!==false)return;
+      if(!window.confirm(tr('검증한 컷을 별도의 새 편집 프로젝트로 열까요? 저장된 프로젝트 파일은 생성하지 않으므로 직접 저장하세요. 기존 자동 복구 사본은 남을 수 있으며 현재 프로젝트를 덮어쓰지 않아요.','Open verified cuts in a separate new editable project? Save manually; the existing recovery mechanism may keep a draft, but no saved project is created or overwritten.'))||!safeToChange()||!current())return;
+      if(typeof openUnsavedProject!=='function')throw Error();
+      mltReset();mltDialog.close();openUnsavedProject(reply.project);notify(tr('기본 MLT 영상 컷을 새 프로젝트로 열었어요.','Opened elementary MLT picture cuts as a new project.'));
+    }catch{if(current()){mltState='bad';mltWords();}}
+    finally{if(r===mltReview&&r.t===mltTicket&&mltDialog.open){if(!current()){mltReset();mltDialog.close();}else{mltBusy=false;mltClose.disabled=false;for(const s of r.selects)s.disabled=false;mltApply.disabled=false;if(mltState==='probing'){mltState='ready';mltWords();}}}}
   });
   const premiere=document.createElement('button');premiere.type='button';premiere.id='premiere-cut-import';list.append(premiere);
   const premiereOut=document.createElement('button');premiereOut.type='button';premiereOut.id='premiere-cut-export';list.append(premiereOut);

@@ -3213,6 +3213,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,premiere_cut_import.preview(json.loads(self.data(2*premiere_cut_import.MAX_JSON)),
                     read_asset,lambda path:premiere_cut_import.stream_probe(path,FFPROBE,deadline),
                     lambda path:premiere_cut_import.packet_probe(path,FFPROBE,deadline),validate))
+            if self.path=='/api/exchange/mlt-elementary/inspect':
+                import mlt_elementary_import as mlt
+                return self.payload(200,mlt.inspect(self.data(mlt.MAX_REQUEST)))
+            if self.path=='/api/exchange/mlt-elementary/preview':
+                import mlt_elementary_import as mlt
+                deadline=time.monotonic()+15
+                return self.payload(200,mlt.preview(self.data(mlt.MAX_REQUEST),read_asset,
+                    lambda path:premiere_cut_import.stream_probe(path,FFPROBE,deadline),
+                    lambda path:premiere_cut_import.packet_probe(path,FFPROBE,deadline),validate))
             if self.path=='/api/exchange/otio/import-preview':
                 deadline=time.monotonic()+15
                 return self.payload(200,otio_import.preview(json.loads(self.data(5*1024**2)),read_asset,
