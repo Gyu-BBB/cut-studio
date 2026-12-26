@@ -408,6 +408,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
     }catch(e){handleError(e);}
     finally{busy=false;premiereSubmit.disabled=false;}
   });
+  window.CutStudioPremiereDeclaredDraft?.mount({list,host,tr,json,notify,getProject,openUnsavedProject,safeToChange});
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
   const edlPicker=document.createElement('input');edlPicker.type='file';edlPicker.accept='.edl,text/plain';edlPicker.hidden=true;
   host.append(edlPicker);
