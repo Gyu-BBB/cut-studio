@@ -45,3 +45,27 @@ mode, with prior explicit opt-in:
 `/opt/homebrew/bin/python3 -I -S -B -c` using the exact embedded
 BOOTSTRAP_CODE and argument `parent`. Do not retry on resource defer,
 changed source/pin or cleanup refusal; do not weaken guard.
+
+## Actual guarded native receipt
+
+Exact witness commit `bcf4b28bb75e3ab2ddc0ebcd89c1f99b4b2d4c9e`;
+session 83924, exit 0, fixture exit 0. Guard evidence null; all stages
+entered in valid sequence, last stage accepted, no HTTP mismatch or
+pre-cleanup status. Owned group gone, owned temp marker absent and owned
+temp directory removed.
+
+All four independently authored synthetic visibility stacks (2, 3, 5 and
+8 layers; maximum 8) passed native read-only preview and exact
+digest-confirmed import. Source registration preserved all 18 layers
+(2,520 RGBA bytes), including all eight hidden layers (1,120 RGBA bytes),
+exact names, layer order, visibility flags and opacity bytes. All
+420 cached merged RGB bytes matched the independent visible-only
+composition, excluding hidden layers. All four confirmed native
+re-exports were byte-identical to the independent input PSDs.
+
+All 12 invalid requests were refused. Input bytes, prior registry and
+native project inventory remained unchanged. Verified kernel loopback
+and owned server/group/temp cleanup. Synthetic input only. No actual
+Adobe host, browser, MCP, timeline rendering, full QA or external
+forced-compositor parity was verified. This receipt is limited to
+the exact canonical hidden-source-stack profile.
