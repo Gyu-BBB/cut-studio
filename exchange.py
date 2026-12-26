@@ -185,6 +185,35 @@ def import_point_markers(root,seq,fps,duration,warnings):
         rows.append({'id':uuid.uuid4().hex,'name':title,'time':start/fps})
     return rows
 
+TRACK_LOCK_ERROR='XML 트랙 잠금 상태가 중복되거나 지원되지 않거나, 유지되지 않는 트랙에 있어요. 잠금 상태를 보존할 수 있는 컷과 연결 오디오를 사용하세요.'
+
+
+def native_track_lock(track):
+    value=track.get('locked',False)
+    if type(value) is not bool:raise ValueError(TRACK_LOCK_ERROR)
+    return value
+
+
+def xml_track_lock(track):
+    if any(c.tag.rsplit('}',1)[-1].lower()=='locked' and c.tag!='locked' for c in track):
+        raise ValueError(TRACK_LOCK_ERROR)
+    fields=track.findall('locked')
+    if not fields:return False  # Apple specifies absent lock as FALSE.
+    if len(fields)!=1 or fields[0].attrib or len(fields[0]) or (fields[0].tail or '').strip():
+        raise ValueError(TRACK_LOCK_ERROR)
+    value=(fields[0].text or '').strip()
+    if not re.fullmatch(r'(?:TRUE|FALSE)',value,re.I|re.ASCII):raise ValueError(TRACK_LOCK_ERROR)
+    return value.upper()=='TRUE'
+
+
+def preserve_track_locks(project,expected):
+    try:
+        rows=project['tracks']
+        actual={t['id']:native_track_lock(t) for t in rows}
+        if len(rows)!=len(actual) or actual!=expected:raise ValueError(TRACK_LOCK_ERROR)
+    except (KeyError,TypeError,AttributeError):raise ValueError(TRACK_LOCK_ERROR) from None
+
+
 LINKED_AUDIO_ERROR='연결 오디오는 동일한 속도·시작·길이·소스 구간이며 서로 가리키는 영상·음성 한 쌍만 별도 편집 트랙으로 가져올 수 있어요.'
 
 
@@ -231,6 +260,7 @@ def linked_lane_pair(video,audio,meta,fps):
 
 def export_xml(project, read_asset, verified_channels=None):
     fps=project['fps']; frame=lambda s:round(s*fps)
+    locks={t['id']:native_track_lock(t) for t in project['tracks']}
     root=ET.Element('xmeml',version='5')
     seq=child(root,'sequence',id='cut-studio-sequence')
     child(seq,'name',project['name'])
@@ -272,7 +302,7 @@ def export_xml(project, read_asset, verified_channels=None):
         lane='video' if t['type']=='visual' else 'audio'
         tr=child(v if lane=='video' else a,'track')
         tracks[t['type']]+=1;ti=tracks[t['type']]
-        child(tr,'name',t['name']);child(tr,'enabled','FALSE' if t.get('muted') else 'TRUE');child(tr,'locked','FALSE')
+        child(tr,'name',t['name']);child(tr,'enabled','FALSE' if t.get('muted') else 'TRUE');child(tr,'locked','TRUE' if locks[t['id']] else 'FALSE')
         if t.get('audioGainDb') or t.get('audioSolo'):export_warning(warnings,'track-mix')
         for c in sorted((c for c in project['clips'] if c['trackId']==t['id']),key=lambda c:c['start']):
             if c['kind']=='text':
@@ -300,11 +330,13 @@ def export_xml(project, read_asset, verified_channels=None):
             if c['kind']=='audio' and c.get('volume',1)!=1:export_audio_gain(ni,c['volume'])
             if lane=='video' and asset_cache[aid][0].get('hasAudio') and c.get('volume',1)>0 and not c.get('audioDetached'):
                 native_audio.append((t,c,identity))
+        if locks[t['id']] and not (tr.findall('clipitem') or tr.findall('generatoritem')):
+            raise ValueError(TRACK_LOCK_ERROR)
     for t,c,identity in native_audio:
         if t['id'] not in source_audio:
             atr=child(a,'track'); tracks['audio']+=1
             source_audio[t['id']]=(atr,tracks['audio'])
-            child(atr,'name',t['name']+' · Source audio');child(atr,'enabled','FALSE' if t.get('muted') else 'TRUE');child(atr,'locked','FALSE')
+            child(atr,'name',t['name']+' · Source audio');child(atr,'enabled','FALSE' if t.get('muted') else 'TRUE');child(atr,'locked','TRUE' if locks[t['id']] else 'FALSE')
         atr,ai=source_audio[t['id']]; aci=len(atr.findall('clipitem'))+1
         a_id='source-audio-'+c['id']
         an=item(atr,c,'audio',ai,a_id);descriptors[a_id]=(an,'audio',ai,aci)
@@ -556,6 +588,7 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
     seq=sequences[0]
     w,h,fps=_sequence_profile(seq)
     origin=_sequence_origin(seq,fps)
+    track_locks={t:xml_track_lock(t) for lane in ('audio','video') for t in seq.findall(f'./media/{lane}/track')}
     ids=payload.get('assetIds')
     if not isinstance(ids,list) or len(ids)>500 or not all(isinstance(i,str) and ID.fullmatch(i) for i in ids):
         raise ValueError('미디어 목록이 올바르지 않아요.')
@@ -589,7 +622,7 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
         raise ValueError('현재 프로젝트에 원본 미디어를 먼저 가져오세요: '+(name[:100] or keys[0][:100]))
     separate=payload.get('preserveLinkedAudio',False)
     if type(separate) is not bool:raise ValueError(LINKED_AUDIO_ERROR)
-    tracks=[]; clips=[]; passthrough_audio=[]; warnings=defaultdict(int)
+    tracks=[]; clips=[]; passthrough_audio=[]; passthrough_locks=defaultdict(set); warnings=defaultdict(int)
     meta={};video_nodes={};pairs=[]
     def numbers(ci):
         if not _flag(ci,'enabled'):return None
@@ -601,8 +634,8 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
     for lane,prefix in [('audio','a'),('video','v')]:
         for j,track in enumerate(seq.findall(f'./media/{lane}/track'),1):
             tid=f'{prefix}{j}'
-            muted=not _flag(track,'enabled')
-            own=[]
+            muted=not _flag(track,'enabled');locked=track_locks[track]
+            own=[];folded=False
             if track.findall('transitionitem'):raise ValueError('XML 전환 효과는 아직 가져올 수 없어요. 전환을 제거한 컷 버전을 사용하세요.')
             index=0
             for ci in track:
@@ -635,7 +668,8 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
                                    sourceIn=src,**({'volume':gain} if gain is not None else {}))
                         pairs.append((ci,audio));own.append(audio)
                     elif asset.get('hasAudio'):
-                        passthrough_audio.append((aid,*times,muted))
+                        key=(aid,*times,muted)
+                        passthrough_audio.append(key);passthrough_locks[key].add(locked);folded=True
                     continue
                 if (lane=='audio')!=(kind=='audio'):raise ValueError('XML 클립과 가져온 미디어 유형이 맞지 않아요.')
                 if kind!='image' and src+dur>asset['duration']+max(.05,1/fps):
@@ -647,8 +681,9 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
                 own.append(clip)
             # Drop generated embedded-audio lane and empty tracks. Audio behavior is reconstructed below.
             if own:
-                tracks.append(dict(id=tid,type='audio' if lane=='audio' else 'visual',name=track.findtext('name') or f'{lane} {j}',muted=muted))
+                tracks.append(dict(id=tid,type='audio' if lane=='audio' else 'visual',name=track.findtext('name') or f'{lane} {j}',muted=muted,locked=locked))
                 clips.extend(own)
+            elif locked and not folded:raise ValueError(TRACK_LOCK_ERROR)
     paired=set()
     for node,audio in pairs:
         candidates=[l.findtext('linkclipref') for l in node.findall('link') if l.findtext('mediatype')=='video']
@@ -658,10 +693,15 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
         if verify_linked is not None:verify_linked(audio['assetId'],fps)
         paired.add(candidates[0])
     embedded=set(passthrough_audio); consumed=set()
+    retained_locks={t['id']:t['locked'] for t in tracks}
     for c in clips:
         if c['kind']!='video' or not refs[c['assetId']].get('hasAudio'):continue
         key=(c['assetId'],c['start'],c['duration'],c['sourceIn'])
         on=(*key,False);off=(*key,True)
+        # Legacy folded embedded audio has no independent native track. A
+        # lock differing from its retained picture track cannot be kept.
+        if any(passthrough_locks[k] and passthrough_locks[k]!={retained_locks[c['trackId']]} for k in (on,off)):
+            raise ValueError(TRACK_LOCK_ERROR)
         if not c.get('avPeerId'):c['volume']=1 if on in embedded else 0
         consumed.update({on,off})
     if embedded-consumed:raise ValueError('영상과 독립적으로 잘린 연결 오디오는 아직 가져올 수 없어요.')
@@ -675,6 +715,7 @@ def import_xml(payload,read_asset,validate,verify_linked=None):
     project=validate(dict(version=1,id=uuid.uuid4().hex,name=seq.findtext('name') or 'XML import',width=w,height=h,fps=fps,
         tracks=tracks,assets=[dict(id=uid) for uid in sorted(used)],clips=clips,markers=markers,**clock))
     _preserve_timing(project,expected,w,h,fps)
+    preserve_track_locks(project,retained_locks)
     if _project_origin(project,end)!=origin:
         raise ValueError(SEQUENCE_ORIGIN_ERROR)
     return {'project':project,'ignoredFeatures':sum(warnings.values()),'omittedItems':dict(warnings)}

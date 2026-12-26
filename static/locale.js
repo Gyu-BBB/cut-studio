@@ -1000,6 +1000,7 @@
   "유효하지 않은 프레임 속도예요.": "Invalid frame rate.",
   "트랙은 1~16개까지 사용할 수 있어요.": "Use between 1 and 16 tracks.",
   "트랙 목록이 올바르지 않아요.": "Invalid track list.",
+  "XML 트랙 잠금 상태가 중복되거나 지원되지 않거나, 유지되지 않는 트랙에 있어요. 잠금 상태를 보존할 수 있는 컷과 연결 오디오를 사용하세요.": "The XML track lock is ambiguous, unsupported, or belongs to a track that cannot be retained. Use cuts and linked audio whose locks can be preserved.",
   "미디어는 최대 500개까지 사용할 수 있어요.": "You can use up to 500 media items.",
   "유효하지 않은 미디어예요.": "Invalid media item.",
   "이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.": "A file is missing from this Mac's media library.",
