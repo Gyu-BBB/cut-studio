@@ -15,6 +15,22 @@ def need(v):
 def sha(b):return hashlib.sha256(b).hexdigest()
 def path_ok(n):
     return (0<len(n)<=512 and re.fullmatch(r'[A-Za-z0-9_.+/-]+',n) and all(x not in ('','.','..') for x in n.split('/')))
+DIR_PINS={
+'psd_tools-1.29.0.dist-info':(7,'f795d0932ebb554251aa4f43b306c9257975807534f2570848e69968e24217c2'),
+'attrs-26.1.0.dist-info':(0,'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'),
+'pillow-13.0.0.dist-info':(5,'25cd52a3416827d6f24ebf7044b92777cf1484a606dce44502add3b04c98ea8a'),
+'numpy-2.5.5.dist-info':(118,'30ef3042dec9656dcbfc0326c4518232cefe4c16b30c82be254f7d3926ca34a1'),
+}
+def validate_directory_inventory(entries,pin):
+    dirs=[i for i in entries if i.is_dir()]
+    need(all(path_ok(i.filename[:-1]) and i.create_system==3 and i.external_attr>>16==0o40755 and i.file_size==i.compress_size==i.CRC==i.flag_bits==i.compress_type==0 for i in dirs))
+    names=[i.filename for i in dirs]
+    need(len(names)==len(set(names)) and (len(names),sha('\n'.join(sorted(names)).encode('ascii')))==pin)
+    # Directory declarations have no RECORD row and are never read or
+    # extracted. Only regular RECORD-bound files reach the selected stage.
+    files=[i for i in entries if not i.is_dir()]
+    need(not {n[:-1] for n in names}&{i.filename for i in files})
+    return files
 def selected(n,dist,roots):
     if n.startswith(dist+'/'):return n.split('/',1)[1] in ('METADATA','WHEEL','LICENSE','LICENSE.txt','COPYING','top_level.txt') or n.startswith(dist+'/licenses/')
     r,tail=n.split('/',1)
@@ -23,7 +39,8 @@ def selected(n,dist,roots):
 def wheel(raw,spec):
     size,pin,dist,roots=spec;need(len(raw)==size and sha(raw)==pin)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        rows=z.infolist();names=[i.filename for i in rows];need(1<=len(names)<=4000 and len(set(names))==len(names))
+        rows=z.infolist();all_names=[i.filename for i in rows];need(1<=len(all_names)<=4000 and len(set(all_names))==len(all_names))
+        rows=validate_directory_inventory(rows,DIR_PINS[dist]);names=[i.filename for i in rows]
         need(all(path_ok(i.filename) and not i.flag_bits&1 and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and 0<=i.file_size<=64*1024**2 for i in rows))
         need(sum(i.file_size for i in rows)<=180*1024**2)
         record=dist+'/RECORD';need(record in names and dist+'/METADATA' in names and dist+'/WHEEL' in names)
@@ -53,7 +70,7 @@ def main():
         p=stage/filename;need(p.is_file() and not p.is_symlink())
         files=wheel(p.read_bytes(),spec);need(not all_files.keys()&files.keys())
         for n,b in files.items():
-            if re.search(r'\.so(?:\.[A-Za-z0-9_.+-]+)*$',n):native[n]=elf(b)
+            if re.search(r'\.so(?:\.[A-Za-z0-9_.+-]+)*$',n):native[n]=elf(b,name=n)
             else:need(not b.startswith(b'\x7fELF'))
         all_files.update(files);p.unlink()
     need(native and closure(native))

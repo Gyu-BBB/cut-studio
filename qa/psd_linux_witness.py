@@ -13,7 +13,7 @@ def files():
     receipt=json.loads((APP/'sdk-receipt.json').read_bytes());expected=receipt['files']
     actual={str(p.relative_to(SDK)) for p in SDK.rglob('*') if p.is_file()}
     need(actual==set(expected) and all(sha((SDK/n).read_bytes())==h for n,h in expected.items()))
-    native={n:elf((SDK/n).read_bytes()) for n in receipt['native']};need(closure(native))
+    native={n:elf((SDK/n).read_bytes(),name=n) for n in receipt['native']};need(closure(native))
     # Same immutable OCI system root already allowed by the proven kernel
     # policy. Verify each needed system identity is a regular ARM64 ELF,
     # never resolve via environment/loader discovery or additional paths.
