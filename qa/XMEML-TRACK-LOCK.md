@@ -8,9 +8,10 @@ without inventing a new project schema or altering timeline positions.
 Apple's retired but primary [Final Cut Pro 7 XML element catalog, `track` and
 `locked`](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Elements/Elements.html)
 places the lock Boolean under video/audio tracks and specifies FALSE when the
-element is absent. The importer uses TRUE/FALSE only (case-insensitive plain
-text); duplicate, attribute-bearing, nested, empty or ambiguous declarations
-refuse before registry access. The writer emits explicit TRUE/FALSE for each
+element is absent. The importer uses TRUE/FALSE only (case-insensitive ASCII
+plain text); duplicate, attribute-bearing, nested, empty or ambiguous declarations
+refuse before registry access. Lock-like elements in nested source/unknown data
+wrappers are outside this direct track scope and also refused. The writer emits explicit TRUE/FALSE for each
 ordinary native track. Native validation must preserve its retained track ID
 and lock state exactly. Muting, source/frame positions, named point markers,
 and nonzero NDF sequence origins keep their existing paths.

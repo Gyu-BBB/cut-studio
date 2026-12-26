@@ -50,7 +50,12 @@ class TrackLockQA(unittest.TestCase):
         no_lock=change(WIRE,lambda root:root.find(p).remove(root.find(p+'/locked')))
         back=exchange.import_xml({'xml':no_lock,'assetIds':['v','a']},records.__getitem__,validate)['project']
         self.assertIs(next(t for t in back['tracks'] if t['name']=='Picture')['locked'],False)
-        for alter in (lambda root:ET.SubElement(root.find(p),'locked'),lambda root:setattr(root.find(p+'/locked'),'text','NO'),
+        def nested(root):
+            track=root.find(p);lock=track.find('locked');track.remove(lock)
+            ET.SubElement(track,'unknown').append(lock)
+        def nested_extra(root):
+            ET.SubElement(ET.SubElement(root.find(p+'/clipitem/file'),'track'),'locked').text='TRUE'
+        for alter in (nested,nested_extra,lambda root:ET.SubElement(root.find(p),'locked'),lambda root:setattr(root.find(p+'/locked'),'text','NO'),
                       lambda root:root.find(p+'/locked').set('meaning','TRUE'),lambda root:ET.SubElement(root.find(p+'/locked'),'unknown'),
                       lambda root:setattr(root.find(p+'/locked'),'text',''),lambda root:setattr(root.find(p+'/locked'),'text','falſe'),
                       lambda root:setattr(root.find(p+'/locked'),'tag','{urn:unknown}locked'),lambda root:setattr(root.find(p+'/locked'),'tag','LOCKED'),
