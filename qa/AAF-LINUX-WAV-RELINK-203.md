@@ -32,3 +32,18 @@ app audio render, live HTTP/UI, MCP, native macOS, or Adobe/Avid host exchange.
 PCM sample continuity is independently checked by witness code, not by the
 application render engine. XCH12 remains partial; QA completion is not claimed.
 No actual run has been performed at candidate creation.
+
+## Actual isolated typed/WAV relink result
+
+GitHub Actions run 51921473217, job 160529469384, exact proof commit
+`7116e1f3cac92d638b88ea25988a54cbbac61b10`, succeeded. Its closed result
+confirmed real physical fixture WAV verification, actual product relink
+function using the fixed injected parser/registry, exact typed edited
+re-export, unchanged source bytes, and exact independent witness PCM
+continuity: 49920 samples per original/edited timeline, four cuts, source
+extents 86400 and 53760. Six source-map/revision refusals and the second
+source overrun refusal passed. All unchanged Landlock/seccomp, execution,
+fork, network and outside read/write isolation controls passed.
+The result does not verify native registration/FFprobe or `server.validate`,
+subprocess AAF worker, application PCM render, native macOS worker,
+Adobe/Avid host, HTTP or MCP; QA completion remains false and XCH12 partial.
