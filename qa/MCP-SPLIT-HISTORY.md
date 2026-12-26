@@ -18,3 +18,17 @@ The existing default catalog and mutually exclusive startup options remain
 separate. Source-only fixture tests exercise synthetic saved files and
 strict refusal paths; actual SDK and native UI/render comparison still
 needed. No generic history stack or full CUT-09/MCP coverage claim.
+
+## Held CI proof on exact feature branch
+
+The previously successful fresh macOS ARM64 MCP SDK proof (run 51903330049,
+commit d68a1d4) supplied the unchanged 28-wheel hash lock, checkout action,
+cached CPython 3.13.17 interpreter selection and separate online wheel
+provisioning/offline network-denied installation and test phases. The CI
+gate is this feature branch only with no credentials persistence, artifact
+publication, native app or user project access. The four original actual
+protocol methods are included unchanged as regression, plus
+`test_mcp_split_history_sdk.SplitHistoryProtocol.test_real_sdk_split_history_pair`.
+The harness requires exactly these five named tests, all passing and zero
+skips, with network denial verified. No render, live history, or full
+MCP coverage claim. This new CI run is not executed at source preparation.
