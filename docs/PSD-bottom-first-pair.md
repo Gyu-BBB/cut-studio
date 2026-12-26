@@ -132,3 +132,24 @@ literal `BOOTSTRAP_CODE` from reviewed `qa/psd_bottom_first_http_bootstrap.py`,
 exact `CUT_PSD_EXACT_HEAD` and `CUT_PSD_BOOTSTRAP_PIN` in the minimal opted-in
 environment, argument `parent` only. This command reads the bootstrap bytes,
 checks exact SHA256 and compiles those captured bytes; no direct `-m` wrapper.
+
+## Actual native HTTP asset-pair proof
+
+Separately approved native Mac synthetic HTTP witness at exact source
+`9d93a2c6b6556cd61c9a440aca957a6eda0ab446` (session87809, exit0) returned
+`passed`, ordered stages accepted and no mismatch. Native asset-pair
+read-only preview, independently bound confirmed export, import and reimport
+all passed. Six registered PNGs, 288 exact pixels; three stored merged RGB
+fields, 144 exact pixels. Bottom-first wire order, independent re-export
+source/cache planes and byte-identical embedded smart PNG verified. Four
+invalid imports, five invalid exports and stale owned source digest request
+refused; input/prior/refusal inventories unchanged. Parent/child kernel
+loopback control and owned process/temporary cleanup verified. Exact scope
+synthetic stills only; no project created and no save/reopen, native canvas
+render, Adobe host, browser or MCP verification. This distinct native HTTP
+wire/registration proof and earlier actual external SDK recomposition proof
+support the explicit asset-pair profile only, not general Photoshop/PSD or
+full QA completion. Existing feature and MCP specification states unchanged.
+The earlier deterministic bootstrap-path failure was corrected solely by
+pinning the canonical framework executable path without changing its SHA or
+guard thresholds; no guard relaxation or third-hardlink accommodation.
