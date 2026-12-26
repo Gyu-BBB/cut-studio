@@ -53,6 +53,44 @@ EXPECTED_LABELS=('기본 실행: H.264/AAC','기본 32×32 MP4 검사','기본 H
                  'TIFF 시퀀스','HEVC 소프트웨어 MP4','제목·자막 합성 (글꼴 별도)','PQ/HLG → SDR 변환')
 CAP=512*1024
 WALL=60
+STAGE_PREFIX=b'CUT_CAPABILITY_STAGE:'
+CHILD_STAGES=('bootstrapEntry','bootstrapBoundary','selfPin','ownedStage','witnessPin',
+              'childEnvironment','kernelDenial','sourcePins','modulesLoaded',
+              *(f'command{i}' for i in range(11)),'oracle','finalPins')
+PARENT_PHASES=('beforeIdle','resourceCheck','preStartPassed','spawnAttempt','spawned',
+               'sessionConfirmed','childExit','proofValidated','afterExitGuard','accepted')
+
+
+def child_stage(name):
+    need(name in CHILD_STAGES[5:])
+    print(STAGE_PREFIX.decode('ascii')+name,file=sys.stderr,flush=True)
+
+
+def stage_diagnostic(raw):
+    # Never publish uncategorized stderr, paths, command lines or exception
+    # details. Only an exact prefix of reviewed finite marker names survives.
+    need(type(raw) is bytes and len(raw)<=CAP)
+    observed=[];valid=True
+    for line in raw.splitlines():
+        if not line.startswith(STAGE_PREFIX):continue
+        suffix=line[len(STAGE_PREFIX):]
+        if len(observed)>=len(CHILD_STAGES) or suffix!=CHILD_STAGES[len(observed)].encode('ascii'):
+            valid=False;continue
+        observed.append(CHILD_STAGES[len(observed)])
+    return {'sequenceValid':valid,'lastChildStage':observed[-1] if valid and observed else None,
+            'complete':valid and tuple(observed)==CHILD_STAGES}
+
+
+def exit_class(code):
+    return 'unknown' if type(code) is not int else 'zero' if code==0 else 'signal' if code<0 else 'nonzero'
+
+
+def set_parent_phase(status,name):
+    prior=status.get('parentPhase')
+    need(prior in PARENT_PHASES and PARENT_PHASES.index(prior)+1<len(PARENT_PHASES)
+         and name==PARENT_PHASES[PARENT_PHASES.index(prior)+1])
+    status['parentPhase']=name
+
 
 
 def need(ok):
@@ -133,13 +171,14 @@ def sequences():
 
 
 class Trace:
-    def __init__(self,run):
-        self.run=run;self.count=0;self.media=None;self.checked=False
+    def __init__(self,run,stage=None):
+        self.stage=stage;self.run=run;self.count=0;self.media=None;self.checked=False
 
     def __call__(self,args,data=None):
         expected=sequences();i=self.count
         need(i<len(expected) and args==expected[i])
         need(data is None if i!=5 else type(data) is bytes and data==self.media)
+        if self.stage is not None:self.stage(f'command{i}')
         result=self.run(args,data)
         need(result is not None and result.returncode==0 and type(result.stdout) is bytes
              and type(result.stderr) is bytes and len(result.stdout)<=CAP and len(result.stderr)<=CAP)
@@ -196,16 +235,18 @@ def child(owned):
     need(actual==environment(owned) and Path.cwd()==ROOT and sys.platform=='darwin'
          and os.uname().machine=='arm64' and flags.isolated and flags.no_site and flags.dont_write_bytecode
          and Path(sys.executable).resolve(strict=True)==PY and sys.version_info[:3]==(3,13,3))
+    child_stage('childEnvironment')
     # Fixed reserved address, accept only immediate kernel policy denial.
     with socket.socket() as connection:
         connection.settimeout(.5)
         need(connection.connect_ex(('192.0.2.1',80)) in (errno.EPERM,errno.EACCES))
-    sources=pins()
-    product=product_modules(sources)
-    trace=Trace(product._run);product._run=trace;notes=[]
+    child_stage('kernelDenial')
+    sources=pins();child_stage('sourcePins')
+    product=product_modules(sources);child_stage('modulesLoaded')
+    trace=Trace(product._run,child_stage);product._run=trace;notes=[]
     need(product.evaluate(notes.append,detail=True,capabilities=True) is True)
-    proof=report_proof(notes,trace)
-    pins()
+    proof=report_proof(notes,trace);child_stage('oracle')
+    pins();child_stage('finalPins')
     print(json.dumps(proof,sort_keys=True))
 
 
@@ -253,31 +294,39 @@ def parent():
          and Path(sys.executable).resolve(strict=True)==PY and sys.version_info[:3]==(3,13,3))
     sources=pins()
     owner,fresh_idle=guard_modules(sources)
-    status={'status':'notStarted','proof':None,'ownedGroupGone':True,'ownedTempMarkerAbsent':True}
+    status={'status':'notStarted','proof':None,'ownedGroupGone':True,'ownedTempMarkerAbsent':True,
+            'parentPhase':'beforeIdle','childExitClass':'unknown','childExitObservedBeforeCleanup':False,'childStageEvidence':None}
     old=os.umask(0o077)
     try:
         with tempfile.TemporaryDirectory(prefix='cut-capability-guard-',dir='/private/tmp') as scratch:
             owned=Path(tempfile.mkdtemp(prefix='cut-capability-owned-',dir='/private/tmp')).resolve()
             (owned/'home').mkdir(mode=0o700)
             try:
-                require_idle(fresh_idle);owner.checkpoint(Path(scratch),'before-start')
+                require_idle(fresh_idle);set_parent_phase(status,'resourceCheck')
+                owner.checkpoint(Path(scratch),'before-start');set_parent_phase(status,'preStartPassed')
                 with tempfile.TemporaryFile(dir=scratch) as out,tempfile.TemporaryFile(dir=scratch) as err:
+                    set_parent_phase(status,'spawnAttempt')
                     proc=subprocess.Popen(command(owned),cwd=ROOT,env=environment(owned),stdin=subprocess.DEVNULL,
                                           stdout=out,stderr=err,start_new_session=True)
+                    set_parent_phase(status,'spawned')
                     group=owner.OwnedGroup(proc.pid,os.geteuid(),os.getpid(),os.getpgrp())
                     status['ownedGroupGone']=False;status['ownedTempMarkerAbsent']=False
                     try:
                         need(os.getpgid(proc.pid)==proc.pid and os.getsid(proc.pid)==proc.pid)
-                        group.session_proved=True;group.confirm(owner.processes())
+                        group.session_proved=True;group.confirm(owner.processes());set_parent_phase(status,'sessionConfirmed')
                         start=time.monotonic()
                         while owner.peek_exit(proc) is None:
                             _,escaped=group.observe(owner.processes());need(not escaped)
                             need(time.monotonic()-start<WALL and max(os.fstat(out.fileno()).st_size,os.fstat(err.fileno()).st_size)<=CAP)
                             owner.checkpoint(Path(scratch),'child-active',proc.pid)
                             time.sleep(.15)
-                        need(owner.peek_exit(proc)==0 and os.fstat(out.fileno()).st_size<=4096 and os.fstat(err.fileno()).st_size<=CAP)
-                        out.seek(0);status['proof']=valid_proof(out.read(4097))
-                        owner.checkpoint(Path(scratch),'after-exit')
+                        code=owner.peek_exit(proc);set_parent_phase(status,'childExit')
+                        status['childExitClass']=exit_class(code);status['childExitObservedBeforeCleanup']=True
+                        need(code==0 and os.fstat(out.fileno()).st_size<=4096 and os.fstat(err.fileno()).st_size<=CAP)
+                        err.seek(0);status['childStageEvidence']=stage_diagnostic(err.read(CAP+1))
+                        need(status['childStageEvidence']['complete'])
+                        out.seek(0);status['proof']=valid_proof(out.read(4097));set_parent_phase(status,'proofValidated')
+                        owner.checkpoint(Path(scratch),'after-exit');set_parent_phase(status,'afterExitGuard')
                         status['status']='passed' if status['proof']['listed']==16 else 'inventoryIncomplete'
                     finally:
                         try:
@@ -287,12 +336,20 @@ def parent():
                             try:owner._last_resort(proc,group)
                             except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
                             status.update(ownedGroupGone=False,ownedTempMarkerAbsent=False)
+                        # Even a leader that exits before confirmation may
+                        # have reached a closed child stage. Do not replay or
+                        # expose the raw captured output.
+                        if status['childExitClass']=='unknown':
+                            status['childExitClass']=exit_class(proc.returncode)
+                        if status['childStageEvidence'] is None and os.fstat(err.fileno()).st_size<=CAP:
+                            err.seek(0);status['childStageEvidence']=stage_diagnostic(err.read(CAP+1))
             except IdleUnavailable:status.update(status='userIdleUnavailable',proof=None)
             except owner.Blocked as exc:status.update(status='guardBlocked',guardEvidence=exc.evidence,proof=None)
             except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):status.update(status='proofRefused',proof=None)
             finally:
                 if status['ownedGroupGone'] and status['ownedTempMarkerAbsent']:
                     shutil.rmtree(owned);status['ownedTempRemoved']=True
+                    if status['status']=='passed':set_parent_phase(status,'accepted')
                 else:status.update(status='cleanupUnverified',ownedTempRemoved=False,proof=None)
             print(json.dumps(status,sort_keys=True))
             return 0 if status['status']=='passed' else 75 if status['status'] in ('guardBlocked','userIdleUnavailable') else 1

@@ -15,6 +15,8 @@ PY=Path('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Ver
 PREFIX=PY.parent.parent
 MODE='CUT_STUDIO_QA_CAPABILITY_ACTUAL'
 ERROR='CAPABILITY_BOOTSTRAP_REFUSED'
+PREFIX='CUT_CAPABILITY_STAGE:'
+BOOTSTRAP_STAGES=('bootstrapEntry','bootstrapBoundary','selfPin','ownedStage','witnessPin')
 
 
 def need(v):
@@ -44,7 +46,14 @@ def clean_head(head):
         need(result.returncode==0 and result.stdout==expected and not result.stderr)
 
 
+def child_stage(name):
+    need(name in BOOTSTRAP_STAGES)
+    print(PREFIX+name,file=sys.stderr,flush=True)
+
+
 def main():
+    child_mode=len(sys.argv)>1 and sys.argv[1]=='--child'
+    if child_mode:child_stage('bootstrapEntry')
     need(len(sys.argv)==6 and sys.argv[1] in ('--parent','--child') and os.environ.get(MODE)=='1')
     mode,head,boot_pin,witness_pin,last=sys.argv[1:]
     need(re.fullmatch('[a-f0-9]{40}',head) is not None and all(re.fullmatch('[a-f0-9]{64}',p) is not None for p in (boot_pin,witness_pin)))
@@ -56,7 +65,9 @@ def main():
          flags.isolated and flags.no_site and flags.no_user_site and flags.dont_write_bytecode and
          flags.ignore_environment and flags.safe_path and not flags.optimize and 'site' not in sys.modules and
          sys.path==[str(PREFIX/'lib/python313.zip'),str(PREFIX/'lib/python3.13'),str(PREFIX/'lib/python3.13/lib-dynload')])
+    if child_mode:child_stage('bootstrapBoundary')
     capture(SELF,boot_pin)
+    if child_mode:child_stage('selfPin')
     if mode=='--parent':
         need(last=='--approve-fixed-capability-actual')
         clean_head(head)
@@ -66,8 +77,10 @@ def main():
         need(owned.parent==Path('/private/tmp') and owned.name.startswith('cut-capability-owned-')
              and owned.resolve(strict=True)==owned and owned.stat().st_uid==os.geteuid()
              and stat.S_IMODE(owned.stat().st_mode)==0o700)
+        child_stage('ownedStage')
         args=['--child',last]
     raw=capture(WITNESS,witness_pin)
+    if child_mode:child_stage('witnessPin')
     sys.argv=[str(WITNESS),*args]
     scope={'__name__':'__main__','__file__':str(WITNESS),'BOOTSTRAP_BINDING':(head,boot_pin,witness_pin)}
     exec(compile(raw,str(WITNESS),'exec'),scope)

@@ -65,6 +65,38 @@ class WitnessPure(unittest.TestCase):
         result['optionalExecutionVerified']=True
         with self.assertRaises(ValueError):w.valid_proof(json.dumps(result).encode())
 
+    def test_closed_stage_prefix_and_no_raw_stderr_disclosure(self):
+        def framed(names):
+            return b'\n'.join(w.STAGE_PREFIX+x.encode() for x in names)
+        self.assertEqual(w.CHILD_STAGES[:5],boot.BOOTSTRAP_STAGES)
+        for n in range(len(w.CHILD_STAGES)+1):
+            result=w.stage_diagnostic(b'private /Users/secret\n'+framed(w.CHILD_STAGES[:n]))
+            self.assertEqual(result,{'sequenceValid':True,'lastChildStage':w.CHILD_STAGES[n-1] if n else None,
+                                     'complete':n==len(w.CHILD_STAGES)})
+        for raw in (framed(('bootstrapBoundary',)),framed(('bootstrapEntry','bootstrapEntry')),
+                    framed(w.CHILD_STAGES)+b'\n'+w.STAGE_PREFIX+b'bad private detail'):
+            self.assertEqual(w.stage_diagnostic(raw),{'sequenceValid':False,'lastChildStage':None,'complete':False})
+        with self.assertRaises(ValueError):w.stage_diagnostic(b'x'*(w.CAP+1))
+        self.assertEqual([w.exit_class(v) for v in (None,0,1,-9,True)],['unknown','zero','nonzero','signal','unknown'])
+
+    def test_parent_phases_and_exact_command_markers(self):
+        status={'parentPhase':'beforeIdle'}
+        with self.assertRaises(ValueError):w.set_parent_phase(status,'spawned')
+        for phase in w.PARENT_PHASES[1:]:w.set_parent_phase(status,phase)
+        self.assertEqual(status['parentPhase'],'accepted')
+        stages=[];count=0
+        def run(args,data):
+            nonlocal count
+            count+=1
+            return SimpleNamespace(returncode=0,stdout=(b'\0'*4+b'ftyp'+b'\0'*150 if count==5 else
+                 b'h264\naac\n' if count==6 else b'fixture'),stderr=b'')
+        trace=w.Trace(run,stages.append)
+        for i,args in enumerate(w.sequences()):trace(args,trace.media if i==5 else None)
+        self.assertEqual(stages,[f'command{i}' for i in range(11)])
+        self.assertEqual(trace.count,11)
+        with self.assertRaises(ValueError):trace(w.sequences()[0])
+        self.assertEqual(len(stages),11)
+
     def test_command_no_port_network_or_user_data(self):
         self.assertEqual(w.command(w.ROOT,('a'*40,'b'*64,'c'*64))[2],'15')
         self.assertIn('(deny network*)',w.PROFILE)
