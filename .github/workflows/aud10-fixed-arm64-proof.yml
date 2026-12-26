@@ -1,0 +1,38 @@
+name: AUD10 disposable fixed ARM64 proof
+on:
+  push:
+    branches: ['feature/aud10-ci-proof-198']
+permissions:
+  contents: read
+concurrency:
+  group: aud10-fixed-arm64-proof-198
+  cancel-in-progress: true
+jobs:
+  fixed-native-proof:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/aud10-ci-proof-198' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch pinned official C header and license only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sdk="$RUNNER_TEMP/aud10-sdk-198"
+          mkdir "$sdk"
+          url=https://raw.githubusercontent.com/steinbergmedia/vst3_c_api/93a116f7c6c52a317ec3aaee9b13789068b5234e
+          /usr/bin/curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 244123 "$url/vst3_c_api.h" -o "$sdk/vst3_c_api.h"
+          /usr/bin/curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 1856 "$url/LICENSE.txt" -o "$sdk/LICENSE.txt"
+          test "$(wc -c < "$sdk/vst3_c_api.h" | tr -d ' ')" = 244123
+          test "$(wc -c < "$sdk/LICENSE.txt" | tr -d ' ')" = 1856
+          (cd "$sdk"; printf '%s\n' '9f2069dea71abdd49b4b3233e90c7c485f682d1130f8bfa4c51d9fbe26797b6b  vst3_c_api.h' 'facf3001018f7b873c04f24e41d903a3cd85154ed53206d74ef044d612bbfe54  LICENSE.txt' | /usr/bin/shasum -a 256 -c)
+          chmod 400 "$sdk/vst3_c_api.h" "$sdk/LICENSE.txt"
+      - name: Fixed compile-only and isolated runtime checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -S -B qa/aud10_ci_fixed_proof.py
