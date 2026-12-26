@@ -6,7 +6,7 @@ window.CutStudioMediaBin=(()=>{
   ko:{search:'미디어 이름 검색',clear:'검색 지우기',choose:'미디어 폴더 선택',all:'모든 미디어',unfiled:'폴더 없음',manage:'폴더 정리',
       manageHint:'프로젝트에만 저장됩니다. 로컬 파일과 타임라인은 바뀌지 않아요.',close:'닫기',folders:'관리할 폴더',name:'폴더 이름',
       add:'폴더 만들기',rename:'이름 변경',remove:'폴더 지우기',move:'선택 미디어 이동',destination:'이동할 폴더',selectItems:'옮길 미디어',
-      assetsEmpty:'옮길 미디어가 없어요.',notFound:'이 보기와 이름에 맞는 미디어가 없어요.',
+      assetsEmpty:'옮길 미디어가 없어요.',notFound:'이 폴더, 이름 또는 태그 조건에 맞는 미디어가 없어요.',
       noFolders:'만든 폴더가 없어요.',duplicate:'같은 이름의 폴더가 있어요.',emptyName:'폴더 이름을 입력하세요.',
       max:'폴더는 최대 40개까지 만들 수 있어요.',noSelect:'옮길 미디어를 선택하세요.',
       count:(shown,total)=>shown+' / '+total+'개 표시',moved:n=>n+'개 미디어를 정리했어요.',
@@ -14,7 +14,7 @@ window.CutStudioMediaBin=(()=>{
   en:{search:'Search media names',clear:'Clear search',choose:'Choose media folder',all:'All media',unfiled:'Unfiled',manage:'Organize folders',
       manageHint:'Saved only in this project. Local files and timeline clips stay unchanged.',close:'Close',folders:'Folder to manage',name:'Folder name',
       add:'Create folder',rename:'Rename',remove:'Remove folder',move:'Move selected media',destination:'Destination folder',selectItems:'Media to move',
-      assetsEmpty:'There is no media to move.',notFound:'No media matches this folder and name.',
+      assetsEmpty:'There is no media to move.',notFound:'No media matches this folder, name or tag filter.',
       noFolders:'No folders created.',duplicate:'A folder with that name already exists.',emptyName:'Enter a folder name.',
       max:'You can create up to 40 folders.',noSelect:'Select media to move.',
       count:(shown,total)=>shown+' / '+total+' shown',moved:n=>'Organized '+n+' media items.',
@@ -41,7 +41,7 @@ window.CutStudioMediaBin=(()=>{
    const b=project.mediaBin;
    return {folders:Array.isArray(b?.folders)?b.folders:[],assignments:new Map(Object.entries(b?.assignments??{}))};
  }
- function mount({getProject,commit,refresh}){
+ function mount({getProject,commit,refresh,filter=(p,rows)=>rows}){
    const list=document.getElementById('asset-list');
    if(!list)return null;
    const parent=list.parentElement, bar=el('div',null,'media-bin-bar');
@@ -103,11 +103,11 @@ window.CutStudioMediaBin=(()=>{
      const signature=JSON.stringify(options);
      if(choose.dataset.options!==signature){opts(choose,options,current);choose.dataset.options=signature;}
      if(choose.value!==current)choose.value=current;
-     const shown=p.assets.filter(a=>{
+     const shown=filter(p,p.assets.filter(a=>{
        const compartment=b.assignments.get(a.id);
        return (current==='all'||(current==='unfiled'?!compartment:compartment===current))
          &&(!query||comparison(a.name).includes(query));
-     });
+     }));
      setText(count,t.count(shown.length,p.assets.length));
      if(dialog.open)renderDialog();
      return shown;

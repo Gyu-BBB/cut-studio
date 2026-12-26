@@ -915,7 +915,10 @@
     });
     setTime(time);
   }
+  const assetTags=window.CutStudioAssetTags.mount({getProject:()=>project,getRevision:()=>revision,plan:x=>json('/api/asset-tags/plan',x),
+    commit:tags=>mutate(()=>{if(tags.tags.length)project.assetTags=tags;else delete project.assetTags;}),refresh:()=>renderAssets()});
   const mediaBin=window.CutStudioMediaBin?.mount({
+    filter:(p,rows)=>assetTags.filter(p,rows),
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
@@ -1214,7 +1217,7 @@
           card.append(pick);
         }
       }
-      card.append(assetUsage.button(a,usage));root.append(card);
+      const chips=assetTags.chips(a);if(chips)card.append(chips);card.append(assetUsage.button(a,usage));root.append(card);
     }
   }
   let sourceSession=null;
@@ -3691,6 +3694,7 @@
           c.fillDocument=doc;c.assetId=asset.id;selected=c.id;
           if(replace){
             project.assets=project.assets.filter(x=>x.id!==old);
+            window.CutStudioAssetTags.transfer(project,old,asset.id);
             const folder=project.mediaBin?.assignments;
             if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
           }
@@ -3727,6 +3731,7 @@
         project.assets.push(asset);clip.stampDocument={...doc,rasterId:asset.id};clip.assetId=stampVisible(doc)?asset.id:doc.originalId;
         if(replace){
           project.assets=project.assets.filter(a=>a.id!==old);
+          window.CutStudioAssetTags.transfer(project,old,asset.id);
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
         }
@@ -3759,6 +3764,7 @@
         clip.regionDocument=doc;clip.assetId=asset.id;
         if(replace){
           project.assets=project.assets.filter(a=>a.id!==old);
+          window.CutStudioAssetTags.transfer(project,old,asset.id);
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
         }
@@ -3792,6 +3798,7 @@
           item.vectorDocument=doc;item.assetId=asset.id;selected=item.id;
           if(replace){
             project.assets=project.assets.filter(a=>a.id!==old);
+          window.CutStudioAssetTags.transfer(project,old,asset.id);
             const folders=project.mediaBin?.assignments;
             if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
           }
@@ -4064,6 +4071,7 @@
             editing.assetId=asset.id;editing.brushDocument=documentData;
             if(match){
               project.assets=project.assets.filter(a=>a.id!==old);
+          window.CutStudioAssetTags.transfer(project,old,asset.id);
               const folders=project.mediaBin?.assignments;
               if(folders?.[old]!=null){folders[asset.id]=folders[old];delete folders[old];}
             }

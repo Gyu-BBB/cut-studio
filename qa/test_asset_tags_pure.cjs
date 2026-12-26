@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),{matches,transfer}=require('../static/asset-tags.js');
+const d={tags:[],assignments:{a:['x','y'],b:['x'],c:['y'],d:[]}};
+assert.equal(matches(d,'a',['x','y'],'and'),true);
+assert.equal(matches(d,'b',['x','y'],'and'),false);
+assert.equal(matches(d,'b',['x','y'],'or'),true);
+assert.equal(matches(d,'c',['x','y'],'or'),true);
+assert.equal(matches(d,'d',['x','y'],'or'),false);
+assert.equal(matches(d,'missing',[],'and'),true);
+const p={assetTags:d};transfer(p,'a','new');assert.deepEqual(d.assignments.new,['x','y']);assert.equal(Object.hasOwn(d.assignments,'a'),false);
+assert.throws(()=>transfer(p,'b','new'));
