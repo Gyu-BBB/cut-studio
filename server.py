@@ -2873,9 +2873,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,long_source_clock.inspect(asset,path,FFPROBE,file_input))
             if self.path=='/api/exchange/aaf/export-offline':
                 raw=json.loads(self.data(2*1024**2))
-                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo','preserveReferences','audioOnly'} or any(type(raw.get(k,False)) is not bool for k in ('pairedStereo','preserveReferences','audioOnly')):
+                if type(raw) is not dict or raw.get('acknowledgeOffline') is not True or not {'project','acknowledgeOffline'}<=raw.keys() or raw.keys()-{'project','acknowledgeOffline','pairedStereo','preserveReferences','audioOnly','audioOnlyGain'} or any(type(raw.get(k,False)) is not bool for k in ('pairedStereo','preserveReferences','audioOnly','audioOnlyGain')):
                     return self.payload(422,{'reason':'consent'})
-                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False),preserve_references=raw.get('preserveReferences',False),audio_only=raw.get('audioOnly',False)))
+                try:output=aaf_export.export(aaf_export.ready(raw['project'],validate,raw.get('pairedStereo',False),preserve_references=raw.get('preserveReferences',False),audio_only=raw.get('audioOnly',False),**({'audio_only_gain':True} if raw.get('audioOnlyGain') else {})))
                 except aaf_export.ExportError as exc:return self.payload(422,{'reason':str(exc)})
                 self.send_response(200);self.safety();self.send_header('Content-Type','application/octet-stream')
                 self.send_header('Content-Disposition','attachment; filename="cut-studio-offline-cuts.aaf"')
@@ -2889,13 +2889,16 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection=True
                     return self.payload(413,{'reason':'limit'})
                 data=self.data(aaf_inspect.MAX_BYTES)
+                gain_mode=self.headers.get('X-AAF-Audio-Only-Gain')
+                if gain_mode not in (None,'1'):return self.payload(422,{'reason':'consent'})
+                gain_options={'audio_only_gain':True} if gain_mode=='1' else {}
                 try:
                     if self.path.endswith('/relink-check'):
-                        return self.payload(200,aaf_relink.check(data))
+                        return self.payload(200,aaf_relink.check(data,**gain_options))
                     if self.headers.get('X-AAF-Approve')!='1':return self.payload(422,{'reason':'consent'})
                     draft=aaf_relink.relink(data,self.headers.get('X-AAF-Video',''),self.headers.get('X-AAF-Audio',''),
                         self.headers.get('X-AAF-Size',''),self.headers.get('X-AAF-Revision',''),read_asset,validate,
-                        source_map=self.headers.get('X-AAF-Sources'))
+                        source_map=self.headers.get('X-AAF-Sources'),**gain_options)
                     return self.payload(200,{'project':draft})
                 except aaf_inspect.InspectorError as exc:return self.payload(422,{'reason':str(exc)})
             if self.path in ('/api/exchange/mogrt/inspect','/api/exchange/mogrt/inspect-localized'):

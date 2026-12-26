@@ -177,8 +177,9 @@ def _writer_bindings(plan):
     return result
 
 
-def audio_only_ready(raw,validate):
+def audio_only_ready(raw,validate,*,clip_gain=False):
     """Explicit native 25fps 1-2 distinct mono originals, 1-4 hard cuts."""
+    if type(clip_gain) is not bool:raise ExportError('scope')
     allowed={'id','name','version','width','height','fps','tracks','assets','clips','markers','exportRange','aafTimecode'}
     if (type(raw) is not dict or raw.keys()-allowed or type(raw.get('fps')) is not int or raw['fps']!=25
             or raw.get('markers') or raw.get('exportRange')):
@@ -196,8 +197,11 @@ def audio_only_ready(raw,validate):
     ids={a['id'] for a in assets}
     if len(ids)!=len(assets) or {c['assetId'] for c in items}!=ids or len({c['id'] for c in items})!=len(items):raise ExportError('scope')
     for c in items:
-        if any(k not in KEYS and (k not in DEFAULTS or v!=DEFAULTS[k]) for k,v in c.items()):
+        if any(k not in KEYS and not (clip_gain and k=='volume') and (k not in DEFAULTS or v!=DEFAULTS[k]) for k,v in c.items()):
             raise ExportError('unsupported')
+        if clip_gain:
+            try:aaf_gain.ppm(c.get('volume',1))
+            except ValueError as exc:raise ExportError('unsupported') from exc
         if any(type(c.get(k)) not in (int,float) or not math.isfinite(c[k]) or
                abs(c[k]*25-round(c[k]*25))>1e-6 for k in ('start','duration','sourceIn')):
             raise ExportError('timing')
@@ -227,8 +231,16 @@ def audio_only_ready(raw,validate):
         total=totals[c['assetId']]
         if at<cursor or src<0 or dur<1 or src+dur>total or at+dur>1800*RATE:raise ExportError('timing')
         index=sources.setdefault(c['assetId'],len(sources))
-        cuts.append([at,src,dur,index]);cursor=at+dur
+        gain=aaf_gain.SCALE
+        if clip_gain:
+            try:gain=aaf_gain.ppm(old.get('volume',1));after_gain=aaf_gain.ppm(c['volume'])
+            except (ValueError,KeyError,TypeError) as exc:raise ExportError('unsupported') from exc
+            if after_gain!=gain:raise ExportError('timing')
+        cuts.append([at,src,dur,index]+([gain] if gain!=aaf_gain.SCALE else []));cursor=at+dur
     plan={'fps':25,'audioOnly':True,'tracks':{'audio':{'sourceTotals':[totals[aid] for aid in sources],'cuts':cuts}}}
+    if clip_gain:
+        if not any(len(row)==5 for row in cuts):raise ExportError('scope')
+        plan['audioOnlyGain']=True
     if 'aafTimecode' in raw:
         origin=raw['aafTimecode']
         if (type(origin) is not dict or origin.keys()!={'fps','startFrame'} or origin!=project.get('aafTimecode') or
@@ -243,10 +255,12 @@ def audio_only_ready(raw,validate):
 def check_audio_only_plan(plan):
     # Also called inside the isolated low-level writer. No additional AAF
     # structures enter the explicit audio-only profile via an internal plan.
-    if (type(plan) is not dict or plan.keys()-{'fps','audioOnly','tracks','compositionStartFrame'} or
+    if (type(plan) is not dict or plan.keys()-{'fps','audioOnly','audioOnlyGain','tracks','compositionStartFrame'} or
         plan.get('audioOnly') is not True or type(plan.get('fps')) is not int or plan['fps']!=25 or
         type(plan.get('tracks')) is not dict or plan['tracks'].keys()!={'audio'}):
         raise ExportError('scope')
+    gain_mode='audioOnlyGain' in plan
+    if gain_mode and plan['audioOnlyGain'] is not True:raise ExportError('scope')
     lane=plan['tracks']['audio']
     if (type(lane) is not dict or lane.keys()!={'sourceTotals','cuts'} or type(lane['sourceTotals']) is not list or
         not 1<=len(lane['sourceTotals'])<=AUDIO_ONLY_MAX_SOURCES or
@@ -255,26 +269,27 @@ def check_audio_only_plan(plan):
         raise ExportError('scope')
     totals=lane['sourceTotals'];cursor=0;used=[]
     for row in lane['cuts']:
-        if type(row) is not list or len(row)!=4 or any(type(v) is not int for v in row):raise ExportError('timing')
-        at,src,dur,index=row
+        if type(row) is not list or len(row) not in ((4,5) if gain_mode else (4,)) or any(type(v) is not int for v in row):raise ExportError('timing')
+        if len(row)==5 and (not 0<=row[4]<=2*aaf_gain.SCALE or row[4]==aaf_gain.SCALE):raise ExportError('unsupported')
+        at,src,dur,index=row[:4]
         if at<cursor or src<0 or dur<1 or not 0<=index<len(totals) or any(v%1920 for v in (at,src,dur)) or src+dur>totals[index] or at+dur>1800*RATE:
             raise ExportError('timing')
         if index not in used:
             if index!=len(used):raise ExportError('scope')
             used.append(index)
         cursor=at+dur
-    if len(used)!=len(totals):raise ExportError('scope')
+    if len(used)!=len(totals) or gain_mode and not any(len(row)==5 for row in lane['cuts']):raise ExportError('scope')
     origin=plan.get('compositionStartFrame',0)
     if type(origin) is not int or origin<0 or origin+cursor//1920>86400*25:raise ExportError('timing')
 
 
-def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_only=False):
+def ready(raw,validate,paired_stereo=False,*,preserve_references=False,audio_only=False,audio_only_gain=False):
     from audio_copy_provenance import dependency
     if isinstance(raw,dict) and isinstance(raw.get('assets'),list) and dependency(raw['assets']):raise ExportError('unsupported')
-    if type(audio_only) is not bool:raise ExportError('scope')
+    if type(audio_only) is not bool or type(audio_only_gain) is not bool or audio_only_gain and not audio_only:raise ExportError('scope')
     if audio_only:
         if paired_stereo or preserve_references:raise ExportError('scope')
-        return audio_only_ready(raw,validate)
+        return audio_only_ready(raw,validate,clip_gain=audio_only_gain)
 
     if type(raw) is not dict or raw.get('fps') not in FPS or type(raw['fps']) is not int:
         raise ExportError('scope')

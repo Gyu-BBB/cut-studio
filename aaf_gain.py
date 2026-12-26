@@ -80,6 +80,23 @@ def unwrap(group,check,*,track=False):
     return clip,value.numerator
 
 
+def unwrap_audio_only_clip(group,check):
+    """Exact app-supported AS-01 constant mono effect, not a general plug-in."""
+    # Pinned pyaaf2 model/classdefs.py OperationGroup, OperationDefinition,
+    # ParameterDefinition and ConstantValue property names. Do not drop
+    # optional component comments, KLV, attributes or extra effect state.
+    check(set(group.keys())<={'ObjClass','DataDefinition','Length','Operation','InputSegments','Parameters'})
+    clip,value=unwrap(group,check)
+    op=group.operation;decl=next(iter(op.parameters));parameter=next(iter(group.parameters))
+    check(set(op.keys())<={'ObjClass','Identification','Name','DataDefinition','IsTimeWarp','NumberInputs','Bypass','ParametersDefined'}
+          and op.name=='Mono Audio Gain')
+    for definition in (decl,parameter.parameterdef):
+        check(set(definition.keys())<={'ObjClass','Identification','Name','Type'}
+              and definition.name=='Amplitude multiplier')
+    check(set(parameter.keys())<={'ObjClass','Definition','Value'} and value!=SCALE)
+    return clip,value
+
+
 # AS-01 §12.19: omitted Level means the canonical linear 0→1 ramp.
 DISSOLVE='0c3bea41-fc05-11d2-8a29-0050040ef7d2'
 LEVEL='e4962320-2267-11d3-8a4c-0050040ef7d2'
