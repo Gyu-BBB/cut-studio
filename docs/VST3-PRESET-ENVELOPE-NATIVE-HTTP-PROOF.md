@@ -43,3 +43,26 @@ CUT_VST3_ENVELOPE_EXACT_HEAD, CUT_VST3_ENVELOPE_BOOTSTRAP_PIN.
 No retry on resource refusal or changed guard. AUD-10 generic plugin
 compatibility/hosting, application, external vendor state, actual browser,
 MCP and full QA remain unverified. No completion promotion by this witness.
+
+## Actual guarded native HTTP receipt
+
+Session 90519 executed the reviewed exact witness
+`63f86227a38c1dc003c1b436663c3e7804979172`: exit 0, fixtureExit 0,
+status passed/accepted, no guard evidence, all stages entered in the valid
+sequence, no HTTP mismatch, no pre-cleanup error. Owned group gone,
+temporary marker absent and temporary stage removed were true.
+
+Two fixed synthetic preset inspections and four synthetic A/B comparisons
+actually passed the native local HTTP route. Exact known chunk sizes and
+hashes, expected processor declaration equal/different, file and opaque
+state byte comparison, metadata-only difference and different declared
+processor class incomparable state were verified. All twelve invalid
+requests refused. No raw state or path markers returned, no registry or
+project files created. Kernel loopback-only controls and owned server
+cleanup passed. Synthetic-only scope; no media or vendor preset used.
+
+Browser, plugin load, host compatibility, MCP and full QA flags remain
+false. This is evidence of the explicit inert local preset envelope and
+comparison feature, not a real VST3/AU plugin, actual preset application or
+external vendor compatibility. Generic AUD-10 remains partial; no feature
+completion promotion or separate release claimed solely from this receipt.
