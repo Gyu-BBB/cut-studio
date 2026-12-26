@@ -3078,6 +3078,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-bottom-first-raster-stack':
                 import psd_bottom_first_stack
                 return psd_bottom_first_stack.dispatch_export(self,read_relink_asset_metadata,MEDIA)
+            if self.path=='/api/psd/export-bottom-first-raster-stack-opacity':
+                import psd_bottom_first_stack_opacity
+                return psd_bottom_first_stack_opacity.dispatch_export(self,read_relink_asset_metadata,MEDIA)
             if self.path=='/api/psd/smart-exact':
                 import psd_smart_exact
                 return psd_smart_exact.dispatch_import(self,store_media,MEDIA)
