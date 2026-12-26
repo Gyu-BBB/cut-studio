@@ -1,5 +1,6 @@
 """Held disposable compile-free AU proof. No native library load outside isolated worker."""
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -21,6 +22,9 @@ WORKER_SHA='e9e121c837fa4bc1ad2a6b6ef746bb4f826ea69e5eb013eccfe40fb747d88244'
 SANDBOX=Path('/usr/bin/sandbox-exec'); MANIFEST=Path('/System/Library/Components/CoreAudio.component/Contents/Info.plist')
 RUNTIME=Path('/Users/runner/hostedtoolcache/Python/3.13.17/arm64')
 BRANCH='feature/aud10-ctypes-proof-199'; N=24000; RATE=48000
+OWN_FILE=ROOT/'qa/aud10_ctypes_ownership.py'
+if hashlib.sha256(OWN_FILE.read_bytes()).hexdigest()!='7e5c2603334c254edfdba8062da943f8efd82582fc5f3d53228c97d94596b00b':raise RuntimeError('ownership source pin mismatch')
+spec=importlib.util.spec_from_file_location('aud10_owned_child',OWN_FILE);own=importlib.util.module_from_spec(spec);spec.loader.exec_module(own)
 
 def need(ok):
     if not ok: raise RuntimeError('fixed highpass proof refused')
@@ -83,16 +87,20 @@ def run(exe,lib,std,stage,script,version,cutoff,mode,raw):
     need(sha(exact(script,65536,(os.getuid(),)))==WORKER_SHA)
     q=policy(exe,lib,std,stage,script)
     child=subprocess.Popen([str(SANDBOX),'-p',q,str(exe),'-I','-S','-B',str(script),mode,str(version),str(cutoff)],env={'PATH':'/usr/bin:/bin','HOME':str(stage),'TMPDIR':str(stage),'LC_ALL':'C','LANG':'C'},cwd=stage,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=True,umask=0o077)
-    # Stream with fixed caps rather than unbounded communicate(). No files written.
-    out=bytearray();err=bytearray();offset=0;deadline=time.monotonic()+15
+    # Stream fixed caps while retaining the owned child unreaped with WNOWAIT.
+    # No status is accepted until exact session/group ownership and cleanup pass.
+    owner=own.Owned(child);out=bytearray();err=bytearray();offset=0;deadline=time.monotonic()+15
     try:
+        m,e=owner.confirm();need(not m and not e);owner.normal()
         with selectors.DefaultSelector() as sel:
             for stream in (child.stdin,child.stdout,child.stderr): os.set_blocking(stream.fileno(),False)
             if raw: sel.register(child.stdin,selectors.EVENT_WRITE,'in')
             else: child.stdin.close()
             sel.register(child.stdout,selectors.EVENT_READ,'out');sel.register(child.stderr,selectors.EVENT_READ,'err')
+            next_check=time.monotonic()+.2
             while sel.get_map():
                 need(time.monotonic()<deadline)
+                if time.monotonic()>=next_check:owner.normal();next_check=time.monotonic()+.2
                 for event,_ in sel.select(.1):
                     f=event.fileobj
                     if event.data=='in':
@@ -104,14 +112,14 @@ def run(exe,lib,std,stage,script,version,cutoff,mode,raw):
                         chunk=os.read(f.fileno(),min(8192,cap-len(target)+1))
                         if chunk:target.extend(chunk);need(len(target)<=cap)
                         else:sel.unregister(f);f.close()
-            child.wait(timeout=max(.1,deadline-time.monotonic()))
-        return child.returncode,bytes(out),bytes(err)
+            while own.peek(child) is None:
+                need(time.monotonic()<deadline);owner.normal();time.sleep(.05)
+        status=own.peek(child);need(type(status) is int);owner.normal()
+        return status,bytes(out),bytes(err)
     finally:
-        if child.poll() is None:
-            try:os.killpg(child.pid,signal.SIGKILL)
-            except ProcessLookupError:pass
-            child.wait(timeout=5)
-        for stream in (child.stdin,child.stdout,child.stderr):stream.close()
+        try:need(owner.cleanup())
+        finally:
+            for stream in (child.stdin,child.stdout,child.stderr):stream.close()
 
 def fixture():
     return b''.join(struct.pack('<ff',.1*math.sin(2*math.pi*50*i/RATE)+.1*math.sin(2*math.pi*2000*i/RATE),.08*math.sin(2*math.pi*50*i/RATE)+.06*math.sin(2*math.pi*2000*i/RATE)) for i in range(N))

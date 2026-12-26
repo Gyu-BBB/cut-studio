@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import plistlib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 HERE=Path(__file__).resolve().parent
 
@@ -31,5 +31,24 @@ class FixedProof(unittest.TestCase):
     def test_no_local_host(self):
         with patch.dict(os.environ,{},clear=True):
             with self.assertRaises(RuntimeError):P['hosted']()
+
+    def test_retained_leader_cleanup_order(self):
+        own=P['own'];child=Mock(pid=421);child.wait.return_value=0
+        leader=(421,17,421,501,'Z','Sat Dec 26 15:00:00 2026')
+        with patch.object(own.os,'getuid',return_value=501),patch.object(own.os,'getpid',return_value=17),patch.object(own.os,'getpgid',return_value=421),patch.object(own.os,'getsid',return_value=421),patch.object(own,'rows',side_effect=[[leader],[leader],[leader],[leader],[]]),patch.object(own,'peek',return_value=0),patch.object(own.os,'killpg') as kill:
+            owner=own.Owned(child);owner.confirm();owner.normal();self.assertTrue(owner.cleanup());kill.assert_not_called();child.wait.assert_called_once_with(timeout=2);child.poll.assert_not_called()
+    def test_descendant_refusal_and_identity(self):
+        own=P['own'];child=Mock(pid=421);owner=own.Owned(child);owner.uid=501
+        leader=(421,17,421,501,'S','start');desc=(422,421,421,501,'S','later')
+        owner.confirmed=True;owner.known={own.identity(leader)}
+        with patch.object(own,'rows',return_value=[leader,desc]):
+            with self.assertRaises(own.Unverified):owner.normal()
+        with patch.object(own,'rows',return_value=[(421,17,421,501,'S','reused')]):
+            with self.assertRaises(own.Unverified):owner.normal()
+        child.wait.assert_not_called();child.poll.assert_not_called()
+    def test_unconfirmed_no_group_signal(self):
+        own=P['own'];child=Mock(pid=421)
+        with patch.object(own,'peek',return_value=None),patch.object(own.os,'kill') as direct,patch.object(own.os,'killpg') as group:
+            self.assertFalse(own.Owned(child).cleanup());direct.assert_called_once_with(421,own.signal.SIGKILL);group.assert_not_called();child.wait.assert_called_once_with(timeout=3)
 
 if __name__=='__main__':unittest.main()

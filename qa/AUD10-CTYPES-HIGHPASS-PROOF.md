@@ -54,3 +54,16 @@ If actual success, it proves only one fixed native Apple HighPass capability,
 synthetic PCM and own recipe replay in a disposable runner. It does not prove
 VST3, generic AU state/vendor hosting, editor timeline/save, local Mac binary
 registration, generic AUD-10 completion, or every system dependency.
+
+## Ownership review correction
+
+The direct child is a new session leader (`setsid` through subprocess). Before
+accepting bytes, the parent proves PID/UID/start, direct parent, PGID/SID, and
+observes group/descendants. `waitid(WNOWAIT)` retains the leader across all
+checks. Any observed child/escape is refused; cleanup only signals a proven
+owned group or exact resampled escaped identity. An unconfirmed group is never
+signaled, only the still-owned direct unreaped child may be terminated. Final
+check precedes reaping, post-reap verification refuses surviving identities.
+No status/acceptance if cleanup unverified. Pure mocked tests cover retained
+leader order, unexpected descendants, PID reuse, unconfirmed direct-only
+signal. Native ABI, explicit policy, runtime path and recipe unchanged.
