@@ -19,7 +19,7 @@ class Registry(unittest.TestCase):
         if packets:return b''.join(f'{i*1000},1000\n'.encode() for i in range(50))
         return json.dumps({'streams':[{'codec_type':'video','codec_name':'h264','width':1280,'height':720,'nb_frames':'50',
             'r_frame_rate':'25/1','avg_frame_rate':'25/1','sample_aspect_ratio':'1:1','field_order':'progressive',
-            'time_base':'1/25000','duration_ts':50000,'duration':'2','start_pts':0,'start_time':'0'}]}).encode()
+            'time_base':'1/25000','duration_ts':50000,'duration':'2','start_pts':0,'start_time':'0'}],'format':{'start_time':'0'}}).encode()
     def validate(self,p,*,isolated_assets):
         self.validations.append(copy.deepcopy(isolated_assets))
         self.assertEqual(set(isolated_assets),{'a'});self.assertNotIn('filename',isolated_assets['a'][0])
@@ -81,6 +81,41 @@ class Registry(unittest.TestCase):
         with self.assertRaises(ValueError):self.load(probe=changed)
         self.source.unlink();self.source.symlink_to(self.meta)
         with self.assertRaises(ValueError):self.load()
+    def test_shared_metadata_contradictions_refused_in_both_directions(self):
+        p=self.load()['project']
+        cases=[('stream',{'color_transfer':'smpte2084'}),('stream',{'color_primaries':'bt2020'}),
+               ('stream',{'tags':{'timecode':'01:00:00:00'}}),('format',{'tags':{'TIMEcode':'01:00:00:00'}}),
+               ('format',{'start_time':'0.04'}),('stream',{'start_time':'0.04'}),
+               ('stream',{'side_data_list':[{'rotation':90}]}),('stream',{'duration_ts':49000}),
+               ('format',{'start_time':'not-a-time'})]
+        for where,change in cases:
+            def contradictory(fd,ffprobe,deadline,packets):
+                raw=self.probe(fd,ffprobe,deadline,packets)
+                if packets:return raw
+                info=json.loads(raw);(info['streams'][0] if where=='stream' else info['format']).update(change)
+                return json.dumps(info).encode()
+            with self.subTest(where=where,change=change):
+                with self.assertRaises(ValueError):self.load(probe=contradictory)
+                with self.assertRaises(ValueError):self.out(p,probe=contradictory)
+        def missing_format(fd,ffprobe,deadline,packets):
+            raw=self.probe(fd,ffprobe,deadline,packets)
+            if packets:return raw
+            info=json.loads(raw);info.pop('format');return json.dumps(info).encode()
+        with self.assertRaises(ValueError):self.load(probe=missing_format)
+        with self.assertRaises(ValueError):self.out(p,probe=missing_format)
+    def test_fixed_stream_container_probe_command_no_actual_execution(self):
+        fd=os.open(self.source,os.O_RDONLY)
+        try:
+            import time
+            with patch.object(f.subprocess,'Popen',side_effect=OSError('mock only')) as launch:
+                with self.assertRaises(OSError):f.probe_opacity_fd(fd,'fixed-ffprobe',time.monotonic()+2,False)
+                cmd=launch.call_args.args[0];kw=launch.call_args.kwargs
+                self.assertEqual(cmd,['fixed-ffprobe','-v','error','-f','mov','-protocol_whitelist','file','-enable_drefs','0','-use_absolute_path','0','-show_streams','-show_format','-of','json',f'/dev/fd/{fd}'])
+                self.assertEqual(kw['pass_fds'],(fd,));self.assertTrue(kw['close_fds'])
+            with patch.object(f.held,'probe_fd',return_value=b'fixed') as packet:
+                self.assertEqual(f.probe_opacity_fd(fd,'fixed-ffprobe',123,True),b'fixed')
+                packet.assert_called_once_with(fd,'fixed-ffprobe',123,True)
+        finally:os.close(fd)
     def test_source_caps_before_probe(self):
         with patch.object(f.held,'MAX_BYTES',2):
             with self.assertRaises(ValueError):self.load()
