@@ -108,8 +108,14 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
             try:
                 publication_deadline=time.monotonic()+native.MAX_TRANSACTION_WALL
                 self._privacy();native.require_enabled();native.checked_artifacts()
-                witnesses=[]
-                with publication.private_stage('cut-mcp-fixed-vst3-parameter-') as stage:
+                witnesses=[];new_id=uuid4().hex
+                media_path=(self._root_path/'media').resolve(strict=True)
+                if publication.dir_ident(media_path.lstat())!=publication.directory(self._media_fd,private=True):
+                    raise ReadFault('FIXED_VST3_PARAMETER_ROOT_NOT_PRIVATE')
+                expected_names={'derived.wav',aid+'.wav',new_id+'.wav',new_id+'.json'}
+                if prior!='-':expected_names.add(prior+'.wav')
+                with publication.private_stage(media_path,expected_names) as retained:
+                    stage=retained.path
                     source,src,input_pcm=self._snapshot(aid,digest,stage,16,witnesses,publication_deadline)
                     frames=native.source_frames(source)
                     prior_snapshot=None if prior=='-' else self._snapshot(prior,prior_digest,stage,24,witnesses,publication_deadline)
@@ -121,7 +127,6 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                         or previous and hashlib.sha256(publication.capture(previous[1],CAP)).hexdigest()!=prior_digest):
                         raise ReadFault('FIXED_VST3_PARAMETER_INPUT_CHANGED')
                     from server import store_media
-                    new_id=uuid4().hex
                     asset=store_media(out,new_id,'Selectable VST3 gain.wav',media_dir=stage,
                                       source_ext='.wav',preview_timeout=8,private_wav_import=True)
                     if (asset.get('appleEqPcmSource')!={'frames':frames,'bits':24}
@@ -144,7 +149,8 @@ class ApprovedFixedVst3ParameterCopyStore(ProjectStore):
                     publication.publish_pair(self._media_fd,new_id,wav_body,meta_body,check_inputs=verify,consume=consume,verify_dir=self._privacy)
                 return {'id':new_id,'sourceId':aid,'frames':frames,'channels':2,
                         'sampleRate':48000,'bitsPerSample':24,'strictSeatbeltRequired':True,
-                        'stateVerified':True,'stepIndex':step,'replay':previous is not None}
+                        'stateVerified':True,'stepIndex':step,'replay':previous is not None,'retention':retained.report}
+            except publication.RetentionBlocked as e:raise ReadFault(str(e)) from None
             except publication.PublishUncertain:
                 self._used=True;raise ReadFault(publication.UNCERTAIN) from None
             except publication.StageUncertain:

@@ -187,3 +187,70 @@ one-shot refusal on repeated approval, exact preserved source/
 existing collision bytes, legacy/v2 positive/negative frame and
 receipt tests. 24/24 scoped pure tests passed. No actual native,
 HTTP/browser/MCP wire, worker, installation or push.
+
+## Retained-stage correction (supersedes private-stage cleanup above)
+
+The earlier scoped private-stage manager still had a directory
+identity check followed by a separate path-based recursive removal.
+That sequence cannot atomically bind deletion to the inspected inode.
+The selectable VST lane now performs **no stage deletion at all**,
+including successes and ordinary failures. No recursive cleanup,
+unlink, rmdir, or replacement recovery in this scoped publisher.
+The pre-existing exact worker's own temporary isolation internals
+and unrelated fixed/Apple/generic publication routes are unchanged.
+
+Both app and approved MCP use the same hidden owner-only 0700
+retention root `media/.fixed-vst3-parameter-retained-v2`, within the
+authorized existing media directory. A directory FD opened without
+following links is held, with a cooperative nonblocking directory
+flock from inventory through the case's allocation and sealing.
+Stage names are generated 32-hex identifiers, and each stage has an
+explicit set of expected basenames (at most five), e.g. derived WAV,
+registered proposed WAV/JSON and exact approved MCP source/prior WAV.
+No caller-specified paths, recursion, reading old audio content, or
+automatic recovery. A successfully completed or ordinarily incomplete
+stage gets an exclusive private bounded receipt of exact directory
+identity, known regular file names, full file stamps and sizes. An
+observed replacement, unexpected file (even a valid-shaped unknown
+name), unsealed/changed receipt, nonordinary entry, or changed owner/
+directory identity blocks subsequent allocation; nothing is removed.
+If a final publication becomes uncertain, the stage can be sealed
+as publicationUncertain only if its own identities/inventory remain
+valid; otherwise leave it unsealed and block later allocation.
+There is no hostile same-UID tamper-proof ledger or atomic hidden pair
+claim.
+
+Before another stage, check finite nonrecursive receipts/metadata and
+reserve one whole 8 MiB budget under the lock. Maximum 12 retained
+stages / 96 MiB declared file bytes, individual WAV≤1,217,536 bytes,
+JSON≤16 KiB, retention receipt≤8 KiB. Ordinary maximum four bounded
+WAVs plus metadata/receipt fits the reservation; the unchanged
+sequential worker's four bounded artifact copies coexist only during
+processing, before the final registered WAV pair. No new stage is
+created at cap, if a cooperative case is already active, or if
+inventory cannot be verified. A malicious external writer can
+invalidate retention and trigger refusal; no claim of enforceable
+filesystem quota or protection against arbitrary same-UID writes.
+
+The existing native availability endpoint and successful selectable
+copy response expose only finite retention status/count/bytes/limits;
+no directory path, source bytes or stage names returned. Approved
+selectable MCP result adds the same typed count/bytes/limits, while
+its v1 24k provenance recipe and the separate fixed legacy tool
+receipt remain unchanged. Retention errors are fixed codes, not
+arbitrary paths. Korean/English UI shows cap, busy and uncertainty,
+and instructs the owner to review only known retained work copies
+in the hidden folder when no copy is running (do not remove registered
+WAV/JSON). No automatic cleanup, no bypass and no blind retry. This
+bounded retention intentionally also governs the old selectable 24k
+route for safety; after 12 copies the owner must review the retained
+private work rather than silently removing it.
+
+Pure tests cover directory replacement during a live reservation,
+sealed file replacement, valid-shaped unexpected entry, cap 12,
+cooperative lock, per-stage byte-budget refusal and retained private
+artifact preservation; static check excludes deletion APIs in this
+scoped module. Existing exact legacy/v2 gain and MCP one-shot/
+publication tests still pass. Total scoped pure tests 30/30. No
+actual worker, server, native SDK, browser, MCP wire, install, push
+or user file cleanup.

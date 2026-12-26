@@ -2602,7 +2602,9 @@ class Handler(BaseHTTPRequestHandler):
             if route=='/api/health':return self.payload(200,{'ok':True,'app':'cut-studio-unified','version':APP_VERSION,'build':'editor-tools-196'})
             if route=='/api/assets/fixed-vst3-parameter-gain':
                 import fixed_vst3_parameter_local
-                return self.payload(200,{'available':fixed_vst3_parameter_local.available()})
+                import vst3_copy_publish as publication
+                retention=publication.retention_status(MEDIA)
+                return self.payload(200,{'available':fixed_vst3_parameter_local.available() and retention['status']=='ready','retention':retention})
             if route=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 return self.payload(200,{'available':fixed_vst3_local.available()})
@@ -3340,8 +3342,8 @@ class Handler(BaseHTTPRequestHandler):
                         def consume():
                             nonlocal did_create
                             did_create=True;approval_consume()
-                        with publication.private_stage('.fixed-vst3-parameter-media-',MEDIA) as temp:
-                            output_wave=temp/'derived.wav'
+                        with publication.private_stage(MEDIA,{'derived.wav',aid+'.wav',aid+'.json'}) as stage:
+                            temp=stage.path;output_wave=temp/'derived.wav'
                             recipe=native.derive(source,source_path,output_wave,temp,req['stepIndex'],previous=previous)
                             result=store_media(output_wave,aid,'VST3 parameter gain · '+Path(source['name']).stem[:40]+'.wav',
                                                media_dir=temp,source_ext='.wav',preview_timeout=8,private_wav_import=True)
@@ -3359,6 +3361,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if (witness(req['assetId'],source_path)!=before or previous and witness(req['previousAssetId'],previous[1])!=prior_before
                                     or time.monotonic()>=publication_deadline):raise ValueError(native.FAILED)
                             publication.publish_pair(media_fd,aid,wav_body,meta_body,check_inputs=check_inputs,consume=consume,verify_dir=verify_dir)
+                except publication.RetentionBlocked as e:
+                    return self.payload(409,{'error':'비공개 VST 작업 보관함을 확인해 주세요. 자동으로 삭제하지 않아요.','code':str(e),'retention':e.summary})
                 except publication.PublishUncertain:
                     return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
                 except publication.StageUncertain:
@@ -3367,7 +3371,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError,ValueError,RuntimeError,TypeError,KeyError):
                     if did_create:return self.payload(409,{'error':'일부 비공개 사본 파일이 남았을 수 있어요. 같은 승인을 재시도하지 마세요.','code':publication.UNCERTAIN,'assetId':aid})
                     raise
-                return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe}})
+                return self.payload(201,{'asset':{**result,'fixedVst3Gain':recipe},'retention':stage.report})
             if self.path=='/api/assets/fixed-vst3-gain':
                 import fixed_vst3_local
                 req=json.loads(self.data(1024))

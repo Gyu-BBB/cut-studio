@@ -81,7 +81,8 @@ class PublicationQA(unittest.TestCase):
     def test_private_stage_retained_on_detected_replacement(self):
         stage=None
         with self.assertRaises(p.StageUncertain):
-            with self.ledger.reserve(TOKEN),p.private_stage('private-stage-',self.root) as stage:
+            with self.ledger.reserve(TOKEN),p.private_stage(self.root,{'derived.wav'}) as retained:
+                stage=retained.path
                 target=stage/'derived.wav';moved=stage/'moved.wav'
                 def check():
                     if target.exists():target.rename(moved);target.write_bytes(b'replacement')
@@ -89,6 +90,75 @@ class PublicationQA(unittest.TestCase):
         self.assertIsNotNone(stage);self.assertTrue(stage.is_dir())
         self.assertEqual((stage/'derived.wav').read_bytes(),b'replacement')
         self.assertEqual((stage/'moved.wav').read_bytes(),WAV);self.consumed()
+    def test_retention_normal_count_bytes_lock_and_no_removal(self):
+        self.assertEqual(p.retention_status(self.root),p.retention_report('ready',0,0))
+        with patch.object(p.os,'unlink',side_effect=AssertionError('no unlink')),patch.object(p.os,'rmdir',side_effect=AssertionError('no rmdir')):
+            with p.private_stage(self.root,{'derived.wav'}) as retained:
+                p.stage_write(retained.path/'derived.wav',WAV,lambda:None)
+                self.assertEqual(p.retention_status(self.root)['status'],'busy')
+                with self.assertRaisesRegex(p.RetentionBlocked,p.RETENTION_BUSY):
+                    with p.private_stage(self.root,{'derived.wav'}):self.fail('parallel stage')
+            self.assertEqual(retained.report['status'],'retained');self.assertEqual(retained.report['count'],1)
+            report=p.retention_status(self.root)
+            self.assertEqual(report['count'],1);self.assertEqual(report['bytes'],retained.report['bytes'])
+            self.assertGreater(report['bytes'],len(WAV))
+        self.assertEqual((retained.path/'derived.wav').read_bytes(),WAV)
+        self.assertTrue((retained.path/p.RETENTION_RECEIPT).is_file())
+
+    def test_replacement_directory_never_recursively_removed(self):
+        moved=None;replacement=None
+        with patch.object(p.os,'unlink',side_effect=AssertionError('no unlink')),patch.object(p.os,'rmdir',side_effect=AssertionError('no rmdir')):
+            with self.assertRaises(p.StageUncertain):
+                with p.private_stage(self.root,{'derived.wav'}) as retained:
+                    p.stage_write(retained.path/'derived.wav',WAV,lambda:None)
+                    replacement=retained.path;moved=replacement.with_name('foreign-moved')
+                    replacement.rename(moved);replacement.mkdir(mode=0o700)
+                    (replacement/'unrelated').write_bytes(b'leave untouched')
+        self.assertEqual((moved/'derived.wav').read_bytes(),WAV)
+        self.assertEqual((replacement/'unrelated').read_bytes(),b'leave untouched')
+        self.assertEqual(p.retention_status(self.root)['status'],'uncertain')
+        with self.assertRaisesRegex(p.RetentionBlocked,p.RETENTION_UNCERTAIN):
+            with p.private_stage(self.root,{'derived.wav'}):self.fail('must not allocate')
+
+    def test_unexpected_extra_or_changed_sealed_file_blocks_retention(self):
+        with p.private_stage(self.root,{'derived.wav'}) as first:
+            p.stage_write(first.path/'derived.wav',WAV,lambda:None)
+        target=first.path/'derived.wav';moved=first.path/'moved'
+        target.rename(moved);target.write_bytes(WAV)
+        self.assertEqual(p.retention_status(self.root)['status'],'uncertain')
+        self.assertEqual(target.read_bytes(),WAV);self.assertEqual(moved.read_bytes(),WAV)
+        with self.assertRaisesRegex(p.RetentionBlocked,p.RETENTION_UNCERTAIN):
+            with p.private_stage(self.root,{'derived.wav'}):self.fail('must not allocate')
+
+    def test_valid_shaped_but_unexpected_name_and_no_recursive_api(self):
+        import ast
+        tree=ast.parse(Path(p.__file__).read_text())
+        disallowed={'unlink','rmdir','rmtree'}
+        self.assertFalse(any(isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and (node.func.attr in disallowed or node.func.attr=='remove' and isinstance(node.func.value,ast.Name) and node.func.value.id in ('os','shutil')) for node in ast.walk(tree)))
+        with self.assertRaises(p.StageUncertain):
+            with p.private_stage(self.root,{'derived.wav'}) as retained:
+                p.stage_write(retained.path/'derived.wav',WAV,lambda:None)
+                extra=retained.path/(AID+'.wav');extra.write_bytes(b'unexpected')
+        self.assertEqual(extra.read_bytes(),b'unexpected')
+        self.assertEqual(p.retention_status(self.root)['status'],'uncertain')
+    def test_retention_count_cap_and_owner_review_only(self):
+        for i in range(p.RETENTION_COUNT):
+            with p.private_stage(self.root,{'derived.wav'}) as retained:
+                p.stage_write(retained.path/'derived.wav',b'x',lambda:None)
+            self.assertEqual(retained.report['count'],i+1)
+        status=p.retention_status(self.root);self.assertEqual(status['status'],'limit')
+        self.assertEqual(status['count'],12);self.assertLessEqual(status['bytes'],p.RETENTION_BYTES)
+        with self.assertRaisesRegex(p.RetentionBlocked,p.RETENTION_LIMIT):
+            with p.private_stage(self.root,{'derived.wav'}):self.fail('cap must refuse')
+        self.assertEqual(len(list((self.root/p.RETENTION_ROOT).iterdir())),12)
+
+    def test_stage_budget_overflow_retains_and_blocks(self):
+        with patch.object(p,'STAGE_BUDGET',64):
+            with self.assertRaises(p.StageUncertain):
+                with p.private_stage(self.root,{'derived.wav'}) as retained:p.stage_write(retained.path/'derived.wav',WAV,lambda:None)
+        self.assertEqual((retained.path/'derived.wav').read_bytes(),WAV)
+        self.assertEqual(p.retention_status(self.root)['status'],'uncertain')
+
     def test_approval_reserved_during_preparation_and_released_only_before_creation(self):
         with self.ledger.reserve(TOKEN):
             with self.assertRaises(p.PublishError):

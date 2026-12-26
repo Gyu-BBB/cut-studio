@@ -5850,6 +5850,15 @@ class ApprovedFixedVst3ParameterCopyArguments(TypedDict):
     step_index:FixedVst3Step
     previous_id:FixedVst3AssetId|None
 
+class FixedVst3RetentionReceipt(TypedDict):
+    status:Literal['retained']
+    count:Annotated[int,Field(strict=True,ge=1,le=12)]
+    bytes:Annotated[int,Field(strict=True,ge=1,le=100663296)]
+    limitCount:Literal[12]
+    limitBytes:Literal[100663296]
+    stageReservationBytes:Literal[8388608]
+
+
 class ApprovedFixedVst3ParameterCopyReceipt(TypedDict):
     id:FixedVst3AssetId
     sourceId:FixedVst3AssetId
@@ -5861,6 +5870,7 @@ class ApprovedFixedVst3ParameterCopyReceipt(TypedDict):
     strictSeatbeltRequired:Literal[True]
     stateVerified:Literal[True]
     replay:bool
+    retention:FixedVst3RetentionReceipt
 
 
 class ApprovedFixedVst3CopyReceipt(TypedDict):

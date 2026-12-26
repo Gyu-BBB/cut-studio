@@ -59,7 +59,7 @@ class ApprovedParameterCopyQA(unittest.TestCase):
         self.source=self.media/(SOURCE+'.wav');make_wav(self.source)
         self.row=self.media/(SOURCE+'.json');self.row.write_text(json.dumps(metadata(SOURCE,16)))
         self.digest=sha(self.source)
-        self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        self.before={p.name:p.read_bytes() for p in self.registry_files()}
         self.server=SimpleNamespace(store_media=fake_store_media,write_json=fake_write_json)
 
     def store(self,step=2,digest=None,prior='-',prior_digest='-'):
@@ -67,8 +67,14 @@ class ApprovedParameterCopyQA(unittest.TestCase):
         self.addCleanup(s.close)
         return s
 
+    def registry_files(self):
+        for path in self.media.iterdir():
+            if path.name==publication.RETENTION_ROOT:
+                self.assertTrue(path.is_dir());self.assertFalse(path.is_symlink());self.assertEqual(path.stat().st_mode&0o777,0o700)
+            else:yield path
+
     def unchanged(self):
-        self.assertEqual({p.name:p.read_bytes() for p in self.media.iterdir()},self.before)
+        self.assertEqual({p.name:p.read_bytes() for p in self.registry_files()},self.before)
         self.assertEqual(list((self.root/'projects').iterdir()),[])
 
     def test_exact_step_and_one_use_success_with_native_verifier(self):
@@ -82,10 +88,10 @@ class ApprovedParameterCopyQA(unittest.TestCase):
             self.assertEqual(worker.call_count,0);self.unchanged()
             result=s.apply(SOURCE,2,None)
             self.assertEqual(result['stepIndex'],2);self.assertTrue(result['stateVerified'])
-            self.assertEqual(set(result),{'id','sourceId','frames','channels','sampleRate','bitsPerSample','strictSeatbeltRequired','stateVerified','stepIndex','replay'})
+            self.assertEqual(set(result),{'id','sourceId','frames','channels','sampleRate','bitsPerSample','strictSeatbeltRequired','stateVerified','stepIndex','replay','retention'})
             self.assertEqual(worker.call_count,1)
             with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
-        added=set(p.name for p in self.media.iterdir())-set(self.before)
+        added=set(p.name for p in self.registry_files())-set(self.before)
         self.assertEqual(added,{result['id']+'.wav',result['id']+'.json'})
         self.assertTrue(all((self.media/name).read_bytes()==raw for name,raw in self.before.items()))
         recipe=json.loads((self.media/(result['id']+'.json')).read_text())['fixedVst3Gain']
@@ -138,7 +144,7 @@ class ApprovedParameterCopyQA(unittest.TestCase):
         recipe=native.recipe(metadata(SOURCE,16),hashlib.sha256(original).hexdigest(),hashlib.sha256(raw).hexdigest(),2)
         prior_row=self.media/(PRIOR+'.json')
         prior_row.write_text(json.dumps(metadata(PRIOR,24)|{'fixedVst3Gain':recipe}))
-        self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        self.before={p.name:p.read_bytes() for p in self.registry_files()}
         with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'), \
              patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}):
             with self.assertRaisesRegex(ReadFault,'DIGEST_MISMATCH'):
@@ -163,7 +169,7 @@ class ApprovedParameterCopyQA(unittest.TestCase):
         frames=24001
         make_wav(self.source,16,frames)
         self.row.write_text(json.dumps(metadata(SOURCE,16,frames)))
-        self.digest=sha(self.source);self.before={p.name:p.read_bytes() for p in self.media.iterdir()}
+        self.digest=sha(self.source);self.before={p.name:p.read_bytes() for p in self.registry_files()}
         with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker) as worker,patch.dict('sys.modules',{'server':self.server}):
             result=self.store().apply(SOURCE,2,None)
             self.assertEqual(worker.call_count,2)
@@ -181,35 +187,35 @@ class ApprovedParameterCopyQA(unittest.TestCase):
             self.assertTrue(all((self.media/k).read_bytes()==v for k,v in self.before.items()))
             self.assertEqual(list((self.root/'projects').iterdir()),[])
     def test_post_create_marker_collision_consumes_and_leaves_private_uncertainty(self):
-        s=self.store();real_new=publication.open_new;real_stage=publication.private_stage
+        s=self.store();real_new=publication.open_new
         # Inject only the synthetic final marker race; never a user path.
         def collision(fd,name):
-            if name.endswith('.json'):
+            if name.endswith('.json') and len(name)==37:
                 existing=real_new(fd,name)
                 try:os.write(existing,b'collision')
                 finally:os.close(existing)
             return real_new(fd,name)
-        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication,'open_new',side_effect=collision),patch.object(publication,'private_stage',side_effect=lambda prefix:real_stage(prefix,self.root)):
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication,'open_new',side_effect=collision):
             with self.assertRaisesRegex(ReadFault,publication.UNCERTAIN):s.apply(SOURCE,2,None)
             with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
-        added={p.name:p for p in self.media.iterdir() if p.name not in self.before}
+        added={p.name:p for p in self.registry_files() if p.name not in self.before}
         self.assertEqual(len(added),2)
         self.assertEqual(next(p for n,p in added.items() if n.endswith('.json')).read_bytes(),b'collision')
         self.assertTrue(next(p for n,p in added.items() if n.endswith('.wav')).is_file())
         self.assertTrue(all((self.media/n).read_bytes()==raw for n,raw in self.before.items()))
         self.assertEqual(list((self.root/'projects').iterdir()),[])
-        self.assertEqual(len(list(self.root.glob('cut-mcp-fixed-vst3-parameter-*'))),1)
+        self.assertEqual(len(list((self.media/publication.RETENTION_ROOT).iterdir())),1)
 
     def test_post_create_source_change_consumes_without_marker(self):
-        s=self.store();real_write=publication.HeldOutput.write;real_stage=publication.private_stage
+        s=self.store();real_write=publication.HeldOutput.write
         def mutate(output,body):
             real_write(output,body)
             if output.name.endswith('.wav') and len(output.name)==36 and output.name not in (SOURCE+'.wav',PRIOR+'.wav'):
                 os.utime(self.row,ns=(self.row.stat().st_atime_ns,self.row.stat().st_mtime_ns+1_000_000))
-        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication.HeldOutput,'write',mutate),patch.object(publication,'private_stage',side_effect=lambda prefix:real_stage(prefix,self.root)):
+        with patch.object(native,'require_enabled'),patch.object(native,'checked_artifacts'),patch.object(native,'worker',side_effect=fake_worker),patch.dict('sys.modules',{'server':self.server}),patch.object(publication.HeldOutput,'write',mutate):
             with self.assertRaisesRegex(ReadFault,publication.UNCERTAIN):s.apply(SOURCE,2,None)
             with self.assertRaisesRegex(ReadFault,'APPROVAL_ALREADY_USED'):s.apply(SOURCE,2,None)
-        added={p.name:p for p in self.media.iterdir() if p.name not in self.before}
+        added={p.name:p for p in self.registry_files() if p.name not in self.before}
         self.assertEqual(len(added),1);self.assertTrue(next(iter(added.values())).name.endswith('.wav'))
         self.assertEqual(list((self.root/'projects').iterdir()),[])
     def test_invalid_approval_and_private_root_required(self):

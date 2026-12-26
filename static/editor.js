@@ -77,6 +77,7 @@
     if(!r.ok){
       const error=new Error(data.error || '요청을 마치지 못했어요.');
       if(path==='/api/mask-track')error.trackingFailure=data.trackingFailure;
+      if(path==='/api/assets/fixed-vst3-parameter-gain'){error.code=data.code;error.retention=data.retention;}
       throw error;
     }
     return data;

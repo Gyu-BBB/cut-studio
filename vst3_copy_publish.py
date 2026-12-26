@@ -6,14 +6,14 @@ pair publication. Post-create uncertainty consumes the approval and
 leaves the exact private file(s) for reviewed recovery, never a retry.
 """
 from contextlib import contextmanager,ExitStack
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
-import shutil
-import tempfile
 import stat
 import threading
+from uuid import uuid4
 
 MAX_WAV=192000*6+65536
 MAX_META=16384
@@ -24,11 +24,32 @@ NEW_FLAGS=os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXE
 REFUSED='FIXED_VST3_PARAMETER_PUBLICATION_REFUSED'
 UNCERTAIN='FIXED_VST3_PARAMETER_PUBLICATION_UNCERTAIN'
 STAGE_UNCERTAIN='FIXED_VST3_PARAMETER_PRIVATE_STAGE_UNCERTAIN'
+RETENTION_ROOT='.fixed-vst3-parameter-retained-v2'
+RETENTION_SCHEMA='cut-studio.vst3-private-stage-retention.v1'
+RETENTION_RECEIPT='.retained-v1.json'
+RETENTION_COUNT=12
+STAGE_BUDGET=8*1024*1024
+RETENTION_BYTES=RETENTION_COUNT*STAGE_BUDGET
+RETENTION_META=8192
+STAGE_ID=re.compile(r'stage-[0-9a-f]{32}\Z')
+STAGE_FILE=re.compile(r'(?:[0-9a-f]{32}\.(?:wav|json)|derived\.wav)\Z')
+RETENTION_LIMIT='FIXED_VST3_PARAMETER_STAGE_RETENTION_LIMIT'
+RETENTION_BUSY='FIXED_VST3_PARAMETER_STAGE_RETENTION_BUSY'
+RETENTION_UNCERTAIN='FIXED_VST3_PARAMETER_STAGE_RETENTION_UNCERTAIN'
 
 
 class PublishError(ValueError):pass
 class PublishUncertain(PublishError):pass
 class StageUncertain(PublishError):pass
+class RetentionBlocked(PublishError):
+    def __init__(self,code,summary):
+        super().__init__(code);self.summary=summary
+
+
+def retention_report(status,count=None,bytes_=None):
+    return {'status':status,'count':count,'bytes':bytes_,
+            'limitCount':RETENTION_COUNT,'limitBytes':RETENTION_BYTES,'stageReservationBytes':STAGE_BUDGET}
+
 
 
 def need(ok):
@@ -99,26 +120,163 @@ def capture(path,cap):
         raise StageUncertain(STAGE_UNCERTAIN) from None
 
 
-@contextmanager
-def private_stage(prefix,root=None):
-    """Own a fresh private stage; retain on any observed uncertainty."""
-    stage=Path(tempfile.mkdtemp(prefix=prefix,dir=root))
+def bounded_names(fd,limit):
+    names=[]
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            need(len(names)<limit);names.append(entry.name)
+    need(len(set(names))==len(names));return set(names)
+
+
+def known_names(names):
+    need(type(names) in (set,frozenset,tuple,list) and 1<=len(names)<=5
+         and len(set(names))==len(names) and all(type(n) is str and STAGE_FILE.fullmatch(n) for n in names))
+    return set(names)
+
+
+def stage_file_stamp(fd,name):
+    need(STAGE_FILE.fullmatch(name))
+    value=os.stat(name,dir_fd=fd,follow_symlinks=False)
+    cap=MAX_WAV if name.endswith('.wav') else MAX_META
+    need(ordinary(value) and value.st_dev==os.fstat(fd).st_dev and 0<value.st_size<=cap)
+    return list(stamp(value))
+
+
+def stage_inventory(fd,expected,*,sealed):
+    # No recursive walking or file-content read of prior retained audio.
+    allowed=known_names(expected)
+    names=bounded_names(fd,6 if sealed else 5)
+    if sealed:need(RETENTION_RECEIPT in names);names.remove(RETENTION_RECEIPT)
+    need(names<=allowed)
+    return {n:stage_file_stamp(fd,n) for n in sorted(names)}
+
+
+def seal_retained_stage(fd,expected,state,stage_name):
+    need(state in ('complete','incomplete','publicationUncertain'))
+    files=stage_inventory(fd,expected,sealed=False)
+    raw=json.dumps({'schema':RETENTION_SCHEMA,'stage':stage_name,'state':state,
+                    'directoryIdentity':list(directory(fd,private=True)),'expected':sorted(expected),'files':files},sort_keys=True,separators=(',',':')).encode()
+    need(0<len(raw)<=RETENTION_META and sum(row[6] for row in files.values())+len(raw)<=STAGE_BUDGET)
+    handle=open_new(fd,RETENTION_RECEIPT)
     try:
-        stage=stage.resolve(strict=True);initial=stage.lstat()
-        need(stat.S_ISDIR(initial.st_mode) and initial.st_uid==os.geteuid() and stat.S_IMODE(initial.st_mode)==0o700)
-    except (OSError,PublishError):raise StageUncertain(STAGE_UNCERTAIN) from None
-    def clean():
-        # Only ordinary owned private-stage cleanup; never remove a stage
-        # whose identity changed or whose publication was uncertain.
+        output=HeldOutput(fd,RETENTION_RECEIPT,handle);output.write(raw)
+        need(stage_inventory(fd,expected,sealed=True)==files);output.verify(raw)
+    finally:os.close(handle)
+
+
+def retained_inventory(root_fd):
+    """Finite nonrecursive exact declared-name/stamp inventory. No deletions."""
+    names=bounded_names(root_fd,RETENTION_COUNT);total=0
+    for name in sorted(names):
+        need(STAGE_ID.fullmatch(name))
+        before=os.stat(name,dir_fd=root_fd,follow_symlinks=False)
+        fd=os.open(name,DIR_FLAGS,dir_fd=root_fd)
         try:
-            need(dir_ident(stage.lstat())==dir_ident(initial) and shutil.rmtree.avoids_symlink_attacks)
-            shutil.rmtree(stage)
-        except (OSError,PublishError):raise StageUncertain(STAGE_UNCERTAIN) from None
-    try:yield stage
-    except (StageUncertain,PublishUncertain):raise
-    except BaseException:
-        clean();raise
-    else:clean()
+            identity=directory(fd,private=True)
+            need(identity==dir_ident(before) and before.st_dev==os.fstat(root_fd).st_dev)
+            marker=os.open(RETENTION_RECEIPT,READ_FLAGS,dir_fd=fd)
+            try:
+                s=os.fstat(marker)
+                need(ordinary(s,private=True) and s.st_dev==before.st_dev and stamp(s)==stamp(os.stat(RETENTION_RECEIPT,dir_fd=fd,follow_symlinks=False)))
+                body=read_all(marker,s.st_size,RETENTION_META);doc=json.loads(body,object_pairs_hook=unique)
+                need(type(doc) is dict and set(doc)=={'schema','stage','state','directoryIdentity','expected','files'}
+                     and doc['schema']==RETENTION_SCHEMA and doc['stage']==name and doc['state'] in ('complete','incomplete','publicationUncertain')
+                     and type(doc['directoryIdentity']) is list and all(type(i) is int for i in doc['directoryIdentity']) and doc['directoryIdentity']==list(identity))
+                files=stage_inventory(fd,doc['expected'],sealed=True)
+                need(type(doc['files']) is dict and all(type(v) is list and len(v)==9 and all(type(x) is int for x in v) for v in doc['files'].values()) and doc['files']==files)
+                need(stamp(s)==stamp(os.fstat(marker))==stamp(os.stat(RETENTION_RECEIPT,dir_fd=fd,follow_symlinks=False)))
+                count_bytes=s.st_size+sum(row[6] for row in files.values())
+                need(count_bytes<=STAGE_BUDGET);total+=count_bytes
+            finally:os.close(marker)
+            need(identity==directory(fd,private=True)==dir_ident(os.stat(name,dir_fd=root_fd,follow_symlinks=False)))
+        finally:os.close(fd)
+    need(total<=RETENTION_BYTES and bounded_names(root_fd,RETENTION_COUNT)==names)
+    return len(names),total
+
+
+@contextmanager
+def retention_directory(root,*,create):
+    with open_directory(root) as (media_fd,verify_media):
+        if create:
+            try:os.mkdir(RETENTION_ROOT,0o700,dir_fd=media_fd)
+            except FileExistsError:pass
+        try:fd=os.open(RETENTION_ROOT,DIR_FLAGS,dir_fd=media_fd)
+        except FileNotFoundError:
+            if not create:yield None,None;return
+            raise
+        try:
+            identity=directory(fd,private=True)
+            need(identity==dir_ident(os.stat(RETENTION_ROOT,dir_fd=media_fd,follow_symlinks=False))
+                 and os.fstat(fd).st_dev==os.fstat(media_fd).st_dev)
+            try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:raise RetentionBlocked(RETENTION_BUSY,retention_report('busy')) from None
+            def verify():
+                verify_media();need(identity==directory(fd,private=True)==dir_ident(os.stat(RETENTION_ROOT,dir_fd=media_fd,follow_symlinks=False)))
+            verify();yield fd,verify
+        finally:os.close(fd)
+
+
+def retention_status(root):
+    try:
+        with retention_directory(root,create=False) as (fd,verify):
+            if fd is None:return retention_report('ready',0,0)
+            count,total=retained_inventory(fd);verify()
+            return retention_report('limit' if count>=RETENTION_COUNT or total+STAGE_BUDGET>RETENTION_BYTES else 'ready',count,total)
+    except RetentionBlocked as e:return e.summary
+    except (OSError,ValueError,TypeError,RecursionError):return retention_report('uncertain')
+
+
+class RetainedStage:
+    def __init__(self,path):self.path=path;self.report=None
+
+
+@contextmanager
+def private_stage(root,expected_names):
+    """Retain all selected VST stage files. Never remove any path tree.
+
+    One cooperative cross-process directory lock spans allocation through
+    sealing. Each invocation reserves an entire bounded stage budget;
+    missing/changed receipt or unknown content blocks further allocation.
+    """
+    expected=known_names(expected_names)
+    with ExitStack() as stack:
+        try:
+            root_fd,verify_root=stack.enter_context(retention_directory(root,create=True))
+            count,total=retained_inventory(root_fd)
+        except RetentionBlocked:raise
+        except (OSError,ValueError,TypeError,RecursionError):raise RetentionBlocked(RETENTION_UNCERTAIN,retention_report('uncertain')) from None
+        if count>=RETENTION_COUNT or total+STAGE_BUDGET>RETENTION_BYTES:
+            raise RetentionBlocked(RETENTION_LIMIT,retention_report('limit',count,total))
+        name='stage-'+uuid4().hex
+        try:os.mkdir(name,0o700,dir_fd=root_fd)
+        except OSError:raise RetentionBlocked(RETENTION_UNCERTAIN,retention_report('uncertain')) from None
+        try:
+            stage_fd=os.open(name,DIR_FLAGS,dir_fd=root_fd);stack.callback(os.close,stage_fd)
+            identity=directory(stage_fd,private=True)
+            stage=RetainedStage(Path(root)/RETENTION_ROOT/name)
+            def verify_stage():
+                verify_root()
+                need(identity==directory(stage_fd,private=True)==dir_ident(os.stat(name,dir_fd=root_fd,follow_symlinks=False))==dir_ident(stage.path.lstat()))
+            verify_stage()
+        except (OSError,PublishError,TypeError):raise StageUncertain(STAGE_UNCERTAIN) from None
+        def seal(state):
+            try:
+                verify_stage();seal_retained_stage(stage_fd,expected,state,name);verify_stage()
+                count_after,total_after=retained_inventory(root_fd);verify_root()
+                need(count_after==count+1 and total_after<=total+STAGE_BUDGET)
+                stage.report=retention_report('retained',count_after,total_after)
+            except (OSError,ValueError,TypeError,RecursionError):raise StageUncertain(STAGE_UNCERTAIN) from None
+        try:yield stage
+        except StageUncertain:raise
+        except PublishUncertain:
+            # Retain uncertainty; if sealing itself is unsafe, leave
+            # unsealed and block later allocations.
+            try:seal('publicationUncertain')
+            except StageUncertain:pass
+            raise
+        except BaseException:
+            seal('incomplete');raise
+        else:seal('complete')
 
 
 
