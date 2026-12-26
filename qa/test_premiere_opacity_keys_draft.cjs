@@ -1,0 +1,54 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');const crypto=require('node:crypto');const vm=require('node:vm');const fs=require('node:fs');const path=require('node:path');
+global.window={};require('../static/premiere-preset-inspect.js');const parser=window.CutStudioPremierePreset;
+const d=require('../static/premiere-opacity-keys-draft.js');const native=require('../static/native-preset-codec.js');
+const N=(tag,attrs={},children=[],text='')=>({tagName:tag,namespaceURI:null,attributes:Object.keys(attrs),children,textContent:text+children.map(n=>n.textContent).join(''),getAttribute:k=>Object.hasOwn(attrs,k)?attrs[k]:null,hasAttribute:k=>Object.hasOwn(attrs,k)});
+const V=(tag,value)=>N(tag,{},[],value),R=(tag,k,i)=>N(tag,{ObjectRef:String(k),...(i===undefined?{}:{Index:String(i)})});
+const classes={Tree:'177f2841-dd5b-43bd-9d9a-79e231bd47dd',BinTreeItem:'5e0f46fa-384f-4c09-bc53-0b8e2b7005b5',TreeItem:'025f59ac-1f29-42c0-9897-ada1059bd547',FilterPresetItem:'e56c9ba0-91cb-4f21-9174-c1b52448c6c9',FilterPreset:'ee52a7d2-069e-47f7-aa30-e3e3286b65a3',VideoFilterComponent:'d10da199-beea-4dd1-b941-ed3a78766d50'};
+function tree(o={}){
+ const obj=(tag,id,version,children,extra={})=>N(tag,{ObjectID:String(id),Version:version,...(classes[tag]?{ClassID:classes[tag]}:{}),...extra},children);
+ const match=o.other?'AE.ADBE Motion':'AE.ADBE Opacity',param=o.point?'PointComponentParam':'VideoComponentParam';
+ const kids=[R('Tree',1),obj('Tree',1,'1',[R('RootBin',2)]),obj('BinTreeItem',2,'4',[N('TreeItemBase',{},[V('Name','Root')]),N('Items',{},[R('Item',3,0)])]),obj('TreeItem',3,'3',[N('TreeItemBase',{},[V('Name','Static reference'),R('Data',4)])]),obj('FilterPresetItem',4,'2',[N('FilterPresets',{},[R('FilterPreset',5,0)])]),obj('FilterPreset',5,'3',[R('Component',6),V('FilterMatchName',match),...(o.noTiming?[]:[V('Type','2')]),V('AnchorInPoint','0'),V('AnchorOutPoint','254016000000')]),obj('VideoFilterComponent',6,'7',[V('MatchName',match),...(o.opaque?[V('PremiereFilterPrivateData','private')]:[]),N('Component',{},[N('Params',{},[R('Param',7,0),...(o.extraParam?[R('Param',8,1)]:[])]),V('DisplayName','Opacity'),...(o.noBypass?[]:[V('Bypass',o.bypass?'true':'false')])])]),obj(param,7,o.point?'3':'9',[V('Name',o.otherLabel?'Other':'Opacity'),...(o.noUnit?[]:[V('UnitsString',o.unknownUnit?'number':'%')]),V('CurrentValue',o.point?'1,2':o.badValue?'NaN':'0.6500'),...(o.noVarying?[]:[V('IsTimeVarying',o.animated?'true':'false')]),...(o.keys?[V('Keyframes',o.keyText||'-100,0.1250,5,0,0,1,0,1;800,0.7500,3,9,0,1,0,1;9000,0.6200,2,1,0,1,0,1;')]:[]),...(o.unknown?[V('Unknown','private')]:[])],o.unknownClass?{ClassID:'unverified'}:{})];
+ if(o.extraParam)kids.push(obj('VideoComponentParam',8,'9',[V('Name','Other'),V('CurrentValue','1'),V('IsTimeVarying','false')]));
+ if(o.unused)kids.push(obj('Unused',9,'1',[]));return N('PremiereData',{Version:'3'},kids);
+}
+const hash=async b=>crypto.createHash('sha256').update(b).digest('hex');
+const reference=()=>parser.manualOpacityKeysTree(tree({animated:true,keys:true}));
+const rows=()=>[{positionBasisPoints:'0',opacityPercent:'20'},{positionBasisPoints:'3750',opacityPercent:'90'},{positionBasisPoints:'10000',opacityPercent:'10'}];
+test('strict animated single scalar lexical evidence; static lane remains separate',()=>{
+ const p=reference();assert.deepEqual(p.recordedKeys.map(r=>r.slice(0,3)),[['-100','0.1250','5'],['800','0.7500','3'],['9000','0.6200','2']]);assert.equal(p.recordedTimingCode,'2');assert.equal(p.recordedAnchorIn,'0');assert.equal(p.sourceInterpolationVerified,false);
+ assert.throws(()=>parser.manualOpacityTree(tree({animated:true,keys:true})));
+ assert.equal(parser.manualOpacityTree(tree()).recordedScalar,'0.6500');
+ for(const key of ['other','point','otherLabel','noUnit','unknownUnit','badValue','unknown','unknownClass','unused','extraParam','opaque','noBypass','bypass','noVarying','noTiming'])assert.throws(()=>parser.manualOpacityKeysTree(tree({animated:true,keys:true,[key]:true})),undefined,key);
+ for(const opts of [{animated:false,keys:true},{animated:true,keys:false},{animated:true,keys:true,keyText:'0,1,5,0,0,1,0,1;'},{animated:true,keys:true,keyText:'0,1,5,0,0,1,0,1;0,2,5,0,0,1,0,1;'},{animated:true,keys:true,keyText:'9,1,5,0,0,1,0,1;5,2,5,0,0,1,0,1;'},{animated:true,keys:true,keyText:'0,1,5,0,0,1,0,1;1,2,NaN,0,0,1,0,1;'},{animated:true,keys:true,keyText:Array.from({length:17},(_,i)=>i+',1,5,0,0,1,0,1;').join('')}])assert.throws(()=>parser.manualOpacityKeysTree(tree(opts)));
+});
+test('operator-defined exact native relative curve; no conversion of source time, value, or interpolation',async()=>{
+ const raw=new TextEncoder().encode('synthetic reference bytes');const p=await d.inspect(raw,reference,hash);
+ assert.equal(p.sourceSha256,await hash(raw));assert.ok(Object.isFrozen(p.reference.recordedKeys)&&Object.isFrozen(p.reference.recordedKeys[0]));assert.throws(()=>{p.reference.recordedKeys[0][0]='0'});
+ const result=await d.draft(p,rows(),'linear',true,hash);
+ assert.deepEqual(result.preset.settings.transformKeys.opacity,[{t:0,v:.2,ease:'linear'},{t:.375,v:.9,ease:'linear'},{t:1,v:.1,ease:'linear'}]);
+ require('../static/transform-keys.js');const transform=window.CutStudioTransformKeys;const normalized=transform.normalize(result.preset.settings.transformKeys);assert.deepEqual(normalized,result.preset.settings.transformKeys);for(const [t,v] of [[0,.2],[.1875,.55],[.375,.9],[.6875,.5],[1,.1]])assert.ok(Math.abs(transform.sample(normalized,t).opacity-v)<1e-9);assert.equal(result.preset.settings.opacity,.2);assert.equal(d.serialize(result.preset),native.serialize(result.preset));
+ assert.equal(result.receipt.nativePresetSha256,await hash(Buffer.from(native.serialize(result.preset))));assert.equal(result.receipt.sourceSha256,p.sourceSha256);
+ assert.equal(result.receipt.automaticTimingConversion,false);assert.equal(result.receipt.automaticInterpolationConversion,false);assert.equal(result.receipt.nativeToPremiereMappingVerified,false);assert.equal(result.receipt.projectMutated,false);assert.equal(result.receipt.nativePositionUnits,'clip-duration-basis-points-0-to-10000');
+ for(const [pos,vals] of [[0,['1','', '01']], [1,['0','10000','NaN','1.5','-1','1e3']], [2,['9999','10001']]])for(const v of vals){const r=rows();r[pos].positionBasisPoints=v;await assert.rejects(()=>d.draft(p,r,'linear',true,hash));}
+ for(const v of ['', '37.5','01','-1','101',' 37',37]){const r=rows();r[1].opacityPercent=v;await assert.rejects(()=>d.draft(p,r,'linear',true,hash));}
+ for(const ease of ['',null,'hold','easeIn','bezier','Adobe linear'])await assert.rejects(()=>d.draft(p,rows(),ease,true,hash));
+ await assert.rejects(()=>d.draft(p,rows().slice(1),'linear',true,hash));await assert.rejects(()=>d.draft(p,rows(),'linear',false,hash));await assert.rejects(()=>d.draft({...p},rows(),'linear',true,hash));
+ await assert.rejects(()=>d.inspect(new Uint8Array([255]),reference,hash));await assert.rejects(()=>d.inspect(new Uint8Array(512*1024+1),reference,hash));
+ const altered=reference();altered.recordedKeys[1][0]='-100';await assert.rejects(()=>d.inspect(raw,()=>altered,hash));
+});
+test('bilingual mocked local UI, blank manual inputs, linear consent, stale selection',async()=>{
+ const nodes={},downloads=[],prompts=[];let language,accept=true,blob;
+ class Node{constructor(){this.handlers={};this.children=[];this.files=[];this.value='';this.open=false;this.disabled=false;this.textContent='';}set id(v){this._id=v;nodes[v]=this;}get id(){return this._id;}append(...v){this.children.push(...v);}replaceChildren(){this.children=[];}setAttribute(){}addEventListener(k,f){this.handlers[k]=f;}fire(k){return this.handlers[k]?.();}showModal(){this.open=true;}close(){this.open=false;this.fire('close');}click(){downloads.push(this.download);}}
+ const opener=new Node();opener.id='premiere-opacity-keys-draft-open';const document={documentElement:{lang:'ko'},body:new Node(),getElementById:k=>nodes[k],createElement:()=>new Node()};
+ const win={confirm:q=>{prompts.push(q);return accept;},CutStudioPremierePreset:{manualOpacityKeysText:reference}};
+ const ctx={window:win,document,Uint8Array,TextEncoder,TextDecoder,Blob,crypto:crypto.webcrypto,MutationObserver:class{constructor(f){language=f;}observe(){}},URL:{createObjectURL:b=>{blob=b;return 'blob:mock';},revokeObjectURL(){}},setTimeout:f=>f(),fetch:()=>{throw Error('network prohibited');}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/premiere-opacity-keys-draft.js'),'utf8'),ctx);win.CutStudioPremiereOpacityKeysDraft.mount();opener.fire('click');
+ assert.equal(opener.textContent,'Premiere 불투명도 키 초안');const panel=nodes['premiere-opacity-keys-draft'];assert.match(panel.children[1].children[0].textContent,/절대 프레임이나 초가 아닙니다/);assert.match(panel.children[1].children[0].textContent,/불투명도만 변경하는 패치가 아닙니다/);
+ const file=nodes['premiere-opacity-keys-file'],ease=nodes['premiere-opacity-keys-ease'],save=nodes['premiere-opacity-keys-save'],receipt=nodes['premiere-opacity-keys-receipt'];
+ const chosen=()=>({name:'reference.prfpset',size:3,arrayBuffer:async()=>new TextEncoder().encode('ref').buffer});file.files=[chosen()];await file.fire('change');assert.equal(ease.value,'');assert.equal(save.disabled,true);
+ for(const [i,r] of rows().entries()){const pos=nodes['premiere-opacity-keys-pos-'+i],op=nodes['premiere-opacity-keys-value-'+i];assert.equal(pos.value,'');assert.equal(op.value,'');pos.value=r.positionBasisPoints;pos.fire('input');op.value=r.opacityPercent;op.fire('input');}
+ assert.equal(save.disabled,true);ease.value='linear';ease.fire('change');assert.equal(save.disabled,false);accept=false;await save.fire('click');assert.equal(downloads.length,0);assert.match(prompts.at(-1),/전체 프리셋.*크롭.*LUT/);
+ accept=true;document.documentElement.lang='en';language();assert.equal(opener.textContent,'Premiere opacity keys draft');assert.match(panel.children[1].children[0].textContent,/not absolute frames or seconds/);await save.fire('click');assert.deepEqual(downloads,[d.FILE]);assert.equal(JSON.parse(await blob.text()).settings.transformKeys.opacity[1].t,.375);assert.match(prompts.at(-1),/not an Adobe timing, value or interpolation conversion/);assert.match(prompts.at(-1),/3750\/10000 → 90%/);receipt.fire('click');assert.equal(downloads.at(-1),d.RECEIPT);assert.equal(JSON.parse(await blob.text()).nativeInterpolation,'linear');
+ const field=nodes['premiere-opacity-keys-pos-1'];field.value='4000';field.fire('input');assert.equal(receipt.disabled,true);let finish;const pending=chosen();pending.arrayBuffer=()=>new Promise(resolve=>{finish=resolve;});file.files=[pending];const run=file.fire('change');panel.close();finish(new TextEncoder().encode('ref').buffer);await run;assert.equal(save.disabled,true);assert.equal(receipt.disabled,true);assert.equal(downloads.length,2);
+});
