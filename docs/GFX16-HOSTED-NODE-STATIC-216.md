@@ -42,3 +42,15 @@ for fatal/cancel paths. The prior default runtime path remains unchanged.
 Actual acquisition or workflow dispatch is held pending independent review.
 If the official archive is rejected, record the failure; do not weaken the
 parser or rerun this case to obtain a favorable result.
+
+## Actual hosted outcome — refused
+
+The exact source 67b132b3152137788ae05f9a001f163494059868 ran in GitHub
+Actions run 51936896608, job 160578405654. The exact public metadata and
+archive acquisition/hash step passed. The unchanged static parser refused
+at brush_private_node_admission.py line 191 (combined symlink predicate:
+wire type, zero size, mode 0777, exact allowed name and exact target).
+The failure did not disambiguate those properties. No accepted selected
+executable SHA/size/declaration report exists. No extraction, execution,
+installation, SDK or GFX completion occurred. This is a failed witness,
+not runtime readiness. No retry or whitelist/guard adjustment was made.
