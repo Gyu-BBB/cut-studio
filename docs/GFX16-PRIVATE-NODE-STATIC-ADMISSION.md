@@ -106,12 +106,12 @@ exact known corepack name and fixed relative target, wire SYMTYPE, and size
 zero passed, but authored tar-header mode was 0755 instead of 0777.
 
 The v24.24.0 official tools/install.py authoring declarations for npm/npx/
-corepack already bound those three exact names and targets. For those
-same inert declarations only, 0755 and the existing 0777 are recognized.
-This mode rule does not authorize any new link, path, target, special bit,
-other write/permission pattern, or absent/nonordinary target. The actual
-diagnosis observed 0755 for corepack only; the other two modes are tested
-synthetically, not asserted for real metadata. No link is followed or
+corepack already bound those three exact names and targets. Only that
+exact corepack declaration now recognizes 0755 in addition to its
+existing 0777. The exact npm/npx declarations still require 0777; their
+0755 modes are explicitly rejected. This mode rule does not authorize
+any new link, path, target, special bit, other write/permission pattern,
+or absent/nonordinary target. No 0755 permission is inferred for other links. No link is followed or
 extracted; no permission is applied to a filesystem object. The immutable
 GPG-authenticated archive SHA and all source/capture/member/guard bounds
 remain unchanged. Admission is still only static, not verified macOS
