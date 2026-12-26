@@ -87,6 +87,39 @@ class Contract(unittest.TestCase):
         with self.assertRaises(h.g.Refuse):h.verify_index_bytes(row,body,{**headers,'Docker-Content-Digest':'sha256:'+'0'*64})
         for items in ([selected,selected],[{**selected,'annotations':{**selected['annotations'],'sh.brew.bottle.digest':'0'*64}}],[]):
             with self.assertRaises(h.g.Refuse):h.verify_index_bytes(*record(items))
+    def test_brew_install_closed_diagnostics(self):
+        private=b'/private/path Authorization: Bearer secret'
+        expected={
+          b'sandbox-exec: sandbox_apply: Operation not permitted':('nestedSandbox','permission'),
+          b"Couldn't find manifest matching bottle checksum.":('manifest',),
+          b'attestation verification failed: invalid':('attestation',),
+          b'SHA256 mismatch':('checksum',),
+          b'Failed to download resource':('networkOrCache',),
+          b'--force-bottle passed but x has no bottle!':('bottleUnavailable',),
+          b'unsatisfied dependency':('dependency',),
+          b'Bottle destination already exists: ':('relocationOrExtract',),
+          b'Permission denied':('permission',),
+          b'unknown reason':('unknown',)}
+        for literal,cats in expected.items():
+            self.assertEqual(h.classify_brew_install(private+literal,b''),cats)
+            self.assertEqual(h.classify_brew_install(b'',private+literal),cats)
+        with self.assertRaises(h.g.Refuse):h.classify_brew_install(bytes(2097153),b'')
+        def failed(phase,args,env,cwd,seconds,cap,*,failure_probe):
+            self.assertEqual(phase,'brewInstallOffline')
+            self.assertEqual(args,[h.g.SANDBOX,'-p',h.g.POLICY,h.g.BREW,'install','--force-bottle','--formula','ffmpeg'])
+            self.assertEqual((seconds,cap),(180,2097152))
+            failure_probe(private,b'Permission denied')
+            raise h.g.CommandRefusal('phase=brewInstallOffline reason=nonzeroExit')
+        with patch.object(h.g,'command',side_effect=failed):
+            with self.assertRaisesRegex(h.g.CommandRefusal,'^phase=brewInstallOffline reason=nonzeroExit categories=permission$'):h.diagnostic_install({},Path('/'))
+        def cleanup_failed(*args,**kwargs):
+            kwargs['failure_probe'](private,b'Permission denied')
+            raise h.g.CommandRefusal('phase=brewInstallOffline reason=cleanupUnverified')
+        with patch.object(h.g,'command',side_effect=cleanup_failed):
+            with self.assertRaisesRegex(h.g.CommandRefusal,'^phase=brewInstallOffline reason=cleanupUnverified$'):h.diagnostic_install({},Path('/'))
+        with patch.object(h.g,'run') as run:
+            with self.assertRaisesRegex(h.g.Refuse,'diagnostic phase scope'):h.g.command('witnessEdit',[],{},Path('/'),failure_probe=lambda *x:None)
+            run.assert_not_called()
     def test_alpha_exact_and_refusal(self):
         raw=w.alpha_fixture();w.rgba_check(raw)
         for x,y in ((560,300),(640,360),(719,419),(559,300),(720,420),(1,1)):

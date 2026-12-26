@@ -52,10 +52,10 @@ def derived(name,source):
     need(sha(result)==DERIVED_PINS[name],'executable witness pin')
     return result
 
-def run(args,env,cwd,seconds=60,cap=1048576):
+def run(args,env,cwd,seconds=60,cap=1048576,*,failure_probe=None):
     """Bound output and confirm observed descendants; CI teardown isn't a cleanup receipt."""
     p=subprocess.Popen([str(x) for x in args],env=env,cwd=cwd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
-    owner=own.Ownership(p.pid,os.geteuid());total=0;out=bytearray();deadline=time.monotonic()+seconds;clean=False;cleanup_attempted=False
+    owner=own.Ownership(p.pid,os.geteuid());total=0;out=bytearray();err=bytearray();deadline=time.monotonic()+seconds;clean=False;cleanup_attempted=False
     try:
         need(os.getpgid(p.pid)==p.pid and os.getsid(p.pid)==p.pid,'owned group unconfirmed');owner.confirm(own.process_rows());next_sample=0
         with selectors.DefaultSelector() as sel:
@@ -68,7 +68,14 @@ def run(args,env,cwd,seconds=60,cap=1048576):
                     if not data:sel.unregister(key.fileobj);continue
                     total+=len(data);need(total<=cap,'command output cap')
                     if key.fileobj is p.stdout:out.extend(data)
-        rc=own.peek(p);need(not owner.remaining(own.process_rows()),'owned descendants remained after exit');need(rc==0,'signal exit' if type(rc) is int and rc<0 else 'nonzero exit')
+                    elif failure_probe is not None:err.extend(data)
+        rc=own.peek(p);need(not owner.remaining(own.process_rows()),'owned descendants remained after exit')
+        # Optional diagnostic receives only already aggregate-capped private
+        # output after confirmed leader nonzero exit and descendant check.
+        # It must not print raw content; cleanup/return code are unchanged.
+        if failure_probe is not None and type(rc) is int and rc>0:
+            failure_probe(bytes(out),bytes(err))
+        need(rc==0,'signal exit' if type(rc) is int and rc<0 else 'nonzero exit')
         cleanup_attempted=True;clean=own.cleanup_owned(p,owner);need(clean,'owned cleanup unverified')
         return bytes(out)
     finally:
@@ -78,11 +85,14 @@ def run(args,env,cwd,seconds=60,cap=1048576):
                 need(own.cleanup_owned(p,owner),'owned cleanup unverified; VM disposal only')
         finally:p.stdout.close();p.stderr.close()
 
-def command(phase,args,env,cwd,seconds=60,cap=1048576):
+def command(phase,args,env,cwd,seconds=60,cap=1048576,*,failure_probe=None):
     # Only fixed phase/reason enums leave this boundary. Never emit argv,
     # paths, exception values, child stdout/stderr or the runner environment.
     need(phase in PHASES,'unknown command phase')
-    try:return run(args,env,cwd,seconds,cap)
+    need(failure_probe is None or phase=='brewInstallOffline','diagnostic phase scope')
+    try:
+        if failure_probe is None:return run(args,env,cwd,seconds,cap)
+        return run(args,env,cwd,seconds,cap,failure_probe=failure_probe)
     except Refuse as e:kind=COMMAND_ERRORS.get(str(e),'refused')
     except own.OwnershipError:kind='ownership'
     except subprocess.TimeoutExpired:kind='timeout'

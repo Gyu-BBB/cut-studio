@@ -164,3 +164,39 @@ manifest evidence and only this CLI omission, including present/missing/
 different digest, other missing fields, wrong CLI version and OCI body/
 digest/tag/refusal. No actual hosted, application or runtime execution
 during this preparation.
+
+
+## Closed offline bottle installation diagnostics (held)
+
+Actual job 160501997260 refused at `phase=brewInstallOffline reason=nonzeroExit`
+after the earlier exact public/immutable/OCI metadata and bottle cache checks,
+before any backend workflow. That closed diagnostic does not identify the
+failure. Official Homebrew 7.0.21 source documents that nested macOS sandbox
+operations may not proceed and that bottle unpacking uses a separate sandbox
+operation. This is a plausible cause, not a confirmed diagnosis; no Homebrew
+sandbox flag, policy or fallback is altered. In particular, the official
+locked FFmpeg, mpg123 and openssl@4 bottles declare a fixed
+`/opt/homebrew/Cellar` location, so a privately extracted relocatable closure
+cannot be assumed and is not attempted.
+
+One narrowly scoped diagnostic correction retains already aggregate-capped
+private stdout/stderr only for the exact previous offline install command.
+Only a nonzero direct leader exit after descendant check may be classified.
+Fixed public categories: nestedSandbox, manifest, attestation, checksum,
+networkOrCache, bottleUnavailable, dependency, relocationOrExtract,
+permission, or unknown. Multiple matched categories can be reported as a
+closed list. Categories are based on fixed known error phrases, not proof
+of a causal chain. No raw output, arbitrary strings, paths, command args or
+credentials are printed; cleanup failure overrides any category. Existing
+guard, exact command/policy, timeout, cap, package pins, provenance, count
+criteria and no-network/no-source-fallback constraints remain unchanged.
+No automatic retry or unrestricted execution is added. Fourteen backend
+pure contracts and thirteen unchanged hosted contracts pass. No actual
+installation, runtime execution or hosted run during correction preparation.
+
+Official source:
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/sandbox.rb
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/bottle.rb
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/resource.rb
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/formula_installer.rb
+https://github.com/Homebrew/brew/blob/7.0.21/Library/Homebrew/attestation.rb

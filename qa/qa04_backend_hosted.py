@@ -4,7 +4,7 @@ P=pathlib.Path;ROOT=P(__file__).resolve().parents[1]
 prior=ROOT/'qa/qa04_ci_hosted.py'
 # Reuse exactly the previously reviewed ownership/command wrapper and
 # pinned official Homebrew dependency metadata, not its browser entry point.
-if hashlib.sha256(prior.read_bytes()).hexdigest()!='705e970d1d474693fa122135c34113bd1e4e478f09a45a9debca98b1cb45ed6e':raise RuntimeError('guard source pin')
+if hashlib.sha256(prior.read_bytes()).hexdigest()!='20921cdcdabd39f45d6c44621e9ff4ab80deb53f74892b54abce87e197793cd5':raise RuntimeError('guard source pin')
 spec=importlib.util.spec_from_file_location('qa04_ci_guard',prior);g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
 WORKER_SHA='7e507327cd1a8893799f90bb074a4d731ccf35224ff12d5b3aeac2a16afd66e0'
 
@@ -126,6 +126,41 @@ def bind_live(rows,info,brew_version):
     compare_cli(rows,info,head,evidence,brew_version)
     return head,evidence
 
+BREW_DIAGNOSTIC_PATTERNS={
+    'nestedSandbox':(b'sandbox-exec: sandbox_apply:',b'refusing to skip the sandbox',b'the sandbox is not available',b'inherited sandbox permits writes',b'sandbox temporary directory is unexpectedly unset'),
+    'manifest':(b"couldn't find tab from manifest",b"missing 'manifests' section",b"missing 'annotations' section",b"couldn't find manifest matching bottle checksum",b'downloaded github packages manifest was corrupted or modified'),
+    'attestation':(b'attestation verification failed',b'attestation not found:',b'no attestation bundle',b'no attestation matches subject:'),
+    'checksum':(b'sha256 mismatch',b'checksum mismatch',b'does not match its formula checksum',b'removing corrupt cached download:'),
+    'networkOrCache':(b'failed to download resource',b'download failed',b'could not resolve host',b"couldn't connect to server",b'failed to connect to',b'could not resolve proxy',b"couldn't resolve host"),
+    'bottleUnavailable':(b'has no bottle!',b'no bottle available',b'no compatible bottle'),
+    'dependency':(b'requires the latest version of pinned dependencies',b'unsatisfied dependency',b'missing dependencies'),
+    'relocationOrExtract':(b'unexpected bottle contents:',b'bottle destination escapes the cellar:',b'bottle destination already exists:',b'error: failed to fix install names',b'error: failed to extract'),
+    'permission':(b'operation not permitted',b'permission denied',b'not writable',b'read-only file system')
+}
+BREW_DIAGNOSTIC_CATEGORIES=frozenset((*BREW_DIAGNOSTIC_PATTERNS,'unknown'))
+
+def classify_brew_install(stdout,stderr):
+    # Closed low-cardinality categories only. Never return any excerpt,
+    # actual paths, argv, credentials, arbitrary error message or count.
+    g.need(type(stdout) is bytes and type(stderr) is bytes and len(stdout)+len(stderr)<=2097152,'brew diagnostic output boundary')
+    data=stdout.lower()+b'\n'+stderr.lower()
+    labels=tuple(sorted(k for k,patterns in BREW_DIAGNOSTIC_PATTERNS.items() if any(x in data for x in patterns)))
+    return labels or ('unknown',)
+
+def diagnostic_install(env,stage):
+    # Exactly the previous install invocation, policy and cap/timeout.
+    # Only a matching nonzero leader-exit refusal may expose fixed labels.
+    categories=()
+    def capture(out,err):
+        nonlocal categories
+        categories=classify_brew_install(out,err)
+    try:
+        return g.command('brewInstallOffline',[g.SANDBOX,'-p',g.POLICY,g.BREW,'install','--force-bottle','--formula','ffmpeg'],env,stage,180,2097152,failure_probe=capture)
+    except g.CommandRefusal as exc:
+        if str(exc)=='phase=brewInstallOffline reason=nonzeroExit' and categories and all(x in BREW_DIAGNOSTIC_CATEGORIES for x in categories):
+            raise g.CommandRefusal('phase=brewInstallOffline reason=nonzeroExit categories='+','.join(categories)) from None
+        raise
+
 def main():
     rt=hosted();rows=g.locked();stage=P(tempfile.mkdtemp(prefix='cut-qa04-backend-',dir=rt));stage.chmod(0o700)
     home=stage/'home';home.mkdir(mode=0o700);cache=stage/'brewcache';cache.mkdir(mode=0o700)
@@ -154,7 +189,7 @@ def main():
     offline('offlineNetworkGuard',[sys.executable,'-I','-S','-B',__file__,'--netprobe'])
     def offline_info():return compare_cli(rows,json.loads(offline('brewMetadataOffline',[g.BREW,'info','--json=v2','--formula',*sorted(rows)],cap=8000000)),frozen,evidence,brew_version)
     g.check_installed(rows,offline_info(),True)
-    offline('brewInstallOffline',[g.BREW,'install','--force-bottle','--formula','ffmpeg'],seconds=180)
+    diagnostic_install(env,stage)
     g.check_installed(rows,offline_info(),False)
     offline('brewLinkage',[g.BREW,'linkage','--test','ffmpeg'])
     media=P('/opt/homebrew/Cellar/ffmpeg')/g.version(rows['ffmpeg'])/'bin'
