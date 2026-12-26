@@ -505,3 +505,18 @@
 .paint-curve-points{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 9px;min-width:0;border:1px solid var(--border,#393440)}
 .paint-curve-points legend,.paint-curve-points p{font-size:11px}
 .paint-curve-points p{flex-basis:100%}
+
+/* Explicit whole-frame batch move dialog (KDL-CUT-01/02). */
+#clip-batch-move-dialog{width:min(610px,calc(100vw - 24px));max-height:90dvh;background:#1e1f27;color:var(--text);border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 22px 75px #09050d99}
+#clip-batch-move-dialog::backdrop{background:#08090cb3;backdrop-filter:blur(3px)}
+#clip-batch-move-dialog form{padding:14px 17px 16px;display:grid;gap:10px}
+#clip-batch-move-dialog fieldset{min-width:0;border:1px solid #4a445d;border-radius:6px}
+.batch-move-rows{display:grid;gap:4px;max-height:28vh;overflow:auto}
+.batch-move-rows label{display:flex;gap:8px;align-items:center;padding:4px;overflow-wrap:anywhere}
+.batch-move-rows input{flex:none;accent-color:#b5a0ff}
+#clip-batch-move-dialog form>label{display:grid;gap:4px}
+#clip-batch-move-offset{width:100%;min-height:32px;border:1px solid #4a445d;border-radius:6px;background:#181a23;color:var(--text);padding:4px 6px;font:inherit}
+#clip-batch-move-status{color:#ffbcbc}
+#clip-batch-move-status:empty,#clip-batch-move-preview:empty{display:none}
+#clip-batch-move-preview{display:grid;gap:4px;max-height:22vh;overflow:auto}
+#clip-batch-move-preview section{border:1px solid #4a445d;border-radius:6px;padding:5px 7px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
