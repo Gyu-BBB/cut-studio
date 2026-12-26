@@ -37,7 +37,7 @@ def measurement(log):
         return values
     raise ValueError(UNMEASURABLE)
 
-def apply(ffmpeg,source,destination,goal,ceiling,run,*,aac_kbps=192):
+def apply(ffmpeg,source,destination,goal,ceiling,run,*,aac_kbps=192,authored_project=None):
     target(goal)
     peak_limit(ceiling,goal)
     if destination.suffix=='.mp4':configuration('mp4',None,aac_kbps)
@@ -54,9 +54,13 @@ def apply(ffmpeg,source,destination,goal,ceiling,run,*,aac_kbps=192):
                       (integrated,peak,lra,threshold,offset)))
     suffix=''.join(f':{k}={v:.2f}' for k,v in settings.items())
     audio=['-c:a','aac','-b:a',f'{aac_kbps}k'] if destination.suffix=='.mp4' else ['-c:a','pcm_s24le']
+    authored_args=()
+    if authored_project is not None:
+        import project_authored_metadata
+        authored_args=project_authored_metadata.mux_args(authored_project,'mp4' if destination.suffix=='.mp4' else 'prores422')
     run('loudnessApply',base+source_args(source)+[
         '-map','0:v:0','-map','0:a:0','-c:v','copy','-af',filters+suffix+':linear=true',
-        '-ar','48000',*audio,'-movflags','+faststart',str(destination)])
+        '-ar','48000',*audio,'-movflags','+faststart',*authored_args,str(destination)])
     actual,true_peak,*_=read('loudnessVerify',destination)
     if abs(actual-goal)>1 or true_peak>ceiling:
         raise ValueError(VERIFY)

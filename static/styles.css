@@ -550,3 +550,11 @@
 .asset-usage-row{display:grid;gap:4px;padding:8px;border:1px solid var(--line,#41434e);border-radius:5px;overflow-wrap:anywhere}
 .asset-usage-row span{font-size:11px}.asset-usage-clip-id{font-family:var(--mono)}
 .asset-usage-row button{justify-self:start}
+
+#project-metadata-dialog{width:min(470px,calc(100vw - 24px));max-height:85dvh;overflow:auto;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0}
+#project-metadata-form{display:grid;gap:10px;padding:16px}
+#project-metadata-form label{display:grid;gap:5px}
+#project-metadata-form input[type=text],#project-metadata-form textarea{width:100%;font:inherit;color:var(--text);background:var(--panel-2);border:1px solid var(--line);padding:8px;border-radius:5px}
+#project-metadata-form label.project-metadata-checkbox{display:flex;align-items:center}
+#project-metadata-note{color:var(--muted)}
+#project-metadata-status{color:#ffbcae}
