@@ -33,10 +33,15 @@ function sandbox({action='apply',preview=title,returned=title,stale=false}={}){
 (async()=>{
   let s=sandbox();assert.equal(s.api.validStyledTitle(title),true);
   for(const v of [{...title,color:['#ff3300']},{...title,fontFamily:'Arial-BoldMT'},{...title,x:Infinity},{...title,fontSize:50.5},
-    {...title,text:'HIT\n'}, {...title,textAlign:'center'},{...title,warp:true}])assert.equal(s.api.validStyledTitle(v),false);
+    {...title,text:'HIT\n'}, {...title,textAlign:'justify'},{...title,warp:true}])assert.equal(s.api.validStyledTitle(v),false);
   let result=await s.request();assert.equal(result.mode,'styled-title-copy');assert.equal(s.calls.length,2);
   assert.equal(s.calls[0].url,'/api/psd/styled-title-copy');assert.equal(s.calls[0].headers['X-PSD-Confirm-Loss'],undefined);
   assert.equal(s.calls[1].headers['X-PSD-Confirm-Loss'],'1');assert.equal(s.calls[1].headers['X-PSD-Styled-Title-Digest'],sha);
+  for(const align of ['center','right']){
+    const aligned={...title,textAlign:align};s=sandbox({preview:aligned,returned:aligned});
+    assert.equal(s.api.validStyledTitle(aligned),true);assert.equal((await s.request()).mode,'styled-title-copy');
+    s=sandbox({preview:aligned,returned:title});await assert.rejects(s.request(),/Invalid styled title conversion/);
+  }
   s=sandbox({action:'cancel'});assert.equal(await s.request(),null);assert.equal(s.calls.length,1);
   s=sandbox({stale:true});assert.equal((await s.request()).mode,'changed');assert.equal(s.calls.length,1);
   s=sandbox({preview:{...title,warp:true}});assert.equal(await s.request(),null);assert.equal(s.buttons[0],1);assert.equal(s.calls.length,1);

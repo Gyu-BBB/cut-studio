@@ -190,7 +190,7 @@
       Object.keys(v).sort().join(",")==="color,fontFamily,fontSize,text,textAlign,x,y"&&
       typeof v.text==="string"&&/^[A-Za-z0-9][A-Za-z0-9 .!?:,-]{0,47}$/.test(v.text)&&v.text.trim()===v.text&&
       v.fontFamily==="Arial"&&Number.isInteger(v.fontSize)&&v.fontSize>=24&&v.fontSize<=96&&
-      typeof v.color==='string'&&/^#[0-9a-f]{6}$/.test(v.color)&&v.textAlign==="left"&&[v.x,v.y].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1);
+      typeof v.color==='string'&&/^#[0-9a-f]{6}$/.test(v.color)&&["left","right","center"].includes(v.textAlign)&&[v.x,v.y].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1);
   }
   function validStyledPreview(report){
     return validStyledTitle(report.styledTitleCandidate)&&typeof report.titlePreview==="string"&&

@@ -121,9 +121,10 @@ def style(data,title):
     for k in (b'/HorizontalScale',b'/VerticalScale'):neutral_number(sheet[k],1)
     for k in (b'/StrokeFlag',b'/FauxBold',b'/FauxItalic',b'/Underline',b'/Strikethrough'):require(sheet[k] is False)
     for k in (b'/FillFlag',b'/AutoKern',b'/Ligatures'):require(sheet[k] is True)
-    exact_integer(para[b'/Justification'],0)
+    alignment=para[b'/Justification']
+    require(type(alignment) is int and alignment in (0,1,2))
     for k in PARA_KEYS[1:]:neutral_number(para[k],0)
-    return dict(text=title,fontFamily='Arial',fontSize=int(size),color=color(sheet[b'/FillColor']),textAlign='left')
+    return dict(text=title,fontFamily='Arial',fontSize=int(size),color=color(sheet[b'/FillColor']),textAlign={0:'left',1:'right',2:'center'}[alignment])
 
 def literal(tag):
     r=Reader(tag)
@@ -145,9 +146,13 @@ def literal(tag):
     left,top,right,bottom=r.unpack('4d')
     require(not r.remaining() and all(math.isfinite(v) and v==int(v) for v in (left,top,right,bottom)))
     w,h=DIMS;size=native['fontSize']
-    # Known point-text, left baseline transform only. No source box
-    # wrapping, rotation, scaling, skew or additional layout offsets.
-    require(left==0 and top==-size and bottom==0 and 0<right<=w//2)
+    # Admit only exact anchor-relative point-text rectangles. The cache
+    # stays independent of the native typography; no wrapping or inferred
+    # glyph bounds, rotation, scaling, skew or additional layout offsets.
+    require(top==-size and bottom==0 and 0<right-left<=w//2)
+    align=native['textAlign']
+    require((align=='left' and left==0) or (align=='right' and right==0)
+            or (align=='center' and left==-right))
     bounds=(int(tx+left),int(ty+top),int(tx+right),int(ty+bottom))
     require(0<=bounds[0]<bounds[2]<=w and 0<=bounds[1]<bounds[3]<=h)
     native.update(x=tx/w,y=(ty-size*.32)/h)

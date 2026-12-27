@@ -9,12 +9,13 @@ The supported authored profile is one visible Normal RGB8 sRGB full-canvas
 layer with exact 72×72 dpi resolution, explicit four-channel merged alpha,
 exact raw cache/merged planes and one TySh descriptor. The text descriptor
 contains a bounded ASCII literal and independently structured EngineData:
-one font, one complete uniform character run and one left paragraph run,
+one font, one complete uniform character run and one paragraph run,
+(original verified left profile; right/center source extension described below),
 the same text plus exactly one terminal CR in the engine string, direct
 ArialMT PostScript font name (the fixed local Arial font file must expose
 that exact name), 24–96 integral points, explicit non-stroked fill with
 exact 8-bit RGB, neutral typography fields and a no-warp descriptor.
-Pure translation maps the declared left baseline to native title coordinates
+Pure translation maps the declared point-text anchor to native title coordinates
 using the editor's baseline offset (x=tx/1280, y=(ty−0.32×size)/720).
 No unknown keys, duplicate fields, other fonts, multiple runs, styles,
 wrapping, transformations or resource/metadata guessing are accepted.
@@ -97,3 +98,18 @@ owned process-group cleanup and private scratch cleanup passed.
 This verifies only the stated native declared-style profile. Photoshop host,
 browser UI, and MCP were not exercised. It does not certify Adobe glyph/layout
 parity, arbitrary text layers, full XCH-10, or a public application release.
+
+## XCH-10 alignment extension (source candidate, not executed)
+
+Explicit authored one-run right/center point-text styles now retain the native
+`textAlign` value instead of rejecting them. The upstream psd-tools
+[Justification enum](https://github.com/psd-tools/psd-tools/blob/main/src/psd_tools/constants.py)
+maps 0 left, 1 right and 2 center. No justification variants are admitted.
+The cache rectangle must be exactly anchor-relative: left starts at zero,
+right ends at zero, center is symmetric. Integer bounds, basic font/style,
+exact RGBA, neutral transform, consent digest, source preservation and the
+muted editable-title workflow are unchanged. No host equivalence or extra
+paragraph styles. New independent fixture checks both right/center wire IDs,
+geometry, cache pixels, preview/apply and invalid anchor; mocked consent checks
+alignment matching and rejects altered response. These tests are written, not
+executed; actual native app/PNG render and browser/Photoshop/MCP remain open.
