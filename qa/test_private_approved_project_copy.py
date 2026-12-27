@@ -102,3 +102,41 @@ class PrivateCopy(unittest.TestCase):
                 with self.assertRaisesRegex(m.CopyFault,'CLOSE_UNCERTAIN'):p.close()
                 p.close()
             self.assertEqual(tuple(calls),refs)
+    def test_final_callback_replacement_and_exception_are_closed(self):
+        for mode in ('replace','raise'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as root:
+                out=Path(root)/m.DIRECTORY;out.mkdir(mode=0o700)
+                fd=os.open(root,m.DIR)
+                try:p=m.PrivateCopyPublisher(fd,APP)
+                finally:os.close(fd)
+                calls=0
+                def callback():
+                    nonlocal calls
+                    calls+=1
+                    if calls==3:
+                        if mode=='raise':raise LookupError('private callback failure')
+                        name=next(out.iterdir());name.rename(out/'original-held');name.write_bytes(b'Other owner file');name.chmod(0o600)
+                    return REV
+                try:
+                    with self.assertRaisesRegex(m.CopyFault,'^COPY_PUBLICATION_UNCERTAIN$'):p.publish(APP,RAW,callback)
+                    self.assertEqual(calls,3)
+                    if mode=='replace':
+                        self.assertEqual((out/'original-held').read_bytes(),m.body(RAW,SOURCE,COPY))
+                        self.assertEqual(next(x for x in out.iterdir() if x.name!='original-held').read_bytes(),b'Other owner file')
+                    with self.assertRaisesRegex(m.CopyFault,'ALREADY_USED'):p.publish(APP,RAW,lambda:REV)
+                finally:p.close()
+    def test_precreate_callback_exception_and_exact_revision_type(self):
+        class Wrong:
+            def __eq__(self,other):return True
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root)/m.DIRECTORY;out.mkdir(mode=0o700)
+            fd=os.open(root,m.DIR)
+            try:p=m.PrivateCopyPublisher(fd,APP)
+            finally:os.close(fd)
+            def fault():raise LookupError('private callback failure')
+            try:
+                for probe in (fault,lambda:Wrong()):
+                    with self.assertRaisesRegex(m.CopyFault,'^COPY_SOURCE_OR_ROOT_UNAVAILABLE$'):p.publish(APP,RAW,probe)
+                    self.assertEqual(list(out.iterdir()),[])
+                self.assertTrue(p.publish(APP,RAW,lambda:REV)['published'])
+            finally:p.close()
