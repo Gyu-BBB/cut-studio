@@ -1,0 +1,7 @@
+# WebP first-full diagnostic: native sequence verification refused
+
+Actual guarded session 84214 at exact diagnostic commit `e1e83f2a6d16ad4f068eab41a688f7ac7c3f5bcc` exited 1 (fixture exit 1). The sequence was valid but incomplete, last entered admitted; terminal failed, fixed category sequenceVerification, packagingObserved true. Diagnostic receipt null and fullSuiteAccepted false; HTTP mismatch and guard evidence null. Owned group gone, temporary marker absent and owned temporary directory removed all true.
+
+This advances the original negative session 44377 only by establishing that the actual reference PNG completed, the WebP request was admitted, packaging was observed, and native sequence verification refused. The common error covers native frame inventory/held PNG/header checks; PNG decode, WebP encode, VP8L header, WebP decode, exact RGBA equality; output cap/pack deadline and archive verification. The bounded child runner also shares the error for input/output caps, stderr, process completion and empty output. No actual accepted WebP output, download, independent WebP frame decode, final RGBA-byte oracle or hidden RGB observation was reached. No particular hidden-color loss, alpha change, codec, timeout or subgate is established.
+
+Original source, fixtures, strict every-byte acceptance and resource guards remain unchanged. This is only a failed first-full diagnostic, not evidence for full/range WebP acceptance, browser/MCP/host or full QA. No same-wake retry, threshold relaxation or product adoption recommended.
