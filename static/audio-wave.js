@@ -12,18 +12,18 @@
   document.head.append(style);
   const cache=new Map(), pending=new Map(), queued=new Map(), watched=new Map();
   const CACHE_LIMIT=160, CONCURRENCY=2;
-  let active=0, cleanupPending=false;
+  let active=0, cleanupPending=false, stereoSerial=0;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const round=n=>Number(n.toFixed(3));
   const canDraw=(node)=>node.isConnected&&node.parentElement;
   const english=()=>document.documentElement.lang==='en';
   function modeLabel(node,mode){
     const label=mode==='stereo'?(english()?'Stereo source waveform: left upper, right lower':'스테레오 원본 파형: 위 왼쪽, 아래 오른쪽'):
-      mode==='fallback'?(english()?'Combined source waveform: stereo unavailable':'합산 원본 파형: 스테레오 표시 불가'):(english()?'Source waveform unavailable':'원본 파형을 표시할 수 없어요');
+      (english()?'Stereo source waveform unavailable':'스테레오 원본 파형을 표시할 수 없어요');
     node.removeAttribute('aria-hidden');node.setAttribute('role','img');node.setAttribute('aria-label',label);
     node.dataset.waveMode=mode;
     const badge=node.parentElement?.querySelector('.cs-wave-label');
-    if(badge){badge.hidden=false;badge.textContent=mode==='stereo'?'L/R':mode==='fallback'?(english()?'Combined':'합산'):(english()?'Unavailable':'표시 불가');badge.title=label;}
+    if(badge){badge.hidden=false;badge.textContent=mode==='stereo'?'L/R':(english()?'Unavailable':'표시 불가');badge.title=label;}
   }
   function stereoValid(data,start,count){
     return data?.state==='complete'&&data.sampleRate===48000&&data.startSample===start&&data.sampleCount===count&&
@@ -55,7 +55,7 @@
   }
   function draw(node, data, duration){
     if(canDraw(node)&&data?.stereoExact===true){drawStereo(node,data,duration);return;}
-    if(canDraw(node)&&data?.stereoFallback===true)modeLabel(node,Array.isArray(data.peaks)&&data.peaks.length?'fallback':'unavailable');
+    if(canDraw(node)&&data?.stereoUnavailable===true){node.replaceChildren();modeLabel(node,'unavailable');return;}
     if(!canDraw(node)||!data||!Array.isArray(data.peaks)||data.peaks.length===0)return;
     const step=data.step;
     if(!Number.isFinite(step)||step<=0)return;
@@ -100,9 +100,9 @@
     let data=null;
     try{data=await loadMode(job,true);}catch{}
     if(stereoValid(data,Math.round(job.start*48000),job.expectedSamples))return {...data,stereoExact:true};
-    if(!job.targets.some(x=>canDraw(x.svg)))return null;
-    try{data=await loadMode(job,false);}catch{data=null;}
-    return {...(data||{}),stereoFallback:true};
+    // Never invoke the legacy decoder after a stereo refusal or uncertain
+    // result. Even a separate later read could cross the held identity.
+    return {stereoUnavailable:true};
   }
   function run(){
     for(const [key,job] of queued){
@@ -113,7 +113,7 @@
       pending.set(key,job);
       load(job).then(data=>{
         if(!data)return;
-        if(!data.stereoFallback||Array.isArray(data.peaks)&&data.peaks.length)cache.set(key,data);
+        if(!job.stereo)cache.set(key,data);
         while(cache.size>CACHE_LIMIT)cache.delete(cache.keys().next().value);
         for(const target of job.targets)draw(target.svg,data,target.duration);
       }).catch(()=>{}).finally(()=>{
@@ -123,7 +123,7 @@
   }
   function enqueue(target){
     const {key,id,start,duration,svg,stereo,expectedSamples}=target;
-    if(cache.has(key)){
+    if(!stereo&&cache.has(key)){
       const data=cache.get(key);
       cache.delete(key);cache.set(key,data);draw(svg,data,duration);return;
     }
@@ -161,8 +161,8 @@
     const stereo=asset.type==='audio'&&Number.isSafeInteger(asset.nativeWavSamples)&&asset.nativeWavSamples>0&&duration<=10&&Math.round(start*48000)<asset.nativeWavSamples;
     const expectedSamples=stereo?Math.min(Math.round(duration*48000),asset.nativeWavSamples-Math.round(start*48000)):0;
     if(stereo){const badge=document.createElement('span');badge.className='cs-wave-label';badge.hidden=true;badge.setAttribute('aria-hidden','true');clipNode.append(badge);}
-    const target={id:asset.id,start,duration,key:[asset.id,start,duration,...(stereo?['stereo',expectedSamples]:[])].join(':'),svg,stereo,expectedSamples};
-    if(cache.has(target.key)){
+    const target={id:asset.id,start,duration,key:[asset.id,start,duration,...(stereo?['stereo',expectedSamples,++stereoSerial]:[])].join(':'),svg,stereo,expectedSamples};
+    if(!stereo&&cache.has(target.key)){
       queueMicrotask(()=>{if(canDraw(svg))enqueue(target);});
     }else if(observer){
       watched.set(clipNode,target);observer.observe(clipNode);cleanup();
