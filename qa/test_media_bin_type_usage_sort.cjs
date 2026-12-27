@@ -1,6 +1,9 @@
 'use strict';
 // Synthetic read-only projection and mounted controls, not a physical browser.
-const {test}=require('node:test'),assert=require('node:assert/strict');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const proofs=[];
+function test(name,fn){fn();proofs.push(name);}
+
 const {viewAssets,mount}=require('../static/media-bin.js');
 const {build}=require('../static/asset-usage.js'),retime=require('../static/clip-retime.js');
 function project(){
@@ -102,3 +105,38 @@ test('mounted controls combine, relocalize, disable unknown usage, reset on proj
     assert.equal(commits,0);
   }finally{delete global.document;delete global.window;}
 });
+
+test('actual extracted pendingProxyIds handles sort, visibility and owner reset',()=>{
+  const editor=fs.readFileSync(path.join(__dirname,'../static/editor.js'),'utf8');
+  const start='  function pendingProxyIds(){',end='  function refreshProxyBatch(){';
+  assert.equal(editor.split(start).length,2);assert.equal(editor.split(end).length,2);
+  const a=editor.indexOf(start),b=editor.indexOf(end,a);
+  assert.ok(a>=0&&b>a&&b-a<1024);
+  const src=editor.slice(a,b);
+  const p={id:'original',assets:[
+    {id:'one',type:'video'},{id:'two',type:'video'},{id:'three',type:'video'},
+    {id:'ready',type:'video',proxyUrl:'fixture-only'}, {id:'busy',type:'video'}, {id:'audio',type:'audio'}]};
+  let visible=[...p.assets].reverse();
+  const sandbox={project:p,proxyPickOwner:p.id,proxyPicks:new Set(p.assets.map(a=>a.id)),
+    proxies:new Set(['busy']),visibleAssets:()=>visible};
+  vm.createContext(sandbox);
+  const fn=vm.runInContext(src+'\n;pendingProxyIds',sandbox,{timeout:1000});
+  assert.equal(typeof fn,'function');
+  assert.deepEqual(Array.from(fn()),['one','two','three']);
+  visible=[p.assets[2],p.assets[0],p.assets[3],p.assets[4]];
+  assert.deepEqual(Array.from(fn()),['one','three']);
+  sandbox.project={id:'different',assets:[p.assets[0],p.assets[2]]};
+  assert.deepEqual(Array.from(fn()),[]);
+  assert.equal(sandbox.proxyPickOwner,'different');assert.equal(sandbox.proxyPicks.size,0);
+  sandbox.proxyPicks.add('three');sandbox.proxyPicks.add('one');
+  assert.deepEqual(Array.from(fn()),['one','three']);
+});
+assert.deepEqual(proofs,[
+  'combined folder, name, type and validated direct usage filters',
+  'stable name and duration ordering, untouched stored order',
+  'unknown or unsupported direct usage never labels source unused',
+  'clip add/remove and restored snapshot use current graph, never persist view state',
+  'mounted controls combine, relocalize, disable unknown usage, reset on project switch without commit',
+  'actual extracted pendingProxyIds handles sort, visibility and owner reset'
+]);
+console.log('CUT_MEDIA_BIN_VIEWS_SIX_PASS');
