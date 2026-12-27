@@ -3,6 +3,7 @@
 from __future__ import annotations
 import bounded_cut_mix
 import vignette_source
+import sequence_still_clock
 from fractions import Fraction
 import hdr10_copy, hdr10_crop, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, uuid
@@ -1491,6 +1492,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 linear_still=(kind=='image' and plain_bounds and not c.get('maskKeys')
                               and linear_endpoint_motion(c.get('motionKeys',[])))
                 exact_still=(kind=='image' and (simple_bounds or linear_still or c.get('frei0rStillInvert')) and not any(c['trackId'] in adjustment_layers.targets(r) for r in routed))
+                # Transparent sequence output previously excluded every
+                # ordinary still from the integer clock. At 30fps the old
+                # 0.033333/TB expression is 0.99999 ticks. Admit only the
+                # neutral PNG still lane to the exact existing frame path.
+                if sequence_still_clock.eligible(c,assets_by_id.get(c.get('assetId')),project,
+                        sequence=sequence is not None,isolated=isolated_assets is not None,
+                        transitions=has_transitions,adjustments=bool(routed),mattes=bool(matte_tracks)):
+                    exact_still=True
                 # Static native title generators use the same integer program
                 # clock as plain stills. Rounded fractional seconds can shift
                 # a 1/30 offset back one tick and drop the final title frame.
