@@ -4560,7 +4560,7 @@
     }
   });
   window.CutStudioCaptions?.mount({
-    project:()=>project,notify,
+    project:()=>project,revision:()=>revision,notify,
     applyStyle:(id,trackId,style)=>{
       if(project.id!==id||!project.tracks.some(t=>t.id===trackId&&t.role==='caption'&&!t.locked))return false;
       const cues=project.clips.filter(c=>c.trackId===trackId&&c.kind==='text');

@@ -39,7 +39,49 @@
     if(rows.some((row,i)=>i>0&&(rows[i-1].z>row.a||rows[i-1].end>row.begin)))throw Error('OVERLAPPING_SRT');
     return rows.map(({start,duration,text})=>({start,duration,text}));
   }
-  const codec=Object.freeze({encode,parse});
+  // Plain cue subset: reject unsupported styling/settings rather than silently losing them.
+  // Timings are evaluated in integer milliseconds before rounding to native frame indices.
+  function parsePlain(s,fps,format){
+    if(typeof s!=='string'||s.length>1048576||![24,25,30,50,60].includes(fps)||!['vtt','sbv'].includes(format))throw Error('INVALID_CAPTION');
+    let data=s.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+    if(format==='vtt'){
+      const header=/^WEBVTT[ \t]*\n[ \t]*\n/.exec(data);
+      if(!header)throw Error('INVALID_CAPTION');
+      data=data.slice(header[0].length);
+    }
+    data=data.replace(/^\n+|\n+$/g,'');
+    if(!data.trim())throw Error('INVALID_CAPTION');
+    const groups=data.split(/\n[ \t]*\n+/);
+    if(groups.length>180)throw Error('INVALID_CAPTION');
+    const rows=[];
+    function time(v){
+      const m=(format==='vtt'?/^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/:/^(\d{1,}):([0-5]\d):([0-5]\d)\.(\d{3})$/).exec(v);
+      if(!m||m[1]?.length>3)throw Error('INVALID_CAPTION');
+      return ((Number(m[1]||0)*60+Number(m[2]))*60+Number(m[3]))*1000+Number(m[4]);
+    }
+    for(const block of groups){
+      const lines=block.split('\n');
+      if(format==='vtt'&&/^(?:NOTE(?:[ \t]|$)|STYLE(?:[ \t]|$)|REGION(?:[ \t]|$))/.test(lines[0]))throw Error('INVALID_CAPTION');
+      if(format==='vtt'&&!lines[0].includes('-->')){
+        const cueId=lines.shift();
+        if(!cueId.trim()||cueId.length>240||/[<>\p{Cc}\p{Cf}\p{Cs}]/u.test(cueId))throw Error('INVALID_CAPTION');
+      }
+      const timing=(lines.shift()||'').trim();
+      const m=(format==='vtt'?/^(\S+)[ \t]+-->[ \t]+(\S+)$/:/^(\S+),(\S+)$/).exec(timing);
+      if(!m)throw Error('INVALID_CAPTION');
+      const a=time(m[1]),z=time(m[2]);
+      const begin=Math.round(a*fps/1000),end=Math.round(z*fps/1000);
+      const text=lines.join('\n');
+      if(z<=a||z>1800000||end<=begin||!text.trim()||text.length>240||lines.length>16||
+        /[<>]|-->|&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]*);/iu.test(text)||
+        /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text.replace(/[\n\t]/g,'')))throw Error('INVALID_CAPTION');
+      rows.push({a,z,begin,end,text});
+    }
+    rows.sort((a,b)=>a.a-b.a);
+    if(rows.some((r,i)=>i&&(rows[i-1].z>r.a||rows[i-1].end>r.begin)))throw Error('OVERLAPPING_CAPTION');
+    return rows.map(({begin,end,text})=>({start:begin/fps,duration:(end-begin)/fps,text}));
+  }
+  const codec=Object.freeze({encode,parse,parsePlain});
   if(typeof module==='object'&&module.exports){
     module.exports=codec;
     if(require.main===module){

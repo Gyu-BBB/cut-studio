@@ -1,12 +1,16 @@
 
 window.CutStudioCaptions=(()=>{
-  const codes={menu:['SRT 자막','SRT captions'],import:['SRT 가져오기','Import SRT'],export:['SRT 내보내기','Export SRT'],title:['자막','Captions'],
+  const codes={menu:['자막 파일','Caption files'],import:['SRT 가져오기','Import SRT'],export:['SRT 내보내기','Export SRT'],title:['자막','Captions'],
     imported:['SRT 자막을 가져왔어요.','SRT captions imported.'],exported:['SRT 자막을 저장했어요.','SRT captions exported.'],
     none:['SRT 내보낼 자막 트랙이 없어요.','No caption track to export.'],
     invalid:['SRT 시간을 읽을 수 없거나 지원 범위를 넘었어요.','Invalid SRT timecode or supported limits exceeded.'],
     noRoom:['새 자막 트랙이나 클립을 추가할 공간이 없어요.','No room for a new caption track or all its clips.'],
     file:['1MB 이하의 UTF-8 SRT 파일을 선택하세요.','Choose a UTF-8 SRT file up to 1 MB.']};
   Object.assign(codes,{
+    plainImport:['WebVTT / SBV 가져오기 (문구·시간)','Import WebVTT / SBV (text and timing)'],
+    plainFile:['1MB 이하의 UTF-8 VTT 또는 SBV 파일을 선택하세요.','Choose a UTF-8 VTT or SBV file up to 1 MB.'],
+    plainInvalid:['시간이 겹치거나 지원하지 않는 형식·스타일이 있습니다. 일반 텍스트 자막만 지원합니다.','Overlapping cues or unsupported timing/style. Only plain text captions are supported.'],
+    plainImported:['텍스트 자막을 가져왔어요.','Plain text captions imported.'],
     style:['자막 트랙 스타일','Caption track style'],
     note:['선택한 트랙의 모든 자막에 적용합니다. MP4에 적용되며 SRT에는 문구와 시간만 저장됩니다.','Applies to all cues on the selected track. MP4 includes styling; SRT keeps only text and timing.'],
     track:['자막 트랙','Caption track'],size:['글자 크기 (px)','Font size (px)'],
@@ -77,15 +81,19 @@ window.CutStudioCaptions=(()=>{
       refill();ui.showModal();
     }};
   }
-  function mount({project,insert,applyStyle,notify}){
+  function mount({project,revision,insert,applyStyle,notify}){
     const tool=document.querySelector('.top-actions');if(!tool||document.querySelector('#srt-menu'))return;
     const details=make('details');details.id='srt-menu';
     const head=make('summary','SRT'), menu=make('div'), load=make('button'), save=make('button'), style=make('button'), pick=make('input');
     const styles=styleDialog(project,applyStyle,notify);
+    const plainLoad=make('button'),plainPick=make('input');
+    plainLoad.id='plain-caption-import';plainLoad.type='button';
+    plainPick.id='plain-caption-file';plainPick.type='file';plainPick.accept='.vtt,.sbv,text/vtt';plainPick.hidden=true;
+    let plainPending=false;
     menu.className='srt-actions';load.type=save.type=style.type='button';style.id='srt-track-style';load.id='srt-import';save.id='srt-export';pick.id='srt-file';pick.type='file';pick.accept='.srt,application/x-subrip';pick.hidden=true;
-    function update(){head.title=tr('menu');load.textContent=tr('import');save.textContent=tr('export');style.textContent=tr('style');styles.locale();}
+    function update(){head.title=tr('menu');head.textContent=tr('title');plainLoad.textContent=tr('plainImport');load.textContent=tr('import');save.textContent=tr('export');style.textContent=tr('style');styles.locale();}
     update();window.addEventListener('cutstudio:language',update);
-    details.append(head,menu,pick);menu.append(load,save,style);tool.insertBefore(details,document.querySelector('#ui-language'));
+    details.append(head,menu,pick,plainPick);menu.append(load,plainLoad,save,style);tool.insertBefore(details,document.querySelector('#ui-language'));
     style.addEventListener('click',()=>{details.open=false;styles.open();});
     load.addEventListener('click',()=>{details.open=false;pick.click();});
     pick.addEventListener('change',async()=>{
@@ -99,6 +107,23 @@ window.CutStudioCaptions=(()=>{
         if(!insert(old.id,rows,tr('title')))throw Error(tr('noRoom'));
         notify(tr('imported'));
       }catch(e){notify(e.message,true);}
+    });
+    plainLoad.addEventListener('click',()=>{if(plainPending)return;details.open=false;plainPick.click();});
+    plainPick.addEventListener('change',async()=>{
+      const f=plainPick.files?.[0];plainPick.value='';if(!f||plainPending)return;
+      if(typeof revision!=='function')return;
+      const old=project(),oldRevision=revision(),oldFps=old.fps;
+      const format=/\.(vtt|sbv)$/i.exec(f.name)?.[1].toLowerCase();
+      plainPending=true;plainLoad.disabled=true;
+      try{
+        if(!format||!Number.isSafeInteger(f.size)||f.size>1048576||f.size<=0)throw Error(tr('plainFile'));
+        let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());}catch{throw Error(tr('plainFile'));}
+        let rows;try{rows=window.CutStudioSrt.parsePlain(raw,oldFps,format);}catch{throw Error(tr('plainInvalid'));}
+        if(project()!==old||old.fps!==oldFps||revision()!==oldRevision){notify(tr('changed'),true);return;}
+        if(!insert(old.id,rows,tr('title')))throw Error(tr('noRoom'));
+        notify(tr('plainImported'));
+      }catch(e){notify(e.message,true);}
+      finally{plainPending=false;plainLoad.disabled=false;}
     });
     save.addEventListener('click',()=>{
       details.open=false;
