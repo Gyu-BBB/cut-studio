@@ -1,4 +1,4 @@
-"""Private typed Add Note proposal; same native planner used by the UI.
+"""Private typed Add/Update Note proposals; same native planner used by the UI.
 
 No transport or registry route. Initial deliberately narrow no-media, empty
 ordinary timeline. A later consumer must still prove native import/reopen.
@@ -92,20 +92,21 @@ class Proposal:
     fps: int
     anchor: int
     before_count: int
+    action: str = 'add'
 
     def receipt(self):
-        return {'kind':'private_add_note_preview','confirmationDigest':self.confirmation,'fps':self.fps,
-                'frame':self.anchor,'noteCountBefore':self.before_count,'noteCountAfter':self.before_count+1,
+        return {'kind':f'private_{self.action}_note_preview','confirmationDigest':self.confirmation,'fps':self.fps,
+                'frame':self.anchor,'noteCountBefore':self.before_count,'noteCountAfter':self.before_count+(1 if self.action=='add' else 0),
                 'approvalRequired':True,'nativeProjectRegistered':False,'noteTextReturned':False,'sourceWritten':False}
 
     def publisher_approval(self):return self.source_id,self.source_revision,self.copy_id,self.payload_sha
 
 
-def prepare(source_raw, request_raw):
+def _prepare(source_raw, request_raw, action):
     """Pure plan from exact read-captured source and operator-staged request.
 
     `project_notes.plan` is the actual UI HTTP native domain planner. Do not
-    duplicate its note limits or ADD behavior. Here authority/scope checks are
+    duplicate its note limits or ADD/UPDATE behavior. Here authority/scope checks are
     intentionally narrower, including cross-family ID collisions.
     """
     try:
@@ -119,9 +120,13 @@ def prepare(source_raw, request_raw):
              and 'sha256:'+private.sha(source_bytes)==revision,'NOTE_COMMAND_REVISION_MISMATCH')
         reserved,notes=scope(project)
         edit=request['edit']
-        need(type(edit) is dict and set(edit)=={'action','note'} and type(edit['action']) is str and edit['action']=='add')
-        need(type(edit['note']) is dict and ident(edit['note'].get('id')) and edit['note']['id'] not in reserved
+        need(type(edit) is dict and set(edit)=={'action','note'} and type(edit['action']) is str and edit['action']==action)
+        need(type(edit['note']) is dict and ident(edit['note'].get('id'))
              and copy_id not in reserved and copy_id!=edit['note']['id'],'NOTE_COMMAND_ID_CONFLICT')
+        if action=='add':
+            need(edit['note']['id'] not in reserved,'NOTE_COMMAND_ID_CONFLICT')
+        else:
+            need(any(n['id']==edit['note']['id'] for n in notes),'NOTE_COMMAND_ID_CONFLICT')
         # This exact domain command is what the existing HTTP editor invokes.
         result=project_notes.plan({'fps':project['fps'],'notes':notes,'markerIds':[m['id'] for m in project['markers']],
                                    'edit':edit},marker_name=None)
@@ -131,14 +136,24 @@ def prepare(source_raw, request_raw):
         # Versioned confirmation binds source revision, typed command, new ID,
         # and exact full result digest; never authorizes a different payload.
         payload_sha=private.sha(payload)
-        confirmation=private.sha(private.canonical({'kind':'private-add-note-v1','request':request,'payloadSha256':payload_sha}))
-        return Proposal(source,revision,copy_id,payload,payload_sha,confirmation,project['fps'],edit['note']['frame'],len(notes))
+        confirmation=private.sha(private.canonical({'kind':f'private-{action}-note-v1','request':request,'payloadSha256':payload_sha}))
+        return Proposal(source,revision,copy_id,payload,payload_sha,confirmation,project['fps'],edit['note']['frame'],len(notes),action)
     except NoteCommandFault:raise
     except (ValueError,TypeError,UnicodeError,KeyError,OverflowError,RecursionError):
         raise NoteCommandFault('NOTE_COMMAND_INVALID') from None
 
 
-def apply_approved(source_raw,request_raw,confirmation,publisher,current_revision):
+def prepare(source_raw,request_raw):
+    """Existing exact Add Note command; no UPDATE accepted here."""
+    return _prepare(source_raw,request_raw,'add')
+
+
+def prepare_update(source_raw,request_raw):
+    """Update exactly one existing note, preserving its ID/list order/count."""
+    return _prepare(source_raw,request_raw,'update')
+
+
+def _apply(proposed,confirmation,publisher,current_revision):
     """Internal only: recompute exact plan, then invoke the held publisher.
 
     The operator, not the client, must supply confirmation and initialize the
@@ -147,9 +162,18 @@ def apply_approved(source_raw,request_raw,confirmation,publisher,current_revisio
     from its held descriptor checks and later independently verify/import the
     complete private envelope. No source reader, API or MCP route here.
     """
-    proposed=prepare(source_raw,request_raw)
     need(type(confirmation) is str and private.HEX.fullmatch(confirmation) and confirmation==proposed.confirmation,
          'NOTE_COMMAND_NOT_APPROVED')
     need(type(publisher) is private.PrivateCopyPublisher,'NOTE_COMMAND_NOT_APPROVED')
     result=publisher.publish(proposed.publisher_approval(),proposed.payload,current_revision)
-    return {**result,'noteTextReturned':False,'command':'add_project_note'}
+    return {**result,'noteTextReturned':False,'command':f'{proposed.action}_project_note'}
+
+
+def apply_approved(source_raw,request_raw,confirmation,publisher,current_revision):
+    """Existing exact Add Note private publisher contract."""
+    return _apply(prepare(source_raw,request_raw),confirmation,publisher,current_revision)
+
+
+def apply_update_approved(source_raw,request_raw,confirmation,publisher,current_revision):
+    """Internal only; explicit separate digest and one-shot private copy."""
+    return _apply(prepare_update(source_raw,request_raw),confirmation,publisher,current_revision)
