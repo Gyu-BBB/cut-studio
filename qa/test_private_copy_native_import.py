@@ -38,5 +38,8 @@ class NativeDraft(unittest.TestCase):
         with self.assertRaisesRegex(imp.ImportFault,'NATIVE_MISMATCH'):imp.preview(raw,lambda p,**kw:{**p,'name':'Changed'})
         def fault(*a,**kw):raise LookupError('private exception')
         with self.assertRaisesRegex(imp.ImportFault,'^PRIVATE_COPY_IMPORT_NATIVE_INVALID$'):imp.preview(raw,fault)
+        def counterfeit(*a,**kw):raise imp.ImportFault('private path or text')
+        with self.assertRaisesRegex(imp.ImportFault,'^PRIVATE_COPY_IMPORT_NATIVE_INVALID$') as exc:imp.preview(raw,counterfeit)
+        self.assertNotIn('private path',str(exc.exception))
         for p in ({**P,'unknown':{}},{**P,'clips':[{}]},{**P,'projectNotes':[]}):
             with self.assertRaises(imp.ImportFault):imp.preview(envelope(p),validator)

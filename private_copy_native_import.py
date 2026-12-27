@@ -45,13 +45,18 @@ def native_exact(project,validate):
     try:
         before=private.canonical(project)
         detached=json.loads(before)
-        normalized=validate(detached,isolated_assets={})
-        need(type(normalized) is dict and private.canonical(normalized)==before,'PRIVATE_COPY_IMPORT_NATIVE_MISMATCH')
-        # No mutation of input or authorized graph; return detached exact bytes.
-        need(private.canonical(project)==before,'PRIVATE_COPY_IMPORT_NATIVE_MISMATCH')
-        return json.loads(before)
-    except ImportFault:raise
     except Exception:raise ImportFault('PRIVATE_COPY_IMPORT_NATIVE_INVALID') from None
+    # A trusted callback may nonetheless raise any exception subtype. Never
+    # forward its error, even if it happens to use our own ImportFault class.
+    try:normalized=validate(detached,isolated_assets={})
+    except Exception:raise ImportFault('PRIVATE_COPY_IMPORT_NATIVE_INVALID') from None
+    try:
+        normalized_bytes=private.canonical(normalized) if type(normalized) is dict else None
+        current_bytes=private.canonical(project)
+    except Exception:raise ImportFault('PRIVATE_COPY_IMPORT_NATIVE_INVALID') from None
+    # Our own fixed mismatch condition is distinct from foreign exceptions.
+    need(normalized_bytes==before and current_bytes==before,'PRIVATE_COPY_IMPORT_NATIVE_MISMATCH')
+    return json.loads(before)
 
 
 def _preview(raw,validate):
