@@ -3067,6 +3067,7 @@
     const q=project.exportRange||{};
     return Number.isFinite(q.in)&&Number.isFinite(q.out)&&frameCount(q.in)<frameCount(q.out)&&frameCount(q.out)<=frameCount(anim());
   }
+  let markerRange=null;
   function refreshMarkers(){
     const list=$('marks-list'), bounds=project.exportRange||{};
     list.replaceChildren();$('marks-current').textContent=timecode(playhead);
@@ -3088,6 +3089,7 @@
       del.addEventListener('click',()=>{mutate(()=>{project.markers=project.markers.filter(a=>a.id!==m.id);});refreshMarkers();});
       row.append(name,jump,change,del);list.append(row);
     }
+    markerRange?.refresh();
   }
   const projectNotesUi=window.CutStudioProjectNotes.mount({
     getProject:()=>project,getRevision:()=>revision,currentFrame:()=>frameCount(playhead),
@@ -3098,6 +3100,9 @@
       if(result.marker)(project.markers??=[]).push(result.marker);
     })
   });
+  markerRange=window.CutStudioMarkerRange.mount({getProject:()=>project,getRevision:()=>revision,getEndFrame:()=>frameCount(anim()),
+    busy:()=>saving||exporting||importing||!!drag,timecode,plan:request=>json('/api/marker-range/plan',request),
+    commit:bounds=>{mutate(()=>{project.exportRange=bounds;});refreshMarkers();}});
   window.CutStudioGuideExchange.mount({getProject:()=>project,getRevision:()=>revision,busy:()=>saving||exporting||importing,locale,
     commit:markers=>{mutate(()=>{project.markers=markers;});refreshMarkers();}});
   const regionLift=window.CutStudioRegionLift.mount({getProject:()=>project,getRevision:()=>revision,getActive:()=>activeTrack,
