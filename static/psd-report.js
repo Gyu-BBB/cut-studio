@@ -35,6 +35,8 @@
       invert_editable:'원본 레이어와 색 반전·포스터화 조정을 각각 편집할 수 있어요.',
       invert_unsupported:'일치하는 합성 이미지가 있는 불투명 RGB8 픽셀 레이어 하나와 마스크 없는 색 반전 또는 포스터화 조정 하나만 지원해요.',
       folder_keep_hierarchy:'픽셀 레이어와 순서뿐 아니라 한 단계 폴더 이름과 소속도 유지해요. 문서 설정은 유지하지 않아요.',
+      psb_positioned_mask_ready:'PSB 위치 지정 마스크와 원본 알파·불투명도를 별도로 보존합니다.',
+      psb_positioned_mask_block:'지원하지 않는 위치 지정 PSB 마스크입니다.',
       positioned_mask_ready:'원본 마스크 영역, 바깥쪽 기본값, 이미지 알파와 불투명도를 별도로 보존합니다.',
       positioned_mask_block:'정확한 위치 지정 일반 PSD 래스터 마스크만 지원합니다.',
       smart_exact_ready:'외부 링크 없이 정확한 내장 PNG 원본과 스마트 객체를 가져옵니다.',
@@ -113,6 +115,8 @@
       invert_editable:'The original raster and the Invert or Posterize adjustment will remain independently editable.',
       invert_unsupported:'Requires one opaque RGB8 raster, one unmasked Invert or Posterize adjustment, and a matching stored composite.',
       folder_keep_hierarchy:'Raster order and one-level folder names and membership are retained. Other document settings are not retained.',
+      psb_positioned_mask_ready:'Preserve PSB positioned mask, source alpha and opacity separately.',
+      psb_positioned_mask_block:'Unsupported positioned PSB bitmap mask.',
       positioned_mask_ready:'Preserve authored mask rectangle, outside default, image alpha and opacity.',
       positioned_mask_block:'Requires an exact ordinary positioned PSD bitmap mask.',
       smart_exact_ready:'Preserve the exact embedded local PNG as a linked smart source.',
@@ -216,7 +220,7 @@
       }
       if(report.omitted)list.append(el('li',t.omitted.replace('{0}',report.omitted)));
       const controls=el('div');controls.className='psd-report-actions';
-      const masked=mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask',blend=mode==='blend-pair',folder=mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact',psbLayers=mode==='psb-layers';
+      const masked=mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||(mode==='positioned-mask'||mode==='psb-positioned-mask'),blend=mode==='blend-pair',folder=mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact',psbLayers=mode==='psb-layers';
       const choices=['ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)?(!issue?[[mode,document.documentElement.lang==='en'?'Import exact raster layers':'정밀 픽셀 레이어 가져오기']]:[]):mode==='styled-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Copy declared title (keep source)':'선언된 제목 복사 (원본 유지)']]:[]):mode==='visible-title-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Create editable title copy':'편집 제목 사본 만들기']]:[]):mode==='vector-rectangle'?(!issue?[[mode,document.documentElement.lang==='en'?'Import editable rectangle':'편집 가능한 사각형 가져오기']]:[]):['smart-raster','smart-exact'].includes(mode)?(!issue?[[mode,document.documentElement.lang==='en'?'Import embedded PNG clip':'내장 PNG 클립 가져오기']]:[]):mode==='invert-adjustment'?(!issue?[[mode,document.documentElement.lang==='en'?'Import original and adjustment':'원본과 조정 레이어 가져오기']]:[]):mode==='rgb16-copy'?(!issue?[[mode,document.documentElement.lang==='en'?'Convert and import 8-bit layers':'변환하고 8비트 레이어 가져오기']]:[]):psbLayers?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate pixel layers':'별도 픽셀 레이어 가져오기']]:[]):folder?(!issue?[[mode,document.documentElement.lang==='en'?'Import raster layers and folder names':'픽셀 레이어와 폴더 이름 가져오기']]:[]):blend?(!issue?[[mode,document.documentElement.lang==='en'?'Import two editable layers':'편집 가능한 두 레이어 가져오기']]:[]):masked?(!issue?[[mode,document.documentElement.lang==='en'?'Import separate layers and matte':'별도 레이어와 매트 가져오기']]:[]):
         mode==='layers'&&!issue?[['layers',t.ok]]:report.canFlatten?[['composite',t.composite]]:[];
       for(const [value,label] of [['cancel',choices.length?t.cancel:t.close],...choices]){
@@ -244,11 +248,12 @@
       try{d.showModal();}catch(e){d.remove();resolve('cancel');}
     });
   }
+  function positionedPublicationUncertain(){const e=Error('Positioned PSB publication uncertain');e.positionedPublication='uncertain';return e;}
   async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false, standardLayerOrder=false){
     let consent=false,vectorDigest=null,blendDigest=null,styledPreview=null,psbOrdinaryCount=null;
     while(true){
       const headers={'X-Cut-Studio':'local','X-Filename':encodeURIComponent(file.name),'X-PSD-Max-Layers':String(capacity),'Content-Type':'application/octet-stream'};
-      if(mode==='styled-title-copy'||mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask'||mode==='blend-pair'||mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact'||mode==='psb-ordinary-exact'||mode==='psb-ordinary-bottom-first'||mode==='rgb16-copy'||mode==='psb-layers'){
+      if(mode==='styled-title-copy'||mode==='visible-title-copy'||mode==='vector-rectangle'||mode==='invert-adjustment'||mode==='masked-layers'||mode==='masked-blend'||mode==='normal-matte'||mode==='positioned-mask'||mode==='psb-positioned-mask'||mode==='blend-pair'||mode==='folder-children'||mode==='nested-folders'||mode==='psb-nested-folders'||mode==='ordinary-exact'||mode==='psb-ordinary-exact'||mode==='psb-ordinary-bottom-first'||mode==='rgb16-copy'||mode==='psb-layers'){
         headers['X-PSD-Project-Width']=String(geometry?.width);
         headers['X-PSD-Project-Height']=String(geometry?.height);
       }
@@ -258,10 +263,13 @@
         headers['X-PSD-Project-Id']=String(geometry?.id);
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
-      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='styled-title-copy')headers['X-PSD-Styled-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;if(mode==='nested-folders')headers['X-PSD-Nested-Folder-Digest']=blendDigest;if(mode==='psb-nested-folders')headers['X-PSB-Nested-Folder-Digest']=blendDigest;if(mode==='ordinary-exact')headers['X-PSD-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-exact')headers['X-PSB-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-bottom-first')headers['X-PSB-Ordinary-Bottom-First-Digest']=blendDigest;if(mode==='smart-exact')headers['X-PSD-Smart-Exact-Digest']=blendDigest;if(mode==='positioned-mask')headers['X-PSD-Positioned-Mask-Digest']=blendDigest;}
-      const result=await fetch(mode==='styled-title-copy'?'/api/psd/styled-title-copy':mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='psb-ordinary-exact'?'/api/psb/ordinary-exact':mode==='psb-ordinary-bottom-first'?'/api/psb/ordinary-bottom-first':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});
+      if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='styled-title-copy')headers['X-PSD-Styled-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;if(mode==='nested-folders')headers['X-PSD-Nested-Folder-Digest']=blendDigest;if(mode==='psb-nested-folders')headers['X-PSB-Nested-Folder-Digest']=blendDigest;if(mode==='ordinary-exact')headers['X-PSD-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-exact')headers['X-PSB-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-bottom-first')headers['X-PSB-Ordinary-Bottom-First-Digest']=blendDigest;if(mode==='smart-exact')headers['X-PSD-Smart-Exact-Digest']=blendDigest;if(mode==='positioned-mask')headers['X-PSD-Positioned-Mask-Digest']=blendDigest;if(mode==='psb-positioned-mask')headers['X-PSB-Positioned-Mask-Digest']=blendDigest;}
+      let result;try{result=await fetch(mode==='styled-title-copy'?'/api/psd/styled-title-copy':mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='psb-ordinary-exact'?'/api/psb/ordinary-exact':mode==='psb-ordinary-bottom-first'?'/api/psb/ordinary-bottom-first':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='psb-positioned-mask'?'/api/psb/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});}catch(e){if(mode==='psb-positioned-mask'&&consent)throw positionedPublicationUncertain();throw e;}
       const body=await result.json().catch(()=>({}));
+      if(mode==='psb-positioned-mask'&&(body?.publicationUncertain===true||
+        consent&&!result.ok&&!(result.status===422&&body?.publicationUncertain===false)))throw positionedPublicationUncertain();
       if(result.ok){
+        if(mode==='psb-positioned-mask'&&(!consent||result.status!==201||body?.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==1||!body.layers[0]?.matteAsset))throw positionedPublicationUncertain();
         if(['psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)&&(!consent||result.status!==201||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==psbOrdinaryCount||body.layers.length<3||body.layers.length>5||body.layers.some(l=>l?.visible!==true||l?.psdRaster?.ordinaryExact!==true)))throw Error('Invalid ordinary PSB conversion');
         if(mode==="styled-title-copy"&&(!consent||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==1||
             !validStyledTitle(body.layers[0]?.nativeStyledTitle)||!styledPreview||
@@ -278,13 +286,17 @@
         }
         if(mode==='ordinary-exact'&&includeHidden&&!blocked(body.report)&&!body.report.issues.some(i=>i.code==='ordinary_hidden_exact_ready'))throw Error('Invalid hidden PSD report');
         if(mode==='nested-folders'&&standardLayerOrder&&!blocked(body.report)&&!body.report.issues.some(i=>i.code===(includeHidden?'nested_hidden_exact_ready':'nested_standard_order_ready')))throw Error('Invalid standard PSD report');
+        if(mode==='psb-positioned-mask'&&!blocked(body.report)){
+          const q=body.report;if(result.status!==409||q.format!=='PSB'||q.mode!=='RGB'||q.depth!==8||q.width!==geometry?.width||q.height!==geometry?.height||q.layerCount!==1||q.iccProfile?.state!=='srgb'||q.issues.length!==1||q.issues[0].code!=='psb_positioned_mask_ready'||q.issues[0].level!=='notice')throw Error('Invalid positioned PSB report');
+        }
         const choice=await dialog(body.report,mode);
         if(choice==='cancel')return null;
+        if(mode==='psb-positioned-mask'&&choice!==mode)throw Error('Invalid positioned PSB approval');
         if(['psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)&&choice!==mode)throw Error('Invalid ordinary PSB approval');
         if(beforeApply&&!beforeApply())return {mode:'changed'};
         if(mode==='styled-title-copy'){if(!validStyledPreview(body.report)||!body.report.issues.some(i=>i.code==='styled_title_ready'))throw Error('Invalid styled title preview');styledPreview={...body.report.styledTitleCandidate};}
         if(['vector-rectangle','visible-title-copy','styled-title-copy'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');vectorDigest=body.digest;}
-        if(['normal-matte','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','smart-exact','positioned-mask'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
+        if(['normal-matte','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','smart-exact','positioned-mask','psb-positioned-mask'].includes(mode)){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         if(mode==='blend-pair'&&body.report.issues.some(i=>i.code==='blend_pair_overlay_ready')){if(!/^[a-f0-9]{64}$/.test(body.digest))throw Error('Invalid digest');blendDigest=body.digest;}
         mode=choice;consent=true;continue;
       }

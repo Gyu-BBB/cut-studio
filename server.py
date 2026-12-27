@@ -3110,6 +3110,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-positioned-mask':
                 import psd_positioned_mask
                 return psd_positioned_mask.dispatch_export(self,validate,read_asset)
+            if self.path=='/api/psb/positioned-mask':
+                import psb_positioned_mask
+                return psb_positioned_mask.dispatch_import(self,MEDIA)
+            if self.path=='/api/psb/export-positioned-mask':
+                import psb_positioned_mask
+                return psb_positioned_mask.dispatch_export(self,validate,MEDIA)
             if self.path=='/api/psd/bottom-first-pair':
                 import psd_bottom_first_pair
                 return psd_bottom_first_pair.dispatch_import(self,store_media,MEDIA)

@@ -327,6 +327,23 @@
       });
     }
     if(getMatteRequest){
+      const positionedPsb=document.createElement('button');positionedPsb.type='button';positionedPsb.id='psb-positioned-mask-export';viewer.append(positionedPsb);
+      const en=()=>document.documentElement.lang==='en';
+      const labels=()=>{positionedPsb.textContent=en()?'Positioned bitmap mask PSB':'위치 지정 PSB 마스크 저장';};labels();
+      new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      positionedPsb.addEventListener('click',async()=>{
+        if(positionedPsb.disabled)return;
+        positionedPsb.disabled=true;
+        try{
+          const response=await fetch('/api/psb/export-positioned-mask',{method:'POST',headers:{'X-Cut-Studio':'local','Content-Type':'application/json'},body:JSON.stringify(getMatteRequest())});
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download='cut-studio-positioned-mask.psb';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);notify(en()?'Saved exact positioned bitmap mask PSB.':'정밀 위치 지정 PSB 마스크를 저장했어요.');
+        }catch{notify(en()?'Requires the exact positioned matte and original source geometry.':'원본 영역을 유지하는 정확한 위치 지정 매트가 필요합니다.',true);}
+        finally{positionedPsb.disabled=false;}
+      });
+    }
+    if(getMatteRequest){
       const invert=document.createElement('button');invert.type='button';invert.id='psd-invert-export';viewer.append(invert);
       const en=()=>document.documentElement.lang==='en';
       const labels=()=>{invert.textContent=en()?'Editable adjustment PSD':'색 반전·포스터화 PSD 저장';};labels();
