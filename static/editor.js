@@ -4560,7 +4560,13 @@
     }
   });
   window.CutStudioCaptions?.mount({
-    project:()=>project,revision:()=>revision,notify,
+    project:()=>project,notify,
+    plainContext:()=>{
+      // Preview drags directly mutate the graph before remember() advances
+      // revision. Refuse in-progress editing, and bind the exact draft too.
+      if(drag||saving||exporting||importing||playing||timelineScrubbing||document.querySelector('dialog[open]'))return null;
+      return {project,id:project.id,fps:project.fps,revision,generation:projectGeneration,draft:JSON.stringify(project)};
+    },
     applyStyle:(id,trackId,style)=>{
       if(project.id!==id||!project.tracks.some(t=>t.id===trackId&&t.role==='caption'&&!t.locked))return false;
       const cues=project.clips.filter(c=>c.trackId===trackId&&c.kind==='text');

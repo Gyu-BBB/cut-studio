@@ -11,6 +11,7 @@ window.CutStudioCaptions=(()=>{
     plainFile:['1MB 이하의 UTF-8 VTT 또는 SBV 파일을 선택하세요.','Choose a UTF-8 VTT or SBV file up to 1 MB.'],
     plainInvalid:['시간이 겹치거나 지원하지 않는 형식·스타일이 있습니다. 일반 텍스트 자막만 지원합니다.','Overlapping cues or unsupported timing/style. Only plain text captions are supported.'],
     plainImported:['텍스트 자막을 가져왔어요.','Plain text captions imported.'],
+    plainBusy:['다른 편집이나 저장이 진행 중이라 자막을 추가하지 않았어요.','Captions were not added because another edit or save is in progress.'],
     style:['자막 트랙 스타일','Caption track style'],
     note:['선택한 트랙의 모든 자막에 적용합니다. MP4에 적용되며 SRT에는 문구와 시간만 저장됩니다.','Applies to all cues on the selected track. MP4 includes styling; SRT keeps only text and timing.'],
     track:['자막 트랙','Caption track'],size:['글자 크기 (px)','Font size (px)'],
@@ -81,7 +82,26 @@ window.CutStudioCaptions=(()=>{
       refill();ui.showModal();
     }};
   }
-  function mount({project,revision,insert,applyStyle,notify}){
+  // Kept outside the DOM handler so an asynchronous file read can be tested
+  // with a delayed File-like mock. No mutation unless the current editor
+  // context still matches at the final synchronous insert boundary.
+  async function importPlainFile(file,getContext,insert,parsePlain,title){
+    if(typeof getContext!=='function')return 'plainBusy';
+    const old=getContext();
+    if(!old)return 'plainBusy';
+    const format=/\.(vtt|sbv)$/i.exec(file?.name||'')?.[1].toLowerCase();
+    if(!format||!Number.isSafeInteger(file.size)||file.size>1048576||file.size<=0)return 'plainFile';
+    let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{return 'plainFile';}
+    let rows;try{rows=parsePlain(raw,old.fps,format);}catch{return 'plainInvalid';}
+    const current=getContext();
+    if(!current)return 'plainBusy';
+    if(current.project!==old.project||current.id!==old.id||current.fps!==old.fps||
+      current.revision!==old.revision||current.generation!==old.generation||current.draft!==old.draft)return 'changed';
+    // No asynchronous work between admission and insert: drag, save or a
+    // project mutation cannot interleave in the same browser JS task.
+    return insert(old.id,rows,title)?'plainImported':'noRoom';
+  }
+  function mount({project,plainContext,insert,applyStyle,notify}){
     const tool=document.querySelector('.top-actions');if(!tool||document.querySelector('#srt-menu'))return;
     const details=make('details');details.id='srt-menu';
     const head=make('summary','SRT'), menu=make('div'), load=make('button'), save=make('button'), style=make('button'), pick=make('input');
@@ -111,17 +131,10 @@ window.CutStudioCaptions=(()=>{
     plainLoad.addEventListener('click',()=>{if(plainPending)return;details.open=false;plainPick.click();});
     plainPick.addEventListener('change',async()=>{
       const f=plainPick.files?.[0];plainPick.value='';if(!f||plainPending)return;
-      if(typeof revision!=='function')return;
-      const old=project(),oldRevision=revision(),oldFps=old.fps;
-      const format=/\.(vtt|sbv)$/i.exec(f.name)?.[1].toLowerCase();
       plainPending=true;plainLoad.disabled=true;
       try{
-        if(!format||!Number.isSafeInteger(f.size)||f.size>1048576||f.size<=0)throw Error(tr('plainFile'));
-        let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());}catch{throw Error(tr('plainFile'));}
-        let rows;try{rows=window.CutStudioSrt.parsePlain(raw,oldFps,format);}catch{throw Error(tr('plainInvalid'));}
-        if(project()!==old||old.fps!==oldFps||revision()!==oldRevision){notify(tr('changed'),true);return;}
-        if(!insert(old.id,rows,tr('title')))throw Error(tr('noRoom'));
-        notify(tr('plainImported'));
+        const result=await importPlainFile(f,plainContext,insert,window.CutStudioSrt.parsePlain,tr('title'));
+        notify(tr(result),result!=='plainImported');
       }catch(e){notify(e.message,true);}
       finally{plainPending=false;plainLoad.disabled=false;}
     });
@@ -134,5 +147,5 @@ window.CutStudioCaptions=(()=>{
       setTimeout(()=>URL.revokeObjectURL(uri),5000);notify(tr('exported'));
     });
   }
-  return Object.freeze({mount});
+  return Object.freeze({mount,importPlainFile});
 })();
