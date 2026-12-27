@@ -577,3 +577,14 @@
 .tl-clip.tl-keyboard-only:focus-visible{outline:2px solid #ffd47f;outline-offset:2px}
 #timeline-zoom-mode{white-space:nowrap;color:var(--muted);font-size:10px}
 .timeline-overview .tl-line{cursor:default}.timeline-overview .tl-ruler .tl-line{cursor:crosshair}
+
+/* Explicit persisted selection groups. */
+#clip-groups-dialog{width:min(610px,calc(100vw - 24px));max-height:90dvh;background:#1e1f27;color:var(--text);border:1px solid #4b465b;border-radius:14px;padding:0;box-shadow:0 22px 75px #09050d99}
+#clip-groups-dialog::backdrop{background:#08090cb3;backdrop-filter:blur(3px)}
+.clip-groups-body{padding:14px 17px 16px;display:grid;gap:10px}
+.clip-groups-body fieldset{min-width:0;border:1px solid #4a445d;border-radius:6px}
+.clip-groups-body>label{display:grid;gap:4px}
+.clip-groups-body select{width:100%;min-height:32px;border:1px solid #4a445d;border-radius:6px;background:#181a23;color:var(--text)}
+#clip-groups-status{color:#ffbcbc}
+#clip-groups-status:empty,#clip-groups-preview:empty{display:none}
+.tl-clip[data-clip-group]{outline:1px dashed #b5a0ff;outline-offset:-2px}

@@ -89,7 +89,7 @@ test('wiring is one old snapshot/mutate route, no new native schema or direct wr
  const editor=fs.readFileSync(path.join(__dirname,'../static/editor.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../static/index.html'),'utf8'),server=fs.readFileSync(path.join(__dirname,'../server.py'),'utf8');
  const block=editor.slice(editor.indexOf('window.CutStudioClipBatchMove?.mount('),editor.indexOf('window.CutStudioPrecisionEdit?.mount('));
  assert.equal((block.match(/\bmutate\(/g)||[]).length,1);assert.match(block,/c\.start=patches\.get\(c\.id\)\.start/);
- assert.match(editor,/function mutate\(step\) \{ remember\(\); step\(\); cleanupMedia\(\); renderAll\(\); \}/);
+ assert.match(editor,/function mutate\(step\) \{\s*if\(project\.version===groups\?\.VERSION\)return mutateGrouped\(step\);\s*remember\(\); step\(\); cleanupMedia\(\); renderAll\(\);\s*\}/);
  assert.match(editor,/function snapshot\(\) \{ return clone\(\{project,selected,activeTrack\}\); \}/);
- assert.match(html,/<script defer src="\/clip-batch-move\.js"><\/script>/);assert.match(server,/'av-link\.js','clip-batch-move\.js','ase-swatches\.js'/);
+ assert.match(html,/<script defer src="\/clip-batch-move\.js"><\/script>/);assert.match(server,/'av-link\.js','clip-groups\.js','clip-batch-move\.js','ase-swatches\.js'/);
 });

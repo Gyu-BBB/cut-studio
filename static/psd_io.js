@@ -16,7 +16,7 @@
       png:'The embedded PSD composite could not be read. Save with Maximize Compatibility in Photoshop.',
     },
   };
-  function mount({notify,getCanvas,addAssets,getProjectId}){
+  function mount({notify,getCanvas,addAssets,getContext}){
     const toolbar=document.querySelector('.media-toolbar'), viewer=document.querySelector('.viewer-panel .panel-head');
     if(!toolbar||!viewer||document.querySelector('#psd-import-button'))return;
     const input=document.createElement('input');input.type='file';input.accept='.psd,.psb,image/vnd.adobe.photoshop';input.hidden=true;
@@ -38,19 +38,25 @@
     input.addEventListener('change',async()=>{
       const file=input.files?.[0];input.value='';
       if(!file||busy)return;
-      busy=true;refresh();notify(text().wait);
+      const ctx=getContext?.(),boundary=window.CutStudioPSDLayers;
+      if(!boundary?.positionedContextAllowed(ctx)){notify(document.documentElement.lang==='en'?'Save an ordinary project copy before importing PSD/PSB.':'PSD/PSB를 가져오기 전에 일반 프로젝트 사본을 저장하세요.',true);return;}
+      if(!window.CutStudioPSDReport.confirmPublicationInspection())return;
+      const warn=registered=>{
+        window.CutStudioPSDReport.markPublicationInspection();
+        notify(document.documentElement.lang==='en'?(registered?'PSD/PSB media was registered but not applied. Inspect registered media and project before retrying.':'PSD/PSB publication may be incomplete or already done. Inspect registered media and project before retrying.'):(registered?'PSD/PSB 미디어는 등록됐지만 적용되지 않았습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요.':'PSD/PSB 미디어 등록이 불완전하거나 이미 끝났을 수 있습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요.'),true);
+      };
+      let registered=false;busy=true;refresh();notify(text().wait);
       try{
-        const project=getProjectId?.();
-        const same=()=>getProjectId?.()===project;
+        const same=()=>boundary.samePositionedContext(ctx,getContext?.());
         if(await window.CutStudioPSDReport.psbHeaderBlocked(file)){notify(text().cancelled);return;}
         if(!same()){notify(text().changed,true);return;}
         if(file.size>maxSize){notify(text().large,true);return;}
         const r=await window.CutStudioPSDReport.request(file,'composite',16,same);
         if(!r){notify(text().cancelled);return;}
-        if(r.mode==='changed'||!same()){notify(text().changed,true);return;}
-        if(!r.asset)throw new Error(text().error);
-        addAssets([r.asset]);notify(text().loaded);
-      }catch(e){fail(e);}finally{busy=false;refresh();}
+        registered=r.mode!=='changed';
+        if(r.mode==='changed'||!same()){if(registered)warn(true);else notify(text().changed,true);return;}
+        if(!r.asset||addAssets([r.asset])!==true){warn(registered);return;}notify(text().loaded);
+      }catch(e){if(registered||e?.positionedPublication==='uncertain')warn(registered);else fail(e);}finally{busy=false;refresh();}
     });
     output.addEventListener('click',async()=>{
       const canvas=getCanvas();

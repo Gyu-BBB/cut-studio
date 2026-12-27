@@ -20,8 +20,10 @@ test('preapproval stale/cancel never enters confirmed transport, valid receipt d
 });
 test('localized session inspection gate and registered-unapplied paths remain explicit in mounted source',()=>{
  const source=fs.readFileSync(path.join(__dirname,'../static/psd_layers.js'),'utf8');
- assert.match(source,/positionedInspectionRequired=true;notify\(positionedWarning\(kind\),true\)/);
- assert.match(source,/positionedInspectionRequired\)\{\s*if\(!window\.confirm/);
+ assert.match(source,/markPublicationInspection\(\);notify\(positionedWarning\(kind\),true\)/);
+ assert.match(source,/confirmPublicationInspection\(\)/);
+ const report=fs.readFileSync(path.join(__dirname,'../static/psd-report.js'),'utf8');
+ assert.match(report,/if\(!inspectionRequired\)return true;\s*if\(!window\.confirm/);
  assert.match(source,/if\(positionedRegistered\)warnPositioned\('registered'\);else notify\(label\(\)\.switched/);
  assert.match(source,/if\(positionedRegistered\)warnPositioned\('registered'\);else notify\(label\(\)\.room/);
  assert.match(source,/positionedPublication==='uncertain'/);

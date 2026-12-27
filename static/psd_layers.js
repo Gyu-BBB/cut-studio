@@ -13,6 +13,14 @@
     fail:'Pixel-layer import failed. Use an 8-bit RGB document with normal raster layers, or import the PSD composite.',
     switched:'The active project changed; the layers were not inserted in this timeline.'
   }};
+  // Exact v2/stray-group exclusion before any publishing layer import.
+  // Schema, load generation, revision and object identity are all bound to
+  // this preview; the same check is used before consent and after response.
+  const positionedContextAllowed=c=>!!c&&c.projectVersion===1&&c.hasClipGroups===false&&
+    Number.isSafeInteger(c.projectRevision)&&Number.isSafeInteger(c.projectGeneration)&&
+    !!c.projectRef&&typeof c.projectRef==='object'&&c.projectRef.id===c.id;
+  const samePositionedContext=(before,now)=>positionedContextAllowed(before)&&positionedContextAllowed(now)&&
+    now.id===before.id&&now.projectRef===before.projectRef&&now.projectRevision===before.projectRevision&&now.projectGeneration===before.projectGeneration;
   function mount({notify,getContext,getProject,getSelectedClip,addLayers,addComposite}){
     const toolbar=document.querySelector('.media-toolbar');
     if(!toolbar||document.getElementById('psd-layers-button'))return;
@@ -79,9 +87,9 @@
     const positionedInput=document.createElement('input');positionedInput.type='file';positionedInput.accept=input.accept;positionedInput.hidden=true;positionedInput.id='psd-positioned-mask-input';
     const en=()=>document.documentElement.lang==='en';
     const label=()=>words[en()?'en':'ko'];
-    let busy=false,positionedInspectionRequired=false;
-    const positionedWarning=kind=>kind==='registered'?(en()?'PSB media was registered but not applied to this timeline. Inspect registered media and the project before retrying. Do not delete files to retry.':'PSB 미디어는 등록됐지만 이 타임라인에는 적용되지 않았습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요. 재시도를 위해 파일을 삭제하지 마세요.'):(en()?'PSB media publication may be incomplete or already done. Inspect registered media and the project before retrying. Do not delete files to retry.':'PSB 미디어 등록이 불완전하거나 이미 끝났을 수 있습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요. 재시도를 위해 파일을 삭제하지 마세요.');
-    const warnPositioned=kind=>{positionedInspectionRequired=true;notify(positionedWarning(kind),true);};
+    let busy=false;
+    const positionedWarning=kind=>kind==='registered'?(en()?'PSD/PSB media was registered but not applied to this timeline. Inspect registered media and the project before retrying. Do not delete files to retry.':'PSD/PSB 미디어는 등록됐지만 이 타임라인에는 적용되지 않았습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요. 재시도를 위해 파일을 삭제하지 마세요.'):(en()?'PSD/PSB media publication may be incomplete or already done. Inspect registered media and the project before retrying. Do not delete files to retry.':'PSD/PSB 미디어 등록이 불완전하거나 이미 끝났을 수 있습니다. 재시도 전에 등록 미디어와 프로젝트를 확인하세요. 재시도를 위해 파일을 삭제하지 마세요.');
+    const warnPositioned=kind=>{window.CutStudioPSDReport.markPublicationInspection();notify(positionedWarning(kind),true);};
     const refresh=()=>{b.textContent=label().open;b.title=label().help;b.disabled=maskButton.disabled=psbButton.disabled=blendButton.disabled=folderButton.disabled=rgb16Button.disabled=sourceButton.disabled=sourceProof.disabled=edit16.disabled=floatProof.disabled=floatEdit.disabled=combinedButton.disabled=normalButton.disabled=nestedButton.disabled=standardNestedButton.disabled=hiddenNestedButton.disabled=psbNestedButton.disabled=ordinaryButton.disabled=psbOrdinaryButton.disabled=psbBottomButton.disabled=ordinaryHiddenButton.disabled=smartExactButton.disabled=smartExactExport.disabled=positionedButton.disabled=positionedPsbButton.disabled=invertButton.disabled=smartButton.disabled=vectorMaskButton.disabled=titleCopyButton.disabled=styledTitleButton.disabled=busy;
       rgb16Button.textContent=en()?'Import PSD 16-bit as 8-bit layers':'PSD 16비트 → 8비트 레이어 가져오기';
       positionedPsbButton.textContent=en()?'Import exact positioned PSB mask':'정밀 위치 지정 PSB 마스크 가져오기';
@@ -342,11 +350,11 @@
     async function selected(picker,mode,includeHidden=false,standardLayerOrder=false){
       const file=picker.files?.[0];picker.value='';
       if(!file||busy)return;
-      if(mode==='psb-positioned-mask'&&positionedInspectionRequired){
-        if(!window.confirm(en()?'Have you inspected the registered media and project and confirmed that a new import is safe? If unsure, cancel.':'등록 미디어와 프로젝트를 확인했고 새 가져오기가 안전함을 확인하셨나요? 확실하지 않으면 취소하세요.'))return;
-        positionedInspectionRequired=false;
-      }
       const ctx=getContext();
+      if(!positionedContextAllowed(ctx)){
+        notify(en()?'Save an ordinary project copy before importing PSD/PSB layers.':'PSD/PSB 레이어를 가져오기 전에 일반 프로젝트 사본을 저장하세요.',true);return;
+      }
+      if(!window.CutStudioPSDReport.confirmPublicationInspection())return;
       if(mode==='psb-positioned-mask'&&ctx.assets){notify(en()?'Use a blank project without other registered assets.':'다른 등록 미디어가 없는 빈 프로젝트를 사용해 주세요.',true);return;}
       if(['blend-pair','folder-children','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','psb-layers','rgb16-copy','masked-blend','normal-matte','positioned-mask','psb-positioned-mask','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy','styled-title-copy'].includes(mode)&&ctx.clips){notify(en()?'Open an empty timeline first.':'먼저 빈 타임라인을 열어 주세요.',true);return;}
       if(mode==='styled-title-copy'&&ctx.stillWorkingColor){notify(label().fail,true);return;}
@@ -361,6 +369,7 @@
       busy=true;refresh();notify(label().wait);let positionedRegistered=false;
       try{
         const same=()=>{const now=getContext();return now.id===ctx.id&&
+          samePositionedContext(ctx,now)&&
           (mode==='layers'||now.width===ctx.width&&now.height===ctx.height)&&(mode!=='invert-adjustment'||!now.hasAdjustment&&now.tracks<=14)&&
           (!['vector-rectangle','visible-title-copy','styled-title-copy','normal-matte','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','positioned-mask','psb-positioned-mask'].includes(mode)||!now.hasAdjustment)&&
           (!['normal-matte','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','positioned-mask','psb-positioned-mask','styled-title-copy'].includes(mode)||!now.stillWorkingColor)&&(!['nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','positioned-mask','psb-positioned-mask'].includes(mode)||!now.hasPsdRaster)&&(mode!=='folder-children'||!now.hasNestedPsd&&!now.hasOrdinaryExactPsd&&!now.hasPositionedMask)&&
@@ -368,10 +377,10 @@
           (!['blend-pair','folder-children','nested-folders','psb-nested-folders','ordinary-exact','psb-ordinary-exact','psb-ordinary-bottom-first','psb-layers','rgb16-copy','masked-blend','normal-matte','positioned-mask','psb-positioned-mask','invert-adjustment','smart-raster','smart-exact','vector-rectangle','visible-title-copy','styled-title-copy'].includes(mode)||!now.clips);};
         const r=await window.CutStudioPSDReport.request(file,mode,room,same,ctx,includeHidden,standardLayerOrder);
         if(!r){notify(label().cancelled);return;}
-        positionedRegistered=mode==='psb-positioned-mask'&&r.mode===mode;
+        positionedRegistered=r.mode!=='changed';
         if(r.mode==='changed'||!same()){if(positionedRegistered)warnPositioned('registered');else notify(label().switched,true);return;}
         if(r.mode==='composite'&&r.asset){
-          if(addComposite?.(r.asset,ctx.id)!==true){notify(label().room,true);return;}
+          if(addComposite?.(r.asset,ctx.id)!==true){warnPositioned('registered');return;}
           const done=document.documentElement.lang==='en'?'The flattened PSD was added to Media.':'PSD 합성 이미지를 미디어에 넣었어요.';
           notify(done);return;
         }
@@ -379,7 +388,7 @@
         if(!Array.isArray(layers)||!layers.length)throw Error(label().fail);
         if(addLayers(layers,ctx.id,mode==='psb-positioned-mask'?'positioned-mask':mode==='psb-nested-folders'?'nested-folders':['psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)?'ordinary-exact':mode,includeHidden)===false){if(positionedRegistered)warnPositioned('registered');else notify(label().room,true);return;}
         notify(['visible-title-copy','styled-title-copy'].includes(mode)?(en()?'Original raster and hidden editable native title copy imported.':'원본 래스터와 숨겨진 편집 제목 사본을 가져왔어요.'):mode==='vector-rectangle'?(en()?'Editable vector rectangle imported.':'편집 가능한 벡터 사각형을 가져왔어요.'):mode==='masked-layers'?(en()?'PSD layer and separate alpha matte imported.':'PSD 레이어와 분리된 알파 매트를 가져왔어요.'):label().done);
-      }catch(e){if(mode==='psb-positioned-mask'&&(positionedRegistered||e?.positionedPublication==='uncertain'))warnPositioned(positionedRegistered?'registered':'uncertain');else{const message=String(e?.message||'');notify(document.documentElement.lang==='en'&&message?message:label().fail,true);}}
+      }catch(e){if(positionedRegistered||e?.positionedPublication==='uncertain')warnPositioned(positionedRegistered?'registered':'uncertain');else{const message=String(e?.message||'');notify(document.documentElement.lang==='en'&&message?message:label().fail,true);}}
       finally{busy=false;refresh();}
     }
     input.addEventListener('change',()=>selected(input,'layers'));
@@ -420,5 +429,5 @@
     new MutationObserver(refresh).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
     refresh();
   }
-  window.CutStudioPSDLayers={mount};
+  window.CutStudioPSDLayers={mount,positionedContextAllowed,samePositionedContext};
 })();

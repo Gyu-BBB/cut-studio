@@ -248,7 +248,14 @@
       try{d.showModal();}catch(e){d.remove();resolve('cancel');}
     });
   }
-  function positionedPublicationUncertain(){const e=Error('Positioned PSB publication uncertain');e.positionedPublication='uncertain';return e;}
+  let inspectionRequired=false;
+  function markPublicationInspection(){inspectionRequired=true;}
+  function confirmPublicationInspection(){
+    if(!inspectionRequired)return true;
+    if(!window.confirm(document.documentElement.lang==='en'?'Have you inspected the registered media and project and confirmed that a new import is safe? If unsure, cancel.':'등록 미디어와 프로젝트를 확인했고 새 가져오기가 안전함을 확인하셨나요? 확실하지 않으면 취소하세요.'))return false;
+    inspectionRequired=false;return true;
+  }
+  function positionedPublicationUncertain(message='PSD/PSB publication uncertain'){const e=Error(message);e.positionedPublication='uncertain';markPublicationInspection();return e;}
   async function request(file, mode, capacity, beforeApply, geometry, includeHidden=false, standardLayerOrder=false){
     let consent=false,vectorDigest=null,blendDigest=null,styledPreview=null,psbOrdinaryCount=null;
     while(true){
@@ -264,16 +271,16 @@
         headers['X-PSD-Project-Fps']=String(geometry?.fps);
       }
       if(consent){headers['X-PSD-Confirm-Loss']='1';if(mode==='vector-rectangle')headers['X-PSD-Vector-Digest']=vectorDigest;if(mode==='visible-title-copy')headers['X-PSD-Title-Digest']=vectorDigest;if(mode==='styled-title-copy')headers['X-PSD-Styled-Title-Digest']=vectorDigest;if(mode==='blend-pair'&&blendDigest)headers['X-PSD-Blend-Digest']=blendDigest;if(mode==='normal-matte')headers['X-PSD-Normal-Matte-Digest']=blendDigest;if(mode==='nested-folders')headers['X-PSD-Nested-Folder-Digest']=blendDigest;if(mode==='psb-nested-folders')headers['X-PSB-Nested-Folder-Digest']=blendDigest;if(mode==='ordinary-exact')headers['X-PSD-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-exact')headers['X-PSB-Ordinary-Exact-Digest']=blendDigest;if(mode==='psb-ordinary-bottom-first')headers['X-PSB-Ordinary-Bottom-First-Digest']=blendDigest;if(mode==='smart-exact')headers['X-PSD-Smart-Exact-Digest']=blendDigest;if(mode==='positioned-mask')headers['X-PSD-Positioned-Mask-Digest']=blendDigest;if(mode==='psb-positioned-mask')headers['X-PSB-Positioned-Mask-Digest']=blendDigest;}
-      let result;try{result=await fetch(mode==='styled-title-copy'?'/api/psd/styled-title-copy':mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='psb-ordinary-exact'?'/api/psb/ordinary-exact':mode==='psb-ordinary-bottom-first'?'/api/psb/ordinary-bottom-first':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='psb-positioned-mask'?'/api/psb/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});}catch(e){if(mode==='psb-positioned-mask'&&consent)throw positionedPublicationUncertain();throw e;}
+      let result;try{result=await fetch(mode==='styled-title-copy'?'/api/psd/styled-title-copy':mode==='visible-title-copy'?'/api/psd/visible-title-copy':mode==='vector-rectangle'?'/api/psd/vector-rectangle':mode==='smart-raster'?'/api/psd/smart-raster':mode==='smart-exact'?'/api/psd/smart-exact':mode==='invert-adjustment'?'/api/psd/invert':mode==='rgb16-copy'?'/api/psd/rgb16-copy':mode==='psb-layers'?'/api/psb/editable-layers':mode==='folder-children'?'/api/psd/folder-children':mode==='nested-folders'?'/api/psd/nested-folders':mode==='psb-nested-folders'?'/api/psb/nested-folders':mode==='ordinary-exact'?'/api/psd/ordinary-exact':mode==='psb-ordinary-exact'?'/api/psb/ordinary-exact':mode==='psb-ordinary-bottom-first'?'/api/psb/ordinary-bottom-first':mode==='blend-pair'?'/api/psd/blend-pair':mode==='masked-blend'?'/api/psd/masked-blend':mode==='normal-matte'?'/api/psd/normal-matte':mode==='positioned-mask'?'/api/psd/positioned-mask':mode==='psb-positioned-mask'?'/api/psb/positioned-mask':mode==='masked-layers'?'/api/psd/masked-layers':mode==='layers'?'/api/psd/layers':'/api/psd/import',{method:'POST',headers,body:file});}catch(e){throw positionedPublicationUncertain();}
       const body=await result.json().catch(()=>({}));
-      if(mode==='psb-positioned-mask'&&(body?.publicationUncertain===true||
-        consent&&!result.ok&&!(result.status===422&&body?.publicationUncertain===false)))throw positionedPublicationUncertain();
+      if(body?.publicationUncertain===true||consent&&!result.ok&&!(result.status===422&&body?.publicationUncertain===false)||result.status>=500)throw positionedPublicationUncertain();
       if(result.ok){
+        if(!body||typeof body!=='object'||(!body.asset&&!Array.isArray(body.layers)))throw positionedPublicationUncertain();
         if(mode==='psb-positioned-mask'&&(!consent||result.status!==201||body?.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==1||!body.layers[0]?.matteAsset))throw positionedPublicationUncertain();
-        if(['psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)&&(!consent||result.status!==201||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==psbOrdinaryCount||body.layers.length<3||body.layers.length>5||body.layers.some(l=>l?.visible!==true||l?.psdRaster?.ordinaryExact!==true)))throw Error('Invalid ordinary PSB conversion');
+        if(['psb-ordinary-exact','psb-ordinary-bottom-first'].includes(mode)&&(!consent||result.status!==201||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==psbOrdinaryCount||body.layers.length<3||body.layers.length>5||body.layers.some(l=>l?.visible!==true||l?.psdRaster?.ordinaryExact!==true)))throw positionedPublicationUncertain('Invalid ordinary PSB conversion');
         if(mode==="styled-title-copy"&&(!consent||body.mode!==mode||!Array.isArray(body.layers)||body.layers.length!==1||
             !validStyledTitle(body.layers[0]?.nativeStyledTitle)||!styledPreview||
-            Object.keys(styledPreview).some(k=>styledPreview[k]!==body.layers[0].nativeStyledTitle[k])))throw Error("Invalid styled title conversion");
+            Object.keys(styledPreview).some(k=>styledPreview[k]!==body.layers[0].nativeStyledTitle[k])))throw positionedPublicationUncertain("Invalid styled title conversion");
         return {mode,...body};
       }
       if(!consent&&body.report&&Array.isArray(body.report.issues)){
@@ -320,5 +327,5 @@
     await dialog(body.report,'composite');
     return true;
   }
-  window.CutStudioPSDReport={request,psbHeaderBlocked,validStyledTitle};
+  window.CutStudioPSDReport={request,psbHeaderBlocked,validStyledTitle,markPublicationInspection,confirmPublicationInspection};
 })();

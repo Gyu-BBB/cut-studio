@@ -69,20 +69,20 @@
       afterFrame:r.start+delta,start:(r.start+delta)/fps,linkedAdded:!ids.includes(r.c.id)}))};
   }
   const words={
-    ko:{title:'여러 클립 이동',close:'닫기',note:'두 개 이상을 선택하고 이동할 정수 프레임을 입력하세요. 영상·오디오 링크는 함께 이동합니다. 트랙·길이·소스는 그대로이며, 하나라도 실패하면 아무 클립도 이동하지 않습니다.',
-      select:'이동할 클립',offset:'이동량 (정수 프레임, 음수 = 왼쪽)',apply:'모두 이동',before:'이전',after:'이후',added:'링크로 자동 포함',
+    ko:{title:'여러 클립 이동',close:'닫기',note:'두 개 이상 또는 그룹 멤버 하나를 선택하고 이동할 정수 프레임을 입력하세요. 영상·오디오 링크는 함께 이동합니다. 트랙·길이·소스는 그대로이며, 하나라도 실패하면 아무 클립도 이동하지 않습니다.',
+      select:'이동할 클립',offset:'이동량 (정수 프레임, 음수 = 왼쪽)',apply:'모두 이동',before:'이전',after:'이후',added:'링크로 자동 포함',groupAdded:'그룹으로 자동 포함',
       empty:'두 개 이상의 클립이 필요해요.',stale:'프로젝트가 바뀌었어요. 창을 닫고 다시 열어 주세요.',done:'선택한 클립을 함께 이동했어요. 한 번에 실행 취소할 수 있어요.',
       selection:'서로 다른 클립 두 개 이상을 선택하세요.',locked:'잠긴 트랙의 클립이 포함되어 있어요.',geometry:'클립이 프레임 경계에 맞지 않거나 시퀀스 범위를 벗어나요.',
       offsetError:'0이 아닌 정수 프레임을 입력하세요.',link:'영상·오디오 링크가 일치하지 않아요.',special:'캡션·PSD·멀티캠·마스크 합성 등 특수 트랙/클립은 아직 지원하지 않아요.',
       transition:'전환 또는 크로스페이드가 연결된 클립은 이동하지 않아요.',overlap:'같은 트랙의 클립과 겹쳐 이동하지 않았어요.'},
-    en:{title:'Move multiple clips',close:'Close',note:'Select at least two clips and enter a whole-frame offset. Linked video and audio move together. Tracks, durations and sources stay unchanged; if any clip fails, nothing moves.',
-      select:'Clips to move',offset:'Offset (whole frames, negative = left)',apply:'Move all',before:'Before',after:'After',added:'Linked peer included',
+    en:{title:'Move multiple clips',close:'Close',note:'Select at least two clips or one group member and enter a whole-frame offset. Linked video and audio move together. Tracks, durations and sources stay unchanged; if any clip fails, nothing moves.',
+      select:'Clips to move',offset:'Offset (whole frames, negative = left)',apply:'Move all',before:'Before',after:'After',added:'Linked peer included',groupAdded:'Group member included',
       empty:'At least two clips are required.',stale:'The project changed. Close and reopen this dialog.',done:'Selected clips moved together. One Undo reverses the move.',
       selection:'Select at least two distinct clips.',locked:'A clip is on a locked track.',geometry:'Clip timing is off-frame or exceeds the sequence bounds.',
       offsetError:'Enter a nonzero whole-frame offset.',link:'Linked video and audio do not match.',special:'Special tracks/clips such as captions, PSD, multicam or track mattes are not supported yet.',
       transition:'Clips connected by a transition or crossfade cannot be moved.',overlap:'A clip overlaps another on the same track. Nothing moved.'}
   };
-  function mount({getProject,getSelection,getRevision,label,stop,busy,apply,notify,maxTime,language}){
+  function mount({getProject,getSelection,getRevision,label,stop,busy,apply,notify,maxTime,language,planSelection=null}){
     const launch=document.getElementById('clip-batch-move');
     if(!launch)return;
     const text=()=>words[language()==='en-US'?'en':'ko'];
@@ -109,7 +109,8 @@
       const p=getProject();
       if(!session||p!==session.project||getRevision()!==session.revision||busy())return {p,result:{error:'stale'}};
       const ids=[...checks].filter(([,box])=>box.checked).map(([id])=>id);
-      return {p,result:plan({clips:p.clips,tracks:p.tracks,ids,delta:offset.valueAsNumber,fps:p.fps,maxFrame:maxTime*p.fps})};
+      const args={clips:p.clips,tracks:p.tracks,ids,delta:offset.valueAsNumber,fps:p.fps,maxFrame:maxTime*p.fps};
+      return {p,result:planSelection?planSelection(p,ids,args.delta,args.maxFrame):plan(args)};
     };
     function refresh(){
       if(!dialog.open)return;
@@ -121,7 +122,7 @@
       for(const change of result.changes||[]){
         const c=p.clips.find(c=>c.id===change.id),part=node('section',preview);
         node('strong',part,label(c)+' · '+(p.tracks.find(t=>t.id===c.trackId)?.name||''));
-        node('div',part,w.before+' '+change.beforeFrame+' → '+w.after+' '+change.afterFrame+(change.linkedAdded?' · '+w.added:''));
+        node('div',part,w.before+' '+change.beforeFrame+' → '+w.after+' '+change.afterFrame+(change.groupAdded?' · '+w.groupAdded:change.linkedAdded?' · '+w.added:''));
       }
     }
     function relabel(){

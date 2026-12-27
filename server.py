@@ -30,6 +30,7 @@ import premiere_cut_import, premiere_cut_export
 import effect_packages, exchange, exchange_preflight, otio_export, otio_import, edl, fcpxml_import, fcpxml_export, psd_io, psd_layers, psd_export_layers, mask_tracking, mask_frame_edits, lut_library, audio_wave, multicam_sync, visual_presets, audio_fx
 from transitions import normalize_transition, active_transition, wrap_transition, SPATIAL, has_lower_visual, wrap_spatial_transition, MATCH, MATCH_WARN, MATCH_OUTPUT, MATCH_MAX_PIXELS, MATCH_BUDGET, motion_match_supported, wrap_motion_match
 import fractional_project, curve_audio, png_sequence, image_sequence_import, webm_clock, native_aac_clock, native_wav_clock
+import clip_groups
 import nested_preview, nested_project_store, rgb_video_adjustment, layer_style_output, layer_shadow, multicam_group, linked_source, clone_stamp, project_package, project_migration, brush_strokes, vector_shapes, region_fill, fill_layers, adjustment_layers
 import audio_crossfade, clip_retime, graphic_blend, mosaic_effect, highlight_glow, lens_warp, noise_grain, photo_filters, mask_compound
 import hardware_diagnostics, encode_policy, loudness_export, export_bitrate, output_cadence, output_size
@@ -68,7 +69,7 @@ import aaf_export
 import aaf_relink
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, VIGNETTE, SUPPORTED_EFFECTS, effect_findings
 
-UI_ASSETS = {'render-queue.js','timeline-view-zoom.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','marker-range.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-batch-move.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'render-queue.js','timeline-view-zoom.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','marker-range.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-groups.js','clip-batch-move.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.flac':'audio/flac','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
@@ -153,7 +154,7 @@ def draft_save(payload):
     if not isinstance(payload,dict):raise ValueError('복구 사본을 읽지 못했어요.')
     writer=cleanid(payload.get('writer'))
     if not writer or not re.fullmatch('[0-9a-f]{32}',writer):raise ValueError('복구 사본을 읽지 못했어요.')
-    d=validate(payload.get('project'))
+    d=validate(payload.get('project'),allow_clip_groups=True)
     path=RECOVERY/(writer+'-'+d['id']+'.json')
     with DRAFT_LOCK:
         if not path.exists() and sum(1 for _ in RECOVERY.glob('*.json'))>=100:
@@ -402,7 +403,7 @@ def inspect_project(p):
             missing.append({k:a.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
         except (OSError,ValueError,KeyError,TypeError):
             issues.append({'kind':'media-damaged','name':slug(a.get('name'),'미디어'),'block':True})
-    if p.get('version')!=1:
+    if p.get('version')!=1 and not (p.get('version')==clip_groups.VERSION and type(p.get(clip_groups.KEY)) is list):
         issues.append({'kind':'format','name':slug(p.get('name')),'block':True})
     for c in p.get('clips',[]):
         if not isinstance(c,dict):continue
@@ -426,6 +427,7 @@ def inspect_project(p):
 def relink_copy(q):
     if not isinstance(q,dict) or not isinstance(q.get('mapping'),dict):raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
     p=project_for_relink(q.get('id'))
+    if p.get('version')==clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
     report=inspect_project(p)
     if any(x['block'] for x in report['issues']) or (report['issues'] and q.get('allowOmissions') is not True):
         raise ValueError('열기 전 검수에서 빠진 항목을 확인하세요.')
@@ -980,13 +982,19 @@ def browser_video_preview_args(video, audio, width, height, timing_args, *, thre
                     '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
 
 
-def validate(d, *, isolated_assets=None):
+def validate(d, *, isolated_assets=None, allow_clip_groups=False):
     from mask_extent_workbench import reject_ordinary
     reject_ordinary(d)
     if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:
         raise ValueError('분수 프레임 속도의 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
     nested_project_store.reject(d)
-    if not isinstance(d,dict) or d.get('version')!=1:raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
+    group_version=isinstance(d,dict) and type(d.get('version')) is int and d['version']==clip_groups.VERSION
+    if group_version:
+        if not allow_clip_groups:raise ValueError(clip_groups.UNSUPPORTED)
+        if type(d.get(clip_groups.KEY)) is not list:raise ValueError(clip_groups.INVALID)
+        clip_groups.raw_scope(d)
+    elif not isinstance(d,dict) or d.get('version')!=1 or clip_groups.KEY in d:
+        raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
     if frame not in {(2560,1440),(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
         raise ValueError('이 프로젝트의 출력 해상도는 지원하지 않아요.')
@@ -1238,6 +1246,9 @@ def validate(d, *, isolated_assets=None):
     result={'version':1,'id':cleanid(d.get('id')) or uuid.uuid4().hex,'name':slug(d.get('name')),
             'width':frame[0],'height':frame[1],'fps':fps,'tracks':list(tracks.values()),
             'assets':list(assets.values()),'clips':list(clips.values()),'markers':list(markers.values()),'exportRange':bounds}
+    if group_version:
+        result['version']=clip_groups.VERSION
+        result[clip_groups.KEY]=clip_groups.normalize(d[clip_groups.KEY],result['clips'],result['tracks'],fps,raw_clips=raw_clips)
     if 'projectMetadata' in d:
         authored=project_authored_metadata.normalize(d['projectMetadata'])
         if authored:result['projectMetadata']=authored
@@ -1272,6 +1283,7 @@ def validate(d, *, isolated_assets=None):
         notes=project_notes.normalize(d['projectNotes'],fps)
         if notes:result['projectNotes']=notes
     vignette_project_scope(result)
+    if group_version:clip_groups.authored_safe(d,result)
     return result
 
 def seed():
@@ -2763,7 +2775,7 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/api/recovery/'):
                 path=draft_path(route.rsplit('/',1)[-1])
                 with DRAFT_LOCK: d=load(path)
-                return self.payload(200,{'project':validate(d['project'])})
+                return self.payload(200,{'project':validate(d['project'],allow_clip_groups=True)})
             if route.startswith('/api/relink/'):
                 p=project_for_relink(route.rsplit('/',1)[-1])
                 return self.payload(200,inspect_project(p))
@@ -2776,10 +2788,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
                 if report['issues'] and 'recover_copy' not in parse_qs(pieces.query):
                     return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
-                d=validate(p)
+                d=validate(p,allow_clip_groups=True)
                 if report['issues']:
                     d['id']=uuid.uuid4().hex
-                return self.payload(200,{'project':d})
+                info={'project':d}
+                if d.get('version')==clip_groups.VERSION and not report['issues']:info['groupRevision']=clip_groups.revision(p)
+                return self.payload(200,info)
             if route.startswith('/media/'):
                 _,path=read_asset(route.split('/')[-1]);return self.file(path)
             if route=='/api/lut-library':
@@ -3114,6 +3128,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     check=lambda p:project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
                     raw=used_package.decode(self.data(used_package.MAX_BODY))
+                    candidate=raw if self.path.endswith('/used-preview') else raw.get('project') if isinstance(raw,dict) else None
+                    if isinstance(candidate,dict) and (candidate.get('version')==clip_groups.VERSION or clip_groups.KEY in candidate):raise ValueError(clip_groups.UNSUPPORTED)
                     if self.path.endswith('/used-preview'):
                         return self.payload(200,used_package.preview(raw,MEDIA,validate,check))
                     with tempfile.TemporaryDirectory(prefix='.package-used-',dir=DATA) as temp:
@@ -3124,7 +3140,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ('/api/package/export','/api/package/export-rgb16','/api/package/export-hdr10','/api/package/import'):
                 if not PACKAGE_LOCK.acquire(blocking=False):raise ValueError('다른 패키지 작업이 진행 중이에요.')
                 try:
-                    check=lambda p:project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
+                    def check(p):
+                        if isinstance(p,dict) and (p.get('version')==clip_groups.VERSION or clip_groups.KEY in p):raise ValueError(clip_groups.UNSUPPORTED)
+                        return project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
                     with tempfile.TemporaryDirectory(prefix='.package-',dir=DATA) as temp:
                         stage=Path(temp)
                         target=stage/'Cut Studio 프로젝트.zip'
@@ -3839,6 +3857,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/nested-native/save':
                 request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
                 return self.payload(200,nested_project_store.save(PROJECTS,request,validate,read_asset,write_json))
+            if self.path=='/api/clip-groups/ordinary-copy':
+                request=json.loads(self.data(2*1024**2))
+                if type(request) is not dict or set(request)!={'project','acknowledged'} or request['acknowledged'] is not True:
+                    raise ValueError(clip_groups.UNSUPPORTED)
+                d=validate(request['project'],allow_clip_groups=True)
+                if d.get('version')!=clip_groups.VERSION or d[clip_groups.KEY]:raise ValueError(clip_groups.UNSUPPORTED)
+                ordinary_request={**d,'version':1};del ordinary_request[clip_groups.KEY]
+                ordinary=validate(ordinary_request)
+                if json.dumps(ordinary,sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False)!=json.dumps(ordinary_request,sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False):
+                    raise ValueError(clip_groups.INVALID)
+                with nested_project_store.LOCK:
+                    copy=project_migration.make_copy(ordinary,PROJECTS,write_json)
+                return self.payload(201,{'project':copy})
             if self.path in ('/api/save','/api/render','/api/render-range','/api/nested-native/render'):
                 if self.path=='/api/nested-native/render':
                     selector=nested_preview.read_request(self.data(4096))
@@ -3848,14 +3879,23 @@ class Handler(BaseHTTPRequestHandler):
                     request={'exportFormat':'mp4'}
                 else:
                     request=json.loads(self.data(2*1024**2))
-                    d=validate(request)
+                    native_request=clip_groups.render_project(request) if self.path!='/api/save' and type(request)is dict and request.get('version')==clip_groups.VERSION else request
+                    d=validate(native_request,allow_clip_groups=True)
                 if self.path=='/api/save':
                     path=PROJECTS/(d['id']+'.cutstudio.json')
+                    group_revision=clip_groups.revision(d) if d.get('version')==clip_groups.VERSION else None
                     with nested_project_store.LOCK:
                         if path.exists() or path.is_symlink():
-                            nested_project_store.reject(load(path))
+                            previous=nested_project_store.reject(load(path))
+                            if type(previous) is dict and previous.get('version')==clip_groups.VERSION:
+                                if d.get('version')!=clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
+                                if self.headers.get('X-Cut-Group-Revision')!=clip_groups.revision(previous):raise ValueError(clip_groups.STALE)
+                            elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
+                        elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
                         write_json(path,d)
-                    return self.payload(200,{'project':d})
+                    info={'project':d}
+                    if group_revision is not None:info['groupRevision']=group_revision
+                    return self.payload(200,info)
                 export_format=request.get('exportFormat','mp4')
                 if self.path=='/api/nested-native/render':project_authored_metadata.require_standard(d,special=True)
                 # Special preset lanes below never reinterpret an explicit H.264 hardware request.
