@@ -1,0 +1,37 @@
+{
+  "files": {
+    "clip_groups.py": "828443e28bf6f37b8b852a27a13a20f85c41200b0e1457c59b0f1104214f59e9",
+    "edit_preflight.py": "2d5951ef4b69317f41fcb0fc714ea0b1b07a76ecc794e28c2bb75caa22d3ce36",
+    "marker_placement.py": "6d8e45d9d42428a9ef3c1ed19da31f1a9cfcf7384afddc7c3430ef28bff7702f",
+    "marker_range.py": "d6f34dda9a9468323caa2ad02b1f304d9f7088fbcda022c6ba3fd52aa9357295",
+    "project_notes.py": "ed99e02517a7404e010f14d51e10b6a271a82cacaa9cbcec9038d9ad1ca17d68",
+    "qa/test_clip_groups_native.py": "1f4cc30df84d55e4844b643d75b35d6909325d6a91cda140abadbf643be2995b",
+    "qa/test_marker_range.py": "8e6c6ee5dfad0a20fa16813974ef479151a8496e94c8ca659fd7aa4ebe8e86d4",
+    "qa/test_project_notes.py": "3e0207e64ecc0a91b997865d262be19f2a8bb5f3e18455731362962c281ea751",
+    "qa/test_sequence_still_clock.py": "eee2eabb57baa675d3e359b57c5b4a519cac7b113dc90c78030b369da7d16ba6",
+    "sequence_still_clock.py": "7fb56f3f5e9d667df23acbdc507e679c267cad82d98b25821c43fc5817942e92",
+    "server.py": "84b255af71d9001cc687500ea91630b3a25bfd60a948a5297fa3b7e8cb4e9cd8",
+    "static/editor.js": "5d8828e961cf392dae0f95d9b10acc4b1a4bd0bb6ec3a6a4e556fb81b8cb748b",
+    "static/index.html": "129902acc721411bffbe8d73cd9c8441a36a3e589891b532cf3823868522f6c2",
+    "static/project-notes.js": "3cbd7e067b3a7301d942e9869dcd0ed45fcaba9fb9847ec57175dbc9c7138a5e"
+  },
+  "product": "2c1369f10b0c8f4faaa79073b5c43809e66c7d22",
+  "tests": [
+    "qa.test_sequence_still_clock.ExactSequenceStillClock.test_exact_first_last_boundary_five_clocks",
+    "qa.test_sequence_still_clock.ExactSequenceStillClock.test_scope_fails_closed",
+    "qa.test_sequence_still_clock.ExactSequenceStillClock.test_existing_integer_filter_and_gate_reused",
+    "qa.test_clip_groups_native.GroupSchema.test_exact_offsets_and_source_preservation",
+    "qa.test_clip_groups_native.GroupSchema.test_exact_refusals",
+    "qa.test_clip_groups_native.GroupSchema.test_raw_declaration_and_render_refusals",
+    "qa.test_clip_groups_native.GroupSchema.test_native_revision_exact_changes",
+    "qa.test_marker_range.MarkerRange.test_exact_pair_and_no_mutation",
+    "qa.test_marker_range.MarkerRange.test_matte_exclusion_and_refusals",
+    "qa.test_project_notes.ProjectNotes.test_three_time_links_roundtrip",
+    "qa.test_project_notes.ProjectNotes.test_crud_order_preserved_and_noop",
+    "qa.test_project_notes.ProjectNotes.test_markers_exact_selected_text_and_frame",
+    "qa.test_project_notes.ProjectNotes.test_strict_fields_types_bounds_and_no_silent_drop",
+    "qa.test_project_notes.ProjectNotes.test_note_and_marker_caps_label_mismatch",
+    "qa.test_project_notes.ProjectNotes.test_decode_request_strict_duplicate_and_size",
+    "qa.test_project_notes.ProjectNotes.test_editor_and_server_binding_static"
+  ]
+}

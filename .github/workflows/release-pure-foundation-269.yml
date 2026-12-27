@@ -1,0 +1,34 @@
+name: Release foundation candidate (16 exact methods)
+on:
+  push:
+    branches: ['feature/release-pure-foundation-ci-269']
+permissions:
+  contents: read
+concurrency:
+  group: release-pure-foundation-269
+  cancel-in-progress: true
+jobs:
+  foundation:
+    if: github.repository == 'Gyu-BBB/cut-studio' && github.ref == 'refs/heads/feature/release-pure-foundation-ci-269' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact cached ARM64 Python and offline foundation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/cut-release-pure-foundation-269"
+          mkdir "$stage" "$stage/home" "$stage/tmp"
+          python="$RUNNER_TOOL_CACHE/Python/3.13.17/arm64/bin/python3"
+          test -x "$python"
+          test "$(shasum -a 256 qa/release_pure_foundation_269.py | cut -d ' ' -f1)" = 4e9180d8f726f67bf698c147f335e06ac949233f7d894b3a48d9f3f42dfa6dac
+          test "$(shasum -a 256 qa/release_pure_foundation_269_pins.json | cut -d ' ' -f1)" = d6aa161a74e6453398572de227c49a498c6598db8f441a5d4a107ca58e90cc1d
+          profile='(version 1)(allow default)(deny network*)(deny file-write*)'
+          env -i HOME="$stage/home" PATH=/usr/bin:/bin TMPDIR="$stage/tmp" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
+            CUT_RELEASE_PURE_FOUNDATION_269=1 /usr/bin/sandbox-exec -p "$profile" \
+            "$python" -I -S -B qa/release_pure_foundation_269.py "$GITHUB_WORKSPACE" "$python"
