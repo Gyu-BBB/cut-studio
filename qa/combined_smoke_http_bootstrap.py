@@ -2,9 +2,9 @@
 import hashlib,importlib.abc,importlib.util,json,os,re,stat,subprocess,sys
 from pathlib import Path
 ROOT=Path('/private/tmp/cut-combined-group-vignette-smoke-268')
-MANIFEST='ebc2adfdc7fb5521a1ce88032c1788d92143994363a93c76ca693a6aa07057c3'
-INVENTORY='9e79c8d97a1b8f331ab2616ef95c3dd703e1194d4b685c64bdde5dbded906e2f'
-PIN_COUNT=2397
+MANIFEST='af51a1df6d92c7e3b9530b9e15d5a2e397f350758bd32a7c11ebbeb307e145b0'
+INVENTORY='3cc36c646692f25a3240352c4d652bfc4d51ee014cb555f1b90d87ea5e95b49d'
+PIN_COUNT=2399
 RUNTIME={
  '/opt/homebrew/bin/node':('/opt/homebrew/Cellar/node/23.11.0/bin/node','01ca46d5dbf4e6fd39e2cca6154b24e867fae029512b125b1b108ecfbcc1b462'),
  '/opt/homebrew/bin/python3':('/opt/homebrew/Cellar/python@3.13/3.13.3/Frameworks/Python.framework/Versions/3.13/bin/python3.13','34af8eed630f46919dcb77457077ae3564f7cd25f5d83c56530e64d00de78804'),

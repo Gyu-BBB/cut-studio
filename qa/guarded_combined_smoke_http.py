@@ -25,7 +25,7 @@ PY='/opt/homebrew/bin/python3'
 PREFIX='COMBINED_SMOKE HTTP stage: '
 MATCH='COMBINED_SMOKE HTTP mismatch: '
 PROOF='COMBINED_SMOKE HTTP proof: '
-STAGES=('policy', 'server', 'modules', 'upload', 'saved', 'groupCreated', 'groupRender', 'groupRefusals', 'groupDissolved', 'ordinaryCopy', 'ordinaryRender', 'markerRange', 'cleanup', 'accepted')
+STAGES=('policy', 'server', 'modules', 'upload', 'saved', 'groupCreated', 'groupRender', 'groupRefusals', 'groupDissolved', 'ordinaryCopy', 'ordinaryRender', 'markerPlanExact', 'markerSaveExact', 'markerThirdDecoded', 'markerRange', 'cleanup', 'accepted')
 EXPECTED={'nativeRegisteredSources': 2, 'actualServedModules': 3, 'nativeGroupSaveReopen': True, 'nativeOrdinaryCopySaveReopen': True, 'actualNodeGroupCreateDissolve': True, 'actualOneFramePngOutputs': 3, 'actualGroupedVignetteRender': True, 'fullFrameAlphaExact': True, 'groupOrdinaryVignettePixelsExact': True, 'independentRgbWithinOneLsb': True, 'fullFramePixelSamples': 1555200, 'markerRangeNativePlan': True, 'groupMarkerRangeRefusal': True, 'groupRegionRefusals': 2, 'groupPackageRefusals': 2, 'groupFlacRefusal': True, 'refusalInventoryUnchanged': True, 'priorSourceRegistryUnchanged': True, 'kernelLoopbackVerified': True, 'ownedServerCleanup': True, 'syntheticOnly': True, 'browserVerified': False, 'uiUndoRedoVerified': False, 'mcpVerified': False, 'externalHostVerified': False, 'qaCompleted': False}
 
 def unique(pairs):

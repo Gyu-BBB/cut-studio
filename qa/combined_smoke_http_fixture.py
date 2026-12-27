@@ -163,13 +163,14 @@ def wait_render(api,p,failed=False):
         assert status['state']=='failed' and status['error']==SOURCE_ERROR and not status.get('filename') and not status.get('url')
     else:assert status['state']=='complete'
     return token,status
-def render_one(api,directory,p,index):
+def render_one(api,directory,p,index,expected_frame):
+    assert (index,expected_frame) in ((0,0),(1,0),(2,1))
     token,status=wait_render(api,p)
     name=status['filename'];assert type(name)is str and re.fullmatch(r'Fixed vignette proof · PNG sequence · range · [0-9]{8}-[0-9]{6}-'+token+r'\.zip',name)
     archive=owned_read(directory/'data'/'exports'/name)
     assert len(archive)==status['size']
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        member,=z.infolist();assert member.filename=='frame_00000000.png' and member.compress_type==zipfile.ZIP_STORED and 0<member.file_size<=CAP
+        member,=z.infolist();assert member.filename==f'frame_{expected_frame:08d}.png' and member.compress_type==zipfile.ZIP_STORED and 0<member.file_size<=CAP
         image=z.read(member)
     assert image[:8]==b'\x89PNG\r\n\x1a\n' and image[12:16]==b'IHDR' and struct.unpack('>IIBBBBB',image[16:29])==(W,H,8,6,0,0,0)
     candidate=directory/f'vignette-output-{index}.png'
@@ -271,7 +272,7 @@ def fixture(directory):
         assert res=={'plan':{'groups':record(aids),'version':2,'memberIds':['blue','red']},'project':active,'valid':True}
         token=verify_group(api,data,api.post('/api/save',res['project']),active)
         current=inventory(data);changed(baseline,current,key);stage('groupCreated')
-        path,pixels=render_one(api,directory,active,0);oracle(pixels,60)
+        path,pixels=render_one(api,directory,active,0,0);oracle(pixels,60)
         after=inventory(data);added(current,after,{path});current=after;stage('groupRender')
         assert api.post('/api/marker-range/plan',marker_request(active),400)['error']
         import base64
@@ -291,14 +292,14 @@ def fixture(directory):
         want={**empty,'id':pid,'version':1};del want['clipGroups'];assert canonical(ordinary)==canonical(want)
         api.projects.add(pid);assert canonical(api.get('/api/project/'+pid))==canonical(reply)
         copykey='projects/'+pid+'.cutstudio.json';after=inventory(data);added(current,after,{copykey});current=after;stage('ordinaryCopy')
-        path,ordinary_pixels=render_one(api,directory,ordinary,1);oracle(ordinary_pixels,60);assert ordinary_pixels==pixels
+        path,ordinary_pixels=render_one(api,directory,ordinary,1,0);oracle(ordinary_pixels,60);assert ordinary_pixels==pixels
         after=inventory(data);added(current,after,{path});current=after;stage('ordinaryRender')
         plan=api.post('/api/marker-range/plan',marker_request(ordinary))
-        assert plan=={'projectId':pid,'fps':FPS,'startId':'marker-one','endId':'marker-two','startFrame':1,'endFrameExclusive':2,'timelineEndFrame':2,'changed':True}
+        assert plan=={'projectId':pid,'fps':FPS,'startId':'marker-one','endId':'marker-two','startFrame':1,'endFrameExclusive':2,'timelineEndFrame':2,'changed':True};stage('markerPlanExact')
         edited={**ordinary,'exportRange':{'in':1/FPS,'out':2/FPS}}
         saved=api.post('/api/save',edited)['project'];assert canonical(saved)==canonical(edited) and canonical(api.get('/api/project/'+pid)['project'])==canonical(edited)
-        after=inventory(data);changed(current,after,copykey);current=after
-        path,blue=render_one(api,directory,edited,2)
+        after=inventory(data);changed(current,after,copykey);current=after;stage('markerSaveExact')
+        path,blue=render_one(api,directory,edited,2,1);stage('markerThirdDecoded')
         assert all(abs(v-(50,100,200)[i%4])<=1 if i%4!=3 else v==255 for i,v in enumerate(blue))
         after=inventory(data);added(current,after,{path});current=after;stage('markerRange')
         assert api.get('/api/project/'+PRIOR)['project']==prior
