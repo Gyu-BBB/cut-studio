@@ -10,7 +10,8 @@ import sdr_grade
 MIRROR_EFFECTS={'mirrorHorizontal':'hflip','mirrorVertical':'vflip'}
 RGB_ROUTE='rgbChannelRoute'
 BINARY_THRESHOLD='binaryThreshold'
-SUPPORTED_EFFECTS=frozenset({BINARY_THRESHOLD,RGB_ROUTE,'gaussianBlur','posterize',
+VIGNETTE='centeredVignette'
+SUPPORTED_EFFECTS=frozenset({BINARY_THRESHOLD,RGB_ROUTE,VIGNETTE,'gaussianBlur','posterize',
     'sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,
     mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE}
     | photo_filters.KINDS | MIRROR_EFFECTS.keys())

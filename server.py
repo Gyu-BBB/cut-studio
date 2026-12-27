@@ -2,6 +2,7 @@
 """Local Cut Studio HTTP/media engine. No installation, account, or remote requests."""
 from __future__ import annotations
 import bounded_cut_mix
+import vignette_source
 from fractions import Fraction
 import hdr10_copy, hdr10_crop, hdr10_cuts, hdr10_package, hdr10_trim, hdr_color, rec709_export, rec709_hard_cuts, rec709_trim_crop, source_df
 import argparse, contextlib, hashlib, json, math, mimetypes, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, uuid
@@ -65,7 +66,7 @@ import color_proof
 import aaf_inspect
 import aaf_export
 import aaf_relink
-from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, SUPPORTED_EFFECTS, effect_findings
+from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, VIGNETTE, SUPPORTED_EFFECTS, effect_findings
 
 UI_ASSETS = {'render-queue.js','timeline-view-zoom.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-batch-move.js','ase-swatches.js','still-formats.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.flac':'audio/flac','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
@@ -234,6 +235,7 @@ def missing_sources(p):
 
 RGB_ROUTE_PARAMS=('fromRed','fromGreen','fromBlue')
 BINARY_PIXEL_BUDGET=150_000_000
+VIGNETTE_PIXEL_BUDGET=150_000_000
 
 def normalize_effects(items):
     if not isinstance(items,list):return []
@@ -261,6 +263,7 @@ def normalize_effects(items):
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in lens_warp.PARAMS.items()})
         if t==highlight_glow.TYPE:
             e.update({k:math.floor(number(item.get(k),v[2],v[0],v[1])+.5) for k,v in highlight_glow.PARAMS.items()})
+        if t==VIGNETTE:e['vignetteStrength']=math.floor(number(item.get('vignetteStrength'),60,0,100)+.5)
         if t==BINARY_THRESHOLD:
             e.update(binCut=round(number(item.get('binCut'),128,0,255)),
                      binAlpha=item.get('binAlpha') is True,binInvert=item.get('binInvert') is True)
@@ -292,6 +295,45 @@ def normalize_effects(items):
                      spill=round(number(item.get('spill'),40,0,100)))
         result.append(e)
     return result
+
+def vignette_active(fx):
+    return fx.get('type')==VIGNETTE and fx.get('enabled') is True and fx.get('vignetteStrength',0)>0
+
+VIGNETTE_SCOPE='비네팅은 검증된 단일 SDR RGB8/RGBA8 PNG 정지 클립에서만 지원해요.'
+
+def vignette_eligible(c,a,fps,working_color):
+    if (working_color is not None or not isinstance(a,dict) or c.get('kind')!='image' or a.get('type')!='image'
+        or any(a.get(k) is not None for k in ('nativeHdr10','colorConversion'))
+        or any(c.get(k) for k in ('frei0rStillInvert','frei0rVideoInvert','stabilization','transition',
+                                  'speedCurve','frameInterpolation','reverseVideo','reverseAudio','multicamGroup','layerShadow','layerOutline','layerGloss'))
+        or c.get('ratePercent',100)!=100 or c.get('freezeAt') is not None):
+        return False
+    color=a.get('sourceColor',{})
+    return (isinstance(color,dict) and color.get('color_transfer') not in ('smpte2084','arib-std-b67','linear')
+        and color.get('color_primaries') not in ('bt2020','smpte431','smpte432')
+        and c.get('sourceIn',0)==0 and isinstance(a.get('name'),str) and Path(a['name']).suffix.lower()=='.png'
+        and color.get('pix_fmt') in (None,'rgb24','rgba'))
+
+def vignette_project_scope(project):
+    assets={a['id']:a for a in project['assets']}
+    for c in project['clips']:
+        if any(vignette_active(f) for f in c.get('effects',[])) and not vignette_eligible(c,assets.get(c.get('assetId')),project['fps'],project.get('stillWorkingColor')):
+            raise ValueError(VIGNETTE_SCOPE)
+
+def vignette_cost(c,a,fps,d,cw,ch,one_frame):
+    if c.get('kind')!='image':raise ValueError(VIGNETTE_SCOPE)
+    # Single actual PNG, explicitly looped at sequence fps. Count actual
+    # first-frame path only, otherwise trim-duration + rounding margin.
+    frames=1 if one_frame else max(1,math.ceil(d*fps)+2)
+    return cw*ch*frames
+
+def vignette_filter(fx):
+    # Elliptical, centered in the resized layer; pixel-center normalized
+    # squared radius averages X/Y, 0 at center and approaches 1 at corners.
+    strength=fx['vignetteStrength']
+    if type(strength)is not int or not 0<=strength<=100:raise ValueError('Invalid vignette strength.')
+    gain=f'1-{strength}/200*(pow((2*X+1-W)/W,2)+pow((2*Y+1-H)/H,2))'
+    return 'geq='+':'.join(f"{k}='floor({k}(X,Y)*({gain})+0.5)'" for k in 'rgb')+":a='alpha(X,Y)':interpolation=nearest"
 
 def binary_threshold_filter(fx):
     # Operate on RGB but compare the rounded BT.709 limited-range luma code.
@@ -1229,6 +1271,7 @@ def validate(d, *, isolated_assets=None):
         import project_notes
         notes=project_notes.normalize(d['projectNotes'],fps)
         if notes:result['projectNotes']=notes
+    vignette_project_scope(result)
     return result
 
 def seed():
@@ -1290,6 +1333,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        vignette_project_scope(project)
+        if isolated_assets is not None and any(vignette_active(f) for c in project['clips'] for f in c.get('effects',[])):
+            raise ValueError(VIGNETTE_SCOPE)
         project_authored_metadata.require_standard(project,isolated=isolated_assets is not None and export_format in project_authored_metadata.MOV_FORMATS)
         authored_args=project_authored_metadata.mux_args(project,export_format)
         audio_only=export_format in (WAV_EXPORT,audio_stems.PRESET,flac_export.PRESET)
@@ -1372,13 +1418,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             match_pixels+=round(hint['duration']*fps)*w*h
             if match_pixels>MATCH_MAX_PIXELS:raise ValueError(MATCH_BUDGET)
         crossfades={} if sequence else audio_crossfade.intervals(enabled)
-        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0; curve_audio_samples=0
+        visual='0:v'; aud=['0:a' if audio_only else '1:a']; nxt=1 if audio_only else 2; graph=[]; blur_samples=0; mosaic_pixels=0; glow_pixels=0; lens_pixels=0; grain_pixels=0; photo_pixels=0; binary_pixels=0; vignette_pixels=0; similarity_pixels=0; brightness_pixel_frames=0; soft_focus_pixel_frames=0; reverse_pixels=0; interpolation_pixels=0; curve_audio_samples=0
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         integer_vfr_seeks=0
         predecessor_adjustments=0
         webm_prefix_cost=0; native_audio_prefix_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence or stems else None) as temp:
             temp=Path(temp)
+            vignette_captures={};vignette_stage=0
             result=temp/('result'+extension)
             frames=None
             if stems and shutil.disk_usage(temp).free<stems.workspace_bytes:
@@ -1474,6 +1521,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 j=None; a=None; srcw=w; srch=h
                 if kind!='text':
                     a, path=isolated_assets[c['assetId']] if isolated_assets is not None else read_asset(c['assetId'])
+                    if any(vignette_active(f) for f in c.get('effects',[])):
+                        if not vignette_eligible(c,a,fps,project.get('stillWorkingColor')) or path.suffix.lower()!='.png':
+                            raise ValueError(VIGNETTE_SCOPE)
+                        if a['id'] not in vignette_captures:
+                            captured,size=vignette_source.capture(path,a,temp,len(vignette_captures),vignette_source.MAX_STAGE-vignette_stage)
+                            vignette_captures[a['id']]=captured;vignette_stage+=size
+                        path=vignette_captures[a['id']]
                     if c.get('frei0rStillInvert'):
                         if isolated_assets is not None or not frei0r_local.still_asset(a) or not frei0r_local.still_clip(c):
                             raise ValueError(frei0r_local.STILL_TIMELINE)
@@ -1648,7 +1702,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
-                        static_effect=kind=='image' and any(rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type'] in ('chromaKey',BINARY_THRESHOLD) or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(vignette_active(fx) or rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type'] in ('chromaKey',BINARY_THRESHOLD) or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
@@ -1693,6 +1747,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                                 grain_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if grain_pixels>noise_grain.MAX_PIXELS:raise ValueError(noise_grain.BUDGET)
                                 chain+=noise_grain.filters(fx,fps=fps,start=start)
+                            if vignette_active(fx):
+                                vignette_pixels+=vignette_cost(c,a,fps,d,cw,ch,static_effect or static_refined_mask)
+                                if vignette_pixels>VIGNETTE_PIXEL_BUDGET:
+                                    raise ValueError('비네팅 효과의 출력 한도를 넘었어요. 길이, 해상도 또는 효과 수를 줄이세요.')
+                                tag=f'vignette{i}_{fx_no}'
+                                graph.append(','.join(chain)+f',format=rgba,split[{tag}_work][{tag}_keep]')
+                                graph.append(f'[{tag}_keep]alphaextract[{tag}_alpha]')
+                                graph.append(f'[{tag}_work]{vignette_filter(fx)},format=rgba[{tag}_rgb]')
+                                chain=[f'[{tag}_rgb][{tag}_alpha]alphamerge,format=rgba']
                             if fx['type']==BINARY_THRESHOLD:
                                 binary_pixels+=cw*ch*(1 if kind=='image' else max(1,math.ceil(d*fps)))
                                 if binary_pixels>BINARY_PIXEL_BUDGET:

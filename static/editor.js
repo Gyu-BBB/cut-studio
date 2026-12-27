@@ -2137,7 +2137,7 @@
     window.CutStudioStabilization.render($('inspector'),clip,project.fps,stabilizeClip,updateClip);
     window.CutStudioTrackMatte.render($('inspector'),project,clip,updateClip);
     window.CutStudioTransformKeys?.render($('inspector'),clip,()=>playhead,updateClip);
-    window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip?.assetId));
+    window.CutStudioFx?.render($('inspector'),clip,updateClip,project.fps,project.assets.find(a=>a.id===clip?.assetId),project.stillWorkingColor);
     renderFrei0rStill(clip);
     window.CutStudioPhotoGallery?.render($('inspector'),clip,()=>{const a=clip&&sourceOf(clip);return a?previewSource(a):null;},updateClip);
     window.CutStudioPresets?.render($('inspector'),clip,updateClip);
@@ -3569,10 +3569,10 @@
     &&['image','video'].includes(c.kind)&&(c.effects?.length??0)<8);
   window.CutStudioCommands?.mount({
     getAssets:()=>project.assets,openAsset:openSource,addAsset,
-    getEffects:()=>effectTarget()?(window.CutStudioFx?.catalog()??[]):[],
+    getEffects:()=>{const c=effectTarget(),fx=window.CutStudioFx;return c?(fx?.catalog()??[]).filter(f=>f.type!=='centeredVignette'||fx.canVignette(c,project.assets.find(a=>a.id===c.assetId),project.fps,project.stillWorkingColor)):[];},
     addEffect:type=>{
       const clip=effectTarget(),effect=window.CutStudioFx?.create(type);
-      if(clip&&effect)updateClip(clip.id,{effects:[...(clip.effects??[]),effect]});
+      if(clip&&effect&&(type!=='centeredVignette'||window.CutStudioFx.canVignette(clip,project.assets.find(a=>a.id===clip.assetId),project.fps,project.stillWorkingColor)))updateClip(clip.id,{effects:[...(clip.effects??[]),effect]});
     }
   });
 
