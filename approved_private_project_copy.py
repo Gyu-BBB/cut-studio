@@ -104,16 +104,20 @@ class PrivateCopyPublisher:
             self._out_id = inode(os.fstat(self._out))
             self._privacy()
         except (OSError, TypeError, ValueError):
-            self.close()
+            try:self.close()
+            except CopyFault:pass
             raise CopyFault('COPY_ROOT_NOT_PRIVATE') from None
 
     def close(self):
         with self._lock:
+            failed = False
             for attr in ('_out', '_root'):
                 fd = getattr(self, attr)
                 if fd is not None:
                     setattr(self, attr, None)
-                    os.close(fd)
+                    try:os.close(fd)
+                    except OSError:failed = True
+            if failed:raise CopyFault('COPY_CLOSE_UNCERTAIN')
 
     def _privacy(self):
         need(self._root is not None and self._out is not None, 'COPY_ROOT_NOT_PRIVATE')
@@ -133,7 +137,10 @@ class PrivateCopyPublisher:
             need(sha(raw) == digest, 'COPY_DIGEST_MISMATCH')
             def unchanged():
                 self._privacy()
-                need(current_revision() == expected, 'COPY_SOURCE_CHANGED')
+                try:value = current_revision()
+                except Exception:raise CopyFault('COPY_SOURCE_UNAVAILABLE') from None
+                self._privacy()
+                need(type(value) is str and value == expected, 'COPY_SOURCE_CHANGED')
             try:
                 unchanged()
             except (OSError, ValueError, TypeError, RuntimeError):
@@ -145,8 +152,10 @@ class PrivateCopyPublisher:
             # uncertain creation. Never remove a name that might be replaced.
             self._used = True
             fd = None
+            created = False
             try:
                 fd = os.open(name, FILE, 0o600, dir_fd=self._out)
+                created = True
                 def check(size):
                     value = os.fstat(fd)
                     named = os.stat(name, dir_fd=self._out, follow_symlinks=False)
@@ -156,6 +165,7 @@ class PrivateCopyPublisher:
                     return value
                 first = check(0)
                 unchanged()
+                need(stamp(first) == stamp(check(0)))
                 view = memoryview(envelope)
                 while view:
                     n = os.write(fd, view)
@@ -174,19 +184,23 @@ class PrivateCopyPublisher:
                 need(actual == envelope)
                 unchanged()
                 need(stamp(observed) == stamp(check(len(envelope))))
-                # Keep the FD until verification and close succeeds. No
-                # directory fsync/durability or same-UID exclusion claim.
-                os.close(fd); fd = None
+                self._privacy()
+                need(stamp(observed) == stamp(check(len(envelope))))
+                # Detach before the one close attempt; a close error is
+                # uncertain, and retry could close an unrelated reused FD.
+                closing, fd = fd, None
+                os.close(closing)
             except FileExistsError:
-                if fd is None:
+                if not created:
                     raise CopyFault('COPY_NAME_CONFLICT') from None
                 raise CopyFault('COPY_PUBLICATION_UNCERTAIN') from None
             except (OSError, ValueError, TypeError, RuntimeError, OverflowError, RecursionError):
                 raise CopyFault('COPY_PUBLICATION_UNCERTAIN') from None
             finally:
                 if fd is not None:
-                    try: os.close(fd)
-                    except OSError: pass
+                    closing, fd = fd, None
+                    try:os.close(closing)
+                    except OSError:pass
             return {'kind': 'private_project_copy_artifact', 'artifactId': artifact,
                     'payloadSha256': digest, 'envelopeSha256': sha(envelope),
                     'byteSize': len(envelope), 'published': True,
