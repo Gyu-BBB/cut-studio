@@ -2724,6 +2724,11 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/api/lut/'):
                 size,rows=lut_library.read_profile(DATA,route.split('/')[-1])
                 return self.payload(200,{'size':size,'values':[v for row in rows for v in row]})
+            if route.startswith('/api/waveform-stereo/'):
+                import stereo_wave
+                asset=read_relink_asset_metadata(route.rsplit('/',1)[-1])
+                if asset is None:raise ValueError(stereo_wave.ERROR)
+                return self.payload(200,stereo_wave.waveform(asset,MEDIA/asset['filename'],parse_qs(pieces.query,keep_blank_values=True)))
             if route.startswith('/api/waveform/'):
                 asset,path=read_asset(route.rsplit('/',1)[-1])
                 return self.payload(200,audio_wave.waveform(asset,path,FFMPEG,file_input(path.suffix.lower()),parse_qs(pieces.query)))
