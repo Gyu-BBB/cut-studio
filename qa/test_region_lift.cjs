@@ -32,9 +32,10 @@ test('strict refusal and input untouched',()=>{
 });
 test('static native allowlist, preview and stale checked one mutation, old range/queue unaffected',()=>{
  const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8'),server=read('server.py'),editor=read('static/editor.js'),html=read('static/index.html'),source=read('static/region-lift.js');
- assert.match(server,/UI_ASSETS = \{'render-queue\.js'[^\n]*'range-edit\.js','region-lift\.js','precision-edit\.js'/);assert.match(server,/if route\[1:\] in UI_ASSETS:return self\.file/);
+ assert.match(server,/UI_ASSETS = \{'render-queue\.js'[^\n]*'range-edit\.js','region-lift\.js','region-extract\.js','precision-edit\.js'/);assert.match(server,/if route\[1:\] in UI_ASSETS:return self\.file/);
  assert.ok(html.indexOf('/range-edit.js')<html.indexOf('/region-lift.js')&&html.indexOf('/region-lift.js')<html.indexOf('/editor.js'));
  assert.ok(editor.includes("window.CutStudioRangeEdit?.plan({"));assert.ok(editor.includes('renderQueue.start('));
  assert.match(editor,/commit:result=>\{\s*mutate\(\(\)=>\{project\.clips=result\.clips;activeTrack=result\.trackId;if\(!project\.clips\.some\(c=>c\.id===selected\)\)selected=null;releaseAll\(\);\}\);refreshMarkers\(\);/);
  assert.ok(source.includes('getProject()!==s.p||getRevision()!==s.rev||select.value!==s.target||JSON.stringify(s.p)!==s.base'));assert.ok(source.includes('JSON.stringify(result)!==JSON.stringify(s.plan)'));assert.ok(source.includes("box.closest('dialog').addEventListener('close',()=>clear())"));
+ assert.ok(editor.includes("regionLift.refresh();regionExtract.refresh();$('marks-dialog').showModal()"));
 });

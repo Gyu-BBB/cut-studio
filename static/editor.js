@@ -3099,7 +3099,11 @@
     busy:()=>saving||exporting||importing||!!drag,label,makeId:uid,locale,commit:result=>{
       mutate(()=>{project.clips=result.clips;activeTrack=result.trackId;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();});refreshMarkers();
     }});
-  button('sequence-marks',()=>{stop();refreshMarkers();regionLift.refresh();$('marks-dialog').showModal();});
+  const regionExtract=window.CutStudioRegionExtract.mount({getProject:()=>project,getRevision:()=>revision,getActive:()=>activeTrack,
+    busy:()=>saving||exporting||importing||!!drag,label,makeId:uid,locale,commit:result=>{
+      mutate(()=>{project.clips=result.clips;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();});refreshMarkers();
+    }});
+  button('sequence-marks',()=>{stop();refreshMarkers();regionLift.refresh();regionExtract.refresh();$('marks-dialog').showModal();});
   button('marks-close',()=>$('marks-dialog').close());
   $('mark-new').addEventListener('submit',ev=>{
     ev.preventDefault();const name=$('mark-name');if(!name.value.trim())return;
