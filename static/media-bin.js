@@ -1,22 +1,32 @@
 /* Project-local media organization: no network or paths in the bin. */
-window.CutStudioMediaBin=(()=>{
+(function(root){
  'use strict';
  const MAX=40, NAME_LIMIT=48;
  const labels={
   ko:{search:'미디어 이름 검색',clear:'검색 지우기',choose:'미디어 폴더 선택',all:'모든 미디어',unfiled:'폴더 없음',manage:'폴더 정리',
       manageHint:'프로젝트에만 저장됩니다. 로컬 파일과 타임라인은 바뀌지 않아요.',close:'닫기',folders:'관리할 폴더',name:'폴더 이름',
       add:'폴더 만들기',rename:'이름 변경',remove:'폴더 지우기',move:'선택 미디어 이동',destination:'이동할 폴더',selectItems:'옮길 미디어',
-      assetsEmpty:'옮길 미디어가 없어요.',notFound:'이 보기와 이름에 맞는 미디어가 없어요.',
+      assetsEmpty:'옮길 미디어가 없어요.',notFound:'현재 필터에 맞는 미디어가 없어요.',
       noFolders:'만든 폴더가 없어요.',duplicate:'같은 이름의 폴더가 있어요.',emptyName:'폴더 이름을 입력하세요.',
       max:'폴더는 최대 40개까지 만들 수 있어요.',noSelect:'옮길 미디어를 선택하세요.',
+      type:'미디어 종류',allTypes:'모든 종류',video:'영상',audio:'오디오',image:'이미지',
+      usage:'타임라인 직접 사용',allUsage:'사용 여부 전체',used:'타임라인에서 사용',unused:'타임라인에서 미사용',
+      usageUnavailable:'현재 프로젝트의 직접 사용 여부를 확인할 수 없어 필터를 해제했어요.',
+      sort:'미디어 정렬',original:'프로젝트 순서',nameAsc:'이름 오름차순',nameDesc:'이름 내림차순',durationDesc:'원본 길이 긴 순서',
+
       count:(shown,total)=>shown+' / '+total+'개 표시',moved:n=>n+'개 미디어를 정리했어요.',
       created:'폴더를 만들었어요.',renamed:'폴더 이름을 바꿨어요.',removed:'폴더를 지웠어요. 미디어는 그대로 남아 있어요.'},
   en:{search:'Search media names',clear:'Clear search',choose:'Choose media folder',all:'All media',unfiled:'Unfiled',manage:'Organize folders',
       manageHint:'Saved only in this project. Local files and timeline clips stay unchanged.',close:'Close',folders:'Folder to manage',name:'Folder name',
       add:'Create folder',rename:'Rename',remove:'Remove folder',move:'Move selected media',destination:'Destination folder',selectItems:'Media to move',
-      assetsEmpty:'There is no media to move.',notFound:'No media matches this folder and name.',
+      assetsEmpty:'There is no media to move.',notFound:'No media matches the current filters.',
       noFolders:'No folders created.',duplicate:'A folder with that name already exists.',emptyName:'Enter a folder name.',
       max:'You can create up to 40 folders.',noSelect:'Select media to move.',
+      type:'Media type',allTypes:'All types',video:'Video',audio:'Audio',image:'Image',
+      usage:'Direct timeline usage',allUsage:'All usage',used:'Used on timeline',unused:'Not used on timeline',
+      usageUnavailable:'Direct timeline usage cannot be determined; the filter is disabled.',
+      sort:'Sort media',original:'Project order',nameAsc:'Name ascending',nameDesc:'Name descending',durationDesc:'Longest source duration',
+
       count:(shown,total)=>shown+' / '+total+' shown',moved:n=>'Organized '+n+' media items.',
       created:'Folder created.',renamed:'Folder renamed.',removed:'Folder removed. Its media is still available.'}
  };
@@ -41,7 +51,33 @@ window.CutStudioMediaBin=(()=>{
    const b=project.mediaBin;
    return {folders:Array.isArray(b?.folders)?b.folders:[],assignments:new Map(Object.entries(b?.assignments??{}))};
  }
- function mount({getProject,commit,refresh}){
+ // View-only projection. Direct usage is shared with the existing
+ // ordinary asset-usage graph, not inferred from hidden cards or names.
+ function viewAssets(p,{folder='all',query='',type='all',usage='all',sort='original'}={},graph=null){
+   const b=data(p),assets=p.assets;
+   const available=p.version===1&&!Object.hasOwn(p,'nestedTimeline')&&!Object.hasOwn(p,'clipGroups')&&
+     graph?.projectId===p.id&&graph.fps===p.fps&&graph.rows instanceof Map&&graph.rows.size===assets.length&&
+     assets.every(a=>Array.isArray(graph.rows.get(a.id)));
+   // Fail open for visibility (never mark an unknown source unused).
+   const use=available?usage:'all',q=comparison(query);
+   const shown=assets.filter(a=>{
+     const compartment=b.assignments.get(a.id);
+     return (folder==='all'||(folder==='unfiled'?!compartment:compartment===folder))
+       &&(!q||comparison(a.name).includes(q))
+       &&(type==='all'||a.type===type)
+       &&(use==='all'||(use==='used'?graph.rows.get(a.id).length>0:use==='unused'&&graph.rows.get(a.id).length===0));
+   });
+   const cmp=(a,b)=>a<b?-1:a>b?1:0;
+   if(sort==='nameAsc'||sort==='nameDesc')shown.sort((a,b)=>{
+     const result=cmp(comparison(a.name),comparison(b.name));return sort==='nameAsc'?result:-result;
+   });
+   else if(sort==='durationDesc'){
+     const timed=a=>a.type!=='image'&&typeof a.duration==='number'&&Number.isFinite(a.duration)&&a.duration>0?a.duration:null;
+     shown.sort((a,b)=>{const x=timed(a),y=timed(b);return x===null?(y===null?0:1):y===null?-1:cmp(y,x);});
+   }
+   return {assets:shown,usageAvailable:!!available};
+ }
+ function mount({getProject,commit,refresh,getUsageGraph=()=>null}){
    const list=document.getElementById('asset-list');
    if(!list)return null;
    const parent=list.parentElement, bar=el('div',null,'media-bin-bar');
@@ -52,6 +88,13 @@ window.CutStudioMediaBin=(()=>{
    const nav=el('div',bar,'media-bin-nav');
    const choose=el('select',nav);choose.id='media-bin-folder';
    const manage=el('button',nav);manage.id='media-bin-manage';manage.type='button';manage.setAttribute('aria-haspopup','dialog');
+   const filterRow=el('div',bar,'media-bin-nav');
+   const typeSelect=el('select',filterRow);typeSelect.id='media-bin-type';
+   const usageSelect=el('select',filterRow);usageSelect.id='media-bin-usage';
+   const sortRow=el('div',bar,'media-bin-nav');
+   const sortSelect=el('select',sortRow);sortSelect.id='media-bin-sort';
+   const filterStatus=el('p',bar,'media-bin-hint');filterStatus.id='media-bin-filter-status';
+   filterStatus.setAttribute('role','status');filterStatus.hidden=true;
    const count=el('output',bar,'media-bin-count');count.id='media-bin-count';count.setAttribute('aria-live','polite');
    const dialog=el('dialog',document.body);dialog.id='media-bin-dialog';dialog.setAttribute('aria-labelledby','media-bin-heading');
    const header=el('header',dialog,'modal-head'), heading=el('h2',header);heading.id='media-bin-heading';
@@ -69,6 +112,7 @@ window.CutStudioMediaBin=(()=>{
    const move=el('button',moveRow);move.id='media-bin-move';move.type='button';
    const status=el('p',content,'media-bin-message');status.setAttribute('role','status');
    let current='all', projectId=null, query='', pending=null, managedId='', destination='unfiled', checked=new Set(), message=null, messageIsError=false;
+   let typeFilter='all',usageFilter='all',sortMode='original';
    const setText=(n,text)=>{if(n.textContent!==text)n.textContent=text;};
    function report(key,isError=false,...args){
      message=[key,args];messageIsError=isError;
@@ -80,6 +124,13 @@ window.CutStudioMediaBin=(()=>{
      search.placeholder=t.search;search.setAttribute('aria-label',t.search);
      clear.title=t.clear;clear.setAttribute('aria-label',t.clear);
      choose.setAttribute('aria-label',t.choose);
+     typeSelect.setAttribute('aria-label',t.type);usageSelect.setAttribute('aria-label',t.usage);
+     sortSelect.setAttribute('aria-label',t.sort);
+     opts(typeSelect,[['all',t.allTypes],['video',t.video],['audio',t.audio],['image',t.image]],typeFilter);
+     opts(usageSelect,[['all',t.allUsage],['used',t.used],['unused',t.unused]],usageFilter);
+     opts(sortSelect,[['original',t.original],['nameAsc',t.nameAsc],['nameDesc',t.nameDesc],['durationDesc',t.durationDesc]],sortMode);
+     if(!filterStatus.hidden)filterStatus.textContent=t.usageUnavailable;
+
      setText(manage,t.manage);setText(heading,t.manage);
      closer.title=t.close;closer.setAttribute('aria-label',t.close);
      setText(hint,t.manageHint);managed.setAttribute('aria-label',t.folders);
@@ -92,6 +143,10 @@ window.CutStudioMediaBin=(()=>{
    function ensureProject(p){
      if(projectId===p.id)return;
      projectId=p.id;current='all';query='';search.value='';clear.hidden=true;
+     typeFilter=usageFilter='all';sortMode='original';
+     typeSelect.value=usageSelect.value='all';sortSelect.value='original';
+     filterStatus.hidden=true;filterStatus.textContent='';
+
      checked.clear();managedId='';destination='unfiled';
      if(dialog.open)dialog.close();
    }
@@ -103,14 +158,15 @@ window.CutStudioMediaBin=(()=>{
      const signature=JSON.stringify(options);
      if(choose.dataset.options!==signature){opts(choose,options,current);choose.dataset.options=signature;}
      if(choose.value!==current)choose.value=current;
-     const shown=p.assets.filter(a=>{
-       const compartment=b.assignments.get(a.id);
-       return (current==='all'||(current==='unfiled'?!compartment:compartment===current))
-         &&(!query||comparison(a.name).includes(query));
-     });
-     setText(count,t.count(shown.length,p.assets.length));
+     const view=viewAssets(p,{folder:current,query,type:typeFilter,usage:usageFilter,sort:sortMode},getUsageGraph(p));
+     usageSelect.disabled=!view.usageAvailable;
+     if(!view.usageAvailable){
+       usageFilter='all';usageSelect.value='all';
+       setText(filterStatus,t.usageUnavailable);filterStatus.hidden=false;
+     }else{filterStatus.hidden=true;filterStatus.textContent='';}
+     setText(count,t.count(view.assets.length,p.assets.length));
      if(dialog.open)renderDialog();
-     return shown;
+     return view.assets;
    }
    function schedule(){
      if(pending!==null)return;
@@ -119,6 +175,10 @@ window.CutStudioMediaBin=(()=>{
    search.addEventListener('input',()=>{query=comparison(search.value);clear.hidden=!search.value;schedule();});
    clear.addEventListener('click',()=>{search.value='';query='';clear.hidden=true;search.focus();schedule();});
    choose.addEventListener('change',()=>{current=choose.value;refresh();});
+   typeSelect.addEventListener('change',()=>{typeFilter=typeSelect.value;refresh();});
+   usageSelect.addEventListener('change',()=>{if(!usageSelect.disabled){usageFilter=usageSelect.value;refresh();}});
+   sortSelect.addEventListener('change',()=>{sortMode=sortSelect.value;refresh();});
+
    const commitBin=b=>commit({folders:b.folders,assignments:Object.fromEntries(b.assignments)});
    const safeName=(b,except)=>{
      const s=cleaned(name.value), key=folderKey(s);
@@ -219,5 +279,7 @@ window.CutStudioMediaBin=(()=>{
      }
    };
  }
- return {mount};
-})();
+ const api={mount,viewAssets};
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ if(root)root.CutStudioMediaBin=api;
+})(typeof window==='object'?window:null);

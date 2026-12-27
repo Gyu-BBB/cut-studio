@@ -943,6 +943,7 @@
   }
   const mediaBin=window.CutStudioMediaBin?.mount({
     getProject:()=>project, refresh:()=>renderAssets(),
+    getUsageGraph:p=>window.CutStudioAssetUsage.build(p,window.CutStudioRetime),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
   window.CutStudioUnusedBinAssets.mount({
@@ -1130,7 +1131,9 @@
   const visibleAssets=()=>mediaBin?.visible(project)??project.assets;
   function pendingProxyIds(){
     if(proxyPickOwner!==project.id){proxyPicks.clear();proxyPickOwner=project.id;}
-    return visibleAssets().filter(a=>a.type==='video'&&!a.proxyUrl&&!proxies.has(a.id)&&proxyPicks.has(a.id)).map(a=>a.id);
+    // View sorting must not change the existing batch operation order.
+    const visible=new Set(visibleAssets().map(a=>a.id));
+    return project.assets.filter(a=>visible.has(a.id)&&a.type==='video'&&!a.proxyUrl&&!proxies.has(a.id)&&proxyPicks.has(a.id)).map(a=>a.id);
   }
   function refreshProxyBatch(){
     const items=proxyBatch?.items||[], counts={queued:0,running:0,complete:0,cancelled:0,failed:0};
