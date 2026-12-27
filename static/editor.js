@@ -919,6 +919,11 @@
     getProject:()=>project, refresh:()=>renderAssets(),
     commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
   });
+  window.CutStudioUnusedBinAssets.mount({
+    getProject:()=>project,getRevision:()=>revision,locale,
+    busy:()=>saving||exporting||importing||playing||!!drag||!!sourceSession||proxies.size>0||hardwareProxyPending.size>0||hardwareProxySelections.size>0||proxyPicks.size>0||batchStarting||batchCancelling||proxyBatch?.state==='running',
+    commit:result=>mutate(()=>{project.assets=result.assets;if(Object.hasOwn(result,'mediaBin'))project.mediaBin=result.mediaBin;})
+  });
   const assetUsage=window.CutStudioAssetUsage.mount({
     getProject:()=>project,locale,retime:window.CutStudioRetime,
     go:(row,fps)=>{
