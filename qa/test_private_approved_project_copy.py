@@ -140,3 +140,21 @@ class PrivateCopy(unittest.TestCase):
                     self.assertEqual(list(out.iterdir()),[])
                 self.assertTrue(p.publish(APP,RAW,lambda:REV)['published'])
             finally:p.close()
+    def test_counterfeit_approval_never_compares_or_calls_source(self):
+        calls=[]
+        class Pretender:
+            def __eq__(self,other):calls.append('eq');return True
+        def callback():calls.append('source');return REV
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root)/m.DIRECTORY;out.mkdir(mode=0o700)
+            fd=os.open(root,m.DIR)
+            try:p=m.PrivateCopyPublisher(fd,APP)
+            finally:os.close(fd)
+            try:
+                for i in range(4):
+                    bad=list(APP);bad[i]=Pretender()
+                    with self.assertRaisesRegex(m.CopyFault,'^COPY_NOT_APPROVED$'):p.publish(tuple(bad),RAW,callback)
+                self.assertEqual(calls,[])
+                self.assertEqual(list(out.iterdir()),[])
+                self.assertTrue(p.publish(APP,RAW,lambda:REV)['published'])
+            finally:p.close()

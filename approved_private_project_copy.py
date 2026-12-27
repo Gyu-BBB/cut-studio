@@ -131,7 +131,8 @@ class PrivateCopyPublisher:
     def publish(self, approval, raw, current_revision):
         with self._lock:
             need(not self._used, 'COPY_APPROVAL_ALREADY_USED')
-            need(type(approval) is tuple and approval == self._approval and callable(current_revision), 'COPY_NOT_APPROVED')
+            need(type(approval) is tuple and len(approval) == 4 and all(type(v) is str for v in approval)
+                 and approval == self._approval and callable(current_revision), 'COPY_NOT_APPROVED')
             source, expected, copy_id, digest = self._approval
             envelope = body(raw, source, copy_id)
             need(sha(raw) == digest, 'COPY_DIGEST_MISMATCH')
