@@ -1,0 +1,7 @@
+# Local private envelope conversion native-backed receipt
+
+Exact final product 19aec34bd641e7e59abf705df8650dac0a7158f7, held witness a12ae00681b4608daa53f4f2bc1b7559d35afdf2. Actual isolated session 21302 exited 0, all stages accepted, no guard/HTTP mismatch, owned group/marker/temp cleanup passed.
+
+Two fixed no-media native projects saved/reopened; native editor HTTP Add Note plan, shared graph and original private one-shot envelope agreed. Actual local envelope preview/confirm returned exact canonical draft bytes with only a new identity. Separate explicit repeat confirmation returned another distinct unregistered identity (stateless; not replay prevention). Seven conversion refusals and five original typed command refusals passed. Exact served JavaScript exercised in pinned Node VM with mocked DOM, transport, Blob and local download anchor: requested bytes exact, stale/cancel/lost/malformed paths refused, three alternate byte encodings refused. Source revision, prior, native registry and private envelope unchanged; original publisher one-shot and collision refusal (mock generated name) passed.
+
+No actual physical browser/download/file picker or new native project save/import in this witness. No authenticated product consent/capture, actual SDK or full QA. This scope is explicit draft JSON conversion/download request, not editor replacement, reserved identity or automatic save.
