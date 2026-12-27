@@ -1,0 +1,7 @@
+# WebM first25: video descriptor verification refused
+
+Actual guarded session 1402 at exact diagnostic commit `e3bfe84260ca6073f5d1c2b5aca3ce18db47dd43` exited 1 (fixture exit 1). Last entered admitted, sequence valid/incomplete, terminal failed/stagedVerification, fixed stagedVerificationSubgate videoDescriptor. Diagnostic receipt and HTTP mismatch/guard evidence null, fullSuiteAccepted false. Owned group gone, marker absent, temporary directory removed all true.
+
+This narrows prior actual session23216 from the shared staged-verification error to the existing videoDescriptor group. The three bounded reads, JSON parsing, native profile and basic container/stream checks preceding it passed. Exactly one selected video stream must unpack and its codec type/name, Profile 0, dimensions, yuv420p, four BT.709/limited-range metadata fields, timebase and start PTS must equal the original descriptor tuple. The error can mean wrong selected stream count/shape, missing field, or unequal field. No specific field or actual value observed. No subsequent video frame rate/grid, audio decoded clock/count, publication, download or independent output oracle was reached.
+
+No actual RGB fidelity, Opus continuity, browser/MCP/host/full QA or full/range WebM acceptance is established. Original product and previous witnesses are retained, threshold and acceptance unchanged. No same-wake retry, speculative predicate relaxation or product adoption recommended.
