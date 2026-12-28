@@ -39,7 +39,47 @@
     if(rows.some((row,i)=>i>0&&(rows[i-1].z>row.a||rows[i-1].end>row.begin)))throw Error('OVERLAPPING_SRT');
     return rows.map(({start,duration,text})=>({start,duration,text}));
   }
-  const codec=Object.freeze({encode,parse});
+  // Explicit plain-text subset; unsupported cue layout/markup is refused,
+  // never silently flattened. Milliseconds and frame arithmetic are bounded.
+  function parsePlainTimed(s,format,fps){
+    if(typeof s!=='string'||s.length>1048576||!['vtt','sbv'].includes(format)||![24,25,30,50,60].includes(fps))throw Error('INVALID_PLAIN_CAPTION');
+    const data=s.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').replace(/\n+$/,'');
+    let body=data;
+    if(format==='vtt'){
+      if(!body.startsWith('WEBVTT\n\n'))throw Error('INVALID_PLAIN_CAPTION');
+      body=body.slice(8);
+    }
+    if(!body)throw Error('INVALID_PLAIN_CAPTION');
+    const groups=body.split(/\n[ \t]*\n+/),rows=[];
+    if(groups.length>180)throw Error('INVALID_PLAIN_CAPTION');
+    const ms=value=>{
+      const match=(format==='vtt'?/^(?:(\d{2}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/:/^(\d{1,2}):([0-5]\d):([0-5]\d)\.(\d{3})$/).exec(value);
+      if(!match)throw Error('INVALID_PLAIN_CAPTION');
+      return (Number(match[1]||0)*3600+Number(match[2])*60+Number(match[3]))*1000+Number(match[4]);
+    };
+    for(const group of groups){
+      const ls=group.split('\n');
+      if(format==='vtt'&&!ls[0].includes('-->')){
+        // Cue identifiers have no native equivalent; accept only a simple
+        // identifier, not NOTE/STYLE/REGION or arbitrary header metadata.
+        if(!/^[A-Za-z0-9_-]{1,64}$/.test(ls[0])||/^(NOTE|STYLE|REGION)$/.test(ls[0]))throw Error('INVALID_PLAIN_CAPTION');
+        ls.shift();
+      }
+      const timing=ls.shift()||'';
+      const tokens=format==='vtt'?timing.split(/[ \t]+-->[ \t]+/):timing.split(',');
+      if(tokens.length!==2)throw Error('INVALID_PLAIN_CAPTION');
+      const a=ms(tokens[0]),z=ms(tokens[1]),begin=Math.round(a*fps/1000),end=Math.round(z*fps/1000);
+      const cue=ls.join('\n'),text=cue.trim();
+      if(z<=a||z>1800000||end<=begin||!text||text.length>240||ls.length>16||
+         /[<>]/.test(text)||/&(?:#[xX]?[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/.test(text)||
+         /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(cue.replace(/[\n\t]/g,'')))throw Error('INVALID_PLAIN_CAPTION');
+      rows.push({a,z,begin,end,text});
+    }
+    rows.sort((a,b)=>a.begin-b.begin);
+    if(rows.some((row,i)=>i>0&&(rows[i-1].z>row.a||rows[i-1].end>row.begin)))throw Error('OVERLAPPING_PLAIN_CAPTION');
+    return rows.map(({begin,end,text})=>({start:begin/fps,duration:(end-begin)/fps,text}));
+  }
+  const codec=Object.freeze({encode,parse,parsePlainTimed});
   if(typeof module==='object'&&module.exports){
     module.exports=codec;
     if(require.main===module){
