@@ -70,6 +70,7 @@
   "시퀀스 In·Out + 소스 In": "Sequence In + Out, source In",
   "시퀀스 In·Out + 소스 Out": "Sequence In + Out, source Out",
   "세 점 편집 대상 트랙": "Three-point target track",
+  "삽입·덮어쓰기 대상 트랙": "Insert/overwrite target track",
   "소스 In 프레임": "Source In frame",
   "소스 Out 프레임": "Source Out frame",
   "시퀀스 In 프레임": "Sequence In frame",

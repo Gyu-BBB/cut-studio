@@ -323,7 +323,8 @@
       <label>끝 프레임 (미포함)<input id="source-out-frame" type="number" min="0" step="1"></label>
       <span id="source-frame-count"></span>
     </div>
-    <p id="source-edit-target"></p>
+    <label id="source-target-label">삽입·덮어쓰기 대상 트랙<select id="source-target"></select></label>
+    <p id="source-edit-target" aria-live="polite"></p>
     <details id="three-point-edit" class="three-point">
       <summary>세 점 편집·트랙 타깃</summary>
       <p>세 점을 지정하면 나머지 한 점을 계산해요. 두 Out 프레임은 범위에 포함하지 않아요.</p>

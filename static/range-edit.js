@@ -119,7 +119,22 @@
       return {error:'threeOutside'};
     return {...solved,length,computed:missing[0]};
   }
-  const api=Object.freeze({plan,threePoint,splitGeometry});
+  // Ordinary timed-source insert/overwrite only. Explicit target selection is
+  // independent of the active timeline track, never an implicit fallback.
+  function sourceTargets(project,kind){
+    if(!['video','audio'].includes(kind)||!Array.isArray(project?.tracks)||
+       !Array.isArray(project?.clips)||project.tracks.length>16||project.clips.length>180)return [];
+    const seen=new Set(),rows=[];
+    for(const t of project.tracks){
+      if(!t||typeof t.id!=='string'||!t.id||seen.has(t.id)||typeof t.name!=='string')return [];
+      seen.add(t.id);
+      const special=t.role||t.psdRaster||project.clips.some(c=>!c||
+        c.trackMatte?.track===t.id||(c.trackId===t.id&&(c.trackMatte||c.adjustmentLayer||c.multicamGroup)));
+      if(!special&&!t.locked&&t.type===(kind==='audio'?'audio':'visual'))rows.push({id:t.id,name:t.name});
+    }
+    return rows;
+  }
+  const api=Object.freeze({plan,threePoint,splitGeometry,sourceTargets});
   if(typeof window==='object')window.CutStudioRangeEdit=api;
   if(typeof module==='object')module.exports=api;
 })();
