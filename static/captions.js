@@ -7,6 +7,10 @@ window.CutStudioCaptions=(()=>{
     noRoom:['새 자막 트랙이나 클립을 추가할 공간이 없어요.','No room for a new caption track or all its clips.'],
     file:['1MB 이하의 UTF-8 SRT 파일을 선택하세요.','Choose a UTF-8 SRT file up to 1 MB.']};
   Object.assign(codes,{
+    plainImport:['VTT / SBV (텍스트 자막) 가져오기','Import plain-text VTT / SBV'],
+    plainFile:['1MB 이하의 UTF-8 VTT 또는 SBV 파일을 선택하세요.','Choose a UTF-8 VTT or SBV file up to 1 MB.'],
+    plainInvalid:['겹치는 시간, 태그, 스타일 또는 위치 지정이 없는 텍스트 자막만 지원합니다.','Only plain-text cues without overlaps, markup, styling or positioning are supported.'],
+    plainImported:['텍스트 자막을 가져왔어요.','Plain-text captions imported.'],
     style:['자막 트랙 스타일','Caption track style'],
     note:['선택한 트랙의 모든 자막에 적용합니다. MP4에 적용되며 SRT에는 문구와 시간만 저장됩니다.','Applies to all cues on the selected track. MP4 includes styling; SRT keeps only text and timing.'],
     track:['자막 트랙','Caption track'],size:['글자 크기 (px)','Font size (px)'],
@@ -82,10 +86,12 @@ window.CutStudioCaptions=(()=>{
     const details=make('details');details.id='srt-menu';
     const head=make('summary','SRT'), menu=make('div'), load=make('button'), save=make('button'), style=make('button'), pick=make('input');
     const styles=styleDialog(project,applyStyle,notify);
+    const plainLoad=make('button'),plainPick=make('input');plainLoad.type='button';plainLoad.id='plain-caption-import';plainPick.id='plain-caption-file';plainPick.type='file';plainPick.accept='.vtt,.sbv,text/vtt';plainPick.hidden=true;
+    let plainGeneration=0;
     menu.className='srt-actions';load.type=save.type=style.type='button';style.id='srt-track-style';load.id='srt-import';save.id='srt-export';pick.id='srt-file';pick.type='file';pick.accept='.srt,application/x-subrip';pick.hidden=true;
-    function update(){head.title=tr('menu');load.textContent=tr('import');save.textContent=tr('export');style.textContent=tr('style');styles.locale();}
+    function update(){head.title=tr('menu');load.textContent=tr('import');plainLoad.textContent=tr('plainImport');save.textContent=tr('export');style.textContent=tr('style');styles.locale();}
     update();window.addEventListener('cutstudio:language',update);
-    details.append(head,menu,pick);menu.append(load,save,style);tool.insertBefore(details,document.querySelector('#ui-language'));
+    details.append(head,menu,pick,plainPick);menu.append(load,plainLoad,save,style);tool.insertBefore(details,document.querySelector('#ui-language'));
     style.addEventListener('click',()=>{details.open=false;styles.open();});
     load.addEventListener('click',()=>{details.open=false;pick.click();});
     pick.addEventListener('change',async()=>{
@@ -99,6 +105,20 @@ window.CutStudioCaptions=(()=>{
         if(!insert(old.id,rows,tr('title')))throw Error(tr('noRoom'));
         notify(tr('imported'));
       }catch(e){notify(e.message,true);}
+    });
+    plainLoad.addEventListener('click',()=>{details.open=false;plainPick.click();});
+    plainPick.addEventListener('change',async()=>{
+      const f=plainPick.files?.[0];plainPick.value='';const generation=++plainGeneration;if(!f)return;
+      const old=project(),id=old.id,fps=old.fps;
+      try{
+        const format=/\.(vtt|sbv)$/i.exec(f.name)?.[1].toLowerCase();
+        if(!['vtt','sbv'].includes(format)||!Number.isSafeInteger(f.size)||f.size<=0||f.size>1048576)throw Error(tr('plainFile'));
+        let raw;try{const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error();raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw Error(tr('plainFile'));}
+        if(generation!==plainGeneration||project()!==old||project().id!==id||project().fps!==fps)return;
+        let rows;try{rows=window.CutStudioSrt.parsePlainTimed(raw,format,fps);}catch{throw Error(tr('plainInvalid'));}
+        if(!insert(id,rows,tr('title')))throw Error(tr('noRoom'));
+        notify(tr('plainImported'));
+      }catch(e){if(generation===plainGeneration&&project()===old&&project().id===id&&project().fps===fps)notify(e.message,true);}
     });
     save.addEventListener('click',()=>{
       details.open=false;
