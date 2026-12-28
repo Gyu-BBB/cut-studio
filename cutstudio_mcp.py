@@ -1059,6 +1059,30 @@ class TimelineGuidesArguments(TypedDict):
     expected_revision: Revision
 
 
+class ApprovedFrameBinReadinessArguments(TypedDict):
+    project_id:ProjectId
+    timeline_frame:Frame
+    expected_revision:Revision
+
+
+class ApprovedFrameBinReadiness(TypedDict):
+    kind:Literal['approved_frame_bin_graph_readiness']
+    width:Literal[1280]
+    height:Literal[720]
+    fps:Literal[24,25,30,50,60]
+    frame:Frame
+    activeLayerCount:Annotated[int,Field(ge=1,le=2,strict=True)]
+    activeSourceCount:Annotated[int,Field(ge=1,le=2,strict=True)]
+    graphPlanAccepted:Literal[True]
+    copyOnly:Literal[True]
+    readyForNativeValidation:Literal[True]
+    registryRead:Literal[False]
+    sourcePixelsRead:Literal[False]
+    nativePreviewExecuted:Literal[False]
+    captureAuthorized:Literal[False]
+    projectWritten:Literal[False]
+
+
 class ApprovedProjectNoteLink(TypedDict):
     ordinal:Annotated[int,Field(ge=1,le=50,strict=True)]
     frame:Frame
@@ -6612,6 +6636,8 @@ class NewProjectResult(TypedDict):
 class ScopedToolServer(MCPServer):
     """Reject unknown fields and keep SDK validation from echoing arguments."""
     _contracts = {
+        'get_approved_frame_bin_readiness': (TypeAdapter(ApprovedFrameBinReadinessArguments),
+            ApprovedFrameBinReadinessArguments.__required_keys__, 'INVALID_FRAME_BIN_READINESS_ARGUMENTS'),
         'get_approved_project_note_links': (TypeAdapter(TimelineGuidesArguments),
             TimelineGuidesArguments.__required_keys__, 'INVALID_PROJECT_NOTE_LINKS_ARGUMENTS'),
         'export_approved_aaf_offline': (TypeAdapter(ApprovedVideoImportArguments),
@@ -12023,6 +12049,19 @@ def create_mlt_native_profile_plan_server(store):
     return server
 
 
+def create_frame_bin_readiness_server(store):
+    from mcp_approved_frame_bin_readiness import ApprovedFrameBinReadinessStore,ReadinessFault
+    if not isinstance(store,ApprovedFrameBinReadinessStore):raise TypeError('Explicit operator approval required')
+    server=ScopedToolServer('Cut Studio Approved Frame Bin Graph Readiness',
+        instructions='Read only the exact approved saved graph/frame; no registry, media, operation token, capture or writes.')
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False))
+    def get_approved_frame_bin_readiness(project_id:ProjectId,timeline_frame:Frame,expected_revision:Revision)->ApprovedFrameBinReadiness:
+        """Check only declared graph geometry. Native preview, source and capture remain unverified."""
+        try:return store.get_approved_frame_bin_readiness(project_id,timeline_frame,expected_revision)
+        except ReadinessFault as exc:raise ToolError(str(exc)) from None
+    return server
+
+
 def create_project_note_links_server(store):
     """Exclusive one-project note-anchor mode; no ordinary tools or note text."""
     from mcp_approved_project_note_links import ApprovedProjectNoteLinksStore
@@ -12097,6 +12136,8 @@ def build_argument_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root',required=True,help='Absolute, operator-selected Cut Studio data directory (not projects itself).')
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--approve-frame-bin-readiness',nargs=3,action='append',metavar=('PROJECT_ID','FRAME','REVISION'),
+                       help='Read graph-only feasibility of one exact approved saved frame; no capture or media access.')
     modes.add_argument('--approve-project-note-links',nargs=2,action='append',metavar=('PROJECT_ID','REVISION'),
                        help='Read anonymous note-frame anchors of exactly one approved saved project and canonical revision; no text or writes.')
     modes.add_argument('--approve-aaf-offline-export',nargs=7,action='append',
@@ -12915,6 +12956,19 @@ def main():
     args=build_argument_parser().parse_args()
     logging.basicConfig(stream=sys.stderr,level=logging.WARNING,force=True)
     approvals=args.approve_split_copy
+    if args.approve_frame_bin_readiness is not None:
+        from mcp_approved_frame_bin_readiness import ApprovedFrameBinReadinessStore,ReadinessFault
+        try:
+            rows=args.approve_frame_bin_readiness
+            if len(rows)!=1 or not re.fullmatch(r'0|[1-9][0-9]{0,3}',rows[0][1]):
+                raise ReadinessFault('INVALID_FRAME_BIN_READINESS_APPROVAL')
+            pid,frame,revision=rows[0]
+            store=ApprovedFrameBinReadinessStore(args.data_root,(pid,int(frame),revision))
+        except ReadinessFault as exc:
+            print('Cut Studio MCP: '+str(exc),file=sys.stderr);return 2
+        try:create_frame_bin_readiness_server(store).run(transport='stdio')
+        finally:store.close()
+        return 0
     if args.approve_project_note_links is not None:
         from mcp_approved_project_note_links import ApprovedProjectNoteLinksStore
         try:

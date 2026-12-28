@@ -43,6 +43,7 @@ class CapabilityReport(TypedDict):
 
 
 MODES=(
+    ('--approve-frame-bin-readiness',('get_approved_frame_bin_readiness',),'read_only',True,False,'KDL-MON06: exact saved graph and frame feasibility only; no registry, source pixels, native preview, capture or writes.'),
     ('--approve-project-note-links',('get_approved_project_note_links',),'read_only',True,False,'KDL-PRJ-04 / KUX-49: sole exact owner-approved saved project revision, anonymous note-frame anchors only; no note text, media, UI seek or writes.'),
     ('--approve-aaf-offline-export',('export_approved_aaf_offline',),'approved_aaf_offline_output_only',True,True,'Native locator-free private AAF, exact saved one 25 fps picture cut and one mono PCM cut, with source hash proof; no media or labels returned.'),
     ('--approve-aaf-offline-import',('import_approved_aaf_offline',),'approved_new_project_only',True,True,'Exact private tiny offline AAF picture/audio cuts with independent pinned registered source clocks; new private project only.'),
