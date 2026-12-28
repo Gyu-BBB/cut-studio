@@ -61,7 +61,7 @@ test('two discrete gain paths, exact output routing and neutral reset',()=>{
 
 test('unadmitted mono, multichannel and context mismatches never create a fallback',()=>{
   const {ctx,nodes,dest}=mock();
-  for(const bad of [null,{channels:1,layout:'mono'},{channels:6,layout:'5.1'},{channels:2,layout:'stereo',extra:true}])
+  for(const bad of [null,[],{channels:1,layout:'mono'},{channels:6,layout:'5.1'},{channels:2,layout:'stereo',extra:true},Object.assign(Object.create(stereo),{a:1,b:2})])
     assert.throws(()=>connect(ctx,dest,0,bad),/INVALID_STEREO_BALANCE/);
   assert.throws(()=>connect(ctx,{context:{}},0,stereo),/INVALID_STEREO_BALANCE/);
   assert.equal(nodes.length,0);

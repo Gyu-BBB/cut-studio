@@ -14,7 +14,8 @@
   // A broken graph never returns an unbalanced direct destination fallback.
   function connect(ctx,dest,percent,admission){
     const initial=plan(percent);
-    if(!admission||Object.keys(admission).length!==2||admission.channels!==2||admission.layout!=='stereo'||
+    if(!admission||typeof admission!=='object'||Array.isArray(admission)||
+       Object.keys(admission).sort().join(',')!=='channels,layout'||admission.channels!==2||admission.layout!=='stereo'||
        !ctx||!dest||dest.context!==ctx)throw new TypeError(ERROR);
     const nodes=[];
     let closed=false,left,right;
