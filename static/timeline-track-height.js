@@ -27,8 +27,8 @@
     return Object.freeze({bind});
   }
   const words={
-    ko:{title:'트랙 높이',labels:['좁게','기본','넓게'],hint:'현재 편집 세션에만 적용'},
-    en:{title:'Track height',labels:['Small','Normal','Large'],hint:'Current editing session only'}
+    ko:{title:'트랙 높이',labels:['좁게','기본','넓게'],short:['좁게','기본','넓게'],hint:'현재 편집 세션에만 적용'},
+    en:{title:'Track height',labels:['Small','Normal','Large'],short:['S','M','L'],hint:'S = Small, M = Normal, L = Large; current editing session only'}
   };
   function mount(head,row,binding,trackId,name,language,canChange){
     if(!binding)return null;
@@ -38,7 +38,7 @@
     select.title=w.title+' ('+w.hint+')';
     for(let i=0;i<choices.length;i++){
       const option=head.ownerDocument.createElement('option');
-      option.value=choices[i];option.textContent=w.labels[i];select.append(option);
+      option.value=choices[i];option.textContent=w.short[i];option.setAttribute('aria-label',w.labels[i]);option.title=w.labels[i];select.append(option);
     }
     function sync(){
       const value=binding.get(trackId);

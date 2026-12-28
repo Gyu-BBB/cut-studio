@@ -1761,7 +1761,7 @@
       const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
       head.append(name,mute);
       window.CutStudioTimelineTrackHeight?.mount(head,row,heightBinding,t.id,t.name,locale()==='en-US'?'en':'ko',
-        ()=>!drag&&!timelineScrubbing&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
+        ()=>!drag&&!timelineScrubbing&&!root.querySelector('.tl-line.is-drop')&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
       const track=el('div','tl-line');
       track.style.setProperty('--second',grid+'px');
       track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});

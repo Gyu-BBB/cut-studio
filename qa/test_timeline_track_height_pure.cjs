@@ -1,5 +1,6 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),proofs=[];
+function test(name,fn){fn();proofs.push(name);}
 const H=require('../static/timeline-track-height.js');
 
 test('three explicit values, stable track IDs, isolated projects, stale binding and deletion',()=>{
@@ -67,7 +68,9 @@ test('host-native select wiring, KR/EN, no forwarding, boundary and stale contro
   select.value='compact';select.emit('change');assert.equal(next.get('track'),'expanded');
   const en=H.mount(node('div',doc),node('div',doc),next,'track','V1','en',()=>true);
   assert.equal(en.attrs['aria-label'],'V1 · Track height');
-  assert.deepEqual(en.children.map(o=>o.textContent),['Small','Normal','Large']);
+  assert.deepEqual(en.children.map(o=>o.textContent),['S','M','L']);
+  assert.deepEqual(en.children.map(o=>o.attrs['aria-label']),['Small','Normal','Large']);
+  assert.match(en.title,/S = Small, M = Normal, L = Large/);
   assert.equal(H.mount(head,row,null,'track','V1','en',()=>true),null);
 });
 test('editor registers before editor, uses stable IDs and does not redraw on select change',()=>{
@@ -75,10 +78,18 @@ test('editor registers before editor, uses stable IDs and does not redraw on sel
   const index=read('index.html'),editor=read('editor.js'),css=read('styles.css'),component=read('timeline-track-height.js');
   assert.ok(index.indexOf('/timeline-track-height.js')>0&&index.indexOf('/timeline-track-height.js')<index.indexOf('/editor.js'));
   assert.match(editor,/trackHeightView\?\.bind\(heightProject,project\.tracks\.map\(t=>t\.id\)\)/);
-  assert.match(editor,/\(\)=>!drag&&!timelineScrubbing&&project\.id===heightProject&&project\.tracks\.some\(track=>track\.id===t\.id\)/);
+  assert.match(editor,/\(\)=>!drag&&!timelineScrubbing&&!root\.querySelector\('\.tl-line\.is-drop'\)&&project\.id===heightProject&&project\.tracks\.some\(track=>track\.id===t\.id\)/);
   assert.match(css,/\.tl-track\{height:52px/);
   assert.match(css,/\.tl-track\{height:39px/);
   assert.match(css,/data-track-height="compact"\]\{height:34px\}/);
   assert.match(css,/data-track-height="expanded"\]\{height:92px\}/);
   assert.doesNotMatch(component,/\b(?:fetch|localStorage|sessionStorage|XMLHttpRequest|renderTimeline|mutate)\b/);
 });
+
+assert.deepEqual(proofs,[
+  'three explicit values, stable track IDs, isolated projects, stale binding and deletion',
+  'track/project bounds, invalid IDs, LRU session-only reset, Map keys',
+  'host-native select wiring, KR/EN, no forwarding, boundary and stale controls',
+  'editor registers before editor, uses stable IDs and does not redraw on select change'
+]);
+console.log('CUT_TIMELINE_TRACK_HEIGHT_NODE_FOUR_PASS');
