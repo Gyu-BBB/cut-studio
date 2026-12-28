@@ -75,6 +75,10 @@
         </div>
         <button id="unused-bin-assets-open" type="button">미사용 미디어 등록 제거</button>
         <div id="asset-list" class="asset-list" aria-label="가져온 미디어"></div>
+        <section id="subclip-bin" hidden aria-label="서브클립">
+          <h3 id="subclip-heading">서브클립</h3><input id="subclip-query" type="search" maxlength="48" placeholder="서브클립 이름 검색">
+          <div id="subclip-list"></div><button id="subclip-ordinary-copy" type="button" hidden>일반 프로젝트 사본 저장</button>
+        </section>
       </div>
       <div class="media-foot">원본 파일은 변경하지 않아요.</div>
     </aside>
@@ -353,6 +357,7 @@
     <p id="source-error" role="status"></p>
     <div class="source-edit-actions">
       <button id="source-add" type="button">선택 구간을 타임라인에 추가</button>
+      <button id="source-save-subclip" type="button">서브클립 저장</button>
       <button id="source-insert" type="button" class="primary">삽입</button>
       <button id="source-overwrite" type="button">덮어쓰기</button>
     </div>
