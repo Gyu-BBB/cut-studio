@@ -11,8 +11,9 @@ MAX_SAMPLES=RATE*10
 MAX_SOURCE=64*1024**2
 MAX_JSON=512*1024
 LOCK=threading.Lock()
-PENDING={}
+PENDING={};COMPLETE={}
 MAX_PENDING=128
+MAX_COMPLETE=4096
 TTL=120
 UNCERTAIN='WAV 등록 결과를 확인할 수 없어요. 같은 요청을 다시 실행하지 마세요.'
 class PublicationUncertain(ValueError):
@@ -23,9 +24,9 @@ def offer(binding,*,now=None,create=None):
     now=time.monotonic() if now is None else now
     for key,(_,expires) in tuple(PENDING.items()):
         if expires<=now:del PENDING[key]
-    need(len(PENDING)<MAX_PENDING)
+    need(len(PENDING)<MAX_PENDING and len(COMPLETE)<MAX_COMPLETE)
     ident=uuid.uuid4().hex if create is None else create()
-    need(type(ident)is str and ID.fullmatch(ident) and ident not in PENDING)
+    need(type(ident)is str and ID.fullmatch(ident) and ident not in PENDING and ident not in COMPLETE)
     PENDING[ident]=(binding,now+TTL)
     return ident
 
@@ -148,6 +149,7 @@ def extract(raw,media,ffmpeg,ffprobe,*,confirm):
                 record={'id':ident,'filename':ident+'.wav','name':name+' · audio.wav','type':'audio',
                         'duration':round(count/RATE,6),'width':0,'height':0,'hasAudio':True,
                         'url':'/media/'+ident,'nativeWavSamples':count}
+                record['binAudioExtract']={'channels':ch,'sampleCount':count,'wavSha256':hashlib.sha256(body).hexdigest()}
                 meta_body=json.dumps(record,ensure_ascii=False,indent=2,allow_nan=False).encode('utf-8')+b'\n'
                 need(0<len(meta_body)<=16384)
                 rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,digest,check,deadline);root_check()
@@ -162,12 +164,51 @@ def extract(raw,media,ffmpeg,ffprobe,*,confirm):
                     mcheck();check();root_check();w.verify(body);m.verify(meta_body)
                 # No project write; metadata marker last. After any exclusive
                 # creation, a failure is uncertain, never silently rolled back.
-                result={k:v for k,v in record.items() if k!='filename'}
+                result=public_record(record)
             else:
                 rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,digest,check,deadline)
                 result={**plan,'digest':binding,'operationId':offer(binding)}
+        if confirm:
+            # Mark success only after input contexts have exited successfully.
+            # Process-local ledger intentionally cannot certify pre-restart or
+            # uncertain results even if both pathnames happen to exist.
+            COMPLETE[ident]=(hashlib.sha256(meta_body).hexdigest(),hashlib.sha256(body).hexdigest())
         return result
     except (OSError,ValueError,KeyError,TypeError,IndexError,subprocess.SubprocessError,RecursionError):
         if created:raise PublicationUncertain(ident) from None
         raise ValueError(ERROR) from None
+    finally:LOCK.release()
+
+
+def public_record(record):
+    return {k:v for k,v in record.items() if k not in ('filename','binAudioExtract')}
+
+def recover(raw,media):
+    need(type(raw)is dict and set(raw)=={'assetId','approve'} and raw['approve'] is True
+         and type(raw['assetId'])is str and ID.fullmatch(raw['assetId']))
+    need(LOCK.acquire(blocking=False))
+    try:
+        aid=raw['assetId'];expected=COMPLETE.get(aid)
+        need(expected is not None)
+        root=Path(media);owner=root.lstat();deadline=time.monotonic()+5
+        need(root.resolve(strict=True)==root and stat.S_ISDIR(owner.st_mode) and owner.st_uid==os.geteuid() and not owner.st_mode&0o022)
+        with ExitStack() as stack:
+            directory=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC);stack.callback(os.close,directory)
+            need(stamp(owner)==stamp(os.fstat(directory))==stamp(root.lstat()))
+            mfd,mhash,msize,meta,mcheck=stack.enter_context(captured(directory,aid+'.json',16384,deadline,contents=True))
+            fd,whash,size,body,check=stack.enter_context(captured(directory,aid+'.wav',4*MAX_SAMPLES+44,deadline,contents=True))
+            need((mhash,whash)==expected)
+            record=decode(meta)
+            need(type(record)is dict and set(record)=={'id','filename','name','type','duration','width','height','hasAudio','url','nativeWavSamples','binAudioExtract'})
+            proof=record['binAudioExtract'];n=record['nativeWavSamples']
+            need(record['id']==aid and record['filename']==aid+'.wav' and record['url']=='/media/'+aid and record['type']=='audio'
+                 and record['hasAudio'] is True and record['width']==record['height']==0 and type(n)is int and 0<n<=MAX_SAMPLES
+                 and record['duration']==round(n/RATE,6) and type(record['name'])is str and 0<len(record['name'])<=160
+                 and type(proof)is dict and set(proof)=={'channels','sampleCount','wavSha256'} and proof['sampleCount']==n and proof['wavSha256']==whash)
+            ch=proof['channels'];need(type(ch)is int and ch in (1,2) and size==44+n*ch*2 and body==wav(body[44:],ch))
+            rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,whash,check,deadline)
+            need(stamp(owner)==stamp(os.fstat(directory))==stamp(root.lstat()))
+            return public_record(record)
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        raise ValueError('완료된 현재 실행의 WAV 등록 결과를 확인하지 못했어요. 재추출하지 마세요.') from None
     finally:LOCK.release()

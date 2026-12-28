@@ -633,7 +633,7 @@
       confirmedId=plan.operationId;
       const {asset}=await json('/api/assets/extract-audio',{...request,approve:true,digest:plan.digest,operationId:confirmedId});
       if(!stillCurrent()||asset?.id!==confirmedId||asset?.type!=='audio'||asset.nativeWavSamples!==plan.sampleCount||project.assets.some(a=>a.id===asset.id)){
-        notify(approvedText('WAV 등록 후 프로젝트가 바뀌어 미디어 목록에는 추가하지 않았어요.','Project changed after WAV registration; not added to bin.'),true);return;
+        notify(approvedText('WAV 등록 후 프로젝트가 바뀌어 목록에는 추가하지 않았어요. 등록 ID: ','Project changed after WAV registration; not added to bin. Registration ID: ')+confirmedId,true);return;
       }
       mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
       notify(approvedText('원본 오디오 구간을 WAV로 미디어 목록에 추가했어요.','Source audio range added to media bin as WAV.'));
@@ -1001,6 +1001,7 @@
       if(option.value==='video')option.textContent=approvedText('영상','Video');
       if(option.value==='image')option.textContent=approvedText('이미지','Image');
       if(option.value==='audio')option.textContent=approvedText('오디오','Audio');
+      if(option.value==='extracted-audio')option.textContent=approvedText('추출한 WAV 복구','Recover extracted WAV');
     }
     $('attach-approved-submit').textContent=approvedText('연결','Attach');
     $('attach-approved-cancel').textContent=approvedText('취소','Cancel');
@@ -1015,18 +1016,21 @@
     ev.preventDefault();
     if(importing||approvedAttach.disabled)return;
     const id=$('attach-approved-id').value.trim(), kind=$('attach-approved-kind').value;
-    const route=kind==='video'?'/api/assets/attach-approved-video':kind==='image'?'/api/assets/attach-approved-image':kind==='audio'?'/api/assets/attach-approved-audio':null;
+    const route=kind==='video'?'/api/assets/attach-approved-video':kind==='image'?'/api/assets/attach-approved-image':kind==='audio'?'/api/assets/attach-approved-audio':kind==='extracted-audio'?'/api/assets/attach-extracted-audio':null;
     if(!route)return;
     approvedDialog.close();
     if(!/^[0-9a-f]{32}$/.test(id)){
       notify(approvedText('승인된 미디어 ID 형식이 맞지 않아요.','Invalid approved media ID.'),true);return;
     }
-    if(project.assets.some(a=>a.id===id))return;
+    if(project.assets.some(a=>a.id===id)||project.assets.length>=500)return;
+    const recovering=kind==='extracted-audio';
+    const generation=projectGeneration, rev=revision;
     const target=project, folder=mediaBin?.currentFolder();
+    if(recovering&&!window.confirm(approvedText('현재 실행에서 완료된 WAV 등록 ID를 확인하고 이 미디어 목록에 연결할까요? 원본은 다시 읽지 않아요.','Recover this completed WAV ID into the current bin? The source is not read again.')))return;
     approvedAttach.disabled=true;
     try{
-      const {asset}=await json(route,{assetId:id});
-      if(target!==project || asset?.id!==id || asset.type!==kind || project.assets.some(a=>a.id===id))return;
+      const {asset}=await json(route,recovering?{assetId:id,approve:true}:{assetId:id});
+      if(target!==project || asset?.id!==id || asset.type!==(recovering?'audio':kind) || project.assets.some(a=>a.id===id)||project.assets.length>=500||recovering&&(generation!==projectGeneration||rev!==revision||folder!==mediaBin?.currentFolder()))return;
       mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
       notify(approvedText('등록 미디어를 프로젝트에 연결했어요.','Registered media attached.'));
     }catch{
