@@ -190,12 +190,124 @@ def unique_fields(pairs):
     return result
 
 
+
+# A version gate checks the declared deployment floor of every pinned ARM64
+# object, including dylibs and explicit dynamic modules. It does not measure
+# the target computer, certify its OS, or execute the proposed runtime.
+MAX_MANIFEST = 16 * 1024**2
+MAX_LOAD_LISTING = 256 * 1024
+
+
+def macos_version(value):
+    need(type(value) is str and re.fullmatch(
+        r'(?:[1-9][0-9]?)(?:\.(?:0|[1-9][0-9]?)){1,2}', value) is not None,
+        'invalid declared macOS version')
+    parts = tuple(map(int, value.split('.')))
+    need(parts[0] >= 10, 'invalid declared macOS version')
+    return parts + (0,) * (3 - len(parts))
+
+
+def macos_load_floor(listing):
+    need(type(listing) is str and 0 < len(listing) <= MAX_LOAD_LISTING
+         and '\x00' not in listing, 'invalid load command listing')
+    parts = re.split(r'^Load command ([0-9]+)[ \t]*$', listing, flags=re.M)
+    need(len(parts) >= 3 and len(parts) % 2 == 1
+         and parts[0].strip().endswith(':'), 'invalid load command listing')
+    targets = []
+    for index in range(1, len(parts), 2):
+        need(parts[index] == str((index-1)//2), 'nonsequential load command')
+        fragment = parts[index+1]
+        def field(key, pattern):
+            lines = [line for line in fragment.splitlines()
+                     if re.match(r'[ \t]*'+key+r'(?=[ \t]|$)', line)]
+            need(len(lines) == 1, 'missing or duplicate deployment field')
+            match = re.fullmatch(r'[ \t]*'+key+r'[ \t]+('+pattern+r')[ \t]*', lines[0])
+            need(match is not None, 'malformed deployment field')
+            return match[1]
+        cmd = field('cmd', r'LC_\w+')
+        if cmd == 'LC_BUILD_VERSION':
+            need(field('platform', r'\S+') in ('MACOS','macos','1'),
+                 'non-macOS platform')
+            targets.append(macos_version(field('minos', r'\S+')))
+        elif cmd == 'LC_VERSION_MIN_MACOSX':
+            targets.append(macos_version(field('version', r'\S+')))
+        elif cmd.startswith('LC_VERSION_MIN_'):
+            need(False, 'non-macOS deployment command')
+    need(len(targets) == 1, 'missing or ambiguous macOS deployment declaration')
+    return targets[0]
+
+
+def review_destination(root, manifest_raw, expected_sha256, destination, runner=run):
+    """Bind static closure and deployment floor to one exact manifest.
+
+    The same static ARM64 load-command listings used for closure supply the
+    floor. Only trusted Apple inspection tools are invoked by the default
+    runner. No proposed runtime binary itself is executed.
+    """
+    need(type(manifest_raw) is bytes and 0 < len(manifest_raw) <= MAX_MANIFEST
+         and type(expected_sha256) is str and HEX.fullmatch(expected_sha256)
+         and hashlib.sha256(manifest_raw).hexdigest() == expected_sha256,
+         'exact manifest SHA-256 required')
+    target = macos_version(destination)
+    doc = json.loads(manifest_raw.decode('utf8'), object_pairs_hook=unique_fields,
+                     parse_constant=lambda _:need(False, 'nonfinite manifest value'))
+    root = Path(root)
+    floors = {}
+    def capture(args):
+        value = runner(args)
+        if args[:4] == ['/usr/bin/otool','-arch','arm64','-l']:
+            need(len(args) == 5, 'unexpected inspection command')
+            name = Path(args[4]).relative_to(root).as_posix()
+            need(name not in floors, 'duplicate ARM64 observation')
+            floors[name] = macos_load_floor(value)
+        return value
+    closure = verify(root, doc, capture)
+    expected = {name for name, row in doc['files'].items() if row['kind'] == 'mach-o'}
+    need(set(floors) == expected and len(floors) == closure['mach_o_files']
+         and floors, 'deployment floor inventory differs from closure')
+    floor = max(floors.values())
+    display = lambda value: '.'.join(map(str,value))
+    return {**closure, 'manifest_sha256':expected_sha256,
+            'declared_macos_minimum':display(floor),
+            'destination_macos_declared':display(target),
+            'declared_destination_gate_passed':target >= floor,
+            'destination_host_measured':False, 'runtime_executed':False,
+            'clean_mac_install_verified':False}
+
+
+def read_manifest_for_destination(path):
+    path = Path(path)
+    need(path.is_absolute() and path == path.resolve(strict=True),
+         'canonical manifest path required')
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as stream:
+        before = os.fstat(stream.fileno())
+        need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+             and 0 < before.st_size <= MAX_MANIFEST, 'invalid manifest file')
+        raw = stream.read(MAX_MANIFEST+1)
+        stamp = lambda st:(st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_size,
+                           st.st_mtime_ns,st.st_ctime_ns)
+        need(len(raw) == before.st_size
+             and stamp(before) == stamp(os.fstat(stream.fileno())) == stamp(path.lstat()),
+             'manifest changed during read')
+    return raw
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('bundle');p.add_argument('manifest');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('bundle');p.add_argument('manifest')
+    p.add_argument('--destination-macos',help='operator-declared macOS version, not measured host')
+    p.add_argument('--manifest-sha256',help='required exact manifest digest with destination gate')
+    a=p.parse_args()
+    if (a.destination_macos is None) != (a.manifest_sha256 is None):
+        p.error('--destination-macos and --manifest-sha256 must be supplied together')
     try:
-        report=verify(Path(a.bundle),json.loads(Path(a.manifest).read_text(),object_pairs_hook=unique_fields))
+        if a.destination_macos is None:
+            report=verify(Path(a.bundle),json.loads(Path(a.manifest).read_text(),object_pairs_hook=unique_fields))
+        else:
+            report=review_destination(Path(a.bundle),read_manifest_for_destination(a.manifest),
+                                      a.manifest_sha256,a.destination_macos)
     except (ValueError,OSError,TypeError,KeyError,RecursionError,subprocess.SubprocessError) as exc:
         print(json.dumps({'status':'blocked','reason':str(exc),'independent_runtime_verified':False,'redistribution_rights_verified':False}));return 1
-    print(json.dumps(report,indent=2));return 0
+    print(json.dumps(report,indent=2))
+    return 0 if report.get('declared_destination_gate_passed',True) else 1
 
 if __name__=='__main__':sys.exit(main())
