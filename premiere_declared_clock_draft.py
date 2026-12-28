@@ -6,6 +6,7 @@ import premiere_declared_clock_plan as planner
 import premiere_cut_import as clock
 
 PROFILE='cut-studio-premiere-declared-clock-native-draft-v1'
+MULTI_PROFILE='cut-studio-premiere-declared-clock-native-draft-v2-multitrack'
 ERROR='Unsupported or changed selected source for declared Premiere native draft.'
 MAX_REQUEST=planner.MAX_REQUEST
 MAX_BYTES=64*1024**2
@@ -72,35 +73,39 @@ def probe_fd(fd,ffprobe,deadline,packets):
         finally:
             if proc.poll() is None:proc.kill();proc.wait(timeout=2)
 
-def describe(raw):
+def describe(raw,*,multitrack=False):
+    profile=MULTI_PROFILE if multitrack else PROFILE
     """Bounded strict synthetic graph shape; no registry access or assumptions."""
     try:
         need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
         obj=json.loads(raw.decode('utf8'),object_pairs_hook=planner.unique,parse_constant=lambda _:need(False))
-        need(type(obj)is dict and obj.keys()=={'profile','projectBase64','projectSha256'} and obj['profile']==PROFILE)
+        need(type(obj)is dict and obj.keys()=={'profile','projectBase64','projectSha256'} and obj['profile']==profile)
         enc=obj['projectBase64'];need(type(enc)is str and 0<len(enc)<=4*((planner.MAX_SOURCE+2)//3))
         project=base64.b64decode(enc,validate=True)
         need(0<len(project)<=planner.MAX_SOURCE and base64.b64encode(project).decode('ascii')==enc and obj['projectSha256']==sha(project))
-        step,revision,items,n=planner.strict_graph(project)
+        step,revision,items,n=planner.strict_graph(project,multitrack=multitrack)
         ranges=[]
         for ordinal in range(1,n+1):
             selected=[c for c in items if c['mediaObjectOrdinal']==ordinal];need(selected)
             ranges.append({'mediaObjectOrdinal':ordinal,'minDeclaredSourceInTicks':str(min(int(c['declaredSourceInTicks']) for c in selected)),
                            'maxDeclaredSourceOutTicks':str(max(int(c['declaredSourceOutTicks']) for c in selected))})
-        return {'profile':PROFILE,'projectSha256':obj['projectSha256'],'projectRevision':revision,
+        return {'profile':profile,**({'trackCount':max(c['trackOrdinal'] for c in items)} if multitrack else {}),'projectSha256':obj['projectSha256'],'projectRevision':revision,
                 'fps':planner.TICKS_PER_SECOND//step,'mediaObjectCount':n,'cutCount':len(items),'sources':ranges,
                 'sourceOriginsOperatorDeclared':True,'mediaOpened':False,'hostVerified':False,'projectSaved':False}
     except (ValueError,OSError,UnicodeError,TypeError,KeyError,ArithmeticError,RecursionError,AttributeError):
         raise ValueError(ERROR) from None
 
-def request(raw,confirmed):
+def request(raw,confirmed,*,multitrack=False):
+    profile=MULTI_PROFILE if multitrack else PROFILE
     need(type(raw)is bytes and 0<len(raw)<=MAX_REQUEST)
     obj=json.loads(raw.decode('utf8'),object_pairs_hook=planner.unique,parse_constant=lambda _:need(False))
     keys={'profile','declaredPlan','planDigest','width','height','mapping','acknowledged'}
+    if multitrack:keys.add('trackOrder')
     if confirmed:keys.add('confirmationDigest')
-    need(type(obj)is dict and obj.keys()==keys and obj['profile']==PROFILE and obj['acknowledged'] is True)
+    need(type(obj)is dict and obj.keys()==keys and obj['profile']==profile and obj['acknowledged'] is True)
+    if multitrack:need(obj['trackOrder']=='bottom-first')
     need(type(obj['declaredPlan'])is dict and type(obj['planDigest'])is str and HEX.fullmatch(obj['planDigest']))
-    plan=planner.preview_request(canonical(obj['declaredPlan']))
+    plan=planner.preview_request(canonical(obj['declaredPlan']),multitrack=multitrack)
     need(plan['planDigest']==obj['planDigest'])
     w,h=obj['width'],obj['height'];need(type(w)is int and type(h)is int and (w,h) in clock.SIZES)
     rows=obj['mapping'];n=plan['mediaObjectCount']
@@ -114,10 +119,11 @@ def request(raw,confirmed):
     if confirmed:need(type(obj['confirmationDigest'])is str and HEX.fullmatch(obj['confirmationDigest']))
     return obj,plan,mapping
 
-def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd):
+def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd,multitrack=False):
     """Return an unsaved new draft only after exact explicit consent."""
     try:
-        obj,plan,mapping=request(raw,confirmed);fps=plan['fps'];w,h=obj['width'],obj['height']
+        profile=MULTI_PROFILE if multitrack else PROFILE
+        obj,plan,mapping=request(raw,confirmed,multitrack=multitrack);fps=plan['fps'];w,h=obj['width'],obj['height']
         need(_SCAN.acquire(blocking=False));deadline=time.monotonic()+15
         try:
             root=Path(media);rst=root.lstat()
@@ -150,24 +156,25 @@ def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd):
                     assets[aid]=(public,path)
                     bindings.append({'mediaObjectOrdinal':ordinal,'assetId':aid,'metadataSha256':meta_sha,'sourceSha256':source_sha,'byteCount':size,'frameCount':frames})
                     checks.extend((meta_check,source_check))
-                digest=sha(canonical({'profile':PROFILE,'planDigest':plan['planDigest'],'width':w,'height':h,'sources':bindings}))
-                result={'profile':PROFILE,'planDigest':plan['planDigest'],'confirmationDigest':digest,
+                digest=sha(canonical({'profile':profile,'planDigest':plan['planDigest'],'width':w,'height':h,'sources':bindings}))
+                result={'profile':profile,**({'trackCount':plan['trackCount'],'trackOrder':'bottom-first'} if multitrack else {}),'planDigest':plan['planDigest'],'confirmationDigest':digest,
                         'width':w,'height':h,'fps':fps,'cuts':plan['cuts'],'sources':bindings,
                         'selectedRegistryBytesAndClockVerified':True,'sourceOriginsAndAssociationOperatorDeclared':True,
                         'originalAdobeSourceIdentityVerified':False,'hostVerified':False,'projectSaved':False}
                 if confirmed:
                     need(obj['confirmationDigest']==digest)
-                    clips=[dict(id=f'picture-{i}',trackId='v1',kind='video',assetId=mapping[c['mediaObjectOrdinal']],
+                    clips=[dict(id=f'picture-{i}',trackId=f"v{c['trackOrdinal']}" if multitrack else 'v1',kind='video',assetId=mapping[c['mediaObjectOrdinal']],
                           start=c['startFrame']/fps,sourceIn=c['declaredSourceInFrame']/fps,
                           duration=(c['endFrameExclusive']-c['startFrame'])/fps,volume=0)
                           for i,c in enumerate(plan['cuts'],1)]
+                    tracks=[{'id':f'v{i}','type':'visual','name':f'V{i}'} for i in range(1,plan.get('trackCount',1)+1)] if multitrack else [{'id':'v1','name':'V1','type':'visual'}]
                     candidate={'version':1,'name':'Declared picture draft','width':w,'height':h,'fps':fps,
-                               'tracks':[{'id':'v1','name':'V1','type':'visual'}],
+                               'tracks':tracks,
                                'clips':clips,'assets':[{'id':mapping[i]} for i in sorted(mapping)]}
-                    expected=[dict(c) for c in clips]
+                    expected=[dict(c) for c in clips];expected_tracks=[(t['id'],t['type']) for t in tracks]
                     project=validate(candidate,isolated_assets=assets)
                     need((project['width'],project['height'],project['fps'])==(w,h,fps) and type(project['id'])is str and ID.fullmatch(project['id']))
-                    need(len(project['tracks'])==1 and project['tracks'][0]['id']=='v1' and project['tracks'][0]['type']=='visual'
+                    need([(t['id'],t['type']) for t in project['tracks']]==expected_tracks
                          and len(project['assets'])==len(assets) and {a['id'] for a in project['assets']}==set(assets)
                          and len(project['clips'])==len(clips))
                     need(all(all(after.get(k)==v for k,v in before.items()) for before,after in zip(expected,project['clips'],strict=True)))
