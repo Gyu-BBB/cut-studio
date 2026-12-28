@@ -29,3 +29,15 @@ omission, stale confirmation and source refusal, unrepresented edit refusal.
 No execution yet: actual native HTTP, download, source clock, render, browser,
 Adobe import/reverse-save host compatibility, MCP and general XCH15 remain
 unverified. No core-count promotion.
+
+Ordinary native registration descriptors are validated inside the held source
+FD/clock gate: known technical container/codec/profile/rate and zero audio,
+explicit BT.709 SDR color, recomputed reverse capability and bounded RGB
+capability, optional exact re-probed reel/camera labels. Browser core
+projection may omit these read-only fields because captured registry data is
+revalidated, but any supplied fields must exactly match registry. Unknown
+registry fields, proxy references, color-conversion, timecode, HDR/rotation
+or unsupported color/clock profiles refuse. Export sidecar explicitly omits
+read-only source descriptors and labels. Prepared native-shaped mocks cover
+metadata/preview/reverse facts, forged and unsupported fields, core projection;
+not yet executed.

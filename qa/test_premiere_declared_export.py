@@ -1,5 +1,5 @@
 """Independent cut/clock/mapping synthetic fixtures; no actual FFprobe/host."""
-import base64,gzip,io,json,unittest,zipfile
+import base64,gzip,io,json,os,unittest,zipfile
 import test_premiere_declared_clock_draft as old
 import premiere_declared_export as e
 import premiere_declared_clock_plan as planner
@@ -14,9 +14,29 @@ class DeclaredExport(unittest.TestCase):
             clips=[dict(id='private-1',trackId='private-lower',kind='video',assetId='a',start=0,duration=4/25,sourceIn=2/25),
                    dict(id='private-2',trackId='private-upper',kind='video',assetId='b',start=2/25,duration=3/25,sourceIn=11/25),
                    dict(id='private-3',trackId='private-lower',kind='video',assetId='a',start=10/25,duration=4/25,sourceIn=5/25)])
+        # Independently authored real registration-shaped snapshots. MP4
+        # reverse capability and MOV compatibility preview are read-only facts;
+        # both mandatory sourceTechnical and sourceColor are present.
+        self.h.root.joinpath('a.mov').rename(self.h.root/'a.mp4')
+        for a in self.project['assets']:
+            aid=a['id'];a['name']='Selected '+aid
+            a['sourceTechnical']={'container':'mp4' if aid=='a' else 'mov','videoCodec':'h264','videoProfile':'baseline','declaredRate':'25/1','clockStatus':'timescale_reported','audioTrackCount':0,'audioCodecs':[]}
+            a['sourceColor']={'color_primaries':'bt709','color_transfer':'bt709','color_space':'bt709','color_range':'tv','pix_fmt':'yuv420p'}
+            if aid=='a':a['reverseSource']={'fps':25,'frames':48}
+            else:a.update(sourceMetadata={'cameraMake':'Synthetic camera'},previewUrl='/preview/b')
+            meta=a|{'filename':aid+('.mp4' if aid=='a' else '.mov')}
+            if aid=='b':meta['previewFilename']='b-preview.mp4';(self.h.root/'b-preview.mp4').write_bytes(b'inert preview fixture')
+            (self.h.root/(aid+'.json')).write_text(json.dumps(meta))
         self.req=dict(profile=e.PROFILE,project=self.project,mapping=[dict(mediaObjectOrdinal=i,assetId=aid,originTicks='0',frameCount=48) for i,aid in enumerate(('a','b'),1)],acknowledged=True,trackOrder='bottom-first')
+    def probe(self,fd,unused,deadline,packets):
+        raw=self.h.probe(fd,unused,deadline,packets)
+        if packets:return raw
+        os.lseek(fd,0,os.SEEK_SET);is_mp4=os.read(fd,32)==b'fake-a'
+        result=json.loads(raw);result['streams'][0].update(profile='Constrained Baseline',pix_fmt='yuv420p',color_primaries='bt709',color_transfer='bt709',color_space='bt709',color_range='tv',duration='1.920000',start_time='0.000000')
+        result['format']={'format_name':'mov,mp4,m4a,3gp,3g2,mj2','tags':{'major_brand':'isom' if is_mp4 else 'qt  ',**({} if is_mp4 else {'make':'Synthetic camera'})}}
+        return d.canonical(result)
     def call(self,q=None,confirmed=False):
-        return e.export(d.canonical(self.req if q is None else q),self.h.root,'not-run',self.h.validate,confirmed=confirmed,probe=self.h.probe)
+        return e.export(d.canonical(self.req if q is None else q),self.h.root,'not-run',self.h.validate,confirmed=confirmed,probe=self.probe)
     def test_bundle_exact_parser_roundtrip_opaque_mapping(self):
         before={p.name:p.read_bytes() for p in self.h.root.iterdir()}
         preview=self.call();self.assertNotIn('archiveBase64',preview)
@@ -46,11 +66,33 @@ class DeclaredExport(unittest.TestCase):
         import copy
         preview=self.call();q=self.req|{k:preview[k] for k in ('confirmationDigest','sourceConfirmationDigest')}
         with self.assertRaises(ValueError):self.call(q|{'confirmationDigest':'0'*64},True)
-        (self.h.root/'a.mov').write_bytes(b'fake-b')
+        (self.h.root/'a.mp4').write_bytes(b'fake-b')
         with self.assertRaises(ValueError):self.call(q,True)
-        (self.h.root/'a.mov').write_bytes(b'fake-a');single=copy.deepcopy(self.project);single['tracks']=single['tracks'][:1];single['clips'][1]['trackId']='private-lower';single['clips'][1]['start']=7/25
+        (self.h.root/'a.mp4').write_bytes(b'fake-a');single=copy.deepcopy(self.project);single['tracks']=single['tracks'][:1];single['clips'][1]['trackId']='private-lower';single['clips'][1]['start']=7/25
         out=self.call(self.req|{'project':single});self.assertEqual(out['trackCount'],1)
         q=self.req|{'project':single}|{k:out[k] for k in ('confirmationDigest','sourceConfirmationDigest')}
         result=self.call(q,True)
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(result['archiveBase64']))) as z:
             side=json.loads(z.read('declared-source-clocks.json'));self.assertEqual(side['planProfile'],planner.PROFILE);self.assertEqual(len(planner.plan(z.read('declared-picture.prproj'),side['sourceClocks'])['cuts']),3)
+
+    def test_registration_projection_and_forged_or_unsupported_descriptors(self):
+        import copy
+        p=copy.deepcopy(self.project)
+        # Native declared import returns a core asset projection; omission of
+        # read-only browser display facts is safe only after held registry/probe checks.
+        for a in p['assets']:
+            for k in e.REGISTRATION_FACTS:a.pop(k,None)
+            a.pop('previewUrl',None)
+        self.assertEqual(self.call(self.req|{'project':p})['trackCount'],2)
+        for key,value in (('sourceTechnical',self.project['assets'][0]['sourceTechnical']|{'videoProfile':'main'}),
+                          ('reverseSource',{'fps':25,'frames':47}),('sourceColor',self.project['assets'][0]['sourceColor']|{'color_range':'pc'}),
+                          ('sourceMetadata',{'cameraMake':'forged'}),('proxyUrl','/proxy/a'),('colorConversion',{})):
+            bad=copy.deepcopy(self.project);bad['assets'][0][key]=value
+            with self.assertRaises(ValueError):self.call(self.req|{'project':bad})
+        meta=self.h.root/'a.json';original=meta.read_bytes();reg=json.loads(original)
+        # Even if omitted from browser projection, registry unsupported fields
+        # or tampered facts are not silently stripped.
+        for key,value in (('colorConversion',{}),('sourceTechnical',reg['sourceTechnical']|{'videoProfile':'main'}),('sourceMetadata',{'timecode':'01:00:00:00'})):
+            meta.write_text(json.dumps(reg|{key:value}))
+            with self.assertRaises(ValueError):self.call(self.req|{'project':p})
+        meta.write_bytes(original)

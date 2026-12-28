@@ -49,12 +49,12 @@ def captured(directory,name,cap,deadline,*,contents=False):
         verify()
     finally:os.close(fd)
 
-def probe_fd(fd,ffprobe,deadline,packets):
+def probe_fd(fd,ffprobe,deadline,packets,*,include_format=False):
     """Probe the already-held regular file, not a re-resolved registry path."""
     limit=min(deadline,time.monotonic()+5)
     need(time.monotonic()<limit);os.lseek(fd,0,os.SEEK_SET)
     options=(['-read_intervals',f'%+#{planner.MAX_SOURCE_FRAMES+1}','-select_streams','v:0','-show_entries','packet=pts,duration','-of','csv=p=0']
-             if packets else ['-show_streams','-of','json'])
+             if packets else ['-show_streams',*(['-show_format'] if include_format else []),'-of','json'])
     cmd=[ffprobe,'-v','error','-f','mov','-protocol_whitelist','file','-enable_drefs','0','-use_absolute_path','0',*options,f'/dev/fd/{fd}']
     with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,pass_fds=(fd,),close_fds=True) as proc:
         try:
@@ -119,7 +119,7 @@ def request(raw,confirmed,*,multitrack=False):
     if confirmed:need(type(obj['confirmationDigest'])is str and HEX.fullmatch(obj['confirmationDigest']))
     return obj,plan,mapping
 
-def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd,multitrack=False):
+def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd,multitrack=False,asset_binding=None):
     """Return an unsaved new draft only after exact explicit consent."""
     try:
         profile=MULTI_PROFILE if multitrack else PROFILE
@@ -142,13 +142,17 @@ def draft(raw,media,ffprobe,validate,*,confirmed=False,probe=probe_fd,multitrack
                     path=root/filename
                     fd,source_sha,size,_,source_check=stack.enter_context(captured(directory,filename,min(MAX_BYTES,MAX_TOTAL-total),deadline));total+=size
                     need(total<=MAX_TOTAL)
+                    observed=[]
                     def stream(_):
                         info=json.loads(probe(fd,ffprobe,deadline,False),object_pairs_hook=planner.unique,parse_constant=lambda _:need(False))
                         stream=info.get('streams');need(type(stream)is list and len(stream)==1 and type(stream[0])is dict)
                         v=stream[0];need(v.get('codec_type')=='video' and v.get('sample_aspect_ratio')=='1:1' and v.get('field_order')=='progressive' and v.get('codec_name') in ('h264','prores'))
-                        return info
+                        observed.append(info);return info
                     frames=clock.media_capacity(asset,path,stream,lambda _:probe(fd,ffprobe,deadline,True),fps,w,h)
                     duration=asset.get('duration');need(type(duration) in (int,float) and math.isfinite(duration) and abs(duration-frames/fps)<=.00000051 and frames==declarations[ordinal]['frameCount'])
+                    if asset_binding is not None:
+                        need(callable(asset_binding) and len(observed)==1)
+                        asset_binding(asset,path.suffix,observed[0],frames)
                     # Use only ordinary public fields needed by native validation,
                     # never disclose the registry filename or private metadata.
                     need(type(asset.get('name')) is str and 0<len(asset['name'])<=160 and asset.get('url')=='/media/'+aid)
