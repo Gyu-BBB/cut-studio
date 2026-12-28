@@ -121,7 +121,7 @@ def verify_registration(declared,asset,suffix,info,frames,fps):
     # Raw browser asset may be the documented import draft's core projection;
     # every supplied field must equal the captured registry, no normalization
     # stripping or allowing stale/forged descriptors.
-    need(all(k in asset and type(v)is type(asset[k]) and v==asset[k] for k,v in declared.items()))
+    need(all(k in asset and (type(v) in (int,float) and type(asset[k]) in (int,float) and math.isfinite(v) and math.isfinite(asset[k]) and v==asset[k] if k=='duration' else draft.canonical(v)==draft.canonical(asset[k])) for k,v in declared.items()))
     need(('previewUrl' in asset)==('previewFilename' in asset))
     if 'previewUrl' in asset:need(asset['previewUrl']=='/preview/'+asset['id'] and asset['previewFilename']==asset['id']+'-preview.mp4')
     v,=info['streams'];technical=source_technical.validated(asset['sourceTechnical'])
@@ -133,15 +133,15 @@ def verify_registration(declared,asset,suffix,info,frames,fps):
     pix='yuv420p' if v['codec_name']=='h264' else 'yuv422p10le'
     need(hdr_color.key(v)==('bt709','bt709','bt709','tv',pix))
     reverse=clip_retime.reverse_source_info(v,suffix,True)
-    need(asset.get('reverseSource')==reverse and (reverse is None or reverse=={'fps':fps,'frames':frames}))
+    need(('reverseSource' in asset)==(reverse is not None) and draft.canonical(asset.get('reverseSource'))==draft.canonical(reverse) and (reverse is None or reverse=={'fps':fps,'frames':frames}))
     if 'rgbVideoSource' in asset:
         need(reverse is not None and fps in rgb_video_adjustment.FPS and v['pix_fmt']=='yuv420p' and 0<asset['duration']<=rgb_video_adjustment.MAX_SOURCE_SECONDS
              and max(asset['width'],asset['height'])<=rgb_video_adjustment.MAX_SIDE and asset['width']*asset['height']<=rgb_video_adjustment.MAX_PIXELS
-             and frames<=rgb_video_adjustment.MAX_SOURCE_SECONDS*fps and asset['rgbVideoSource']=={'fps':fps,'frames':frames})
+             and frames<=rgb_video_adjustment.MAX_SOURCE_SECONDS*fps and draft.canonical(asset['rgbVideoSource'])==draft.canonical({'fps':fps,'frames':frames}))
     metadata=source_metadata.from_probe(info,v,suffix)
     # Metadata labels (not source time origins or audio tracks) are explicitly
     # omitted in portable output, but must match the actual re-probed labels.
-    need(set(metadata)<={'reel','cameraMake','cameraModel'} and asset.get('sourceMetadata',{})==metadata)
+    need(set(metadata)<={'reel','cameraMake','cameraModel'} and ('sourceMetadata' in asset)==bool(metadata) and draft.canonical(asset.get('sourceMetadata',{}))==draft.canonical(metadata))
 
 
 def export(raw,media,ffprobe,validate,*,confirmed=False,probe=export_probe):
