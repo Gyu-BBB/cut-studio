@@ -1,15 +1,39 @@
 """Bounded native extraction of a registered MOV's zero-origin PCM16 audio."""
-import hashlib,json,os,re,selectors,stat,struct,subprocess,tempfile,threading,time,uuid
+import hashlib,json,os,re,selectors,stat,struct,subprocess,threading,time,uuid
 from contextlib import ExitStack
 from pathlib import Path
 from premiere_declared_clock_draft import captured,stamp,canonical
 from fcpxml_opacity import rehash
+from vst3_copy_publish import HeldOutput,open_new,absent
 
 RATE=48000
 MAX_SAMPLES=RATE*10
 MAX_SOURCE=64*1024**2
 MAX_JSON=512*1024
 LOCK=threading.Lock()
+PENDING={}
+MAX_PENDING=128
+TTL=120
+UNCERTAIN='WAV 등록 결과를 확인할 수 없어요. 같은 요청을 다시 실행하지 마세요.'
+class PublicationUncertain(ValueError):
+    def __init__(self,ident):
+        super().__init__(UNCERTAIN);self.asset_id=ident
+
+def offer(binding,*,now=None,create=None):
+    now=time.monotonic() if now is None else now
+    for key,(_,expires) in tuple(PENDING.items()):
+        if expires<=now:del PENDING[key]
+    need(len(PENDING)<MAX_PENDING)
+    ident=uuid.uuid4().hex if create is None else create()
+    need(type(ident)is str and ID.fullmatch(ident) and ident not in PENDING)
+    PENDING[ident]=(binding,now+TTL)
+    return ident
+
+def consume(ident,binding,*,now=None):
+    now=time.monotonic() if now is None else now
+    record=PENDING.pop(ident,None)
+    need(record is not None and record[0]==binding and record[1]>now)
+
 ERROR='지원되는 MOV PCM16 오디오 구간을 확인하지 못했어요.'
 HEX=re.compile('[0-9a-f]{64}')
 ID=re.compile('[0-9a-f]{32}')
@@ -25,12 +49,13 @@ def decode(raw):
 
 def request(raw,confirm):
     base={'assetId','fps','startFrame','frameCount'}
-    need(type(raw)is dict and set(raw)==(base|{'approve','digest'} if confirm else base))
+    need(type(raw)is dict and set(raw)==(base|{'approve','digest','operationId'} if confirm else base))
     need(type(raw['assetId'])is str and ID.fullmatch(raw['assetId']))
     fps,start,count=(raw[k] for k in ('fps','startFrame','frameCount'))
     need(type(fps)is int and fps in (24,25,30,50,60) and type(start)is int and type(count)is int)
     need(0<=start and 1<=count and (start+count)*(RATE//fps)<=MAX_SAMPLES)
-    if confirm:need(raw['approve'] is True and type(raw['digest'])is str and HEX.fullmatch(raw['digest']))
+    if confirm:need(raw['approve'] is True and type(raw['digest'])is str and HEX.fullmatch(raw['digest'])
+                    and type(raw['operationId'])is str and ID.fullmatch(raw['operationId']))
     return start*(RATE//fps),count*(RATE//fps)
 
 def stream_count(info,asset):
@@ -81,10 +106,10 @@ def bounded(fd,program,args,deadline,cap):
         finally:
             if proc.poll() is None:proc.kill();proc.wait(timeout=2)
 
-def extract(raw,media,ffmpeg,ffprobe,store_media,*,confirm):
+def extract(raw,media,ffmpeg,ffprobe,*,confirm):
     start,count=request(raw,confirm)
     need(LOCK.acquire(blocking=False))
-    published=[];rollback_fd=None
+    created=False;ident=None
     try:
         root=Path(media);owner=root.lstat()
         need(root.resolve(strict=True)==root and stat.S_ISDIR(owner.st_mode) and owner.st_uid==os.geteuid() and not owner.st_mode&0o022)
@@ -95,7 +120,7 @@ def extract(raw,media,ffmpeg,ffprobe,store_media,*,confirm):
             def root_check():
                 f=os.fstat(directory);r=root.lstat()
                 need((owner.st_dev,owner.st_ino,owner.st_uid,owner.st_mode)==(f.st_dev,f.st_ino,f.st_uid,f.st_mode)==(r.st_dev,r.st_ino,r.st_uid,r.st_mode))
-            root_check();rollback_fd=os.dup(directory)
+            root_check()
             mfd,mhash,msize,meta,mcheck=stack.enter_context(captured(directory,aid+'.json',2*1024**2,deadline,contents=True))
             asset=decode(meta)
             need(type(asset)is dict and asset.get('id')==aid and asset.get('filename')==aid+'.mov'
@@ -113,36 +138,36 @@ def extract(raw,media,ffmpeg,ffprobe,store_media,*,confirm):
             binding=hashlib.sha256(canonical({'plan':plan,'sourceSha':digest,'metadataSha':mhash,'sourceSamples':n,'index':index})).hexdigest()
             if confirm:
                 need(raw['digest']==binding)
+                ident=raw['operationId'];consume(ident,binding)
                 pcm=bounded(fd,ffmpeg,['-v','error','-nostdin',*opts,'-i',source,'-map',f'0:{index}','-vn','-sn','-dn','-threads','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],deadline,n*2*ch)
                 need(len(pcm)==n*2*ch)
                 body=wav(pcm[start*2*ch:(start+count)*2*ch],ch)
-                ident=uuid.uuid4().hex
-                with tempfile.TemporaryDirectory(prefix='.bin-audio-extract-',dir=root) as tmp:
-                    temp=Path(tmp);path=temp/'source.wav';path.write_bytes(body)
-                    result=store_media(path,ident,Path(asset['name']).stem[:64]+' · audio.wav',media_dir=temp,source_ext='.wav',private_wav_import=True)
-                    need(result.get('id')==ident and result.get('type')=='audio' and result.get('nativeWavSamples')==count
-                         and (temp/(ident+'.wav')).read_bytes()==body)
-                    rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,digest,check,deadline);root_check()
-                    for suffix in ('.wav','.json'):
-                        name=ident+suffix
-                        identity=stamp((temp/name).stat());os.link(temp/name,name,dst_dir_fd=directory)
-                        published.append((name,identity[:2]))
-                    # Keep captured input checks through publication and rollback if
-                    # any check fails; retain an independent directory FD for cleanup.
-                    mcheck();check();root_check()
-                # No project write happens here; caller adds one bin row explicitly.
+                # Canonical PCM16 WAV has no external metadata or references.
+                # Register exactly these generated bytes, not a new decoder job.
+                name=re.sub(r'[\x00-\x1f\x7f/\\:]','_',Path(asset['name']).stem[:64]).strip(' .') or 'source'
+                record={'id':ident,'filename':ident+'.wav','name':name+' · audio.wav','type':'audio',
+                        'duration':round(count/RATE,6),'width':0,'height':0,'hasAudio':True,
+                        'url':'/media/'+ident,'nativeWavSamples':count}
+                meta_body=json.dumps(record,ensure_ascii=False,indent=2,allow_nan=False).encode('utf-8')+b'\n'
+                need(0<len(meta_body)<=16384)
+                rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,digest,check,deadline);root_check()
+                names=(ident+'.wav',ident+'.json')
+                need(all(absent(directory,v) for v in names))
+                with ExitStack() as outputs:
+                    wf=open_new(directory,names[0]);created=True;outputs.callback(os.close,wf)
+                    w=HeldOutput(directory,names[0],wf);w.write(body)
+                    mcheck();check();root_check();w.verify(body)
+                    mf=open_new(directory,names[1]);outputs.callback(os.close,mf)
+                    m=HeldOutput(directory,names[1],mf);m.write(meta_body)
+                    mcheck();check();root_check();w.verify(body);m.verify(meta_body)
+                # No project write; metadata marker last. After any exclusive
+                # creation, a failure is uncertain, never silently rolled back.
+                result={k:v for k,v in record.items() if k!='filename'}
             else:
                 rehash(mfd,msize,mhash,mcheck,deadline);rehash(fd,size,digest,check,deadline)
-                result={**plan,'digest':binding}
+                result={**plan,'digest':binding,'operationId':offer(binding)}
         return result
     except (OSError,ValueError,KeyError,TypeError,IndexError,subprocess.SubprocessError,RecursionError):
-        # The private generated identifiers are ours; publish both or neither.
-        for name,identity in reversed(published):
-            try:
-                st=os.stat(name,dir_fd=rollback_fd,follow_symlinks=False)
-                if (st.st_dev,st.st_ino)==identity:os.unlink(name,dir_fd=rollback_fd)
-            except OSError:pass
+        if created:raise PublicationUncertain(ident) from None
         raise ValueError(ERROR) from None
-    finally:
-        if rollback_fd is not None:os.close(rollback_fd)
-        LOCK.release()
+    finally:LOCK.release()
