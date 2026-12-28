@@ -588,3 +588,14 @@
 #clip-groups-status{color:#ffbcbc}
 #clip-groups-status:empty,#clip-groups-preview:empty{display:none}
 .tl-clip[data-clip-group]{outline:1px dashed #b5a0ff;outline-offset:-2px}
+
+/* KDL-CUT-11 / KUX-13: independent presentation-only track sizes.
+   Normal intentionally inherits the existing responsive 52/39px height. */
+.tl-track[data-track-height="compact"]{height:34px}
+.tl-track[data-track-height="expanded"]{height:92px}
+.tl-track[data-track-height="compact"] .tl-clip{top:4px;bottom:4px}
+.tl-track[data-track-height] .tl-label{gap:4px}
+.tl-track[data-track-height] .tl-track-name{flex:1 1 auto;min-width:0}
+.tl-track[data-track-height] .tl-track-mute{flex:none}
+.tl-label .tl-track-height{flex:0 0 45px;width:45px;min-width:0;min-height:22px;margin:0;padding:0 1px;font-size:10px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:4px}
+@media(max-height:760px) and (min-width:591px){.tl-track[data-track-height="expanded"]{height:76px}}

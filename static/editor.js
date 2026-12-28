@@ -1699,6 +1699,7 @@
     if($('duration-time')) $('duration-time').textContent=timecode(anim());
   }
   const timelineZoom=window.CutStudioTimelineViewZoom;let zoomExtentAnchor=0;
+  const trackHeightView=window.CutStudioTimelineTrackHeight?.create();
   function desiredExtent() {
     const end=timelineZoom.projectEnd(project)??Math.min(UPPER_TIME,Math.max(0,anim()));
     return timelineZoom.extent(Math.min(UPPER_TIME,Math.max(end,playhead,zoomExtentAnchor,window.CutStudioProjectNotes.extent(project))),zoom,$('timeline-scroll')?.clientWidth||700,HEADER);
@@ -1752,12 +1753,16 @@
       line.append(pin);
     }
     ruler.append(line);root.append(ruler);
+    const heightProject=project.id,heightBinding=trackHeightView?.bind(heightProject,project.tracks.map(t=>t.id));
     for(const t of [...project.tracks].reverse()){
       const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
       const head=el('div','tl-label');
       const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folderPath?.length?tr('PSD 폴더: {0}',t.psdRaster.folderPath.map(f=>f.name).join(' / ')):t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
       const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
-      head.append(name,mute); const track=el('div','tl-line');
+      head.append(name,mute);
+      window.CutStudioTimelineTrackHeight?.mount(head,row,heightBinding,t.id,t.name,locale()==='en-US'?'en':'ko',
+        ()=>!drag&&!timelineScrubbing&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
+      const track=el('div','tl-line');
       track.style.setProperty('--second',grid+'px');
       track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});
       track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();if(overview){ev.dataTransfer.dropEffect='none';track.classList.remove('is-drop');return;}ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
