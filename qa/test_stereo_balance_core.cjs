@@ -1,6 +1,8 @@
 'use strict';
 // Prepared deterministic math and owned AudioNode topology mock, no browser.
-const {test}=require('node:test'),assert=require('node:assert/strict');
+const assert=require('node:assert/strict'),proofs=[];
+function test(name,fn){fn();proofs.push(name);}
+
 const {plan,connect}=require('../static/stereo-balance.js');
 const stereo={channels:2,layout:'stereo'};
 function mock({failConnect=null,failCreate=null}={}){
@@ -83,3 +85,12 @@ test('failed second channel update disconnects instead of playing partial balanc
   assert.ok(nodes.every(n=>n.disconnectCount===1&&n.connections.length===0));
   assert.throws(()=>route.setBalance(0),/STEREO_BALANCE_GRAPH_UNAVAILABLE/);
 });
+
+assert.deepEqual(proofs,[
+  'strict full integer domain and symmetric independent gains',
+  'two discrete gain paths, exact output routing and neutral reset',
+  'unadmitted mono, multichannel and context mismatches never create a fallback',
+  'partial graph creation and connection failures disconnect every owned node',
+  'failed second channel update disconnects instead of playing partial balance'
+]);
+console.log('CUT_STEREO_BALANCE_NODE_FIVE_PASS');
