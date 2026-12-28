@@ -3072,15 +3072,21 @@ class Handler(BaseHTTPRequestHandler):
                         for saved in published:saved.unlink(missing_ok=True)
                         return self.payload(422,{'reason':'engine'})
                 return self.payload(201,{'asset':asset})
-            if self.path=='/api/frame-bin-copy':
+            if self.path in ('/api/frame-bin-copy/preview','/api/frame-bin-copy/confirm','/api/frame-bin-copy/recover'):
                 import frame_bin_copy
-                request=json.loads(self.data(frame_bin_copy.MAX_PROJECT))
                 try:
-                    result=frame_bin_copy.capture(request,PROJECTS,MEDIA,validate,read_asset,store_media,write_json,
-                                                  nested_project_store.LOCK,FFMPEG)
-                except (OSError,ValueError,KeyError,TypeError,IndexError,subprocess.SubprocessError):
+                    request=frame_bin_copy.decode(self.data(frame_bin_copy.MAX_PROJECT))
+                    if self.path.endswith('/preview'):
+                        result=frame_bin_copy.preview(request,PROJECTS,MEDIA,validate,nested_project_store.LOCK)
+                    elif self.path.endswith('/confirm'):
+                        result=frame_bin_copy.capture(request,PROJECTS,MEDIA,validate,write_json,nested_project_store.LOCK)
+                    else:
+                        result=frame_bin_copy.recover(request,PROJECTS,MEDIA)
+                except frame_bin_copy.PublicationUncertain:
+                    return self.payload(409,{'error':frame_bin_copy.UNCERTAIN,'outcome':'uncertain'})
+                except (OSError,ValueError,KeyError,TypeError,IndexError,RecursionError,subprocess.SubprocessError):
                     return self.payload(400,{'error':frame_bin_copy.ERROR})
-                return self.payload(201,result)
+                return self.payload(201 if self.path.endswith('/confirm') else 200,result)
             if self.path=='/api/srgb16-linear-frame':
                 from srgb16_linear_frame import compose
                 request=json.loads(self.data(2*1024**2))

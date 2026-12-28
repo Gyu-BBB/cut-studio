@@ -1,23 +1,23 @@
-"""Fixed data/transaction contracts; no native renderer or browser execution."""
+"""Bounded data contracts. Native renderer and browser are not exercised."""
 import hashlib
+import json
+import stat
 import struct
 import tempfile
+import threading
 import unittest
 from pathlib import Path
-import zlib
+from unittest.mock import patch
 
 import frame_bin_copy as capture
 import srgb_still
 
 
 def profile():
-    # Minimal synthetic header used only to test the bounded PNG grammar.
-    # Never treated as a real operating-system color profile.
+    # Minimal synthetic header only for tests of the container grammar.
     p=bytearray(152)
     struct.pack_into('>I',p,0,len(p))
-    p[8]=4
-    p[12:20]=b'mntrRGB '
-    p[36:40]=b'acsp'
+    p[8]=4;p[12:20]=b'mntrRGB ';p[36:40]=b'acsp'
     struct.pack_into('>I4sII',p,128,1,b'test',144,8)
     return bytes(p)
 
@@ -34,14 +34,20 @@ class FrameBinCopyContracts(unittest.TestCase):
             with self.subTest(item=len(item),w=w),self.assertRaises(ValueError):
                 capture.png_profile(item,w,h,expected)
 
+    def test_composite_pixels(self):
+        icc=profile()
+        a=srgb_still._encode(bytes((255,0,0,255,255,0,0,255,0,0,0,0,0,0,0,0)),2,2,4,icc)
+        b=srgb_still._encode(bytes((0,255,0,127,0,0,0,0,0,0,255,255,0,0,0,0)),2,2,4,icc)
+        with patch.object(capture.srgb_still,'plan',return_value=(2,2,[('a',0,0),('b',1,0)])):
+            result=capture.compose_captured({},0,{'a':a,'b':b},icc)
+        self.assertEqual(capture.png_raster(result,2,2,icc),
+            bytes((255,0,0,255,128,127,0,255,0,0,0,0,0,0,255,255)))
+
     def test_links(self):
         with tempfile.TemporaryDirectory() as name:
-            root=Path(name)
-            src1,src2= root/'one',root/'two'
+            root=Path(name);src1,src2=root/'one',root/'two'
             out1,out2=root/'output_one',root/'output_two'
-            src1.write_bytes(b'A')
-            src2.write_bytes(b'B')
-            out2.write_bytes(b'prior')
+            src1.write_bytes(b'A');src2.write_bytes(b'B');out2.write_bytes(b'prior')
             with self.assertRaises(FileExistsError):
                 capture.publish(((src1,out1),(src2,out2)))
             self.assertFalse(out1.exists())
@@ -52,94 +58,115 @@ class FrameBinCopyContracts(unittest.TestCase):
             self.assertEqual(out1.read_bytes(),b'A')
             self.assertEqual(out2.read_bytes(),b'B')
 
+    def test_rollback_uncertain(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);a,b,c=(root/n for n in ('a','b','c'))
+            sa,sb,sc=(root/n for n in ('sa','sb','sc'))
+            for p in (sa,sb,sc):p.write_bytes(b'new')
+            c.write_bytes(b'prior')
+            unlink=Path.unlink
+            def fail_owned(p,*args,**kwargs):
+                if p==b:raise PermissionError('injected')
+                return unlink(p,*args,**kwargs)
+            with patch.object(Path,'unlink',fail_owned),self.assertRaises(capture.PublicationUncertain):
+                capture.publish(((sa,a),(sb,b),(sc,c)))
+            self.assertFalse(a.exists())
+            self.assertEqual(b.read_bytes(),b'new')
+            self.assertEqual(c.read_bytes(),b'prior')
+
     def test_read(self):
         with tempfile.TemporaryDirectory() as name:
-            root=Path(name)
-            source=root/'source'
-            source.write_bytes(b'123')
+            root=Path(name);source=root/'source';source.write_bytes(b'123')
             self.assertEqual(capture.read_exact(source,3),b'123')
-            alias=root/'alias'
-            alias.symlink_to(source)
-            with self.assertRaises(OSError):
-                capture.read_exact(alias,3)
-            with self.assertRaises(ValueError):
-                capture.read_exact(source,2)
+            alias=root/'alias';alias.symlink_to(source)
+            with self.assertRaises(OSError):capture.read_exact(alias,3)
+            with self.assertRaises(ValueError):capture.read_exact(source,2)
+            source.chmod(0o666)
+            with self.assertRaises(ValueError):capture.read_exact(source,3)
 
-    def test_request_refused_before_io(self):
-        bad=[None,{}, {'project':{},'frame':True}, {'project':{'id':'../bad','version':1},'frame':0},
-             {'project':{'id':'valid','version':2},'frame':0},
-             {'project':{'id':'valid','version':1,'stillWorkingColor':'srgb-linear-16'},'frame':0}]
-        for req in bad:
-            with self.subTest(req=req),self.assertRaises(ValueError):
-                capture.capture(req,None,None,None,None,None,None,None,None)
+    def test_request_and_scope(self):
+        for bad in (None,{}, {'project':{},'frame':True},
+                    {'project':{'id':'../bad','version':1},'frame':0}):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                capture.preview(bad,None,None,None,None)
+        with self.assertRaises(ValueError):capture.decode(b'{"frame":1,"frame":2}')
+        self.assertEqual(capture.canonical({'a':1.0}),capture.canonical({'a':1}))
+        self.assertNotEqual(capture.canonical({'a':True}),capture.canonical({'a':1}))
+        with self.assertRaises(ValueError):
+            capture.scope({'version':1,'id':'valid','width':1280,'height':720,'fps':30,
+                           'trackAdjustment':{},'tracks':[],'clips':[],'assets':[]})
 
-    def test_snapshot_transaction(self):
-        from unittest.mock import patch
-        import json
-        import threading
+    def test_offer_consumed(self):
+        with patch.dict(capture.PENDING,clear=True),patch.dict(capture.COMPLETE,clear=True):
+            op=capture.offer('digest',now=1,create=lambda:'1'*32)
+            capture.consume(op,'digest',now=2)
+            with self.assertRaises(ValueError):capture.consume(op,'digest',now=3)
+            op=capture.offer('digest',now=4,create=lambda:'2'*32)
+            with self.assertRaises(ValueError):capture.consume(op,'wrong',now=5)
+            with self.assertRaises(ValueError):capture.consume(op,'digest',now=6)
+            op=capture.offer('digest',now=7,create=lambda:'3'*32)
+            with self.assertRaises(ValueError):capture.consume(op,'digest',now=200)
+
+    def test_snapshot_transaction_recovery_stale(self):
         icc=profile()
-        pixels=bytes((15,25,35,255,0,0,0,0,120,20,90,127,0,0,0,0))
-        png=srgb_still._encode(pixels,2,2,4,icc)
-        with tempfile.TemporaryDirectory() as name:
-            root=Path(name)
-            media,projects=root/'media',root/'projects'
+        png=srgb_still._encode(bytes((15,25,35,255))*1280*720,1280,720,4,icc)
+        with tempfile.TemporaryDirectory() as name,patch.dict(capture.PENDING,clear=True),patch.dict(capture.COMPLETE,clear=True):
+            root=Path(name).resolve();media,projects=root/'media',root/'projects'
             media.mkdir();projects.mkdir()
-            source=media/'asset0.png'
-            source.write_bytes(png)
-            record={'id':'asset0','name':'original.png','type':'image','hasAudio':False,
-                    'width':2,'height':2,'url':'/media/asset0'}
-            graph={'version':1,'id':'saved','name':'Original','width':2,'height':2,
-                   'assets':[record],'tracks':[{'id':'t'}],'clips':[],'markers':[0],'exportRange':{}}
+            source=media/'asset0.png';source.write_bytes(png)
+            asset={'id':'asset0','name':'original.png','type':'image','hasAudio':False,'duration':5.0,
+                   'width':1280,'height':720,'url':'/media/asset0'}
+            graph={'version':1,'id':'saved','name':'Original','width':1280,'height':720,'fps':30,
+                   'assets':[asset],'tracks':[{'id':'t','type':'visual'}],
+                   'clips':[{'id':'c','kind':'image','assetId':'asset0'}],'markers':[0],'exportRange':{}}
             saved=projects/'saved.cutstudio.json'
-            def write(path,data):
-                path.write_text(json.dumps(data),encoding='utf-8')
-            write(saved,graph)
-            before=saved.read_bytes()
-            def read_asset(ident):
-                self.assertEqual(ident,'asset0')
-                return dict(record,filename=source.name),source
-            def validate(data,**kwargs):
-                return data
-            def store(src,ident,label,*,media_dir,**kwargs):
-                self.assertTrue(kwargs['private_png_import'])
-                asset={'id':ident,'name':label,'type':'image','hasAudio':False,
-                       'width':2,'height':2,'url':'/media/'+ident}
-                (media_dir/(ident+'.png')).write_bytes(src.read_bytes())
-                write(media_dir/(ident+'.json'),dict(asset,filename=ident+'.png'))
-                return asset
-            def compose(data,index,reader,*args,**kw):
-                self.assertEqual(data,graph)
-                self.assertTrue(kw['transparent'])
-                _,private=reader('asset0')
-                self.assertNotEqual(private,source)
-                self.assertEqual(private.read_bytes(),png)
+            def write(path,data):path.write_text(json.dumps(data),encoding='utf-8')
+            write(saved,graph);write(media/'asset0.json',dict(asset,filename=source.name))
+            before=saved.read_bytes();lock=threading.Lock()
+            def validate(data,**kwargs):return data
+            def compose(data,index,captured,icc_):
+                self.assertEqual(data,graph);self.assertEqual(icc_,icc)
+                self.assertEqual(captured,{'asset0':png})
                 return png
-            def invoke():
-                return capture.capture({'project':graph,'frame':0},projects,media,
-                    validate,read_asset,store,write,threading.Lock(),None)
+            selector={'project':graph,'frame':0}
+            def offer():
+                p=capture.preview(selector,projects,media,validate,lock)
+                return dict(selector,operationId=p['operationId'],digest=p['digest'],approve=True)
+            def invoke(request):
+                return capture.capture(request,projects,media,validate,write,lock)
             with patch.object(capture.color_proof,'profile_bytes',return_value=icc), \
-                 patch.object(capture.srgb_still,'plan',return_value=(2,2,[('asset0',0,0)])), \
-                 patch.object(capture.srgb_still,'compose',side_effect=compose):
-                result=invoke()
-            self.assertTrue(result['copyOnly'])
-            self.assertEqual(saved.read_bytes(),before)
-            self.assertEqual(source.read_bytes(),png)
-            new=result['project']
-            self.assertNotEqual(new['id'],graph['id'])
-            self.assertEqual({k:v for k,v in new.items() if k not in ('id','name','assets')},
-                             {k:v for k,v in graph.items() if k not in ('id','name','assets')})
-            self.assertEqual(new['assets'][:-1],graph['assets'])
-            self.assertEqual(json.loads((projects/(new['id']+'.cutstudio.json')).read_text()),new)
-            self.assertEqual((media/(result['asset']['id']+'.png')).read_bytes(),png)
-            inventory={p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}
-            def stale(*args,**kwargs):
+                 patch.object(capture.srgb_still,'plan',return_value=(1280,720,[('asset0',0,0)])), \
+                 patch.object(capture,'compose_captured',side_effect=compose):
+                req=offer();result=invoke(req)
+                self.assertTrue(result['copyOnly']);self.assertEqual(saved.read_bytes(),before)
+                self.assertEqual(source.read_bytes(),png)
+                new=result['project'];self.assertEqual(new['id'],req['operationId'])
+                self.assertEqual({k:v for k,v in new.items() if k not in ('id','name','assets')},
+                                 {k:v for k,v in graph.items() if k not in ('id','name','assets')})
+                self.assertEqual(new['assets'][:-1],graph['assets'])
+                self.assertEqual(json.loads((projects/(new['id']+'.cutstudio.json')).read_text()),new)
+                self.assertEqual((media/(result['asset']['id']+'.png')).read_bytes(),png)
+                self.assertEqual(capture.recover({'operationId':req['operationId'],'approve':True},projects,media),result)
+                inventory={p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}
+                with self.assertRaises(ValueError):invoke(req)
+                self.assertEqual(({p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}),inventory)
+                pending=offer()
                 saved.write_bytes(before+b' ')
-                return png
-            with patch.object(capture.color_proof,'profile_bytes',return_value=icc), \
-                 patch.object(capture.srgb_still,'plan',return_value=(2,2,[('asset0',0,0)])), \
-                 patch.object(capture.srgb_still,'compose',side_effect=stale), \
-                 self.assertRaises(ValueError):
-                invoke()
-            self.assertEqual(({p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}),inventory)
-            self.assertEqual(source.read_bytes(),png)
-            self.assertEqual(saved.read_bytes(),before+b' ')
+                with self.assertRaises(ValueError):invoke(pending)
+                with self.assertRaises(ValueError):invoke(pending)
+                self.assertEqual(({p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}),inventory)
+                saved.write_bytes(before)
+                pending=offer()
+                def stale(*args,**kwargs):
+                    saved.write_bytes(before+b' ')
+                    return png
+                with patch.object(capture,'compose_captured',side_effect=stale),self.assertRaises(ValueError):
+                    invoke(pending)
+                self.assertEqual(({p.name for p in media.iterdir()},{p.name for p in projects.iterdir()}),inventory)
+                self.assertEqual(saved.read_bytes(),before+b' ')
+                self.assertEqual(source.read_bytes(),png)
+                # Successful ledger is not a guarantee after an external edit.
+                target=projects/(new['id']+'.cutstudio.json')
+                target.write_bytes(target.read_bytes()+b' ')
+                with self.assertRaises(ValueError):
+                    capture.recover({'operationId':req['operationId'],'approve':True},projects,media)

@@ -1,53 +1,77 @@
-# KDL-MON-06 bounded frame-to-bin saved copy candidate
+# KDL-MON-06 bounded frame-to-bin saved copy candidate (corrected)
 
-New explicit Korean/English button next to Frame PNG. The source must be an
-already-saved, exact ordinary v1 1280x720 graph without 16-bit working mode.
-The command makes a NEW saved project copy, does not modify the current saved
-project or clips/tracks/markers/range, and adds one registered frame at bin
-root. It reuses the native transparent sRGB proof compositor, admitting only
-its supported still PNG cases with exact local sRGB profile, no P3 conversion,
-video/title/transition/effect changes, or generic rendering. The native
-result encoder is checked for exact RGBA8 dimensions, profile, chunk order,
-CRC and bounded filter-zero scanline data; no original ancillary metadata.
-Source bytes are captured from active registered assets into disposable
-staging and identity/digests checked again before publication. The copy and
-PNG registry are prepared in owned staging; publication uses exclusive links
-with the project linked last and rollback only for created links (not a
-crash-atomic multi-file filesystem transaction). The saved input must stay
-byte-identical and original graph/registered source must still validate.
-No source deletion, live project overwrite, alternate paths or arbitrary
-media scan. On receipt failure the UI advises finding an independently
-created copy in Open Project; never retries automatically. Stale editor
-state cannot replace current edits. On confirmed unchanged UI the copy opens
-and the same-origin registered PNG is downloadable.
+Explicit Korean/English Frame → bin copy command. Admits an already-saved
+exact ordinary v1 1280x720 graph; ≤7 existing PNG assets, ≤4 visual tracks,
+≤16 still clips. Unknown optional graph/track/clip fields, effects, titles,
+audio/video, masks beyond neutral, transitions, group and alternate working
+color are refused. No generic composite or P3 conversion. The existing
+native transparent sRGB proof planner, source-over arithmetic and encoder are used
+on exact app-shaped local sRGB-tagged RGBA8 unfiltered PNG stills with zero
+RGB beneath fully transparent pixels. Sources are decoded from bounded
+verified PNG scanlines, with no subprocess, ffmpeg, ffprobe or external tool.
+Generated PNG is checked for exact dimensions/profile, strict
+IHDR/iCCP/IDAT/IEND, CRC and bounded filter-zero scanline data, never retaining
+original ancillary metadata. Canonical ordinary native image registry record
+is generated directly from verified bytes (5.0s still default, image type,
+width/height, no audio, fixed URL/name/filename). No ffprobe, store_media,
+arbitrary source scan or external image worker is invoked by this lane.
 
-## Future native guarded acceptance (not run)
+Two-phase native operation. Read-only preview validates the saved exact
+graph and ordinary registry sidecars using FD-bound owner-only/non-group
+writable reads (max 64KiB per sidecar), root identity and known PNG
+paths. All existing metadata must match the graph's public asset record,
+and active source bytes are bounded/read and SHA-bound. Saved JSON raw SHA,
+frame, registry SHA/path stamps and active hashes form the exact binding.
+Server issues a one-use process-local operation ID, max128 pending with
+120-second expiry, max1024 verified success entries. Confirm requires
+explicit approval plus exact token/digest; consumes before any rendering,
+so stale/replayed/mismatched requests never run another capture. An exact
+new project ID equals op ID; fixed new image ID derived from op. On confirm,
+active input bytes are held in bounded memory and only those verified
+bytes are composited. No private source path is supplied to a decoder. Before exclusive publication the saved graph, all sidecars
+and active source SHA are reverified under the existing save lock.
+The original graph and source files are never edited or overwritten.
+Native isolated validation checks exact new graph, id/name/assets only
+change and capture is added at the bin root. New image, metadata and saved
+copy are published as exclusive hardlinks with project last. Rollback
+attempts every still-owned link; no deletion of foreign replacement.
+Any exception after publication starts is classified uncertain (even
+if rollback appears complete); no claim of crash-atomic multi-file publish.
+No successful receipt is certified before owned staging exits.
 
-Use a new isolated exact source worktree with the verified existing native
-HTTP bootstrap, resource guards, kernel loopback policy, no existing user
-projects or media, unchanged limits (do not broaden guard or reuse a failed
-lane); peer review exact source/fixture/tool hashes before one scheduled run.
-Synthesize two 1280x720 tagged sRGB RGBA8 stills with constant quadrants,
-known opaque/transparent and 127-alpha overlap; use fixed actual local sRGB
-ICC as already accepted proof profile. Independent PNG author/decoder,
-not the product encoder/decoder, must compute expected source-over with
-integer displacement and oracle all or fixed independently selected pixels
-including transparent, upper/lower and partial-alpha pixels. Create bounded
-native project with two stills and a marker, save/reopen, POST exact frame,
-require 201, then independently GET the media file and saved new project.
-Verify exact downloaded identity (size/SHA), RGBA PNG chunk/profile and
-pixel oracle, new project ID and only name/id/assets changed, registry
-exactly one new image+metadata, original project bytes and source bytes
-unchanged. Refuse changed graph, wrong ID, noninteger/outside frame,
-group/16bit project, unsupported video/title/effect/transition/untagged
-profile; no registration or project changes on refusal. Independent
-controlled publication collision must roll back owned links without touching
-the prior file. Actual browser click/confirm/stale/copy-switch/download
-and arbitrary video preview/transition parity/multi-format behavior are
-additional gates, not inferred from native HTTP or pure tests.
+If confirmation response is lost, the UI may explicitly query the exact
+completed operation only, never re-execute; recovery reads and compares
+the exact successful project/metadata/image SHA triplet from the
+process-local ledger. It cannot certify after restart, partial publication,
+or changed files. The UI shows the copy name, says not to repeat, and
+directs user to open any existing copy. If the editor's identity, frame,
+dirty/revision/generation or operation state changes, the separately saved
+copy does not replace the current work. Only confirmed current result opens
+and downloads existing registered PNG through its fixed same-origin URL.
+No live project overwrite; stale or uncertain outcome never auto-retries.
 
-The included pure tests exercise known exact encoder container validation,
-extra metadata/wrong geometry/truncation refusal, exclusive link rollback,
-bound descriptor reads and malformed pre-I/O input rejection. They are
-source-only pending independent review. No runtime, full KDL-MON06,
-UI browser, MCP, host, full regression or 188-core advancement claimed.
+## Future guarded native acceptance (not run)
+
+Use a separate exact source worktree and existing accepted native HTTP
+bootstrap, process/resource guards, pinned runtime, private data, kernel
+loopback and reserved negative network controls without relaxing limits.
+Independent peer review required before one fresh scheduled execution.
+Author two synthetic 1280x720 tagged sRGB RGBA8 stills, known transparent
+and opaque quadrants and 127-alpha overlap, using fixed existing local sRGB
+profile and independent PNG encoder/oracle. Actual native save/reopen,
+read-only preview, one confirmed capture, independent media GET plus
+saved copy GET. Compare RGBA independent oracle, PNG chunk/profile/CRC,
+size/SHA, graph only changed id/name/added asset, registry exactly one
+new PNG+metadata and new project, original/frozen input unchanged. Same
+operation replay must refuse without publication; exact read-only recovery
+returns same completed copy and image; changed graph, noninteger frame,
+expired/wrong/replayed token, untagged source, unsupported graph and
+malformed metadata refuse with invariant inventories. Rollback fault
+injection remains pure; no weakening native guard. No broad full KDL-MON06,
+MCP, browser, host or 188-core completion is implied.
+
+Pure tests are authored only: strict PNG metadata/profile, independent small
+RGBA composite expectation, bounded stable
+reads, rollback/uncertainty, strict scope/numerics/duplicate JSON,
+one-use expiry/consumption, mocked isolated transaction/recovery/stale.
+Native render, actual browser and all tests await exact guard and peer.

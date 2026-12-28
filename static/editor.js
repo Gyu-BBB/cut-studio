@@ -4558,15 +4558,34 @@
           !dirty&&!saving&&!importing&&!exporting&&!drag&&!playing&&
           Math.min(frameCount(playhead),frameCount(anim())-1)===index;
         if(index<0||!current()){notify(refused(),true);return;}
-        if(!window.confirm(local('현재 저장된 프로젝트는 유지하고, 태그 PNG 정지 이미지 프루프 프레임만 새 사본의 미디어에 추가해 내려받을까요?',
-           'Keep the current saved project unchanged and capture the tagged still PNG proof frame into a new project copy and download it?')))return;
-        if(!current()){notify(refused(),true);return;}
         captureBin.disabled=true;
+        let operation=null, attempted=false;
         try{
-          const result=await json('/api/frame-bin-copy',{project:clone(graph),frame:index});
+          const selector={project:clone(graph),frame:index};
+          const plan=await json('/api/frame-bin-copy/preview',selector);
+          if(!current()||!(/^[0-9a-f]{32}$/.test(plan.operationId))||!(/^[0-9a-f]{64}$/.test(plan.digest))||
+             plan.frame!==index||plan.sourceProject!==id||plan.copyOnly!==true||
+             plan.copyName!=='Frame capture '+plan.operationId.slice(0,8)){
+            notify(refused(),true);return;
+          }
+          operation=plan.operationId;
+          if(!window.confirm(local('현재 저장된 프로젝트는 유지하고, 태그 PNG 정지 이미지 프루프 프레임만 '+plan.copyName+' 사본의 미디어에 추가해 내려받을까요?',
+              'Keep the saved project unchanged and capture the tagged still PNG proof frame into '+plan.copyName+' and download it?')))return;
+          if(!current()){notify(refused(),true);return;}
+          attempted=true;
+          let result;
+          try{
+            result=await json('/api/frame-bin-copy/confirm',{...selector,operationId:operation,digest:plan.digest,approve:true});
+          }catch(error){
+            // Read successful receipt only. Never retry the create command,
+            // even if the connection or publication outcome was uncertain.
+            if(!window.confirm(local(plan.copyName+' 작업 결과를 확인하지 못했어요. 이미 완료된 사본만 조회할까요? 작업을 다시 실행하지 않아요.',
+              'Could not confirm '+plan.copyName+'. Check the existing completed receipt only? The capture will not be repeated.')))throw error;
+            result=await json('/api/frame-bin-copy/recover',{operationId:operation,approve:true});
+          }
           const a=result.asset,p=result.project;
-          if(result.copyOnly!==true||result.sourceProject!==id||result.frame!==index||
-             !/^[0-9a-f]{32}$/.test(p?.id)||p.id===id||!Array.isArray(p.assets)||
+          if(result.copyOnly!==true||result.operationId!==operation||result.sourceProject!==id||result.frame!==index||
+             p?.id!==operation||p.id===id||!Array.isArray(p.assets)||
              !/^[0-9a-f]{32}$/.test(a?.id)||a.url!=='/media/'+a.id||a.type!=='image'||
              a.name!=='Frame-'+String(index).padStart(6,'0')+'.png'||!p.assets.some(x=>x.id===a.id)||
              !/^[0-9a-f]{64}$/.test(result.pngSha256))throw Error(refused());
@@ -4579,8 +4598,9 @@
           notify(local('프레임을 새 프로젝트 사본의 빈에 추가했어요. 원본 프로젝트는 그대로예요.',
             'Added the frame to the new project copy’s bin. The original project is unchanged.'));
         }catch{
-          notify(local('프레임 사본을 확인하지 못했어요. 응답이 끊겼다면 프로젝트 열기에서 먼저 확인하세요. 자동 재시도하지 않아요.',
-             'Frame copy could not be confirmed. If the connection failed, check Open Project first; no automatic retry.'),true);
+          const name=operation?'Frame capture '+operation.slice(0,8):'';
+          notify(attempted?local(name+' 작업 결과를 확인하지 못했어요. 다시 실행하지 마세요. 기존 사본은 프로젝트 열기에서 확인하세요.',
+             'Could not confirm '+name+'. Do not repeat the capture. Check any existing copy in Open Project.'):refused(),true);
         }finally{captureBin.disabled=false;}
       });
       png.addEventListener('click',async()=>{
