@@ -79,7 +79,67 @@
     if(rows.some((row,i)=>i>0&&(rows[i-1].z>row.a||rows[i-1].end>row.begin)))throw Error('OVERLAPPING_PLAIN_CAPTION');
     return rows.map(({begin,end,text})=>({start:begin/fps,duration:(end-begin)/fps,text}));
   }
-  const codec=Object.freeze({encode,parse,parsePlainTimed});
+  // Plain interchange intentionally supports only the native imported cue
+  // layout. Explicit non-default appearance, unknown per-cue fields, muted
+  // tracks, and lossy text/timing transformations all fail closed.
+  function encodePlainTimed(p,format){
+    const invalid=()=>{throw Error('INVALID_PLAIN_CAPTION');};
+    if(!p||!['vtt','sbv'].includes(format)||![24,25,30,50,60].includes(p.fps)||
+       !Number.isSafeInteger(p.height)||p.height<1||p.height>4320||
+       !Array.isArray(p.tracks)||p.tracks.length>16||!Array.isArray(p.clips)||p.clips.length>180)invalid();
+    const ids=new Set(),tracks=new Set();
+    for(const t of p.tracks){
+      if(!t||typeof t.id!=='string'||!t.id||ids.has(t.id))invalid();
+      ids.add(t.id);
+      if(t.role==='caption'){
+        if(t.type!=='visual'||t.muted!==false)invalid();
+        tracks.add(t.id);
+      }
+    }
+    const defaults={sourceIn:0,x:.5,y:.83,endX:null,endY:null,scale:1,rotation:0,opacity:1,
+      brightness:0,volume:1,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,
+      maskShape:'none',maskX:.5,maskY:.5,maskWidth:.7,maskHeight:.7,
+      contrast:1,saturation:1,fadeIn:0,fadeOut:0,audioFadeIn:0,audioFadeOut:0,
+      fontFamily:'Apple SD Gothic Neo',textAlign:'center',lineSpacing:8,color:'#ffffff',
+      blendMode:'normal',fontSize:Math.max(24,Math.round(p.height*.052))};
+    const keys=new Set(['id','trackId','kind','start','duration','text',...Object.keys(defaults)]);
+    const seen=new Set(),rows=[];
+    const frame=n=>{
+      if(typeof n!=='number'||!Number.isFinite(n))invalid();
+      const scaled=n*p.fps,value=Math.round(scaled);
+      if(!Number.isSafeInteger(value)||Math.abs(scaled-value)>1e-7)invalid();
+      return value;
+    };
+    for(const c of p.clips){
+      if(!c||!ids.has(c.trackId))invalid();
+      if(!tracks.has(c.trackId))continue;
+      if(c.kind!=='text'||typeof c.id!=='string'||!c.id||seen.has(c.id)||
+         Object.keys(c).some(k=>!keys.has(k))||
+         Object.keys(defaults).some(k=>Object.hasOwn(c,k)&&c[k]!==defaults[k])||
+         c.y!==defaults.y||c.fontSize!==defaults.fontSize||c.color!==defaults.color||
+         typeof c.text!=='string'||!c.text||c.text.includes('-->')||(format==='vtt'&&c.text.includes('&')))invalid();
+      seen.add(c.id);
+      const begin=frame(c.start),duration=frame(c.duration),end=begin+duration;
+      if(begin<0||duration<=0||end>1800*p.fps)invalid();
+      rows.push({begin,end,text:c.text});
+    }
+    if(!rows.length)return '';
+    rows.sort((a,b)=>a.begin-b.begin);
+    if(rows.some((r,i)=>i&&rows[i-1].end>r.begin))invalid();
+    const timestamp=f=>{
+      const m=Math.round(f*1000/p.fps),s=Math.floor(m/1000),pad=(n,w)=>String(n).padStart(w,'0');
+      return pad(Math.floor(s/3600),format==='vtt'?2:1)+':'+pad(Math.floor(s/60)%60,2)+':'+pad(s%60,2)+'.'+pad(m%1000,3);
+    };
+    const out=(format==='vtt'?'WEBVTT\n\n':'')+rows.map(r=>timestamp(r.begin)+
+      (format==='vtt'?' --> ':',')+timestamp(r.end)+'\n'+r.text).join('\n\n')+'\n';
+    // The same strict import subset must reconstruct exact native frame
+    // indices and text; do not silently trim/flatten malformed cue bodies.
+    const parsed=parsePlainTimed(out,format,p.fps);
+    if(parsed.length!==rows.length||parsed.some((r,i)=>r.start!==rows[i].begin/p.fps||
+        r.duration!==(rows[i].end-rows[i].begin)/p.fps||r.text!==rows[i].text))invalid();
+    return out;
+  }
+  const codec=Object.freeze({encode,parse,parsePlainTimed,encodePlainTimed});
   if(typeof module==='object'&&module.exports){
     module.exports=codec;
     if(require.main===module){
