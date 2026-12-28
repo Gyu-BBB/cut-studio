@@ -121,18 +121,63 @@
   }
   // Ordinary timed-source insert/overwrite only. Explicit target selection is
   // independent of the active timeline track, never an implicit fallback.
+  function protectedTracks(project,tracks){
+    const ids=new Set(),unit=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1;
+    const visual=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id)&&
+      tracks.get(id)?.type==='visual'&&tracks.get(id)?.role!=='caption';
+    for(const key of ['trackAdjustment','trackColorAdjustment']){
+      if(!Object.hasOwn(project,key))continue;
+      const d=project[key],color=key==='trackColorAdjustment';
+      if(!d||typeof d!=='object'||Array.isArray(d)||!(color?[3]:[1,2]).includes(d.version)||
+         typeof d.enabled!=='boolean')return null;
+      const fields=['version','ownerId','enabled','bounds',d.version===1?'targetId':'targetIds',color?'rgb':'amount'];
+      if(color&&Object.hasOwn(d,'includeVideo')){
+        if(typeof d.includeVideo!=='boolean')return null;fields.push('includeVideo');
+      }
+      const special=!color&&d.version===2&&['invert','posterize'].includes(d.operation);
+      if(special){
+        fields.push('operation');
+        if(d.operation==='posterize'){
+          fields.push('levels');if(!Number.isInteger(d.levels)||d.levels<2||d.levels>255)return null;
+        }
+        if(d.amount!==0||!Array.isArray(d.targetIds)||d.targetIds.length!==1||
+           !Array.isArray(d.bounds)||d.bounds.length!==4||d.bounds.some((x,i)=>x!==[0,0,1,1][i]))return null;
+      }
+      if(Object.keys(d).length!==fields.length||fields.some(k=>!Object.hasOwn(d,k)))return null;
+      if(color){
+        if(!Array.isArray(d.rgb)||d.rgb.length!==3||d.rgb.some(x=>!Number.isInteger(x)||x< -64||x>64))return null;
+      }else if(typeof d.amount!=='number'||!Number.isFinite(d.amount)||d.amount< -.5||d.amount>.5)return null;
+      const targets=d.version===1?[d.targetId]:d.targetIds,b=d.bounds;
+      if(!Array.isArray(b)||b.length!==4||!b.every(unit)||b[2]<.01||b[3]<.01||
+         b[0]+b[2]>1.000000001||b[1]+b[3]>1.000000001||
+         !Array.isArray(targets)||targets.length<1||targets.length>8||new Set(targets).size!==targets.length||
+         !visual(d.ownerId)||targets.includes(d.ownerId)||!targets.every(visual))return null;
+      ids.add(d.ownerId);for(const id of targets)ids.add(id);
+    }
+    for(const c of project.clips){
+      if(!c||!tracks.has(c.trackId))return null;
+      if(c.trackMatte!=null){
+        const m=c.trackMatte;
+        if(typeof m!=='object'||Array.isArray(m)||!visual(m.track)||!['alpha','luma'].includes(m.mode))return null;
+        ids.add(c.trackId);ids.add(m.track);
+      }
+      if(c.adjustmentLayer||c.multicamGroup)ids.add(c.trackId);
+    }
+    return ids;
+  }
   function sourceTargets(project,kind){
     if(!['video','audio'].includes(kind)||!Array.isArray(project?.tracks)||
-       !Array.isArray(project?.clips)||project.tracks.length>16||project.clips.length>180)return [];
-    const seen=new Set(),rows=[];
+       !Array.isArray(project?.clips)||project.tracks.length>16||project.clips.length>180||
+       project.stillWorkingColor!=null)return [];
+    const tracks=new Map();
     for(const t of project.tracks){
-      if(!t||typeof t.id!=='string'||!t.id||seen.has(t.id)||typeof t.name!=='string')return [];
-      seen.add(t.id);
-      const special=t.role||t.psdRaster||project.clips.some(c=>!c||
-        c.trackMatte?.track===t.id||(c.trackId===t.id&&(c.trackMatte||c.adjustmentLayer||c.multicamGroup)));
-      if(!special&&!t.locked&&t.type===(kind==='audio'?'audio':'visual'))rows.push({id:t.id,name:t.name});
+      if(!t||typeof t.id!=='string'||!t.id||tracks.has(t.id)||typeof t.name!=='string'||
+         !['audio','visual'].includes(t.type))return [];
+      tracks.set(t.id,t);
     }
-    return rows;
+    const protectedIds=protectedTracks(project,tracks);if(!protectedIds)return [];
+    return project.tracks.filter(t=>!protectedIds.has(t.id)&&!t.role&&!t.psdRaster&&!t.locked&&
+      t.type===(kind==='audio'?'audio':'visual')).map(t=>({id:t.id,name:t.name}));
   }
   const api=Object.freeze({plan,threePoint,splitGeometry,sourceTargets});
   if(typeof window==='object')window.CutStudioRangeEdit=api;
