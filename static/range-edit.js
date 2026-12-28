@@ -141,17 +141,17 @@
           fields.push('levels');if(!Number.isInteger(d.levels)||d.levels<2||d.levels>255)return null;
         }
         if(d.amount!==0||!Array.isArray(d.targetIds)||d.targetIds.length!==1||
-           !Array.isArray(d.bounds)||d.bounds.length!==4||d.bounds.some((x,i)=>x!==[0,0,1,1][i]))return null;
+           !Array.isArray(d.bounds)||d.bounds.length!==4||[...d.bounds].some((x,i)=>x!==[0,0,1,1][i]))return null;
       }
       if(Object.keys(d).length!==fields.length||fields.some(k=>!Object.hasOwn(d,k)))return null;
       if(color){
-        if(!Array.isArray(d.rgb)||d.rgb.length!==3||d.rgb.some(x=>!Number.isInteger(x)||x< -64||x>64))return null;
+        if(!Array.isArray(d.rgb)||d.rgb.length!==3||[...d.rgb].some(x=>!Number.isInteger(x)||x< -64||x>64))return null;
       }else if(typeof d.amount!=='number'||!Number.isFinite(d.amount)||d.amount< -.5||d.amount>.5)return null;
       const targets=d.version===1?[d.targetId]:d.targetIds,b=d.bounds;
-      if(!Array.isArray(b)||b.length!==4||!b.every(unit)||b[2]<.01||b[3]<.01||
+      if(!Array.isArray(b)||b.length!==4||![...b].every(unit)||b[2]<.01||b[3]<.01||
          b[0]+b[2]>1.000000001||b[1]+b[3]>1.000000001||
          !Array.isArray(targets)||targets.length<1||targets.length>8||new Set(targets).size!==targets.length||
-         !visual(d.ownerId)||targets.includes(d.ownerId)||!targets.every(visual))return null;
+         !visual(d.ownerId)||targets.includes(d.ownerId)||![...targets].every(visual))return null;
       ids.add(d.ownerId);for(const id of targets)ids.add(id);
     }
     for(const c of project.clips){
