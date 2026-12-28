@@ -3789,7 +3789,9 @@ class Handler(BaseHTTPRequestHandler):
                 import bin_audio_extract
                 req=json.loads(self.data(1024),object_pairs_hook=bin_audio_extract.unique)
                 confirmed=self.path=='/api/assets/extract-audio'
-                result=bin_audio_extract.extract(req,MEDIA,FFMPEG,FFPROBE,store_media,confirm=confirmed)
+                try:result=bin_audio_extract.extract(req,MEDIA,FFMPEG,FFPROBE,confirm=confirmed)
+                except bin_audio_extract.PublicationUncertain as exc:
+                    return self.payload(409,{'error':str(exc),'code':'BIN_AUDIO_EXTRACT_UNCERTAIN','assetId':exc.asset_id})
                 return self.payload(201 if confirmed else 200,{'asset':result} if confirmed else result)
             if self.path=='/api/assets/source-profile-suggestion':
                 import source_profile_suggestion
