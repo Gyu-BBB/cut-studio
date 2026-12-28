@@ -3,6 +3,7 @@ import base64,gzip,io,json,math,zipfile
 import premiere_declared_clock_plan as planner
 import premiere_declared_clock_draft as draft
 import premiere_cut_import as clock
+import source_technical, source_metadata, hdr_color, clip_retime, rgb_video_adjustment
 from otio_export import PLAIN_KEYS,DEFAULTS
 
 PROFILE='cut-studio-declared-picture-interchange-export-v1'
@@ -11,8 +12,10 @@ MAX_REQUEST=2*1024**2
 MAX_ARCHIVE=256*1024
 ROOT_KEYS={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange'}
 TRACK_KEYS={'id','name','type','muted','locked','syncRipple'}
-ASSET_KEYS={'id','name','type','duration','width','height','hasAudio','url','previewUrl'}
-OMISSIONS=['native project,track,clip and asset identities and names','source paths and source media binaries','original Adobe identity and host compatibility']
+BASE_ASSET_KEYS={'id','name','type','duration','width','height','hasAudio','url','previewUrl'}
+REGISTRATION_FACTS={'sourceTechnical','sourceColor','reverseSource','rgbVideoSource','sourceMetadata'}
+ASSET_KEYS=BASE_ASSET_KEYS|REGISTRATION_FACTS
+OMISSIONS=['native project,track,clip and asset identities and names','source paths and source media binaries','read-only source probe descriptors and source metadata labels','original Adobe identity and host compatibility']
 
 
 def need(ok):
@@ -55,6 +58,7 @@ def request(raw,confirmed):
         need(a['type']=='video' and a['hasAudio'] is False and type(a['width'])is int and type(a['height'])is int and (a['width'],a['height'])==(w,h))
         need('name' not in a or type(a['name'])is str and len(a['name'])<=160)
         need('url' not in a or a['url']=='/media/'+a['id']);need('previewUrl' not in a or a['previewUrl']=='/preview/'+a['id'])
+        if 'sourceTechnical' in a:need(source_technical.validated(a['sourceTechnical']) is not None)
         duration=a['duration'];need(type(duration) in (int,float) and math.isfinite(duration) and duration>0)
         frames=round(duration*fps);need(1<=frames<=planner.MAX_SOURCE_FRAMES and abs(duration-frames/fps)<=.00000051)
         assets_by_id[a['id']]=frames
@@ -106,7 +110,41 @@ def encode_graph(fps,track_count,source_count,cuts):
     return gzip.compress(''.join(out+['</PremiereData>']).encode(),mtime=0)
 
 
-def export(raw,media,ffprobe,validate,*,confirmed=False,probe=draft.probe_fd):
+def export_probe(fd,ffprobe,deadline,packets):
+    return draft.probe_fd(fd,ffprobe,deadline,packets,include_format=not packets)
+
+
+def verify_registration(declared,asset,suffix,info,frames,fps):
+    # Registry and stream observations are obtained from the same held FDs
+    # and checked again on confirm; never trust browser-supplied capability flags.
+    need(type(asset)is dict and set(asset)<=ASSET_KEYS|{'filename','previewFilename'} and {'id','name','type','duration','width','height','hasAudio','url','filename','sourceTechnical','sourceColor'}<=asset.keys())
+    # Raw browser asset may be the documented import draft's core projection;
+    # every supplied field must equal the captured registry, no normalization
+    # stripping or allowing stale/forged descriptors.
+    need(all(k in asset and type(v)is type(asset[k]) and v==asset[k] for k,v in declared.items()))
+    need(('previewUrl' in asset)==('previewFilename' in asset))
+    if 'previewUrl' in asset:need(asset['previewUrl']=='/preview/'+asset['id'] and asset['previewFilename']==asset['id']+'-preview.mp4')
+    v,=info['streams'];technical=source_technical.validated(asset['sourceTechnical'])
+    need(technical is not None and technical==source_technical.from_probe(info,v,suffix) and technical['container'] in ('mp4','mov') and technical['videoCodec'] in ('h264','prores') and technical['videoProfile']!='unknown'
+         and technical['declaredRate']==f'{fps}/1' and technical['clockStatus']=='timescale_reported' and technical['audioTrackCount']==0 and technical['audioCodecs']==[])
+    color=hdr_color.tags(v);need(asset['sourceColor']==color and v.get('side_data_list') in (None,[]) and not hdr_color.hdr_flag(v))
+    # Only explicit ordinary SDR YUV, not unknown/rotated/HDR/color-converted
+    # representation. Source bytes are retained externally, not recolored.
+    pix='yuv420p' if v['codec_name']=='h264' else 'yuv422p10le'
+    need(hdr_color.key(v)==('bt709','bt709','bt709','tv',pix))
+    reverse=clip_retime.reverse_source_info(v,suffix,True)
+    need(asset.get('reverseSource')==reverse and (reverse is None or reverse=={'fps':fps,'frames':frames}))
+    if 'rgbVideoSource' in asset:
+        need(reverse is not None and fps in rgb_video_adjustment.FPS and v['pix_fmt']=='yuv420p' and 0<asset['duration']<=rgb_video_adjustment.MAX_SOURCE_SECONDS
+             and max(asset['width'],asset['height'])<=rgb_video_adjustment.MAX_SIDE and asset['width']*asset['height']<=rgb_video_adjustment.MAX_PIXELS
+             and frames<=rgb_video_adjustment.MAX_SOURCE_SECONDS*fps and asset['rgbVideoSource']=={'fps':fps,'frames':frames})
+    metadata=source_metadata.from_probe(info,v,suffix)
+    # Metadata labels (not source time origins or audio tracks) are explicitly
+    # omitted in portable output, but must match the actual re-probed labels.
+    need(set(metadata)<={'reel','cameraMake','cameraModel'} and asset.get('sourceMetadata',{})==metadata)
+
+
+def export(raw,media,ffprobe,validate,*,confirmed=False,probe=export_probe):
     try:
         req,p,declarations,cuts=request(raw,confirmed);multi=len(p['tracks'])>1
         body=encode_graph(p['fps'],len(p['tracks']),len(p['assets']),cuts)
@@ -115,7 +153,9 @@ def export(raw,media,ffprobe,validate,*,confirmed=False,probe=draft.probe_fd):
         selected={'profile':draft.MULTI_PROFILE if multi else draft.PROFILE,'declaredPlan':declared,'planDigest':plan['planDigest'],'width':p['width'],'height':p['height'],
                   'mapping':[{'mediaObjectOrdinal':r['mediaObjectOrdinal'],'assetId':r['assetId']} for r in req['mapping']],'acknowledged':True,**({'trackOrder':'bottom-first'} if multi else {})}
         if confirmed:selected['confirmationDigest']=req['sourceConfirmationDigest']
-        verification=draft.draft(draft.canonical(selected),media,ffprobe,validate,confirmed=confirmed,probe=probe,multitrack=multi)
+        declared_assets={a['id']:a for a in p['assets']}
+        def bind(asset,suffix,info,frames):verify_registration(declared_assets[asset['id']],asset,suffix,info,frames,p['fps'])
+        verification=draft.draft(draft.canonical(selected),media,ffprobe,validate,confirmed=confirmed,probe=probe,multitrack=multi,asset_binding=bind)
         need(verification['cuts']==cuts and verification['selectedRegistryBytesAndClockVerified'] is True and ('project' in verification)==confirmed and verification['projectSaved'] is False)
         source_digest=verification['confirmationDigest']
         receipt=[{'mediaObjectOrdinal':r['mediaObjectOrdinal'],'frameCount':r['frameCount'],'byteCount':r['byteCount'],'sourceSha256':r['sourceSha256']} for r in verification['sources']]
