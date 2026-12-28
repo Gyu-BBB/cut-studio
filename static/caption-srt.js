@@ -117,7 +117,7 @@
          Object.keys(c).some(k=>!keys.has(k))||
          Object.keys(defaults).some(k=>Object.hasOwn(c,k)&&c[k]!==defaults[k])||
          c.y!==defaults.y||c.fontSize!==defaults.fontSize||c.color!==defaults.color||
-         typeof c.text!=='string'||!c.text||c.text.includes('-->'))invalid();
+         typeof c.text!=='string'||!c.text||c.text.includes('-->')||(format==='vtt'&&c.text.includes('&')))invalid();
       seen.add(c.id);
       const begin=frame(c.start),duration=frame(c.duration),end=begin+duration;
       if(begin<0||duration<=0||end>1800*p.fps)invalid();

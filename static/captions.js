@@ -14,7 +14,7 @@ window.CutStudioCaptions=(()=>{
     plainVttExport:['VTT (텍스트 자막) 내보내기','Export plain-text VTT'],
     plainSbvExport:['SBV (텍스트 자막) 내보내기','Export plain-text SBV'],
     plainExported:['텍스트 자막을 저장했어요.','Plain-text captions exported.'],
-    plainExportInvalid:['기본 자막 스타일, 표시된 자막 트랙, 겹치지 않는 시간과 손실 없는 텍스트만 내보낼 수 있어요.','Export supports only default cue styling, visible caption tracks, non-overlapping timing and lossless plain text.'],
+    plainExportInvalid:['기본 스타일, 표시된 자막 트랙, 겹치지 않는 시간과 손실 없는 텍스트만 지원합니다. VTT의 & 문자는 지원하지 않아요.','Only default styling, visible tracks, non-overlapping timing and lossless plain text are supported. VTT does not support & in this subset.'],
     style:['자막 트랙 스타일','Caption track style'],
     note:['선택한 트랙의 모든 자막에 적용합니다. MP4에 적용되며 SRT에는 문구와 시간만 저장됩니다.','Applies to all cues on the selected track. MP4 includes styling; SRT keeps only text and timing.'],
     track:['자막 트랙','Caption track'],size:['글자 크기 (px)','Font size (px)'],

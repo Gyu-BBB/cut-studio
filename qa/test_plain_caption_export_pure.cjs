@@ -7,12 +7,12 @@ for(const fps of [24,25,30,50,60]){
    fontFamily:'Apple SD Gothic Neo',textAlign:'center',lineSpacing:8,cropLeft:0,cropRight:0,cropTop:0,cropBottom:0,
    maskShape:'none',maskX:.5,maskY:.5,maskWidth:.7,maskHeight:.7,contrast:1,saturation:1,fadeIn:0,fadeOut:0,audioFadeIn:0,audioFadeOut:0});
  const p={fps,height:720,tracks:[{id:'c',role:'caption',type:'visual',muted:false},{id:'other',type:'visual',muted:false}],
-   clips:[clip('tail',fps*1799, fps,'Fin'),clip('b',fps, fps,'두 줄\nEnglish'),clip('a',0,fps,'한글 & texte'),
+   clips:[clip('tail',fps*1799, fps,'Fin'),clip('b',fps, fps,'두 줄\nEnglish'),clip('a',0,fps,'한글 texte'),
    {id:'ordinary',kind:'text',trackId:'other',text:'not exported'}]};
- const expected=[{start:0,duration:1,text:'한글 & texte'},{start:1,duration:1,text:'두 줄\nEnglish'},{start:1799,duration:1,text:'Fin'}];
+ const expected=[{start:0,duration:1,text:'한글 texte'},{start:1,duration:1,text:'두 줄\nEnglish'},{start:1799,duration:1,text:'Fin'}];
  const before=JSON.stringify(p),srt=encode(p);
- assert.equal(encodePlainTimed(p,'vtt'),'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n한글 & texte\n\n00:00:01.000 --> 00:00:02.000\n두 줄\nEnglish\n\n00:29:59.000 --> 00:30:00.000\nFin\n');
- assert.equal(encodePlainTimed(p,'sbv'),'0:00:00.000,0:00:01.000\n한글 & texte\n\n0:00:01.000,0:00:02.000\n두 줄\nEnglish\n\n0:29:59.000,0:30:00.000\nFin\n');
+ assert.equal(encodePlainTimed(p,'vtt'),'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n한글 texte\n\n00:00:01.000 --> 00:00:02.000\n두 줄\nEnglish\n\n00:29:59.000 --> 00:30:00.000\nFin\n');
+ assert.equal(encodePlainTimed(p,'sbv'),'0:00:00.000,0:00:01.000\n한글 texte\n\n0:00:01.000,0:00:02.000\n두 줄\nEnglish\n\n0:29:59.000,0:30:00.000\nFin\n');
  for(const f of ['vtt','sbv']){
   assert.deepEqual(parsePlainTimed(encodePlainTimed(p,f),f,fps),expected);
   const one={...p,clips:[clip('one',1,1,'A'),clip('two',2,1,'B')]};
@@ -22,6 +22,12 @@ for(const fps of [24,25,30,50,60]){
     {text:' x'},{text:'x\n\ny'},{text:'x\r\ny'},{text:'x\u0001y'},{text:'x\ud800y'},{text:'x'.repeat(241)},
     {text:Array(17).fill('x').join('\n')},{color:'#ff0000'},{fontSize:40},{y:.8},{fontFamily:'Arial'},
     {lineSpacing:9},{textAlign:'left'},{opacity:.8},{transformKeys:[{t:0,x:.5}]},{unexpectedEffect:true}])refusal(bad);
+  if(f==='vtt')refusal({text:'한글 & texte'});
+  else{
+   const amp={...p,clips:[clip('amp',0,fps,'한글 & texte')]};
+   assert.equal(encodePlainTimed(amp,'sbv'),'0:00:00.000,0:00:01.000\n한글 & texte\n');
+   assert.deepEqual(parsePlainTimed(encodePlainTimed(amp,'sbv'),'sbv',fps),[{start:0,duration:1,text:'한글 & texte'}]);
+  }
   assert.throws(()=>encodePlainTimed({...p,clips:[clip('a',0,2,'x'),clip('b',1,2,'y')]},f));
   assert.throws(()=>encodePlainTimed({...p,tracks:[{...p.tracks[0],muted:true}],clips:[p.clips[2]]},f));
   assert.throws(()=>encodePlainTimed({...p,tracks:[p.tracks[0],p.tracks[0]]},f));
