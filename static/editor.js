@@ -1285,8 +1285,13 @@
   let sourceSession=null;
   const subclipText=(kr,en)=>locale()==='en-US'?en:kr;
   const subclipKeys=new Set(['version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','subclips']);
+  const subclipTrackSpecial=['role','psdRaster'];
+  const subclipClipSpecial=['angleGroup','multicamGroup','trackMatte','adjustmentLayer','transition','audioCrossfade',
+    'linkedSource','stampDocument','fillDocument','regionDocument','brushDocument','vectorDocument'];
+  const subclipOrdinary=p=>Object.keys(p).every(k=>subclipKeys.has(k))&&
+    p.tracks.every(t=>!subclipTrackSpecial.some(k=>Object.hasOwn(t,k)))&&p.clips.every(c=>!subclipClipSpecial.some(k=>Object.hasOwn(c,k)));
   function subclipStateValid(p){
-    return p.version===3&&Object.keys(p).every(k=>subclipKeys.has(k))&&Array.isArray(p.subclips)&&p.subclips.length<=64&&
+    return p.version===3&&subclipOrdinary(p)&&Array.isArray(p.subclips)&&p.subclips.length<=64&&
       p.subclips.every(r=>r.fps===p.fps&&p.assets.some(a=>a.id===r.assetId&&a.type==='video'));
   }
   const subclipSupported=a=>a?.type==='video'&&a.hasAudio===false&&a.sourceTechnical?.container==='mp4'&&a.sourceTechnical?.videoCodec==='h264';
@@ -1326,21 +1331,28 @@
   let subclipPending=false;
   async function saveReferenceSubclip(){
     const session=sourceSession,a=session?.asset,fps=project.fps, start=$('source-in-frame').valueAsNumber,end=$('source-out-frame').valueAsNumber;
-    if(subclipPending||!session||!subclipSupported(a)||![1,3].includes(project.version)||Object.keys(project).some(k=>!subclipKeys.has(k))||
+    if(subclipPending||!session||!subclipSupported(a)||![1,3].includes(project.version)||!subclipOrdinary(project)||
        project.subclips?.length>=64||project.subclips?.some(r=>r.assetId!==a.id)||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start)return;
     const gen=projectGeneration,rev=revision,target=project;
     const name=window.prompt(subclipText('서브클립 이름 (최대 48자)','Subclip name (up to 48 characters)'),a.name.slice(0,48));
     if(name===null)return;
     const clean=name.trim().normalize('NFC');
     if(!clean||[...clean].length>48||new TextEncoder().encode(clean).length>192||/[\p{C}]/u.test(clean)||project.subclips?.some(r=>r.name.toLocaleLowerCase()===clean.toLocaleLowerCase()))return;
+    const promote=project.version===1;
+    if(promote&&!window.confirm(subclipText('현재 타임라인과 미디어를 새 서브클립 프로젝트 사본으로 열까요? 기존 저장본은 바꾸지 않아요. 새 사본은 따로 저장하세요.',
+                                          'Open current timeline and media as a new subclip project copy? Existing saved project remains unchanged. Save the new copy separately.')))return;
     subclipPending=true;
     try{
       const b=await json('/api/subclips/source-proof',{assetId:a.id,fps});
       if(target!==project||gen!==projectGeneration||rev!==revision||session!==sourceSession||start!==$('source-in-frame').valueAsNumber||end!==$('source-out-frame').valueAsNumber||
-         b.assetId!==a.id||b.fps!==fps||end>b.sourceFrames)return;
+         b.assetId!==a.id||b.fps!==fps||end>b.sourceFrames||end>unitFrames(a))return;
       const row={...b,id:uid(),name:clean,inFrame:start,outFrame:end};
       $('source-overlay').close();
-      mutate(()=>{project.version=3;project.subclips=[...(project.subclips??[]),row];});
+      if(promote){
+        const copy={...clone(project),id:uid(),version:3,subclips:[row]};
+        if(!subclipStateValid(copy))throw Error(subclipText('지원하지 않는 프로젝트','Unsupported project'));
+        loadProject(copy);changed('new_project_created');updateTitle();
+      }else mutate(()=>{project.subclips=[...project.subclips,row];});
       notify(subclipText('원본 참조 서브클립을 저장했어요.','Saved source reference subclip.'));
     }catch(e){alertError(e);}finally{subclipPending=false;}
   }
@@ -1352,7 +1364,7 @@
     subclipPending=true;
     try{
       const b=await json('/api/subclips/source-proof',{assetId:row.assetId,fps:row.fps});
-      if(target!==project||gen!==projectGeneration||rev!==revision||!proofMatches(row,b)||project.subclips?.find(r=>r.id===id)!==row)throw Error(subclipText('원본 또는 구간이 바뀌었어요.','Source or range has changed.'));
+      if(target!==project||gen!==projectGeneration||rev!==revision||!proofMatches(row,b)||project.subclips?.find(r=>r.id===id)!==row||row.outFrame>unitFrames(project.assets.find(a=>a.id===row.assetId)))throw Error(subclipText('원본 또는 구간이 바뀌었어요.','Source or range has changed.'));
       openSource(row.assetId);
       if(!sourceSession||sourceSession.asset.id!==row.assetId)return;
       sourceSession.refSubclip=row;
@@ -1692,7 +1704,7 @@
     sourceSession={asset,node,projectId:project.id,projectRef:project,revision,targetId:target?.id,at:frameCount(playhead)};
     $('source-exact').hidden=$('source-target-label').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
     $('three-point-edit').open=false;
-    $('source-save-subclip').hidden=!subclipSupported(asset)||![1,3].includes(project.version);
+    $('source-save-subclip').hidden=!subclipSupported(asset)||![1,3].includes(project.version)||!subclipOrdinary(project);
     $('source-save-subclip').textContent=subclipText('서브클립 저장','Save subclip');
     $('source-add').hidden=false;
     $('three-target').replaceChildren();
@@ -1746,7 +1758,7 @@
     const row=session.refSubclip,target=project,gen=projectGeneration,rev=revision,tid=session.targetId,at=session.at;
     const fail=()=>{$('source-error').textContent=subclipText('원본 또는 저장된 서브클립 구간이 바뀌었어요.','Source or saved subclip range has changed.');};
     const current=()=>sourceSession===session&&target===project&&gen===projectGeneration&&rev===revision&&
-      session.targetId===tid&&session.at===at&&row===project.subclips?.find(r=>r.id===row.id)&&
+      session.targetId===tid&&session.at===at&&row===project.subclips?.find(r=>r.id===row.id)&&row.outFrame<=unitFrames(session.asset)&&
       $('source-in-frame').valueAsNumber===row.inFrame&&$('source-out-frame').valueAsNumber===row.outFrame;
     if(subclipPending||three||mode!=='insert'||!current())return fail();
     subclipPending=true;

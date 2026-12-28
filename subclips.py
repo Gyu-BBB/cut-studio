@@ -2,6 +2,7 @@
 import hashlib,json,math,os,re,stat,subprocess,time,unicodedata
 from pathlib import Path
 import fcpxml_opacity as held
+import clip_groups
 
 VERSION=3
 KEY='subclips'
@@ -64,6 +65,7 @@ def insertion(row,binding,fps):
 def raw_scope(p):
     need(type(p)is dict and type(p.get('version'))is int and p['version']==VERSION and set(p)<=ROOT
          and type(p.get('fps'))is int and type(p.get(KEY))is list)
+    clip_groups.raw_scope(p)
 
 def source_proof(raw,media,ffprobe,validate):
     need(type(raw)is dict and set(raw)=={'assetId','fps'} and type(raw['assetId'])is str and SOURCE.fullmatch(raw['assetId'])
@@ -86,7 +88,7 @@ def source_proof(raw,media,ffprobe,validate):
                 data=os.read(fd,min(1<<20,left));need(data);h.update(data);left-=len(data)
             need(not os.read(fd,1))
             result=valid_binding({'assetId':aid,'fps':fps,'sourceFrames':n,'sourceSha256':h.hexdigest(),
-                                  'metadataSha256':revision(known[aid])},fps)
+                                  'metadataSha256':revision(asset)},fps)
         return result
     except (OSError,ValueError,TypeError,KeyError,IndexError,subprocess.SubprocessError):
         raise ValueError(ERROR) from None

@@ -27,8 +27,8 @@ class SubclipQA(unittest.TestCase):
         with self.assertRaises(ValueError):s.normalize([rows[0],{**rows[1],'name':rows[0]['name']}],[a],24)
         with self.assertRaises(ValueError):s.normalize([rows[0],rows[0]],[a],24)
     def test_native_scope(self):
-        p={'version':3,'fps':24,'subclips':[]}
+        p={'version':3,'fps':24,'tracks':[],'clips':[],'subclips':[]}
         s.raw_scope(p)
-        for issue in ({'version':1},{'clipGroups':[]},{'schema':'nested'},{'trackAdjustment':{}},{'fps':24.0}):
+        for issue in ({'version':1},{'clipGroups':[]},{'schema':'nested'},{'trackAdjustment':{}},{'fps':24.0},{'tracks':[{'role':'caption'}]},{'clips':[{'linkedSource':{}}]}):
             with self.assertRaises(ValueError):s.raw_scope({**p,**issue})
         self.assertNotEqual(s.revision(p),s.revision({**p,'subclips':[1]}))

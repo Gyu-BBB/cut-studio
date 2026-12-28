@@ -3970,7 +3970,7 @@ class Handler(BaseHTTPRequestHandler):
                             previous=nested_project_store.reject(load(path))
                             if type(previous)is dict and previous.get('version')==subclips.VERSION:
                                 if d.get('version')!=subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision')!=subclips.revision(previous):raise ValueError(subclips.UNSUPPORTED)
-                            elif self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(subclips.UNSUPPORTED)
+                            elif d.get('version')==subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(subclips.UNSUPPORTED)
                             if type(previous) is dict and previous.get('version')==clip_groups.VERSION:
                                 if d.get('version')!=clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
                                 if self.headers.get('X-Cut-Group-Revision')!=clip_groups.revision(previous):raise ValueError(clip_groups.STALE)
