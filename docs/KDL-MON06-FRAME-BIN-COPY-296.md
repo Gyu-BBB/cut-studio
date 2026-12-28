@@ -72,6 +72,6 @@ MCP, browser, host or 188-core completion is implied.
 
 Pure tests are authored only: strict PNG metadata/profile, independent small
 RGBA composite expectation, bounded stable
-reads, rollback/uncertainty, strict scope/numerics/duplicate JSON,
-one-use expiry/consumption, mocked isolated transaction/recovery/stale.
+reads, mocked link/rollback/uncertainty, strict scope/numerics/duplicate JSON,
+one-use expiry/consumption, mocked isolated transaction/recovery/stale (publication bytes only, no real hardlinks).
 Native render, actual browser and all tests await exact guard and peer.

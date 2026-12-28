@@ -43,36 +43,51 @@ class FrameBinCopyContracts(unittest.TestCase):
         self.assertEqual(capture.png_raster(result,2,2,icc),
             bytes((255,0,0,255,128,127,0,255,0,0,0,0,0,0,255,255)))
 
+    @staticmethod
+    def link_fixture(uncertain=False):
+        from types import SimpleNamespace
+        # No actual hard links in this guarded pure suite. Simulate inode
+        # identity, pre-existing path collision and unlink failure; native
+        # publication behavior must be verified independently later.
+        state={'sa':(1,11,b'A'),'sb':(1,12,b'B'),'sc':(1,13,b'C'),'c':(1,99,b'prior')}
+        class Name:
+            def __init__(self,name):self.name=name
+            def lstat(self):
+                if self.name not in state:raise FileNotFoundError()
+                dev,ino,_=state[self.name]
+                return SimpleNamespace(st_dev=dev,st_ino=ino)
+            def unlink(self):
+                if uncertain and self.name=='b':raise PermissionError('injected')
+                if self.name not in state:raise FileNotFoundError()
+                del state[self.name]
+        def link(src,dst,*,follow_symlinks):
+            if follow_symlinks:raise AssertionError('symlink following forbidden')
+            if dst.name in state:raise FileExistsError()
+            state[dst.name]=state[src.name]
+        return state,Name,link
+
     def test_links(self):
-        with tempfile.TemporaryDirectory() as name:
-            root=Path(name);src1,src2=root/'one',root/'two'
-            out1,out2=root/'output_one',root/'output_two'
-            src1.write_bytes(b'A');src2.write_bytes(b'B');out2.write_bytes(b'prior')
-            with self.assertRaises(FileExistsError):
-                capture.publish(((src1,out1),(src2,out2)))
-            self.assertFalse(out1.exists())
-            self.assertEqual(out2.read_bytes(),b'prior')
-            self.assertEqual(src1.read_bytes(),b'A')
-            out2.unlink()
-            capture.publish(((src1,out1),(src2,out2)))
-            self.assertEqual(out1.read_bytes(),b'A')
-            self.assertEqual(out2.read_bytes(),b'B')
+        state,name,link=self.link_fixture()
+        pairs=tuple((name('s'+v),name(v)) for v in ('a','b','c'))
+        with patch.object(capture.os,'link',side_effect=link):
+            with self.assertRaises(FileExistsError):capture.publish(pairs)
+            self.assertNotIn('a',state);self.assertNotIn('b',state)
+            self.assertEqual(state['c'][2],b'prior')
+            self.assertEqual(state['sa'][2],b'A')
+            del state['c']
+            capture.publish(pairs)
+        self.assertEqual(state['a'],state['sa'])
+        self.assertEqual(state['b'],state['sb'])
+        self.assertEqual(state['c'],state['sc'])
 
     def test_rollback_uncertain(self):
-        with tempfile.TemporaryDirectory() as name:
-            root=Path(name);a,b,c=(root/n for n in ('a','b','c'))
-            sa,sb,sc=(root/n for n in ('sa','sb','sc'))
-            for p in (sa,sb,sc):p.write_bytes(b'new')
-            c.write_bytes(b'prior')
-            unlink=Path.unlink
-            def fail_owned(p,*args,**kwargs):
-                if p==b:raise PermissionError('injected')
-                return unlink(p,*args,**kwargs)
-            with patch.object(Path,'unlink',fail_owned),self.assertRaises(capture.PublicationUncertain):
-                capture.publish(((sa,a),(sb,b),(sc,c)))
-            self.assertFalse(a.exists())
-            self.assertEqual(b.read_bytes(),b'new')
-            self.assertEqual(c.read_bytes(),b'prior')
+        state,name,link=self.link_fixture(uncertain=True)
+        pairs=tuple((name('s'+v),name(v)) for v in ('a','b','c'))
+        with patch.object(capture.os,'link',side_effect=link),self.assertRaises(capture.PublicationUncertain):
+            capture.publish(pairs)
+        self.assertNotIn('a',state)
+        self.assertEqual(state['b'],state['sb'])
+        self.assertEqual(state['c'][2],b'prior')
 
     def test_read(self):
         with tempfile.TemporaryDirectory() as name:
@@ -135,6 +150,10 @@ class FrameBinCopyContracts(unittest.TestCase):
                 self.assertEqual(data,graph);self.assertEqual(icc_,icc)
                 self.assertEqual(captured,{'asset0':png})
                 return png
+            def mock_publish(files):
+                # Simulate successful publication bytes, not OS hardlinks.
+                for src,dst in files:
+                    with dst.open('xb') as f:f.write(src.read_bytes())
             selector={'project':graph,'frame':0}
             def offer():
                 p=capture.preview(selector,projects,media,validate,lock)
@@ -143,7 +162,8 @@ class FrameBinCopyContracts(unittest.TestCase):
                 return capture.capture(request,projects,media,validate,write,lock)
             with patch.object(capture.color_proof,'profile_bytes',return_value=icc), \
                  patch.object(capture.srgb_still,'plan',return_value=(1280,720,[('asset0',0,0)])), \
-                 patch.object(capture,'compose_captured',side_effect=compose):
+                 patch.object(capture,'compose_captured',side_effect=compose), \
+                 patch.object(capture,'publish',side_effect=mock_publish):
                 req=offer();result=invoke(req)
                 self.assertTrue(result['copyOnly']);self.assertEqual(saved.read_bytes(),before)
                 self.assertEqual(source.read_bytes(),png)
