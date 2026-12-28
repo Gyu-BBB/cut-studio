@@ -47,7 +47,7 @@
     }
     // Leave native select activation/navigation intact. Do not forward a key
     // or pointer event to timeline operations. A stale/disconnected control
-    // cannot mutate even view preferences.
+    // cannot change even view preferences.
     for(const type of ['pointerdown','click','keydown'])select.addEventListener(type,e=>e.stopPropagation());
     select.addEventListener('change',()=>{
       if(row.isConnected&&canChange())binding.set(trackId,select.value);
