@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{sourceTargets,plan}=require('../static/range-edit.js');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{sourceTargets,plan}=require('../static/range-edit.js');
 const tracks=[{id:'v1',name:'Active',type:'visual'},{id:'v2',name:'Target',type:'visual'},{id:'a',name:'Audio',type:'audio'},{id:'locked',name:'Locked',type:'visual',locked:true},{id:'caption',name:'Caption',type:'visual',role:'caption'},{id:'psd',name:'PSD',type:'visual',psdRaster:{}},{id:'matte',name:'Matte',type:'visual'},{id:'special',name:'Special',type:'visual'}];
 const clips=[{id:'x',trackId:'v1',kind:'video',start:0,duration:1,sourceIn:0},{id:'y',trackId:'v2',kind:'video',start:1,duration:1,sourceIn:0},{id:'m',trackId:'special',kind:'video',start:0,duration:1,sourceIn:0,trackMatte:{track:'matte',mode:'alpha'}}];
 const project={tracks,clips},prior=JSON.stringify(project);
@@ -30,6 +30,9 @@ for(const [key,recipe] of [['trackAdjustment',br1],['trackAdjustment',br2],['tra
 assert.deepEqual(sourceTargets({...expanded,trackAdjustment:{...br2,targetIds:['v1','v1']}},'video'),[]);
 assert.deepEqual(sourceTargets({...expanded,trackAdjustment:{...br2,targetIds:['v2']}},'video'),[]);
 assert.deepEqual(sourceTargets({...expanded,trackColorAdjustment:{...rgb,targetIds:[]}},'video'),[]);
+assert.deepEqual(sourceTargets({...expanded,trackAdjustment:{...br2,targetIds:Array(1)}},'video'),[]);
+assert.deepEqual(sourceTargets({...expanded,trackAdjustment:{...br2,bounds:Array(4)}},'video'),[]);
+assert.deepEqual(sourceTargets({...expanded,trackColorAdjustment:{...rgb,rgb:Array(3)}},'video'),[]);
 assert.deepEqual(sourceTargets({...expanded,stillWorkingColor:'srgb-linear-16'},'video'),[]);
 assert.deepEqual(sourceTargets({...expanded,clips:[{...clips[2],trackMatte:{track:'missing',mode:'alpha'}}]},'video'),[]);
 for(const mode of ['insert','overwrite']){
@@ -43,4 +46,17 @@ for(const mode of ['insert','overwrite']){
  assert.equal(y.sourceIn,mode==='insert'?0:.5);
 }
 assert.equal(JSON.stringify(project),prior);
+const read=name=>fs.readFileSync(path.join(__dirname,'../static',name),'utf8');
+const editor=read('editor.js'),html=read('index.html'),locale=read('locale.js');
+assert.ok(html.includes('<label id="source-target-label">삽입·덮어쓰기 대상 트랙<select id="source-target"></select></label>'));
+assert.ok(locale.includes('"삽입·덮어쓰기 대상 트랙": "Insert/overwrite target track"'));
+const refresh=editor.slice(editor.indexOf('  function refreshSourceTarget('),editor.indexOf('  function openSource('));
+assert.ok(refresh.includes("session.targetId=target?.id??''"));
+assert.ok(refresh.includes("$('source-insert').disabled=$('source-overwrite').disabled=!target"));
+assert.ok(!refresh.includes('activeTrack=')&&!refresh.includes('mutate('));
+const edit=editor.slice(editor.indexOf('  function editSourceRange('),editor.indexOf("  button('source-insert'"));
+assert.ok(edit.includes('project!==session.projectRef||revision!==session.revision'));
+assert.ok(edit.includes("targetId!==$('source-target').value"));
+assert.ok(edit.includes('sourceTargets(project,asset.type).some(t=>t.id===targetId)'));
+assert.ok(edit.indexOf('sourceTargets(project,asset.type).some(t=>t.id===targetId)')<edit.indexOf('CutStudioRangeEdit?.plan'));
 console.log('CUT_SOURCE_TARGET_PURE_PASS');
