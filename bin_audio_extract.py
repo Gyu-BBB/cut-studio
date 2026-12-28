@@ -1,4 +1,4 @@
-"""Bounded native extraction of a registered MOV's zero-origin PCM16 audio."""
+"""Bounded native extraction of a registered MOV's zero-origin PCM16 or AAC-LC audio."""
 import hashlib,json,os,re,selectors,stat,struct,subprocess,threading,time,uuid
 from contextlib import ExitStack
 from pathlib import Path
@@ -35,7 +35,7 @@ def consume(ident,binding,*,now=None):
     record=PENDING.pop(ident,None)
     need(record is not None and record[0]==binding and record[1]>now and len(COMPLETE)<MAX_COMPLETE)
 
-ERROR='지원되는 MOV PCM16 오디오 구간을 확인하지 못했어요.'
+ERROR='지원되는 MOV PCM16 또는 AAC-LC 오디오 구간을 확인하지 못했어요.'
 HEX=re.compile('[0-9a-f]{64}')
 ID=re.compile('[0-9a-f]{32}')
 
@@ -66,11 +66,19 @@ def stream_count(info,asset):
     audio=[s for s in streams if s.get('codec_type')=='audio']
     need(len(videos)==len(audio)==1 and fmt.get('tags',{}).get('major_brand')=='qt  ')
     a=audio[0];n=a.get('duration_ts');ch=a.get('channels')
-    need(a.get('codec_name')=='pcm_s16le' and a.get('sample_rate')=='48000' and a.get('time_base')=='1/48000'
+    codec=a.get('codec_name')
+    need(codec in ('pcm_s16le','aac') and a.get('sample_rate')=='48000' and a.get('time_base')=='1/48000'
          and a.get('start_pts')==0 and type(n)is int and 0<n<=MAX_SAMPLES and type(ch)is int and ch in (1,2)
-         and type(a.get('index'))is int and a['index'] in (0,1) and a.get('bits_per_sample')==16
+         and type(a.get('index'))is int and a['index'] in (0,1)
          and not a.get('side_data_list') and (videos[0].get('width'),videos[0].get('height'))==(asset['width'],asset['height']))
-    return n,ch,a['index']
+    if codec=='pcm_s16le':
+        need(a.get('bits_per_sample')==16)
+    else:
+        # Only AAC-LC with ordinary channel layout and a zero-origin MOV edit.
+        # No HE-AAC/SBR, resampling or channel remix is admitted.
+        need(a.get('profile')=='LC' and a.get('sample_fmt')=='fltp' and a.get('bits_per_sample')==0
+             and a.get('channel_layout')==('mono' if ch==1 else 'stereo'))
+    return n,ch,a['index'],codec
 
 def packet_clock(info,n):
     packets=info['packets'];need(type(packets)is list and 0<len(packets)<=4096)
@@ -80,6 +88,36 @@ def packet_clock(info,n):
              and type(packet['duration'])is int and packet['duration']>0)
         end+=packet['duration'];need(end<=n)
     need(end==n)
+
+def aac_packet_clock(info,n):
+    # Exactly one 1024-sample priming packet with explicit complete skip.
+    # Every following packet is a full AAC-LC frame except possibly the
+    # final duration (container's declared end). No gaps, overlaps or other
+    # side data; the decode cap never exceeds the original PCM sample cap.
+    packets=info['packets'];need(type(packets)is list and 2<=len(packets)<=1+MAX_SAMPLES//1024)
+    first={'pts':-1024,'duration':1024,'side_data_list':[{'side_data_type':'Skip Samples',
+           'skip_samples':1024,'discard_padding':0,'skip_reason':0,'discard_reason':0}]}
+    lead=packets[0]
+    need(type(lead)is dict and lead==first and type(lead['pts'])is int and type(lead['duration'])is int
+         and type(lead['side_data_list'])is list and type(lead['side_data_list'][0])is dict
+         and all(type(lead['side_data_list'][0][k])is int for k in ('skip_samples','discard_padding','skip_reason','discard_reason')))
+    end=0
+    for i,packet in enumerate(packets[1:],1):
+        need(type(packet)is dict and set(packet)=={'pts','duration'} and type(packet['pts'])is int
+             and packet['pts']==end and type(packet['duration'])is int and 0<packet['duration']<=1024
+             and (i==len(packets)-1 or packet['duration']==1024))
+        end+=packet['duration'];need(end<=n)
+    need(end==n)
+    padded=(len(packets)-1)*1024
+    need(n<=padded<=MAX_SAMPLES and padded-n<1024)
+    return padded
+
+def decoded_prefix(pcm,n,ch,padded):
+    # FFmpeg may expose final AAC frame padding or already honor the
+    # container end. Accept only these two exact lengths, then select the
+    # declared prefix. Never add samples or trim an unknown leading delay.
+    need(type(pcm)is bytes and len(pcm) in (n*2*ch,padded*2*ch))
+    return pcm[:n*2*ch]
 
 def wav(pcm,ch):
     need(type(pcm)is bytes and type(ch)is int and ch in (1,2) and 0<len(pcm)<=4*MAX_SAMPLES and len(pcm)%(2*ch)==0)
@@ -131,17 +169,23 @@ def extract(raw,media,ffmpeg,ffprobe,*,confirm):
             opts=['-f','mov','-protocol_whitelist','file','-enable_drefs','0','-use_absolute_path','0']
             source=f'/dev/fd/{fd}'
             info=decode(bounded(fd,ffprobe,['-v','error',*opts,'-show_streams','-show_format','-of','json',source],deadline,MAX_JSON))
-            n,ch,index=stream_count(info,asset)
+            n,ch,index,codec=stream_count(info,asset)
             need(start+count<=n)
-            pkt=decode(bounded(fd,ffprobe,['-v','error',*opts,'-select_streams','a:0','-show_packets','-show_entries','packet=pts,duration','-of','json',source],deadline,MAX_JSON))
-            packet_clock(pkt,n)
+            entries='packet=pts,duration'
+            if codec=='aac':entries+=':packet_side_data=side_data_type,skip_samples,discard_padding,skip_reason,discard_reason'
+            pkt=decode(bounded(fd,ffprobe,['-v','error',*opts,'-select_streams','a:0','-show_packets','-show_entries',entries,'-of','json',source],deadline,MAX_JSON))
+            padded=n
+            if codec=='aac':padded=aac_packet_clock(pkt,n)
+            else:packet_clock(pkt,n)
             plan={'assetId':aid,'startSample':start,'sampleCount':count,'sampleRate':RATE,'channels':ch}
-            binding=hashlib.sha256(canonical({'plan':plan,'sourceSha':digest,'metadataSha':mhash,'sourceSamples':n,'index':index})).hexdigest()
+            bound={'plan':plan,'sourceSha':digest,'metadataSha':mhash,'sourceSamples':n,'index':index}
+            if codec=='aac':bound.update({'codec':'aac-lc','decodedSampleCap':padded})
+            binding=hashlib.sha256(canonical(bound)).hexdigest()
             if confirm:
                 need(raw['digest']==binding)
                 ident=raw['operationId'];consume(ident,binding)
-                pcm=bounded(fd,ffmpeg,['-v','error','-nostdin',*opts,'-i',source,'-map',f'0:{index}','-vn','-sn','-dn','-threads','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],deadline,n*2*ch)
-                need(len(pcm)==n*2*ch)
+                pcm=bounded(fd,ffmpeg,['-v','error','-nostdin',*opts,'-i',source,'-map',f'0:{index}','-vn','-sn','-dn','-threads','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],deadline,padded*2*ch)
+                pcm=decoded_prefix(pcm,n,ch,padded)
                 body=wav(pcm[start*2*ch:(start+count)*2*ch],ch)
                 # Canonical PCM16 WAV has no external metadata or references.
                 # Register exactly these generated bytes, not a new decoder job.
