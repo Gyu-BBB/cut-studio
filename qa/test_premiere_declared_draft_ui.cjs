@@ -5,7 +5,11 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../static/prem
 const profile='cut-studio-premiere-declared-clock-native-draft-v1',planProfile='cut-studio-premiere-declared-clock-plan-v1';
 const cuts=[{mediaObjectOrdinal:1,startFrame:0,endFrameExclusive:4,declaredSourceInFrame:2,declaredSourceOutFrameExclusive:6},{mediaObjectOrdinal:2,startFrame:7,endFrameExclusive:10,declaredSourceInFrame:11,declaredSourceOutFrameExclusive:14}];
 const d0='a'.repeat(64),d1='b'.repeat(64);
-function fixture(){
+function fixture(multitrack=false){
+ const profile=multitrack?'cut-studio-premiere-declared-clock-native-draft-v2-multitrack':'cut-studio-premiere-declared-clock-native-draft-v1';
+ const planProfile=multitrack?'cut-studio-premiere-declared-clock-plan-v2-multitrack':'cut-studio-premiere-declared-clock-plan-v1';
+ const cutRows=multitrack?[{...cuts[0],trackOrdinal:1},{...cuts[1],trackOrdinal:2,startFrame:2,endFrameExclusive:5}]:cuts;
+ const extra=multitrack?{trackCount:2}:{};
  let language='ko',current={version:1,id:'prior',clips:[],assets:[{id:'A',type:'video',hasAudio:false,name:'a'},{id:'B',type:'video',hasAudio:false,name:'b'},{id:'X',type:'video',hasAudio:true,name:'not silent'}]},consent=true,safe=true,change=null;
  const elements=[],calls=[],opened=[],notices=[],questions=[],events={};
  class E{
@@ -20,18 +24,18 @@ function fixture(){
  click(){this.clicked=true;}
  }
  const reply=(route,b)=>{
- if(route.endsWith('describe'))return {profile,projectSha256:b.projectSha256,projectRevision:38,fps:25,mediaObjectCount:2,cutCount:2,sources:[{mediaObjectOrdinal:1,minDeclaredSourceInTicks:'1',maxDeclaredSourceOutTicks:'2'},{mediaObjectOrdinal:2,minDeclaredSourceInTicks:'3',maxDeclaredSourceOutTicks:'4'}],sourceOriginsOperatorDeclared:true,mediaOpened:false,hostVerified:false,projectSaved:false};
- if(route.endsWith('/preview')&&!route.includes('native-draft'))return {profile:planProfile,fps:25,mediaObjectCount:2,cutCount:2,planDigest:d0,sourceIdentityVerified:false,mediaOpened:false,nativeImportSupported:false,projectModified:false,cuts};
- const r={profile,planDigest:d0,confirmationDigest:d1,width:1280,height:720,fps:25,cuts,sources:['A','B'].map((assetId,i)=>({assetId,mediaObjectOrdinal:i+1,frameCount:48,sourceSha256:d0,metadataSha256:d1,byteCount:100})),selectedRegistryBytesAndClockVerified:true,sourceOriginsAndAssociationOperatorDeclared:true,originalAdobeSourceIdentityVerified:false,hostVerified:false,projectSaved:false};
- if(route.endsWith('confirm'))r.project={version:1,id:'new',width:1280,height:720,fps:25,tracks:[{id:'v1',type:'visual'}],assets:[{id:'A'},{id:'B'}],clips:cuts.map((c,i)=>({id:'picture-'+(i+1),trackId:'v1',kind:'video',assetId:['A','B'][i],start:c.startFrame/25,sourceIn:c.declaredSourceInFrame/25,duration:(c.endFrameExclusive-c.startFrame)/25,volume:0}))};
+ if(route.endsWith('describe'))return {profile,...extra,projectSha256:b.projectSha256,projectRevision:38,fps:25,mediaObjectCount:2,cutCount:2,sources:[{mediaObjectOrdinal:1,minDeclaredSourceInTicks:'1',maxDeclaredSourceOutTicks:'2'},{mediaObjectOrdinal:2,minDeclaredSourceInTicks:'3',maxDeclaredSourceOutTicks:'4'}],sourceOriginsOperatorDeclared:true,mediaOpened:false,hostVerified:false,projectSaved:false};
+ if(route.endsWith('/preview')&&!route.includes('native-draft'))return {profile:planProfile,...extra,fps:25,mediaObjectCount:2,cutCount:2,planDigest:d0,sourceIdentityVerified:false,mediaOpened:false,nativeImportSupported:false,projectModified:false,cuts:cutRows};
+ const r={profile,...extra,...(multitrack?{trackOrder:'bottom-first'}:{}),planDigest:d0,confirmationDigest:d1,width:1280,height:720,fps:25,cuts:cutRows,sources:['A','B'].map((assetId,i)=>({assetId,mediaObjectOrdinal:i+1,frameCount:48,sourceSha256:d0,metadataSha256:d1,byteCount:100})),selectedRegistryBytesAndClockVerified:true,sourceOriginsAndAssociationOperatorDeclared:true,originalAdobeSourceIdentityVerified:false,hostVerified:false,projectSaved:false};
+ if(route.endsWith('confirm'))r.project={version:1,id:'new',width:1280,height:720,fps:25,tracks:multitrack?[{id:'v1',type:'visual'},{id:'v2',type:'visual'}]:[{id:'v1',type:'visual'}],assets:[{id:'A'},{id:'B'}],clips:cutRows.map((c,i)=>({id:'picture-'+(i+1),trackId:'v'+(multitrack?c.trackOrdinal:1),kind:'video',assetId:['A','B'][i],start:c.startFrame/25,sourceIn:c.declaredSourceInFrame/25,duration:(c.endFrameExclusive-c.startFrame)/25,volume:0}))};
  return r;};
  const context={window:{confirm:q=>{questions.push(q);return consent;},addEventListener:(k,f)=>events[k]=f},
  document:{createElement:t=>new E(t),body:new E('body'),querySelector:()=>elements.find(e=>e.tag==='dialog'&&e.open)||null},crypto:crypto.webcrypto,btoa,Uint8Array,JSON,Error,Number,String,Array,Set,Object};
  vm.runInNewContext(source,context);
  context.window.CutStudioPremiereDeclaredDraft.mount({list:new E('list'),host:new E('host'),tr:(ko,en)=>language==='ko'?ko:en,
- getProject:()=>current,notify:n=>notices.push(n),openUnsavedProject:p=>opened.push(p),safeToChange:()=>safe,
+ multitrack,getProject:()=>current,notify:n=>notices.push(n),openUnsavedProject:p=>opened.push(p),safeToChange:()=>safe,
  json:async(route,b)=>{calls.push([route,JSON.parse(JSON.stringify(b))]);const r=reply(route,b);return change?change(route,r):r;}});
- const by=k=>elements.find(x=>x.id==='premiere-declared-draft-'+k);
+ const by=k=>elements.find(x=>x.id==='premiere-declared-draft-'+k+(multitrack?'-multi':''));
  const choose=async()=>{const f=by('file');f.files=[{name:'synthetic.prproj',size:3,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer}];await f.fire('change');
  by('canvas').value='1280x720';const inputs=elements.filter(e=>e.tag==='input'&&e.type==='text'),selects=elements.filter(e=>e.tag==='select'&&e!==by('canvas'));
  inputs[0].value='100';inputs[1].value='48';inputs[2].value='200';inputs[3].value='48';selects[0].value='A';selects[1].value='B';
@@ -68,4 +72,16 @@ test('new flow independently mounted and old preview retained',()=>{
  assert.match(fs.readFileSync(root+'/static/index.html','utf8'),/premiere-declared-draft\.js/);
  const server=fs.readFileSync(root+'/server.py','utf8');
  assert.match(server,/premiere-declared-clock\/preview/);assert.match(server,/['"]premiere-declared-draft\.js['"]/);
+});
+
+test('multitrack explicit stack and overlapping cuts, reject reordered track or altered binding',async()=>{
+ const f=fixture(true);assert.match(f.by('open').textContent,/다중 트랙/);await f.choose();await f.by('preview').fire('click');
+ assert.equal(f.calls.length,3);assert.ok(f.calls.every(x=>x[0].includes('clock-multitrack/')));assert.equal(f.calls[2][1].trackOrder,'bottom-first');
+ await f.by('confirm').fire('click');assert.equal(f.opened.length,1);assert.deepEqual(Array.from(f.opened[0].clips,c=>c.trackId),['v1','v2']);assert.equal(f.current.id,'prior');
+ for(const kind of ['reorderedTracks','alteredCut','badStack']){const g=fixture(true);await g.choose();await g.by('preview').fire('click');
+  g.setChange((route,r)=>{if(!route.endsWith('confirm'))return r;
+   if(kind==='reorderedTracks')return {...r,project:{...r.project,tracks:[...r.project.tracks].reverse()}};
+   if(kind==='alteredCut')return {...r,cuts:r.cuts.map(c=>({...c,trackOrdinal:1}))};
+   return {...r,trackOrder:'top-first'};});await g.by('confirm').fire('click');assert.equal(g.opened.length,0,kind);
+ }
 });
