@@ -1558,6 +1558,24 @@
   });
   window.addEventListener('cutstudio:language',()=>{if(sourceSession)drawSourceDf(sourceSession);});
 
+  function refreshSourceTarget(rebuild=false){
+    const session=sourceSession;
+    if(!sourceIsTimed(session?.asset))return;
+    const select=$('source-target'),targets=window.CutStudioRangeEdit.sourceTargets(project,session.asset.type);
+    if(rebuild){
+      const empty=el('option',null,tr('호환되는 대상 트랙을 선택하세요.'));empty.value='';
+      select.replaceChildren(empty);
+      for(const t of targets){const option=el('option',null,t.name);option.value=t.id;select.append(option);}
+      select.value=targets.some(t=>t.id===session.targetId)?session.targetId:'';
+    }
+    const target=targets.find(t=>t.id===select.value);
+    session.targetId=target?.id??'';
+    $('source-edit-target').textContent=target?tr('대상: {0} · 시퀀스 재생 위치 {1}',target.name,timecode(session.at/project.fps)):
+      tr('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.');
+    $('source-insert').disabled=$('source-overwrite').disabled=!target;
+  }
+  $('source-target').addEventListener('change',()=>{refreshSourceTarget();$('source-error').textContent='';});
+  window.addEventListener('cutstudio:language',()=>{if(sourceSession)refreshSourceTarget(true);});
   function openSource(id){
     const asset=project.assets.find(a=>a.id===id), dialog=$('source-overlay');
     if(!asset||!dialog||dialog.open)return;
@@ -1584,17 +1602,15 @@
       }else err.textContent=tr('이 소스는 브라우저에서 미리 볼 수 없어요.');
     });
     const target=project.tracks.find(t=>t.id===activeTrack), timed=sourceIsTimed(asset);
-    sourceSession={asset,node,projectId:project.id,targetId:target?.id,at:frameCount(playhead)};
-    $('source-exact').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
+    sourceSession={asset,node,projectId:project.id,projectRef:project,revision,targetId:target?.id,at:frameCount(playhead)};
+    $('source-exact').hidden=$('source-target-label').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
     $('three-point-edit').open=false;
     $('three-target').replaceChildren();
     if(timed){
       const n=unitFrames(asset);
       $('source-in-frame').max=$('source-out-frame').max=n;
       setSourceFrame('in',0);setSourceFrame('out',n);
-      $('source-edit-target').textContent=target?.locked?tr('대상 트랙이 잠겨 있어 편집하지 않았어요.'):
-        !matchTrack(target,asset.type)||target.role==='caption'?tr('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.'):
-          tr('대상: {0} · 시퀀스 재생 위치 {1}',target.name,timecode(sourceSession.at/project.fps));
+      refreshSourceTarget(true);
     }
     node.src=useNativeClockPreview?asset.url:previewSource(asset);
     watchSourceDf(sourceSession);
@@ -1648,6 +1664,12 @@
       if(!targetId)return fail('호환되는 대상 트랙을 선택하세요.');
     }
     if(project.id!==session.projectId)return fail('닫았다가 소스 모니터를 다시 여세요.');
+    if(!three){
+      if(project!==session.projectRef||revision!==session.revision||sourceSession.asset!==project.assets.find(a=>a.id===asset.id))
+        return fail('닫았다가 소스 모니터를 다시 여세요.');
+      if(targetId!==$('source-target').value||!window.CutStudioRangeEdit.sourceTargets(project,asset.type).some(t=>t.id===targetId))
+        return fail('호환되는 대상 트랙을 선택하세요.');
+    }
     const target=project.tracks.find(t=>t.id===targetId);
     if(target?.locked)return fail('대상 트랙이 잠겨 있어 편집하지 않았어요.');
     if(!matchTrack(target,asset.type)||target.role==='caption')return fail('삽입·덮어쓰기를 하려면 먼저 호환되는 대상 트랙을 선택하세요.');
