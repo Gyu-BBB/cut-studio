@@ -614,6 +614,30 @@
     });
     notify('영상과 오디오를 다시 링크했어요.');
   }
+  let audioExtracting=false;
+  async function extractSourceAudio(c){
+    const a=sourceOf(c), fps=project.fps, startFrame=Math.round(c.sourceIn*fps), frameCount=Math.round(c.duration*fps);
+    if(audioExtracting||project.assets.length>=500||!a||c.kind!=='video'||c.speedCurve||c.reverseVideo||c.freezeAt!=null||
+        (c.ratePercent??100)!==100||!['mov'].includes(a.sourceTechnical?.container)||
+        Math.abs(c.sourceIn*fps-startFrame)>1e-6||Math.abs(c.duration*fps-frameCount)>1e-6)return;
+    const target=project, generation=projectGeneration, rev=revision, clipId=c.id, folder=mediaBin?.currentFolder();
+    const stillCurrent=()=>target===project&&generation===projectGeneration&&revision===rev&&selected===clipId&&project.assets.length<500;
+    const request={assetId:a.id,fps,startFrame,frameCount};
+    audioExtracting=true;
+    try{
+      const plan=await json('/api/assets/extract-audio-plan',request);
+      if(!stillCurrent()||plan.assetId!==a.id||plan.startSample!==startFrame*48000/fps||plan.sampleCount!==frameCount*48000/fps)return;
+      if(!window.confirm(approvedText('선택한 클립의 원본 PCM 오디오 구간을 새 WAV로 등록할까요? 타임라인 효과는 적용되지 않아요.',
+                                     'Register this selected clip source PCM range as a new WAV? Timeline effects are not applied.')))return;
+      if(!stillCurrent())return;
+      const {asset}=await json('/api/assets/extract-audio',{...request,approve:true,digest:plan.digest});
+      if(!stillCurrent()||asset?.type!=='audio'||asset.nativeWavSamples!==plan.sampleCount||project.assets.some(a=>a.id===asset.id)){
+        notify(approvedText('WAV 등록 후 프로젝트가 바뀌어 미디어 목록에는 추가하지 않았어요.','Project changed after WAV registration; not added to bin.'),true);return;
+      }
+      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
+      notify(approvedText('원본 오디오 구간을 WAV로 미디어 목록에 추가했어요.','Source audio range added to media bin as WAV.'));
+    }catch(e){alertError(e);}finally{audioExtracting=false;}
+  }
   function renderAVLink(clip){
     const root=$('inspector');
     root.querySelector('#av-link-controls')?.remove();
@@ -624,6 +648,7 @@
     const action=(id,text,fn)=>{
       const b=el('button',null,tr(text));b.type='button';b.id=id;b.addEventListener('click',fn);box.append(b);return b;
     };
+    if(clip.kind==='video'&&sourceOf(clip)?.sourceTechnical?.container==='mov') action('av-extract-wav',approvedText('원본 오디오 구간을 WAV로 등록','Extract source range to WAV'),()=>extractSourceAudio(clip));
     const mate=peerOf(clip);
     if(mate){
       hint(tr('함께 이동하는 클립: {0}',project.tracks.find(t=>t.id===mate.trackId)?.name||label(mate)));
