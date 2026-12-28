@@ -131,7 +131,13 @@ class FrameBinCopyContracts(unittest.TestCase):
 
     def test_snapshot_transaction_recovery_stale(self):
         icc=profile()
-        png=srgb_still._encode(bytes((15,25,35,255))*1280*720,1280,720,4,icc)
+        # Low-entropy synthetic source, fixed maximum matching prior pure
+        # guard's 8 KiB fixture cap (no broader file allowance).
+        line=b'\0'+bytes((15,25,35,255))*1280
+        png=(capture.color_proof.PNG+srgb_still._chunk(b'IHDR',struct.pack('>IIBBBBB',1280,720,8,6,0,0,0))
+             +srgb_still._chunk(b'iCCP',capture.psd_icc.png_profile_payload(icc))
+             +srgb_still._chunk(b'IDAT',__import__('zlib').compress(line*720,9))+srgb_still._chunk(b'IEND',b''))
+        self.assertLessEqual(len(png),8192)
         with tempfile.TemporaryDirectory() as name,patch.dict(capture.PENDING,clear=True),patch.dict(capture.COMPLETE,clear=True):
             root=Path(name).resolve();media,projects=root/'media',root/'projects'
             media.mkdir();projects.mkdir()
