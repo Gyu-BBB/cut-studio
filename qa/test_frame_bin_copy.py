@@ -78,11 +78,18 @@ class FrameBinCopyContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);source=root/'source';source.write_bytes(b'123')
             self.assertEqual(capture.read_exact(source,3),b'123')
-            alias=root/'alias';alias.symlink_to(source)
-            with self.assertRaises(OSError):capture.read_exact(alias,3)
+            # Pure protected fixture cannot create a hostile symlink.
+            # Inject the rejected no-follow open and assert the exact flag.
+            alias=root/'alias'
+            with patch.object(capture.os,'open',side_effect=OSError('no-follow refused')) as refused:
+                with self.assertRaises(OSError):capture.read_exact(alias,3)
+                self.assertTrue(refused.call_args.args[1]&capture.os.O_NOFOLLOW)
             with self.assertRaises(ValueError):capture.read_exact(source,2)
-            source.chmod(0o666)
-            with self.assertRaises(ValueError):capture.read_exact(source,3)
+            # Simulate permissive mode metadata without relaxing fixture permissions.
+            from types import SimpleNamespace
+            with patch.object(capture.os,'fstat',return_value=SimpleNamespace(st_mode=stat.S_IFREG|0o666,
+                        st_nlink=1,st_uid=capture.os.geteuid(),st_size=3)):
+                with self.assertRaises(ValueError):capture.read_exact(source,3)
 
     def test_request_and_scope(self):
         for bad in (None,{}, {'project':{},'frame':True},
