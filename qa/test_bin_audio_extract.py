@@ -35,3 +35,11 @@ class BinAudioExtractQA(unittest.TestCase):
             ident=x.offer('digest',now=1,create=lambda:'c'*32)
             with self.assertRaises(ValueError):x.consume(ident,'digest',now=121)
         finally:x.PENDING.clear()
+    def test_recovery_refuses_before_path(self):
+        class NeverPath:
+            def __fspath__(self):
+                raise AssertionError('read attempted before completed operation')
+        x.COMPLETE.clear()
+        for request in ({'assetId':'a'*32,'approve':True},{'assetId':'a'*32,'approve':False},
+                        {'assetId':'../x','approve':True},{'assetId':'a'*32,'approve':True,'path':'x'}):
+            with self.assertRaises(ValueError):x.recover(request,NeverPath())
