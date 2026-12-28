@@ -78,7 +78,11 @@ test('multitrack explicit stack and overlapping cuts, reject reordered track or 
  const f=fixture(true);assert.match(f.by('open').textContent,/다중 트랙/);await f.choose();await f.by('preview').fire('click');
  assert.equal(f.calls.length,3);assert.ok(f.calls.every(x=>x[0].includes('clock-multitrack/')));assert.equal(f.calls[2][1].trackOrder,'bottom-first');
  await f.by('confirm').fire('click');assert.equal(f.opened.length,1);assert.deepEqual(Array.from(f.opened[0].clips,c=>c.trackId),['v1','v2']);assert.equal(f.current.id,'prior');
- for(const kind of ['reorderedTracks','alteredCut','badStack']){const g=fixture(true);await g.choose();await g.by('preview').fire('click');
+ for(const kind of ['reorderedTracks','alteredCut','badStack','dirtyDeclined','staleConsent','changedProject','changedMapping']){const g=fixture(true);const {selects}=await g.choose();await g.by('preview').fire('click');
+  if(kind==='dirtyDeclined')g.setSafe(false);
+  if(kind==='changedProject')g.setCurrent({...g.current,id:'other'});
+  if(kind==='changedMapping'){selects[0].value='B';selects[0].fire('change');}
+  if(kind==='staleConsent')g.setConsent(false);
   g.setChange((route,r)=>{if(!route.endsWith('confirm'))return r;
    if(kind==='reorderedTracks')return {...r,project:{...r.project,tracks:[...r.project.tracks].reverse()}};
    if(kind==='alteredCut')return {...r,cuts:r.cuts.map(c=>({...c,trackOrdinal:1}))};
