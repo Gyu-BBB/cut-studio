@@ -627,17 +627,17 @@
     try{
       const plan=await json('/api/assets/extract-audio-plan',request);
       if(!stillCurrent()||plan.assetId!==a.id||plan.startSample!==startFrame*48000/fps||plan.sampleCount!==frameCount*48000/fps||!(/^[0-9a-f]{32}$/).test(plan.operationId))return;
-      if(!window.confirm(approvedText('선택한 클립의 원본 PCM 오디오 구간을 별도 WAV로 등록할까요? 타임라인 효과는 적용되지 않으며 작업 중 프로젝트를 바꿔도 WAV 등록은 유지돼요.',
-                                     'Register this selected clip source PCM range as an independent WAV? Timeline effects are not applied; registration remains even if the project changes.')))return;
+      if(!window.confirm(approvedText('선택한 클립의 원본 PCM 오디오 구간을 별도 WAV로 등록할까요? 타임라인 효과는 적용되지 않으며 작업 중 프로젝트를 바꿔도 WAV 등록은 유지돼요. 복구 기능은 서버를 다시 실행하기 전까지만 사용할 수 있어요.',
+                                     'Register this selected clip source PCM range as an independent WAV? Timeline effects are not applied; registration remains even if the project changes. Recovery is available only until the server restarts.')))return;
       if(!stillCurrent())return;
       confirmedId=plan.operationId;
       const {asset}=await json('/api/assets/extract-audio',{...request,approve:true,digest:plan.digest,operationId:confirmedId});
       if(!stillCurrent()||asset?.id!==confirmedId||asset?.type!=='audio'||asset.nativeWavSamples!==plan.sampleCount||project.assets.some(a=>a.id===asset.id)){
-        notify(approvedText('WAV 등록 후 프로젝트가 바뀌어 목록에는 추가하지 않았어요. 등록 ID: ','Project changed after WAV registration; not added to bin. Registration ID: ')+confirmedId,true);return;
+        notify(approvedText('WAV를 목록에 추가하지 않았어요. 현재 실행에서만 등록 미디어 연결 > 추출한 WAV 복구를 사용하세요. 등록 ID: ','WAV not added to bin. Use Attach registered media > Recover extracted WAV before restarting the server. Registration ID: ')+confirmedId,true);return;
       }
       mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
       notify(approvedText('원본 오디오 구간을 WAV로 미디어 목록에 추가했어요.','Source audio range added to media bin as WAV.'));
-    }catch(e){if(confirmedId)notify(approvedText('WAV 결과를 확인하세요. 같은 요청을 재시도하지 마세요. 등록 ID: ','Check WAV result. Do not retry the same request. Registration ID: ')+confirmedId,true);else alertError(e);}finally{audioExtracting=false;}
+    }catch(e){if(confirmedId)notify(approvedText('같은 요청을 재시도하지 마세요. 현재 실행에서만 등록 미디어 연결 > 추출한 WAV 복구로 완료 여부를 확인하세요. 등록 ID: ','Do not retry. Check Attach registered media > Recover extracted WAV before restarting the server. Registration ID: ')+confirmedId,true);else alertError(e);}finally{audioExtracting=false;}
   }
   function renderAVLink(clip){
     const root=$('inspector');
