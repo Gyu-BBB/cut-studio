@@ -3785,6 +3785,12 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError,ValueError,KeyError,TypeError):
                     return self.payload(404,{'error':'승인된 등록 영상을 찾지 못했어요.'})
                 return self.payload(200,{'asset':asset_public(asset)})
+            if self.path in ('/api/assets/extract-audio-plan','/api/assets/extract-audio'):
+                import bin_audio_extract
+                req=json.loads(self.data(1024),object_pairs_hook=bin_audio_extract.unique)
+                confirmed=self.path=='/api/assets/extract-audio'
+                result=bin_audio_extract.extract(req,MEDIA,FFMPEG,FFPROBE,store_media,confirm=confirmed)
+                return self.payload(201 if confirmed else 200,{'asset':result} if confirmed else result)
             if self.path=='/api/assets/source-profile-suggestion':
                 import source_profile_suggestion
                 try:
