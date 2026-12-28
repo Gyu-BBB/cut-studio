@@ -39,6 +39,7 @@ import mask_similarity, range_prefix, vfr_predecessor, long_proxy_clock
 from mask_refinement import feather_amount, alpha_filter
 import color_curves, sampled_blur, sdr_grade, title_typography, media_bin, source_metadata, multicam_timecode
 import project_authored_metadata
+import subclips
 import flac_export
 from motion import linear_endpoint_motion, normalize_motion, overlay_position
 from transform_keys import normalize_transform_keys, build_transform_filters, animated_brightness_filter, animated_saturation_filter, MAX_BRIGHTNESS_PIXEL_FRAMES, animated_soft_focus_filter, MAX_SOFT_FOCUS_PIXEL_FRAMES
@@ -155,7 +156,7 @@ def draft_save(payload):
     if not isinstance(payload,dict):raise ValueError('복구 사본을 읽지 못했어요.')
     writer=cleanid(payload.get('writer'))
     if not writer or not re.fullmatch('[0-9a-f]{32}',writer):raise ValueError('복구 사본을 읽지 못했어요.')
-    d=validate(payload.get('project'),allow_clip_groups=True)
+    d=validate(payload.get('project'),allow_clip_groups=True,allow_subclips=True)
     path=RECOVERY/(writer+'-'+d['id']+'.json')
     with DRAFT_LOCK:
         if not path.exists() and sum(1 for _ in RECOVERY.glob('*.json'))>=100:
@@ -404,7 +405,7 @@ def inspect_project(p):
             missing.append({k:a.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
         except (OSError,ValueError,KeyError,TypeError):
             issues.append({'kind':'media-damaged','name':slug(a.get('name'),'미디어'),'block':True})
-    if p.get('version')!=1 and not (p.get('version')==clip_groups.VERSION and type(p.get(clip_groups.KEY)) is list):
+    if p.get('version')!=1 and not (p.get('version')==clip_groups.VERSION and type(p.get(clip_groups.KEY)) is list) and not (p.get('version')==subclips.VERSION and type(p.get(subclips.KEY)) is list):
         issues.append({'kind':'format','name':slug(p.get('name')),'block':True})
     for c in p.get('clips',[]):
         if not isinstance(c,dict):continue
@@ -429,6 +430,7 @@ def relink_copy(q):
     if not isinstance(q,dict) or not isinstance(q.get('mapping'),dict):raise ValueError('누락 미디어의 대체 파일을 모두 선택하세요.')
     p=project_for_relink(q.get('id'))
     if p.get('version')==clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
+    if p.get('version')==subclips.VERSION:raise ValueError(subclips.UNSUPPORTED)
     report=inspect_project(p)
     if any(x['block'] for x in report['issues']) or (report['issues'] and q.get('allowOmissions') is not True):
         raise ValueError('열기 전 검수에서 빠진 항목을 확인하세요.')
@@ -983,18 +985,23 @@ def browser_video_preview_args(video, audio, width, height, timing_args, *, thre
                     '-c:a','aac','-profile:a','aac_low','-ac','2','-movflags','+faststart']
 
 
-def validate(d, *, isolated_assets=None, allow_clip_groups=False):
+def validate(d, *, isolated_assets=None, allow_clip_groups=False, allow_subclips=False):
     from mask_extent_workbench import reject_ordinary
     reject_ordinary(d)
     if isinstance(d,dict) and d.get('schema')==fractional_project.FORM:
         raise ValueError('분수 프레임 속도의 실험 프로젝트는 별도 작업실에서만 열 수 있어요.')
     nested_project_store.reject(d)
+    subclip_version=isinstance(d,dict) and type(d.get('version')) is int and d['version']==subclips.VERSION
+    if subclip_version:
+        if not allow_subclips or isolated_assets is not None:raise ValueError(subclips.UNSUPPORTED)
+        subclips.raw_scope(d)
+    elif isinstance(d,dict) and subclips.KEY in d:raise ValueError(subclips.UNSUPPORTED)
     group_version=isinstance(d,dict) and type(d.get('version')) is int and d['version']==clip_groups.VERSION
     if group_version:
         if not allow_clip_groups:raise ValueError(clip_groups.UNSUPPORTED)
         if type(d.get(clip_groups.KEY)) is not list:raise ValueError(clip_groups.INVALID)
         clip_groups.raw_scope(d)
-    elif not isinstance(d,dict) or d.get('version')!=1 or clip_groups.KEY in d:
+    elif not subclip_version and (not isinstance(d,dict) or d.get('version')!=1 or clip_groups.KEY in d):
         raise ValueError('컷 스튜디오 1번 포맷만 열 수 있어요.')
     frame=(round(number(d.get('width'),1920,320,3840)),round(number(d.get('height'),1080,320,3840)))
     if frame not in {(2560,1440),(1920,1080),(1080,1920),(1080,1080),(1280,720),(720,1280),(720,720),(3840,2160),(2160,3840)}:
@@ -1284,6 +1291,10 @@ def validate(d, *, isolated_assets=None, allow_clip_groups=False):
         notes=project_notes.normalize(d['projectNotes'],fps)
         if notes:result['projectNotes']=notes
     vignette_project_scope(result)
+    if subclip_version:
+        result['version']=subclips.VERSION
+        result[subclips.KEY]=subclips.normalize(d[subclips.KEY],result['assets'],fps)
+        clip_groups.authored_safe(d,result)
     if group_version:clip_groups.authored_safe(d,result)
     return result
 
@@ -2794,7 +2805,7 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/api/recovery/'):
                 path=draft_path(route.rsplit('/',1)[-1])
                 with DRAFT_LOCK: d=load(path)
-                return self.payload(200,{'project':validate(d['project'],allow_clip_groups=True)})
+                return self.payload(200,{'project':validate(d['project'],allow_clip_groups=True,allow_subclips=True)})
             if route.startswith('/api/relink/'):
                 p=project_for_relink(route.rsplit('/',1)[-1])
                 return self.payload(200,inspect_project(p))
@@ -2807,11 +2818,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
                 if report['issues'] and 'recover_copy' not in parse_qs(pieces.query):
                     return self.payload(409,{'error':'열기 전 검수에서 빠진 항목을 확인하세요.'})
-                d=validate(p,allow_clip_groups=True)
+                d=validate(p,allow_clip_groups=True,allow_subclips=True)
                 if report['issues']:
                     d['id']=uuid.uuid4().hex
                 info={'project':d}
                 if d.get('version')==clip_groups.VERSION and not report['issues']:info['groupRevision']=clip_groups.revision(p)
+                if d.get('version')==subclips.VERSION and not report['issues']:info['subclipRevision']=subclips.revision(p)
                 return self.payload(200,info)
             if route.startswith('/media/'):
                 _,path=read_asset(route.split('/')[-1]);return self.file(path)
@@ -3164,6 +3176,7 @@ class Handler(BaseHTTPRequestHandler):
                     raw=used_package.decode(self.data(used_package.MAX_BODY))
                     candidate=raw if self.path.endswith('/used-preview') else raw.get('project') if isinstance(raw,dict) else None
                     if isinstance(candidate,dict) and (candidate.get('version')==clip_groups.VERSION or clip_groups.KEY in candidate):raise ValueError(clip_groups.UNSUPPORTED)
+                    if isinstance(candidate,dict) and (candidate.get('version')==subclips.VERSION or subclips.KEY in candidate):raise ValueError(subclips.UNSUPPORTED)
                     if self.path.endswith('/used-preview'):
                         return self.payload(200,used_package.preview(raw,MEDIA,validate,check))
                     with tempfile.TemporaryDirectory(prefix='.package-used-',dir=DATA) as temp:
@@ -3176,6 +3189,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     def check(p):
                         if isinstance(p,dict) and (p.get('version')==clip_groups.VERSION or clip_groups.KEY in p):raise ValueError(clip_groups.UNSUPPORTED)
+                        if isinstance(p,dict) and (p.get('version')==subclips.VERSION or subclips.KEY in p):raise ValueError(subclips.UNSUPPORTED)
                         return project_package.dependencies(nested_project_store.reject(p),title_typography.DEFAULT_FONT,title_typography.available_fonts(),SUPPORTED_EFFECTS)
                     with tempfile.TemporaryDirectory(prefix='.package-',dir=DATA) as temp:
                         stage=Path(temp)
@@ -3812,6 +3826,9 @@ class Handler(BaseHTTPRequestHandler):
                 except bin_audio_extract.PublicationUncertain as exc:
                     return self.payload(409,{'error':str(exc),'code':'BIN_AUDIO_EXTRACT_UNCERTAIN','assetId':exc.asset_id})
                 return self.payload(201 if confirmed else 200,{'asset':result} if confirmed else result)
+            if self.path=='/api/subclips/source-proof':
+                req=json.loads(self.data(512),object_pairs_hook=subclips.held.reader_unique)
+                return self.payload(200,subclips.source_proof(req,MEDIA,FFPROBE,validate))
             if self.path=='/api/assets/source-profile-suggestion':
                 import source_profile_suggestion
                 try:
@@ -3925,6 +3942,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/nested-native/save':
                 request=nested_preview.read_request(self.data(nested_preview.nested_sequences.MAX_BYTES))
                 return self.payload(200,nested_project_store.save(PROJECTS,request,validate,read_asset,write_json))
+            if self.path=='/api/subclips/ordinary-copy':
+                request=json.loads(self.data(2*1024**2),object_pairs_hook=subclips.held.reader_unique)
+                if type(request)is not dict or set(request)!={'project','acknowledged'} or request['acknowledged'] is not True:
+                    raise ValueError(subclips.UNSUPPORTED)
+                d=validate(request['project'],allow_subclips=True)
+                if d.get('version')!=subclips.VERSION or d[subclips.KEY]:raise ValueError(subclips.UNSUPPORTED)
+                ordinary_request={k:v for k,v in d.items() if k!=subclips.KEY};ordinary_request['version']=1
+                ordinary=validate(ordinary_request)
+                if subclips.canonical(ordinary)!=subclips.canonical(ordinary_request):raise ValueError(subclips.UNSUPPORTED)
+                with nested_project_store.LOCK:
+                    copy=project_migration.make_copy(ordinary,PROJECTS,write_json)
+                return self.payload(201,{'project':copy})
             if self.path=='/api/clip-groups/ordinary-copy':
                 request=json.loads(self.data(2*1024**2))
                 if type(request) is not dict or set(request)!={'project','acknowledged'} or request['acknowledged'] is not True:
@@ -3948,21 +3977,36 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     request=json.loads(self.data(2*1024**2))
                     native_request=clip_groups.render_project(request) if self.path!='/api/save' and type(request)is dict and request.get('version')==clip_groups.VERSION else request
-                    d=validate(native_request,allow_clip_groups=True)
+                    if type(native_request)is dict and native_request.get('version')==subclips.VERSION:
+                        if self.path=='/api/save':
+                            d=validate(native_request,allow_subclips=True)
+                        else:
+                            if request.get('exportFormat','mp4') not in clip_groups.FLAT_FORMATS or any(k in request for k in ('measureProgramLoudness','measureTrackLoudness','stemsMasterReference')):
+                                raise ValueError(subclips.UNSUPPORTED)
+                            core={k:v for k,v in native_request.items() if k not in clip_groups.RENDER_OPTIONS}
+                            validated=validate(core,allow_subclips=True)
+                            d={k:v for k,v in validated.items() if k!=subclips.KEY};d['version']=1
+                    else:d=validate(native_request,allow_clip_groups=True)
+
                 if self.path=='/api/save':
                     path=PROJECTS/(d['id']+'.cutstudio.json')
                     group_revision=clip_groups.revision(d) if d.get('version')==clip_groups.VERSION else None
+                    subclip_revision=subclips.revision(d) if d.get('version')==subclips.VERSION else None
                     with nested_project_store.LOCK:
                         if path.exists() or path.is_symlink():
                             previous=nested_project_store.reject(load(path))
+                            if type(previous)is dict and previous.get('version')==subclips.VERSION:
+                                if d.get('version')!=subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision')!=subclips.revision(previous):raise ValueError(subclips.UNSUPPORTED)
+                            elif d.get('version')==subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(subclips.UNSUPPORTED)
                             if type(previous) is dict and previous.get('version')==clip_groups.VERSION:
                                 if d.get('version')!=clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
                                 if self.headers.get('X-Cut-Group-Revision')!=clip_groups.revision(previous):raise ValueError(clip_groups.STALE)
                             elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
-                        elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
+                        elif self.headers.get('X-Cut-Group-Revision') is not None or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(clip_groups.STALE)
                         write_json(path,d)
                     info={'project':d}
                     if group_revision is not None:info['groupRevision']=group_revision
+                    if subclip_revision is not None:info['subclipRevision']=subclip_revision
                     return self.payload(200,info)
                 export_format=request.get('exportFormat','mp4')
                 if self.path=='/api/nested-native/render':project_authored_metadata.require_standard(d,special=True)

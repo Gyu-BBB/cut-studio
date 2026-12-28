@@ -20,7 +20,7 @@
   try{snapEnabled=localStorage.getItem('cutStudioTimelineSnap')!=='0';}catch{}
   const recoveryWriter=uid().replaceAll('-','');
   let draftTimer=null, draftQueue=Promise.resolve(), revision=0, capturedRevision=-1, saving=false;
-  let groupSaveRevision=null, projectGeneration=0;
+  let groupSaveRevision=null, subclipSaveRevision=null, projectGeneration=0;
   function changed(event='edit') {
     dirty=dirtyGuard.transition(dirty,event).dirty;revision++;
     if(draftTimer===null)draftTimer=setTimeout(flushDraft,1800);
@@ -531,11 +531,18 @@
   }
   function mutate(step) {
     if(project.version===groups?.VERSION)return mutateGrouped(step);
+    if(project.version===3){
+      const before=snapshot();
+      try{step();if(!subclipStateValid(project))throw Error(subclipText('참조 서브클립을 먼저 제거하세요.','Remove the referencing subclip first.'));}
+      catch(e){({project,selected,activeTrack}=before);releaseAll();renderAll();notify(e.message,true);throw e;}
+      remember(before);cleanupMedia();renderAll();return true;
+    }
     remember(); step(); cleanupMedia(); renderAll();
   }
   function restore(state,event) {
     releaseAll();({project,selected,activeTrack}=clone(state));
     if(groupSaveRevision&&project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
+    if(subclipSaveRevision&&project.version===1){project.version=3;project.subclips=[];}
     changed(event);setTime(Math.min(playhead,anim()));renderAll();
   }
   function undo(){ if(!past.length)return; stop();future.push(snapshot());restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
@@ -1264,6 +1271,7 @@
   void recoverProxyBatch();
   function renderAssets(){
     const root=$('asset-list');if(!root)return;root.replaceChildren();
+    renderSubclips();
     const shown=visibleAssets(),usage=assetUsage.build();assetUsage.refresh(usage);refreshProxyBatch();
     if(!shown.length){
       root.append(el('p','asset-empty',project.assets.length?mediaBin.notFound():tr('아직 미디어가 없어요. 파일을 가져오거나 이곳에 드롭하세요.')));return;
@@ -1305,6 +1313,97 @@
     }
   }
   let sourceSession=null;
+  const subclipText=(kr,en)=>locale()==='en-US'?en:kr;
+  const subclipKeys=new Set(['version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin','subclips']);
+  const subclipTrackSpecial=['role','psdRaster'];
+  const subclipClipSpecial=['angleGroup','multicamGroup','trackMatte','adjustmentLayer','transition','audioCrossfade',
+    'linkedSource','stampDocument','fillDocument','regionDocument','brushDocument','vectorDocument'];
+  const subclipOrdinary=p=>Object.keys(p).every(k=>subclipKeys.has(k))&&
+    p.tracks.every(t=>!subclipTrackSpecial.some(k=>Object.hasOwn(t,k)))&&p.clips.every(c=>!subclipClipSpecial.some(k=>Object.hasOwn(c,k)));
+  function subclipStateValid(p){
+    return p.version===3&&subclipOrdinary(p)&&Array.isArray(p.subclips)&&p.subclips.length<=64&&
+      p.subclips.every(r=>r.fps===p.fps&&p.assets.some(a=>a.id===r.assetId&&a.type==='video'));
+  }
+  const subclipSupported=a=>a?.type==='video'&&a.hasAudio===false&&a.sourceTechnical?.container==='mp4'&&a.sourceTechnical?.videoCodec==='h264';
+  const proofMatches=(r,b)=>['assetId','fps','sourceFrames','sourceSha256','metadataSha256'].every(k=>r[k]===b[k]);
+  function renderSubclips(){
+    const root=$('subclip-list');if(!root)return;
+    const rows=project.subclips??[];
+    $('subclip-bin').hidden=project.version!==3;
+    $('subclip-ordinary-copy').hidden=project.version!==3||!!rows.length;
+    $('subclip-ordinary-copy').textContent=subclipText('일반 프로젝트 사본 저장','Save ordinary project copy');
+    $('subclip-heading').textContent=subclipText('서브클립','Subclips');
+    $('subclip-query').placeholder=subclipText('서브클립 이름 검색','Search subclips');
+    const q=$('subclip-query').value.normalize('NFC').toLocaleLowerCase();
+    root.replaceChildren();
+    for(const r of rows.filter(row=>row.name.toLocaleLowerCase().includes(q))){
+      const card=el('div','asset-card'), title=el('button','asset-info',r.name+' · '+r.inFrame+'–'+r.outFrame);
+      title.type='button';title.addEventListener('click',()=>openReferenceSubclip(r.id));
+      const remove=el('button',null,subclipText('삭제','Delete'));remove.type='button';
+      remove.setAttribute('aria-label',subclipText('서브클립 삭제: ','Delete subclip: ')+r.name);
+      remove.addEventListener('click',()=>{if(project.subclips?.some(x=>x.id===r.id))mutate(()=>{project.subclips=project.subclips.filter(x=>x.id!==r.id);});});
+      card.append(title,remove);root.append(card);
+    }
+  }
+  $('subclip-query').addEventListener('input',renderSubclips);
+  window.addEventListener('cutstudio:language',renderSubclips);
+  $('subclip-ordinary-copy').addEventListener('click',async()=>{
+    if(subclipPending||project.version!==3||project.subclips?.length!==0)return;
+    if(!window.confirm(subclipText('빈 서브클립 목록을 제외한 일반 프로젝트 사본을 저장할까요? 현재 프로젝트는 유지돼요.','Save a separate ordinary project copy excluding the empty subclip list? Current project stays unchanged.')))return;
+    subclipPending=true;
+    try{
+      const {project:copy}=await json('/api/subclips/ordinary-copy',{project:clone(project),acknowledged:true});
+      if(copy?.version!==1||copy.id===project.id)throw Error(subclipText('사본을 확인하지 못했어요.','Could not verify the copy.'));
+      notify(subclipText('일반 프로젝트 사본을 저장했어요. 프로젝트 열기에서 확인하세요.','Saved ordinary project copy. Find it in Open project.'));
+    }catch(e){alertError(e);}finally{subclipPending=false;}
+  });
+
+  let subclipPending=false;
+  async function saveReferenceSubclip(){
+    const session=sourceSession,a=session?.asset,fps=project.fps, start=$('source-in-frame').valueAsNumber,end=$('source-out-frame').valueAsNumber;
+    if(subclipPending||!session||!subclipSupported(a)||![1,3].includes(project.version)||!subclipOrdinary(project)||
+       project.subclips?.length>=64||project.subclips?.some(r=>r.assetId!==a.id)||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start)return;
+    const gen=projectGeneration,rev=revision,target=project;
+    const name=window.prompt(subclipText('서브클립 이름 (최대 48자)','Subclip name (up to 48 characters)'),a.name.slice(0,48));
+    if(name===null)return;
+    const clean=name.trim().normalize('NFC');
+    if(!clean||[...clean].length>48||new TextEncoder().encode(clean).length>192||/[\p{C}]/u.test(clean)||project.subclips?.some(r=>r.name.toLocaleLowerCase()===clean.toLocaleLowerCase()))return;
+    const promote=project.version===1;
+    if(promote&&!window.confirm(subclipText('현재 타임라인과 미디어를 새 서브클립 프로젝트 사본으로 열까요? 기존 저장본은 바꾸지 않아요. 새 사본은 따로 저장하세요.',
+                                          'Open current timeline and media as a new subclip project copy? Existing saved project remains unchanged. Save the new copy separately.')))return;
+    subclipPending=true;
+    try{
+      const b=await json('/api/subclips/source-proof',{assetId:a.id,fps});
+      if(target!==project||gen!==projectGeneration||rev!==revision||session!==sourceSession||start!==$('source-in-frame').valueAsNumber||end!==$('source-out-frame').valueAsNumber||
+         b.assetId!==a.id||b.fps!==fps||end>b.sourceFrames||end>unitFrames(a))return;
+      const row={...b,id:uid(),name:clean,inFrame:start,outFrame:end};
+      $('source-overlay').close();
+      if(promote){
+        const copy={...clone(project),id:uid(),version:3,subclips:[row]};
+        if(!subclipStateValid(copy))throw Error(subclipText('지원하지 않는 프로젝트','Unsupported project'));
+        loadProject(copy);changed('new_project_created');updateTitle();
+      }else mutate(()=>{project.subclips=[...project.subclips,row];});
+      notify(subclipText('원본 참조 서브클립을 저장했어요.','Saved source reference subclip.'));
+    }catch(e){alertError(e);}finally{subclipPending=false;}
+  }
+  $('source-save-subclip').addEventListener('click',saveReferenceSubclip);
+  async function openReferenceSubclip(id){
+    const row=project.subclips?.find(r=>r.id===id);
+    if(subclipPending||!row||$('source-overlay').open)return;
+    const target=project,gen=projectGeneration,rev=revision;
+    subclipPending=true;
+    try{
+      const b=await json('/api/subclips/source-proof',{assetId:row.assetId,fps:row.fps});
+      if(target!==project||gen!==projectGeneration||rev!==revision||!proofMatches(row,b)||project.subclips?.find(r=>r.id===id)!==row||row.outFrame>unitFrames(project.assets.find(a=>a.id===row.assetId)))throw Error(subclipText('원본 또는 구간이 바뀌었어요.','Source or range has changed.'));
+      openSource(row.assetId);
+      if(!sourceSession||sourceSession.asset.id!==row.assetId)return;
+      sourceSession.refSubclip=row;
+      setSourceFrame('in',row.inFrame);setSourceFrame('out',row.outFrame);
+      $('source-name').textContent=row.name+' · '+sourceSession.asset.name;
+      $('source-add').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=$('source-save-subclip').hidden=true;
+    }catch(e){alertError(e);}finally{subclipPending=false;}
+  }
+
   const unitFrames=a=>Math.max(0,Math.floor(a.duration*project.fps+1e-6));
   const sourceIsTimed=a=>a?.type==='video'||a?.type==='audio';
   function rangeStatus(){
@@ -1635,6 +1734,9 @@
     sourceSession={asset,node,projectId:project.id,projectRef:project,revision,targetId:target?.id,at:frameCount(playhead)};
     $('source-exact').hidden=$('source-target-label').hidden=$('source-edit-target').hidden=$('source-insert').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=!timed;
     $('three-point-edit').open=false;
+    $('source-save-subclip').hidden=!subclipSupported(asset)||![1,3].includes(project.version)||!subclipOrdinary(project);
+    $('source-save-subclip').textContent=subclipText('서브클립 저장','Save subclip');
+    $('source-add').hidden=false;
     $('three-target').replaceChildren();
     if(timed){
       const n=unitFrames(asset);
@@ -1659,7 +1761,7 @@
     if(sourceSession?.node instanceof HTMLMediaElement)setSourceFrame(part,Math.min(unitFrames(sourceSession.asset),frameCount(sourceSession.node.currentTime)));
   });
   button('source-add',()=>{
-    if(!sourceSession)return;
+    if(!sourceSession||sourceSession.refSubclip)return;
     const {asset}=sourceSession;
     let range=null;
     if(asset.type!=='image'){
@@ -1682,11 +1784,30 @@
     transition:'이 편집은 전환이나 크로스페이드 연결을 끊을 수 있어 적용하지 않았어요.',
     limit:'편집 결과가 프로젝트 클립 한도를 넘어요.', linked:avError.linked
   };
-  function editSourceRange(mode,three=false){
+  async function verifyReferenceInsertion(session,mode,three){
+    const row=session.refSubclip,target=project,gen=projectGeneration,rev=revision,tid=session.targetId,at=session.at;
+    const fail=()=>{$('source-error').textContent=subclipText('원본 또는 저장된 서브클립 구간이 바뀌었어요.','Source or saved subclip range has changed.');};
+    const current=()=>sourceSession===session&&target===project&&gen===projectGeneration&&rev===revision&&
+      session.targetId===tid&&session.at===at&&row===project.subclips?.find(r=>r.id===row.id)&&row.outFrame<=unitFrames(session.asset)&&
+      $('source-in-frame').valueAsNumber===row.inFrame&&$('source-out-frame').valueAsNumber===row.outFrame;
+    if(subclipPending||three||mode!=='insert'||!current())return fail();
+    subclipPending=true;
+    try{
+      const b=await json('/api/subclips/source-proof',{assetId:row.assetId,fps:row.fps});
+      if(!current()||!proofMatches(row,b))return fail();
+      editSourceRange(mode,three,row);
+    }catch(e){fail();}finally{subclipPending=false;}
+  }
+  function editSourceRange(mode,three=false,verifiedReference=null){
     const session=sourceSession;
     if(!session||!sourceIsTimed(session.asset))return;
     const fail=key=>{$(three?'three-point-error':'source-error').textContent=tr(key);};
     const {asset}=session;
+    if(session.refSubclip){
+      if(verifiedReference!==session.refSubclip){void verifyReferenceInsertion(session,mode,three);return;}
+      if(three||mode!=='insert'||$('source-in-frame').valueAsNumber!==verifiedReference.inFrame||$('source-out-frame').valueAsNumber!==verifiedReference.outFrame)
+        return fail('저장된 서브클립 구간을 다시 여세요.');
+    }
     let {at,targetId}=session;
     if(three){
       if(!$('three-point-edit').open||!session.threeInitialized)return;
@@ -1710,7 +1831,7 @@
       src=resolved.srcIn;out=resolved.srcOut;at=resolved.seqIn;
     }else{
       const srcRaw=$('source-in').valueAsNumber,outRaw=$('source-out').valueAsNumber;
-      src=frameCount(srcRaw);out=frameCount(outRaw);
+      src=session.refSubclip?.inFrame??frameCount(srcRaw);out=session.refSubclip?.outFrame??frameCount(outRaw);
       if(!Number.isInteger(src)||!Number.isInteger(out)||srcRaw<0||outRaw<0||out>unitFrames(asset)||out<=src)
         return fail('시작점과 끝점 사이에 한 프레임 이상의 구간을 선택하세요.');
     }
@@ -2860,12 +2981,17 @@
       const title=$('project-name');
       if(title?.value.trim()&&title.value!==project.name){project.name=title.value;changed();}
       const id=project.id, rev=revision, payload=clone(project);
-      const result=groupSaveRevision?await api('/api/save',JSON.stringify(payload),{'Content-Type':'application/json','X-Cut-Group-Revision':groupSaveRevision}):await json('/api/save',payload);
+      const result=groupSaveRevision||subclipSaveRevision?await api('/api/save',JSON.stringify(payload),{'Content-Type':'application/json',...(groupSaveRevision?{'X-Cut-Group-Revision':groupSaveRevision}:{}),...(subclipSaveRevision?{'X-Cut-Subclip-Revision':subclipSaveRevision}:{})}):await json('/api/save',payload);
       if(projectGeneration!==generation||project.id!==id)return true;
       if(result.project?.version===groups?.VERSION){
         if(typeof result.groupRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.groupRevision))throw Error(groupNotice());
         groupSaveRevision=result.groupRevision;
         if(project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
+      }
+      if(result.project?.version===3){
+        if(typeof result.subclipRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.subclipRevision))throw Error(subclipText('저장본 확인 실패','Saved revision missing'));
+        subclipSaveRevision=result.subclipRevision;
+        if(project.version===1){project.version=3;project.subclips=[];}
       }
       if(revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
       project=result.project;dirty=dirtyGuard.transition(dirty,'save_current_success').dirty;localStorage.setItem('cutStudioLast',project.id);
@@ -2874,8 +3000,8 @@
     }catch(e){if(projectGeneration===generation){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);}return false;}
     finally{saving=false;button.disabled=false;}
   }
-  function loadProject(p,groupToken=null) {
-    projectGeneration++;groupSaveRevision=groupToken;
+  function loadProject(p,groupToken=null,subclipToken=null) {
+    projectGeneration++;groupSaveRevision=groupToken;subclipSaveRevision=subclipToken;
     cancelWheelZoom();zoomExtentAnchor=0;
     stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
     localStorage.setItem('cutStudioLast',p.id);
@@ -3002,7 +3128,8 @@
     if(missing.length){launchRelink(id,missing);return false;}
     const result=await api('/api/project/'+path);
     if(result.project?.version===groups?.VERSION&&!(typeof result.groupRevision==='string'&&/^[0-9a-f]{64}$/.test(result.groupRevision)))throw Error(groupNotice());
-    loadProject(result.project,result.groupRevision??null);return true;
+    if(result.project?.version===3&&!(typeof result.subclipRevision==='string'&&/^[0-9a-f]{64}$/.test(result.subclipRevision)))throw Error(subclipText('저장본 확인 실패','Saved revision missing'));
+    loadProject(result.project,result.groupRevision??null,result.subclipRevision??null);return true;
   }
   let packageBusy=false;
   function packageStatus(message){$('project-package-status').textContent=tr(message);}
