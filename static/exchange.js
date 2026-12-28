@@ -410,6 +410,7 @@ window.CutStudioExchange=Object.freeze({mount({api,json,notify,getProject,loadPr
   });
   window.CutStudioPremiereDeclaredDraft?.mount({list,host,tr,json,notify,getProject,openUnsavedProject,safeToChange});
   window.CutStudioPremiereDeclaredDraft?.mount({list,host,tr,json,notify,getProject,openUnsavedProject,safeToChange,multitrack:true});
+  window.CutStudioPremiereDeclaredExport?.mount({list,host,tr,json,notify,getProject});
   window.CutStudioPrivateCopyEnvelope?.mount({list,host,tr,json,notify,getProject,openUnsavedProject,safeToChange});
   const edlButtons=['export-edl','import-edl'].map(action=>{const b=document.createElement('button');b.type='button';b.dataset.action=action;list.append(b);return b;});
   const edlPicker=document.createElement('input');edlPicker.type='file';edlPicker.accept='.edl,text/plain';edlPicker.hidden=true;
