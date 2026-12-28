@@ -46,7 +46,7 @@
     if(texts.some(v=>v===null||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v)))return null;
     const fps=project.fps,frameCount=n=>Math.round(n*fps),aligned=n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n*fps-frameCount(n))<=1e-7;
     if(!aligned(at)||at<0)return null;
-    const start=frameCount(at),durations=drafts?drafts.map(d=>d.duration*fps):texts.map(()=>3*fps),end=start+durations.reduce((a,b)=>a+b,0);
+    const start=frameCount(at),durations=drafts?drafts.map(d=>Object.hasOwn(d,'durationFrames')?d.durationFrames:d.duration*fps):texts.map(()=>3*fps),end=start+durations.reduce((a,b)=>a+b,0);
     if(end>maxTime*fps)return null;
     // Never use a muted/locked/caption/matte or structured PSD track.
     const ids=new Set(project.tracks.map(t=>t?.id));
@@ -84,14 +84,16 @@
   // typography. Each eligible inspected literal is still required, and source
   // declaration order is preserved. No archive/project changes during planning.
   function draftPlan({controls,drafts,confirmed,...args}){
-    if(confirmed!==true||!Array.isArray(controls)||controls.length>64||!Array.isArray(drafts)||
+    if(confirmed!==true||![24,25,30,50,60].includes(args.project?.fps)||!Array.isArray(controls)||controls.length>64||!Array.isArray(drafts)||
        drafts.length<1||drafts.length>8)return null;
     const seen=new Set();
     for(const d of drafts){
-      if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).sort().join(',')!=='color,duration,fontSize,index,text'||
+      if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==5||!['color','fontSize','index','text',Object.hasOwn(d,'durationFrames')?'durationFrames':'duration'].every(k=>Object.hasOwn(d,k))||
          !Number.isSafeInteger(d.index)||d.index<0||d.index>=controls.length||seen.has(d.index)||
          controls[d.index]?.kind!=='text'||controls[d.index]?.type!==6||
-         nativeText(controls[d.index].value)===null||!Number.isSafeInteger(d.duration)||d.duration<1||d.duration>30||
+         nativeText(controls[d.index].value)===null||
+         (Object.hasOwn(d,'durationFrames')?(!Number.isSafeInteger(d.durationFrames)||d.durationFrames<1||d.durationFrames>30*args.project.fps):
+           (!Number.isSafeInteger(d.duration)||d.duration<1||d.duration>30))||
          !Number.isSafeInteger(d.fontSize)||d.fontSize<16||d.fontSize>240||
          typeof d.color!=='string'||!/^#[0-9a-f]{6}$/.test(d.color)||nativeText(d.text)===null)return null;
       if(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(controls[d.index].value))return null;
@@ -223,11 +225,22 @@
           const editor=field(lang('직접 편집할 새 텍스트: ','New text (editable): '),'textarea',null,currentText(c,controlIndex)??'','mogrtDraftText');
           editor.maxLength=240;
           const size=field(lang('새 글자 크기 (16~240 px): ','New font size (16–240 px): '),'input','number','72','mogrtDraftSize');size.min='16';size.max='240';size.step='1';
-          const duration=field(lang('새 길이 (1~30초): ','New duration (1–30 seconds): '),'input','number','3','mogrtDraftDuration');duration.min='1';duration.max='30';duration.step='1';
+          const duration=field(lang('새 길이: ','New duration: '),'input','number','3','mogrtDraftDuration');duration.min='1';duration.max='30';duration.step='1';
+          const unitLabel=text('label',lang(' 길이 단위: ',' Duration unit: '),section);
+          const durationUnit=document.createElement('select');durationUnit.dataset.mogrtDraftDurationUnit=String(controlIndex);
+          durationUnit.append(new Option(lang('초 (1~30)','Seconds (1–30)'),'seconds'),
+            new Option(lang('프레임 (1~','Frames (1–')+String(30*context.fps)+')','frames'));
+          durationUnit.value='seconds';unitLabel.append(durationUnit);
+          durationUnit.disabled=![24,25,30,50,60].includes(context.fps);
           const color=field(lang('새 글자색: ','New text color: '),'input','color','#ffffff','mogrtDraftColor');
-          draftRow={check,editor,size,duration,color,index:controlIndex};draftRows.push(draftRow);
+          draftRow={check,editor,size,duration,durationUnit,color,index:controlIndex};draftRows.push(draftRow);
           const modified=()=>{if(draftConsent)draftConsent.checked=false;refreshDraft();};
           check.addEventListener('change',modified);
+          durationUnit.addEventListener('change',()=>{
+            duration.max=String(durationUnit.value==='frames'?30*context.fps:30);
+            duration.value=''; // Require a new explicit value; never reinterpret seconds as frames.
+            modified();
+          });
           for(const input of [editor,size,duration,color]){input.addEventListener('input',modified);input.addEventListener('change',modified);}
         }
         if(hasEligible(c)&&context&&addTitle){
@@ -278,7 +291,9 @@
           if(!valid(session,current)||draftButton.disabled||!draftConsent.checked)return;
           const controls=localized?localizedControls(data.controls,selections):data.controls;
           const drafts=draftRows.filter(row=>row.check.checked&&!row.check.disabled).map(row=>({
-            index:row.index,text:row.editor.value,fontSize:Number(row.size.value),duration:Number(row.duration.value),color:row.color.value
+            index:row.index,text:row.editor.value,fontSize:Number(row.size.value),color:row.color.value,
+            ...(row.durationUnit.value==='frames'?{durationFrames:Number(row.duration.value)}:
+              row.durationUnit.value==='seconds'?{duration:Number(row.duration.value)}:{durationFrames:NaN})
           }));
           if(!controls||!addDraft(context,controls,drafts,true))notice.textContent=lang('초안 값, 프로젝트 또는 제목 위치가 유효하지 않습니다. 아무 제목도 추가하지 않았어요.',
             'Invalid draft values, project or title placement. No titles were added.');
