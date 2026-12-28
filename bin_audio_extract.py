@@ -33,7 +33,7 @@ def offer(binding,*,now=None,create=None):
 def consume(ident,binding,*,now=None):
     now=time.monotonic() if now is None else now
     record=PENDING.pop(ident,None)
-    need(record is not None and record[0]==binding and record[1]>now)
+    need(record is not None and record[0]==binding and record[1]>now and len(COMPLETE)<MAX_COMPLETE)
 
 ERROR='지원되는 MOV PCM16 오디오 구간을 확인하지 못했어요.'
 HEX=re.compile('[0-9a-f]{64}')
