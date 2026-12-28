@@ -634,8 +634,8 @@
     try{
       const plan=await json('/api/assets/extract-audio-plan',request);
       if(!stillCurrent()||plan.assetId!==a.id||plan.startSample!==startFrame*48000/fps||plan.sampleCount!==frameCount*48000/fps||!(/^[0-9a-f]{32}$/).test(plan.operationId))return;
-      if(!window.confirm(approvedText('선택한 클립의 원본 PCM 오디오 구간을 별도 WAV로 등록할까요? 타임라인 효과는 적용되지 않으며 작업 중 프로젝트를 바꿔도 WAV 등록은 유지돼요. 복구 기능은 서버를 다시 실행하기 전까지만 사용할 수 있어요.',
-                                     'Register this selected clip source PCM range as an independent WAV? Timeline effects are not applied; registration remains even if the project changes. Recovery is available only until the server restarts.')))return;
+      if(!window.confirm(approvedText('선택한 클립의 원본 오디오 구간을 PCM WAV로 디코딩해 별도로 등록할까요? 타임라인 효과는 적용되지 않으며 작업 중 프로젝트를 바꿔도 WAV 등록은 유지돼요. 복구 기능은 서버를 다시 실행하기 전까지만 사용할 수 있어요.',
+                                     'Decode this selected clip source audio range to PCM WAV and register it independently? Timeline effects are not applied; registration remains even if the project changes. Recovery is available only until the server restarts.')))return;
       if(!stillCurrent())return;
       confirmedId=plan.operationId;
       const {asset}=await json('/api/assets/extract-audio',{...request,approve:true,digest:plan.digest,operationId:confirmedId});
