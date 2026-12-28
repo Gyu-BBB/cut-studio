@@ -32,7 +32,7 @@ test('operator-defined exact native relative curve; no conversion of source time
  assert.equal(result.receipt.automaticTimingConversion,false);assert.equal(result.receipt.automaticInterpolationConversion,false);assert.equal(result.receipt.nativeToPremiereMappingVerified,false);assert.equal(result.receipt.projectMutated,false);assert.equal(result.receipt.nativePositionUnits,'clip-duration-basis-points-0-to-10000');
  for(const [pos,vals] of [[0,['1','', '01']], [1,['0','10000','NaN','1.5','-1','1e3']], [2,['9999','10001']]])for(const v of vals){const r=rows();r[pos].positionBasisPoints=v;await assert.rejects(()=>d.draft(p,r,'linear',true,hash));}
  for(const v of ['', '37.5','01','-1','101',' 37',37]){const r=rows();r[1].opacityPercent=v;await assert.rejects(()=>d.draft(p,r,'linear',true,hash));}
- for(const ease of ['',null,'hold','easeIn','bezier','Adobe linear'])await assert.rejects(()=>d.draft(p,rows(),ease,true,hash));
+ for(const ease of ['',null,'bezier','Adobe linear','constructor','__proto__'])await assert.rejects(()=>d.draft(p,rows(),ease,true,hash));
  await assert.rejects(()=>d.draft(p,rows().slice(1),'linear',true,hash));await assert.rejects(()=>d.draft(p,rows(),'linear',false,hash));await assert.rejects(()=>d.draft({...p},rows(),'linear',true,hash));
  await assert.rejects(()=>d.inspect(new Uint8Array([255]),reference,hash));await assert.rejects(()=>d.inspect(new Uint8Array(512*1024+1),reference,hash));
  const altered=reference();altered.recordedKeys[1][0]='-100';await assert.rejects(()=>d.inspect(raw,()=>altered,hash));
