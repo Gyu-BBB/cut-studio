@@ -1505,11 +1505,21 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 # a 1/30 offset back one tick and drop the final title frame.
                 exact_title=(kind=='text' and simple_bounds and not c.get('maskKeys')
                              and c.get('endX') in (None,c['x']) and c.get('endY') in (None,c['y']))
+                # Native text sequence rendering has the same half-open CFR
+                # clock as ordinary stills. Restrict this added admission to
+                # plain normalized static titles in PNG/TIFF sequences.
+                sequence_title=sequence_still_clock.title_frames(c,project,
+                        sequence=sequence is not None,isolated=isolated_assets is not None,
+                        transitions=has_transitions,adjustments=bool(routed),mattes=bool(matte_tracks))
+                if sequence_title is not None:
+                    exact_title=True
                 dynamic_grain=not audio_only and any(noise_grain.animated(fx) and noise_grain.active(fx) for fx in c.get('effects',[]))
                 exact_bounds=exact_still or exact_title or dynamic_grain or (kind=='video' and rate==100 and hold is None and not reversed_video
                                              and not speed_curve and simple_bounds)
                 first=round(start*fps)
                 count=round(d*fps)
+                if sequence_title is not None:
+                    first,count=sequence_title
                 if sequence and (kind=='audio' or start>=sequence.end/fps):continue
                 if c['id'] in styled:
                     rgba=temp/f'layer-style-{i}.rgba'
