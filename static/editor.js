@@ -4537,6 +4537,52 @@
           }
           return {id:project.id,supported,active:project.stillWorkingColor==='srgb-linear-16'};
         }});
+      const captureBin=el('button',null);captureBin.type='button';captureBin.id='capture-frame-bin-copy';
+      const captureLabel=()=>{
+        captureBin.textContent=local('프레임 → 빈 사본','Frame → bin copy');
+        captureBin.title=local('저장된 720p 태그 PNG 프루프 프레임을 새 프로젝트 사본에 추가해 PNG 내려받기',
+          'Capture a saved 720p tagged PNG proof frame into a new project copy and download PNG');
+      };
+      png.after(captureBin);captureLabel();
+      new MutationObserver(captureLabel).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      captureBin.addEventListener('click',async()=>{
+        if(captureBin.disabled)return;
+        const refused=()=>local('저장된 일반 720p sRGB 프루프 프레임만 지원해요. 현재 프로젝트는 변경하지 않았어요.',
+          'Only saved ordinary 720p sRGB proof frames are supported. The current project was not changed.');
+        if(dirty||saving||importing||exporting||drag||project.version!==1||project.stillWorkingColor||
+           project.width!==1280||project.height!==720){notify(refused(),true);return;}
+        stop();
+        const graph=project, id=project.id, rev=revision, gen=projectGeneration;
+        const index=Math.min(frameCount(playhead),frameCount(anim())-1);
+        const current=()=>project===graph&&project.id===id&&revision===rev&&projectGeneration===gen&&
+          !dirty&&!saving&&!importing&&!exporting&&!drag&&!playing&&
+          Math.min(frameCount(playhead),frameCount(anim())-1)===index;
+        if(index<0||!current()){notify(refused(),true);return;}
+        if(!window.confirm(local('현재 저장된 프로젝트는 유지하고, 태그 PNG 정지 이미지 프루프 프레임만 새 사본의 미디어에 추가해 내려받을까요?',
+           'Keep the current saved project unchanged and capture the tagged still PNG proof frame into a new project copy and download it?')))return;
+        if(!current()){notify(refused(),true);return;}
+        captureBin.disabled=true;
+        try{
+          const result=await json('/api/frame-bin-copy',{project:clone(graph),frame:index});
+          const a=result.asset,p=result.project;
+          if(result.copyOnly!==true||result.sourceProject!==id||result.frame!==index||
+             !/^[0-9a-f]{32}$/.test(p?.id)||p.id===id||!Array.isArray(p.assets)||
+             !/^[0-9a-f]{32}$/.test(a?.id)||a.url!=='/media/'+a.id||a.type!=='image'||
+             a.name!=='Frame-'+String(index).padStart(6,'0')+'.png'||!p.assets.some(x=>x.id===a.id)||
+             !/^[0-9a-f]{64}$/.test(result.pngSha256))throw Error(refused());
+          if(!current()){
+            notify(local('편집 중 프로젝트가 바뀌었어요. 생성된 Frame capture 사본은 프로젝트 열기에서 확인하세요.',
+              'The editor changed. Find the saved Frame capture copy in Open Project.'),true);return;
+          }
+          loadProject(p);
+          const link=el('a',null);link.href=a.url;link.download=a.name;link.click();
+          notify(local('프레임을 새 프로젝트 사본의 빈에 추가했어요. 원본 프로젝트는 그대로예요.',
+            'Added the frame to the new project copy’s bin. The original project is unchanged.'));
+        }catch{
+          notify(local('프레임 사본을 확인하지 못했어요. 응답이 끊겼다면 프로젝트 열기에서 먼저 확인하세요. 자동 재시도하지 않아요.',
+             'Frame copy could not be confirmed. If the connection failed, check Open Project first; no automatic retry.'),true);
+        }finally{captureBin.disabled=false;}
+      });
       png.addEventListener('click',async()=>{
         if(png.disabled)return;
         png.disabled=true;

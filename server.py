@@ -3072,6 +3072,15 @@ class Handler(BaseHTTPRequestHandler):
                         for saved in published:saved.unlink(missing_ok=True)
                         return self.payload(422,{'reason':'engine'})
                 return self.payload(201,{'asset':asset})
+            if self.path=='/api/frame-bin-copy':
+                import frame_bin_copy
+                request=json.loads(self.data(frame_bin_copy.MAX_PROJECT))
+                try:
+                    result=frame_bin_copy.capture(request,PROJECTS,MEDIA,validate,read_asset,store_media,write_json,
+                                                  nested_project_store.LOCK,FFMPEG)
+                except (OSError,ValueError,KeyError,TypeError,IndexError,subprocess.SubprocessError):
+                    return self.payload(400,{'error':frame_bin_copy.ERROR})
+                return self.payload(201,result)
             if self.path=='/api/srgb16-linear-frame':
                 from srgb16_linear_frame import compose
                 request=json.loads(self.data(2*1024**2))
