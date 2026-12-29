@@ -1404,11 +1404,51 @@
     }catch(e){alertError(e);}finally{subclipPending=false;}
   }
 
+  let sourceMatchPlan=null, sourceMatchSession=null;
+  function refreshSourceMatches(){
+    const session=sourceSession,row=$('source-match-row'),choices=$('source-match-choice');
+    const mark=$('source-in-frame').valueAsNumber, api=window.CutStudioAssetUsage;
+    const plan=session&&session.projectRef===project&&session.revision===revision&&!session.refSubclip&&
+      api.matchSourceIn(project,window.CutStudioRetime,session.asset.id,mark);
+    const old=sourceMatchPlan, prior=sourceMatchSession===session&&JSON.stringify(old)===JSON.stringify(plan)?choices.value:'';
+    sourceMatchSession=session;sourceMatchPlan=plan||null;
+    row.hidden=!session||!sourceIsTimed(session.asset)||!!session.refSubclip;
+    $('source-match-label').textContent=subclipText('시작 프레임 위치 (시퀀스 기준)','Source In position (sequence clock)');
+    $('source-match-go').textContent=subclipText('선택 위치로 이동','Go to selected position');
+    choices.replaceChildren();
+    const placeholder=el('option',null,subclipText('위치 선택','Choose occurrence'));placeholder.value='';choices.append(placeholder);
+    for(const r of plan?.rows??[]){
+      const option=el('option',null,r.trackName+' · '+api.timecode(r.timelineFrame,plan.fps)+' · '+r.clipId);option.value=r.clipId;choices.append(option);
+    }
+    choices.value=plan?.rows.some(r=>r.clipId===prior)?prior:plan?.rows.length===1?plan.rows[0].clipId:'';
+    $('source-match-go').disabled=!choices.value;
+    $('source-match-status').textContent=!plan?subclipText('일반 프로젝트의 유효한 시작점만 지원해요.','Available only for a valid In mark in an ordinary project.'):
+      !plan.rows.length?subclipText('일치하는 일반 1배속 클립이 없어요.','No matching ordinary 1× clip.'):
+      subclipText('일치하는 위치 ','Matching positions: ')+plan.rows.length;
+  }
+  $('source-match-choice').addEventListener('change',()=>{$('source-match-go').disabled=!$('source-match-choice').value;});
+  $('source-match-go').addEventListener('click',()=>{
+    const s=sourceSession,plan=sourceMatchPlan;
+    const hit=s&&s===sourceMatchSession&&s.projectRef===project&&s.revision===revision&&!s.refSubclip&&
+      plan?.sourceFrame===$('source-in-frame').valueAsNumber&&
+      window.CutStudioAssetUsage.resolveSourceIn(project,window.CutStudioRetime,plan,$('source-match-choice').value);
+    if(!hit){refreshSourceMatches();return;}
+    $('source-overlay').close();
+    stop();select(hit.clipId);setTime(hit.timelineFrame/plan.fps);
+    const node=[...document.querySelectorAll('.tl-clip')].find(n=>n.dataset.clipId===hit.clipId);
+    if(node){node.scrollIntoView({block:'nearest',inline:'nearest'});node.focus({preventScroll:true});}
+    else{
+      const overview=[...document.querySelectorAll('.tl-overview-clip')].find(n=>n.dataset.overviewClipId===hit.clipId);
+      overview?.scrollIntoView({block:'nearest',inline:'nearest'});$('timeline-zoom')?.focus({preventScroll:true});
+    }
+  });
+  window.addEventListener('cutstudio:language',()=>{if(sourceSession)refreshSourceMatches();});
   const unitFrames=a=>Math.max(0,Math.floor(a.duration*project.fps+1e-6));
   const sourceIsTimed=a=>a?.type==='video'||a?.type==='audio';
   function rangeStatus(){
     const a=$('source-in-frame').valueAsNumber,b=$('source-out-frame').valueAsNumber;
     $('source-frame-count').textContent=Number.isInteger(a)&&Number.isInteger(b)&&b>a?tr('선택 {0}프레임 · 시퀀스 {1}fps',b-a,project.fps):'';
+    refreshSourceMatches();
   }
   function setSourceFrame(part,value){
     const valid=Number.isInteger(value)&&value>=0&&value<=unitFrames(sourceSession.asset);
@@ -1744,6 +1784,7 @@
       setSourceFrame('in',0);setSourceFrame('out',n);
       refreshSourceTarget(true);
     }
+    refreshSourceMatches();
     node.src=useNativeClockPreview?asset.url:previewSource(asset);
     watchSourceDf(sourceSession);
     $('source-screen').replaceChildren(node);
@@ -1751,7 +1792,7 @@
   }
   button('source-close',()=>$('source-overlay')?.close());
   $('source-overlay')?.addEventListener('close',()=>{
-    const session=sourceSession,node=session?.node;sourceSession=null;
+    const session=sourceSession,node=session?.node;sourceSession=null;sourceMatchPlan=null;sourceMatchSession=null;
     if(session?.dfCallback!=null)node.cancelVideoFrameCallback?.(session.dfCallback);
     if(session?.dfStep)clearTimeout(session.dfStep.timer);
     if(node instanceof HTMLMediaElement){node.pause();node.removeAttribute('src');node.load();}

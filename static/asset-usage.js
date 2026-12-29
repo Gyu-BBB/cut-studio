@@ -60,6 +60,33 @@
     for(const list of rows.values())list.sort((a,b)=>a.start-b.start||a.trackOrder-b.trackOrder||(a.clipId<b.clipId?-1:a.clipId>b.clipId?1:0));
     return {projectId:p.id,fps,rows};
   }
+  // Match the authored In mark (sequence-rate ticks), not a decoded frame.
+  // Restrict ordinary forward 1× video/audio occurrences; no retime guessing.
+  function matchSourceIn(p,retime,assetId,sourceFrame){
+    if(p?.version!==1||Object.hasOwn(p,'nestedTimeline')||Object.hasOwn(p,'clipGroups')||
+       !Number.isSafeInteger(sourceFrame)||sourceFrame<0)return null;
+    const g=build(p,retime);if(!g)return null;
+    const asset=p.assets.find(a=>a.id===assetId);
+    if(!asset||!['video','audio'].includes(asset.type)||!Number.isFinite(asset.duration)||
+       sourceFrame>=Math.floor(asset.duration*p.fps+1e-6))return null;
+    const special=['avLinkId','avPeerId','avOriginId','audioDetached','audioFromVideo','reverseAudio','transition','audioCrossfade','angleGroup','multicamGroup','linkedSource'];
+    const byClip=new Map(p.clips.map(c=>[c.id,c]));
+    const byTrack=new Map(p.tracks.map(t=>[t.id,t]));
+    const rows=g.rows.get(assetId).filter(r=>r.kind===asset.type&&r.sourceMode==='range'&&
+      r.sourceStart<=sourceFrame&&sourceFrame<r.sourceEnd&&
+      !special.some(k=>Object.hasOwn(byClip.get(r.clipId),k))&&
+      !['role','psdRaster'].some(k=>Object.hasOwn(byTrack.get(r.trackId),k)))
+      .map(r=>({...r,timelineFrame:r.start+sourceFrame-r.sourceStart}));
+    return {projectId:p.id,fps:p.fps,assetId,sourceFrame,rows};
+  }
+  function resolveSourceIn(p,retime,old,clipId){
+    if(!old||old.projectId!==p?.id)return null;
+    const latest=matchSourceIn(p,retime,old.assetId,old.sourceFrame);
+    // The whole option list must still match; never silently change an
+    // ambiguous selection to another occurrence.
+    if(!latest||JSON.stringify(latest)!==JSON.stringify(old))return null;
+    return latest.rows.find(r=>r.clipId===clipId)??null;
+  }
   function resolve(graph,projectId,assetId,row){
     if(!graph||graph.projectId!==projectId||!row||row.assetId!==assetId)return null;
     const candidate=graph.rows.get(assetId)?.find(x=>x.clipId===row.clipId);
@@ -128,7 +155,7 @@
     window.addEventListener('cutstudio:language',()=>refresh());
     return {build:current,button,refresh};
   }
-  const api={build,resolve,timecode,mount};
+  const api={build,resolve,timecode,mount,matchSourceIn,resolveSourceIn};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioAssetUsage=api;
 })(typeof window==='object'?window:null);
