@@ -12,7 +12,7 @@
       type:'미디어 종류',allTypes:'모든 종류',video:'영상',audio:'오디오',image:'이미지',
       usage:'타임라인 직접 사용',allUsage:'사용 여부 전체',used:'타임라인에서 사용',unused:'타임라인에서 미사용',
       usageUnavailable:'현재 프로젝트의 직접 사용 여부를 확인할 수 없어 필터를 해제했어요.',
-      sort:'미디어 정렬',original:'프로젝트 순서',nameAsc:'이름 오름차순',nameDesc:'이름 내림차순',durationDesc:'원본 길이 긴 순서',
+      sort:'미디어 1차 정렬',secondary:'미디어 2차 정렬',original:'프로젝트 순서',noSecondary:'2차 정렬 없음',nameAsc:'이름 오름차순',nameDesc:'이름 내림차순',durationDesc:'원본 길이 긴 순서',durationAsc:'원본 길이 짧은 순서',typeAsc:'영상 → 오디오 → 이미지',
 
       count:(shown,total)=>shown+' / '+total+'개 표시',moved:n=>n+'개 미디어를 정리했어요.',
       created:'폴더를 만들었어요.',renamed:'폴더 이름을 바꿨어요.',removed:'폴더를 지웠어요. 미디어는 그대로 남아 있어요.'},
@@ -25,7 +25,7 @@
       type:'Media type',allTypes:'All types',video:'Video',audio:'Audio',image:'Image',
       usage:'Direct timeline usage',allUsage:'All usage',used:'Used on timeline',unused:'Not used on timeline',
       usageUnavailable:'Direct timeline usage cannot be determined; the filter is disabled.',
-      sort:'Sort media',original:'Project order',nameAsc:'Name ascending',nameDesc:'Name descending',durationDesc:'Longest source duration',
+      sort:'Sort media',secondary:'Secondary media sort',original:'Project order',noSecondary:'No secondary sort',nameAsc:'Name ascending',nameDesc:'Name descending',durationDesc:'Longest source duration',durationAsc:'Shortest source duration',typeAsc:'Video → Audio → Image',
 
       count:(shown,total)=>shown+' / '+total+' shown',moved:n=>'Organized '+n+' media items.',
       created:'Folder created.',renamed:'Folder renamed.',removed:'Folder removed. Its media is still available.'}
@@ -53,7 +53,25 @@
  }
  // View-only projection. Direct usage is shared with the existing
  // ordinary asset-usage graph, not inferred from hidden cards or names.
- function viewAssets(p,{folder='all',query='',type='all',usage='all',sort='original'}={},graph=null){
+ const sortKeys=['nameAsc','nameDesc','durationDesc','durationAsc','typeAsc'];
+ const sortFamily=k=>k==='typeAsc'?'type':k==='nameAsc'||k==='nameDesc'?'name':k==='durationAsc'||k==='durationDesc'?'duration':null;
+ const allowedSecondary=(primary,secondary)=>!!sortFamily(primary)&&!!sortFamily(secondary)&&sortFamily(primary)!==sortFamily(secondary);
+ const cmp=(a,b)=>a<b?-1:a>b?1:0;
+ function sortCompare(k,a,b){
+   if(k==='nameAsc'||k==='nameDesc'){const r=cmp(comparison(a.name),comparison(b.name));return k==='nameAsc'?r:-r;}
+   if(k==='durationAsc'||k==='durationDesc'){
+     const timed=a=>a.type!=='image'&&typeof a.duration==='number'&&Number.isFinite(a.duration)&&a.duration>0?a.duration:null;
+     const x=timed(a),y=timed(b);
+     // Missing/untimed values always follow timed values in either direction.
+     return x===null?(y===null?0:1):y===null?-1:k==='durationAsc'?cmp(x,y):cmp(y,x);
+   }
+   if(k==='typeAsc'){
+     const rank=a=>a.type==='video'?0:a.type==='audio'?1:a.type==='image'?2:3;
+     return cmp(rank(a),rank(b));
+   }
+   return 0;
+ }
+ function viewAssets(p,{folder='all',query='',type='all',usage='all',sort='original',secondary='original'}={},graph=null){
    const b=data(p),assets=p.assets;
    const available=p.version===1&&!Object.hasOwn(p,'nestedTimeline')&&!Object.hasOwn(p,'clipGroups')&&
      graph?.projectId===p.id&&graph.fps===p.fps&&graph.rows instanceof Map&&graph.rows.size===assets.length&&
@@ -67,13 +85,10 @@
        &&(type==='all'||a.type===type)
        &&(use==='all'||(use==='used'?graph.rows.get(a.id).length>0:use==='unused'&&graph.rows.get(a.id).length===0));
    });
-   const cmp=(a,b)=>a<b?-1:a>b?1:0;
-   if(sort==='nameAsc'||sort==='nameDesc')shown.sort((a,b)=>{
-     const result=cmp(comparison(a.name),comparison(b.name));return sort==='nameAsc'?result:-result;
-   });
-   else if(sort==='durationDesc'){
-     const timed=a=>a.type!=='image'&&typeof a.duration==='number'&&Number.isFinite(a.duration)&&a.duration>0?a.duration:null;
-     shown.sort((a,b)=>{const x=timed(a),y=timed(b);return x===null?(y===null?0:1):y===null?-1:cmp(y,x);});
+   if(sortFamily(sort)){
+     const second=allowedSecondary(sort,secondary)?secondary:'original';
+     // Stable JavaScript sort preserves the project's authored order on ties.
+     shown.sort((a,b)=>sortCompare(sort,a,b)||sortCompare(second,a,b));
    }
    return {assets:shown,usageAvailable:!!available};
  }
@@ -93,6 +108,7 @@
    const usageSelect=el('select',filterRow);usageSelect.id='media-bin-usage';
    const sortRow=el('div',bar,'media-bin-nav');
    const sortSelect=el('select',sortRow);sortSelect.id='media-bin-sort';
+   const secondRow=el('div',bar,'media-bin-nav'),secondSelect=el('select',secondRow);secondSelect.id='media-bin-secondary-sort';
    const filterStatus=el('p',bar,'media-bin-hint');filterStatus.id='media-bin-filter-status';
    filterStatus.setAttribute('role','status');filterStatus.hidden=true;
    const count=el('output',bar,'media-bin-count');count.id='media-bin-count';count.setAttribute('aria-live','polite');
@@ -112,12 +128,19 @@
    const move=el('button',moveRow);move.id='media-bin-move';move.type='button';
    const status=el('p',content,'media-bin-message');status.setAttribute('role','status');
    let current='all', projectId=null, query='', pending=null, managedId='', destination='unfiled', checked=new Set(), message=null, messageIsError=false;
-   let typeFilter='all',usageFilter='all',sortMode='original';
+   let typeFilter='all',usageFilter='all',sortMode='original',secondMode='original';
    const setText=(n,text)=>{if(n.textContent!==text)n.textContent=text;};
    function report(key,isError=false,...args){
      message=[key,args];messageIsError=isError;
      const t=language(), str=t[key];status.textContent=typeof str==='function'?str(...args):(str??'');
      status.classList.toggle('is-error',isError);
+   }
+   function syncSecondary(){
+     const t=language();
+     if(!allowedSecondary(sortMode,secondMode))secondMode='original';
+     const choices=sortKeys.filter(k=>allowedSecondary(sortMode,k)).map(k=>[k,t[k]]);
+     opts(secondSelect,[['original',t.noSecondary],...choices],secondMode);
+     secondSelect.disabled=!sortFamily(sortMode);
    }
    function localize(){
      const t=language();
@@ -125,10 +148,10 @@
      clear.title=t.clear;clear.setAttribute('aria-label',t.clear);
      choose.setAttribute('aria-label',t.choose);
      typeSelect.setAttribute('aria-label',t.type);usageSelect.setAttribute('aria-label',t.usage);
-     sortSelect.setAttribute('aria-label',t.sort);
+     sortSelect.setAttribute('aria-label',t.sort);secondSelect.setAttribute('aria-label',t.secondary);
      opts(typeSelect,[['all',t.allTypes],['video',t.video],['audio',t.audio],['image',t.image]],typeFilter);
      opts(usageSelect,[['all',t.allUsage],['used',t.used],['unused',t.unused]],usageFilter);
-     opts(sortSelect,[['original',t.original],['nameAsc',t.nameAsc],['nameDesc',t.nameDesc],['durationDesc',t.durationDesc]],sortMode);
+     opts(sortSelect,[['original',t.original],...sortKeys.map(k=>[k,t[k]])],sortMode);syncSecondary();
      if(!filterStatus.hidden)filterStatus.textContent=t.usageUnavailable;
 
      setText(manage,t.manage);setText(heading,t.manage);
@@ -143,8 +166,8 @@
    function ensureProject(p){
      if(projectId===p.id)return;
      projectId=p.id;current='all';query='';search.value='';clear.hidden=true;
-     typeFilter=usageFilter='all';sortMode='original';
-     typeSelect.value=usageSelect.value='all';sortSelect.value='original';
+     typeFilter=usageFilter='all';sortMode=secondMode='original';
+     typeSelect.value=usageSelect.value='all';sortSelect.value='original';syncSecondary();
      filterStatus.hidden=true;filterStatus.textContent='';
 
      checked.clear();managedId='';destination='unfiled';
@@ -158,7 +181,7 @@
      const signature=JSON.stringify(options);
      if(choose.dataset.options!==signature){opts(choose,options,current);choose.dataset.options=signature;}
      if(choose.value!==current)choose.value=current;
-     const view=viewAssets(p,{folder:current,query,type:typeFilter,usage:usageFilter,sort:sortMode},getUsageGraph(p));
+     const view=viewAssets(p,{folder:current,query,type:typeFilter,usage:usageFilter,sort:sortMode,secondary:secondMode},getUsageGraph(p));
      usageSelect.disabled=!view.usageAvailable;
      if(!view.usageAvailable){
        usageFilter='all';usageSelect.value='all';
@@ -177,7 +200,11 @@
    choose.addEventListener('change',()=>{current=choose.value;refresh();});
    typeSelect.addEventListener('change',()=>{typeFilter=typeSelect.value;refresh();});
    usageSelect.addEventListener('change',()=>{if(!usageSelect.disabled){usageFilter=usageSelect.value;refresh();}});
-   sortSelect.addEventListener('change',()=>{sortMode=sortSelect.value;refresh();});
+   sortSelect.addEventListener('change',()=>{sortMode=sortKeys.includes(sortSelect.value)?sortSelect.value:'original';sortSelect.value=sortMode;syncSecondary();refresh();});
+   secondSelect.addEventListener('change',()=>{
+     secondMode=allowedSecondary(sortMode,secondSelect.value)?secondSelect.value:'original';
+     secondSelect.value=secondMode;refresh();
+   });
 
    const commitBin=b=>commit({folders:b.folders,assignments:Object.fromEntries(b.assignments)});
    const safeName=(b,except)=>{
