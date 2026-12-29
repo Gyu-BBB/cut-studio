@@ -599,3 +599,11 @@
 .tl-track[data-track-height] .tl-track-mute{flex:none}
 .tl-label .tl-track-height{flex:0 0 45px;width:45px;min-width:0;min-height:22px;margin:0;padding:0 1px;font-size:10px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:4px}
 @media(max-height:760px) and (min-width:591px){.tl-track[data-track-height="expanded"]{height:76px}}
+
+/* Display-only program monitor guides; geometry follows the actual canvas. */
+#monitor-guides{position:absolute;pointer-events:none;overflow:hidden;z-index:1;width:0;height:0;fill:none;stroke-width:1;filter:drop-shadow(0 0 1px #000)}
+#monitor-guides [hidden]{display:none!important}
+#monitor-safe-guides rect{stroke:#fff}
+#monitor-safe-guides rect+rect{stroke:#ffe28c;stroke-dasharray:4 3}
+#monitor-thirds-guides path{stroke:#9deaff;stroke-dasharray:3 3}
+#monitor-safe-toggle[aria-pressed="true"],#monitor-thirds-toggle[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
