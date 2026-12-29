@@ -327,6 +327,11 @@
       <label>끝 프레임 (미포함)<input id="source-out-frame" type="number" min="0" step="1"></label>
       <span id="source-frame-count"></span>
     </div>
+    <div id="source-match-row" class="source-exact" hidden>
+      <label><span id="source-match-label">시작 프레임 위치</span><select id="source-match-choice"></select></label>
+      <button id="source-match-go" type="button">선택 위치로 이동</button>
+      <span id="source-match-status" role="status"></span>
+    </div>
     <label id="source-target-label">삽입·덮어쓰기 대상 트랙<select id="source-target"></select></label>
     <p id="source-edit-target" aria-live="polite"></p>
     <details id="three-point-edit" class="three-point">
