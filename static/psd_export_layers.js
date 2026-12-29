@@ -4,7 +4,7 @@
     ko:{title:'레이어 PSD',help:'현재 프레임의 영상·이미지·제목 트랙을 각각 픽셀 레이어로 PSD에 저장합니다.',busy:'PSD 레이어를 내보내고 있어요…',saved:'현재 프레임을 레이어 PSD로 저장했어요.',none:'현재 프레임에 저장할 영상·이미지·텍스트 레이어가 없어요.',large:'선택한 레이어와 해상도가 PSD 저장 한도를 넘어요. 트랙을 숨기거나 해상도를 낮춰 주세요.',failed:'레이어 PSD를 저장하지 못했어요. 미리보기가 로드된 다음 다시 시도하세요.'},
     en:{title:'Layered PSD',help:'Save visible video, image, and title tracks at the current frame as raster PSD layers.',busy:'Exporting PSD layers…',saved:'The current frame was saved as a layered PSD.',none:'No visible video, image or title layers at the current frame.',large:'The resolution or layer count exceeds the PSD export limit. Hide tracks or reduce the project resolution.',failed:'Layered PSD export failed. Try again after the preview finishes loading.'}
   };
-  function mount({notify,getFrameLayers,getMatteRequest}){
+  function mount({notify,getFrameLayers,getMatteRequest,getVectorRequest}){
     const anchor=document.querySelector('#psd-export-button');
     const viewer=document.querySelector('.viewer-panel .panel-head');
     if(!viewer||document.getElementById('psd-layered-export'))return;
@@ -92,6 +92,48 @@
           notify(words()[3]);
         }catch(e){notify(e?.message===parity()?parity():words()[4],true);}
         finally{hidden.disabled=false;}
+      });
+    }
+    if(getVectorRequest){
+      const vector=document.createElement('button');vector.type='button';vector.id='psd-vector-mask-export';button.after(vector);
+      const words=()=>document.documentElement.lang==='en'?[
+        'PSD vector mask','Saved ordinary 720p project with one exact, already transparent rectangle image',
+        'The vector mask is preserved; no hidden pixels are restored. Only the current image and rectangle are exported (not the project or its timing). Photoshop compatibility is unverified. Download?',
+        'Saved a PSD with an editable rectangle mask.','Cannot export this vector mask. Save a 720p project with one exact rectangular image and unchanged source. Project and media were not changed.']:[
+        'PSD 벡터 마스크','정확한 사각형과 이미 투명한 이미지 한 장이 있는 저장된 720p 일반 프로젝트',
+        '벡터 마스크를 보존하지만 숨겨진 픽셀을 복구하지 않아요. 현재 이미지와 사각형만 저장하고 프로젝트 및 시간 정보는 저장하지 않아요. Photoshop 호환성은 아직 검증되지 않았어요. 다운로드할까요?',
+        '편집 가능한 사각형 마스크 PSD를 저장했어요.','벡터 마스크를 저장할 수 없어요. 이미지 한 장과 정확한 사각형, 원본이 바뀌지 않은 720p 프로젝트를 저장해 주세요. 프로젝트와 미디어는 변경하지 않았어요.'];
+      const text=()=>{[vector.textContent,vector.title]=words();};text();
+      new MutationObserver(text).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+      vector.addEventListener('click',async()=>{
+        if(vector.disabled)return;
+        vector.disabled=true;
+        try{
+          const snapshot=getVectorRequest();
+          if(!snapshot?.isCurrent())throw Error();
+          const body=snapshot.body;
+          const headers={'X-Cut-Studio':'local','Content-Type':'application/json'};
+          const preview=await fetch('/api/psd/export-vector-mask/preview',{method:'POST',headers,body});
+          if(!preview.ok||!snapshot.isCurrent())throw Error();
+          const proof=await preview.json();
+          if(!snapshot.isCurrent()||typeof proof.digest!=='string'||!(/^[a-f0-9]{64}$/).test(proof.digest)||
+             proof.width!==1280||proof.height!==720||proof.sourceVerified!==true||proof.projectWritten!==false||
+             proof.photoshopHostVerified!==false||!Array.isArray(proof.bounds)||proof.bounds.length!==4||
+             !proof.bounds.every(Number.isInteger)||!Number.isInteger(proof.byteLength)||proof.byteLength<=0||proof.byteLength>8*1024**2)
+            throw Error();
+          if(!window.confirm(words()[2]))return;
+          if(!snapshot.isCurrent())throw Error();
+          const response=await fetch('/api/psd/export-vector-mask/confirm',{method:'POST',headers,
+            body:JSON.stringify({...JSON.parse(body),digest:proof.digest,acknowledged:true})});
+          if(!response.ok||!snapshot.isCurrent()||response.headers.get('Content-Type')!=='image/vnd.adobe.photoshop'||
+             response.headers.get('Content-Length')!==String(proof.byteLength))throw Error();
+          const blob=await response.blob();
+          if(!snapshot.isCurrent()||blob.size!==proof.byteLength)throw Error();
+          const url=URL.createObjectURL(blob),a=document.createElement('a');
+          a.href=url;a.download='cut-studio-vector-mask.psd';a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),2000);notify(words()[3]);
+        }catch{notify(words()[4],true);}
+        finally{vector.disabled=false;}
       });
     }
     if(getMatteRequest){

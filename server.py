@@ -3336,6 +3336,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/psd/export-masked-blend':
                 import psd_masked_blend
                 return psd_masked_blend.dispatch_export(self,validate,read_asset,FFMPEG)
+            if self.path in ('/api/psd/export-vector-mask/preview','/api/psd/export-vector-mask/confirm'):
+                import psd_vector_mask_export
+                return psd_vector_mask_export.dispatch(self,validate,read_asset,confirmed=self.path.endswith('/confirm'))
+
             if self.path=='/api/psd/export-raster-mask':
                 import psd_matte_export
                 return psd_matte_export.dispatch(self,validate,read_asset,FFMPEG)
