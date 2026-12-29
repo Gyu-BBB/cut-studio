@@ -2,9 +2,14 @@
 import copy
 import hashlib
 import json
+import os
+from pathlib import Path
 import struct
+import tempfile
+import threading
 import unittest
 from unittest.mock import patch
+from contextlib import contextmanager
 import zlib
 
 import psd_vector_mask_export as prod
@@ -42,6 +47,28 @@ def unfiltered_png(rgba):
 
 
 def json_bytes(obj):return json.dumps(obj,ensure_ascii=False).encode()
+
+
+@contextmanager
+def registered():
+    # The future guarded runner must permit writes only in its owned scratch.
+    # This test creates only synthetic data, never real project/media files.
+    with tempfile.TemporaryDirectory(prefix='vector-mask-registry-') as td:
+        root=Path(td).resolve();projects=root/'projects';media=root/'media'
+        projects.mkdir(mode=0o700);media.mkdir(mode=0o700)
+        p=graph()
+        public={'id':'a','name':'Synthetic rectangle.png','type':'image','duration':5.0,'width':W,'height':H,
+                'hasAudio':False,'url':'/media/a','sourceColor':{'pix_fmt':'rgba'}}
+        p['assets']=[public]
+        saved=projects/'p.cutstudio.json';meta=media/'a.json';source=media/'a.png'
+        saved.write_bytes(json_bytes(p));meta.write_bytes(json_bytes(public|{'filename':'a.png'}))
+        source.write_bytes(unfiltered_png(raster()))
+        yield p,projects,media,saved,meta,source
+
+
+def replace_same(path):
+    data=path.read_bytes();other=path.with_suffix('.new')
+    other.write_bytes(data);other.replace(path)
 
 
 class VectorMaskExport(unittest.TestCase):
@@ -102,36 +129,93 @@ class VectorMaskExport(unittest.TestCase):
         for data in malformed:
             with self.subTest(length=len(data)),self.assertRaises(ValueError):prod.decode_png(data)
 
-    def test_preview_confirm_exact_identity_and_refusal(self):
-        p=graph();before=copy.deepcopy(p);rgba=raster();sha=hashlib.sha256(unfiltered_png(rgba)).hexdigest()
-        calls=[]
-        def registry(aid):calls.append(aid);return {},'/unused'
-        validate=lambda q:copy.deepcopy(q)
-        raw={'project':p,'frame':0}
-        with patch.object(prod,'capture',return_value=(rgba,sha)):
-            proof=prod.prepare(json_bytes(raw),validate,registry)
+    def test_preview_confirm_actual_synthetic_descriptor_capture(self):
+        """Actual bounded project, metadata and source reads, mock validator only."""
+        with registered() as (p,projects,media,saved,meta,source):
+            raw={'project':p,'frame':0};before=copy.deepcopy(raw)
+            files={f:f.read_bytes() for f in (saved,meta,source)};lock=threading.Lock();calls=[]
+            def validate(q,*,isolated_assets):
+                self.assertEqual(q,p)
+                self.assertEqual(isolated_assets,{'a':(p['assets'][0],source)})
+                calls.append(True);return copy.deepcopy(q)
+            proof=prod.prepare(json_bytes(raw),projects,media,validate,lock)
             self.assertEqual(set(proof),{'digest','width','height','bounds','byteLength','sourceVerified','projectWritten','photoshopHostVerified'})
             self.assertEqual(proof['bounds'],list(PIXEL_BOUNDS));self.assertFalse(proof['projectWritten']);self.assertFalse(proof['photoshopHostVerified'])
-            self.assertEqual(calls,['a'])
+            self.assertEqual(calls,[True])
             confirm=raw|{'digest':proof['digest'],'acknowledged':True}
-            out=prod.prepare(json_bytes(confirm),validate,registry,confirmed=True)
-            self.assertEqual(len(out),proof['byteLength'])
-            self.assertEqual(out,prod.write(rgba,BOUNDS))
-            for changes in ({'digest':'0'*64},{'acknowledged':False},{'frame':1},{'project':p|{'name':'Changed'}}):
-                with self.subTest(changes=changes),self.assertRaises(ValueError):
-                    prod.prepare(json_bytes(confirm|changes),validate,registry,confirmed=True)
-            before_calls=len(calls)
-            invalid=copy.deepcopy(raw);invalid['project']['clips'][0]['lutId']='another'
-            with self.assertRaises(ValueError):prod.prepare(json_bytes(invalid),validate,registry)
-            self.assertEqual(len(calls),before_calls)
-            # Native normalization must not silently change the planned mask.
-            def wrong(q):
-                q=copy.deepcopy(q);q['clips'][0]['maskX']=.75;return q
-            with self.assertRaises(ValueError):prod.prepare(json_bytes(raw),wrong,registry)
-            self.assertEqual(len(calls),before_calls)
-        with patch.object(prod,'capture',return_value=(rgba,'a'*64)):
-            with self.assertRaises(ValueError):prod.prepare(json_bytes(confirm),validate,registry,confirmed=True)
-        self.assertEqual(p,before)
+            out=prod.prepare(json_bytes(confirm),projects,media,validate,lock,confirmed=True)
+            self.assertEqual(len(out),proof['byteLength']);self.assertEqual(out,prod.write(raster(),BOUNDS))
+            from psd_vector_rectangle import read_native
+            self.assertEqual(read_native(out,(W,H))[0]['planes'][-1],raster()[3::4])
+            self.assertEqual(raw,before);self.assertEqual({f:f.read_bytes() for f in files},files)
+            self.assertEqual(set(projects.iterdir()),{saved});self.assertEqual(set(media.iterdir()),{meta,source})
+            self.assertFalse(lock.locked())
+
+    def test_saved_registry_binding_and_refusal_before_validation(self):
+        with registered() as (p,projects,media,saved,meta,source):
+            raw={'project':p,'frame':0};lock=threading.Lock();calls=[]
+            validate=lambda q,**kwargs:(calls.append(True),copy.deepcopy(q))[1]
+            def refuse(req=raw,*,confirm=False):
+                with self.assertRaises((ValueError,OSError)):
+                    prod.prepare(json_bytes(req),projects,media,validate,lock,confirmed=confirm)
+                self.assertFalse(lock.locked())
+            # Source writer never reached for these read/identity refusals.
+            with patch.object(prod,'write',side_effect=AssertionError('unexpected writer')):
+                with patch.object(prod,'captured',wraps=prod.captured) as captured:
+                    refuse(raw|{'project':p|{'name':'Stale draft'}})
+                    self.assertEqual([call.args[1] for call in captured.call_args_list],['p.cutstudio.json'])
+                refuse(raw|{'project':p|{'projectNotes':[]}})
+                original=saved.read_bytes()
+                saved.unlink();refuse();saved.write_bytes(original)
+                saved.write_bytes(b' '+original+b'x');refuse();saved.write_bytes(original)
+                saved.write_bytes(json_bytes(p|{'name':'Different saved revision'}));refuse();saved.write_bytes(original)
+                saved.write_bytes(b'{"id":"p","id":"p"}');refuse();saved.write_bytes(original)
+                # Exact saved public metadata is mandatory, not merely an ID match.
+                original=meta.read_bytes();wrong=json.loads(original);wrong['name']='Other PNG'
+                meta.write_bytes(json_bytes(wrong));refuse();meta.write_bytes(original)
+                meta.write_bytes(b'{"id":"a","id":"a"}');refuse();meta.write_bytes(original)
+                self.assertFalse(calls)
+                for path,limit in ((saved,prod.MAX_PROJECT),(meta,prod.MAX_META),(source,prod.MAX_PNG)):
+                    data=path.read_bytes();path.write_bytes(bytes(limit+1));refuse();path.write_bytes(data)
+                    # Symlink target is another owned synthetic path.
+                    other=path.with_suffix('.other');path.rename(other);path.symlink_to(other)
+                    refuse();path.unlink();other.rename(path)
+                    mode=path.stat().st_mode&0o777;path.chmod(mode|0o022);refuse();path.chmod(mode)
+                    os.link(path,other);refuse();other.unlink()
+                media_link=media.parent/'media-link';media_link.symlink_to(media,target_is_directory=True)
+                with self.assertRaises((ValueError,OSError)):
+                    prod.prepare(json_bytes(raw),projects,media_link,validate,lock)
+                media_link.unlink()
+            def wrong(q,*,isolated_assets):
+                q=copy.deepcopy(q);q['name']='Changed by validator';return q
+            with self.assertRaises(ValueError):prod.prepare(json_bytes(raw),projects,media,wrong,lock)
+            with lock:
+                with self.assertRaises(ValueError):prod.prepare(json_bytes(raw),projects,media,validate,lock)
+            self.assertFalse(lock.locked())
+
+    def test_digest_and_mid_capture_recheck(self):
+        with registered() as (p,projects,media,saved,meta,source):
+            raw={'project':p,'frame':0};lock=threading.Lock()
+            validate=lambda q,**kwargs:copy.deepcopy(q)
+            # Capture uses real descriptor and exact PNG checks. Stub only
+            # the already-covered writer to keep multiple invalidations small.
+            with patch.object(prod,'write',return_value=b'fixed synthetic writer receipt'):
+                for path in (saved,meta,source):
+                    proof=prod.prepare(json_bytes(raw),projects,media,validate,lock)
+                    confirm=raw|{'digest':proof['digest'],'acknowledged':True}
+                    for changes in ({'digest':'0'*64},{'acknowledged':False},{'frame':1},{'project':p|{'name':'Changed'}}):
+                        with self.subTest(changes=changes),self.assertRaises(ValueError):
+                            prod.prepare(json_bytes(confirm|changes),projects,media,validate,lock,confirmed=True)
+                    # Same bytes with new inode is nevertheless stale.
+                    replace_same(path)
+                    with self.assertRaises(ValueError):
+                        prod.prepare(json_bytes(confirm),projects,media,validate,lock,confirmed=True)
+            for path in (saved,meta,source):
+                def changed(*_):
+                    replace_same(path);return b'fixed synthetic writer receipt'
+                with patch.object(prod,'write',side_effect=changed),self.assertRaises(ValueError):
+                    prod.prepare(json_bytes(raw),projects,media,validate,lock)
+                self.assertFalse(lock.locked())
 
 
 if __name__=='__main__':unittest.main()

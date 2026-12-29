@@ -20,16 +20,33 @@ vector-mask importer. Other color profiles, filtered PNGs, subpixel bounds,
 arbitrary raster/effect/PSD project scopes and concealing source samples
 refuse without producing a file. No changes to existing import semantics.
 
-The preview receives only an explicit current snapshot, fixed geometry and
-opaque exact digest binding snapshot bytes, source digest and output digest.
-A second consent and exact recomputation are required. The UI checks project,
-generation, revision, frame and serialized graph before and after requests
-and refuses dirty/active editing states. No project or media is written,
-no names, identifiers or paths are serialized into PSD. One fixed generic
-PSD download, not a complete project or timing transfer. Existing source
-and current graph remain unchanged. Enlarging the mask cannot recover
-information that does not exist in the raster. Photoshop compatibility,
-general PSD masks, arbitrary layer schemes and MCP are not established.
+The preview requires a submitted graph equal to the actual saved native
+project; missing, different, malformed or stale saved data refuses. Under
+the existing ordinary save lock (nonblocking admission, shared 15-second
+capture deadline), open and hold only the app-owned Projects and Media
+directory descriptors. Read one saved project (2 MiB), one registration
+JSON (64 KiB), and one selected PNG (5 MiB) with relative no-follow regular
+owner-owned, non-group/world-writable named/held inode checks, exact byte counts, bounded reads and
+strict duplicate-key JSON. The ordinary registry load() already rejects a
+stable path symlink, but its later JSON open is not descriptor-bound and
+has no size/owner/stamp/duplicate-key bound; this new route does not use
+it or the ordinary read_asset path. Saved public metadata must match the
+actual registry plus the fixed ID-derived PNG filename. The ordinary
+validator receives only isolated verified asset metadata and must preserve
+the entire saved graph (canonical browser integer-valued number equivalence).
+Rehash the saved project and metadata before source capture, all three
+files before returning any proof or output; check directory and file
+identity/stamps. A second consent recomputes all checks and must match an
+opaque digest binding exact saved/metadata/source/output bytes, frame and
+identity/stamps. Even a same-byte inode/stamp replacement invalidates a
+prior confirmation. Lock released before network transfer; stale client UI
+also checks project, generation, revision, frame and serialized graph
+before and after requests and refuses dirty/active editing states. No
+project or media is written, no names, identifiers or paths are serialized
+into PSD. One fixed generic PSD download, not a complete project or timing
+transfer. Enlarging the mask cannot recover information that does not exist
+in the raster. Photoshop compatibility, general PSD masks, arbitrary layer
+schemes and MCP are not established.
 
 The writer creates a deterministic PSD v1 with one full-canvas RAW RGB/alpha
 layer and a vmsk version 3 path (flags zero, even/odd fill, initially empty,
@@ -39,9 +56,17 @@ and rectangle geometry before response.
 
 Prepared tests: independent binary-record decoder (not the product reader),
 all channel/merged bytes, deterministic writing and reimport, exact
-geometry/hidden sample refusals, strict PNG envelope refusals, digest-bound
-preview/confirm and no mutation/refusal before registry. These are planned
-pure assertions; no browser/server/native invocation performed here.
+geometry/hidden sample refusals, strict PNG envelope refusals. Owned
+synthetic test fixtures exercise actual directory/file descriptor reads and
+PNG capture (mock native validator), exact registry and saved graph binding,
+missing/different saved file, metadata mismatch and duplicate keys,
+oversized files, file and directory symlink refusal, writable-mode/hard-link refusal, lock failure, same-byte
+inode replacement between preview/confirm, and replacement during capture.
+Invalidations stub only writer output where pixel semantics are already
+covered by the separate actual writer assertions. The future guarded test
+must allow writes only to its owned scratch for fixture creation and
+replacement. These tests are prepared but not executed; no browser/server/
+native validator or host invocation performed here.
 
 Next distinct guarded native proof: use existing owned native HTTP test
 bootstrap and one fixed synthetic untagged 720p RGBA8 vector import source

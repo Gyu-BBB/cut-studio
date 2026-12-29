@@ -12,7 +12,9 @@ import re
 import stat
 import struct
 import threading
+import time
 import zlib
+from contextlib import ExitStack, contextmanager
 
 from psd_io import HEADER, PSD_MIME
 from psd_layers import Reader
@@ -21,6 +23,9 @@ import psd_vector_rectangle as rectangle
 WIDTH,HEIGHT=rectangle.DIMS
 UNIT=rectangle.UNIT
 MAX_REQUEST=2*1024**2
+MAX_PROJECT=2*1024**2
+MAX_META=64*1024
+WALL=15
 MAX_PNG=5*1024**2
 LIMIT=rectangle.LIMIT
 ERROR='Requires one ordinary 720p RGBA PNG with an exact non-inverted binary rectangle mask and already-zero exterior pixels.'
@@ -29,6 +34,8 @@ IDENT=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
 DIGEST=re.compile(r'[a-f0-9]{64}\Z')
 PROJECT_KEYS={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange'}
 TRACK_KEYS={'id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo'}
+ASSET_KEYS={'id','name','type','duration','width','height','hasAudio','url'}
+OPTIONAL_ASSET={'sourceColor','sourceMetadata'}
 CLIP_KEYS={'id','trackId','assetId','kind','start','duration','sourceIn','maskShape','maskX','maskY','maskWidth','maskHeight'}
 DEFAULTS={'x':.5,'y':.5,'endX':None,'endY':None,'scale':1,'rotation':0,'opacity':1,'brightness':0,
           'volume':1,'contrast':1,'saturation':1,'cropLeft':0,'cropRight':0,'cropTop':0,'cropBottom':0,
@@ -109,25 +116,82 @@ def _stamp(st):
     return (st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
 
-def capture(asset,path,aid):
-    # Use the app registry only. No caller filenames or paths; no decoder or
-    # subprocess. Accept only the untagged unfiltered RGBA8 envelope emitted
-    # by the existing vector-mask importer, not arbitrary PNG features.
-    path=Path(path)
-    need(type(asset) is dict and asset.get('id')==aid and asset.get('filename')==aid+'.png'
-         and path.name==aid+'.png' and path.is_absolute() and path.resolve(strict=True)==path
-         and asset.get('type')=='image' and asset.get('hasAudio') is False and
-         (asset.get('width'),asset.get('height'))==(WIDTH,HEIGHT) and asset.get('url')=='/media/'+aid
-         and not set(asset)&{'previewFilename','previewUrl','proxyUrl','colorConversion','nativeHdr10'})
-    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
+def canonical(obj):
+    # Browser JSON has one Number type; preserve the boolean distinction but
+    # normalize exact integer-valued floats in the same way as the existing
+    # saved-frame copy contract. No omission of any authored fields.
+    def norm(v):
+        if type(v) is float and v.is_integer():return int(v)
+        if type(v) is list:return [norm(x) for x in v]
+        if type(v) is dict:return {k:norm(x) for k,x in v.items()}
+        return v
+    return json.dumps(norm(obj),ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+
+
+def decode(raw):
+    return json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=lambda _:need(False))
+
+
+@contextmanager
+def root_descriptor(path,deadline):
+    # Both directory paths originate exclusively from server constants.
+    # Check their named and held identity; no caller-supplied path resolution.
+    path=Path(path);before=path.lstat()
+    need(path.is_absolute() and stat.S_ISDIR(before.st_mode) and before.st_uid==os.geteuid() and
+         not before.st_mode&0o022 and path.resolve(strict=True)==path)
+    def key(st):return (st.st_dev,st.st_ino,st.st_uid,st.st_mode)
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
     try:
-        st=os.fstat(fd)
-        need(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and st.st_nlink==1 and
-             not st.st_mode&0o022 and 0<st.st_size<=MAX_PNG)
-        with os.fdopen(fd,'rb',closefd=False) as f:data=f.read(MAX_PNG+1)
-        need(len(data)==st.st_size and _stamp(st)==_stamp(os.fstat(fd))==_stamp(path.lstat()))
+        def check():
+            need(time.monotonic()<deadline and key(before)==key(os.fstat(fd))==key(path.lstat()) and
+                 path.resolve(strict=True)==path)
+        check();yield fd,key(before),check;check()
     finally:os.close(fd)
-    return decode_png(data),hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def captured(directory,name,limit,deadline):
+    # Same held-descriptor pattern as native migration: no-follow regular
+    # owner file, exactly bounded bytes, identity/stamp before and after,
+    # nonblocking open and a shared wall deadline. Read only the one named
+    # project, one registration record and the one registered source.
+    before=os.stat(name,dir_fd=directory,follow_symlinks=False)
+    need(stat.S_ISREG(before.st_mode) and before.st_uid==os.geteuid() and before.st_nlink==1 and
+         not before.st_mode&0o022 and 0<before.st_size<=limit)
+    fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=directory)
+    try:
+        def stamp_check():
+            need(time.monotonic()<deadline and
+                 _stamp(before)==_stamp(os.fstat(fd))==_stamp(os.stat(name,dir_fd=directory,follow_symlinks=False)))
+        def read(keep):
+            stamp_check();os.lseek(fd,0,os.SEEK_SET);digest=hashlib.sha256();remaining=before.st_size;chunks=[]
+            while remaining:
+                need(time.monotonic()<deadline);part=os.read(fd,min(remaining,1024*1024));need(part)
+                digest.update(part);remaining-=len(part)
+                if keep:chunks.append(part)
+            need(not os.read(fd,1));stamp_check()
+            return digest.hexdigest(),b''.join(chunks)
+        digest,data=read(True);need(len(data)==before.st_size)
+        def verify():
+            again,_=read(False);need(again==digest)
+        yield data,digest,_stamp(before),verify
+        stamp_check()
+    finally:os.close(fd)
+
+
+def selected_asset(public,record,aid):
+    # Ordinary registry load() checks a stable path symlink then opens JSON,
+    # but is not descriptor-bound and has no size/owner/stamp/duplicate bound.
+    # This route does not use it or read_asset/asset_public. The real exact
+    # private record must match the saved public metadata plus filename.
+    need(type(public) is dict and ASSET_KEYS<=public.keys()<=ASSET_KEYS|OPTIONAL_ASSET and
+         public.get('id')==aid and public.get('type')=='image' and public.get('hasAudio') is False and
+         (public.get('width'),public.get('height'))==(WIDTH,HEIGHT) and
+         all(type(public.get(k)) is int for k in ('width','height')) and
+         same(public.get('duration'),5) and public.get('url')=='/media/'+aid and
+         type(public.get('name')) is str and 0<len(public['name'])<=80)
+    need(type(record) is dict and canonical(record)==canonical({**public,'filename':aid+'.png'}))
+
 
 
 def decode_png(data):
@@ -189,32 +253,59 @@ def write(rgba,fixed):
     return result
 
 
-def prepare(raw,validate,read_asset,*,confirmed=False):
+def prepare(raw,projects,media,validate,save_lock,*,confirmed=False):
     need(type(raw) is bytes and 0<len(raw)<=MAX_REQUEST and type(confirmed) is bool)
-    req=json.loads(raw.decode('utf-8'),object_pairs_hook=unique,parse_constant=lambda _:need(False))
+    req=decode(raw)
     need(type(req) is dict and req.keys()==({'project','frame','digest','acknowledged'} if confirmed else {'project','frame'}))
     if confirmed:need(req['acknowledged'] is True and type(req['digest']) is str and DIGEST.fullmatch(req['digest']))
     p,index=req['project'],req['frame'];planned=plan(p,index)
-    need(plan(validate(p),index)==planned)
-    aid,fixed,*_=planned
-    rgba,pngsha=capture(*read_asset(aid),aid)
-    output=write(rgba,fixed)
-    # Bind the exact submitted snapshot (including unexported labels), source
-    # bytes and final output. The receipt only returns an opaque hash/bounds;
-    # no source names, IDs, paths or private media bytes in the preview.
-    canonical=json.dumps({'project':p,'frame':index},ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
-    outputsha=hashlib.sha256(output).hexdigest()
-    digest=hashlib.sha256(b'vector-mask-export/v1\0'+canonical+b'\0'+pngsha.encode()+b'\0'+outputsha.encode()).hexdigest()
-    if confirmed:
-        need(digest==req['digest']);return output
-    return {'digest':digest,'width':WIDTH,'height':HEIGHT,'bounds':list(pixels_ok(rgba,fixed)),
-            'byteLength':len(output),'sourceVerified':True,'projectWritten':False,'photoshopHostVerified':False}
+    aid,fixed,*_=planned;pid=p['id']
+    deadline=time.monotonic()+WALL
+    # Do not wait on another save or permit publication of stale state. All
+    # capture and recomputation occur under the same ordinary project lock;
+    # release before HTTP transfer (no slow-client lock retention).
+    need(save_lock.acquire(blocking=False))
+    try:
+        with ExitStack() as stack:
+            projfd,projroot,projcheck=stack.enter_context(root_descriptor(projects,deadline))
+            mediafd,mediaroot,mediacheck=stack.enter_context(root_descriptor(media,deadline))
+            need(projroot[:2]!=mediaroot[:2])
+            savedraw,savedsha,savedstamp,savedcheck=stack.enter_context(captured(projfd,pid+'.cutstudio.json',MAX_PROJECT,deadline))
+            saved=decode(savedraw);savedcanonical=canonical(saved)
+            need(savedcanonical==canonical(p) and plan(saved,index)==planned)
+            metaraw,metasha,metastamp,metacheck=stack.enter_context(captured(mediafd,aid+'.json',MAX_META,deadline))
+            metadata=decode(metaraw);public=saved['assets'][0]
+            selected_asset(public,metadata,aid)
+            # Strict raw scope was checked before validation. No native
+            # read_asset fallback: feed the one descriptor-verified asset
+            # as isolated metadata, and prove full normalization equality.
+            checked=validate(saved,isolated_assets={aid:(dict(public),Path(media)/(aid+'.png'))})
+            need(plan(checked,index)==planned and canonical(checked)==savedcanonical and canonical(saved)==savedcanonical)
+            projcheck();mediacheck();savedcheck();metacheck()
+            png,pngsha,pngstamp,pngcheck=stack.enter_context(captured(mediafd,aid+'.png',MAX_PNG,deadline))
+            rgba=decode_png(png);output=write(rgba,fixed);pixel_bounds=list(pixels_ok(rgba,fixed))
+            # Bind exact saved bytes, exact registration, source and output
+            # bytes plus descriptor/path stamps. Even a same-byte rewritten
+            # source or saved record after preview invalidates confirmation.
+            binding={'savedSha256':savedsha,'metadataSha256':metasha,'sourceSha256':pngsha,
+                     'outputSha256':hashlib.sha256(output).hexdigest(),'frame':index,
+                     'roots':(projroot,mediaroot),'stamps':(savedstamp,metastamp,pngstamp)}
+            digest=hashlib.sha256(b'vector-mask-export/v1\0'+canonical(binding)).hexdigest()
+            if confirmed:need(digest==req['digest'])
+            # Recheck exact bytes, descriptors and directory identities
+            # immediately before returning either receipt or output.
+            savedcheck();metacheck();pngcheck();projcheck();mediacheck()
+            if confirmed:return output
+            return {'digest':digest,'width':WIDTH,'height':HEIGHT,'bounds':pixel_bounds,
+                    'byteLength':len(output),'sourceVerified':True,'projectWritten':False,'photoshopHostVerified':False}
+    finally:save_lock.release()
 
 
-def dispatch(handler,validate,read_asset,*,confirmed=False):
+
+def dispatch(handler,projects,media,validate,save_lock,*,confirmed=False):
     if not GATE.acquire(blocking=False):return handler.payload(429,{'error':ERROR})
     try:
-        try:result=prepare(handler.data(MAX_REQUEST),validate,read_asset,confirmed=confirmed)
+        try:result=prepare(handler.data(MAX_REQUEST),projects,media,validate,save_lock,confirmed=confirmed)
         except (ValueError,TypeError,KeyError,OSError,ArithmeticError,RecursionError,struct.error):
             return handler.payload(422,{'error':ERROR})
         if not confirmed:return handler.payload(200,result)
