@@ -1430,6 +1430,51 @@
     }catch(e){alertError(e);}finally{subclipPending=false;}
   }
   $('source-save-subclip').addEventListener('click',saveReferenceSubclip);
+  // Whole-source bounded hard-cut review. No automatic timeline edits.
+  function sceneSubclipContext(ownPending=false){
+    const session=sourceSession,a=session?.asset,fps=project.fps;
+    if((subclipPending&&!ownPending)||!session||session.refSubclip||!$('source-overlay').open||
+       session.projectRef!==project||session.projectId!==project.id||session.revision!==revision||
+       !subclipSupported(a)||!project.assets.some(x=>x===a)||![1,3].includes(project.version)||!subclipOrdinary(project)||
+       playing||drag||timelineScrubbing||saving||importing||exporting||session.node?.paused!==true||session.node?.seeking||
+       project.subclips?.length>=64||project.subclips?.some(r=>r.assetId!==a.id)||a.width>1280||a.height>720||a.duration>8)return null;
+    return {session,a,fps,project,generation:projectGeneration,revision,graph:JSON.stringify(project),maxFrames:unitFrames(a)};
+  }
+  function sceneSubclipCurrent(before){
+    const now=sceneSubclipContext(true);
+    return !!now&&now.session===before.session&&now.a===before.a&&now.project===before.project&&now.generation===before.generation&&
+      now.revision===before.revision&&now.graph===before.graph&&now.maxFrames===before.maxFrames&&now.fps===before.fps;
+  }
+  async function suggestSceneSubclips(){
+    const api=window.CutStudioSceneSubclips,context=sceneSubclipContext(),button=$('source-scene-subclips');
+    if(!api||!context)return;
+    const {a,fps,maxFrames}=context,existing=project.subclips??[],english=locale()==='en-US',promote=project.version===1;
+    const error=()=>Error(subclipText('원본·프로젝트 상태가 바뀌었거나 장면 구간을 확인하지 못했어요.','Source/project changed or scene ranges could not be verified.'));
+    subclipPending=true;button.disabled=true;
+    try{
+      const result=await json('/api/subclips/scene-plan',{assetId:a.id,fps});
+      if(!sceneSubclipCurrent(context))throw error();
+      const proposal=api.proposal(result,a.id,fps,maxFrames,existing,english);if(!proposal)throw error();
+      if(!proposal.rows.length){notify(subclipText('명확한 하드컷 장면 경계를 찾지 못했어요.','No clear hard-cut scene boundaries found.'));return;}
+      const hint=promote?subclipText('현재 프로젝트의 새 미저장 서브클립 사본을 열어요.','Opens a new unsaved subclip project copy.'):
+        subclipText('현재 서브클립 목록에 추가해요.','Adds to the current subclip bin.');
+      const preview=proposal.rows.map(r=>`${r.name}: [${r.inFrame}, ${r.outFrame})`).join('\n');
+      if(!window.confirm(subclipText('전체 원본의 하드컷 후보 프레임 구간을 확인하세요. 추측한 장면이며 타임라인은 바꾸지 않아요.','Review whole-source hard-cut candidate frame ranges. Suggestions only; timeline unchanged.')+'\n'+preview+'\n'+hint))return;
+      if(!sceneSubclipCurrent(context))throw error();
+      const fresh=await json('/api/subclips/source-proof',{assetId:a.id,fps});
+      if(!sceneSubclipCurrent(context))throw error();
+      const rows=api.finalize(proposal,fresh,existing,uid);if(!rows)throw error();
+      const next=[...existing,...rows];
+      if(promote){const copy={...clone(project),id:uid(),version:3,subclips:next};
+        if(copy.id===project.id||!subclipStateValid(copy))throw error();
+        $('source-overlay').close();loadProject(copy);changed('new_project_created');updateTitle();
+      }else{if(!subclipStateValid({...project,subclips:next}))throw error();
+        $('source-overlay').close();mutate(()=>{project.subclips=next;});}
+      notify(subclipText('장면 참조 서브클립을 추가했어요.','Added scene reference subclips.'));
+    }catch(e){alertError(e);}finally{subclipPending=false;button.disabled=false;}
+  }
+  $('source-scene-subclips').addEventListener('click',suggestSceneSubclips);
+
   async function openReferenceSubclip(id){
     const row=project.subclips?.find(r=>r.id===id);
     if(subclipPending||!row||$('source-overlay').open)return;
@@ -1443,7 +1488,7 @@
       sourceSession.refSubclip=row;
       setSourceFrame('in',row.inFrame);setSourceFrame('out',row.outFrame);
       $('source-name').textContent=row.name+' · '+sourceSession.asset.name;
-      $('source-add').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=$('source-save-subclip').hidden=true;
+      $('source-add').hidden=$('source-overwrite').hidden=$('three-point-edit').hidden=$('source-save-subclip').hidden=$('source-scene-subclips').hidden=true;
     }catch(e){alertError(e);}finally{subclipPending=false;}
   }
 
@@ -1819,6 +1864,8 @@
     $('three-point-edit').open=false;
     $('source-save-subclip').hidden=!subclipSupported(asset)||![1,3].includes(project.version)||!subclipOrdinary(project);
     $('source-save-subclip').textContent=subclipText('서브클립 저장','Save subclip');
+    $('source-scene-subclips').hidden=$('source-save-subclip').hidden||asset.duration>8||asset.width>1280||asset.height>720;
+    $('source-scene-subclips').textContent=subclipText('장면 경계 제안','Suggest scene cuts');
     $('source-add').hidden=false;
     $('three-target').replaceChildren();
     if(timed){
