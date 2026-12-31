@@ -3258,6 +3258,17 @@
   button('project-package-export-rgb16',()=>exportPackage('rgb16'));
   button('project-package-export-hdr10',()=>exportPackage('hdr10'));
   let migration=null;
+  function migrationCopyReply(report,reply,validGroups){
+    if(!reply||typeof reply!=='object'||Array.isArray(reply)||!reply.project)return null;
+    const p=reply.project;
+    if(report?.sourceVersion===2&&report.targetVersion===2){
+      if(p.version!==2||typeof p.id!=='string'||!/^[0-9a-f]{32}$/.test(p.id)||!Array.isArray(p.clipGroups)||typeof reply.groupRevision!=='string'||!/^[0-9a-f]{64}$/.test(reply.groupRevision)||
+        !validGroups(p)||Object.hasOwn(reply,'subclipRevision'))return null;
+      return {project:p,groupToken:reply.groupRevision};
+    }
+    if(report?.sourceVersion!==1||report.targetVersion!==1||p.version!==1||Object.hasOwn(reply,'groupRevision')||Object.hasOwn(reply,'subclipRevision'))return null;
+    return {project:p,groupToken:null};
+  }
   const migrationDialog=$('project-migration-overlay');
   const migrationCopy=$('project-migration-copy');
   const migrationClose=$('project-migration-close');
@@ -3271,14 +3282,15 @@
     const file=e.target.files?.[0];e.target.value='';
     if(!file||packageBusy)return;
     if(file.size>2097152){packageStatus('지원하는 컷 스튜디오 프로젝트 JSON을 선택하세요.');return;}
-    const state={file,busy:true};migration=state;
+    const state={file,busy:true,copyAttempted:false};migration=state;
     const summary=$('project-migration-summary'), list=$('project-migration-report');
     summary.textContent='';list.replaceChildren();$('project-migration-status').textContent=tr('프로젝트 파일 확인 중…');
-    migrationCopy.disabled=true;migrationDownload.disabled=true;migrationClose.disabled=true;migrationDialog.showModal();
+    migrationCopy.textContent=tr('새 사본 만들기');migrationCopy.disabled=true;migrationDownload.disabled=true;migrationClose.disabled=true;migrationDialog.showModal();
     try{
-      const report=await api('/api/project-migration/check',file,{'Content-Type':'application/json'});
+      const report=await api('/api/project-migration/check',file,{'Content-Type':'application/json','X-Cut-Group-Migration':'preserve-v2'});
       if(migration!==state)return;
       state.report=report;
+      if(report.sourceVersion===2&&report.targetVersion===2)migrationCopy.textContent=locale()==='en-US'?'Create v2 copy (preserve groups)':'그룹을 보존한 v2 사본 만들기';
       summary.textContent=tr('원본 포맷 {0} → 현재 포맷 {1}',report.sourceVersion??'?',report.targetVersion);
       for(const item of report.missing)list.append(el('li',null,tr('누락 미디어: {0}',item.name||item.id)));
       const labels={asset:'다른 미디어가 연결되어 있어요: {0}',field:'보존할 수 없는 편집 값: {0}',format:'지원하지 않는 프로젝트 포맷이에요.',invalid:'올바른 프로젝트 구조가 아니에요.'};
@@ -3293,7 +3305,10 @@
         if(label)list.append(el('li',null,tr('비어 있는 기본 항목 추가: {0}',tr(label))));
       }
       $('project-migration-status').textContent=tr(report.canCopy?'원본을 보존하고 별도의 프로젝트 사본을 만들 수 있어요.':'누락 또는 비호환 항목 때문에 사본을 만들지 않았어요.');
-      migrationCopy.disabled=!report.canCopy;migrationDownload.disabled=false;
+      const groupReady=report.sourceVersion===2&&report.targetVersion===2;
+      const permitOK=!groupReady||typeof report.groupMigrationPermit==='string'&&/^[0-9a-f]{32}$/.test(report.groupMigrationPermit);
+      if(groupReady&&!permitOK&&report.canCopy)$('project-migration-status').textContent=locale()==='en-US'?'Group copy approval is missing. Preview again.':'그룹 사본 승인이 없어요. 다시 검수하세요.';
+      migrationCopy.disabled=!report.canCopy||!permitOK;migrationDownload.disabled=false;
     }catch(err){showMigrationError(err);}
     finally{state.busy=false;migrationClose.disabled=false;}
   });
@@ -3304,7 +3319,7 @@
     // IDs, field names/values, filename or the original revision fingerprint.
     const receipt={kind:'cut-studio-native-migration-summary',version:1,
       sourceFormat:Number.isSafeInteger(report.sourceVersion)?report.sourceVersion:null,
-      targetFormat:1,canCopy:report.canCopy===true,
+      targetFormat:report.targetVersion===2?2:1,canCopy:report.canCopy===true,
       authoredComparison:['not-run','complete','limited'].includes(report.comparison)?report.comparison:'not-run',
       counts:{missingSources:report.missing.length,reportedBlockingIssues:report.issues.length,
         omittedFields:report.issues.filter(i=>i.kind==='field'&&i.reason==='omitted').length,
@@ -3317,14 +3332,33 @@
   });
   button('project-migration-copy',async()=>{
     const state=migration;
-    if(!state?.report?.canCopy||state.busy||!safeToChange())return;
+    if(!state?.report?.canCopy||state.busy||state.copyAttempted||!safeToChange())return;
+    const grouped=state.report.sourceVersion===2&&state.report.targetVersion===2;
+    const generation=projectGeneration,sourceRevision=revision;
+    if(grouped){
+      if(typeof state.report.groupMigrationPermit!=='string'||!/^[0-9a-f]{32}$/.test(state.report.groupMigrationPermit))return;
+      state.copyAttempted=true;
+    }
     state.busy=true;migrationCopy.disabled=true;migrationDownload.disabled=true;migrationClose.disabled=true;
     try{
-      const {project:p}=await api('/api/project-migration/copy',state.file,{'Content-Type':'application/json','X-Cut-Revision':state.report.revision});
-      migrationDialog.close();$('open-overlay').close();loadProject(p);
+      const reply=await api('/api/project-migration/copy',state.file,{'Content-Type':'application/json','X-Cut-Revision':state.report.revision,...(grouped?{'X-Cut-Group-Migration':'preserve-v2','X-Cut-Group-Permit':state.report.groupMigrationPermit}:{})});
+      const accepted=migrationCopyReply(state.report,reply,p=>groups?.valid(p)===true);
+      if(!accepted||grouped&&(migration!==state||!migrationDialog.open||projectGeneration!==generation||revision!==sourceRevision))throw Error('migration copy reply refused');
+      migrationDialog.close();$('open-overlay').close();loadProject(accepted.project,accepted.groupToken);
       notify('원본을 보존하고 새 프로젝트 사본을 열었어요.');
-    }catch(err){showMigrationError(err);}
-    finally{state.busy=false;migrationClose.disabled=false;migrationCopy.disabled=false;migrationDownload.disabled=!migrationDialog.open;}
+    }catch(err){
+      if(grouped){
+        const message=locale()==='en-US'?'Copy result uncertain. Check the project list; no automatic retry was made.':'그룹 사본 결과를 확인할 수 없어요. 프로젝트 목록을 확인하세요. 자동 재시도하지 않았어요.';
+        if(migration===state&&migrationDialog.open)$('project-migration-status').textContent=message;
+        else notify(message,true);
+      }else showMigrationError(err);
+    }
+    finally{
+      state.busy=false;
+      if(!grouped||migration===state){
+        migrationClose.disabled=false;migrationCopy.disabled=grouped||!migrationDialog.open;migrationDownload.disabled=!migrationDialog.open;
+      }
+    }
   });
   async function listProtectedProjects(){
     const list=$('protected-project-list');

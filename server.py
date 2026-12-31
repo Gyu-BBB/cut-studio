@@ -3159,13 +3159,36 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers();self.wfile.write(output)
                 return
             if self.path in ('/api/project-migration/check','/api/project-migration/copy'):
+                group_mode=self.headers.get('X-Cut-Group-Migration')
+                permit=self.headers.get('X-Cut-Group-Permit')
+                if group_mode not in (None,'preserve-v2'):raise ValueError(project_migration.INVALID)
+                allow_grouped=group_mode=='preserve-v2'
+                # Only an explicit preserve-v2 copy is a permit presentation:
+                # burn a token before body read, raw SHA CAS, inspection, or
+                # graph validation. Wrong-mode/check requests never publish
+                # or take a token; malformed/missing/expired permits fail closed.
+                taken=None
+                if self.path.endswith('/copy') and allow_grouped:
+                    taken=project_migration.GROUP_PERMITS.take(permit)
+                elif permit is not None:raise ValueError(project_migration.INVALID)
                 raw=self.data(project_migration.MAX_BYTES)
-                report,ready=project_migration.review(raw,inspect_project,validate)
-                if self.path.endswith('/check'):return self.payload(200,report)
+                report,ready=project_migration.review(raw,inspect_project,
+                    lambda p:validate(p,allow_clip_groups=True) if allow_grouped and p.get('version')==clip_groups.VERSION else validate(p),
+                    allow_grouped=allow_grouped)
+                if self.path.endswith('/check'):
+                    if allow_grouped and ready and report['targetVersion']==clip_groups.VERSION:
+                        report['groupMigrationPermit']=project_migration.GROUP_PERMITS.issue(report,ready,PROJECTS)
+                    return self.payload(200,report)
                 expected=self.headers.get('X-Cut-Revision','')
                 if not project_migration.REVISION.fullmatch(expected) or expected!=report['revision']:
                     return self.payload(409,{'error':project_migration.STALE})
                 if not ready:return self.payload(409,{'error':project_migration.BLOCKED})
+                if report['targetVersion']==clip_groups.VERSION:
+                    if not allow_grouped or ready.get('version')!=clip_groups.VERSION:raise ValueError(project_migration.INVALID)
+                    if taken is None:raise ValueError(project_migration.INVALID)
+                    binding=project_migration.GROUP_PERMITS.verify_taken(taken,report,ready,PROJECTS)
+                    return self.payload(201,project_migration.make_group_copy(ready,PROJECTS,binding))
+                if taken is not None:raise ValueError(project_migration.INVALID)
                 copy=project_migration.make_copy(ready,PROJECTS,write_json)
                 return self.payload(201,{'project':copy})
             if self.path in ('/api/package/used-preview','/api/package/export-used'):
