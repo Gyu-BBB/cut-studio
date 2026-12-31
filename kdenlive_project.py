@@ -11,6 +11,7 @@ import math
 import re
 import uuid
 
+import effect_catalog
 import kdenlive_read
 import kdenlive_write
 import nested_project_store
@@ -87,11 +88,12 @@ def write(registry,request):
         stamp,size=file_hash(path) if row['id'] in used else ('',0)
         sources[row['id']]={'path':str(path),'name':asset['name'],'type':asset['type'],'duration':asset['duration'],
                             'hasAudio':asset['hasAudio'],'hash':stamp,'size':size}
-    names={kind:spec.label for kind,spec in registry.effects.items()}
+    names={**{kind:row[1] for kind,row in effect_catalog.VIDEO.items()},**{kind:spec.label for kind,spec in registry.effects.items()}}
     xml,losses,captions=kdenlive_write.export(projects,sources,str(app.MEDIA),names)
+    named={*names.values(),*(label[0] for _,label in losses.rows if label)}
     for project in projects:
         for label in registry.used(project):
-            if label not in names.values():losses.add('root',project['name'],label=(label,label))
+            if label not in named:losses.add('root',project['name'],label=(label,label))
     rows=losses.report()
     return xml,{'losses':rows,'digest':digest(rows),'name':name,
         'sequences':[{'name':p['name'],'tracks':len(p['tracks']),'clips':len(p['clips']),'markers':len(p['markers'])} for p in projects]},captions

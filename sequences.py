@@ -27,10 +27,14 @@ MAX_STORE=30*1024**3
 MAX_DURATION=1800
 DERIVED=re.compile(r'sequence-[0-9a-f]{40}\Z')
 # Fields that belong to the whole project.  Every other field belongs to one sequence.
-PROJECT_FIELDS=frozenset(('id','name','assets','mediaBin','projectMetadata','subclips','captionStyles',KEY))
+# trackPaths and sourceMarkers describe media and markerCategories names markers everywhere; masterEffects,
+# markers, notes and the export range belong to one timeline.  static/sequences.js SHARED is the same list.
+PROJECT_FIELDS=frozenset(('id','name','assets','mediaBin','projectMetadata','subclips','captionStyles',
+                          'trackPaths','sourceMarkers','markerCategories',KEY))
 # Fields of a sequence that never change its picture or its sound.
 SILENT_FIELDS=frozenset(('id','name','assets','markers','exportRange','projectNotes','projectMetadata','mediaBin',
-                         'edlExchange','aafTimecode','aafReferenceBinding','binMetadata','binSubclips','subclips',KEY))
+                         'edlExchange','aafTimecode','aafReferenceBinding','binMetadata','binSubclips','subclips',
+                         'trackPaths','sourceMarkers','markerCategories',KEY))
 SILENT_TRACK=frozenset(('name','locked','syncRipple','editOff','insertTarget'))
 INVALID='시퀀스 목록이 올바르지 않아요.'
 LIMIT=f'시퀀스는 최대 {MAX_SEQUENCES}개까지 만들 수 있어요.'
@@ -184,7 +188,8 @@ def stand_in(asset):
 def content_key(child,stamp):
     """Hash of everything in ``child`` that changes its picture or sound."""
     known={a['id'] for a in child['assets']}
-    used=sorted(known.intersection(strings(child['clips'])))
+    # Track and master effects can name a matte as well.
+    used=sorted(known.intersection(strings([child['clips'],child['tracks'],child.get('masterEffects')])))
     unused=known-set(used)
     body={}
     for key,value in child.items():
@@ -195,6 +200,12 @@ def content_key(child,stamp):
     raw=json.dumps({'renderer':RENDERER,'body':body,'media':[[i,*stamp(i)] for i in used if not is_derived(i)]},
                    sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False)
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def carry_effects(project,before):
+    """Source effects of a nested clip follow the clip to its present derived file."""
+    moved={old['assetId']:new['assetId'] for old,new in zip(before,project['clips']) if 'assetId' in old}
+    if project.get('binEffects'):project['binEffects']={moved.get(k,k):v for k,v in project['binEffects'].items()}
 
 
 def plan(project,stamp,want=()):
@@ -219,6 +230,7 @@ def plan(project,stamp,want=()):
             target=sequence_of(clip,rows,assets)
             clips.append({**clip,'assetId':visit(target,path|{id_}).asset_id} if target else clip)
         child={**common,**data,'clips':clips,'id':id_,'name':rows[id_]['name'],'markers':[],'exportRange':{}}
+        carry_effects(child,data['clips'])
         key=content_key(child,stamp)
         items[id_]=SimpleNamespace(id=id_,name=rows[id_]['name'],child=child,
             asset_id='sequence-'+hashlib.sha256(f'{id_}\n{key}'.encode()).hexdigest()[:40])
@@ -379,8 +391,10 @@ def register(registry):
         try:found=ensure(app,{k:v for k,v in items.items() if k in reachable(items,needed)},options.token)
         except InterruptedError:raise ValueError('내보내기를 취소했어요.') from None
         ordinary=[a for a in project['assets'] if not is_derived(a['id'])]
-        return {**project,'clips':relink(project['clips'],items,found,rows,assets,project['fps']),
-                'assets':ordinary+[app.asset_public(found[id_]) for id_ in needed]}
+        fresh={**project,'clips':relink(project['clips'],items,found,rows,assets,project['fps']),
+               'assets':ordinary+[app.asset_public(found[id_]) for id_ in needed]}
+        carry_effects(fresh,project['clips'])
+        return fresh
 
     def reachable(items,start):
         by_asset={item.asset_id:id_ for id_,item in items.items()};out=set();stack=list(start)

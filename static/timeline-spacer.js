@@ -204,9 +204,11 @@
     // ---- Edit tool ----------------------------------------------------------------
     let drag=null,swallowClick=false;
     const frameWidth=()=>host.zoom/host.project.fps;
+    // Long timelines draw only the clips near the view, so the nodes can change during a drag.
+    const shift=(ids,by)=>{for(const id of ids){const node=host.clipNode(id);if(node)node.style.transform=by;}};
     function draw(){
       const px=drag.delta*frameWidth(),from=drag.at+Math.min(0,drag.delta);
-      for(const node of drag.nodes)node.style.transform='translateX('+px+'px)';
+      shift(drag.ids,'translateX('+px+'px)');
       drag.space.style.left=host.HEADER+from*frameWidth()+'px';drag.space.style.width=Math.abs(px)+'px';
       drag.space.firstChild.textContent=(drag.delta>0?'+':drag.delta<0?'−':'')+Math.abs(drag.delta)+t('프레임',' frames');
     }
@@ -215,8 +217,7 @@
       const distance=ev.clientX-drag.startX+host.$('timeline-scroll').scrollLeft-drag.scroll,fps=host.project.fps;
       if(!drag.moved&&Math.abs(distance)<3)return;
       if(!drag.moved){drag.moved=true;host.$('timeline').append(drag.space);}
-      const snapping=host.$('timeline-snap')?.getAttribute('aria-pressed')!=='false';
-      const target=window.CutStudioTimelineSnap.plan(drag.at/fps+distance/host.zoom,fps,host.zoom,snapping,ev.shiftKey,drag.edges).frame;
+      const target=host.snapPlan(drag.at/fps+distance/host.zoom,{exclude:drag.ids,bypass:ev.shiftKey}).frame;
       drag.delta=host.limit(target-drag.at,-drag.left,drag.right);
       draw();
     }
@@ -228,12 +229,16 @@
       finish(ev.type==='pointerup');
     }
     const onBlur=()=>finish(false);
-    function onKey(ev){
-      if(ev.key!=='Escape')return;
-      ev.preventDefault();ev.stopPropagation();
+    function cancel(){
       if(drag.moved)document.addEventListener('pointerup',swallow,{once:true});
       finish(false);
     }
+    function onKey(ev){
+      if(ev.key!=='Escape')return;
+      ev.preventDefault();ev.stopPropagation();cancel();
+    }
+    // Escape reaches the tool switch first. Leaving the tool ends an open drag without a change.
+    F.on('editTool',()=>{if(drag)cancel();});
     function listen(on){
       const change=on?'addEventListener':'removeEventListener';
       document[change]('pointermove',onMove);document[change]('pointerup',onUp);document[change]('pointercancel',onUp);
@@ -242,7 +247,7 @@
     function finish(commit){
       const done=drag;
       drag=null;listen(false);
-      for(const node of done.nodes)node.style.transform='';
+      shift(done.ids,'');
       done.space.remove();
       if(!commit||!done.delta)return;
       if(host.project!==done.project||host.revision!==done.revision){host.notify(stale(),true);return;}
@@ -265,14 +270,13 @@
       const tries=[1,-1].map(delta=>planShift(p,{trackIds,at:grip.at,delta,newId:host.uid}));
       if(tries.every(x=>x.error))return refuse(explain(tries[0]));
       host.stop();
-      const moved=new Set(grip.ids),space=ui.node('div','spacer-space');space.append(ui.node('span'));
-      drag={...grip,project:p,revision:host.revision,trackIds,pointerId:event.pointerId,startX:event.clientX,scroll:host.$('timeline-scroll').scrollLeft,delta:0,moved:false,space,
-        nodes:[...document.querySelectorAll('.tl-clip')].filter(n=>moved.has(n.dataset.clipId)),
-        edges:window.CutStudioTimelineSnap.candidates(p.clips.filter(c=>!moved.has(c.id)),host.playhead)};
+      const space=ui.node('div','spacer-space');space.append(ui.node('span'));
+      drag={...grip,project:p,revision:host.revision,trackIds,pointerId:event.pointerId,startX:event.clientX,scroll:host.$('timeline-scroll').scrollLeft,delta:0,moved:false,space};
       listen(true);
       return true;
     }
     F.on('timeline',()=>{if(drag)finish(false);});
+    F.on('timelineWindow',()=>{if(drag?.moved)draw();});
     F.addFilter('laneClick',handled=>handled||swallowClick);
     F.addFilter('editTools',rows=>[...rows,{id:'spacer',ko:'공백',en:'Spacer',keys:'Shift+S',cursor:'ew-resize',pointerDown,
       hint:['누른 곳 뒤의 클립을 끌어요. 오른쪽은 공백 넣기, 왼쪽은 공백 줄이기. Alt: 누른 트랙만, Shift: 스냅 끄기, Esc: 취소',

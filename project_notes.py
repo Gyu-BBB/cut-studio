@@ -1,6 +1,7 @@
 """Project-local timestamped plain notes and a read-only edit planner."""
 import json
 import re
+import unicodedata
 from marker_placement import MAX_MARKERS, frame_bounds
 
 FPS=(24,25,30,50,60)
@@ -34,7 +35,8 @@ def _frame(fps,value):
 
 def _text(value):
     return (type(value) is str and 1<=len(value)<=MAX_TEXT and bool(value.strip())
-            and all(c=='\n' or c.isprintable() for c in value))
+            # Not str.isprintable(): it refuses joined emoji and characters newer than this Python.
+            and all(c=='\n' or unicodedata.category(c) not in ('Cc','Cs','Zl','Zp') for c in value))
 
 
 def links(text,fps):

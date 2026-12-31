@@ -7,6 +7,7 @@ source time, which every clip of that source shows.
 """
 import math
 import re
+import unicodedata
 
 MAX_TIME=1800
 MAX_SOURCE_TIME=86400
@@ -33,8 +34,9 @@ def ident(value):
 
 
 def text_ok(value,limit,*,lines=False):
+    # Not str.isprintable(): it refuses joined emoji and characters newer than this Python.
     return (type(value) is str and 1<=len(value)<=limit and value.strip()!=''
-            and all(c.isprintable() or lines and c=='\n' for c in value))
+            and all(unicodedata.category(c) not in ('Cc','Cs','Zl','Zp') or lines and c=='\n' for c in value))
 
 
 def aligned(value,fps,limit,error=BAD):

@@ -31,7 +31,10 @@ FIELD_LABELS={'contrast':('대비','Contrast'),'saturation':('채도','Saturatio
     'stabilization':('흔들림 보정','Stabilisation'),'audioFX':('오디오 효과','Audio effects'),'speedCurve':('속도 곡선','Speed curve'),
     'freezeAt':('정지 프레임','Freeze frame'),'frameInterpolation':('프레임 보간','Frame interpolation'),
     'multicamGroup':('멀티캠 앵글','Multicam angles'),'layerShadow':('레이어 그림자','Layer shadow'),
-    'layerOutline':('레이어 테두리','Layer outline'),'layerGloss':('레이어 광택','Layer gloss')}
+    'layerOutline':('레이어 테두리','Layer outline'),'layerGloss':('레이어 광택','Layer gloss'),
+    'volumeKeys':('볼륨 키프레임','Volume keyframes'),'captionStyle':('자막 스타일','Caption style'),'captionLayer':('자막 레이어','Caption layer')}
+TRACK_LABELS={'audioSolo':('솔로','Solo'),'trackEffects':('트랙 효과','Track effects'),'editOff':('편집 대상 트랙 설정','Edit target setting'),
+    'insertTarget':('편집 대상 트랙 설정','Edit target setting')}
 # These only exist together with another field that is reported, or only help editing here.
 DEPENDENT={'maskX','maskY','maskWidth','maskHeight','maskFeather','maskInvert','maskPath','maskKeys','maskSimilarity','maskFrameEdits',
     'maskSourceSpan','lutName','curveHold','curveAudio'}
@@ -40,7 +43,11 @@ ROOT_LABELS={'clipGroups':None,'mediaBin':('미디어 보관함 폴더','Media b
     'projectMetadata':('작성자·설명·저작권','Author, description and copyright'),'subclips':('서브클립','Subclips'),
     'trackAdjustment':('트랙 보정 레이어','Track adjustment layer'),'trackColorAdjustment':('트랙 색 보정','Track colour adjustment'),
     'stillWorkingColor':('정지 이미지 작업 색상','Still working colour'),'aafTimecode':('시작 타임코드','Start timecode'),
-    'edlExchange':('EDL 원본 정보','EDL source data'),'aafReferenceBinding':('AAF 원본 정보','AAF source data')}
+    'edlExchange':('EDL 원본 정보','EDL source data'),'aafReferenceBinding':('AAF 원본 정보','AAF source data'),
+    'binEffects':('소스 효과','Source effects'),'masterEffects':('마스터 효과','Master effects'),
+    'binMetadata':('미디어 태그·별점·설명','Media tags, ratings and descriptions'),'binSubclips':('미디어 빈 서브클립','Bin subclips'),
+    'captionStyles':('자막 스타일','Caption styles'),'markerCategories':('마커 분류','Marker categories'),
+    'sourceMarkers':('원본 마커','Source markers'),'trackPaths':('추적 경로','Tracking paths')}
 
 
 def sequence_uuid(value):
@@ -296,10 +303,11 @@ class Writer:
             for clip in clips:self.survey(clip)
             for key in track:
                 if key not in ('id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo') or key=='audioSolo' and track[key]:
-                    self.losses.add('track',track['name'],label=('솔로','Solo') if key=='audioSolo' else (key,key))
+                    self.losses.add('track',track['name'],label=TRACK_LABELS.get(key,(key,key)))
             rows,mixes=self.lanes(track,clips)
             plans.append((track,rows,mixes))
-        loud=lambda c:c['kind']=='video' and not c.get('audioDetached') and (
+        # A reversed clip is silent here unless its sound is reversed too.
+        loud=lambda c:c['kind']=='video' and not c.get('audioDetached') and (not c.get('reverseVideo') or c.get('reverseAudio')) and (
             self.sequences[c['nested']]['audio'] if c.get('nested') else self.sources[c['assetId']]['hasAudio'])
         visual=[plan for plan in plans if plan[0]['type']=='visual']
         sounds=[]

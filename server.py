@@ -1739,7 +1739,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     src=f'[{grain_video if dynamic_grain else interp_video if interp else held_video if held_video is not None else j}:v]'
                 else:src=None
                 if src is not None and visible:
-                    chain=[f'{src}trim=duration={d:.6f}',f'setpts=PTS-STARTPTS+{start:.6f}/TB']
+                    chain=[f'{src}trim=duration={d:.6f}',f'setpts=round(PTS-STARTPTS+{start:.6f}/TB)']
                     if exact_still or exact_title:
                         # Like the ordinary video cut path, keep the native
                         # CFR program clock in integer ticks at cut edges.
@@ -1901,7 +1901,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain=[f'[mtout{i}]format=rgba']
                         if static_effect and not static_refined_mask:
                             # Process a still image once, before timed masks, fades and transforms.
-                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
+                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=round(N/({fps}*TB)+{start:.6f}/TB)']
                         brightness_keys=c.get('transformKeys',{}).get('brightness')
                         saturation_keys=c.get('transformKeys',{}).get('saturation')
                         dynamic_color=[]
@@ -1984,7 +1984,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain += [alpha_filter(c,mx,my,shape,geometry,polygon_shift,source_clock)]
                         if static_refined_mask:
                             # Cache the fully masked still once; fades and transform keyframes remain timed.
-                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=N/({fps}*TB)+{start:.6f}/TB']
+                            chain += ['loop=loop=-1:size=1:start=0',f'trim=duration={d:.6f}',f'setpts=round(N/({fps}*TB)+{start:.6f}/TB)']
                         chain.extend(dynamic_color)
                     if c['fadeIn']:
                         chain += [f'fade=t=in:st={start:.6f}:d={c["fadeIn"]:.6f}:alpha=1']
@@ -2002,8 +2002,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     # input. A half-open frame interval includes the first frame
                     # and cannot accidentally include or exclude a cut boundary
                     # by rounding its fractional seconds (e.g. frame 2 at 30fps).
-                    visible_at=start-1e-7 if reversed_video or speed_curve or rate!=100 else round(start,6)
-                    visible_until=start+d-1e-7 if reversed_video or speed_curve or rate!=100 else round(start+d,6)
+                    # Seconds rounded to six digits can lie behind the frame they mean (2/30 -> 0.066667), which
+                    # dropped the first frame of the clip.  A window that opens a hair early shows exactly its frames.
+                    visible_at,visible_until=start-1e-5,start+d-1e-5
                     visibility=f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})"
                     if exact_bounds:
                         visibility=f"gte(n,{first})*lt(n,{first+count})"
@@ -2118,7 +2119,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 stem_labels={track:buses.mix(graph,labels,enabled,duration,f'stembus{ts[track]}x') for track,labels in stem_labels.items()}
             vtrim=atrim=''
             if region:
-                vtrim=f'trim=start_frame={region[0]-leading}:end_frame={region[1]-leading},setpts=PTS-STARTPTS,'
+                vtrim=f'trim=start_frame={region[0]}:end_frame={region[1]},setpts=PTS-STARTPTS,'
+                # A programme stage may put the dropped leading frames back, so a cached preview is cut by time.
+                if leading:vtrim=f'trim=start={(region[0]-.25)/fps:.9f}:end={(region[1]-.25)/fps:.9f},setpts=PTS-STARTPTS,'
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
@@ -2634,6 +2637,9 @@ def cancel_render(payload):
     return reply
 
 class LocalServer(ThreadingHTTPServer):
+    # The page asks for about 180 scripts at once.  The default queue of 5 can refuse some of them, and the
+    # editor then starts without a module.
+    request_queue_size=128
     allow_reuse_address=True
     timeout=0.5
 

@@ -10,7 +10,7 @@ function harness(){
   const context=vm.createContext({clone:x=>JSON.parse(JSON.stringify(x)),notices:[],
     stop(){},releaseAll(){},cleanupMedia(){},renderAll(){},undoControls(){},updateTitle(){},changed(){},setTime(){},anim:()=>0,$:()=>null,tr:x=>x,document:{},notify:m=>context.notices.push(m)});
   vm.runInContext(`let project={version:1,id:'p',name:'t',fps:30,tracks:[],assets:[],clips:[]},selected=null,activeTrack=null,playhead=0,dirty=false;
-    let past=[],future=[],groupSaveRevision=null,subclipSaveRevision=null;const groups=undefined;
+    let past=[],future=[],groupSaveRevision=null,subclipSaveRevision=null;const groups=undefined,endDrag=()=>{};
     ${core.slice(0,core.indexOf('  function updateTitle()'))}${core.slice(core.indexOf('  function mutateGrouped('))}
     globalThis.api={mutate,undo,redo,jumpHistory,state:()=>project,past:()=>past,future:()=>future};`,context);
   return context.api;

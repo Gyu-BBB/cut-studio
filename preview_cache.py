@@ -26,10 +26,13 @@ from types import SimpleNamespace
 
 import cache_manager
 import clip_groups
+import effect_scopes
 import noise_grain
+import scope_filters
 import subclips
 import title_typography
 import track_matte
+import video_effects_key
 from native_project_effects import SUPPORTED_EFFECTS
 
 SCHEMA=1
@@ -151,7 +154,9 @@ class Run:
             canvas=(project['width'],project['height']),fps=self.fps,start=0,duration=duration,frames=round(duration*self.fps),
             kind='program',clip=None,temp=temp,localpath=self.app.localpath,transparent=False,region=None)
         plain=features.finish_video(project,'previewprobe',stage)=='previewprobe' and not stage.graph
-        self.picture_tail=not plain
+        # An effect that reads earlier frames needs the clips in front of the run, on the programme and on a track.
+        self.picture_tail=not plain or any(scope_filters.temporal(fx,self.app) for track in project['tracks']
+            if not track['muted'] for fx in effect_scopes.pictures(track.get('trackEffects'),self.app))
         self.sound_tail=bool(features.finish_audio(project))
         if plain:leading=self.region[0]
         elif COUNTERS.search(';'.join(stage.graph)):leading=0
@@ -351,6 +356,9 @@ def sources(app,project,segment):
         if first>segment.last or last<segment.first-GUARD_SECONDS*fps:continue
         if clip.get('assetId'):wanted.add(('media',clip['assetId']))
         if clip.get('lutId'):wanted.add(('lut',clip['lutId']))
+    # A matte is a source as well, whether a clip, a track, the programme or a medium carries the effect.
+    known={asset['id'] for asset in project['assets']}
+    wanted.update(('media',fx['matteAsset']) for fx in video_effects_key.mattes(project) if fx.get('matteAsset') in known)
     return [stamp(app,*row) for row in sorted(wanted)]
 
 

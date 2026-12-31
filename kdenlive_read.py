@@ -326,7 +326,10 @@ class Builder:
     def join(self,row,mate,sound):
         clip=self.made.get(id(row))
         if not clip or clip['kind']!='video' or not self.assets[row['source']]['hasAudio']:return
-        retimed=clip.get('ratePercent',100)!=100 or clip.get('reverseVideo')
+        retimed=clip.get('ratePercent',100)!=100
+        if clip.get('reverseVideo'):
+            if mate:self.losses.add('effect',row['name'],label=('거꾸로 재생한 소리','Reversed sound'))
+            return
         if mate and id(mate[1])==sound:
             self.sound(mate[0],clip)
             return

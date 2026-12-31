@@ -28,6 +28,9 @@ function scan(p){
     else{if(!['image','video','audio'].includes(c.kind)||!assets.has(c.assetId))return err('scope');used.add(c.assetId);}
   }
   if(Array.isArray(p.binSubclips))for(const row of p.binSubclips)if(assets.has(row?.assetId))used.add(row.assetId);
+  // The effects of a source, a track or the programme can name media as a matte.
+  const look=v=>{if(typeof v==='string'){if(assets.has(v))used.add(v);}else if(v&&typeof v==='object')Object.values(v).forEach(look);};
+  look(Object.values(p.binEffects??{}));look(p.tracks.map(t=>t.trackEffects));look(p.masterEffects);
   // Bin assignments are the only removed secondary references. Preserve
   // every folder and all other assignments; no dangling/unknown entries.
   let bin=null;

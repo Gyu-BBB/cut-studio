@@ -84,6 +84,11 @@
       if(host.rangeOk())rows.push({key:'range',startFrame:Math.round(cut.in*p.fps),endFrame:Math.round(cut.out*p.fps),label:t('선택 구간','Range')});
       window.CutStudioMarkerRange.segments(p,end).forEach((s,i)=>rows.push({key:'m'+s.startFrame+'-'+s.endFrame,startFrame:s.startFrame,endFrame:s.endFrame,
         label:s.from||(s.startFrame===0&&s.from===null?t('처음','Start'):t('구간 ','Part ')+(i+1)),until:s.to===null?t('끝','end'):s.to}));
+      // A marker that covers a range is a range of its own.
+      for(const m of p.markers??[]){
+        const from=Math.round(m.time*p.fps),to=Math.min(end,Math.round((m.end??0)*p.fps));
+        if(from<to&&!rows.some(r=>r.startFrame===from&&r.endFrame===to))rows.push({key:'k'+from+'-'+to,startFrame:from,endFrame:to,label:m.name});
+      }
       return [...rows,...form.custom.filter(r=>r.endFrame<=end),...others()];
     }
     // The other sequences of the project, each from its start to its end.

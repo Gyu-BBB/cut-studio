@@ -70,4 +70,8 @@ clips=q.relink([clip('one',sequenceId='child',duration=1),clip('two')],{'child':
 assert clips[0]['assetId']==derived and clips[0]['duration']==.5 and clips[1]==clip('two')
 job={};row=q.Progress(state='queued').follow(job,49,49);row.update({'percent':50})
 assert job=={'percent':round(49+24.5)}
+import pathlib as _path,re as _re
+_text=(_path.Path(__file__).resolve().parents[1]/'static'/'sequences.js').read_text(encoding='utf-8')
+_shared=set(_re.findall(r"'([A-Za-z]+)'",_re.search(r'const SHARED=new Set\(\[(.*?)\]\)',_text)[1]))
+assert _shared==set(q.PROJECT_FIELDS),'the browser and the server disagree about project fields: '+str(_shared^set(q.PROJECT_FIELDS))
 print('PASS sequences pure')

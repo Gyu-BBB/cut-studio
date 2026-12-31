@@ -45,7 +45,7 @@ layers.advance('V','0:v');layers.place(0,clips[0],None,'0','0','1')
 assert layers.advance(None,'0:v')=='vlayer0x0'
 text=';'.join(s.graph)
 assert 'colorchannelmixer=aa=0.500000[layer0x0_fade]' in text and 'blend=all_mode=screen' in text and '[gbfrontlayer0x0]' in text
-s=stage();tl.merge(s,'below','front','t',[(0,3)]);assert s.graph==["[below][front]overlay=x=0:y=0:enable='gte(n,0)*lt(n,3)':eof_action=pass:repeatlast=0:format=auto[t_over]"]
+s=stage();tl.merge(s,'below','front','t',[(0,3)]);assert s.graph==["[below][front]overlay=x=0:y=0:enable='gte(t,-0.016666667)*lt(t,0.083333333)':eof_action=pass:repeatlast=0:format=auto[t_over]"]
 s=stage(transparent=True);tl.merge(s,'below','front','t',[(0,3)]);assert ':alpha=straight[t_over]' in s.graph[0]
 
 # Transitions stay inside the layer.  A partner on another layer is refused, not drawn wrongly.

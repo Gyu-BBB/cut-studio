@@ -50,7 +50,7 @@ test('source wiring explicitly protects native group state and old version',()=>
  assert.match(editor,/planSelection:\(p,ids,delta,maxFrame\)=>groups\.move/);
  assert.match(editor,/groupSaveRevision/);
  assert.match(server,/allow_clip_groups=False/);assert.match(server,/X-Cut-Group-Revision/);
- assert.match(server,/if d\.get\('version'\)!=clip_groups\.VERSION:raise ValueError\(clip_groups\.UNSUPPORTED\)/);
+ assert.match(server,/if d\.get\('version'\)!=clip_groups\.VERSION and sequences\.KEY not in d:raise ValueError\(clip_groups\.UNSUPPORTED\)/);
  assert.match(server,/if self\.path=='\/api\/clip-groups\/ordinary-copy'/);
 });
 
@@ -67,8 +67,9 @@ test('prepared delayed save and GET mock: same-ID reload is a different group sa
      json:(path,payload)=>{const d=deferred();pending.push({path,payload,token:null,...d});return d.promise;},
      api:(path,payload,headers)=>{const d=deferred();pending.push({path,payload:JSON.parse(payload),token:headers['X-Cut-Group-Revision'],...d});return d.promise;},
      stop(){},clearCurveAudition(){},releaseAll(){},renderAll(){},discardOwnDraft(){},cancelWheelZoom(){},
+     endDrag(){},features:{emit(){}},subclipText:ko=>ko,setTimeout,
      notify:m=>notices.push(m),alertError:e=>notices.push(e.message),groupNotice:()=> 'group-refused'});
-   vm.runInContext(`let zoomExtentAnchor=0,project={id:'same',version:2,clipGroups:[{id:'old'}],tracks:[]},projectGeneration=1,groupSaveRevision='a'.repeat(64),revision=5,dirty='edit',saving=false,past=[],future=[],capturedRevision=-1,selected=null,playhead=0,activeTrack=null; function changed(){revision++;}
+   vm.runInContext(`let zoomExtentAnchor=0,project={id:'same',version:2,clipGroups:[{id:'old'}],tracks:[]},projectGeneration=1,groupSaveRevision='a'.repeat(64),subclipSaveRevision=null,drag=null,revision=5,dirty='edit',saving=false,past=[],future=[],capturedRevision=-1,selected=null,playhead=0,activeTrack=null; function changed(){revision++;}
    ${block}
    globalThis.actions={save,loadProject,edit:()=>{project.clipGroups=[{id:'local'}];revision++;},state:()=>({project,groupSaveRevision,projectGeneration,revision,dirty,saving})};`,context);
    return {actions:context.actions,pending,notices};

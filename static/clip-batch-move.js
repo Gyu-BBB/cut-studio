@@ -269,7 +269,14 @@
     if(after.error)return after;
     const bad=problem(project,left,after,{maxFrame,edited});
     if(bad)return bad;
-    return editPlan({...cut,changes:startChanges(project,left,after)});
+    return editPlan({...cut,events,changes:startChanges(project,left,after)});
+  }
+  // The `ripple` steps of a plan for markers, in frames and from right to left. The lead clip's track
+  // decides, and a step counts only when clips behind it move.
+  function rippleSteps(project,{events=[],changes},trackId){
+    const at=new Map(layout(project).map(r=>[r.id,r.start]));
+    return events.filter(e=>e.lane===trackId&&changes.some(c=>c.patch.start!=null&&at.get(c.id)>=e.end))
+      .sort((a,b)=>b.start-a.start).map(e=>({at:e.end,delta:e.delta}));
   }
   const startChanges=(project,before,after)=>after.filter((r,i)=>r.start!==before[i].start)
     .map(r=>({id:r.id,patch:{start:r.start/project.fps}}));
@@ -452,7 +459,7 @@
     window.addEventListener('cutstudio:language',relabel);relabel();
   }
   const api=Object.freeze({plan,mount,layout,withLinks,joined,problem,follow,startChanges,editPlan,planMove,planKeeping,planDelete,
-    planRippleDelete,planDuplicate,apply,lengthBlock,sourceFrames,nearest,family,explain});
+    planRippleDelete,rippleSteps,planDuplicate,apply,lengthBlock,sourceFrames,nearest,family,explain});
   if(typeof window==='object')window.CutStudioClipBatchMove=api;
   if(typeof module==='object')module.exports=api;
 })();

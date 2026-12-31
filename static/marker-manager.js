@@ -104,8 +104,8 @@
   // Checks the edit form and returns the stored marker, or a [Korean, English] reason.
   function build({name,start,end,category,note,ripple},{fps,limit,known}){
     const title=line(name),memo=clean(note).trim();
-    if(!title||Array.from(title).length>80||/[\p{C}/\\:]/u.test(title))return {error:['이름은 80자까지, / \\ : 없이 입력하세요.','Use up to 80 characters without / \\ : in the name.']};
-    if(Array.from(memo).length>MAX_NOTE||/(?!\n)\p{C}/u.test(memo))return {error:['메모는 500자까지 입력하세요.','Use up to 500 characters in the memo.']};
+    if(!title||Array.from(title).length>80||/[\p{Cc}\p{Cs}/\\:]/u.test(title))return {error:['이름은 80자까지, / \\ : 없이 입력하세요.','Use up to 80 characters without / \\ : in the name.']};
+    if(Array.from(memo).length>MAX_NOTE||/(?!\n)[\p{Cc}\p{Cs}]/u.test(memo))return {error:['메모는 500자까지 입력하세요.','Use up to 500 characters in the memo.']};
     if(!Number.isInteger(start)||start<0||start>limit)return {error:['시작 시간을 확인하세요. 분:초:프레임으로 입력해요.','Check the start time. Use minutes:seconds:frames.']};
     if(end!==null&&(!Number.isInteger(end)||end<=start||end>limit))return {error:['끝 시간은 시작보다 뒤여야 해요.','The end has to be after the start.']};
     return {marker:{name:title,time:start/fps,...(end===null?{}:{end:end/fps}),...(known.includes(category)&&category!==known[0]?{category}:{}),...(memo?{note:memo}:{}),...(ripple?{ripple:true}:{})}};

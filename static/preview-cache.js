@@ -321,6 +321,8 @@
 
     F.addFilter('previewOverride',(value,view)=>{
       if(value||!settings.use||suspended.size||!host.project.clips.length)return value;
+      // A bypass or comparison is drawn live. Drawing the cached file first would also start its sound.
+      if(window.CutStudioPreviewBypass?.active()){player.rest();return value;}
       const signed=current(view.force||!view.playing||host.dragging),frame=Math.floor(view.time*signed.fps+1e-4),index=Math.floor(frame/signed.step);
       if(index>=signed.count){player.rest();return value;}
       const key=signed.key(index,settings.size),item=ready.has(key)?player.get(key):null,{in:first,out}=signed.segment(index);

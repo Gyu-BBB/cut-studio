@@ -221,7 +221,8 @@ def master_picture(app):
         if stage.region and not any(scope_filters.temporal(fx,app) for fx in effects):
             # Only the exported frames need the stack.  Their timestamps do not change.  A cached preview may
             # already have dropped frames in front, so the range is given in time and not in frame numbers.
-            first,last=(max(0,(at-.5)/stage.fps) for at in stage.region)
+            # One more frame stays at the end: overlay drops the last frame of a stream that a trim has closed.
+            first,last=max(0,stage.region[0]-.25)/stage.fps,(stage.region[1]+.75)/stage.fps
             graph.append(f'[{label}]trim=start={first:.9f}:end={last:.9f}[master_range]');source='master_range'
         done=scope_filters.apply(effects,source,local,app)
         # A key or a lens can clear pixels.  Lay the picture on the programme background again.

@@ -185,6 +185,13 @@ def test_groups_and_small_projects():
     refused(lambda:export([project('빈 작업',25,[{'id':'v1','name':'영상','type':'visual'}],[],[])]),'내보낼 클립이 없어요')
     words=project('자막만',25,[{'id':'cap','name':'자막','type':'visual','role':'caption'}],[{'id':'s1','trackId':'cap','kind':'text','text':'안녕','start':0,'duration':1,'fontSize':48,'color':'#ffffff'}],[])
     xml,_,captions=export([words]);assert len(captions)==1 and bring(xml)[0][0]['clips']==[]
+    back=project('거꾸로',25,[{'id':'v1','name':'영상','type':'visual'}],[{'id':'c1','trackId':'v1','kind':'video','assetId':'clipA','start':0,'duration':1.6,'sourceIn':1.2}],[SCENE])
+    for sound in (False,True):
+        back['clips'][0].update(reverseVideo=True,reverseAudio=sound);xml,_,_=kd.kdenlive_write.export([back],sources)
+        assert xml.count('kdenlive:audio_track')==(3 if sound else 0),'a reversed clip is silent unless its sound is reversed too'
+        document=kd.read(APP,{'xml':xml,'name':''})[0];losses=kd.Losses();ready={**SCENE,'reverseSource':{'version':1,'fps':25,'frames':500}}
+        clip=kd.kdenlive_read.Builder(document,document.sequences[0],{'s1':ready},losses,lambda:'n').project('거꾸로','p')['clips'][0]
+        assert (clip['reverseVideo'],clip['sourceIn'],clip['duration'],clip['volume'])==(True,1.2,1.6,1) and bool(losses.rows)==sound
     many=kd.Losses()
     for index in range(5000):many.add('effect','클립',label=(f'효과 {index}'*50,'x'))
     rows=many.report();assert len(rows)<=201 and sum(row['count'] for row in rows)==5000 and max(len(row['ko']) for row in rows)<120

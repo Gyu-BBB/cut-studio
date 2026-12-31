@@ -355,8 +355,7 @@
       scroller.scrollTop=host.limit(scroller.scrollTop,row.offsetTop+row.offsetHeight-scroller.clientHeight,row.offsetTop-ruler);
     }
     function reveal(id){
-      const c=clipOf(id);if(!c)return;
-      showSpan(c.trackId,c.start,c.duration);focused=id;focusAgain();
+      if(clipOf(id))host.revealClip(id);
     }
     // The next or previous clip on the active track; without a selection, seen from the playhead.
     function stepClip(direction){
@@ -375,7 +374,8 @@
       const ids=selection.ids(),plan=batch.planRippleDelete(host.project,{ids,maxFrame:maxFrame(),edited:edited()});
       if(plan.error){refuse(plan);return;}
       const at=Math.min(...ids.map(id=>clipOf(id).start)),n=ids.length;
-      if(!host.editClips(()=>{batch.apply(host.project,plan);host.releaseAll();},n>1?['클립 '+n+'개 리플 삭제','Ripple delete '+n+' clips']:['클립 리플 삭제','Ripple delete clip']))return;
+      const steps=batch.rippleSteps(host.project,plan,clipOf(host.selected)?.trackId);
+      if(!host.editClips(()=>{batch.apply(host.project,plan);for(const step of steps)F.emit('ripple',step);host.releaseAll();},n>1?['클립 '+n+'개 리플 삭제','Ripple delete '+n+' clips']:['클립 리플 삭제','Ripple delete clip']))return;
       host.select(null);host.setTime(Math.min(at,host.duration()));
       notify(text('클립 '+n+'개를 지우고 빈 구간을 닫았어요.','Deleted '+n+(n===1?' clip':' clips')+' and closed the gap.'));
     }

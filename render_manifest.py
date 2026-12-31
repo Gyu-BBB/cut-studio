@@ -29,6 +29,7 @@ from types import SimpleNamespace
 from zipfile import ZIP_STORED, ZipFile
 
 import output_profiles
+import video_effects_key
 
 FOLDER='render-queue'
 VERSION=1
@@ -263,7 +264,8 @@ class Queue:
     def media(self,project):
         """Size and time of every file the timeline uses, to notice a replaced source."""
         out={}
-        for aid in sorted({c['assetId'] for c in project.get('clips',[]) if type(c) is dict and type(c.get('assetId')) is str}):
+        mattes={fx.get('matteAsset') for fx in video_effects_key.mattes(project)}
+        for aid in sorted({c['assetId'] for c in project.get('clips',[]) if type(c) is dict and type(c.get('assetId')) is str}|{m for m in mattes if type(m) is str}):
             try:
                 facts=self.app.read_asset(aid)[1].stat();out[aid]=[facts.st_size,facts.st_mtime_ns]
             except (OSError,ValueError,KeyError):continue
@@ -537,11 +539,20 @@ class Queue:
         if self.media(project)!=job['media']:raise Issue('mediaChanged','대기열에 넣은 뒤 원본 미디어가 바뀌었거나 사라졌어요.')
         if job['conflict']=='skip' and (self.app.EXPORTS/job['name']).exists():
             job['notes']=['exists'];return 'skipped'
-        if 'profile' in job['settings']:source=self.render_profile(job,valid)
-        else:
-            source=self.render_builtin(job,project)
-            if source is None:return 'waiting'
-        self.finish(batch,job,source,valid);return 'complete'
+        self.inside.captions=[]
+        try:
+            if 'profile' in job['settings']:source=self.render_profile(job,valid)
+            else:
+                source=self.render_builtin(job,project)
+                if source is None:return 'waiting'
+            self.finish(batch,job,source,valid);return 'complete'
+        finally:self.beside({})
+
+    def beside(self,task):
+        """Hold the caption files a render saved under its working name; those of an earlier pass go away."""
+        for _,path in self.inside.captions:
+            with contextlib.suppress(OSError):path.unlink()
+        self.inside.captions=[(row['filename'][len(Path(task['filename']).stem):],self.app.EXPORTS/row['filename']) for row in task.get('companions',[])]
 
     def stage(self,job,name,percent=None):
         with self.lock:
@@ -584,7 +595,7 @@ class Queue:
             if message==BUSY:return None
             raise ValueError(message)
         task=self.follow(job,call.value['id'],0,97)
-        self.collect(job,call.value['id']);job['encoder']=[task.get('encoderCodec'),task.get('encoderPath')]
+        self.collect(job,call.value['id']);self.beside(task);job['encoder']=[task.get('encoderCodec'),task.get('encoderPath')]
         return self.app.EXPORTS/task['filename']
 
     def render_carrier(self,job,project,region,carrier,args,settings,low,high):
@@ -597,6 +608,7 @@ class Queue:
         app.POOL.submit(app.render,project,token,region,carrier,encoding_plan=plan,output_fps=rate,output_dimensions=size)
         try:task=self.follow(job,token,low,high)
         finally:self.collect(job,token)
+        self.beside(task)
         return app.EXPORTS/task['filename']
 
     def tool(self,job,args,seconds,low,high,stage):
@@ -691,13 +703,16 @@ class Queue:
         checksum=file_hash(source,halt);size=source.stat().st_size
         if halt():raise Cancelled
         self.stage(job,'publish',99);name=job['name'];old=None
-        if name is None:target=source
+        if name is None:target=source;self.inside.captions=[]
         else:
             old=self.owner(name) if job['conflict']=='replace' else None
             if job['conflict']=='skip' and (app.EXPORTS/name).exists():
                 source.unlink();raise Issue('conflict','렌더하는 동안 같은 이름의 파일이 생겨 저장하지 않았어요.')
             target=place(source,app.EXPORTS,name,replace=old is not None)
             if target.name!=name:job['notes'].append('replaceRefused' if job['conflict']=='replace' else 'renamed')
+            captions,self.inside.captions=self.inside.captions,[]
+            for ending,path in captions:       # Players find captions by the name of the video.
+                with contextlib.suppress(OSError,Issue):place(path,app.EXPORTS,target.stem+ending,replace=old is not None)
         with self.lock:
             if old is not None and old['id']!=job['id']:
                 owner,_=self.find(old['id']);old['output']['replacedBy']=job['id'];self.save(owner)

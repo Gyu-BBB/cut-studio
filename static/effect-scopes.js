@@ -44,12 +44,20 @@
     if(stack)all[id]=stack;else delete all[id];
     if(Object.keys(all).length)project.binEffects=all;else delete project.binEffects;
   }
-  /** Keeps binEffects in step with the media bin. */
+  /** Hands everything that is stored about a source to its replacement, or drops it when `to` is null. */
   function moveSource(project,from,to){
     const stack=project.binEffects?.[from];
-    if(!stack)return;
-    store(project,'source',from,null);
-    if(to&&!project.binEffects?.[to])store(project,'source',to,stack);
+    if(stack){
+      store(project,'source',from,null);
+      if(to&&!project.binEffects?.[to])store(project,'source',to,stack);
+    }
+    for(const table of [project.binMetadata?.items,project.sourceMarkers])if(table&&Object.hasOwn(table,from)){
+      if(to)table[to]??=table[from];
+      delete table[from];
+    }
+    for(const key of ['binSubclips','trackPaths'])if(project[key])
+      project[key]=project[key].flatMap(row=>row.assetId!==from?[row]:to?[{...row,assetId:to}]:[]);
+    for(const key of ['binSubclips','trackPaths','sourceMarkers'])if(project[key]&&!Object.keys(project[key]).length)delete project[key];
   }
   const members=(project,scope,id)=>{
     if(scope==='track'){const t=project.tracks.find(x=>x.id===id);return {picture:t?.type==='visual',sound:!!t};}
@@ -138,9 +146,17 @@
     }
 
     // -- Picture ----------------------------------------------------------------
+    let draft=null;               // {scope, id, index, nodes}: curve shown while a node is being moved
+    const about=(note,name,id)=>note?.scope===name&&(note.id??null)===(id??null);
     const shown=(name,id,stack,snap)=>{
       if(!stack||stack.enabled===false||!stack.effects?.length)return [];
-      return Bypass.keep(name,id,stack.effects,snap).filter(f=>Fx.effective(f));
+      let {effects}=stack;
+      if(!snap&&about(draft,name,id))effects=effects.map((f,i)=>i===draft.index&&f.type==='toneCurves'?{...f,nodes:draft.nodes}:f);
+      if(about(snap?.upTo,name,id))effects=effects.slice(0,snap.upTo.index);
+      effects=Bypass.keep(name,id,effects,snap).filter(f=>Fx.effective(f));
+      // Half of a mask pair is ignored, as in a clip. Otherwise it would meet the other half in the next stack.
+      const {ignored}=window.CutStudioKeyEffects?.pairing(effects)??{ignored:[]};
+      return ignored.length?effects.filter((_,i)=>!ignored.includes(i)):effects;
     };
     const surface=()=>{const c=document.createElement('canvas');return {canvas:c,ctx:c.getContext('2d')};};
     const layer=surface(),scratch=surface();
@@ -180,7 +196,7 @@
       function finish(){
         if(!current)return;
         const {effects,group}=current;current=null;
-        const out=filtered(layer.canvas,width,height,width/host.project.width,effects,time,snap);
+        const out=filtered(layer.canvas,width,height,host.project.width/width,effects,time,snap);
         if(!out&&hides(effects))return;
         // The layer has the pixels of the monitor canvas, which may be smaller than the project.
         draw.save();draw.setTransform(1,0,0,1,0,0);if(group.mode!=='normal')draw.globalCompositeOperation=group.mode;
@@ -203,7 +219,7 @@
       if(snap?.trackId)return;
       const effects=shown('master',null,host.project.masterEffects,snap);
       if(!effects.length)return;
-      const {width,height}=canvas,out=filtered(canvas,width,height,width/host.project.width,effects,time,snap);
+      const {width,height}=canvas,out=filtered(canvas,width,height,host.project.width/width,effects,time,snap);
       if(!out&&!hides(effects))return;
       const copy=out?sized(scratch,out.width,out.height):null;copy?.ctx.drawImage(out,0,0);
       draw.save();draw.setTransform(1,0,0,1,0,0);draw.globalAlpha=1;draw.globalCompositeOperation='source-over';
@@ -222,6 +238,35 @@
         window.CutStudioAudioFX?.apply(host.audioContext,bus,id==null?heard('master',null,host.project.masterEffects):heard('track',id,track?.trackEffects));
       }
     });
+
+    // -- Colour tools: curve, matrix, selection and balance editors, as in the effect list of a clip ----
+    /** The picture that reaches effect `index` of a stack at the playhead, as reduced RGBA pixels. */
+    function pictureOf(target,index){
+      const {project,playhead:time}=host,small=surface(),wait=host.text('화면을 아직 읽는 중이에요. 잠시 뒤 다시 누르세요.','The picture is still loading. Try again in a moment.');
+      const players={get(id){const c=project.clips.find(x=>x.id===id);return c&&c.kind!=='text'?host.sourceMedia(c):null;}};
+      small.canvas.width=256;small.canvas.height=Math.max(2,Math.round(256*project.height/project.width));
+      if(target.scope!=='source'){
+        if(!host.composite(small.ctx,time,players,{upTo:{...target,index},...(target.scope==='track'?{trackId:target.id}:{})}))return {error:wait};
+      }else{
+        const clip=project.clips.find(c=>c.assetId===target.id&&c.kind!=='audio'&&time>=c.start-1e-6&&time<c.start+c.duration-1e-6);
+        if(!clip)return {error:host.text('재생 헤드를 이 소스를 쓰는 클립 위로 옮긴 뒤 다시 누르세요.','Move the playhead onto a clip of this source and try again.')};
+        const media=players.get(clip.id),width=media?.naturalWidth||media?.videoWidth,height=media?.naturalHeight||media?.videoHeight;
+        if(!width||media.seeking||media instanceof HTMLVideoElement&&media.readyState<2)return {error:wait};
+        const earlier=stackOf(project,'source',target.id).effects.slice(0,index).filter(f=>Fx.effective(f));
+        const out=earlier.length?filtered(media,width,height,Math.min(project.width/width,project.height/height)*clip.scale,earlier,time-clip.start,{}):media;
+        if(!out)return {error:wait};
+        small.ctx.drawImage(out,0,0,small.canvas.width,small.canvas.height);
+      }
+      return {data:small.ctx.getImageData(0,0,small.canvas.width,small.canvas.height).data};
+    }
+    function colorTools(root,target,effects){
+      window.CutStudioColorTools?.enhance(root,effects,{id:target.scope+':'+(target.id??''),picture:index=>pictureOf(target,index),
+        preview(index,nodes){draft=nodes&&{...target,index,nodes};host.redraw();},
+        write(index,change,label){
+          const now=stackOf(host.project,target.scope,target.id)?.effects;
+          return now?.[index]?.type===effects[index].type&&edit(target,{effects:now.map((f,i)=>i===index?change(f):f)},label);
+        }});
+    }
 
     // -- Panel ------------------------------------------------------------------
     const {node,button,field,input,actions}=F.ui;
@@ -248,8 +293,9 @@
       }
       return row;
     }
+    // The list of the previous turn goes first: other modules look for the effect rows of the clip.
+    F.on('inspector',({root})=>{root.querySelector('#fx-scopes')?.remove();draft=null;},1);
     F.on('inspector',({root})=>{
-      root.querySelector('#fx-scopes')?.remove();
       const target=targetOf(scope),stack=stackOf(host.project,scope,target.id),panel=node('section','fx-scopes');panel.id='fx-scopes';
       const heading=node('h3',null,host.text('효과 적용 위치','Effect scope')),tabs=node('div','fx-scope-tabs');
       tabs.setAttribute('role','group');tabs.setAttribute('aria-label',heading.textContent);
@@ -270,6 +316,7 @@
         // The vignette of a clip has narrow limits because it is copied from other editors. A finished layer has none.
         const asset={type:'image',name:'layer.png',sourceColor:{}},view={id:target.id??'master',kind:'image',effects:stack?.effects??[],audioFX:stack?.audioFX};
         if(can.picture)Fx.render(panel,view,update,host.project.fps,scope==='source'?null:asset,null,'scope-fx');
+        if(can.picture&&stack?.effects?.length)colorTools(panel,target,stack.effects);
         if(can.sound)window.CutStudioAudioFX?.mount(panel,update)?.render(view,false);
         panel.append(bypassRow(target,stack));
       }

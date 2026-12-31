@@ -286,7 +286,7 @@
     scope.getContext('2d').putImageData(new ImageData(picture.data,picture.width,picture.height),0,0);
     draw.drawImage(input,0,0);draw.globalAlpha=effect.opacity/100;draw.drawImage(scope,x,y,w,h);
     if(effect.grid){
-      const vector=effect.scope==='vectorscope',line=Math.max(1,context.scale);
+      const vector=effect.scope==='vectorscope',line=1; // One layer pixel, as in the export.
       draw.fillStyle='rgba(255,255,255,.25)';
       for(let i=0;i<(vector?2:4);i++)draw.fillRect(x,y+h*i/(vector?2:4),w,line);
       for(let i=0;i<(vector?2:1);i++)draw.fillRect(x+w*i/2,y,line,h);

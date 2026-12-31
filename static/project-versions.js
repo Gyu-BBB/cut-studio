@@ -61,7 +61,7 @@
     const store=(key,value)=>{try{localStorage.setItem(key,value);return true;}catch{return false;}};
     const when=ms=>new Date(ms).toLocaleString(host.locale(),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const short=ms=>new Date(ms).toLocaleTimeString(host.locale(),{hour:'2-digit',minute:'2-digit',hour12:false});
-    const reason=message=>/^(Failed to fetch|Load failed|NetworkError)/.test(message||'')?text('편집 서버에 연결하지 못했어요. 앱이 실행 중인지 확인하세요.','Could not reach the editing server. Check that the app is running.'):message;
+    const reason=message=>/^(Failed to fetch|Load failed|NetworkError)/.test(message||'')?text('편집 서버에 연결하지 못했어요. 앱이 실행 중인지 확인하세요.','Could not reach the editing server. Check that the app is running.'):window.CutStudioLocale.error(message||'');
     style('project-versions',`
 #save-state{border:1px solid transparent;border-radius:5px;background:transparent;color:var(--muted);font-size:10px;padding:1px 6px;white-space:nowrap;flex:0 0 auto}
 #save-state:hover{background:#232631;border-color:#454957}
@@ -251,7 +251,7 @@
       try{await host.json('/api/x/versions/delete',{project:chosen,version:row.id});await load();versions.say(text('버전을 삭제했어요.','Version deleted.'));}
       catch(e){versions.say(reason(e.message),true);}
     }
-    const versions=dialog({id:'versions-dialog',ko:'버전 기록',en:'Version history',wide:true,onClose(){request++;chosen=null;info=null;comparing=null;},build(body){
+    const versions=dialog({id:'versions-dialog',ko:'버전 기록',en:'Version history',wide:true,onClose(){if(versions.isOpen)return;request++;chosen=null;info=null;comparing=null;},build(body){
       if(!info){body.append(node('p',null,text('버전 기록을 읽는 중이에요…','Reading the history…')));return;}
       const current=host.project.id,names=new Map(info.known.map(p=>[p.project,p]));
       const options=[[current,text('지금 프로젝트: ','This project: ')+host.project.name],...info.known.filter(p=>p.project!==current)

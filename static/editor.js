@@ -601,6 +601,8 @@
     selected=id; const c=project.clips.find(x=>x.id===id); if(c) activeTrack=c.trackId;
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
     const selectedGroup=new Set(selectedIds(id));
+    // Long timelines draw only the clips near the view, but a selected clip always has a node.
+    if([...selectedGroup].some(chosen=>!clipNodes.has(chosen)))refreshClipWindow();
     for(const node of document.querySelectorAll('.tl-clip')){
       node.classList.toggle('is-selected',selectedGroup.has(node.dataset.clipId));
       node.setAttribute('aria-pressed',String(selectedGroup.has(node.dataset.clipId)));
@@ -1001,6 +1003,7 @@
     if(retimed(c)){retimeBlocked();return;}
     if(c.stabilization){preserveStabilization();return;}
     if(blockFrameMask(c)){warnFrameMask();return;}
+    if(project.clips.length>=180){notify('클립은 최대 180개까지 사용할 수 있어요.',true);return;}
     const fps=project.fps, edit=window.CutStudioRangeEdit?.splitGeometry(c,at??frameCount(playhead),fps);
     if(!edit){notify(id===null?'클립을 고르고 재생 위치를 클립 안에 놓으세요.':locale()==='en-US'?'Press inside a clip to split it. Both parts need at least one frame.':'클립 안쪽을 눌러 나누세요. 양쪽에 한 프레임 이상 남아야 해요.',true);return;}
     mutate(()=>{
@@ -1032,6 +1035,7 @@
   }
   function addText(){
     let t=defaultFor('text'); if(!t){notify('텍스트는 영상 트랙에 추가할 수 있어요. 영상 트랙을 먼저 만드세요.',true);return;}
+    if(project.clips.length>=180){notify('클립은 최대 180개까지 사용할 수 있어요.',true);return;}
     mutate(()=>{const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,kind:'text',start:playhead,duration:3,text:tr('새 제목'),fontSize:94,color:'#ffffff'});project.clips.push(c);selected=c.id;activeTrack=t.id;},['제목 추가','Add title']);
     notify('오른쪽 속성에서 제목을 편집할 수 있어요.');
   }
@@ -1042,6 +1046,7 @@
     if(t.locked){notify('잠긴 트랙의 클립은 편집할 수 없어요.',true);return;}
     if(!matchTrack(t,a.type)){notify('영상·이미지와 오디오는 각각 맞는 트랙에 놓으세요.',true);return;}
     if(t.role==='caption'){notify(window.CutStudioDragUx.word(window.CutStudioDragUx.LANE_ERRORS.media),true);return;}
+    if(project.clips.length>=180){notify('클립은 최대 180개까지 사용할 수 있어요.',true);return;}
     mutate(()=>{
       const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,assetId:id,kind:a.type,start:time,sourceIn:range?.start??0,duration:range?.duration??(a.type==='image'?4:a.duration)});
       project.clips.push(c);selected=c.id;activeTrack=t.id;
@@ -2366,6 +2371,9 @@
         if(ok&&!error&&project.clipGroups?.length&&!groups.valid(project))error=groupNotice();
         const edited=ok&&!error&&(c.start!==before.start||c.duration!==before.duration||c.trackId!==before.trackId||c.sourceIn!==before.sourceIn);
         if(edited){
+          // Before the step is stored, so that markers which follow ripple edits belong to it.
+          const grown=frameCount(c.duration)-was.length,head=mode==='start'?was.start+Math.max(0,-grown):was.start+was.length;
+          if(ripple&&grown&&others.some(([x,start])=>x.start!==start))features.emit('ripple',{at:head,delta:grown});
           remember(undoState,mate?['영상·오디오 함께 이동','Move linked clips']:ripple?['리플 트림','Ripple trim']:mode==='move'?['클립 이동','Move clip']:['클립 길이 조절','Trim clip']);
           activeTrack=c.trackId;notify(mate?'영상·오디오를 함께 이동했어요.':ripple?'리플 트리밍으로 뒤 클립을 함께 이동했어요.':mode==='move'?'클립을 이동했어요.':'클립 길이를 바꿨어요.');
         }else restoreClips();
@@ -2800,8 +2808,8 @@
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
     else{draw.fillStyle='#000';draw.fillRect(0,0,viewCanvas.width,viewCanvas.height);}
-    // Clip geometry always uses project pixels; only the live monitor may be a reduced canvas.
-    const sceneW=snap?viewCanvas.width:project.width,sceneH=snap?viewCanvas.height:project.height,reduction=viewCanvas.width/sceneW;
+    // Clip geometry always uses project pixels; the live monitor and small captures use a reduced canvas.
+    const sceneW=project.width,sceneH=project.height,reduction=viewCanvas.width/sceneW;
     const effectLimit=reduction<1?Math.min(1280,Math.max(viewCanvas.width,viewCanvas.height)):1280;
     draw.save();if(reduction!==1)draw.scale(reduction,viewCanvas.height/sceneH);
     const crossfades=snap?null:window.CutStudioAudioCrossfade?.intervals(trScene);

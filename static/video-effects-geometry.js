@@ -625,8 +625,8 @@ vec4 effect(vec2 p){
       return effects.map((f,i)=>i===drag.row.index?{...f,...drag.patch}:f);
     },300);
     inspector.addEventListener('focusin',ev=>{
-      const field=ev.target.closest('.fx-row');
-      if(field)chosen={clip:host.selected,index:[...inspector.querySelectorAll('.fx-row')].indexOf(field)};
+      const field=ev.target.closest('#fx-stack .fx-row');
+      if(field)chosen={clip:host.selected,index:[...inspector.querySelectorAll('#fx-stack .fx-row')].indexOf(field)};
     });
     F.on('inspector',({clip})=>{
       [...inspector.querySelectorAll('.fx-row')].forEach((field,i)=>{

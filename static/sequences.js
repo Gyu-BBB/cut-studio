@@ -4,8 +4,11 @@
 // sequences.py renders; the server alone decides which file belongs to the present content.
 (() => {
   'use strict';
-  const SHARED=new Set(['id','name','assets','mediaBin','projectMetadata','subclips','captionStyles','sequences']);
+  // What belongs to the whole project; the same list as PROJECT_FIELDS in sequences.py.
+  const SHARED=new Set(['id','name','assets','mediaBin','projectMetadata','subclips','captionStyles','trackPaths','sourceMarkers','markerCategories','sequences']);
   const SILENT=new Set(['markers','exportRange','projectNotes','edlExchange','aafTimecode','aafReferenceBinding']);
+  // The shared fields that change the picture or the sound of a sequence.
+  const LOOKS=['binEffects','captionStyles'];
   const MAX_SEQUENCES=24,MAX_BYTES=2*1024*1024-32768,MAX_CLIPS=180,MAX_TRACKS=16,FIRST='main';
   const PLAIN_TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioSolo','editOff','insertTarget']);
   // What project format 3 (referenced subclips) cannot hold; the same list as clip_groups.raw_scope.
@@ -86,7 +89,7 @@
   // Fingerprint of what a sequence shows, through all of its nested sequences. Only used to notice
   // a change in this window; the key of the rendered file is computed by the server.
   function prints(p){
-    const done=new Map(),effects=Object.entries(p).filter(([k])=>k.startsWith('bin'));
+    const done=new Map(),effects=LOOKS.map(k=>[k,p[k]]);
     function visit(id,path=[]){
       if(done.has(id))return done.get(id);
       if(path.includes(id))return 'cycle';
@@ -187,6 +190,7 @@
       p.assets=p.assets.filter(a=>a.id!==old);
       const bin=p.mediaBin?.assignments;
       if(bin&&Object.hasOwn(bin,old)){bin[next]??=bin[old];delete bin[old];}
+      globalThis.CutStudioEffectScopes?.moveSource(p,old,next);
     }
     return {changed,shortened};
   }
@@ -329,7 +333,7 @@
         const q=host.project,used=usedAssets(q),gone=q.assets.filter(a=>a.sequenceId===id&&!used.has(a.id));
         q.sequences.list=q.sequences.list.filter(r=>r.id!==id);
         q.assets=q.assets.filter(a=>!gone.includes(a));
-        for(const a of gone)delete q.mediaBin?.assignments?.[a.id];
+        for(const a of gone){delete q.mediaBin?.assignments?.[a.id];window.CutStudioEffectScopes?.moveSource(q,a.id,null);}
       },['시퀀스 삭제','Delete sequence']);
       host.notify(t('시퀀스를 지웠어요. 실행 취소로 되돌릴 수 있어요.','Deleted the sequence. Undo brings it back.'));
     }

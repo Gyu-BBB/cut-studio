@@ -64,7 +64,7 @@
       if(lengthOf(r)!==lengthOf(rows[i]))patch.duration=lengthOf(r)/project.fps;
       return Object.keys(patch).length?[{id:r.id,patch}]:[];
     });
-    return batch.editPlan({changes,report});
+    return batch.editPlan({changes,report,events});
   }
 
   if(typeof module==='object'&&module.exports){module.exports=Object.freeze({planLengths});return;}
@@ -144,7 +144,8 @@
       const result=plan(),n=result.report.filter(r=>r.to!==r.from).length;
       if(result.error)return false;
       const label=['클립 '+n+'개 길이 변경','Change length of '+n+(n===1?' clip':' clips')];
-      if(!host.editClips(()=>{batch.apply(host.project,result);host.releaseAll();},label))return false;
+      const steps=batch.rippleSteps(host.project,result,clipOf(host.selected)?.trackId);
+      if(!host.editClips(()=>{batch.apply(host.project,result);for(const step of steps)F.emit('ripple',step);host.releaseAll();},label))return false;
       notify(text('클립 '+n+'개의 길이를 바꿨어요.','Changed the length of '+n+(n===1?' clip.':' clips.')));
       return true;
     }

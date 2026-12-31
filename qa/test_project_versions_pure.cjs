@@ -32,7 +32,7 @@ async function run(delay,fail){
   const context=vm.createContext({calls,events,setTimeout:(fn,ms)=>{timers.push([fn,ms]);return timers.length;},clearTimeout(){},clone:x=>JSON.parse(JSON.stringify(x)),
     json:async(route)=>{calls.push(route);if(fail)throw Error('disk full');return {};},notify:(m,e)=>events.push([m,e]),translateError:x=>x,
     dirtyGuard:{transition:()=>({dirty:true})},features:{filter:(n,v)=>delay===undefined?v:delay,emit:(n,d)=>events.push([n,d.state,d.message])}});
-  vm.runInContext(`let project={id:'p'},dirty=false,revision=0,capturedRevision=-1,draftTimer=null,draftQueue=Promise.resolve();const recoveryWriter='w';
+  vm.runInContext(`let project={id:'p'},dirty=false,revision=0,capturedRevision=-1,draftTimer=null,draftQueue=Promise.resolve();const recoveryWriter='w',drag=null;
     ${core} globalThis.api={changed,flushDraft,done:()=>draftQueue};`,context);
   context.api.changed();const ms=timers[0]?.[1];if(timers[0])timers[0][0]();context.api.flushDraft();await context.api.done();
   return {ms,calls,events};

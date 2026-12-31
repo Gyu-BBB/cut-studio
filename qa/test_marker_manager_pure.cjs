@@ -74,5 +74,5 @@ assert.equal(M.categories({},true)[1].name,'Review');assert.equal(M.categoryOf(M
 
 // The timeline names inserted and removed material inside the edit, so one undo restores clips and markers.
 const editor=fs.readFileSync(path.join(root,'static/editor.js'),'utf8');
-assert.equal(editor.split("features.emit('ripple'").length-1,3);
+assert.equal(editor.split("features.emit('ripple'").length-1,4);
 console.log('PASS markers: ripple mode, source markers on 2 uses and retimed clips, search, exact seek, edit form');

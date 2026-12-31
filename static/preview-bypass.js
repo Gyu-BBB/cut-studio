@@ -96,7 +96,8 @@
     });
     // A rendered cache already contains the effects, so it cannot show a bypass.
     F.addFilter('previewOverride',value=>active()?false:value,10000);
-    F.addFilter('clipEffects',(effects,clip,{snap})=>visible(state,'clip',clip.id,effects,snap),10000);
+    // Before the pairing of mask effects (900), so that a bypassed half does not leave the other half alone.
+    F.addFilter('clipEffects',(effects,clip,{snap})=>visible(state,'clip',clip.id,effects,snap),800);
     F.addFilter('clipAudio',(raw,clip)=>state.all||state.off.has(key('clip',clip.id))?null:raw);
     F.on('loaded',()=>{state.all=false;state.off.clear();if(state.split!=null)toggleSplit();else labels();});
     F.ui.onLanguage(labels);labels();

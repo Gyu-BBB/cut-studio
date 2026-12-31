@@ -27,7 +27,7 @@ test('static served registration, full stale checks and one project mutation; no
  assert.ok(source.includes('getProject()===session.p&&getRevision()===session.rev&&!busy()&&JSON.stringify(session.p)===session.snapshot'));
  assert.ok(source.includes('JSON.stringify(result.removed)!==approved.rows'));
  assert.ok(!source.includes('fetch('));
- assert.ok(editor.includes("commit:result=>mutate(()=>Object.assign(project,result.fields),['미사용 미디어 등록 제거','Remove unused media'])"));
+ assert.ok(/commit:result=>mutate\(\(\)=>\{[^]{0,200}Object\.assign\(project,result\.fields\);[^]{0,400}\},\['미사용 미디어 등록 제거','Remove unused media'\]\)/.test(editor));
 });
 
 test('projects with features: every asset that a feature names stays, only bin data of removed assets goes',()=>{
@@ -43,3 +43,12 @@ test('projects with features: every asset that a feature names stays, only bin d
  const plain=fixture(),direct=removal(plain,['a3','a9']);assert.deepEqual(Object.keys(direct.fields).sort(),['assets','mediaBin']);assert.equal(survey(plain).used,3);
  for(const broken of [null,{},{assets:[],clips:[{assetId:'gone'}]},{assets:[{id:'a',name:'a'},{id:'a',name:'b'}],clips:[]}])assert.equal(survey(broken).error,'scope');
 });
+// Media that only serves as a matte in the effects of a source, a track or the programme stays.
+{
+  const assert=require('node:assert/strict'),{survey}=require('../static/unused-bin-assets.js');
+  const asset=id=>({id,name:id,type:'image',duration:5,width:64,height:64,hasAudio:false,url:'/media/'+id});
+  const stack={effects:[{type:'assetMatte',enabled:true,matteAsset:'matte'}]},track={id:'t',name:'t',type:'visual',muted:false};
+  const base={version:1,id:'p',name:'p',width:1280,height:720,fps:30,tracks:[track],assets:['one','matte','spare'].map(asset),clips:[],markers:[],exportRange:{}};
+  for(const extra of [{masterEffects:stack},{tracks:[{...track,trackEffects:stack}]},{binEffects:{one:stack}}])
+    assert.deepEqual(survey({...base,...extra}).rows.map(r=>r.id),['one','spare']);
+}

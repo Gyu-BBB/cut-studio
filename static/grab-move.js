@@ -114,7 +114,10 @@
     function write(s,plan){
       const n=s.moving.size,ko=n>1?'클립 '+n+'개 이동':'클립 이동',en=n>1?'Move '+n+' clips':'Move clip';
       const name={move:[ko,en],start:['시작점 트림','Trim start'],end:['끝점 트림','Trim end']}[s.mode];
-      if(!host.editClips(()=>{batch.apply(host.project,plan);host.releaseAll();},name))return;
+      // Markers that follow ripple edits move in the same undo step, when later clips moved.
+      const own=rowsOf(new Set([s.lead]))[0],next=plan.rows.find(r=>r.id===s.lead),grown=next?next.end-next.start-own.end+own.start:0;
+      const ripple=s.ripple&&grown&&plan.changes.some(c=>c.id!==s.lead)?{at:s.mode==='start'?own.start+Math.max(0,-grown):own.end,delta:grown}:null;
+      if(!host.editClips(()=>{batch.apply(host.project,plan);if(ripple)F.emit('ripple',ripple);host.releaseAll();},name))return;
       host.select(host.selected,true,true);
       notify(s.mode!=='move'?text('클립 길이를 바꿨어요.','Clip length changed.'):n>1?text('클립 '+n+'개를 함께 이동했어요.','Moved '+n+' clips together.'):text('클립을 이동했어요.','Clip moved.'));
     }
@@ -212,8 +215,8 @@
     }
     function toSnapPoint(direction){
       const {mode,lead,moving,delta,limits:[low,high]}=session,row=rowsOf(new Set([lead]))[0];
-      const others=host.project.clips.filter(c=>!moving.has(c.id));
-      const points=snap.candidates(others,host.playhead).map(p=>host.frameCount(p.position));
+      const p=host.project,points=snap.targets({clips:p.clips,tracks:p.tracks,markers:p.markers,range:p.exportRange,playhead:host.playhead,
+        exclude:[...moving],kinds:window.CutStudioDragUx.snapKinds()}).map(row=>host.frameCount(row.position));
       const edges={move:[row.start,row.end],start:[row.start],end:[row.end]}[mode].map(edge=>edge+delta);
       const step=nextSnap(points,edges,direction,[low-delta,high-delta]);
       if(step===null)update({stopped:true});else update({delta:delta+step,stopped:false});
@@ -289,9 +292,7 @@
       function snapped(seconds,bypass){
         if(seconds<0)return host.frameCount(seconds);
         if(session.moving.size===1)return host.frameCount(host.snapTo(seconds,id,bypass));
-        const on=host.$('timeline-snap')?.getAttribute('aria-pressed')==='true';
-        const others=host.project.clips.filter(c=>!session.moving.has(c.id));
-        return snap.plan(seconds,host.project.fps,host.zoom,on,bypass,snap.candidates(others,host.playhead)).frame;
+        return host.snapPlan(seconds,{exclude:[...session.moving],bypass}).frame;
       }
       function follow(e){
         last=e;

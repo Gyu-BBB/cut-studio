@@ -42,13 +42,14 @@
       next.clips=project.clips.map(c=>chosen.has(c.id)?remap(c,oldId,asset.id):c);
       if(Array.isArray(project.clipGroups))next.clipGroups=project.clipGroups.map(g=>({...g,members:g.members.map(m=>chosen.has(m.clipId)?remap(m,oldId,asset.id):m)}));
     }else for(const [key,value] of Object.entries(project)){
-      if(SCALARS.has(key)||key==='assets'||known&&(BIN.test(key)||key.startsWith('bin')))continue;
+      if(SCALARS.has(key)||key==='assets'||known&&(BIN.test(key)||key.startsWith('bin')||key==='sourceMarkers'))continue;
       next[key]=remap(value,oldId,asset.id);
     }
     if(known)return next;
     // A new file takes the place of the old one in the bin; for one clip it is added beside it.
     next.assets=project.assets.flatMap(a=>a.id!==oldId?[a]:clipIds?[a,asset]:[asset]);
     const folder=project.mediaBin?.assignments?.[oldId];
+    if(clipIds&&project.binEffects?.[oldId])next.binEffects={...project.binEffects,[asset.id]:project.binEffects[oldId]};
     if(clipIds&&folder)next.mediaBin={...project.mediaBin,assignments:{...project.mediaBin.assignments,[asset.id]:folder}};
     return next;
   }
@@ -247,6 +248,9 @@
         body.append(list);
       }else{
         body.append(node('p',null,T(result.clips+'개 클립의 소스를 바꿔요. 효과·위치·자르기 등 클립 설정은 그대로예요.','Changes the source of '+result.clips+' clips. Effects, position, trims and other clip settings stay.')));
+        // Source effects belong to a file.  A file that is already in the bin keeps its own.
+        if(project().binEffects?.[old.id]&&project().assets.some(a=>a.id===open.asset.id))
+          body.append(node('p',null,T('‘'+old.name+'’에 넣은 소스 효과는 옮겨지지 않아요. 새 파일의 소스 효과가 적용돼요.','Source effects of “'+old.name+'” do not move. The source effects of the new file apply.')));
         if(result.changes.length){
           const list=node('ul');
           for(const c of result.changes)list.append(node('li',null,label(c.clipId)+' · '+T(c.before+' → '+c.after+'프레임',c.before+' → '+c.after+' frames')));
