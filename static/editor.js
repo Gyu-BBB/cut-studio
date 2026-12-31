@@ -3799,7 +3799,7 @@
     return tr(({packaging:'PNG 묶는 중 {0}%',audioPackaging:'스템 ZIP 묶는 중 {0}%',programLoudness:'프로그램 음량 측정 중…',loudnessMeasure:'내보낸 음량 측정 중…',loudnessApply:'내보낸 음량 조정 중…',loudnessVerify:'최종 음량 확인 중…'})[job.phase]??'렌더링 {0}%',job.percent);
   }
   function renderQueueRows(){
-    const list=$('render-queue-list'), count=renderQueue.jobs.filter(window.CutStudioRenderQueue.active).length;
+    const list=$('render-queue-list'), count=features.filter('renderJobCount',renderQueue.jobs.filter(window.CutStudioRenderQueue.active).length);
     $('render-queue-open').textContent=tr('렌더 작업')+' ('+count+')';
     $('render-queue-heading').textContent=tr('렌더 작업');
     $('render-queue-note').textContent=tr('현재 페이지에서 시작한 작업만 보여요. 최대 두 작업, 새로고침 또는 앱 종료 시 목록이 사라져요.');
@@ -3818,6 +3818,7 @@
         row={li,title,status,bar,cancel,resume,forget,download};renderRows.set(job,row);
       }
       row.title.textContent='#'+job.serial+' · '+job.name+' · '+tr('편집 시점 {0}',job.revision)+' · '+tr(job.measuring?'음량 측정':job.fmt.full??job.fmt.download)+' · '+tr(job.range?'선택 구간':'전체 타임라인')+(job.range?' '+job.rangeLabel:'');
+      row.li.dataset.job=job.id??'';row.li.hidden=features.filter('renderRowHidden',false,job);
       row.status.textContent=queueStatus(job);row.bar.value=job.percent;row.bar.setAttribute('aria-label',tr('렌더 작업')+' #'+job.serial);
       row.cancel.textContent=tr('내보내기 취소');row.cancel.hidden=!job.id||!window.CutStudioRenderQueue.active(job);row.cancel.disabled=!renderQueue.canCancel(job);
       row.resume.textContent=tr('상태 다시 확인');row.resume.hidden=!job.paused||!job.id||!window.CutStudioRenderQueue.active(job);row.resume.disabled=job.polling||job.cancelling;
@@ -3863,7 +3864,7 @@
     return summary+(routing?' · '+tr(routing):'')+(note?' · '+tr(note):'');
   }
   async function exportProject(range=false,override=null,measureProgram=false,measureTrack=null) {
-    if(exporting)return;
+    if(exporting&&!features.filter('queueExport',false))return;
     const measuring=measureProgram||measureTrack!==null;
     if(project.version===2&&(!groups||!groups.renderSupported(override??exportFormat,measuring))){notify(locale()==='en-US'?'Save an ordinary project copy for this export format or measurement.':'이 출력 형식 또는 측정은 일반 프로젝트 사본을 저장한 뒤 사용하세요.',true);return;}
     if(range===true&&!rangeOk()){notify('시작과 끝은 타임라인 안에 있고 시작이 끝보다 빨라야 해요.',true);return;}
@@ -3883,6 +3884,7 @@
         loudnessPeak:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessPeak):null
       };
     const request=features.filter('exportPayload',payload,{range:range===true,format:selectedFormat,measuring});
+    if(features.filter('queueExport',false,request,{range:range===true,format:selectedFormat,measuring}))return;
     const entry=renderQueue.start(range===true?'/api/render-range':'/api/render',request,{
       name:String(project.name??'').slice(0,80),revision,range:range===true,measuring,selectedFormat,fmt,
       rangeLabel:range===true?timecode(project.exportRange.in)+'–'+timecode(project.exportRange.out):''

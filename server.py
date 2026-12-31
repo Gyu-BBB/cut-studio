@@ -2153,6 +2153,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 finally:
                     timer.cancel()
                     with LOCK:ACTIVE_RENDER.pop(token,None)
+                FEATURES.tell_render('encoded',token,args,temp/'ffmpeg.log',code)
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
                 if code or not sequence and not stems and preview is None and (not result.is_file() or result.stat().st_size<1000):
@@ -4113,6 +4114,7 @@ class Handler(BaseHTTPRequestHandler):
                         POOL.submit(render_hdr10_copy,d,spec,token,trim=True)
                     else:
                         POOL.submit({rec709_trim_crop:render_rec709_trim_crop,rec709_export:render_rec709_copy,rec709_hard_cuts:render_rec709_hard_cuts,hdr10_copy:render_hdr10_copy,hdr10_cuts:render_hdr10_cuts,hdr10_crop:render_hdr10_crop}[lane],d,spec,token)
+                    FEATURES.tell_render('admitted',token,self.path,request,d)
                     return self.payload(202,{'id':token,'encodingRoute':None})
                 if not isinstance(export_format,str) or export_format not in EXPORT_PROFILES and export_format not in png_sequence.PRESETS:
                     raise ValueError('지원하지 않는 내보내기 형식이에요.')
@@ -4170,6 +4172,7 @@ class Handler(BaseHTTPRequestHandler):
                     if route_info:
                         TASKS[token].update(encodeAcceleration=policy,encoderCodec=route_info['encoder'],encoderPath=route_info['path'])
                 POOL.submit(render,d,token,region,export_format,encoding_plan=plan,loudness_target=target,loudness_peak=peak,rates=rates,output_fps=output_fps,output_dimensions=output_dimensions,stems_master_reference=stems_master_reference,measure_program=measure_program,measure_track=measure_track)
+                FEATURES.tell_render('admitted',token,self.path,request,d)
                 return self.payload(202,{'id':token,'encodingRoute':route_info})
             self.close_connection=True
             return self.payload(404,{'error':'요청을 찾지 못했어요.'})

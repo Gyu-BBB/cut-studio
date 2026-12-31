@@ -13,6 +13,7 @@ import importlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -98,7 +99,7 @@ class Registry:
         self.root={};self.track={};self.clip={};self.marker={}
         self.effects={}
         self._prepare=[];self._video_tail=[];self._audio_tail=[];self._clip_audio=[];self._remap=[];self._in_use=[];self._after_save=[]
-        self._companions=[]
+        self._companions=[];self._render=[]
 
     # -- HTTP ---------------------------------------------------------------
     def _route(self,method,name,fn):
@@ -192,6 +193,22 @@ class Registry:
         only this renderer reproduces, otherwise None.  Copy and exchange exports then refuse
         instead of dropping it silently.  Effect types are covered automatically."""
         self._in_use.append(fn)
+
+    def on_render(self,*,admitted=None,encoded=None):
+        """Watch renders without changing them.
+
+        ``admitted(token, route, request, project)`` runs after the server accepted a render.
+        ``encoded(token, args, log, code)`` runs when its FFmpeg process has ended and the
+        working folder, with the ``log`` file, still exists.
+        """
+        self._render.append({'admitted':admitted,'encoded':encoded})
+
+    def tell_render(self,event,*details):
+        """An observer that fails must never break the render it watches."""
+        for row in self._render:
+            if row[event] is None:continue
+            try:row[event](*details)
+            except Exception as error:print(f'render observer: {error!r}',file=sys.stderr,flush=True)
 
     def used(self,project):
         names=[]

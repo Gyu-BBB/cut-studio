@@ -20,6 +20,21 @@
       const end=rows[i+1];return start.frame<end.frame&&unique(start.frame)&&unique(end.frame)?[{start,end}]:[];
     });
   }
+  // Every stretch between neighbouring markers, with the parts before the first and after
+  // the last one. Markers on the same frame count once; group projects are welcome here.
+  function segments(project,endFrame){
+    if(!FPS.includes(project?.fps)||!Array.isArray(project.markers)||!Number.isInteger(endFrame)||endFrame<=0)return [];
+    const marks=new Map();
+    for(const m of project.markers){
+      const frame=exact(m?.time,project.fps);
+      if(frame!==null&&frame<endFrame&&!marks.has(frame))marks.set(frame,String(m.name??''));
+    }
+    const points=[...marks].map(([frame,name])=>({frame,name})).sort((a,b)=>a.frame-b.frame);
+    if(!points.length)return [];
+    if(points[0].frame>0)points.unshift({frame:0,name:null});
+    points.push({frame:endFrame,name:null});
+    return points.slice(0,-1).map((from,i)=>({startFrame:from.frame,endFrame:points[i+1].frame,from:from.name,to:points[i+1].name}));
+  }
   function snapshot(p,pair){
     return {projectId:p.id,version:p.version,fps:p.fps,
       markers:p.markers.map(m=>({id:m.id,time:m.time})),
@@ -84,7 +99,7 @@
     window.addEventListener('cutstudio:language',refresh);refresh();
     return {refresh};
   }
-  const api=Object.freeze({options,snapshot,responseOK,mount});
+  const api=Object.freeze({options,segments,snapshot,responseOK,mount});
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioMarkerRange=api;
 })(typeof window==='object'?window:null);
