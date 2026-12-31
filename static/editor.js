@@ -3792,6 +3792,7 @@
       row.forget.textContent=tr('불확실한 행만 지우기');row.forget.hidden=job.state!=='uncertain';
       row.download.hidden=!job.output;
       if(job.output){row.download.href=job.output.url+'?download=1';row.download.download=job.output.filename;row.download.textContent=tr(job.fmt.download);}
+      features.emit('renderJob',{job,node:row.li});
     }
   }
   function renderQueueChanged(job,previous){

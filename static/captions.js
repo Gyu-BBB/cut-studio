@@ -1,6 +1,6 @@
 
 window.CutStudioCaptions=(()=>{
-  const codes={menu:['SRT 자막','SRT captions'],import:['SRT 가져오기','Import SRT'],export:['SRT 내보내기','Export SRT'],title:['자막','Captions'],
+  const codes={menu:['SRT 자막','SRT captions'],import:['SRT 가져오기','Import SRT'],export:['모든 자막을 SRT 하나로 받기','Download all captions as one SRT'],title:['자막','Captions'],
     imported:['SRT 자막을 가져왔어요.','SRT captions imported.'],exported:['SRT 자막을 저장했어요.','SRT captions exported.'],
     none:['SRT 내보낼 자막 트랙이 없어요.','No caption track to export.'],
     invalid:['SRT 시간을 읽을 수 없거나 지원 범위를 넘었어요.','Invalid SRT timecode or supported limits exceeded.'],

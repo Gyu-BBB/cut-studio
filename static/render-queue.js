@@ -5,14 +5,17 @@
   const terminal=new Set(['complete','failed','cancelled','rejected']);
   const active=job=>!terminal.has(job.state);
   const canCancel=job=>Boolean(job.id)&&active(job)&&!job.cancelling;
-  function output(result){
+  function output(result,endings=/\.(mp4|mov|wav|flac|zip)$/){
     const {url,filename}=result;
     if(typeof url!=='string'||typeof filename!=='string'||!filename||filename.length>512||
-       /[\\/\x00-\x1f\x7f]/.test(filename)||!/\.(mp4|mov|wav|flac|zip)$/.test(filename)||
+       /[\\/\x00-\x1f\x7f]/.test(filename)||!endings.test(filename)||
        !url.startsWith('/exports/')||/[?#]/.test(url))return null;
     try{if(decodeURIComponent(url.slice('/exports/'.length))!==filename)return null;}catch{return null;}
     return {url,filename};
   }
+  // Caption files saved beside a finished export.
+  const companions=result=>(Array.isArray(result.companions)?result.companions.slice(0,16):[])
+    .map(file=>file&&typeof file==='object'?output(file,/\.(srt|vtt|sbv|ass)$/):null).filter(Boolean);
   function create({post,get,wait,change=()=>{}}){
     let serial=0;
     const jobs=[];
@@ -33,6 +36,7 @@
       job.state=result.state;job.percent=result.percent;job.phase=typeof result.phase==='string'?result.phase:'';
       job.paused=false;job.error='';job.output=resultOutput;job.report=report;
       if(result.state==='failed')job.error=typeof result.error==='string'?result.error.slice(0,2000):'';
+      if(resultOutput){job.companions=companions(result);job.companionError=typeof result.companionError==='string'?result.companionError.slice(0,300):'';}
       emit(job,previous);
       return terminal.has(job.state);
     };

@@ -10,9 +10,9 @@ STALE='패키지 미리보기 이후 프로젝트 또는 원본이 변경됐어�
 MAX_BODY=2*1024**2
 MAX_TOTAL=64*1024**2
 EXT={'.mp4','.mov','.wav','.png'}
-PROJECT={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange'}
-TRACK={'id','name','type','muted','locked','syncRipple','role','audioGainDb','audioSolo'}
-CLIP=set('id trackId kind assetId start duration sourceIn x y scale opacity rotation volume brightness cropLeft cropRight cropTop cropBottom maskShape maskX maskY maskWidth maskHeight maskFeather maskInvert contrast saturation fadeIn fadeOut audioFadeIn audioFadeOut endX endY text fontSize fontFamily textAlign lineSpacing color audioDetached audioFromVideo avOriginId avPeerId'.split())
+PROJECT={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','captionStyles'}
+TRACK={'id','name','type','muted','locked','syncRipple','role','audioGainDb','audioSolo','caption'}
+CLIP=set('id trackId kind assetId start duration sourceIn x y scale opacity rotation volume brightness cropLeft cropRight cropTop cropBottom maskShape maskX maskY maskWidth maskHeight maskFeather maskInvert contrast saturation fadeIn fadeOut audioFadeIn audioFadeOut endX endY text fontSize fontFamily textAlign lineSpacing color audioDetached audioFromVideo avOriginId avPeerId captionStyle captionLayer'.split())
 ASSET=set('id name type duration width height hasAudio url filename previewFilename previewUrl sourceMetadata sourceTechnical sourceColor'.split())
 HEX=re.compile(r'[0-9a-f]{64}')
 
@@ -60,7 +60,7 @@ def ordinary_metadata(a):
                 if k=='timecode':need(source_metadata._TIMECODE.fullmatch(value))
 
 def graph(raw):
-    required=PROJECT-{'markers','exportRange'}
+    required=PROJECT-{'markers','exportRange','captionStyles'}
     need(type(raw)is dict and required<=raw.keys()<=PROJECT and type(raw['version'])is int and raw['version']==1 and ident(raw['id']))
     need(type(raw['assets'])is list and 1<=len(raw['assets'])<=native.MAX_COUNT and type(raw['clips'])is list and 1<=len(raw['clips'])<=180
          and type(raw['tracks'])is list and 1<=len(raw['tracks'])<=16)

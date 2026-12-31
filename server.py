@@ -1370,6 +1370,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        companions=[] if isolated_assets is not None or measure_program or measure_track is not None else FEATURES.companion_files(project,export_format=export_format,region=region)
         project=FEATURES.prepare_render(project,token=token,export_format=export_format,region=region,isolated=isolated_assets is not None,measure_track=measure_track)
         vignette_project_scope(project)
         if isolated_assets is not None and any(vignette_active(f) for c in project['clips'] for f in c.get('effects',[])):
@@ -2234,7 +2235,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     elif stems:os.replace(result,output)
                     else:shutil.move(result,output)
                     TASKS[token].update(state='complete',percent=100,url='/exports/'+quote(filename),filename=filename,
-                                        size=output.stat().st_size,encoderCodec=observed_codec,encoderPath=observed_path)
+                                        size=output.stat().st_size,encoderCodec=observed_codec,encoderPath=observed_path,
+                                        **FEATURES.publish_companions(output,companions))
     except Exception as e:
         progress(state='failed', error=str(e)[:1900])
 
@@ -2899,7 +2901,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(sequences.media_root(asset['id'],MEDIA,DATA)/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
-                if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav','.flac')) or audio_stems.SUFFIX.fullmatch(name) or
+                if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav','.flac','.srt','.vtt','.sbv','.ass')) or audio_stems.SUFFIX.fullmatch(name) or
                         re.fullmatch(r'.+ · (?:PNG|TIFF) sequence · range · [0-9]{8}-[0-9]{6}-[a-f0-9]{32}\.zip',name)):
                     raise ValueError('잘못된 파일 이름이에요.')
                 return self.file(EXPORTS/name,downloadable='download' in parse_qs(pieces.query,keep_blank_values=True))

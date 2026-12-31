@@ -11,14 +11,17 @@ A feature module defines ``register(registry)``.  Every hook is optional.
 from __future__ import annotations
 import importlib
 import json
+import os
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 PREFIX='/api/x/'
 NAME=re.compile(r'[a-z][a-z0-9-]{0,40}(?:/[a-z0-9][a-z0-9-]{0,60}){0,3}\Z')
 FIELD=re.compile(r'[a-z][A-Za-z0-9]{1,40}\Z')
 TAIL=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
+COMPANION=re.compile(r'(?:\.[A-Za-z0-9-]{1,40}){0,2}\.(?:srt|vtt|sbv|ass)\Z')
 INVALID_BODY='요청 형식이 올바르지 않아요.'
 
 # Loaded in this order.  Render stages run by their own ``order`` value.
@@ -95,6 +98,7 @@ class Registry:
         self.root={};self.track={};self.clip={};self.marker={}
         self.effects={}
         self._prepare=[];self._video_tail=[];self._audio_tail=[];self._clip_audio=[];self._remap=[];self._in_use=[]
+        self._companions=[]
 
     # -- HTTP ---------------------------------------------------------------
     def _route(self,method,name,fn):
@@ -224,6 +228,34 @@ class Registry:
     def clip_audio(self,fn,order=100):
         """``fn(clip)`` returns FFmpeg audio filters applied to one clip before its fades."""
         self._add(self._clip_audio,fn,order)
+
+    def companions(self,fn):
+        """``fn(project, options)`` returns ``[(ending, text)]`` text files to save beside the finished
+        export, for example ``('.ko.srt', '...')``.  ``project`` is the one before any ``prepare``."""
+        self._companions.append(fn)
+
+    def companion_files(self,project,**options):
+        options=SimpleNamespace(**options)
+        files=[row for fn in self._companions for row in fn(project,options)]
+        if any(not COMPANION.match(ending) for ending,_ in files):raise ValueError('invalid companion file')
+        return files
+
+    def publish_companions(self,output,files):
+        """Task fields for the files saved beside ``output``.  The export itself stays complete when this fails."""
+        saved=[]
+        try:
+            for ending,text in files:
+                target=output.with_name(output.stem+ending);part=target.with_name(target.name+'.part')
+                try:
+                    part.write_text(text,encoding='utf-8',newline='\n');os.replace(part,target);saved.append(target)
+                finally:part.unlink(missing_ok=True)
+        except OSError:
+            for target in saved:
+                try:target.unlink()
+                except OSError:pass
+            return {'companionError':'영상은 저장했지만 자막 파일을 저장하지 못했어요. 저장 공간을 확인하세요.'}
+        if not saved:return {}
+        return {'companions':[{'filename':target.name,'url':'/exports/'+quote(target.name)} for target in saved]}
 
     def effect(self,kind,normalize,render,*,temporal=False,label=None):
         """Add a visual effect type.
