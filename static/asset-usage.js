@@ -11,6 +11,32 @@
     const s=Math.floor(f/fps);return [Math.floor(s/60),s%60,f%fps].map(x=>String(x).padStart(2,'0')).join(':');
   };
   const name=x=>typeof x==='string'?Array.from(x).slice(0,80).join(''):'';
+  // The same rules as asset_references.py: every feature's data counts as a use, except free
+  // text and the fields that only describe the bin.
+  const PLAIN=new Set(['name','text','title','note','label','comment','description']);
+  const BIN=/^(?:mediaBin|bin(?!Effects)[A-Z][A-Za-z0-9]*)$/;
+  const SCALARS=new Set(['id','version','name','width','height','fps']);
+  // Map of every asset ID to the set of root fields that name it.
+  function references(p){
+    const found=new Map(p.assets.map(a=>[a.id,new Set()]));
+    const look=(value,field,about)=>{
+      if(typeof value==='string')found.get(value)?.add(field);
+      else if(Array.isArray(value))for(const item of value)look(item,field,about);
+      else if(value&&typeof value==='object')for(const [key,item] of Object.entries(value)){
+        if(!about)found.get(key)?.add(field);
+        if(!PLAIN.has(key))look(item,field,about);
+      }
+    };
+    for(const [field,value] of Object.entries(p))
+      if(!SCALARS.has(field)&&field!=='assets'&&!BIN.test(field))look(value,field,field.startsWith('bin'));
+    // A processed copy records the asset it was made from.
+    for(let before=-1,now=0;now>before;){
+      before=now;
+      for(const a of p.assets)if(found.get(a.id).size){const {id,...rest}=a;look(rest,'assets',false);}
+      now=[...found.values()].filter(v=>v.size).length;
+    }
+    return found;
+  }
   function build(p,retime){
     if(!p||!idOk(p.id)||!fpsSet.includes(p.fps)||!Array.isArray(p.assets)||p.assets.length>500||
        !Array.isArray(p.tracks)||p.tracks.length>16||!Array.isArray(p.clips)||p.clips.length>180||typeof retime?.sourceFrames!=='function')return null;
@@ -28,7 +54,7 @@
       seen.add(c.id);
       const t=tracks.get(c.trackId);
       if((t.type==='audio')!==(c.kind==='audio'))return null;
-      if(c.kind==='text')continue;
+      if(c.kind==='text'||c.sequenceId)continue;
       const a=assets.get(c.assetId);
       if(!a||(a.type!==c.kind&&!(c.kind==='audio'&&a.type==='video'&&a.hasAudio===true&&c.audioFromVideo===true)))return null;
       const start=finiteFrame(c.start,fps),duration=finiteFrame(c.duration,fps);
@@ -92,8 +118,8 @@
     const candidate=graph.rows.get(assetId)?.find(x=>x.clipId===row.clipId);
     return candidate&&Object.keys(candidate).every(k=>candidate[k]===row[k])?candidate:null;
   }
-  const labels={ko:{uses:'사용 {0}회',invalid:'사용 횟수 확인 불가',title:'소스 사용 위치',close:'닫기',empty:'타임라인에 사용하지 않은 소스예요.',bad:'현재 프로젝트의 사용 위치를 확인할 수 없어요.',stale:'사용 위치가 변경됐어요. 다시 선택하세요.',track:'트랙',clip:'클립 ID',timeline:'타임라인',source:'원본 범위 (시퀀스 프레임 기준)',still:'정지 이미지',freeze:'정지 프레임',reverse:'역재생',curve:'선언된 속도 곡선 범위',rate:'배속',end:'끝 제외',go:'이 위치로 이동',visual:'영상',audio:'오디오',image:'이미지'},
-    en:{uses:'Used {0} times',invalid:'Usage unavailable',title:'Source usage instances',close:'Close',empty:'This source is not used on the timeline.',bad:'Could not determine source usage in the current project.',stale:'The usage instance changed. Select again.',track:'Track',clip:'Clip ID',timeline:'Timeline',source:'Source range (sequence-frame clock)',still:'Still image',freeze:'Frozen frame',reverse:'Reverse',curve:'Declared speed-curve range',rate:'Retime',end:'end excluded',go:'Go to instance',visual:'Video',audio:'Audio',image:'Image'}};
+  const labels={ko:{uses:'사용 {0}회',invalid:'사용 횟수 확인 불가',title:'소스 사용 위치',close:'닫기',empty:'타임라인에 사용하지 않은 소스예요.',bad:'현재 프로젝트의 사용 위치를 확인할 수 없어요.',stale:'사용 위치가 변경됐어요. 다시 선택하세요.',track:'트랙',clip:'클립 ID',timeline:'타임라인',source:'원본 범위 (시퀀스 프레임 기준)',elsewhere:'타임라인 밖에서도 사용',fields:{clips:'클립의 효과·연결 정보',sequences:'다른 시퀀스',subclips:'서브클립',binEffects:'소스 효과',trackEffects:'트랙 효과',masterEffects:'마스터 효과',assets:'가공한 사본의 원본',other:'기능 데이터'},still:'정지 이미지',freeze:'정지 프레임',reverse:'역재생',curve:'선언된 속도 곡선 범위',rate:'배속',end:'끝 제외',go:'이 위치로 이동',visual:'영상',audio:'오디오',image:'이미지'},
+    en:{uses:'Used {0} times',invalid:'Usage unavailable',title:'Source usage instances',close:'Close',empty:'This source is not used on the timeline.',bad:'Could not determine source usage in the current project.',stale:'The usage instance changed. Select again.',track:'Track',clip:'Clip ID',timeline:'Timeline',source:'Source range (sequence-frame clock)',elsewhere:'Also used outside the timeline',fields:{clips:'clip effects or links',sequences:'another sequence',subclips:'subclips',binEffects:'source effects',trackEffects:'track effects',masterEffects:'master effects',assets:'source of a processed copy',other:'feature data'},still:'Still image',freeze:'Frozen frame',reverse:'Reverse',curve:'Declared speed-curve range',rate:'Retime',end:'end excluded',go:'Go to instance',visual:'Video',audio:'Audio',image:'Image'}};
   function mount({getProject,go,retime,locale}){
     const words=()=>labels[locale()==='en-US'?'en':'ko'];
     const countText=n=>n===null?words().invalid:words().uses.replace('{0}',n);
@@ -102,7 +128,7 @@
     const head=el('header',dialog,'modal-head'),title=el('h2',head);title.id='asset-usage-heading';
     const close=el('button',head,null,'×');close.type='button';
     const body=el('div',dialog,'asset-usage-body'),label=el('p',body,'asset-usage-count');label.setAttribute('aria-live','polite');
-    const list=el('ol',body,'asset-usage-list'),status=el('p',body,'asset-usage-status');status.setAttribute('role','status');
+    const list=el('ol',body,'asset-usage-list'),elsewhere=el('p',body,'asset-usage-elsewhere'),status=el('p',body,'asset-usage-status');status.setAttribute('role','status');
     let owner=null,assetId=null,signature=null,jumped=false;
     const current=()=>build(getProject(),retime);
     function refresh(graph=current()){
@@ -110,10 +136,15 @@
       const p=getProject(),asset=Array.isArray(p.assets)?p.assets.find(a=>a.id===assetId):null,t=words();
       if(p.id!==owner||!asset){dialog.close();return;}
       title.textContent=t.title+' · '+name(asset.name);close.setAttribute('aria-label',t.close);close.title=t.close;
-      const rows=graph?.rows.get(assetId),next=JSON.stringify([locale(),graph?.fps,rows??null]);
+      const rows=graph?.rows.get(assetId);
+      // Listed clips name the asset themselves; anything else is named in words.
+      const fields=[...references({...p,clips:p.clips.map(({assetId:_,...rest})=>rest)}).get(assetId)].filter(f=>f!=='clipGroups');
+      const named=[...new Set(fields.map(f=>t.fields[f]??t.fields.other))];
+      const next=JSON.stringify([locale(),graph?.fps,rows??null,named]);
       label.textContent=countText(rows?.length??null);
       if(signature===next)return;signature=next;
       const focused=document.activeElement?.dataset?.usageClipId;list.replaceChildren();
+      elsewhere.textContent=named.length?t.elsewhere+': '+named.join(', '):'';
       if(!rows||!rows.length)status.textContent=rows?t.empty:t.bad;else status.textContent='';
       for(const row of rows||[]){
         const li=el('li',list,'asset-usage-row'),k=row.kind==='video'?t.visual:t[row.kind];
@@ -155,7 +186,7 @@
     window.addEventListener('cutstudio:language',()=>refresh());
     return {build:current,button,refresh};
   }
-  const api={build,resolve,timecode,mount,matchSourceIn,resolveSourceIn};
+  const api={build,references,PLAIN,BIN,SCALARS,resolve,timecode,mount,matchSourceIn,resolveSourceIn};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.CutStudioAssetUsage=api;
 })(typeof window==='object'?window:null);

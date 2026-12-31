@@ -18,11 +18,14 @@ MAX_PACKAGE=MAX_MEDIA+MAX_PROJECT+64*1024
 BAD='지원하지 않거나 손상된 프로젝트 패키지예요.'
 MISSING_MEDIA='패키지에 원본 미디어가 빠져 있어요. 원본이 포함된 패키지를 다시 저장해 주세요.'
 LIMIT='패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.'
+COPY='패키지에 복사한 파일이 원본과 달라요. 다시 저장해 주세요.'
 FREI0R_DEPEND='Frei0r 고정 효과가 있는 프로젝트는 패키지로 이동할 수 없어요.'
 VST3_DEPEND=audio_copy_provenance.VST3_DEPEND
 APPLE_DEPEND=audio_copy_provenance.APPLE_DEPEND
 DEPEND='LUT 또는 기본 글꼴 이외의 글꼴을 쓰는 프로젝트는 아직 패키지로 옮길 수 없어요.'
 RGB16_PATH='source/original-rgb16.psd'
+OMITTED_FIELDS={'id','name','type','duration','width','height','hasAudio','bytes'}
+MAX_OMITTED=500
 ID=re.compile(r'[A-Za-z0-9_-]{1,64}')
 
 def object_no_duplicates(rows):
@@ -47,7 +50,19 @@ def dependencies(project, default_font, fonts, effects):
             not isinstance(f,dict) or not isinstance(f.get('type'),str) or f['type'] not in effects for f in c['effects'])):
             raise ValueError(BAD)
 
-def export(path, project, read_asset, extensions, *, rgb16_original=None, hdr10_original=None):
+def omitted_rows(rows):
+    """Strict list of the media a used-media package left out; it is shown when the package is opened."""
+    if type(rows) is not list or not 1<=len(rows)<=MAX_OMITTED:raise ValueError(BAD)
+    for row in rows:
+        if (type(row) is not dict or set(row)!=OMITTED_FIELDS or type(row['id']) is not str or not ID.fullmatch(row['id'])
+                or type(row['name']) is not str or not 1<=len(row['name'])<=100 or any(ord(c)<32 for c in row['name'])
+                or row['type'] not in ('video','audio','image') or type(row['hasAudio']) is not bool
+                or any(type(row[k]) is not int or not 0<=row[k]<=2**50 for k in ('width','height','bytes'))
+                or type(row['duration']) not in (int,float) or not 0<=row['duration']<=10**7):raise ValueError(BAD)
+    if len({row['id'] for row in rows})!=len(rows):raise ValueError(BAD)
+    return rows
+
+def export(path, project, read_asset, extensions, *, rgb16_original=None, hdr10_original=None, omitted=None):
     assets=project['assets']
     audio_copy_provenance.reject_move(assets)
     if len(assets)>MAX_COUNT:raise ValueError(LIMIT)
@@ -78,6 +93,10 @@ def export(path, project, read_asset, extensions, *, rgb16_original=None, hdr10_
             raise ValueError(LIMIT)
         manifest['version']=3
         manifest['hdr10Source']={'file':hdr10_package.ENTRY,'assetId':ident,'sha256':digest}
+    if omitted:
+        if manifest['version']!=1:raise ValueError(BAD)
+        manifest['version']=4
+        manifest['omitted']=omitted_rows(omitted)
     raw=json.dumps(manifest,ensure_ascii=False,allow_nan=False).encode()
     if len(raw)>MAX_PROJECT:raise ValueError(LIMIT)
     with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_STORED) as out:
@@ -104,10 +123,10 @@ def _check(z, extensions):
     doc=json.loads(z.read('manifest.json'),object_pairs_hook=object_no_duplicates,
                    parse_constant=lambda _value: (_ for _ in ()).throw(ValueError(BAD)))
     if (type(doc) is not dict or doc.get('kind')!='cut-studio-project-package'
-        or type(doc.get('version')) is not int or doc['version'] not in (1,2,3)
+        or type(doc.get('version')) is not int or doc['version'] not in (1,2,3,4)
         or type(doc.get('media')) is not list or len(doc['media'])>MAX_COUNT
         or type(doc.get('project')) is not dict):raise ValueError(BAD)
-    fields={'kind','version','project','media'}|{1:set(),2:{'rgb16Source'},3:{'hdr10Source'}}[doc['version']]
+    fields={'kind','version','project','media'}|{1:set(),2:{'rgb16Source'},3:{'hdr10Source'},4:{'omitted'}}[doc['version']]
     if set(doc)!=fields:raise ValueError(BAD)
     expected={'manifest.json'};ids=set()
     for i,row in enumerate(doc['media']):
@@ -134,12 +153,31 @@ def _check(z, extensions):
                 or not any(r['id']==row['assetId'] and r['file'].endswith('.mp4') for r in doc['media'])):
             raise ValueError(BAD)
         expected.add(hdr10_package.ENTRY)
+    if doc['version']==4 and ids.intersection(row['id'] for row in omitted_rows(doc['omitted'])):raise ValueError(BAD)
     actual={i.filename for i in infos}
     if actual-expected or doc['project'].get('assets')!=[{'id':r['id']} for r in doc['media']]:
         raise ValueError(BAD)
     if expected-actual:
         raise ValueError(MISSING_MEDIA)
     return doc
+
+def verify(path,read_asset,extensions):
+    """Reopen a package that was just written and compare every member with its library file."""
+    _check_directory(path)
+    with zipfile.ZipFile(path) as archive:
+        doc=_check(archive,extensions)
+        for row in doc['media']:
+            _,source=read_asset(row['id'])
+            with archive.open(row['file']) as member, source.open('rb') as original:
+                while True:
+                    a,b=member.read(1024**2),original.read(1024**2)
+                    if a!=b:raise ValueError(COPY)
+                    if not a:break
+    return doc
+
+def omitted(path,extensions):
+    """The media that a package says it left out."""
+    with zipfile.ZipFile(path) as archive:return _check(archive,extensions).get('omitted',[])
 
 def check_directory_record(length,footer):
     # Fixed native end record. No ZIP64, comments or split volumes.
@@ -212,7 +250,8 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             if project.get('mediaBin',{}).get('assignments'):
                 old=project['mediaBin']['assignments']
                 project['mediaBin']['assignments']={replacements[k]:v for k,v in old.items()}
-            if remap is not None:remap(project,replacements)
+            # References kept by feature modules, which this format does not know by name.
+            if remap:project=remap(project,replacements)
             normalized=validate(project,isolated_assets=local)
             # Only assets are substituted by the local canonical records; unknown/dropped edits are rejected.
             if {k:v for k,v in normalized.items() if k!='assets'}!={k:v for k,v in project.items() if k!='assets'}:

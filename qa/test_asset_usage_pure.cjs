@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {build,resolve,timecode}=require('../static/asset-usage.js'),retime=require('../static/clip-retime.js');
+const {build,references,resolve,timecode}=require('../static/asset-usage.js'),retime=require('../static/clip-retime.js');
 function project(){
   return {id:'fixed-project',fps:25,tracks:[{id:'v1',name:'영상 1',type:'visual'},{id:'v2',name:'Video 2',type:'visual'},{id:'a1',name:'Audio',type:'audio'}],
     assets:[{id:'source',name:'Reference',type:'video',duration:40,hasAudio:true},{id:'still',name:'Still',type:'image'},{id:'unused',type:'audio',duration:3}],
@@ -60,4 +60,12 @@ test('static wiring: allowlisted source, existing navigation, no stored or netwo
   assert.ok(editor.includes('assetUsage.refresh(usage)'));assert.ok(editor.includes('assetUsage.button(a,usage)'));
   assert.doesNotMatch(source,/innerHTML|\bfetch\s*\(|\blocalStorage\b|\bsessionStorage\b/);
   assert.match(source,/resolve\(latest,owner,assetId,row\)/);
+});
+test('uses outside the timeline are found; a nested sequence clip does not hide the list',()=>{
+  const p=project(),before=build(p,retime).rows.get('source').length;
+  p.clips.push({id:'nested',trackId:'v1',kind:'video',sequenceId:'s1',start:30,sourceIn:0,duration:1});
+  p.sequences=[{id:'s1',name:'still',clips:[{assetId:'source'}]}];p.binLabels={still:'red'};p.binEffects={still:[]};
+  assert.equal(build(p,retime).rows.get('source').length,before);
+  const found=references(p);assert.deepEqual([...found.get('source')].sort(),['clips','sequences']);assert.deepEqual([...found.get('still')],[]);
+  p.mattes=[{assetId:'still'}];assert.deepEqual([...references(p).get('still')],['mattes']);
 });

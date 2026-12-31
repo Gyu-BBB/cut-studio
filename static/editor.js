@@ -1026,7 +1026,7 @@
   window.CutStudioUnusedBinAssets.mount({
     getProject:()=>project,getRevision:()=>revision,locale,
     busy:()=>saving||exporting||importing||playing||!!drag||!!sourceSession||proxies.size>0||hardwareProxyPending.size>0||hardwareProxySelections.size>0||proxyPicks.size>0||batchStarting||batchCancelling||proxyBatch?.state==='running',
-    commit:result=>mutate(()=>{project.assets=result.assets;if(Object.hasOwn(result,'mediaBin'))project.mediaBin=result.mediaBin;})
+    commit:result=>mutate(()=>Object.assign(project,result.fields),['미사용 미디어 등록 제거','Remove unused media'])
   });
   const assetUsage=window.CutStudioAssetUsage.mount({
     getProject:()=>project,locale,retime:window.CutStudioRetime,
@@ -3210,6 +3210,7 @@
   }
   let relinkSession=null;
   function launchRelink(id,missing,allowOmissions=false){
+    if(features.filter('relink',false,{id,missing,allowOmissions}))return;
     const overlay=$('relink-overlay'), list=$('relink-list'), hint=$('relink-status'), apply=$('relink-apply');
     const session={id,missing,allowOmissions,map:Object.create(null),busy:false,uploads:0};
     relinkSession=session;list.replaceChildren();hint.textContent='';apply.disabled=true;
@@ -3307,8 +3308,9 @@
     if(f.size>514*1024**2+65536){packageStatus('패키지는 미디어 32개와 원본 합계 512 MiB까지 지원해요.');return;}
     packageBlocked(true);packageStatus('프로젝트 패키지 확인 중…');
     try{
-      const {project:p}=await api('/api/package/import',f,{'Content-Type':'application/zip'});
+      const {project:p,omitted}=await api('/api/package/import',f,{'Content-Type':'application/zip'});
       loadProject(p);$('open-overlay').close();notify('원본 미디어와 함께 새 프로젝트 사본을 열었어요.');
+      if(omitted)features.emit('packageOmitted',{omitted});
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
   });
   async function exportPackage(extras){
@@ -3324,7 +3326,7 @@
     }catch(err){packageStatus(err.message);}finally{packageBlocked(false);}
   }
   button('project-package-export-used',async()=>{
-    if(packageBusy)return;
+    if(packageBusy||features.filter('packageContents',false))return;
     if(project.version===2||Object.hasOwn(project,'clipGroups')){packageStatus(locale()==='en-US'?'Save an ordinary project copy before exporting used media.':'사용 미디어 패키지는 일반 프로젝트 사본을 저장한 뒤 내보내세요.');return;}
     commitFocusedInlineEdit();const graph=project,rev=revision,snapshot=clone(project);
     const current=()=>project===graph&&revision===rev;

@@ -70,10 +70,10 @@ const run=args=>execFileSync(ff,['-v','error','-nostdin',...args],{timeout:15000
   const item=await p.waitForFunction(()=>[...document.querySelectorAll('#project-list button')]
     .find(e=>e.querySelector('strong')?.textContent==='PRJ-04 native dialog control'));
   await item.asElement().click();
-  await p.waitForSelector('#relink-overlay[open]');
-  await (await p.$('#relink-list input[type=file]')).uploadFile(repl);
-  await p.waitForFunction(()=>!document.querySelector('#relink-apply').disabled);
-  await p.click('#relink-apply');await p.waitForSelector('#relink-overlay[open]',{hidden:true});
+  await p.waitForSelector('#relink-review[open]');
+  await (await p.$('#relink-review [data-source-id] input[type=file]')).uploadFile(repl);
+  await p.waitForFunction(()=>!document.querySelector('#relink-review-apply').disabled);
+  await p.click('#relink-review-apply');await p.waitForSelector('#relink-review[open]',{hidden:true});
   const native=await save();assert.notEqual(native,id);assert.notEqual(native,result.projectId);
   await open(native);
   assert.deepEqual(await decode(),sdk);
