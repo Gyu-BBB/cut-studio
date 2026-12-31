@@ -5,7 +5,7 @@
   "클립 그룹의 멤버, 프레임 또는 링크가 일치하지 않아요.": "Clip group members, frame timing or links do not match.",
   "그룹 네이티브 프로젝트는 이 작업에서 지원하지 않아요. 모든 그룹을 해제한 뒤 일반 프로젝트 사본을 만드세요.": "This action does not support group-native projects. Dissolve all groups and save an ordinary project copy.",
   "그룹 프로젝트의 저장본이 변경됐어요. 다시 열어 확인하세요.": "The saved group project changed. Reopen it before saving.",
-  "개별 편집은 그룹을 해제한 뒤 하세요. 그룹 이동은 여러 클립 이동을 사용하세요.": "Ungroup before individual editing; use Move multiple clips to move the group.",
+  "그룹으로 묶인 클립은 따로 바꿀 수 없어요. 두 번 클릭해 하나만 편집하거나 그룹을 해제하세요.": "Grouped clips cannot be changed on their own. Double-click one to edit only that clip, or ungroup them.",
 
   "글로우 렌더링 한도를 넘었어요. 효과가 걸린 클립 길이, 개수 또는 해상도를 줄이세요.": "Glow rendering exceeds the limit. Shorten affected clips or reduce their count or resolution.",
   "결합 마스크는 교환 형식으로 보존할 수 없어요. 합성 출력 형식을 사용하세요.": "This exchange format cannot preserve compound masks. Use a rendered output.",

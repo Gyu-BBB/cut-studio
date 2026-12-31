@@ -103,8 +103,10 @@
   }
   const trackLocked=id=>project.tracks.some(t=>t.id===id&&t.locked);
   const groups=window.CutStudioClipGroups;
-  const groupOf=c=>c&&groups?.groupOf(project,c.id);
-  const groupNotice=()=>locale()==='en-US'?'Ungroup before individual editing; use Move multiple clips to move the group.':'개별 편집은 그룹을 해제한 뒤 하세요. 그룹 이동은 여러 클립 이동을 사용하세요.';
+  // A member opened for single editing counts as an ordinary clip until the selection changes.
+  const openedMember=()=>features.filter('openedMember',null);
+  const groupOf=c=>c&&openedMember()!==c.id&&groups?.groupOf(project,c.id);
+  const groupNotice=()=>locale()==='en-US'?'Grouped clips cannot be changed on their own. Double-click one to edit only that clip, or ungroup them.':'그룹으로 묶인 클립은 따로 바꿀 수 없어요. 두 번 클릭해 하나만 편집하거나 그룹을 해제하세요.';
 
   function clipLocked(c){
     if(groupOf(c)){notify(groupNotice(),true);return true;}
@@ -521,10 +523,11 @@
     document.title=(dirty?'● ':'')+project.name+' | '+tr('컷 스튜디오');
   }
   function mutateGrouped(step,allowGroupChange=false,label=null) {
-    const before=snapshot();
+    const before=snapshot(),opened=allowGroupChange?null:openedMember();
     try{
       step();
-      if(!groups?.valid(project)||!allowGroupChange&&!groups.preserved(before.project,project))
+      if(opened)groups.refresh(project);
+      if(!groups?.valid(project)||!allowGroupChange&&!groups.preserved(before.project,project)&&!groups.onlyChanged(before.project,project,opened))
         throw new Error(groupNotice());
     }catch(e){
       ({project,selected,activeTrack}=before);
@@ -543,6 +546,13 @@
     }
     remember(snapshot(),label); step(); cleanupMedia(); renderAll();
   }
+  // For edits that may move, trim, copy or remove grouped clips: their group records follow in the
+  // same undo step. Returns false when the project refused the edit and nothing was changed.
+  function editClips(step,label=null) {
+    if(project.version===1){mutate(step,label);return true;}
+    try{return project.version===groups?.VERSION?mutateGrouped(()=>{step();groups.refresh(project);},true,label):mutate(step,label);}
+    catch{return false;}
+  }
   function restore(state,event) {
     releaseAll();({project,selected,activeTrack}=clone(state));
     if(groupSaveRevision&&project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
@@ -554,12 +564,15 @@
   function redo(){ if(!future.length)return;stop();past.push(historyEntry(future.at(-1)));restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
   // Every clip that counts as selected: the clip itself, its group, or what a feature adds.
   const selectedIds=(id=selected)=>features.filter('selectedIds',groups?.selectedIds(project,id)??(id?[id]:[]),id);
-  function select(id, refresh=true) {
+  // A plain call selects just this clip. `keep` only moves the primary clip inside a multi-selection.
+  function select(id, refresh=true, keep=false) {
+    if(!keep)features.emit('reselect',{id});
     selected=id; const c=project.clips.find(x=>x.id===id); if(c) activeTrack=c.trackId;
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
     const selectedGroup=new Set(selectedIds(id));
     for(const node of document.querySelectorAll('.tl-clip')){
       node.classList.toggle('is-selected',selectedGroup.has(node.dataset.clipId));
+      node.setAttribute('aria-pressed',String(selectedGroup.has(node.dataset.clipId)));
       node.classList.toggle('is-av-partner',!!c?.avPeerId&&node.dataset.clipId===c.avPeerId);
     }
     for(const node of document.querySelectorAll('.tl-overview-clip'))node.classList.toggle('is-selected',selectedGroup.has(node.dataset.overviewClipId));
@@ -741,10 +754,16 @@
       if(['maskShape','maskX','maskY','maskWidth','maskHeight','sourceIn','duration'].some(k=>k in patch)){c.maskKeys=null;c.maskSimilarity=null;}Object.assign(c,patch);normaliseClip(c);});
     return true;
   }
-  function removeClip(id=selected) {
-    const c=project.clips.find(q=>q.id===id);if(!c||clipLocked(c))return;
-    if(c.avPeerId){notify(avError.linked,true);return;}
-    mutate(()=>{project.clips=project.clips.filter(c=>c.id!==id);if(id===selected)selected=null;});
+  const batchEdits=window.CutStudioClipBatchMove;
+  const singleEdit=()=>new Set(openedMember()?[openedMember()]:[]);
+  // With an ID only that clip is removed; without one, every selected clip and transition.
+  function removeClip(id=null) {
+    const ids=id?[id]:selectedIds(),transitions=id?[]:features.filter('selectedTransitions',[]);
+    const plan=batchEdits.planDelete(project,{ids,transitions,edited:singleEdit()});
+    if(plan.error){window.CutStudioSelection.refuse(plan);return;}
+    const n=plan.removed.length;
+    return editClips(()=>{batchEdits.apply(project,plan);if(plan.removed.includes(selected))selected=null;},
+      n>1?['클립 '+n+'개 삭제','Delete '+n+' clips']:n?['클립 삭제','Delete clip']:['전환 삭제','Delete transition']);
   }
   async function importLut(id,file){
     if(file.size>1500000){notify('LUT 파일은 1.5 MB 이하여야 해요.',true);return;}
@@ -927,10 +946,19 @@
     setTime(Math.min(c.start,anim()));
     notify(result.changes.some(([clip])=>clip.trackId!==c.trackId)?'동기 트랙의 뒤 클립도 함께 이동했어요.':'누른 트랙의 빈 구간을 닫았어요.');
   }
-  function duplicateClip(id=selected) {
-    const c=project.clips.find(x=>x.id===id);if(!c||clipLocked(c))return;
-    if(c.avPeerId){notify(avError.linked,true);return;}
-    mutate(()=>{const dup={...c,id:uid(),start:frame(c.start+c.duration)};project.clips.push(normaliseClip(dup));selected=dup.id;});
+  // With an ID only that clip is copied; without one, the whole selection. The copies go right behind
+  // the originals or to time `at`; one clip may land on another, a batch must fit completely.
+  function duplicateClip(id=null,at=null) {
+    const ids=id?[id]:selectedIds(),lead=id??selected;
+    const plan=batchEdits.planDuplicate(project,{ids,newId:uid,at:at===null?null:frameCount(at),maxFrame:UPPER_TIME*project.fps,free:ids.length===1});
+    if(plan.error){window.CutStudioSelection.refuse(plan);return;}
+    const n=plan.added.length,copy=new Map(plan.pairs).get(lead);
+    const done=editClips(()=>{
+      batchEdits.apply(project,plan);groups?.copyGroups(project,plan.pairs,uid);
+      features.emit('duplicate',{pairs:plan.pairs});selected=copy;
+    },n>1?['클립 '+n+'개 복제','Duplicate '+n+' clips']:['클립 복제','Duplicate clip']);
+    if(done){features.emit('reselect',{id:copy,ids:plan.added.map(c=>c.id)});select(copy,true,true);}
+    return done;
   }
   function splitClip() {
     const c=project.clips.find(x=>x.id===selected); if(clipLocked(c))return;
@@ -3907,18 +3935,20 @@
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
   button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
-  groups?.mount({getProject:()=>project,getSelection:()=>selected,getRevision:()=>revision,busy:()=>!!drag,
+  groups?.mount({getProject:()=>project,getSelection:()=>selected,getSelected:()=>selectedIds(),getRevision:()=>revision,busy:()=>!!drag,
     stop,makeId:uid,label,notify,language:locale,
     ordinaryCopy:async()=>{const copy=await json('/api/clip-groups/ordinary-copy',{project:clone(project),acknowledged:true});
       return copy?.project?.version===1&&typeof copy.project.id==='string'&&copy.project.id!==project.id;},
-    apply:(_kind,change)=>{
+    choose:groupId=>select(project.clipGroups?.find(g=>g.id===groupId)?.members[0].clipId??null),
+    apply:(kind,change)=>{
       if(drag)return false;
-      return mutateGrouped(()=>{groups.applyMetadata(project,change);selected=change.memberIds[0]??null;activeTrack=project.clips.find(c=>c.id===selected)?.trackId??activeTrack;},true);
+      return mutateGrouped(()=>{groups.applyMetadata(project,change);selected=change.memberIds[0]??null;activeTrack=project.clips.find(c=>c.id===selected)?.trackId??activeTrack;},true,
+        kind==='create'?['클립 그룹 만들기','Group clips']:['클립 그룹 해제','Ungroup clips']);
     }
   });
-  window.CutStudioClipBatchMove?.mount({getProject:()=>project,getSelection:()=>selected,getRevision:()=>revision,
+  window.CutStudioClipBatchMove?.mount({getProject:()=>project,getSelection:()=>selected,getSelected:()=>selectedIds(),getRevision:()=>revision,
     label,stop,busy:()=>!!drag,maxTime:UPPER_TIME,language:locale,notify,
-    planSelection:(p,ids,delta,maxFrame)=>groups.move(p,ids,delta,maxFrame,window.CutStudioClipBatchMove.plan),
+    planSelection:(p,ids,delta,maxFrame)=>groups.move(p,ids,delta,maxFrame,window.CutStudioClipBatchMove.planKeeping),
     apply:changes=>{
       if(drag||!changes.length)return false;
       const patches=new Map(changes.map(change=>[change.id,change]));
@@ -3927,8 +3957,9 @@
         return !c||c.trackId!==change.trackId||trackLocked(c.trackId)||frameCount(c.start)!==change.beforeFrame;
       }))return false;
       const step=()=>{for(const c of project.clips)if(patches.has(c.id))c.start=patches.get(c.id).start;releaseAll();};
-      if(project.version===groups?.VERSION)return mutateGrouped(step,true);
-      mutate(step);return true;
+      const name=['클립 '+changes.length+'개 이동','Move '+changes.length+' clips'];
+      if(project.version===groups?.VERSION)return mutateGrouped(step,true,name);
+      mutate(step,name);return true;
     }
   });
   window.CutStudioPrecisionEdit?.mount({getProject:()=>project,getSelection:()=>selected,label,stop,maxTime:UPPER_TIME,
@@ -3995,7 +4026,7 @@
       dialogOpen:!!document.querySelector('dialog[open]'),
       nativeSpace:!!target?.closest('button,a[href],summary,[role="checkbox"],[role="switch"],[role="menuitem"],[role="slider"],[role="separator"],[role="button"]:not(.tl-clip)'),
       nativeArrows:!!target?.closest('[role="slider"],[role="separator"],[role="menu"],[role="listbox"],[role="tablist"]'),
-      selected:!!selected
+      selected:!!selected||features.filter('selectedTransitions',[]).length>0
     };
     const routing=shortcuts.route(ev,context);
     if(!routing.preventDefault){features.key(ev,context);return;}
@@ -4004,7 +4035,7 @@
     const actions={save,undo,redo,play:togglePlayback,reverse:()=>shuttle(-1),stop,forward:()=>shuttle(1),
       previous:()=>{stop();setTime(frame(playhead-1/project.fps));},
       next:()=>{stop();setTime(frame(playhead+1/project.fps));},
-      split:splitClip,remove:removeClip};
+      split:splitClip,remove:()=>removeClip()};
     void actions[routing.action]();
   });
   window.CutStudioAdjustment?.mount({
@@ -5015,7 +5046,7 @@
     duration:anim,timecode,shortTime,frame,frameCount,label,sourceOf,availableFrames,matchTrack,defaultFor,retimed,
     trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,
     notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,
-    save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,
+    save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
     openSource,upload,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
     releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
