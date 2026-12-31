@@ -76,7 +76,7 @@ def curve_source_clock(clip, fps):
 
 def curve_conflict(clip):
     return (any(clip.get(k) for k in ('transition','audioCrossfade','audioFX',
-        'maskFrameEdits','maskSimilarity','maskCompound','stabilization','motionKeys','transformKeys',
+        'maskFrameEdits','maskSimilarity','maskCompound','stabilization','motionKeys','transformKeys','volumeKeys',
         'multicamGroup','trackMatte','effects','lutId','avPeerId','audioDetached','audioFromVideo',
         'fadeIn','fadeOut','audioFadeIn','audioFadeOut')) or
         (((clip.get('maskShape') or 'none')!='none' or clip.get('maskKeys')) and not curve_mask(clip)) or clip.get('blendMode') not in (None,'normal') or any(clip.get(k) is not None for k in ('endX','endY')))

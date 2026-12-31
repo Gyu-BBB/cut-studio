@@ -735,6 +735,8 @@
   const frei0rVideoActive=c=>c?.frei0rVideoInvert===true||frei0rStrictRecord(c)?.enabled===true;
   function updateClip(id, patch) {
     const c=project.clips.find(x=>x.id===id); if(!c||clipLocked(c))return;
+    // A feature may turn the change into keyframes, or refuse it with null.
+    patch=features.filter('clipPatch',patch,c);if(!patch)return;
     const updated={...c,...patch};
     if((updated.frei0rStillInvert||frei0rVideoActive(updated))&&!plainFreiStill(updated,sourceOf(updated))){
       notify(locale()==='en-US'?'Turn off Frei0r before using another effect or a complex layer.':'다른 효과나 레이어 설정을 적용하기 전에 Frei0r 반전을 끄세요.',true);return;
@@ -2675,7 +2677,8 @@
       if(!snap && media && media instanceof HTMLMediaElement){
         active.add(c.id);
         const desired=mediaTime(a,c,t);
-        const audible=playing&&transportRate===1&&!c.reverseVideo&&!c.speedCurve&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&c.volume>0;
+        const volume=features.filter('clipVolume',c.volume,c,t);
+        const audible=playing&&transportRate===1&&!c.reverseVideo&&!c.speedCurve&&c.freezeAt==null&&a.hasAudio&&!c.audioDetached&&volume>0;
         // Browsers do not reliably support negative playbackRate. Reverse uses paused
         // video seeks; silence audio-only assets when shuttling above ordinary speed.
         let native=playing&&!c.reverseVideo&&!c.speedCurve&&c.freezeAt==null&&transportRate>0&&(c.kind!=='audio'||transportRate===1);
@@ -2689,7 +2692,7 @@
           try{media.currentTime=desired;}catch{}
         }
         const overlap=window.CutStudioAudioCrossfade?.envelope(crossfades?.get(c.id),t)??1;
-        volumePreview(c,media,audible?fadeLevel(c,t,'audioFadeIn','audioFadeOut')*overlap:0);
+        volumePreview(c,media,audible?fadeLevel(c,t,'audioFadeIn','audioFadeOut')*overlap:0,volume);
         media.muted=!audible;
         if(native&&media.paused&&!failed.has(c.id))media.play()?.catch(()=>{});
       }
@@ -3104,7 +3107,7 @@
     audioMeter?.stop();for(const m of mediaByClip.values()) if(m.el instanceof HTMLMediaElement)m.el.pause();
     refreshTransport();moveMarker();syncAndDraw(true);
   }
-  function volumePreview(c,media,fade=1){
+  function volumePreview(c,media,fade=1,volume=c.volume){
     const m=mediaByClip.get(c.id);
     if(audioContext && m && !m.gain){
       try{m.input=audioContext.createMediaElementSource(media);m.gain=audioContext.createGain();m.input.connect(m.gain);}catch{}
@@ -3120,7 +3123,7 @@
         try{m.gain.disconnect();m.gain.connect(audioContext.destination);m.mixed=false;m.outputTrack=c.trackId;}catch{}
       }
     }
-    const localVolume=(c.audioDetached?0:c.volume)*fade*(m?.mixed?1:audioMeter?.trackMultiplier(c.trackId)??1);
+    const localVolume=(c.audioDetached?0:volume)*fade*(m?.mixed?1:audioMeter?.trackMultiplier(c.trackId)??1);
     if (m?.gain){window.CutStudioAudioFX?.apply(audioContext,m,c.audioFX);media.volume=1;m.gain.gain.value=localVolume;}
     else media.volume=limit(localVolume,0,1);
   }

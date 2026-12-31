@@ -38,7 +38,7 @@
     return Math.max(2,Math.ceil(asset.width*scale/2)*2)*Math.max(2,Math.ceil(asset.height*scale/2)*2)*len<=90_000_000;
   };
   const curveConflict=c=>['transition','audioCrossfade','audioFX','maskFrameEdits','maskSimilarity','maskCompound',
-    'stabilization','motionKeys','transformKeys','multicamGroup','trackMatte','effects','lutId','blendMode','avPeerId',
+    'stabilization','motionKeys','transformKeys','volumeKeys','multicamGroup','trackMatte','effects','lutId','blendMode','avPeerId',
     'audioDetached','audioFromVideo','fadeIn','fadeOut','audioFadeIn','audioFadeOut'].some(k=>{
       const v=c[k];return v&&v!=='normal'&&(typeof v!=='object'||Object.keys(v).length>0);
     })||(((c.maskShape??'none')!=='none'||c.maskKeys?.length)&&!curveMask(c))||c.endX!=null||c.endY!=null;
