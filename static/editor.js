@@ -1070,6 +1070,23 @@
     }catch{return 'uncertain';}finally{importing=false;}
   }
   window.CutStudioGeneratedStill?.mount({getContext:()=>generatedStillContext(),create:registerGeneratedStill});
+  // Original deterministic generated WAV via existing upload; no new route or timeline edit.
+  async function registerGeneratedAudio(context,generated){
+    if(!context||!generatedStillCurrent(context))return 'refused';
+    const claimed=window.CutStudioGeneratedAudio?.claim(generated);if(!claimed)return 'refused';
+    const {plan,bytes}=claimed;
+    importing=true;
+    try{
+      const data=await api('/api/assets',new Blob([bytes],{type:'audio/wav'}),{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(plan.name)});
+      const asset=data?.asset,id=asset?.id;
+      if(typeof id!=='string'||! /^[0-9a-f]{32}$/.test(id)||asset.name!==plan.name||asset.type!=='audio'||asset.width!==0||asset.height!==0||
+         asset.duration!==plan.seconds||asset.hasAudio!==true||asset.nativeWavSamples!==plan.sampleCount||asset.url!=='/media/'+id)return 'uncertain';
+      if(!generatedStillCurrent(context,true)||project.assets.some(a=>a.id===id))return 'stale';
+      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);});
+      return 'attached';
+    }catch{return 'uncertain';}finally{importing=false;}
+  }
+  window.CutStudioGeneratedAudio?.mount({getContext:()=>generatedStillContext(),create:registerGeneratedAudio});
   async function upload(files, colorConversion=null) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
