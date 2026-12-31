@@ -20,9 +20,14 @@
   const toolbar={play:'playback-toggle',split:'split-clip',remove:'delete-clip'};
   const allowed=k=>typeof k==='string'&&(/^[a-z0-9]$/.test(k)||Object.hasOwn(keyAttrs,k));
   const printable=k=>keyAttrs[k]||k.toUpperCase();
+  // With a Korean input source the letter keys report jamo; the physical key names the shortcut.
+  function letter(event){
+    const key=String(event.key||'').toLowerCase();
+    return /^[\u3131-\u318e\uac00-\ud7a3]$/.test(key)?/^Key([A-Z])$/.exec(event.code||'')?.[1].toLowerCase()??key:key;
+  }
   function normalize(event){
     if(event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||event.isComposing||event.key==='Process'||event.keyCode===229)return null;
-    const key=event.code==='Space'||event.key===' '?'space':String(event.key||'').toLowerCase();
+    const key=event.code==='Space'||event.key===' '?'space':letter(event);
     return allowed(key)?key:null;
   }
   function fromStorage(raw){
@@ -51,7 +56,7 @@
     if(event.defaultPrevented||event.isComposing||event.key==='Process'||event.keyCode===229||
        context.textEntry||context.dialogOpen)return {action,preventDefault:false,invoke:false};
     const command=event.metaKey!==event.ctrlKey,plain=!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
-    const k=event.key.toLowerCase();
+    const k=letter(event);
     if(command&&!event.altKey){
       if(k==='s'&&!event.shiftKey)action='save';
       else if(k==='z')action=event.shiftKey?'redo':'undo';
@@ -66,9 +71,23 @@
     }
     return {action,preventDefault:action!==null,invoke:action!==null&&(!event.repeat||allowRepeat)};
   }
-  if(typeof module==='object'&&module.exports){
-    module.exports=Object.freeze({defaults,editable,allowed,fromStorage,rowsFor,validate,route});return;
+  // The order of the modifiers does not matter when two shortcuts are compared.
+  const sameKey=text=>text.toLowerCase().split('+').sort().join('+');
+  function unused(wanted,commands){
+    const taken=new Set(commands.flatMap(c=>c.keys).map(sameKey));
+    return wanted.filter(k=>!taken.has(sameKey(k)));
   }
+  const composing=event=>event.isComposing===true||event.keyCode===229;
+  if(typeof module==='object'&&module.exports){
+    module.exports=Object.freeze({defaults,editable,allowed,fromStorage,rowsFor,validate,route,unused,composing});return;
+  }
+  // While an input method composes text, Enter and Escape belong to it. Dialogs, fields and
+  // shortcuts of every module must not act on them.
+  window.addEventListener('keydown',event=>{if(composing(event))event.stopImmediatePropagation();},true);
+  const featureCommands=()=>window.CutStudioFeatures?.commands()??[];
+  const freeKeys=(...wanted)=>unused(wanted.flat(),featureCommands());
+  const mac=/Mac|iPhone|iPad/.test(navigator.platform||'');
+  const readable=text=>text.split('+').map(k=>({Mod:mac?'⌘':'Ctrl',Alt:mac?'⌥':'Alt',ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓'})[k]??k).join('+');
   let keys={...defaults};
   try{keys=fromStorage(JSON.parse(localStorage.getItem(storageKey)));}catch{}
   function syncARIA(){
@@ -87,9 +106,10 @@
     const search=get('search'),items=get('list'),status=get('status');
     const words=()=>copy[document.documentElement.lang==='en'?'en':'ko'];
     let capturing=null,feedback=null;
-    function say(type,action){
-      feedback=type?[type,action]:null;
-      status.textContent=type?words()[type]+(action?words()[action]:''):'';
+    function say(type,action,command){
+      feedback=type?[type,action,command]:null;
+      const name=command?(document.documentElement.lang==='en'?command.en:command.ko):action?words()[action]:'';
+      status.textContent=type?words()[type]+name:'';
     }
     function render(focusAction){
       const w=words();
@@ -113,6 +133,15 @@
           if(action===focusAction)focus=edit;
         }
         row.append(name,kbd,edit);items.append(row);
+      }
+      const query=search.value.trim().toLowerCase(),english=document.documentElement.lang==='en';
+      for(const command of featureCommands()){
+        if(!command.keys.length)continue;
+        const shown=command.keys.map(readable).join(' / ');
+        if(query&&![command.ko,command.en,command.keywords,...command.keys,shown].join(' ').toLowerCase().includes(query))continue;
+        const row=document.createElement('li'),name=document.createElement('span'),kbd=document.createElement('kbd'),note=document.createElement('span');
+        name.textContent=english?command.en:command.ko;kbd.textContent=shown;note.textContent=w.locked;
+        row.append(name,kbd,note);items.append(row);
       }
       if(!items.children.length){
         const empty=document.createElement('li');empty.textContent=w.empty;items.append(empty);
@@ -155,6 +184,8 @@
       if(event.repeat)return;
       const result=validate(keys,capturing,event);
       if(result.reason!=='accepted'){say(result.reason,result.conflict);return;}
+      const other=featureCommands().find(c=>c.keys.some(k=>sameKey(k)===result.next[capturing]));
+      if(other){say('conflict',null,other);return;}
       apply(result.next,'saved',capturing);
     });
     window.addEventListener('cutstudio:language',translate);
@@ -165,5 +196,5 @@
     });
     syncARIA();translate();
   }
-  window.CutStudioShortcuts=Object.freeze({mount,route:(event,context)=>route(keys,event,context)});
+  window.CutStudioShortcuts=Object.freeze({mount,freeKeys,readable,current:()=>({...keys}),route:(event,context)=>route(keys,event,context)});
 })();

@@ -22,8 +22,8 @@ window.CutStudioLocale = (() => {
       staticLabels.push(() => { node.data = original.replace(key, () => tr(key)); });
     }
   }
-  for (const el of document.querySelectorAll('[title],[aria-label],[placeholder]')) {
-    for (const attr of ['title', 'aria-label', 'placeholder']) {
+  for (const el of document.querySelectorAll('[title],[aria-label],[placeholder],[alt]')) {
+    for (const attr of ['title', 'aria-label', 'placeholder', 'alt']) {
       const key = el.getAttribute(attr);
       if (data.hasTranslation(key)) staticLabels.push(() => el.setAttribute(attr, tr(key)));
     }
