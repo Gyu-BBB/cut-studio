@@ -15,6 +15,8 @@ SUPPORTED_EFFECTS=frozenset({BINARY_THRESHOLD,RGB_ROUTE,VIGNETTE,'gaussianBlur',
     'sharpen','chromaKey','directionalBlur','radialBlur','spinBlur',sdr_grade.TYPE,
     mosaic_effect.TYPE,highlight_glow.TYPE,lens_warp.TYPE,noise_grain.TYPE,color_curves.TYPE}
     | photo_filters.KINDS | MIRROR_EFFECTS.keys())
+# Filled by studio_features.load() with the effect types of the feature modules.
+EXTRA_EFFECTS=set()
 
 
 def effect_findings(clip,*,include_labels=False):
@@ -25,7 +27,7 @@ def effect_findings(clip,*,include_labels=False):
             name=fx.get('type') if isinstance(fx,dict) else None
             if not isinstance(name,str):
                 code='malformed_effect_entry'
-            elif name not in SUPPORTED_EFFECTS:
+            elif name not in SUPPORTED_EFFECTS and name not in EXTRA_EFFECTS:
                 code='unsupported_effect_type'
             else:
                 continue

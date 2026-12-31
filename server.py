@@ -12,7 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+import studio_features
 import program_loudness
 import audio_copy_provenance
 import marker_placement, apple_eq_local, native_tone, frei0r_local, frei0r_video, audio_stems
@@ -71,7 +73,7 @@ import aaf_export
 import aaf_relink
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, VIGNETTE, SUPPORTED_EFFECTS, effect_findings
 
-UI_ASSETS = {'generated-audio.js','generated-still.js','monitor-guides.js','render-queue.js','timeline-view-zoom.js','timeline-track-height.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','marker-range.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-declared-export.js','private-copy-envelope.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-groups.js','clip-batch-move.js','ase-swatches.js','still-formats.js'}
+UI_ASSETS = {'generated-audio.js','generated-still.js','monitor-guides.js','render-queue.js','timeline-view-zoom.js','timeline-track-height.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','marker-range.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-declared-export.js','private-copy-envelope.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-groups.js','clip-batch-move.js','ase-swatches.js','still-formats.js','feature-host.js','effect-registry.js','video-effects-key.js','video-effects-color.js','video-effects-detail.js','video-effects-geometry.js','video-effects-overlay.js','audio-effects.js','audio-ducking.js','multi-select.js','clip-duration.js','grab-move.js','timeline-spacer.js','edit-targets.js','match-frame.js','track-view.js','timeline-drag-ux.js','timeline-tools.js','clip-thumbnails.js','clip-badges.js','waveform-options.js','timeline-ruler.js','transport-nav.js','a11y-status.js','appearance.js','context-hints.js','audio-scrub.js','history-panel.js','project-versions.js','marker-manager.js','project-profile.js','preview-cache.js','cache-manager.js','proxy-policy.js','effect-scopes.js','preview-bypass.js','effect-browser.js','effect-copy.js','caption-languages.js','caption-formats.js','caption-editor.js','title-templates.js','sequences.js','bin-metadata.js','bin-virtual-list.js','bin-views.js','hover-scrub.js','relink-review.js','asset-replace.js','scene-detect.js','media-transcode.js','media-generators.js','stream-mapping.js','voice-record.js','speech-captions.js','mixer-meters.js','batch-export.js','render-jobs.js','output-profiles.js','clip-library.js','kdenlive-exchange.js','source-monitor.js','preview-quality.js','monitor-view.js','frame-capture.js','scopes-panel.js','workspace-layouts.js','toolbar-editor.js','effect-keyframes.js','dope-sheet.js','auto-keyframe.js','tracker-links.js','track-composite.js','luma-wipes.js','auto-mix.js'}
 HANDLED_MIME = {'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.mkv':'video/x-matroska','.mxf':'application/mxf','.wav':'audio/wav','.flac':'audio/flac','.mp4':'video/mp4','.mov':'video/quicktime','.aac':'audio/aac','.m4a':'audio/mp4','.m4v':'video/mp4','.zip':'application/zip'}
 EXPORT_PROFILES = {
     audio_stems.PRESET: ('.zip', None, audio_stems.CODEC),
@@ -248,8 +250,9 @@ def normalize_effects(items):
     for item in items[:8]:
         if not isinstance(item,dict):continue
         t=item.get('type')
-        if not isinstance(t,str) or t not in SUPPORTED_EFFECTS:continue
+        if not isinstance(t,str) or t not in SUPPORTED_EFFECTS and t not in FEATURES.effects:continue
         e={'type':t,'enabled':item.get('enabled',True) is not False}
+        if t in FEATURES.effects:e.update(FEATURES.effects[t].normalize(item))
         if t==sdr_grade.TYPE:
             e.update(exposure=round(number(item.get('exposure'),0,-3,3),1),
                      temperature=round(number(item.get('temperature'),0,-100,100)),
@@ -716,6 +719,7 @@ def exchange_project(raw, *, linked_xml=False,preserve_ndf_origin=False):
     if project.get('aafTimecode') and not preserve_ndf_origin:
         raise ValueError(exchange.ORIGIN_EXPORT_OTHER_ERROR)
     audio_copy_provenance.reject_move(project['assets'])
+    FEATURES.require_plain(project,'교환 파일')
     if any(c.get('frei0rStillInvert') for c in project['clips']):raise ValueError(frei0r_local.STILL_TIMELINE)
     if any(c.get('frei0rVideoInvert') or c.get('frei0rSeatbeltSourceSha256') for c in project['clips']):raise ValueError(frei0r_video.TIMELINE_LIMIT)
     if any(c.get('multicamGroup') for c in project['clips']):
@@ -1290,6 +1294,7 @@ def validate(d, *, isolated_assets=None, allow_clip_groups=False, allow_subclips
         import project_notes
         notes=project_notes.normalize(d['projectNotes'],fps)
         if notes:result['projectNotes']=notes
+    FEATURES.normalize(d,result)
     vignette_project_scope(result)
     if subclip_version:
         result['version']=subclips.VERSION
@@ -1357,6 +1362,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
+        project=FEATURES.prepare_render(project,export_format=export_format,region=region,isolated=isolated_assets is not None,measure_track=measure_track)
         vignette_project_scope(project)
         if isolated_assets is not None and any(vignette_active(f) for c in project['clips'] for f in c.get('effects',[])):
             raise ValueError(VIGNETTE_SCOPE)
@@ -1396,7 +1402,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         # Keep the full selected clip's optical context and original audio clock.
         # Only the final composited picture and audio are trimmed to the range.
-        prefix=None if audio_only or isolated_assets is not None or interpolated else range_prefix.plan(project,region,export_format)
+        prefix=None if audio_only or isolated_assets is not None or interpolated or FEATURES.used(project) else range_prefix.plan(project,region,export_format)
         if prefix:
             project={**project,'clips':prefix.clips}
             region=prefix.region
@@ -1446,6 +1452,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         predecessor_probes=vfr_predecessor.PredecessorProbes(FFPROBE)
         integer_vfr_seeks=0
         predecessor_adjustments=0
+        def add_input(values):
+            """Append one more FFmpeg input for a feature stage and return its index."""
+            nonlocal nxt
+            args.extend(values);index=nxt;nxt+=1
+            return index
         webm_prefix_cost=0; native_audio_prefix_frames=0
         with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence or stems else None) as temp:
             temp=Path(temp)
@@ -1462,7 +1473,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             inverted_video={}
             has_transitions=any(c.get('transition') for c in enabled)
             bounded=None
-            if (export_format=='hevc' and region is None and isolated_assets is None
+            if (export_format=='hevc' and region is None and isolated_assets is None and not FEATURES.used(project)
                 and not any((output_fps,output_dimensions,loudness_target,measure_program,measure_track))):
                 bounded=bounded_cut_mix.verify(project,read_asset,FFPROBE,file_input,
                     lambda command:run_staged_reader(token,command,5,False,'Hard-cut source proof unavailable'))
@@ -1744,7 +1755,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             adjustment_pixels+=srcw*srch*len(adjust)
                             if adjustment_pixels>24_000_000:
                                 raise ValueError('하위 이미지 보정의 렌더 입력 한도를 넘었어요.')
-                        static_effect=kind=='image' and any(vignette_active(fx) or rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type'] in ('chromaKey',BINARY_THRESHOLD) or fx['type']=='sharpen' and fx['amount']) for fx in c.get('effects',[]))
+                        static_effect=kind=='image' and any(vignette_active(fx) or rgb_route_active(fx) or photo_filters.active(fx) or color_curves.active(fx) or sdr_grade.active(fx) or sampled_blur.active(fx) or mosaic_effect.active(fx) or highlight_glow.active(fx) or lens_warp.active(fx) or noise_grain.active(fx) or fx['enabled'] and (fx['type'] in MIRROR_EFFECTS or fx['type'] in ('chromaKey',BINARY_THRESHOLD) or fx['type']=='sharpen' and fx['amount'] or FEATURES.is_static_effect(fx)) for fx in c.get('effects',[]))
                         static_refined_mask=kind=='image' and (bool(c.get('maskCompound')) or c['maskShape']!='none' and (c.get('maskFeather') or c.get('maskInvert')))
                         if adjust and kind=='image':static_effect=True
                         soft_focus_keys=c.get('transformKeys',{}).get('softFocus')
@@ -1769,6 +1780,11 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                             chain += [f"lut3d=file={localpath(lut)}:interp=trilinear",'format=rgba']
                         for fx_no,fx in enumerate(c.get('effects',[])):
                             if not fx['enabled']:continue
+                            if fx['type'] in FEATURES.effects:
+                                chain=FEATURES.apply_effect(chain,fx,SimpleNamespace(graph=graph,add_input=add_input,tag=f'feature{i}_{fx_no}',
+                                    width=cw,height=ch,canvas=(w,h),fps=fps,start=0 if static_effect or static_refined_mask else start,
+                                    duration=d,frames=1 if static_effect or static_refined_mask else count,kind=kind,clip=c,temp=temp,localpath=localpath))
+                                continue
                             if mosaic_effect.active(fx):
                                 mosaic_pixels+=cw*ch*(1 if kind=='image' else max(1,round(d*fps)))
                                 if mosaic_pixels>mosaic_effect.MAX_PIXELS:raise ValueError(mosaic_effect.BUDGET)
@@ -2039,7 +2055,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         audio_index=nxt;nxt+=1
                         args+=file_input(path.suffix.lower())+['-enable_drefs','0','-use_absolute_path','0',
                             *(['-c:a','aac'] if isolated_assets is not None else []),'-vn','-t',f'{source+d+.12:.6f}','-i',str(path)]
-                    fx=audio_fx.filter_suffix(c.get('audioFX'))
+                    fx=audio_fx.filter_suffix(c.get('audioFX'))+FEATURES.clip_audio_suffix(c)
                     fades=''
                     if c['audioFadeIn']: fades+=f",afade=t=in:st=0:d={c['audioFadeIn']:.6f}"
                     if c['audioFadeOut']: fades+=f",afade=t=out:st={d-c['audioFadeOut']:.6f}:d={c['audioFadeOut']:.6f}"
@@ -2074,11 +2090,15 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
-            if not audio_only:graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
+            if not audio_only:
+                visual=FEATURES.finish_video(project,visual,SimpleNamespace(graph=graph,add_input=add_input,tag='featuretail',
+                    width=w,height=h,canvas=(w,h),fps=fps,start=0,duration=duration,frames=round(duration*fps),kind='program',
+                    clip=None,temp=temp,localpath=localpath,transparent=transparent))
+                graph.append(f'[{visual}]{vtrim}{cadence}{sizing}format={pixel_format}[outv]')
             if stems:
                 audio_stems.append_mix(graph,stems,stem_labels,aud[1:],atrim)
             elif not sequence:
-                graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,alimiter=limit=.97:latency=1{atrim}[outa]')
+                graph.append(''.join(f'[{x}]' for x in aud)+f'amix=inputs={len(aud)}:duration=first:normalize=0,{FEATURES.finish_audio(project)}alimiter=limit=.97:latency=1{atrim}[outa]')
             filters=temp/'filters.txt'
             filters.write_text(';'.join(graph),encoding='utf-8')
             args+=['-/filter_complex',str(filters)]
@@ -2651,6 +2671,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authority():return self.payload(403,{'error':'루프백에서만 사용할 수 있어요.'})
         pieces=urlsplit(self.path); route=unquote(pieces.path)
         try:
+            if route.startswith(studio_features.PREFIX) and FEATURES.dispatch(self,'GET',route,parse_qs(pieces.query,keep_blank_values=True)):return
             if route.startswith(('/api/frei0r-video/','/api/frei0r-video-strict/')):
                 strict=route.startswith('/api/frei0r-video-strict/')
                 required_digest=None
@@ -2878,6 +2899,9 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
             return self.payload(403,{'error':'로컬 편집 앱에서만 변경할 수 있어요.'})
         try:
+            if self.path.startswith(studio_features.PREFIX):
+                pieces=urlsplit(self.path)
+                if FEATURES.dispatch(self,'POST',unquote(pieces.path),parse_qs(pieces.query,keep_blank_values=True)):return
             if self.path.startswith('/api/chunk-export-4k/'):
                 if not (os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT_4K')=='1' and os.environ.get('CUT_STUDIO_QA_LOOPBACK_ONLY')=='1' and os.environ.get('CUT_STUDIO_EXPERIMENTAL_CHUNK_EXPORT')!='1' and sys.platform=='darwin'):
                     self.close_connection=True
@@ -4055,6 +4079,7 @@ class Handler(BaseHTTPRequestHandler):
                 if export_format in (rec709_trim_crop.PRESET,rec709_export.PRESET,rec709_hard_cuts.PRESET,hdr10_copy.PRESET,hdr10_trim.PRESET,hdr10_cuts.PRESET,hdr10_crop.PRESET):
                     project_authored_metadata.require_standard(d,special=True)
                     lane={rec709_trim_crop.PRESET:rec709_trim_crop,rec709_export.PRESET:rec709_export,rec709_hard_cuts.PRESET:rec709_hard_cuts,hdr10_copy.PRESET:hdr10_copy,hdr10_trim.PRESET:hdr10_trim,hdr10_cuts.PRESET:hdr10_cuts,hdr10_crop.PRESET:hdr10_crop}[export_format]
+                    FEATURES.require_plain(d,'원본 화질 복사 출력')
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:
                         if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
@@ -4128,6 +4153,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,OSError,subprocess.SubprocessError) as e:
             self.close_connection=True
             return self.payload(400,{'error':str(e)})
+
+FEATURES = studio_features.load(globals())
 
 def main():
     parser=argparse.ArgumentParser()

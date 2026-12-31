@@ -31,7 +31,7 @@
     return matching([...controlRows(id=>ids.has(id)),...effectRows(effects)],query)
       .map(({id,labels})=>({id,label:labels[language==='en'?1:0]}));
   }
-  function mount({getAssets,openAsset,addAsset,getEffects,addEffect}){
+  function mount({getAssets,openAsset,addAsset,getEffects,addEffect,getFeatures=()=>[],runFeature=()=>{}}){
     const button=document.getElementById('command-search-open');
     const dialog=document.getElementById('command-search-dialog');
     if(!button||!dialog)return;
@@ -51,6 +51,7 @@
         add('source:'+id,[copy.ko.assetOpen+': '+name,copy.en.assetOpen+': '+name],'소스 열기 open source select asset',()=>openAsset(id));
         add('asset:'+id,[copy.ko.assetAdd+': '+name,copy.en.assetAdd+': '+name],'배치 insert asset place',()=>addAsset(id));
       }
+      for(const {id,ko,en,keywords} of getFeatures())add('feature:'+id,[ko,en],keywords,()=>runFeature(id));
       for(const row of effectRows(getEffects())){
         choices.push({...row,run:()=>addEffect(row.id.slice(7))});
       }

@@ -1,6 +1,8 @@
 (() => {
   'use strict';
   const {tr, error: translateError, locale} = window.CutStudioLocale;
+  // Feature modules plug in through this registry; the fallback keeps the editor usable without them.
+  const features=window.CutStudioFeatures??{emit(){},filter:(name,value)=>value,key:()=>false,commands:()=>[],isEnabled:()=>false,run:()=>false,start(){},rootFields:new Set()};
   const $ = id => document.getElementById(id);
   const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text != null) n.textContent = text; return n; };
   const uid = () => crypto.randomUUID();
@@ -506,17 +508,19 @@
     const available=project.clips.find(c=>c.id===selected&&!trackLocked(c.trackId)&&!groupOf(c));
     if($('split-clip')) $('split-clip').disabled=!available;
     if($('delete-clip')) $('delete-clip').disabled=!available;
+    features.emit('history',{past,future});
   }
   function snapshot() { return clone({project,selected,activeTrack}); }
-  function remember(before=snapshot()) {
-    past.push(before); if(past.length>60) past.shift();
+  // `label` is [Korean, English] and names the edit in the history panel.
+  function remember(before=snapshot(),label=null) {
+    past.push(Object.assign(before,{label,at:Date.now()})); if(past.length>60) past.shift();
     future=[]; changed(); updateTitle(); undoControls();
   }
   function updateTitle() {
     const n=$('project-name'); if(n && n.value!==project.name) n.value=project.name;
     document.title=(dirty?'● ':'')+project.name+' | '+tr('컷 스튜디오');
   }
-  function mutateGrouped(step,allowGroupChange=false) {
+  function mutateGrouped(step,allowGroupChange=false,label=null) {
     const before=snapshot();
     try{
       step();
@@ -527,17 +531,17 @@
       releaseAll();renderAll();notify(e.message||groupNotice(),true);
       throw e;
     }
-    remember(before);cleanupMedia();renderAll();return true;
+    remember(before,label);cleanupMedia();renderAll();return true;
   }
-  function mutate(step) {
-    if(project.version===groups?.VERSION)return mutateGrouped(step);
+  function mutate(step,label=null) {
+    if(project.version===groups?.VERSION)return mutateGrouped(step,false,label);
     if(project.version===3){
       const before=snapshot();
       try{step();if(!subclipStateValid(project))throw Error(subclipText('참조 서브클립을 먼저 제거하세요.','Remove the referencing subclip first.'));}
       catch(e){({project,selected,activeTrack}=before);releaseAll();renderAll();notify(e.message,true);throw e;}
-      remember(before);cleanupMedia();renderAll();return true;
+      remember(before,label);cleanupMedia();renderAll();return true;
     }
-    remember(); step(); cleanupMedia(); renderAll();
+    remember(snapshot(),label); step(); cleanupMedia(); renderAll();
   }
   function restore(state,event) {
     releaseAll();({project,selected,activeTrack}=clone(state));
@@ -545,18 +549,22 @@
     if(subclipSaveRevision&&project.version===1){project.version=3;project.subclips=[];}
     changed(event);setTime(Math.min(playhead,anim()));renderAll();
   }
-  function undo(){ if(!past.length)return; stop();future.push(snapshot());restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
-  function redo(){ if(!future.length)return;stop();past.push(snapshot());restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
+  const historyEntry=edit=>Object.assign(snapshot(),{label:edit.label??null,at:edit.at??null});
+  function undo(){ if(!past.length)return; stop();future.push(historyEntry(past.at(-1)));restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
+  function redo(){ if(!future.length)return;stop();past.push(historyEntry(future.at(-1)));restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
+  // Every clip that counts as selected: the clip itself, its group, or what a feature adds.
+  const selectedIds=(id=selected)=>features.filter('selectedIds',groups?.selectedIds(project,id)??(id?[id]:[]),id);
   function select(id, refresh=true) {
     selected=id; const c=project.clips.find(x=>x.id===id); if(c) activeTrack=c.trackId;
     for(const node of document.querySelectorAll('.tl-track')) node.classList.toggle('is-active',node.dataset.trackId===activeTrack);
-    const selectedGroup=new Set(groups?.selectedIds(project,id)??(id?[id]:[]));
+    const selectedGroup=new Set(selectedIds(id));
     for(const node of document.querySelectorAll('.tl-clip')){
       node.classList.toggle('is-selected',selectedGroup.has(node.dataset.clipId));
       node.classList.toggle('is-av-partner',!!c?.avPeerId&&node.dataset.clipId===c.avPeerId);
     }
     for(const node of document.querySelectorAll('.tl-overview-clip'))node.classList.toggle('is-selected',selectedGroup.has(node.dataset.overviewClipId));
     if(refresh) renderInspector(); undoControls(); refreshZoomControls();
+    features.emit('selection',{id:selected,clip:c??null});
   }
   function updateTrackMix(id,patch){
     const track=project.tracks.find(t=>t.id===id);if(!track||track.role==='caption')return;
@@ -945,6 +953,7 @@
       if(transformSplit)[c.transformKeys,other.transformKeys]=transformSplit;
       const maskPositions=window.CutStudioMotion?.split(c.maskKeys,ratio);
       if(maskPositions)[c.maskKeys,other.maskKeys]=maskPositions;
+      features.emit('split',{clip:c,other,ratio,leftFrames:edit.leftFrames,rightFrames:edit.rightFrames});
       c.duration=before; project.clips.splice(project.clips.indexOf(c)+1,0,normaliseClip(other));selected=other.id;
     });
     notify('재생 위치에서 클립을 나눴어요.');
@@ -1208,7 +1217,7 @@
   let proxyPickOwner=project.id,queueSignature='';
   const batchKey='cutStudioActiveProxyBatchV1',MAX_BATCH=6;
   let proxyBatch=null,batchStarting=false,batchCancelling=false,batchPoll=false,batchRevision=0;
-  const visibleAssets=()=>mediaBin?.visible(project)??project.assets;
+  const visibleAssets=()=>features.filter('assets',mediaBin?.visible(project)??project.assets);
   function pendingProxyIds(){
     if(proxyPickOwner!==project.id){proxyPicks.clear();proxyPickOwner=project.id;}
     // View sorting must not change the existing batch operation order.
@@ -1353,7 +1362,9 @@
         }
       }
       card.append(assetUsage.button(a,usage));root.append(card);
+      features.emit('assetCard',{card,asset:a,thumb,info});
     }
+    features.emit('assets',{root,shown});
   }
   let sourceSession=null;
   const subclipText=(kr,en)=>locale()==='en-US'?en:kr;
@@ -1361,7 +1372,7 @@
   const subclipTrackSpecial=['role','psdRaster'];
   const subclipClipSpecial=['angleGroup','multicamGroup','trackMatte','adjustmentLayer','transition','audioCrossfade',
     'linkedSource','stampDocument','fillDocument','regionDocument','brushDocument','vectorDocument'];
-  const subclipOrdinary=p=>Object.keys(p).every(k=>subclipKeys.has(k))&&
+  const subclipOrdinary=p=>Object.keys(p).every(k=>subclipKeys.has(k)||features.rootFields.has(k))&&
     p.tracks.every(t=>!subclipTrackSpecial.some(k=>Object.hasOwn(t,k)))&&p.clips.every(c=>!subclipClipSpecial.some(k=>Object.hasOwn(c,k)));
   function subclipStateValid(p){
     return p.version===3&&subclipOrdinary(p)&&Array.isArray(p.subclips)&&p.subclips.length<=64&&
@@ -1954,6 +1965,7 @@
     if(marker)marker.style.left=(HEADER+playhead*zoom)+'px';
     if($('playhead-time')) $('playhead-time').textContent=timecode(playhead);
     if($('duration-time')) $('duration-time').textContent=timecode(anim());
+    features.emit('time',{time:playhead,playing});
   }
   const timelineZoom=window.CutStudioTimelineViewZoom;let zoomExtentAnchor=0;
   const trackHeightView=window.CutStudioTimelineTrackHeight?.create();
@@ -2005,11 +2017,13 @@
       if(overview){
         const mark=el('span','tl-overview-marker');mark.style.left=(m.time*zoom)+'px';mark.setAttribute('aria-hidden','true');line.append(mark);continue;
       }
-      const pin=el('button','tl-marker-pin');pin.type='button';pin.style.left=(m.time*zoom)+'px';pin.title=m.name+' · '+timecode(m.time);pin.setAttribute('aria-label',pin.title);
+      const pin=el('button','tl-marker-pin');pin.type='button';pin.style.left=(m.time*zoom)+'px';pin.dataset.markerId=m.id;pin.title=m.name+' · '+timecode(m.time);pin.setAttribute('aria-label',pin.title);
       pin.addEventListener('pointerdown',ev=>ev.stopPropagation());pin.addEventListener('click',()=>{stop();setTime(m.time);});
       line.append(pin);
     }
     ruler.append(line);root.append(ruler);
+    features.emit('ruler',{line,zoom,extent,overview,every});
+    const chosenIds=new Set(selectedIds());
     const heightProject=project.id,heightBinding=trackHeightView?.bind(heightProject,project.tracks.map(t=>t.id));
     for(const t of [...project.tracks].reverse()){
       const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
@@ -2021,7 +2035,7 @@
         ()=>!drag&&!timelineScrubbing&&!root.querySelector('.tl-line.is-drop')&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
       const track=el('div','tl-line');
       track.style.setProperty('--second',grid+'px');
-      track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip'))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});
+      track.addEventListener('click',ev=>{if(suppressClick||ev.target.closest('.tl-clip')||features.filter('laneClick',false,{event:ev,track:t,time:cutAt(ev,track)}))return;stop();if(!overview){activeTrack=t.id;select(null);}setTime(cutAt(ev,track));});
       track.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('application/x-cut-asset')){ev.preventDefault();if(overview){ev.dataTransfer.dropEffect='none';track.classList.remove('is-drop');return;}ev.dataTransfer.dropEffect='copy';track.classList.add('is-drop');}});
       track.addEventListener('dragleave',()=>track.classList.remove('is-drop'));
       track.addEventListener('drop',ev=>{ev.preventDefault();track.classList.remove('is-drop');const id=ev.dataTransfer.getData('application/x-cut-asset');if(!id)return;if(timelineZoom.overview(zoom,project.fps)){notify('확대 후 타임라인에서 직접 편집하세요.',true);return;}addAsset(id,snapTo(cutAt(ev,track),null,ev.shiftKey),t);});
@@ -2031,14 +2045,14 @@
           // Accurate-width visual only: no minimum width, focus, handlers,
           // trim handles or clip hitboxes in the low-resolution overview.
           const bar=el('span','tl-overview-clip kind-'+c.kind);bar.dataset.overviewClipId=c.id;bar.style.left=(c.start*zoom)+'px';bar.style.width=hit.width+'px';
-          bar.classList.toggle('is-selected',(groups?.selectedIds(project,selected)??[selected]).includes(c.id));bar.setAttribute('aria-hidden','true');track.append(bar);continue;
+          bar.classList.toggle('is-selected',chosenIds.has(c.id));bar.setAttribute('aria-hidden','true');track.append(bar);continue;
         }
         const clip=el('div','tl-clip kind-'+c.kind+' clip-'+c.kind);
         if(!hit.pointer)clip.classList.add('tl-keyboard-only');
         clip.dataset.clipId=c.id;clip.dataset.kind=c.kind;clip.tabIndex=0;
         clip.setAttribute('role','button');clip.setAttribute('aria-label',label(c)+' '+timecode(c.start)+(hit.pointer?'':' · '+tr('짧은 클립: 키보드로 선택하세요.')));clip.title=label(c)+' · '+timecode(c.start);
         clip.style.left=(c.start*zoom)+'px';clip.style.width=hit.width+'px';
-        clip.classList.toggle('is-selected',(groups?.selectedIds(project,selected)??[selected]).includes(c.id));
+        clip.classList.toggle('is-selected',chosenIds.has(c.id));
         if(groupOf(c))clip.dataset.clipGroup=groupOf(c).id;
         clip.classList.toggle('is-av-partner',!!c.avPeerId&&selected===c.avPeerId);
         if(c.avPeerId)clip.dataset.avLinked='true';
@@ -2048,15 +2062,19 @@
         clip.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();select(c.id);setTime(c.start);}});
         if(hit.pointer){
           clip.addEventListener('dblclick',()=>setTime(c.start));
-          clip.addEventListener('pointerdown',ev=>beginClipDrag(ev,c,clip));
+          // A feature may take over the press, for example for another edit mode.
+          clip.addEventListener('pointerdown',ev=>{if(!features.filter('clipPointerDown',false,{event:ev,clip:c,node:clip}))beginClipDrag(ev,c,clip);});
         }
         track.append(clip);
         if(hit.pointer&&!retimed(c))window.CutStudioWaveform?.mount(clip,c,sourceOf(c));
+        features.emit('clipNode',{node:clip,clip:c,track:t,pointer:hit.pointer});
       }
       row.append(head,track);root.append(row);
+      features.emit('trackRow',{row,head,line:track,track:t,overview});
     }
     marker=el('div','tl-playhead');
     marker.append(el('i','tl-playhead-handle'));root.append(marker);moveMarker();refreshZoomControls();
+    features.emit('timeline',{root,zoom,overview,extent});
   }
   function beginClipDrag(ev,c,node) {
     if(ev.button!==0||drag||!timelineZoom.interaction(zoom,project.fps,c.duration).pointer)return;
@@ -2486,6 +2504,7 @@
       }
       $('inspector').append(panel);
     }
+    features.emit('inspector',{root:$('inspector'),clip,group,chosen:chosen??null});
   }
   function renderAll(){
     if(curveAudition&&curveAuditionKey(project.clips.find(c=>c.id===curveAudition.clip))!==curveAudition.key)clearCurveAudition();
@@ -2494,6 +2513,7 @@
     if(preview.height!==project.height)preview.height=project.height;
     $('viewer-stage')?.style.setProperty('--video-aspect',project.width+' / '+project.height);
     updateTitle();renderAssets();renderTimeline();renderInspector();renderLayerGroups();undoControls();syncAndDraw(true);
+    features.emit('render',{project});
   }
   const IDLE_NATIVE_PLAYERS=8;
   let mediaUse=0;
@@ -2575,6 +2595,14 @@
         }else if(media.readyState<2)waiting=true;
       }
       if(waiting)return;
+    }
+    // A feature may draw the whole live frame itself, for example from a rendered cache.
+    // It then owns the sound too, so the source players stay paused underneath.
+    if(!snap&&features.filter('previewOverride',false,{draw,canvas:viewCanvas,time:t,playing,rate:transportRate,force})){
+      for(const m of mediaByClip.values())if(m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();
+      const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
+      features.emit('frame',{canvas:viewCanvas,time:t,playing,cached:true});
+      return;
     }
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
@@ -2672,10 +2700,11 @@
         }
         catch{if(snap)snap.incomplete=true;draw.restore();window.CutStudioTransitions?.end(draw,transitionState,w,h);continue;}
         const graded=c.lutId?window.CutStudioLut?.apply(c.lutId,adjusted,aw,ah,()=>syncAndDraw(true))??adjusted:adjusted;
-        const filters=viz.softFocus>0?[...(c.effects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:c.effects;
-        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale),Math.max(0,Math.round((t-c.start)*project.fps)))??graded):graded;
+        const ownEffects=features.filter('clipEffects',c.effects,c,{snap,time:t,fraction});
+        const filters=viz.softFocus>0?[...(ownEffects??[]),{type:'keyedSoftFocus',enabled:true,mix:viz.softFocus}]:ownEffects;
+        let colored=filters?.length?(window.CutStudioFx?.apply(graded,aw,ah,size,filters,Math.min(w/aw,h/ah)*(c.transformKeys?.scale?1:c.scale),Math.max(0,Math.round((t-c.start)*project.fps)),{fps:project.fps,clip:c})??graded):graded;
         if(snap&&(c.lutId&&graded===adjusted||filters?.some(f=>window.CutStudioFx?.effective(f)??f.enabled!==false)&&colored===graded))snap.incomplete=true;
-        if(colored===graded&&c.effects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
+        if(colored===graded&&ownEffects?.some(f=>f.type==='privacyMosaic'&&f.enabled!==false)){
           // Never draw the unfiltered source if this privacy effect fell back.
           if(!snap&&!mosaicWarned.has(c.id)){
             mosaicWarned.add(c.id);notify('미리보기에서 모자이크를 적용하지 못해 해당 클립을 가렸어요. 정확한 결과는 합성 내보내기로 확인하세요.',true);
@@ -2775,6 +2804,7 @@
       draw.restore();
       window.CutStudioTransitions?.end(draw,transitionState,w,h);
     }
+    features.emit('composited',{draw,canvas:viewCanvas,time:t,snap});
     if(snap){draw.restore();return;}
     window.CutStudioHardwareDiagnostics?.observe(diagnostics);
     // A paused element can still retain its decoder, buffers and audio graph.
@@ -2796,6 +2826,7 @@
     draw.restore();
     const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
     const available=$('preview-frame');if(available)available.textContent=project.width+' × '+project.height+' · '+project.fps+' fps';
+    features.emit('frame',{canvas:viewCanvas,time:t,playing});
   }
   async function getFrameLayers({png=false,stillCanvas=false,visibleCompositeOnly=false}={}){
     const single=png||stillCanvas;
@@ -2992,14 +3023,17 @@
       badge.setAttribute('aria-label',name+' '+speed+'×');
       badge.title=tr('J 역재생 · K 정지 · L 정방향 재생');
     }
+    features.emit('transport',{playing,rate:transportRate});
   }
   function tick(now) {
     transportFrame=0;
     if(!playing)return;
     const end=anim(), next=positionAt(now);
-    const projected=window.CutStudioTimelineShuttle.advance(next,end,transportRate);
+    // A feature may return {position,playing,restart:true} to continue from another position, for example a loop start.
+    const projected=features.filter('advance',window.CutStudioTimelineShuttle.advance(next,end,transportRate),{next,end,rate:transportRate});
     playhead=projected.position;
     if(!projected.playing){stop();return;}
+    if(projected.restart){clockStart=now;clockOffset=playhead;stopCurveAudition();syncAndDraw(true);}
     syncCurveAudition(now);
     const cadence=transportRate<0?Math.min(REVERSE_PREVIEW_FPS,project.fps):project.fps;
     if(now-lastRender>=1000/cadence-2){syncAndDraw(false);moveMarker();lastRender=now;}
@@ -3080,6 +3114,7 @@
       if(revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
       project=result.project;dirty=dirtyGuard.transition(dirty,'save_current_success').dirty;localStorage.setItem('cutStudioLast',project.id);
       discardOwnDraft(id,rev);renderAll();notify('편집 가능한 프로젝트를 이 맥에 저장했어요.');
+      features.emit('saved',{project,result});
       return true;
     }catch(e){if(projectGeneration===generation){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);}return false;}
     finally{saving=false;button.disabled=false;}
@@ -3087,8 +3122,8 @@
   function loadProject(p,groupToken=null,subclipToken=null) {
     projectGeneration++;groupSaveRevision=groupToken;subclipSaveRevision=subclipToken;
     cancelWheelZoom();zoomExtentAnchor=0;
-    stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;renderAll();
-    localStorage.setItem('cutStudioLast',p.id);
+    stop();clearCurveAudition();releaseAll();project=p;past=[];future=[];dirty=dirtyGuard.transition(dirty,'open_success').dirty;revision++;capturedRevision=-1;selected=null;playhead=0;activeTrack=project.tracks.find(t=>t.type==='visual')?.id;features.emit('loading',{project});renderAll();
+    localStorage.setItem('cutStudioLast',p.id);features.emit('loaded',{project});
   }
   function commitFocusedInlineEdit(){
     // Native reload/close can check beforeunload without dispatching the focused
@@ -3770,7 +3805,8 @@
         loudnessTarget:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessTarget):null,
         loudnessPeak:!['pngSequence','tiffSequence'].includes(selectedFormat)&&loudnessTarget?Number(loudnessPeak):null
       };
-    const entry=renderQueue.start(range===true?'/api/render-range':'/api/render',payload,{
+    const request=features.filter('exportPayload',payload,{range:range===true,format:selectedFormat,measuring});
+    const entry=renderQueue.start(range===true?'/api/render-range':'/api/render',request,{
       name:String(project.name??'').slice(0,80),revision,range:range===true,measuring,selectedFormat,fmt,
       rangeLabel:range===true?timecode(project.exportRange.in)+'–'+timecode(project.exportRange.out):''
     });
@@ -3944,6 +3980,7 @@
     &&['image','video'].includes(c.kind)&&(c.effects?.length??0)<8);
   window.CutStudioCommands?.mount({
     getAssets:()=>project.assets,openAsset:openSource,addAsset,
+    getFeatures:()=>features.commands().filter(c=>features.isEnabled(c)),runFeature:id=>features.run(id),
     getEffects:()=>{const c=effectTarget(),fx=window.CutStudioFx;return c?(fx?.catalog()??[]).filter(f=>f.type!=='centeredVignette'||fx.canVignette(c,project.assets.find(a=>a.id===c.assetId),project.fps,project.stillWorkingColor)):[];},
     addEffect:type=>{
       const clip=effectTarget(),effect=window.CutStudioFx?.create(type);
@@ -3953,14 +3990,15 @@
 
   window.addEventListener('keydown',ev=>{
     const target=ev.target instanceof Element?ev.target:null;
-    const routing=shortcuts.route(ev,{
+    const context={
       textEntry:!!(target?.isContentEditable||target?.closest('input,textarea,select,[role="textbox"],[role="combobox"]')),
       dialogOpen:!!document.querySelector('dialog[open]'),
       nativeSpace:!!target?.closest('button,a[href],summary,[role="checkbox"],[role="switch"],[role="menuitem"],[role="slider"],[role="separator"],[role="button"]:not(.tl-clip)'),
       nativeArrows:!!target?.closest('[role="slider"],[role="separator"],[role="menu"],[role="listbox"],[role="tablist"]'),
       selected:!!selected
-    });
-    if(!routing.preventDefault)return;
+    };
+    const routing=shortcuts.route(ev,context);
+    if(!routing.preventDefault){features.key(ev,context);return;}
     ev.preventDefault();
     if(!routing.invoke)return;
     const actions={save,undo,redo,play:togglePlayback,reverse:()=>shuttle(-1),stop,forward:()=>shuttle(1),
@@ -4962,6 +5000,26 @@
     }
   });
   const zoomUI=$('timeline-zoom');if(zoomUI)zoom=timelineZoom.scale(Number(zoomUI.value))??72;refreshZoomControls();
+  // The one object every feature module works with. State is read through live
+  // getters; edits go through mutate(step,[ko,en]) so they share one undo history.
+  features.start(Object.freeze({
+    HEADER,UPPER_TIME,$,el,uid,limit,clone,tr,locale,text:(ko,en)=>locale()==='en-US'?en:ko,
+    get project(){return project;},get revision(){return revision;},get generation(){return projectGeneration;},
+    get selected(){return selected;},selectedIds,get activeTrack(){return activeTrack;},setActiveTrack(id){if(project.tracks.some(t=>t.id===id)){activeTrack=id;renderTimeline();}},
+    get playhead(){return playhead;},get playing(){return playing;},get transportRate(){return transportRate;},
+    get zoom(){return zoom;},zoomAround,fitTimeline,get dragging(){return !!drag;},get saving(){return saving;},
+    get busy(){return saving||exporting||importing||!!drag;},get dirty(){return dirty;},
+    get past(){return past;},get future(){return future;},get canvas(){return preview;},
+    get audioContext(){return audioContext;},ensureAudio(){audioContext??=new AudioContext();return audioContext;},
+    get proxyMode(){return proxyMode;},get sourceSession(){return sourceSession;},get exportFormat(){return exportFormat;},
+    duration:anim,timecode,shortTime,frame,frameCount,label,sourceOf,availableFrames,matchTrack,defaultFor,retimed,
+    trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,
+    notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,
+    save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,
+    openSource,upload,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
+    redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
+    releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
+  }));
   (async ()=>{
     renderAll();
     try{

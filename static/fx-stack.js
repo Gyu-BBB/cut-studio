@@ -71,12 +71,15 @@ window.CutStudioFx=(()=>{
     sharpen:{amount:[0,200,75],radius:[1,6,1],threshold:[0,64,4]},
     chromaKey:{keyColor:[null,null,'#00ff00'],tolerance:[1,100,28],softness:[0,100,16],spill:[0,100,40]},
   };
+  // Effects added by feature modules (effect-registry.js). They share this stack, its search and its limits.
+  const extra=window.CutStudioEffectRegistry??null;
+  for(const def of extra?.all()??[]){options[def.type]={};K[def.type]=[def.ko,def.en];}
   const sampled=f=>f.type==='directionalBlur'?f.length>0:f.type==='radialBlur'?f.strength>0:f.type==='spinBlur'&&f.spinDegrees>0;
   const curveActive=f=>f.type==='rgbCurves'&&Object.entries(options.rgbCurves).some(([k,[,,d]])=>(f[k]??d)!==d);
   const gradeActive=f=>f.type==='sdrGrade'&&Boolean(f.exposure||f.temperature||f.tint||f.highlights);
   const glow=f=>f.type==='highlightGlow'&&(f.glowStrength??70)>0&&(f.glowThreshold??65)<100;
   const rgbRoute=f=>f.type==='rgbChannelRoute'&&Object.entries(options.rgbChannelRoute).some(([k,[,,d]])=>(f[k]??d)!==d);
-  const effective=f=>f.enabled!==false&&(rgbRoute(f)||(f.type==='centeredVignette'&&(f.vignetteStrength??60)>0)||sampled(f)||curveActive(f)||gradeActive(f)||glow(f)||(f.type==='noiseGrain'&&Boolean((f.noiseReduction??75)||(f.grainAmount??0)))||(f.type==='lensWarp'&&(f.lensAmount??15)!==0)||(
+  const effective=f=>extra?.has(f.type)?extra.effective(f):f.enabled!==false&&(rgbRoute(f)||(f.type==='centeredVignette'&&(f.vignetteStrength??60)>0)||sampled(f)||curveActive(f)||gradeActive(f)||glow(f)||(f.type==='noiseGrain'&&Boolean((f.noiseReduction??75)||(f.grainAmount??0)))||(f.type==='lensWarp'&&(f.lensAmount??15)!==0)||(
     f.type==='keyedSoftFocus'?f.mix>0:f.type==='gaussianBlur'?Boolean(f.x||f.y):f.type==='sharpen'?f.amount>0:['posterize','chromaKey','privacyMosaic','photoGray','photoEmboss','mirrorHorizontal','mirrorVertical','binaryThreshold'].includes(f.type)));
   const tr=k=>K[k][document.documentElement.lang==='en'?1:0];
   const el=(tag,label)=>{const n=document.createElement(tag);if(label)n.textContent=label;return n;};
@@ -101,6 +104,7 @@ window.CutStudioFx=(()=>{
     posterize:'포스터 포스터라이즈 색상 단계 posterise color steps colour steps',
     sharpen:'샤프닝 샤픈 언샵 디테일 sharpness unsharp detail',
     chromaKey:'그린스크린 녹색 배경 제거 블루스크린 green screen green-screen blue screen keying',
+    ...Object.fromEntries((extra?.all()??[]).map(def=>[def.type,def.aliases])),
   });
   const preferenceKey='cutStudioEffectFavoritesV1';
   const favoriteTypes=new Set();
@@ -112,6 +116,7 @@ window.CutStudioFx=(()=>{
   const catalog=()=>Object.keys(options).map(type=>({type,labels:[...K[type]],aliases:aliases[type]??''}));
   function create(type){
     if(!Object.hasOwn(options,type))return null;
+    if(extra?.has(type))return extra.create(type);
     const params=Object.fromEntries(Object.entries(options[type]).map(([key,[,,value]])=>[key,value]));
     return {type,enabled:true,...params};
   }
@@ -251,6 +256,7 @@ window.CutStudioFx=(()=>{
           input.addEventListener('change',()=>change({[key]:input.checked}));field.prepend(input);row.append(field);
         }
       }
+      if(extra?.has(f.type))extraFields(row,extra.normalize(f),change);
       for(const [k,[lo,hi,fallback]] of Object.entries(options[f.type])){
         if(f.type==='rgbChannelRoute'){
           const field=el('label',tr(k)), select=el('select');select.dataset.fxField=k;
@@ -283,6 +289,26 @@ window.CutStudioFx=(()=>{
     }
     root.append(panel);
   }
+  function extraFields(row,f,change){
+    const def=extra.get(f.type),en=document.documentElement.lang==='en';
+    if(def.exact===false){const hint=el('p',en?'The preview is approximate; the export is exact.':'미리보기는 근사값이고, 내보낸 결과가 정확해요.');hint.className='ceiHint';row.append(hint);}
+    if(def.hint){const hint=el('p',def.hint[en?1:0]);hint.className='ceiHint';row.append(hint);}
+    for(const [key,p] of Object.entries(def.params)){
+      const kind=p.kind??'number',field=el('label',(en?p.en:p.ko)+(p.unit?' ('+p.unit+')':''));
+      const input=el(kind==='select'?'select':'input');input.dataset.fxField=key;
+      if(kind==='select')for(const [value,ko,label] of p.choices){const o=el('option',en?label:ko);o.value=value;input.append(o);}
+      else input.type=kind==='toggle'?'checkbox':kind;
+      if(kind==='toggle')input.checked=f[key];else input.value=f[key];
+      if(kind==='number'){input.className='fx-field';input.min=p.min;input.max=p.max;input.step=p.step??1;}
+      input.addEventListener('change',()=>{
+        const value=kind==='toggle'?input.checked:kind==='number'?input.valueAsNumber:input.value;
+        if(kind==='number'&&!Number.isFinite(value)){input.value=f[key];return;}
+        change({[key]:extra.normalize({...f,[key]:value})[key]});
+      });
+      if(kind==='toggle')field.prepend(input);else field.append(input);
+      row.append(field);
+    }
+  }
   let gl,canvas,w=0,h=0,prog,src,targets,glowScratch,framebuffer,U,failed=false;
   function makeTex(){
     const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
@@ -301,7 +327,7 @@ window.CutStudioFx=(()=>{
     gl.useProgram(prog);U=Object.fromEntries(['op','offs','levels','threshold','keyRgb','keySettings','blurCenter','sdrGrade','curveMid','wheelX','wheelY','mosaicBounds','mosaicGrid','glowBase','glowStep','glowRadius'].map(k=>[k,gl.getUniformLocation(prog,k)]));
     src=makeTex();targets=[makeTex(),makeTex()];gl.uniform1i(U.glowBase,1);framebuffer=gl.createFramebuffer();
   }
-  function apply(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0){
+  function applyNative(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0){
     if(failed||!effects.some(effective))return media;
     try{
       if(!gl)init();
@@ -405,6 +431,32 @@ window.CutStudioFx=(()=>{
       if(effects.some(f=>f.type==='privacyMosaic'&&effective(f))&&(gl.isContextLost()||gl.getError()!==gl.NO_ERROR))return media;
       return canvas;
     }catch{failed=true;return media;}
+  }
+  let handoff;
+  // Runs built-in GL effects and registered effects in stack order. Returning the
+  // input object itself tells the compositor that the stack could not be previewed.
+  function apply(media,aw,ah,scale,effects,focusScale=scale,clipFrame=0,context={}){
+    if(!extra||!effects.some(f=>extra.has(f.type)&&extra.effective(f)))
+      return applyNative(media,aw,ah,scale,effects.filter(f=>!extra?.has(f.type)),focusScale,clipFrame);
+    let current=media,run=[];
+    const flush=()=>{
+      const rows=run;run=[];
+      if(!rows.some(effective))return true;
+      const next=applyNative(current,aw,ah,scale,rows,focusScale,clipFrame);
+      if(next===current)return false;
+      handoff??=document.createElement('canvas');handoff.width=next.width;handoff.height=next.height;
+      handoff.getContext('2d').drawImage(next,0,0);current=handoff;return true;
+    };
+    for(const f of effects){
+      if(!extra.has(f.type)){run.push(f);continue;}
+      if(!extra.effective(f))continue;
+      if(!flush())return media;
+      let next=null;
+      try{next=extra.apply(current,f,{sourceWidth:aw,sourceHeight:ah,scale,frame:clipFrame,fps:context.fps,clip:context.clip});}catch(error){console.error('[effect]',f.type,error);}
+      if(!next)return media;
+      current=next;
+    }
+    return flush()?current:media;
   }
   return Object.freeze({render,apply,effective,catalog,create,searchCatalog,canVignette});
 })();

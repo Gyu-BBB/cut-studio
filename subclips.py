@@ -14,6 +14,8 @@ HEX=re.compile(r'[0-9a-f]{64}')
 RATES=(24,25,30,50,60)
 MAX_ROWS=64
 ROOT={'version','id','name','width','height','fps','tracks','assets','clips','markers','exportRange','mediaBin',KEY}
+# Optional root fields of the feature modules, filled by studio_features.load().
+EXTRA_ROOT=set()
 BIND_FIELDS={'assetId','fps','sourceFrames','sourceSha256','metadataSha256'}
 ROW_FIELDS=BIND_FIELDS|{'id','name','inFrame','outFrame'}
 
@@ -63,7 +65,7 @@ def insertion(row,binding,fps):
     return {'assetId':row['assetId'],'inFrame':row['inFrame'],'frameCount':row['outFrame']-row['inFrame']}
 
 def raw_scope(p):
-    need(type(p)is dict and type(p.get('version'))is int and p['version']==VERSION and set(p)<=ROOT
+    need(type(p)is dict and type(p.get('version'))is int and p['version']==VERSION and set(p)<=ROOT|EXTRA_ROOT
          and type(p.get('fps'))is int and type(p.get(KEY))is list)
     clip_groups.raw_scope(p)
 

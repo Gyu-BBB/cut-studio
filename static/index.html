@@ -4,13 +4,90 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>컷 스튜디오</title>
 <link rel="stylesheet" href="/styles.css">
-<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/locale.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/premiere-declared-draft.js"></script><script defer src="/premiere-declared-export.js"></script><script defer src="/private-copy-envelope.js"></script><script defer src="/exchange.js"></script><script defer src="/aaf-inspector.js"></script><script defer src="/aaf-relink.js"></script><script defer src="/aaf-export.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script><script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/caption-srt.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/psd_bottom_first_pair.js"></script><script defer src="/psd_bottom_first_stack.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/native-preset-codec.js"></script><script defer src="/visual-presets.js"></script><script defer src="/effect-packages.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/region-lift.js"></script><script defer src="/region-extract.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
+<script defer src="/audio-fx.js"></script><script defer src="/ase-swatches.js"></script><script defer src="/locale.js"></script><script defer src="/inspector.js"></script><script defer src="/motion.js"></script><script defer src="/transform-keys.js"></script><script defer src="/premiere-declared-draft.js"></script><script defer src="/premiere-declared-export.js"></script><script defer src="/private-copy-envelope.js"></script><script defer src="/exchange.js"></script><script defer src="/aaf-inspector.js"></script><script defer src="/aaf-relink.js"></script><script defer src="/aaf-export.js"></script><script defer src="/multicam.js"></script><script defer src="/psd-report.js"></script><script defer src="/psd_io.js"></script><script defer src="/lut.js"></script><script defer src="/lut-library.js"></script>
+<script defer src="/effect-registry.js"></script>
+<script defer src="/video-effects-key.js"></script>
+<script defer src="/video-effects-color.js"></script>
+<script defer src="/video-effects-detail.js"></script>
+<script defer src="/video-effects-geometry.js"></script>
+<script defer src="/video-effects-overlay.js"></script>
+<script defer src="/fx-stack.js"></script><script defer src="/photo-filter-gallery.js"></script><script defer src="/caption-srt.js"></script><script defer src="/captions.js"></script><script defer src="/psd_layers.js"></script><script defer src="/psd_bottom_first_pair.js"></script><script defer src="/psd_bottom_first_stack.js"></script><script defer src="/audio-wave.js"></script><script defer src="/psd_export_layers.js"></script><script defer src="/native-preset-codec.js"></script><script defer src="/visual-presets.js"></script><script defer src="/effect-packages.js"></script><script defer src="/motion-match.js"></script><script defer src="/transitions.js"></script><script defer src="/audio-meter.js"></script><script defer src="/audio-crossfade.js"></script><script defer src="/range-edit.js"></script><script defer src="/region-lift.js"></script><script defer src="/region-extract.js"></script><script defer src="/precision-edit.js"></script><script defer src="/mask-refinement.js"></script><script defer src="/track-matte.js"></script><script defer src="/stabilization.js"></script>
 <script defer src="/compound-mask.js"></script>
 <script defer src="/timeline-shuttle.js"></script>
 <script defer src="/monitor-guides.js"></script>
 <script defer src="/generated-still.js"></script>
 <script defer src="/generated-audio.js"></script>
-<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/clip-groups.js"></script><script defer src="/clip-batch-move.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/unused-bin-assets.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/asset-usage.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/abr-brush.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion-recipes.js"></script><script defer src="/title-motion.js"></script><script defer src="/grd-gradient.js"></script><script defer src="/fill-layer.js"></script><script defer src="/pat-pattern.js"></script><script defer src="/atn-inspect.js"></script><script defer src="/premiere-opacity-handoff.js"></script><script defer src="/premiere-preset-inspect.js"></script><script defer src="/premiere-opacity-draft.js"></script><script defer src="/premiere-opacity-keys-draft.js"></script><script defer src="/mogrt-inspect.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/color-proof.js"></script><script defer src="/marker-placement.js"></script><script defer src="/marker-range.js"></script><script defer src="/guide-exchange.js"></script><script defer src="/project-notes.js"></script><script defer src="/apple-eq.js"></script><script defer src="/fixed-vst3.js"></script><script defer src="/fixed-vst3-parameter.js"></script><script defer src="/vst3-preset-envelope.js"></script><script defer src="/timeline-snap.js"></script><script defer src="/dirty-guard.js"></script><script defer src="/render-queue.js"></script><script defer src="/project-authored-metadata.js"></script><script defer src="/timeline-view-zoom.js"></script><script defer src="/timeline-track-height.js"></script><script defer src="/source-profile-suggestion.js"></script><script defer src="/editor.js"></script><script defer src="/workspace-plan.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script><script defer src="/fractional-entry.js"></script>
+<script defer src="/mask-frame-edits.js"></script><script defer src="/av-link.js"></script><script defer src="/clip-groups.js"></script><script defer src="/clip-batch-move.js"></script><script defer src="/still-formats.js"></script><script defer src="/media-bin.js"></script><script defer src="/unused-bin-assets.js"></script><script defer src="/hardware-diagnostics.js"></script><script defer src="/clip-retime.js"></script><script defer src="/asset-usage.js"></script><script defer src="/encode-policy.js"></script><script defer src="/export-presets.js"></script><script defer src="/keyboard-shortcuts.js"></script><script defer src="/command-search.js"></script><script defer src="/vector-shapes.js"></script><script defer src="/brush-tip.js"></script><script defer src="/abr-brush.js"></script><script defer src="/region-fill.js"></script><script defer src="/title-motion-recipes.js"></script><script defer src="/title-motion.js"></script><script defer src="/grd-gradient.js"></script><script defer src="/fill-layer.js"></script><script defer src="/pat-pattern.js"></script><script defer src="/atn-inspect.js"></script><script defer src="/premiere-opacity-handoff.js"></script><script defer src="/premiere-preset-inspect.js"></script><script defer src="/premiere-opacity-draft.js"></script><script defer src="/premiere-opacity-keys-draft.js"></script><script defer src="/mogrt-inspect.js"></script><script defer src="/adjustment-layer.js"></script><script defer src="/clone-stamp.js"></script><script defer src="/layer-outline.js"></script><script defer src="/layer-gloss.js"></script><script defer src="/color-proof.js"></script><script defer src="/marker-placement.js"></script><script defer src="/marker-range.js"></script><script defer src="/guide-exchange.js"></script><script defer src="/project-notes.js"></script><script defer src="/apple-eq.js"></script><script defer src="/fixed-vst3.js"></script><script defer src="/fixed-vst3-parameter.js"></script><script defer src="/vst3-preset-envelope.js"></script><script defer src="/timeline-snap.js"></script><script defer src="/dirty-guard.js"></script><script defer src="/render-queue.js"></script><script defer src="/project-authored-metadata.js"></script><script defer src="/timeline-view-zoom.js"></script><script defer src="/timeline-track-height.js"></script><script defer src="/source-profile-suggestion.js"></script>
+<script defer src="/feature-host.js"></script>
+<script defer src="/audio-effects.js"></script>
+<script defer src="/audio-ducking.js"></script>
+<script defer src="/multi-select.js"></script>
+<script defer src="/clip-duration.js"></script>
+<script defer src="/grab-move.js"></script>
+<script defer src="/timeline-spacer.js"></script>
+<script defer src="/edit-targets.js"></script>
+<script defer src="/match-frame.js"></script>
+<script defer src="/track-view.js"></script>
+<script defer src="/timeline-drag-ux.js"></script>
+<script defer src="/timeline-tools.js"></script>
+<script defer src="/clip-thumbnails.js"></script>
+<script defer src="/clip-badges.js"></script>
+<script defer src="/waveform-options.js"></script>
+<script defer src="/timeline-ruler.js"></script>
+<script defer src="/transport-nav.js"></script>
+<script defer src="/a11y-status.js"></script>
+<script defer src="/appearance.js"></script>
+<script defer src="/context-hints.js"></script>
+<script defer src="/audio-scrub.js"></script>
+<script defer src="/history-panel.js"></script>
+<script defer src="/project-versions.js"></script>
+<script defer src="/marker-manager.js"></script>
+<script defer src="/project-profile.js"></script>
+<script defer src="/preview-cache.js"></script>
+<script defer src="/cache-manager.js"></script>
+<script defer src="/proxy-policy.js"></script>
+<script defer src="/effect-scopes.js"></script>
+<script defer src="/preview-bypass.js"></script>
+<script defer src="/effect-browser.js"></script>
+<script defer src="/effect-copy.js"></script>
+<script defer src="/caption-languages.js"></script>
+<script defer src="/caption-formats.js"></script>
+<script defer src="/caption-editor.js"></script>
+<script defer src="/title-templates.js"></script>
+<script defer src="/sequences.js"></script>
+<script defer src="/bin-metadata.js"></script>
+<script defer src="/bin-virtual-list.js"></script>
+<script defer src="/bin-views.js"></script>
+<script defer src="/hover-scrub.js"></script>
+<script defer src="/relink-review.js"></script>
+<script defer src="/asset-replace.js"></script>
+<script defer src="/scene-detect.js"></script>
+<script defer src="/media-transcode.js"></script>
+<script defer src="/media-generators.js"></script>
+<script defer src="/stream-mapping.js"></script>
+<script defer src="/voice-record.js"></script>
+<script defer src="/speech-captions.js"></script>
+<script defer src="/mixer-meters.js"></script>
+<script defer src="/batch-export.js"></script>
+<script defer src="/render-jobs.js"></script>
+<script defer src="/output-profiles.js"></script>
+<script defer src="/clip-library.js"></script>
+<script defer src="/kdenlive-exchange.js"></script>
+<script defer src="/source-monitor.js"></script>
+<script defer src="/preview-quality.js"></script>
+<script defer src="/monitor-view.js"></script>
+<script defer src="/frame-capture.js"></script>
+<script defer src="/scopes-panel.js"></script>
+<script defer src="/workspace-layouts.js"></script>
+<script defer src="/toolbar-editor.js"></script>
+<script defer src="/effect-keyframes.js"></script>
+<script defer src="/dope-sheet.js"></script>
+<script defer src="/auto-keyframe.js"></script>
+<script defer src="/tracker-links.js"></script>
+<script defer src="/track-composite.js"></script>
+<script defer src="/luma-wipes.js"></script>
+<script defer src="/auto-mix.js"></script>
+<script defer src="/editor.js"></script><script defer src="/workspace-plan.js"></script><script defer src="/panel-sizing.js"></script><script defer src="/scopes.js"></script><script defer src="/timecode-calculator.js"></script><script defer src="/fractional-entry.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
