@@ -2607,6 +2607,14 @@
     const trScene=project.clips.filter(c=>!matteTracks.has(c.trackId)&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId));
     const view=project.clips.filter(c=>!matteTracks.has(c.trackId)&&t>=c.start-.00001&&t<c.start+c.duration-.00001&&!tracks[c.trackId]?.muted&&(!snap?.trackId||c.trackId===snap.trackId))
        .sort((a,b)=>tracks[a.trackId].order-tracks[b.trackId].order);
+    // A feature may draw the whole live frame itself, for example from a rendered cache.
+    // It then owns the sound too, so the source players stay paused underneath.
+    if(!snap&&features.filter('previewOverride',false,{draw,canvas:viewCanvas,time:t,playing,rate:transportRate,force})){
+      for(const m of mediaByClip.values())if(m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();
+      const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
+      features.emit('frame',{canvas:viewCanvas,time:t,playing,cached:true});
+      return;
+    }
     const reverse=!snap&&playing&&transportRate<0;
     if(reverse||!snap&&view.some(c=>c.reverseVideo||c.speedCurve)){
       // Seeking invalidates the current video frame. Keep the preceding canvas
@@ -2623,14 +2631,6 @@
         }else if(media.readyState<2)waiting=true;
       }
       if(waiting)return;
-    }
-    // A feature may draw the whole live frame itself, for example from a rendered cache.
-    // It then owns the sound too, so the source players stay paused underneath.
-    if(!snap&&features.filter('previewOverride',false,{draw,canvas:viewCanvas,time:t,playing,rate:transportRate,force})){
-      for(const m of mediaByClip.values())if(m.el instanceof HTMLMediaElement&&!m.el.paused)m.el.pause();
-      const empty=$('viewer-empty');if(empty)empty.hidden=project.clips.length>0;
-      features.emit('frame',{canvas:viewCanvas,time:t,playing,cached:true});
-      return;
     }
     draw.save();
     if(snap?.trackId||snap?.transparent)draw.clearRect(0,0,viewCanvas.width,viewCanvas.height);
@@ -5042,6 +5042,7 @@
     get busy(){return saving||exporting||importing||!!drag;},get dirty(){return dirty;},
     get past(){return past;},get future(){return future;},get canvas(){return preview;},
     get audioContext(){return audioContext;},ensureAudio(){audioContext??=new AudioContext();return audioContext;},
+    programmeInput:()=>audioMeter?.input(audioContext,null)||audioContext.destination,
     get proxyMode(){return proxyMode;},get sourceSession(){return sourceSession;},get exportFormat(){return exportFormat;},
     duration:anim,timecode,shortTime,frame,frameCount,label,sourceOf,availableFrames,matchTrack,defaultFor,retimed,
     trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,

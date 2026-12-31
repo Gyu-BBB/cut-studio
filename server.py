@@ -1328,7 +1328,7 @@ def localpath(value):
 
 ISOLATED_RENDER_WALL_SECONDS = 20
 
-def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False, measure_track=None):
+def render(project, token, region=None, export_format='mp4', *, isolated_assets=None, private_result=None, encoding_plan=None, loudness_target=None, loudness_peak=-1, rates=None, output_fps=None, output_dimensions=None, stems_master_reference=False, measure_program=False, measure_track=None, preview=None):
     exact_private_png=(export_format==png_sequence.PRESET and type(region) is tuple and len(region)==2
                        and all(type(frame) is int for frame in region) and region[1]-region[0]==1)
     exact_private_prores=(export_format in PRIVATE_PRORES_RANGE_FRAMES and private_result is not None and private_result.suffix=='.mov'
@@ -1359,6 +1359,9 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             or not region or encoding_plan is not None or (loudness_target is not None and not exact_private_loudness) or (rates is not None and not exact_private_rates)
             or output_fps is not None or output_dimensions is not None or measure_program or measure_track is not None)):
         raise ValueError('invalid isolated render configuration')
+    # A preview run renders private cache segments; it never reaches EXPORTS (preview_cache.py).
+    if preview is not None and (export_format!='mp4' or region!=preview.region or isolated_assets is not None):
+        raise ValueError('invalid preview render configuration')
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
@@ -1402,14 +1405,14 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
         if duration > MAX_TIME: raise ValueError('첫 버전에서는 30분까지 내보낼 수 있어요.')
         # Keep the full selected clip's optical context and original audio clock.
         # Only the final composited picture and audio are trimmed to the range.
-        prefix=None if audio_only or isolated_assets is not None or interpolated or FEATURES.used(project) else range_prefix.plan(project,region,export_format)
+        prefix=None if audio_only or isolated_assets is not None or preview is not None or interpolated or FEATURES.used(project) else range_prefix.plan(project,region,export_format)
         if prefix:
             project={**project,'clips':prefix.clips}
             region=prefix.region
             duration=min(duration-prefix.offset_frames/fps,region[1]/fps+1)
             if not progress(rangePrefixSkippedFrames=prefix.offset_frames):return
         w,h=project['width'],project['height']
-        sizing=output_size.video_filters(output_dimensions,(w,h),transparent)
+        sizing=output_size.video_filters(output_dimensions,(w,h),transparent) if preview is None else preview.sizing((w,h))
         base=f'color=c={"black@0" if transparent else "black"}:s={w}x{h}:r={fps}:d={duration:.6f}'
         # Force an alpha-capable format at the color source, before any compositing.
         if transparent:base+=',format=rgba'
@@ -1458,7 +1461,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             args.extend(values);index=nxt;nxt+=1
             return index
         webm_prefix_cost=0; native_audio_prefix_frames=0
-        with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else EXPORTS if sequence or stems else None) as temp:
+        with tempfile.TemporaryDirectory(prefix='.cut-sequence-' if sequence else 'cut-export-',dir=private_result.parent if private_result is not None else preview.folder if preview is not None else EXPORTS if sequence or stems else None) as temp:
             temp=Path(temp)
             vignette_captures={};vignette_stage=0
             result=temp/('result'+extension)
@@ -1490,7 +1493,10 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 if direct and not progress(renderCompositor='opaqueFullFrame'):return
                 visual='boundedcanvas';aud.append('boundeda')
                 enabled=[]
+            leading=0
+            if preview is not None:visual,leading=preview.prepare(project,graph,visual,temp,duration)
             for i,c in enumerate(enabled):
+                if preview is not None and (c:=preview.clip(c)) is None:continue
                 d=c['duration']; start=c['start']; source=c['sourceIn']; kind=c['kind']; volume=c['volume']*track_gain.get(c['trackId'],0)
                 rate=c.get('ratePercent',100); hold=c.get('freezeAt'); reversed_video=c.get('reverseVideo',False); read_source=source if hold is None else hold
                 speed_curve=clip_retime.curve_start(c.get('speedCurve')) is not None
@@ -1983,6 +1989,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     visibility=f"gte(t,{visible_at:.9f})*lt(t,{visible_until:.9f})"
                     if exact_bounds:
                         visibility=f"gte(n,{first})*lt(n,{first+count})"
+                        if leading:visibility=f"gte(n,{first-leading})*lt(n,{first+count-leading})"
                     overlay_line=f'[{visual}][clip{i}]overlay=x={quote_graph(x)}:y={quote_graph(y)}:enable={quote_graph(visibility)}:eof_action=pass:repeatlast=0:format=auto[v{i}]'
                     if transparent:
                         # Keep straight alpha across layers. A forced RGB output here would flatten the backdrop.
@@ -2086,7 +2093,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                         (stem_labels[c['trackId']] if stems else aud).append(f'a{i}')
             vtrim=atrim=''
             if region:
-                vtrim=f'trim=start_frame={region[0]}:end_frame={region[1]},setpts=PTS-STARTPTS,'
+                vtrim=f'trim=start_frame={region[0]-leading}:end_frame={region[1]-leading},setpts=PTS-STARTPTS,'
                 start_sample=round(region[0]*48000/fps)
                 end_sample=round(region[1]*48000/fps)
                 atrim=f',atrim=start_sample={start_sample}:end_sample={end_sample},asetpts=PTS-STARTPTS'
@@ -2103,7 +2110,8 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
             filters.write_text(';'.join(graph),encoding='utf-8')
             args+=['-/filter_complex',str(filters)]
             if not audio_only:args+=['-map','[outv]']
-            if sequence:
+            if preview is not None:args=preview.command(args)
+            elif sequence:
                 codec, options=sequence.codec
                 args+=['-an','-frames:v',str(sequence.count),'-c:v',codec,'-threads','2',
                        *options,'-fps_mode','passthrough','-start_number',str(sequence.start),
@@ -2127,6 +2135,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                 try:
                     assert proc.stdout is not None
                     for line in proc.stdout:
+                        if preview is not None and line.startswith('progress=') and not preview.collect():proc.terminate()
                         if sequence:
                             if line.startswith('frame='):
                                 n=number(line.split('=',1)[-1].strip(),0,0,sequence.count)
@@ -2140,9 +2149,13 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
                     with LOCK:ACTIVE_RENDER.pop(token,None)
                 with LOCK:
                     if TASKS[token]['state']=='cancelled':return
-                if code or not sequence and not stems and (not result.is_file() or result.stat().st_size<1000):
+                if code or not sequence and not stems and preview is None and (not result.is_file() or result.stat().st_size<1000):
                     log.seek(0); details=log.read(1800).decode('utf-8','replace')
                     raise ValueError('FFmpeg 내보내기 실패: '+details.strip())
+                if preview is not None:
+                    preview.collect(final=True)
+                    progress(state='complete',percent=100)
+                    return
                 if sequence:
                     if not progress(percent=94,phase='packaging'):return
                     if not png_sequence.pack(frames,result,sequence,lambda percent:progress(percent=percent)):return
@@ -3977,7 +3990,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/shutdown':
                 with LOCK:
                     if PROXY_TASKS or HARDWARE_PROXY_ACTIVE:raise ValueError('프록시 생성이 끝난 뒤 종료하세요.')
-                    if any(x['state'] in ('queued','rendering') for x in TASKS.values()):
+                    if any(x['state'] in ('queued','rendering') and not x.get('preview') for x in TASKS.values()):
                         raise ValueError('내보내기가 끝난 뒤 종료하세요.')
                 self.payload(200,{'ok':True})
                 threading.Thread(target=self.server.shutdown,daemon=True).start()
@@ -4082,7 +4095,7 @@ class Handler(BaseHTTPRequestHandler):
                     FEATURES.require_plain(d,'원본 화질 복사 출력')
                     spec=lane.choose(d,request,self.path,read_asset)
                     with LOCK:
-                        if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
+                        if sum(x['state'] in ('queued','rendering') and not x.get('preview') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                         token=uuid.uuid4().hex
                         TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if lane is hdr10_trim:
@@ -4140,7 +4153,7 @@ class Handler(BaseHTTPRequestHandler):
                     plan=encode_policy.choose(export_format,policy,EXPORT_PROFILES[export_format][2],listed).require()
                 route_info=plan.public() if plan else None
                 with LOCK:
-                    if sum(x['state'] in ('queued','rendering') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
+                    if sum(x['state'] in ('queued','rendering') and not x.get('preview') for x in TASKS.values())>=2:raise ValueError('다른 렌더 작업이 끝난 뒤 다시 시도하세요.')
                     token=uuid.uuid4().hex
                     TASKS[token]={'state':'queued','percent':0,'renderFormat':export_format}
                     if route_info:
