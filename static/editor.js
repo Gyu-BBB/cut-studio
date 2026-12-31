@@ -25,18 +25,22 @@
   let groupSaveRevision=null, subclipSaveRevision=null, projectGeneration=0;
   function changed(event='edit') {
     dirty=dirtyGuard.transition(dirty,event).dirty;revision++;
-    if(draftTimer===null)draftTimer=setTimeout(flushDraft,1800);
+    const delay=draftDelay();
+    if(draftTimer===null&&delay!==null)draftTimer=setTimeout(flushDraft,delay);
   }
+  // The autosave policy may change the delay, or return null to keep no recovery copies.
+  function draftDelay(){return features.filter('draftDelay',1800);}
   function flushDraft(){
     if(draftTimer!==null){clearTimeout(draftTimer);draftTimer=null;}
-    if(!dirty||capturedRevision===revision)return;
+    if(!dirty||capturedRevision===revision||draftDelay()===null)return;
     const rev=revision, p=clone(project);
-    capturedRevision=rev;
-    draftQueue=draftQueue.then(()=>json('/api/recovery',{writer:recoveryWriter,project:p})).catch(e=>{
+    capturedRevision=rev;features.emit('draft',{state:'saving',id:p.id});
+    draftQueue=draftQueue.then(()=>json('/api/recovery',{writer:recoveryWriter,project:p})).then(()=>features.emit('draft',{state:'saved',id:p.id})).catch(e=>{
       if(project.id===p.id&&dirty&&capturedRevision===rev){
         capturedRevision=-1;
         notify('자동 저장 사본을 남기지 못했어요. {0}',true,translateError(e.message));
       }
+      features.emit('draft',{state:'failed',id:p.id,message:e.message});
     });
   }
   function discardOwnDraft(id,rev){
@@ -261,7 +265,7 @@
         const value=exactPsdTrackName(t)?name.value:name.value.trim();
         if(!value||value===t.name||(exactPsdTrackName(t)&&!nestedPsdNameOK(value))){name.value=t.name;return;}
         if(t.locked)return;
-        mutate(()=>{t.name=value;});layerStatus('레이어 그룹 이름을 바꿨어요.');
+        mutate(()=>{t.name=value;},['레이어 그룹 이름 변경','Rename layer group']);layerStatus('레이어 그룹 이름을 바꿨어요.');
       });
       name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
       const state=el('span','layer-state',[t.locked?tr('잠김'):tr('잠금 해제'),t.muted?tr('숨김'):tr('표시')].join(' · '));
@@ -283,7 +287,7 @@
             const value=input.value;
             if(value===folder.name||!nestedPsdNameOK(value)){input.value=folder.name;return;}
             if(members.some(x=>x.locked))return;
-            mutate(()=>{for(const track of members)for(const f of track.psdRaster.folderPath)if(f.id===folder.id)f.name=value;});
+            mutate(()=>{for(const track of members)for(const f of track.psdRaster.folderPath)if(f.id===folder.id)f.name=value;},['PSD 폴더 이름 변경','Rename PSD folder']);
             layerStatus('PSD 폴더 이름을 바꿨어요.');
           });
           input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}});
@@ -300,7 +304,7 @@
                 project.tracks.length!==order.length||order.some((track,i)=>track!==project.tracks[i]))return;
               const next=nestedFolderMovePlan(project,folder.id,direction);
               if(!next||next.some((track,i)=>track!==snapshotPlan[i]))return;
-              mutate(()=>{project.tracks=next;});
+              mutate(()=>{project.tracks=next;},['레이어 순서 변경','Reorder layers']);
               layerStatus('PSD 폴더 순서를 바꿨어요.');
             });
             actions.append(button);
@@ -321,7 +325,7 @@
           input.addEventListener('change',()=>{
             const value=input.value.trim();
             if(!value||value===folder.name||/\p{C}/u.test(value)){input.value=folder.name;return;}
-            mutate(()=>{for(const track of members)track.psdRaster.folder.name=value;});
+            mutate(()=>{for(const track of members)track.psdRaster.folder.name=value;},['PSD 폴더 이름 변경','Rename PSD folder']);
             layerStatus('PSD 폴더 이름을 바꿨어요.');
           });
           input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}});
@@ -348,7 +352,7 @@
             if(!current||clipLocked(current))return;
             const doc=current.stampDocument;
             if(!value||value===doc.layer.name||/[\u0000-\u001f\u007f]/.test(value)){name.value=doc.layer.name;return;}
-            mutate(()=>{current.stampDocument={...doc,layer:{...doc.layer,name:value}};});
+            mutate(()=>{current.stampDocument={...doc,layer:{...doc.layer,name:value}};},['리터칭 레이어 이름 변경','Rename retouch layer']);
           });
           name.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();name.blur();}});
           const toggle=el('input');toggle.type='checkbox';toggle.className='retouch-layer-visible';toggle.checked=d.layer.visible;toggle.disabled=!!t.locked;
@@ -381,13 +385,13 @@
     mutate(()=>{
       for(const t of tracks)t.locked=lock;
       if(lock&&tracks.some(t=>t.id===project.clips.find(c=>c.id===selected)?.trackId))selected=null;
-    });
+    },['레이어 잠금 변경','Change layer lock']);
     layerStatus(lock?'선택 그룹을 잠갔어요.':'선택 그룹의 잠금을 풀었어요.');
   });
   button('layers-visibility',()=>{
     const tracks=layerSelected();if(!tracks.length)return;
     const hidden=!tracks.every(t=>t.muted);
-    mutate(()=>{for(const t of tracks)t.muted=hidden;});
+    mutate(()=>{for(const t of tracks)t.muted=hidden;},['레이어 표시 변경','Change layer visibility']);
     layerStatus(hidden?'선택 그룹을 숨겼어요.':'선택 그룹을 표시했어요.');
   });
   button('layers-duplicate',()=>{
@@ -416,7 +420,7 @@
       project.tracks=project.tracks.flatMap(t=>copies.has(t.id)?[t,copies.get(t.id)]:[t]);
       project.clips.push(...clips);
       layerSelection.clear();for(const t of copies.values())layerSelection.add(t.id);
-    });
+    },['레이어 복제','Duplicate layers']);
     layerStatus('레이어 그룹 {0}개를 복제했어요.',copies.size);
   });
   function trackSettings(){
@@ -435,12 +439,12 @@
       name.addEventListener('change',()=>{
         const n=exactPsdTrackName(track)?name.value:name.value.trim();
         if(!n||(exactPsdTrackName(track)&&!nestedPsdNameOK(n))){name.value=track.name;return;}
-        if(n!==track.name)mutate(()=>{track.name=n;});
+        if(n!==track.name)mutate(()=>{track.name=n;},['트랙 이름 변경','Rename track']);
       });
       name.addEventListener('keydown',e=>{if(e.key==='Enter')name.blur();});
       const lock=el('button','track-lock-setting',tr(track.locked?'트랙 잠금 해제':'트랙 잠금'));lock.type='button';lock.setAttribute('aria-pressed',String(!!track.locked));
       lock.addEventListener('click',()=>{
-        mutate(()=>{track.locked=!track.locked;if(track.locked&&project.clips.find(c=>c.id===selected)?.trackId===track.id)selected=null;});
+        mutate(()=>{track.locked=!track.locked;if(track.locked&&project.clips.find(c=>c.id===selected)?.trackId===track.id)selected=null;},['트랙 잠금 변경','Change track lock']);
         renderTrackSettings();list.querySelector('[data-track-settings="'+track.id+'"] .track-lock-setting')?.focus();
       });
       const peers=ordered.filter(t=>t.type===track.type), where=peers.indexOf(track);
@@ -453,7 +457,7 @@
         b.addEventListener('click',()=>{
           const other=peers[where+delta], i=project.tracks.indexOf(track), j=project.tracks.indexOf(other);
           if(!other||i<0||j<0||track.locked||other.locked||!nestedTrackSwapOK(project.tracks,i,j))return;
-          mutate(()=>{[project.tracks[i],project.tracks[j]]=[project.tracks[j],project.tracks[i]];});
+          mutate(()=>{[project.tracks[i],project.tracks[j]]=[project.tracks[j],project.tracks[i]];},['트랙 순서 변경','Reorder tracks']);
           renderTrackSettings();
         });
         shifts.append(b);
@@ -461,7 +465,7 @@
       const sync=el('label','track-sync',tr('동기 이동')), toggle=el('input');
       toggle.type='checkbox';toggle.checked=!!track.syncRipple;toggle.className='track-sync-toggle';
       toggle.setAttribute('aria-label',tr('동기 이동')+' '+track.name);sync.prepend(toggle);
-      toggle.addEventListener('change',()=>mutate(()=>{track.syncRipple=toggle.checked;}));
+      toggle.addEventListener('change',()=>mutate(()=>{track.syncRipple=toggle.checked;},['트랙 동기 이동 변경','Change track sync']));
       row.append(type,name,lock,shifts,sync);list.append(row);
     }
   }
@@ -569,6 +573,18 @@
   const historyEntry=edit=>Object.assign(snapshot(),{label:edit.label??null,at:edit.at??null});
   function undo(){ if(!past.length)return; stop();future.push(historyEntry(past.at(-1)));restore(past.pop(),'undo_applied');notify('실행 취소했어요.'); }
   function redo(){ if(!future.length)return;stop();past.push(historyEntry(future.at(-1)));restore(future.pop(),'redo_applied');notify('다시 실행했어요.'); }
+  // Moves to any kept point in one step. `index` is the number of kept edits that stay applied.
+  function jumpHistory(index){
+    if(!Number.isInteger(index)||index<0||index>past.length+future.length||index===past.length)return false;
+    stop();
+    const back=index<past.length,from=back?past:future,to=back?future:past;
+    let state=snapshot();
+    while(past.length!==index){
+      const edit=from.pop();
+      to.push({...state,label:edit.label??null,at:edit.at??null});state=edit;
+    }
+    restore(state,back?'undo_applied':'redo_applied');return true;
+  }
   // Every clip that counts as selected: the clip itself, its group, or what a feature adds.
   const selectedIds=(id=selected)=>features.filter('selectedIds',groups?.selectedIds(project,id)??(id?[id]:[]),id);
   // A plain call selects just this clip. `keep` only moves the primary clip inside a multi-selection.
@@ -592,9 +608,9 @@
     if(typeof db==='number'&&Number.isFinite(db)){
       const gain=Number(limit(db,-36,12).toFixed(1));
       if(gain===(track.audioGainDb??0))return;
-      mutate(()=>{if(gain)track.audioGainDb=gain;else delete track.audioGainDb;});
+      mutate(()=>{if(gain)track.audioGainDb=gain;else delete track.audioGainDb;},['트랙 음량 변경','Change track volume']);
     }else if(typeof solo==='boolean'&&solo!==(track.audioSolo===true)){
-      mutate(()=>{if(solo)track.audioSolo=true;else delete track.audioSolo;});
+      mutate(()=>{if(solo)track.audioSolo=true;else delete track.audioSolo;},['트랙 솔로 변경','Change track solo']);
     }
   }
   const avError={
@@ -628,14 +644,14 @@
       project.tracks.splice(firstVisual<0?project.tracks.length:firstVisual,0,track);
       video.audioDetached=true;video.avPeerId=audio.id;
       project.clips.push(audio);selected=video.id;activeTrack=video.trackId;
-    });
+    },['오디오 분리','Detach audio']);
     notify('같은 소스의 오디오를 새 트랙에 분리하고 영상을 링크했어요.');
   }
   function unlinkAV(clip){
     const mate=peerOf(clip);
     if(!mate)return;
     if(trackLocked(clip.trackId)||trackLocked(mate.trackId)){notify(avError.locked,true);return;}
-    mutate(()=>{delete clip.avPeerId;delete mate.avPeerId;});
+    mutate(()=>{delete clip.avPeerId;delete mate.avPeerId;},['영상·오디오 링크 해제','Unlink video and audio']);
     notify('링크를 해제했어요. 두 클립을 따로 이동할 수 있어요.');
   }
   function relinkAV(video,audio){
@@ -646,7 +662,7 @@
     mutate(()=>{
       audio.start=video.start;video.avPeerId=audio.id;audio.avPeerId=video.id;
       selected=video.id;activeTrack=video.trackId;
-    });
+    },['영상·오디오 링크','Link video and audio']);
     notify('영상과 오디오를 다시 링크했어요.');
   }
   let audioExtracting=false;
@@ -670,7 +686,7 @@
       if(!stillCurrent()||asset?.id!==confirmedId||asset?.type!=='audio'||asset.nativeWavSamples!==plan.sampleCount||project.assets.some(a=>a.id===asset.id)){
         notify(approvedText('WAV를 목록에 추가하지 않았어요. 현재 실행에서만 등록 미디어 연결 > 추출한 WAV 복구를 사용하세요. 등록 ID: ','WAV not added to bin. Use Attach registered media > Recover extracted WAV before restarting the server. Registration ID: ')+confirmedId,true);return;
       }
-      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
+      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);},['클립 오디오 추출 추가','Add extracted audio']);
       notify(approvedText('원본 오디오 구간을 WAV로 미디어 목록에 추가했어요.','Source audio range added to media bin as WAV.'));
     }catch(e){if(confirmedId)notify(approvedText('같은 요청을 재시도하지 마세요. 현재 실행에서만 등록 미디어 연결 > 추출한 WAV 복구로 완료 여부를 확인하세요. 등록 ID: ','Do not retry. Check Attach registered media > Recover extracted WAV before restarting the server. Registration ID: ')+confirmedId,true);else alertError(e);}finally{audioExtracting=false;}
   }
@@ -754,7 +770,7 @@
       const mate=peerOf(c), at=frameCount(patch.start), error=linkedError(c,mate,at);
       if(error||!mate){notify(avError[error]||avError.window,true);return;}
       if(at===frameCount(c.start))return;
-      mutate(()=>{c.start=mate.start=at/project.fps;});
+      mutate(()=>{c.start=mate.start=at/project.fps;},['영상·오디오 함께 이동','Move linked clips']);
       notify('영상·오디오를 함께 이동했어요.');return;
     }
     mutate(()=>{if(clearStepMask)delete c.maskSourceSpan;
@@ -917,7 +933,7 @@
       c.fadeIn=overlap;delete c.transition;
       const i=project.clips.indexOf(c);project.clips.splice(i,1);
       project.clips.splice(project.clips.indexOf(under)+1,0,c);
-    });
+    },['겹침 디졸브 적용','Apply overlap dissolve']);
     notify('겹친 부분에 디졸브를 적용했어요.');
   }
   function ripplePlan(original,newLength){
@@ -948,8 +964,8 @@
     mutate(()=>{
       project.clips=project.clips.filter(clip=>clip.id!==id);
       for(const [clip,start] of result.changes)clip.start=start;
-      selected=null;
-    });
+      selected=null;features.emit('ripple',{at:frameCount(c.start)+frameCount(c.duration),delta:-frameCount(c.duration)});
+    },['리플 삭제','Ripple delete']);
     setTime(Math.min(c.start,anim()));
     notify(result.changes.some(([clip])=>clip.trackId!==c.trackId)?'동기 트랙의 뒤 클립도 함께 이동했어요.':'누른 트랙의 빈 구간을 닫았어요.');
   }
@@ -990,7 +1006,7 @@
       if(maskPositions)[c.maskKeys,other.maskKeys]=maskPositions;
       features.emit('split',{clip:c,other,ratio,leftFrames:edit.leftFrames,rightFrames:edit.rightFrames});
       c.duration=before; project.clips.splice(project.clips.indexOf(c)+1,0,normaliseClip(other));selected=other.id;
-    });
+    },['클립 분할','Split clip']);
     notify('재생 위치에서 클립을 나눴어요.');
   }
   function addTrack(type) {
@@ -1000,11 +1016,11 @@
       const t={id:uid(),type,muted:false,name:tr(type==='audio'?'오디오':'영상')+' '+count};
       if(type==='audio') project.tracks.splice(Math.max(0,project.tracks.findIndex(q=>q.type==='visual')),0,t);else project.tracks.push(t);
       activeTrack=t.id; selected=null;
-    });
+    },['트랙 추가','Add track']);
   }
   function addText(){
     let t=defaultFor('text'); if(!t){notify('텍스트는 영상 트랙에 추가할 수 있어요. 영상 트랙을 먼저 만드세요.',true);return;}
-    mutate(()=>{const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,kind:'text',start:playhead,duration:3,text:tr('새 제목'),fontSize:94,color:'#ffffff'});project.clips.push(c);selected=c.id;activeTrack=t.id;});
+    mutate(()=>{const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,kind:'text',start:playhead,duration:3,text:tr('새 제목'),fontSize:94,color:'#ffffff'});project.clips.push(c);selected=c.id;activeTrack=t.id;},['제목 추가','Add title']);
     notify('오른쪽 속성에서 제목을 편집할 수 있어요.');
   }
   function addAsset(id, time=playhead, t=null, range=null) {
@@ -1015,13 +1031,13 @@
     mutate(()=>{
       const c=normaliseClip({...baseClip(),id:uid(),trackId:t.id,assetId:id,kind:a.type,start:time,sourceIn:range?.start??0,duration:range?.duration??(a.type==='image'?4:a.duration)});
       project.clips.push(c);selected=c.id;activeTrack=t.id;
-    });
+    },['클립 추가','Add clip']);
     setTime(time);
   }
   const mediaBin=window.CutStudioMediaBin?.mount({
     getProject:()=>project, refresh:()=>renderAssets(),
     getUsageGraph:p=>window.CutStudioAssetUsage.build(p,window.CutStudioRetime),
-    commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;})
+    commit:bin=>mutate(()=>{if(bin.folders.length)project.mediaBin=bin;else delete project.mediaBin;},['미디어 폴더 변경','Change media bins'])
   });
   window.CutStudioUnusedBinAssets.mount({
     getProject:()=>project,getRevision:()=>revision,locale,
@@ -1082,7 +1098,7 @@
     try{
       const {asset}=await json(route,recovering?{assetId:id,approve:true}:{assetId:id});
       if(target!==project || asset?.id!==id || asset.type!==(recovering?'audio':kind) || project.assets.some(a=>a.id===id)||project.assets.length>=500||recovering&&(generation!==projectGeneration||rev!==revision||folder!==mediaBin?.currentFolder()))return;
-      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);});
+      mutate(()=>{project.assets.push(asset);if(folder)mediaBin?.assignImported(project,folder,[asset]);},['등록 미디어 연결','Attach registered media']);
       notify(approvedText('등록 미디어를 프로젝트에 연결했어요.','Registered media attached.'));
     }catch{
       notify(approvedText('승인된 등록 미디어를 찾지 못했어요.','Approved registered media not found.'),true);
@@ -1109,7 +1125,7 @@
       if(typeof id!=='string'||! /^[0-9a-f]{32}$/.test(id)||asset.name!==plan.name||asset.type!=='image'||asset.width!==plan.width||
          asset.height!==plan.height||asset.duration!==5||asset.hasAudio!==false||asset.url!=='/media/'+id)return 'uncertain';
       if(!generatedStillCurrent(context,true)||project.assets.some(a=>a.id===id))return 'stale';
-      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);});
+      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);},['생성 이미지 추가','Add generated still']);
       return 'attached';
     }catch{return 'uncertain';}finally{importing=false;}
   }
@@ -1126,7 +1142,7 @@
       if(typeof id!=='string'||! /^[0-9a-f]{32}$/.test(id)||asset.name!==plan.name||asset.type!=='audio'||asset.width!==0||asset.height!==0||
          asset.duration!==plan.seconds||asset.hasAudio!==true||asset.nativeWavSamples!==plan.sampleCount||asset.url!=='/media/'+id)return 'uncertain';
       if(!generatedStillCurrent(context,true)||project.assets.some(a=>a.id===id))return 'stale';
-      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);});
+      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);},['생성 오디오 추가','Add generated audio']);
       return 'attached';
     }catch{return 'uncertain';}finally{importing=false;}
   }
@@ -1148,7 +1164,7 @@
     if(imported.length)mutate(()=>{
       project.assets.push(...imported);
       if(folder)mediaBin?.assignImported(project,folder,imported);
-    });
+    },['미디어 가져오기','Import media']);
     if (rejected.length) {
       const [file, reason] = rejected[0];
       notify('{0}개 가져왔어요. 실패 {1}개: {2}',true,imported.length,rejected.length,() => file+': '+translateError(reason));
@@ -1173,7 +1189,7 @@
       ?'Match the empty project to the verified source profile?\n'+from+' → '+to+'\nCancel keeps the current settings. The original asset is not changed.'
       :'빈 프로젝트를 검증된 원본 프로필로 맞출까요?\n'+from+' → '+to+'\n취소하면 기존 설정을 유지합니다. 원본 미디어는 변경하지 않습니다.');
     if(!accepted||!current()||!planner.plan(project,aid,response))return;
-    stop();mutate(()=>Object.assign(project,choice));
+    stop();mutate(()=>Object.assign(project,choice),['원본 프로필 적용','Apply source profile']);
     notify(en?'Verified source profile applied.':'검증된 원본 프로필을 적용했어요.');
   }
   async function uploadSequence(files) {
@@ -1196,7 +1212,7 @@
       mutate(()=>{
         project.assets.push(asset);
         if(folder)mediaBin?.assignImported(project,folder,[asset]);
-      });
+      },['이미지 시퀀스 가져오기','Import image sequence']);
       notify('이미지 시퀀스 {0}장 · {1}fps를 가져왔어요.',false,frames,rate);
     }catch(e){alertError(e);}
     finally{importing=false;$('image-sequence-open').disabled=false;}
@@ -1430,7 +1446,7 @@
       title.type='button';title.addEventListener('click',()=>openReferenceSubclip(r.id));
       const remove=el('button',null,subclipText('삭제','Delete'));remove.type='button';
       remove.setAttribute('aria-label',subclipText('서브클립 삭제: ','Delete subclip: ')+r.name);
-      remove.addEventListener('click',()=>{if(project.subclips?.some(x=>x.id===r.id))mutate(()=>{project.subclips=project.subclips.filter(x=>x.id!==r.id);});});
+      remove.addEventListener('click',()=>{if(project.subclips?.some(x=>x.id===r.id))mutate(()=>{project.subclips=project.subclips.filter(x=>x.id!==r.id);},['서브클립 삭제','Delete subclip']);});
       card.append(title,remove);root.append(card);
     }
   }
@@ -1471,7 +1487,7 @@
         const copy={...clone(project),id:uid(),version:3,subclips:[row]};
         if(!subclipStateValid(copy))throw Error(subclipText('지원하지 않는 프로젝트','Unsupported project'));
         loadProject(copy);changed('new_project_created');updateTitle();
-      }else mutate(()=>{project.subclips=[...project.subclips,row];});
+      }else mutate(()=>{project.subclips=[...project.subclips,row];},['서브클립 추가','Add subclip']);
       notify(subclipText('원본 참조 서브클립을 저장했어요.','Saved source reference subclip.'));
     }catch(e){alertError(e);}finally{subclipPending=false;}
   }
@@ -1984,7 +2000,7 @@
       const old=prior.get(c.id), media=mediaByClip.get(c.id);
       if(old&&media&&old.sourceIn!==c.sourceIn){releaseItem(media);mediaByClip.delete(c.id);failed.delete(c.id);}
     }
-    mutate(()=>{project.clips=[...plan.clips,cut];selected=cut.id;activeTrack=targetId;});
+    mutate(()=>{project.clips=[...plan.clips,cut];selected=cut.id;activeTrack=targetId;if(mode==='insert')features.emit('ripple',{at,delta:length});},mode==='insert'?['소스 구간 삽입','Insert source range']:['소스 구간 덮어쓰기','Overwrite with source range']);
     setTime(at/fps);
     notify(mode==='insert'?'{0}프레임을 삽입했어요. 대상 트랙의 뒤 클립만 이동했어요.':'{0}프레임을 덮어썼어요. 다른 구간은 그대로예요.',false,length);
   }
@@ -2064,7 +2080,7 @@
       const row=el('div','tl-track');row.dataset.trackId=t.id;row.dataset.trackType=t.type;row.classList.toggle('is-active',activeTrack===t.id);row.classList.toggle('is-locked',!!t.locked);
       const head=el('div','tl-label');
       const name=el('button','tl-track-name',t.name);name.type='button';name.title=t.psdRaster?.folderPath?.length?tr('PSD 폴더: {0}',t.psdRaster.folderPath.map(f=>f.name).join(' / ')):t.psdRaster?.folder?tr('PSD 폴더: {0}',t.psdRaster.folder.name):tr(t.locked?'트랙 잠금':'활성 트랙 선택');name.addEventListener('click',()=>{activeTrack=t.id;select(null);});
-      const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;}));
+      const mute=el('button','tl-track-mute',t.type==='audio'?(t.muted?'◌':'♫'):(t.muted?'◌':'◉'));mute.type='button';mute.title=t.muted?tr('켜기'):tr('끄기');mute.setAttribute('aria-label',t.name+' '+mute.title);mute.setAttribute('aria-pressed',String(t.muted));mute.addEventListener('click',()=>mutate(()=>{t.muted=!t.muted;},['트랙 켜기·끄기','Turn track on or off']));
       head.append(name,mute);
       window.CutStudioTimelineTrackHeight?.mount(head,row,heightBinding,t.id,t.name,locale()==='en-US'?'en':'ko',
         ()=>!drag&&!timelineScrubbing&&!root.querySelector('.tl-line.is-drop')&&project.id===heightProject&&project.tracks.some(track=>track.id===t.id));
@@ -2227,7 +2243,7 @@
     mutate(()=>{
       c.stampDocument=d.version===4?{...d,layer:{...d.layer,visible}}:{...d,enabled:visible};
       c.assetId=visible?d.rasterId:d.originalId;
-    });
+    },['리터칭 표시 변경','Change retouch visibility']);
   }
   function createRetouchLayer(clipId){
     const c=project.clips.find(x=>x.id===clipId),d=c?.stampDocument;
@@ -2235,7 +2251,7 @@
     const operations=d.version===3?clone(d.operations):[{mode:d.version===2?'healing':'clone',enabled:true,
       source:[...d.source],target:[...d.target],radius:d.radius}];
     mutate(()=>{c.stampDocument={version:4,originalId:d.originalId,rasterId:d.rasterId,operations,
-      layer:{id:uid(),name:tr('리터칭 레이어'),visible:stampVisible(d)}};});
+      layer:{id:uid(),name:tr('리터칭 레이어'),visible:stampVisible(d)}};},['리터칭 레이어로 전환','Convert to retouch layer']);
   }
   const storedImageRef=(c,id)=>c.linkedSource?.originalId===id||(c.stampDocument&&[c.stampDocument.originalId,c.stampDocument.rasterId].includes(id));
   const stampClip=c=>c?.kind==='image'&&!c.vectorDocument&&!c.brushDocument&&!c.fillDocument&&!c.regionDocument;
@@ -2251,7 +2267,7 @@
       button.addEventListener('click',()=>{
         const current=project.clips.find(c=>c.id===clip.id);
         if(!stampClip(current)||current.stampDocument||current.linkedSource||current.assetId!==original.id||clipLocked(current))return;
-        mutate(()=>{current.linkedSource={version:1,originalId:original.id};});
+        mutate(()=>{current.linkedSource={version:1,originalId:original.id};},['소스 연결','Link source']);
       });
       panel.append(button);
     }else{
@@ -2262,7 +2278,7 @@
       const setSource=id=>{
         const current=project.clips.find(c=>c.id===clip.id);
         if(!current?.linkedSource||current.linkedSource.originalId!==original.id||clipLocked(current)||!matches.some(a=>a.id===id)||current.assetId===id)return;
-        stop();mutate(()=>{current.assetId=id;});
+        stop();mutate(()=>{current.assetId=id;},['연결 소스 변경','Change linked source']);
       };
       picker.addEventListener('change',()=>setSource(picker.value));panel.append(picker);
       const reset=el('button','edit-brush-layer',tr('원래 이미지로 복귀'));reset.type='button';reset.id='source-link-reset';
@@ -2301,7 +2317,7 @@
       const row=current?.multicamGroup.angles.find(a=>a.assetId===choice.value);
       if(!row||current.assetId===row.assetId||clipLocked(current))return;
       const start=candidate(row,inspect(current));if(start===null)return;
-      stop();mutate(()=>{current.assetId=row.assetId;current.sourceIn=start/project.fps;});
+      stop();mutate(()=>{current.assetId=row.assetId;current.sourceIn=start/project.fps;},['멀티캠 앵글 변경','Switch multicam angle']);
       // Source-dependent preview and audio nodes belong to the former angle.
       notify('컷 위치와 길이를 유지한 채 앵글을 바꿨어요.');
     });
@@ -3134,7 +3150,7 @@
   }
   async function save() {
     if(saving)return false;
-    saving=true;
+    saving=true;features.emit('saveState',{state:'saving'});
     const generation=projectGeneration;
     const button=$('project-save');button.disabled=true;
     try {
@@ -3153,12 +3169,13 @@
         subclipSaveRevision=result.subclipRevision;
         if(project.version===1){project.version=3;project.subclips=[];}
       }
-      if(revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;return true;}
+      if(result.versionError)features.emit('saveState',{state:'unversioned',message:result.versionError});
+      if(revision!==rev){dirty=dirtyGuard.transition(dirty,'save_stale').dirty;features.emit('saveState',{state:'stale'});return true;}
       project=result.project;dirty=dirtyGuard.transition(dirty,'save_current_success').dirty;localStorage.setItem('cutStudioLast',project.id);
       discardOwnDraft(id,rev);renderAll();notify('편집 가능한 프로젝트를 이 맥에 저장했어요.');
       features.emit('saved',{project,result});
       return true;
-    }catch(e){if(projectGeneration===generation){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);}return false;}
+    }catch(e){if(projectGeneration===generation){dirty=dirtyGuard.transition(dirty,'save_failed').dirty;alertError(e);features.emit('saveState',{state:'failed',message:e.message});}return false;}
     finally{saving=false;button.disabled=false;}
   }
   function loadProject(p,groupToken=null,subclipToken=null) {
@@ -3180,6 +3197,16 @@
     if(!dirtyGuard.transition(dirty,accepted?'change_confirmed':'change_cancelled').mayProceed)return false;
     flushDraft();return true;
   }
+  // Opens a recovery copy as a new, unsaved project. The saved original is never touched.
+  async function recoverDraft(id){
+    if(!safeToChange())return false;
+    try{
+      const {project:p}=await api('/api/recovery/'+encodeURIComponent(id));
+      loadProject({...p,id:uid(),name:p.name.slice(0,68)+' ('+tr('복구본')+')'});
+      changed();updateTitle();$('open-overlay').close();notify('복구 사본을 새 프로젝트로 열었어요. 저장하면 별도로 남습니다.');
+      return true;
+    }catch(e){alertError(e);return false;}
+  }
   async function renderRecovery(){
     const panel=$('recovery-panel'), list=$('recovery-list');
     if(!panel||!list)return;
@@ -3192,14 +3219,7 @@
       details.append(el('strong',null,meta.name),el('span',null,new Date(meta.updated*1000).toLocaleString(locale())));
       const restore=el('button','recover-copy',tr('복구')),discard=el('button','discard-copy',tr('사본 삭제'));
       restore.type=discard.type='button';
-      restore.addEventListener('click',async()=>{
-        if(!safeToChange())return;
-        try{
-          const {project:p}=await api('/api/recovery/'+encodeURIComponent(meta.id));
-          loadProject({...p,id:uid(),name:p.name.slice(0,68)+' ('+tr('복구본')+')'});
-          changed();updateTitle();$('open-overlay').close();notify('복구 사본을 새 프로젝트로 열었어요. 저장하면 별도로 남습니다.');
-        }catch(e){alertError(e);}
-      });
+      restore.addEventListener('click',()=>void recoverDraft(meta.id));
       discard.addEventListener('click',async()=>{
         if(!window.confirm(tr('자동 저장 사본만 삭제할까요? 정식 저장본은 그대로예요.')))return;
         try{await json('/api/recovery/discard',{id:meta.id});await renderRecovery();}
@@ -3513,7 +3533,7 @@
     for(const m of [...(project.markers||[])].sort((a,b)=>a.time-b.time)){
       const row=el('div','mark-row'), name=el('input'), jump=el('button',null,timecode(m.time)), change=el('button',null,tr('마커 위치 바꾸기')), del=el('button',null,tr('마커 삭제'));
       row.dataset.markerId=m.id;name.value=m.name;name.maxLength=80;name.setAttribute('aria-label',tr('마커 이름'));
-      name.addEventListener('change',()=>{const s=name.value.trim();if(s)mutate(()=>{m.name=s;});else name.value=m.name;});
+      name.addEventListener('change',()=>{const s=name.value.trim();if(s)mutate(()=>{m.name=s;},['마커 이름 변경','Rename marker']);else name.value=m.name;});
       for(const b of [jump,change,del])b.type='button';
       jump.title=tr('마커로 이동');jump.addEventListener('click',()=>{stop();setTime(m.time);$('marks-current').textContent=timecode(playhead);});
       change.addEventListener('click',()=>{
@@ -3521,9 +3541,12 @@
         const error=window.CutStudioMarkerPlacement.checkMove((project.markers||[]).length,project.fps,from,at);
         if(error==='MARKER_MOVE_NO_CHANGE')return;
         if(error){notify('요청을 마치지 못했어요.',true);return;}
-        mutate(()=>{m.time=at/project.fps;});refreshMarkers();
+        mutate(()=>{
+          m.time=at/project.fps;if(m.end===undefined)return;
+          const end=Math.min(UPPER_TIME*project.fps,at+frameCount(m.end)-from);if(end>at)m.end=end/project.fps;else delete m.end;
+        },['마커 이동','Move marker']);refreshMarkers();
       });
-      del.addEventListener('click',()=>{mutate(()=>{project.markers=project.markers.filter(a=>a.id!==m.id);});refreshMarkers();});
+      del.addEventListener('click',()=>{mutate(()=>{project.markers=project.markers.filter(a=>a.id!==m.id);},['마커 삭제','Delete marker']);refreshMarkers();});
       row.append(name,jump,change,del);list.append(row);
     }
     markerRange?.refresh();
@@ -3535,20 +3558,22 @@
     commit:result=>mutate(()=>{
       if(result.notes.length)project.projectNotes=result.notes;else delete project.projectNotes;
       if(result.marker)(project.markers??=[]).push(result.marker);
-    })
+    },result.marker?['노트로 마커 추가','Add marker from note']:['프로젝트 노트 편집','Edit project notes'])
   });
   markerRange=window.CutStudioMarkerRange.mount({getProject:()=>project,getRevision:()=>revision,getEndFrame:()=>frameCount(anim()),
     busy:()=>saving||exporting||importing||!!drag,timecode,plan:request=>json('/api/marker-range/plan',request),
     commit:bounds=>{mutate(()=>{project.exportRange=bounds;});refreshMarkers();}});
   window.CutStudioGuideExchange.mount({getProject:()=>project,getRevision:()=>revision,busy:()=>saving||exporting||importing,locale,
-    commit:markers=>{mutate(()=>{project.markers=markers;});refreshMarkers();}});
+    commit:markers=>{mutate(()=>{project.markers=markers;},['마커 파일 가져오기','Import marker file']);refreshMarkers();}});
   const regionLift=window.CutStudioRegionLift.mount({getProject:()=>project,getRevision:()=>revision,getActive:()=>activeTrack,
     busy:()=>saving||exporting||importing||!!drag,label,makeId:uid,locale,commit:result=>{
-      mutate(()=>{project.clips=result.clips;activeTrack=result.trackId;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();});refreshMarkers();regionExtract.refresh();
+      mutate(()=>{project.clips=result.clips;activeTrack=result.trackId;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();},['구간 들어내기','Lift range']);refreshMarkers();regionExtract.refresh();
     }});
   const regionExtract=window.CutStudioRegionExtract.mount({getProject:()=>project,getRevision:()=>revision,getActive:()=>activeTrack,
     busy:()=>saving||exporting||importing||!!drag,label,makeId:uid,locale,commit:result=>{
-      mutate(()=>{project.clips=result.clips;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();});refreshMarkers();regionLift.refresh();
+      mutate(()=>{project.clips=result.clips;if(!project.clips.some(c=>c.id===selected))selected=null;releaseAll();
+        features.emit('ripple',result.mode==='insert-gap'?{at:result.start,delta:result.length}:{at:result.end,delta:-result.length});},
+        {'insert-gap':['빈 구간 삽입','Insert gap'],'remove-gap':['빈 구간 삭제','Remove gap']}[result.mode]??['구간 추출','Extract range']);refreshMarkers();regionLift.refresh();
     }});
   button('sequence-marks',()=>{stop();refreshMarkers();regionLift.refresh();regionExtract.refresh();$('marks-dialog').showModal();});
   button('marks-close',()=>$('marks-dialog').close());
@@ -3556,13 +3581,13 @@
     ev.preventDefault();const name=$('mark-name');if(!name.value.trim())return;
     const at=frameCount(playhead), error=window.CutStudioMarkerPlacement.check((project.markers||[]).length,project.fps,at,'plain');
     if(error){notify(error==='MARKER_LIMIT'?'마커는 100개까지 추가할 수 있어요.':'요청을 마치지 못했어요.',true);return;}
-    mutate(()=>{(project.markers??=[]).push({id:uid(),name:name.value.trim(),time:at/project.fps});});
+    mutate(()=>{(project.markers??=[]).push({id:uid(),name:name.value.trim(),time:at/project.fps});},['마커 추가','Add marker']);
     name.value='';refreshMarkers();
   });
   for(const k of ['in','out'])button('range-'+k,()=>{
-    mutate(()=>{(project.exportRange??={})[k]=frame(playhead);});refreshMarkers();
+    mutate(()=>{(project.exportRange??={})[k]=frame(playhead);},['내보내기 구간 지정','Set export range']);refreshMarkers();
   });
-  button('range-clear',()=>{mutate(()=>{project.exportRange={};});refreshMarkers();});
+  button('range-clear',()=>{mutate(()=>{project.exportRange={};},['내보내기 구간 지우기','Clear export range']);refreshMarkers();});
   button('range-export',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true);}});
   button('range-png-sequence',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'pngSequence');}});
   button('range-export-stems',()=>{if(rangeOk()){$('marks-dialog').close();void exportProject(true,'wavTrackStems');}});
@@ -3871,7 +3896,7 @@
   for(const id of ['media-import','import-media'])button(id,()=>$('media-input')?.click());
   $('asset-list')?.addEventListener('dragover',ev=>{if(ev.dataTransfer.types.includes('Files'))ev.preventDefault();});
   $('asset-list')?.addEventListener('drop',ev=>{if(ev.dataTransfer.files.length){ev.preventDefault();void upload([...ev.dataTransfer.files]);}});
-  $('project-name')?.addEventListener('change',ev=>{const v=ev.target.value.trim();if(v&&v!==project.name)mutate(()=>{project.name=v;});else updateTitle();});
+  $('project-name')?.addEventListener('change',ev=>{const v=ev.target.value.trim();if(v&&v!==project.name)mutate(()=>{project.name=v;},['프로젝트 이름 변경','Rename project']);else updateTitle();});
   function zoomViewport(){
     const scroll=$('timeline-scroll');return scroll?{scroll:Math.max(0,scroll.scrollLeft),width:scroll.clientWidth,header:HEADER}:null;
   }
@@ -3948,7 +3973,7 @@
     changed('new_project_created');updateTitle();$('new-overlay')?.close();notify('새 프로젝트를 만들었어요.');
   });
   window.CutStudioProjectAuthoredMetadata.mount({get:()=>({id:project.id,revision,metadata:project.projectMetadata??{}}),
-    apply:metadata=>mutate(()=>{if(Object.keys(metadata).length)project.projectMetadata=metadata;else delete project.projectMetadata;}),notify});
+    apply:metadata=>mutate(()=>{if(Object.keys(metadata).length)project.projectMetadata=metadata;else delete project.projectMetadata;},['프로젝트 메타데이터 변경','Change project metadata']),notify});
   button('project-new',newProject);button('project-save',save);button('project-open',openProjects);button('project-export',exportProject);
   button('undo',undo);button('redo',redo);button('add-text',addText);button('add-track',()=>addTrack('visual'));button('add-audio-track',()=>addTrack('audio'));
   button('split-clip',splitClip);button('delete-clip',()=>removeClip());button('playback-toggle',togglePlayback);
@@ -3985,7 +4010,7 @@
       mutate(()=>{
         for(const c of project.clips)if(patches.has(c.id))Object.assign(c,patches.get(c.id));
         releaseAll();
-      });
+      },['정밀 편집','Precision edit']);
     },
     notify:key=>notify(key==='precisionDone'?'프레임 편집을 적용했어요. 실행 취소로 되돌릴 수 있습니다.':'먼저 타임라인에서 편집할 클립을 선택하세요.',key!=='precisionDone')
   });
@@ -4018,7 +4043,7 @@
       if(setting.curveAudio)c.curveAudio=true;
       if(setting.frameInterpolation)c.frameInterpolation=setting.frameInterpolation;
       releaseAll();
-    })
+    },['재생 속도 변경','Change speed'])
   });
   button('seek-start',()=>{stop();setTime(0);});button('seek-end',()=>{stop();setTime(anim());});
   for(const [id,dialog] of [['close-project-open','open-overlay'],['close-project-new','new-overlay'],['close-project-export','export-overlay']])button(id,() => $(dialog)?.close());
@@ -4064,9 +4089,9 @@
         const t=project.tracks.findIndex(t=>t.id===id&&t.type==='visual'&&t.role!=='caption');
         return t<0||o<=t;
       }))return false;
-      mutate(()=>{project[key]=recipe;});return true;
+      mutate(()=>{project[key]=recipe;},['조정 레이어 적용','Apply adjustment layer']);return true;
     },
-    clear:key=>{if(project[key])mutate(()=>{delete project[key];});}
+    clear:key=>{if(project[key])mutate(()=>{delete project[key];},['조정 레이어 해제','Remove adjustment layer']);}
   });
   window.CutStudioTitleMotion?.mount({
     fonts:()=>availableTitleFonts,stop,
@@ -4078,7 +4103,7 @@
       mutate(()=>{
         const c=normaliseClip({...baseClip(),...patch,id:uid(),trackId:track.id,kind:'text',start:at});
         project.clips.push(c);selected=c.id;activeTrack=track.id;
-      });
+      },['제목 애니메이션 추가','Add animated title']);
       notify('편집 가능한 모션 제목을 추가했어요.');
       return true;
     }
@@ -4099,7 +4124,7 @@
     mutate(()=>{
       if(!existing)project.tracks.push(track);
       project.clips.push(...clips);selected=clips[0].id;activeTrack=track.id;
-    });
+    },['템플릿 제목 추가','Add template titles']);
     notify(locale()==='en-US'?(multiple?'Added editable title sequence.':'Added the source text as a plain title.'):
       (multiple?'편집 가능한 제목 시퀀스를 추가했어요.':'소스 텍스트를 일반 제목으로 추가했어요.'));
     return true;
@@ -4187,7 +4212,7 @@
         project.assets.push(asset);
         const c=normaliseClip({...baseClip(),id:uid(),trackId:ctx.trackId,assetId:asset.id,kind:'image',start:ctx.time,duration:4});
         project.clips.push(c);selected=c.id;activeTrack=ctx.trackId;
-      });
+      },['패턴 레이어 추가','Add pattern layer']);
     }
   });
   fillEditor=window.CutStudioFillLayer?.mount({
@@ -4228,7 +4253,7 @@
           project.clips.push(clip);selected=clip.id;
         }
         activeTrack=ctx.trackId;
-      });
+      },['채우기 레이어 저장','Save fill layer']);
     }
   });
   stampEditor=window.CutStudioStamp?.mount({
@@ -4259,7 +4284,7 @@
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
         }
-      });
+      },['리터칭 저장','Save retouch']);
     }
   });
   regionEditor=window.CutStudioRegion?.mount({
@@ -4291,7 +4316,7 @@
           const folder=project.mediaBin?.assignments;
           if(folder?.[old]!=null){folder[asset.id]=folder[old];delete folder[old];}
         }
-      });
+      },['선택 영역 채우기','Fill selected region']);
     }
   });
   vectorEditor=window.CutStudioVector?.mount({
@@ -4329,7 +4354,7 @@
           project.clips.push(clip);selected=clip.id;
         }
         activeTrack=trackId;
-      });
+      },['벡터 레이어 저장','Save vector layer']);
     }
   });
   (() => {
@@ -4601,7 +4626,7 @@
             const item=normaliseClip({...baseClip(),id:uid(),trackId:track.id,assetId:asset.id,kind:'image',start:openedTime,duration:4,brushDocument:documentData});
             project.clips.push(item);selected=item.id;activeTrack=track.id;
           }
-        });
+        },['브러시 레이어 저장','Save brush layer']);
         notify(editing?'브러시 획을 수정했어요.':'브러시 레이어를 추가했어요.');dialog.close();
       }catch(e){status.textContent=translateError(e.message);}
       finally{pending=false;update();}
@@ -4639,19 +4664,19 @@
   window.CutStudioFixedVst3?.mount({api,json,notify,getProject:()=>project,
     addAsset:(asset,id)=>{
       if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
-      mutate(()=>project.assets.push(asset));return true;
+      mutate(()=>project.assets.push(asset),['VST3 처리 오디오 추가','Add VST3 audio']);return true;
     }
   });
   window.CutStudioFixedVst3Parameter?.mount({api,json,notify,getProject:()=>project,
     addAsset:(asset,id)=>{
       if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
-      mutate(()=>project.assets.push(asset));return true;
+      mutate(()=>project.assets.push(asset),['VST3 처리 오디오 추가','Add VST3 audio']);return true;
     }
   });
   window.CutStudioAppleEQ?.mount({api,json,notify,getProject:()=>project,
     addAsset:(asset,id)=>{
       if(project.id!==id||project.assets.length>=500||asset?.type!=='audio')return false;
-      mutate(()=>project.assets.push(asset));
+      mutate(()=>project.assets.push(asset),['Apple EQ 오디오 추가','Add Apple EQ audio']);
       return true;
     }
   });
@@ -4667,7 +4692,7 @@
       mutate(()=>{
         project.assets.push(asset);
         if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);
-      });
+      },['CMYK 변환 이미지 추가','Add CMYK conversion']);
       return true;
     }
   });
@@ -4676,7 +4701,7 @@
     mutate(()=>{
       project.assets.push(asset);
       if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);
-    });
+    },['색상 변환 사본 추가','Add color-converted copy']);
     return true;
   });
   window.CutStudioPSDBottomFirstStack?.mount({notify,getContext:()=>({id:project.id,assets:project.assets}),
@@ -4702,7 +4727,7 @@
     getProject:()=>project,
     addComposite:(asset,pid)=>{
       if(project.id!==pid||project.assets.length>=500||asset?.type!=='image')return false;
-      mutate(()=>project.assets.push(asset));return true;
+      mutate(()=>project.assets.push(asset),['PSD 합성 이미지 추가','Add PSD composite']);return true;
     },
     addLayers:(layers,pid,mode,includeHidden=false)=>{
       if(mode==='visible-title-copy'&&(project.clips.length||project.trackAdjustment||project.trackColorAdjustment||
@@ -4848,7 +4873,7 @@
           if(!t.muted&&(!first||(mode==='vector-rectangle'&&l.nativeMask)))first=c;
         }
         if(first){selected=first.id;activeTrack=first.trackId;}
-      });return true;
+      },['PSD 레이어 배치','Place PSD layers']);return true;
     }
   });
   window.CutStudioPSDExportLayers?.mount({notify,getFrameLayers,getMatteRequest:()=>{
@@ -4904,7 +4929,7 @@
             mutate(()=>{
               if(enable)project.stillWorkingColor='srgb-linear-16';
               else delete project.stillWorkingColor;
-            });
+            },['정지 이미지 작업 색상 변경','Change still working color']);
             refresh();
           }
           return {id:project.id,supported,active:project.stillWorkingColor==='srgb-linear-16'};
@@ -5023,7 +5048,7 @@
           project.clips.push(normaliseClip({...baseClip(),id:uid(),kind:'audio',trackId:audioTrack.id,
             assetId:source.id,start,sourceIn:audio.sourceIn,duration,...(source.type==='video'?{audioFromVideo:true,avOriginId:source.id}:{})}));
         }
-      });
+      },['멀티캠 컷 추가','Add multicam cuts']);
       setTime(start);return true;
     }
   });
@@ -5033,7 +5058,7 @@
       if(project.id!==id||!project.tracks.some(t=>t.id===trackId&&t.role==='caption'&&!t.locked))return false;
       const cues=project.clips.filter(c=>c.trackId===trackId&&c.kind==='text');
       if(!cues.length)return false;
-      mutate(()=>{for(const cue of cues)Object.assign(cue,style);});
+      mutate(()=>{for(const cue of cues)Object.assign(cue,style);},['자막 스타일 적용','Apply caption style']);
       return true;
     },
     insert:(id,rows,title)=>{
@@ -5043,7 +5068,7 @@
         project.tracks.push(track);
         const clips=rows.map(x=>normaliseClip({...baseClip(),...x,id:uid(),trackId:track.id,kind:'text',fontSize:Math.max(24,Math.round(project.height*.052)),y:.83,color:'#ffffff'}));
         project.clips.push(...clips);selected=clips[0].id;activeTrack=track.id;
-      });
+      },['자막 가져오기','Import captions']);
       return true;
     }
   });
@@ -5063,8 +5088,8 @@
     get proxyMode(){return proxyMode;},get sourceSession(){return sourceSession;},get exportFormat(){return exportFormat;},
     duration:anim,timecode,shortTime,frame,frameCount,label,sourceOf,availableFrames,matchTrack,defaultFor,retimed,
     trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,
-    notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,
-    adopt,save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
+    notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,jumpHistory,
+    adopt,save,loadProject,openSaved,safeToChange,flushDraft,recoverDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
     openSource,upload,getFrameLayers,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
     releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts

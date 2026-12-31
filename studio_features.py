@@ -97,7 +97,7 @@ class Registry:
         self.routes={'GET':{},'POST':{}}
         self.root={};self.track={};self.clip={};self.marker={}
         self.effects={}
-        self._prepare=[];self._video_tail=[];self._audio_tail=[];self._clip_audio=[];self._remap=[];self._in_use=[]
+        self._prepare=[];self._video_tail=[];self._audio_tail=[];self._clip_audio=[];self._remap=[];self._in_use=[];self._after_save=[]
         self._companions=[]
 
     # -- HTTP ---------------------------------------------------------------
@@ -207,6 +207,17 @@ class Registry:
     def require_plain(self,project,target):
         names=self.used(project)
         if names:raise ValueError(f"{', '.join(names[:4])} 기능은 {target}에서 보존할 수 없어요. MP4 같은 합성 출력이나 컷 스튜디오 프로젝트를 사용하세요.")
+
+    def after_save(self,fn):
+        """``fn(project)`` runs after an ordinary save wrote the project file.
+
+        It may return extra reply fields.  It must not raise: the save has already succeeded."""
+        self._after_save.append(fn)
+
+    def saved(self,project):
+        extra={}
+        for fn in self._after_save:extra.update(fn(project) or {})
+        return extra
 
     # -- Rendering ----------------------------------------------------------
     @staticmethod

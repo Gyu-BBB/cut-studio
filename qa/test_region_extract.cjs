@@ -36,7 +36,7 @@ test('static served UI queue-first, existing range and no implicit Lift dependen
  assert.match(server,/UI_ASSETS = \{'render-queue\.js'[^\n]*'range-edit\.js','region-lift\.js','region-extract\.js','precision-edit\.js'/);assert.match(server,/if route\[1:\] in UI_ASSETS:return self\.file/);
  assert.ok(html.indexOf('/range-edit.js')<html.indexOf('/region-extract.js')&&html.indexOf('/region-extract.js')<html.indexOf('/editor.js'));
  assert.ok(editor.includes('window.CutStudioRangeEdit?.plan({'));assert.ok(editor.includes('renderQueue.start('));
- assert.match(editor,/commit:result=>\{\s*mutate\(\(\)=>\{project\.clips=result\.clips;if\(!project\.clips\.some\(c=>c\.id===selected\)\)selected=null;releaseAll\(\);\}\);refreshMarkers\(\);regionLift\.refresh\(\);/);
+ assert.match(editor,/commit:result=>\{\s*mutate\(\(\)=>\{project\.clips=result\.clips;if\(!project\.clips\.some\(c=>c\.id===selected\)\)selected=null;releaseAll\(\);\s*features\.emit\('ripple',[^;]+\);\},\s*\{'insert-gap':[^;]+\);refreshMarkers\(\);regionLift\.refresh\(\);/);
  assert.ok(source.includes('JSON.stringify(selected())!==JSON.stringify(s.trackIds)'));assert.ok(source.includes('JSON.stringify(s.p)!==s.base'));assert.ok(source.includes('JSON.stringify(result)!==JSON.stringify(s.plan)'));assert.doesNotMatch(source,/CutStudioRegionLift|syncRipple.*targets/);
  assert.ok(editor.includes("regionLift.refresh();regionExtract.refresh();$('marks-dialog').showModal()"));
 });

@@ -17,7 +17,7 @@ assert.equal(g.serialize({...p,markers:[{id:'bad',name:'line\u2028break',time:0}
 assert.deepEqual(g.parse(out.text,{...p,markers:undefined}),{error:'invalid'});
 const fresh={...p};delete fresh.markers;assert.equal(g.parse(out.text,fresh).after,3);
 assert.equal(JSON.stringify(p),orig);
-const editor=fs.readFileSync(require('node:path').join(__dirname,'../static/editor.js'),'utf8');assert.match(editor,/CutStudioGuideExchange\.mount\(\{getProject:\(\)=>project,getRevision:\(\)=>revision,busy:.*\n\s*commit:markers=>\{mutate\(\(\)=>\{project\.markers=markers;\}\);refreshMarkers\(\);\}/);
+const editor=fs.readFileSync(require('node:path').join(__dirname,'../static/editor.js'),'utf8');assert.match(editor,/CutStudioGuideExchange\.mount\(\{getProject:\(\)=>project,getRevision:\(\)=>revision,busy:.*\n\s*commit:markers=>\{mutate\(\(\)=>\{project\.markers=markers;\},\['마커 파일 가져오기','Import marker file'\]\);refreshMarkers\(\);\}/);
 const root=require('node:path').join(__dirname,'..');
 const server=fs.readFileSync(require('node:path').join(root,'server.py'),'utf8');
 assert.match(server,/UI_ASSETS = \{'render-queue\.js'[^\n]*'marker-placement\.js','guide-exchange\.js','timeline-snap\.js'/);

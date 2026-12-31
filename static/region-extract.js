@@ -3,6 +3,8 @@
 'use strict';
 const FPS=[24,25,30,50,60],MAX=1800,LIMIT=180;
 const ROOT=new Set(['version','id','name','width','height','fps','assets','tracks','clips','markers','exportRange','mediaBin','projectMetadata','projectNotes']);
+// Fields of the feature modules do not take part in this edit.
+const rootKeys=p=>p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(k=>ROOT.has(k)||globalThis.CutStudioFeatures?.rootFields.has(k)===true);
 const TRACK=new Set(['id','name','type','muted','locked','syncRipple','audioGainDb','audioSolo']);
 const CLIP=new Set(['id','trackId','kind','assetId','start','duration','sourceIn','x','y','scale','opacity','rotation','volume','brightness','contrast','saturation','cropLeft','cropRight','cropTop','cropBottom','maskShape','maskX','maskY','maskWidth','maskHeight','maskFeather','maskInvert','fadeIn','fadeOut','audioFadeIn','audioFadeOut','endX','endY','text','fontSize','fontFamily','textAlign','lineSpacing','color']);
 const timed=c=>c.kind==='video'||c.kind==='audio';
@@ -30,7 +32,7 @@ function plain(c){
 }
 function plan(p,targetIds,newIds,mode='extract'){
  if(!['extract','insert-gap','remove-gap'].includes(mode))return err('mode');
- if(!keys(p,ROOT)||p.version!==1||!FPS.includes(p.fps)||!Array.isArray(p.tracks)||!Array.isArray(p.clips)||p.clips.length>LIMIT||p.tracks.length<1||p.tracks.length>16||!Array.isArray(p.assets)||p.assets.length>500)return err('special');
+ if(!rootKeys(p)||p.version!==1||!FPS.includes(p.fps)||!Array.isArray(p.tracks)||!Array.isArray(p.clips)||p.clips.length>LIMIT||p.tracks.length<1||p.tracks.length>16||!Array.isArray(p.assets)||p.assets.length>500)return err('special');
  const fps=p.fps,cap=MAX*fps,start=frame(p.exportRange?.in,fps),end=frame(p.exportRange?.out,fps);
  if(start===null||end===null||start<0||end<=start||end>cap)return err('range');
  const tracks=new Map(),assets=new Map(),seen=new Set(),rows=[];

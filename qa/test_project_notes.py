@@ -27,6 +27,15 @@ class ProjectNotes(unittest.TestCase):
         self.assertEqual(n.normalize(json.loads(encoded),25),self.notes)
         self.assertEqual([x['frame'] for x in n.normalize(self.notes,25)],[75,149,250])
         self.assertEqual(n.normalize([],25),[])
+    def test_marker_from_time_link_in_text(self):
+        text='00:03:00 도입\n00:05:24 본론 00:10:00 결론'
+        self.assertEqual(n.links(text+' 00:03:25 00:61:00 31:00:00 1:00:00:00',25),[75,149,250])
+        [first,*rest]=self.notes;self.snapshot['notes']=self.notes=[{**first,'frame':0,'text':text},*rest]
+        edit={'action':'marker','noteId':'one','markerId':'new','label':'본론','frame':149}
+        self.assertEqual(self.plan(edit)['marker'],{'id':'new','name':'본론','time':149/25})
+        self.assertEqual(self.plan({k:v for k,v in edit.items() if k!='frame'})['marker']['time'],0)
+        for frame in (148,-1,'149',149.0,True,None):
+            with self.assertRaises(ValueError):self.plan({**edit,'frame':frame})
     def test_crud_order_preserved_and_noop(self):
         fourth={'id':'four','frame':0,'text':'New note'}
         self.assertEqual(self.plan({'action':'add','note':fourth}),{'notes':self.notes+[fourth],'changed':True})

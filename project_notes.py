@@ -9,6 +9,7 @@ MAX_NOTES=50
 MAX_TEXT=500
 MAX_BODY=128*1024
 _ID=re.compile(r'[A-Za-z0-9_-]{1,64}\Z')
+_LINK=re.compile(r'(?<![0-9:])([0-9]{2}):([0-5][0-9]):([0-9]{2})(?![0-9:])')
 ERROR='프로젝트 노트 내용 또는 시간 링크가 올바르지 않아요.'
 LIMIT='프로젝트 노트는 50개까지 추가할 수 있어요.'
 MARKER_LIMIT='마커는 100개까지 추가할 수 있어요.'
@@ -34,6 +35,15 @@ def _frame(fps,value):
 def _text(value):
     return (type(value) is str and 1<=len(value)<=MAX_TEXT and bool(value.strip())
             and all(c=='\n' or c.isprintable() for c in value))
+
+
+def links(text,fps):
+    """Frames of the time codes (minutes:seconds:frames) written in a note."""
+    found=[]
+    for m in _LINK.finditer(text):
+        frame=(int(m[1])*60+int(m[2]))*fps+int(m[3])
+        if int(m[3])<fps and _frame(fps,frame):found.append(frame)
+    return found
 
 
 def normalize(value,fps):
@@ -89,15 +99,17 @@ def plan(request,*,marker_name):
         _need(len(result)==len(notes)-1)
         return {'notes':result,'changed':True}
     if action=='marker':
-        _need(set(edit)=={'action','noteId','markerId','label'} and _id(edit['noteId']) and _id(edit['markerId']))
+        _need(set(edit)-{'frame'}=={'action','noteId','markerId','label'} and _id(edit['noteId']) and _id(edit['markerId']))
         note=next((n for n in notes if n['id']==edit['noteId']),None)
         _need(note is not None and edit['markerId'] not in ids)
+        # A time written in the note may place the marker instead of the note's own link.
+        at=edit.get('frame',note['frame']);_need(_frame(fps,at) and at in (note['frame'],*links(note['text'],fps)))
         label=edit['label']
         _need(type(label) is str and 1<=len(label)<=80 and label.strip()==label
               and all(c.isprintable() for c in label) and label in note['text']
               and callable(marker_name),LABEL_ERROR)
         _need(marker_name(label)==label,LABEL_ERROR)
-        error=frame_bounds(len(ids),fps,note['frame'],'plain')
+        error=frame_bounds(len(ids),fps,at,'plain')
         _need(error is None,MARKER_LIMIT if error=='MARKER_LIMIT' else ERROR)
-        return {'notes':notes,'changed':True,'marker':{'id':edit['markerId'],'name':label,'time':note['frame']/fps}}
+        return {'notes':notes,'changed':True,'marker':{'id':edit['markerId'],'name':label,'time':at/fps}}
     raise ValueError(ERROR)

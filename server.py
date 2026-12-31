@@ -4079,7 +4079,7 @@ class Handler(BaseHTTPRequestHandler):
                             elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
                         elif self.headers.get('X-Cut-Group-Revision') is not None or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(clip_groups.STALE)
                         write_json(path,d)
-                    info={'project':d}
+                    info={'project':d,**FEATURES.saved(d)}
                     if group_revision is not None:info['groupRevision']=group_revision
                     if subclip_revision is not None:info['subclipRevision']=subclip_revision
                     return self.payload(200,info)
