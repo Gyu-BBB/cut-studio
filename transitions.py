@@ -62,9 +62,12 @@ def wrap_transition(visual, overlay_line, index, transition, start, transparent=
     dur=transition['duration']
     end=start+dur
     kind=transition['kind']
-    if transparent and not kind.startswith('wipe'):
-        raise ValueError('투명 MOV에서는 검정·흰색으로 전환할 수 없어요. 와이프 또는 페이드로 바꾸거나 불투명 형식으로 내보내세요.')
     planes='gbrap' if transparent else 'gbrp'
+    on=f'gte(t,{start:.12f})*lt(t,{end:.12f})'
+    before=after=''
+    if transparent and not kind.startswith('wipe'):
+        # Mix colour in proportion to coverage; otherwise the hidden colour of clear pixels shows.
+        before=f",premultiply=inplace=1:enable='{on}'";after=f",unpremultiply=inplace=1:enable='{on}'"
     progress=f'clip((T-{start:.12f})/{dur:.12f},0,1)'
     if kind.startswith('wipe'):
         pos={'wipeLeft':'(X+.5)/W','wipeRight':'(W-X-.5)/W',
@@ -74,17 +77,21 @@ def wrap_transition(visual, overlay_line, index, transition, start, transparent=
         expr=f'A*{progress}+B*(1-{progress})'
     else:
         solid=0 if kind=='dipBlack' else 255
-        expr=f'if(lt(T,{start+dur/2:.12f}),B*(1-2*{progress})+{solid}*2*{progress},A*(2*{progress}-1)+{solid}*(2-2*{progress}))'
+        dip=lambda value:f'if(lt(T,{start+dur/2:.12f}),B*(1-2*{progress})+{value}*2*{progress},A*(2*{progress}-1)+{value}*(2-2*{progress}))'
+        expr=dip(solid)
     source=f'trin{index}'
     current=f'trcur{index}'
     old_branch=f'trold{index}'
     output=f'trout{index}'
     normal=overlay_line.replace(f'[{visual}]',f'[{source}]',1)
+    mix=f"all_expr='{expr}'"
+    # A dip covers the whole frame, so its alpha plane goes to opaque whatever the colour.
+    if transparent and kind.startswith('dip'):mix=':'.join(f"c{n}_expr='{expr if n<3 else dip(255)}'" for n in range(4))
     return [f'[{visual}]split=2[{source}][{old_branch}]',
             normal,
-            f'[v{index}]format={planes}[{current}]',
-            f'[{old_branch}]format={planes}[{old_branch}rgb]',
-            f'[{current}][{old_branch}rgb]blend=all_expr=\'{expr}\':enable=\'gte(t,{start:.12f})*lt(t,{end:.12f})\'[{output}]'
+            f'[v{index}]format={planes}{before}[{current}]',
+            f'[{old_branch}]format={planes}{before}[{old_branch}rgb]',
+            f"[{current}][{old_branch}rgb]blend={mix}:enable='{on}'{after}[{output}]"
             ], output
 
 def has_lower_visual(clip, transition, enabled, track_order):

@@ -158,7 +158,7 @@ def _check_directory(file):
         f.seek(-22,2)
         check_directory_record(length,f.read(22))
 
-def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json, *, hdr_tools=None):
+def read_package(file, staging, extensions, store_media, validate, dependencies_check, proj_dir, media_dir, write_json, *, hdr_tools=None, remap=None):
     installed=[]; archive_lock=None
     def publish(source,destination):
         # Atomic create-if-absent, rather than replace. Both directories are on the same data filesystem.
@@ -212,6 +212,7 @@ def read_package(file, staging, extensions, store_media, validate, dependencies_
             if project.get('mediaBin',{}).get('assignments'):
                 old=project['mediaBin']['assignments']
                 project['mediaBin']['assignments']={replacements[k]:v for k,v in old.items()}
+            if remap is not None:remap(project,replacements)
             normalized=validate(project,isolated_assets=local)
             # Only assets are substituted by the local canonical records; unknown/dropped edits are rejected.
             if {k:v for k,v in normalized.items() if k!='assets'}!={k:v for k,v in project.items() if k!='assets'}:

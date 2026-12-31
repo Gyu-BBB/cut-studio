@@ -71,6 +71,7 @@ import color_proof
 import aaf_inspect
 import aaf_export
 import aaf_relink
+import sequences
 from native_project_effects import BINARY_THRESHOLD, MIRROR_EFFECTS, RGB_ROUTE, VIGNETTE, SUPPORTED_EFFECTS, effect_findings
 
 UI_ASSETS = {'generated-audio.js','generated-still.js','monitor-guides.js','render-queue.js','timeline-view-zoom.js','timeline-track-height.js','project-authored-metadata.js','source-profile-suggestion.js','project-notes.js','asset-usage.js','pen-diagnostic.html','pen-diagnostic.js','pen-diagnostic.css','dirty-guard.js','locale.js','fractional-entry.js','apple-eq.js','fixed-vst3.js','fixed-vst3-parameter.js','vst3-preset-envelope.js','marker-placement.js','marker-range.js','guide-exchange.js','timeline-snap.js','timeline-shuttle.js','mogrt-inspect.js','aaf-relink.js','aaf-export.js','aaf-inspector.js','color-proof.js','nested-native-view.html','nested-native-view.js','nested-workbench.html','nested-workbench.js','nested-workbench.css','atn-inspect.js','premiere-preset-inspect.js','premiere-opacity-draft.js','premiere-opacity-keys-draft.js','premiere-declared-draft.js','premiere-declared-export.js','private-copy-envelope.js','premiere-opacity-handoff.js','abr-brush.js','grd-gradient.js','pat-pattern.js','timecode-calculator.js','layer-gloss.js','layer-outline.js','motion-match.js','stabilization.js','track-matte.js','clone-stamp.js','adjustment-layer.js','compound-mask.js','fill-layer.js','photo-filter-gallery.js','title-motion.js','title-motion-recipes.js','region-fill.js','brush-tip.js','vector-shapes.js','command-search.js','audio-deesser-worklet.js','keyboard-shortcuts.js','export-presets.js','encode-policy.js','clip-retime.js','hardware-diagnostics.js','workspace-plan.js','panel-sizing.js','index.html','styles.css','editor.js','media-bin.js','unused-bin-assets.js','timeline.css','inspector.js','icon.svg','exchange.js','motion.js','multicam.js','psd_io.js','psd-report.js','scopes.js','lut.js','lut-library.js','fx-stack.js','captions.js','caption-srt.js','psd_layers.js','psd_bottom_first_pair.js','psd_bottom_first_stack.js','audio-wave.js','psd_export_layers.js','transform-keys.js','visual-presets.js','native-preset-codec.js','effect-packages.js','audio-fx.js','audio-meter.js','audio-crossfade.js','transitions.js','range-edit.js','region-lift.js','region-extract.js','precision-edit.js','mask-refinement.js','mask-frame-edits.js','av-link.js','clip-groups.js','clip-batch-move.js','ase-swatches.js','still-formats.js','feature-host.js','effect-registry.js','video-effects-key.js','video-effects-color.js','video-effects-detail.js','video-effects-geometry.js','video-effects-overlay.js','audio-effects.js','audio-ducking.js','multi-select.js','clip-duration.js','grab-move.js','timeline-spacer.js','edit-targets.js','match-frame.js','track-view.js','timeline-drag-ux.js','timeline-tools.js','clip-thumbnails.js','clip-badges.js','waveform-options.js','timeline-ruler.js','transport-nav.js','a11y-status.js','appearance.js','context-hints.js','audio-scrub.js','history-panel.js','project-versions.js','marker-manager.js','project-profile.js','preview-cache.js','cache-manager.js','proxy-policy.js','effect-scopes.js','preview-bypass.js','effect-browser.js','effect-copy.js','caption-languages.js','caption-formats.js','caption-editor.js','title-templates.js','sequences.js','bin-metadata.js','bin-virtual-list.js','bin-views.js','hover-scrub.js','relink-review.js','asset-replace.js','scene-detect.js','media-transcode.js','media-generators.js','stream-mapping.js','voice-record.js','speech-captions.js','mixer-meters.js','batch-export.js','render-jobs.js','output-profiles.js','clip-library.js','kdenlive-exchange.js','source-monitor.js','preview-quality.js','monitor-view.js','frame-capture.js','scopes-panel.js','workspace-layouts.js','toolbar-editor.js','effect-keyframes.js','dope-sheet.js','auto-keyframe.js','tracker-links.js','track-composite.js','luma-wipes.js','auto-mix.js','effect-gl.js'}
@@ -211,8 +212,9 @@ def read_relink_asset_metadata(id_):
 
 def read_asset(id_):
     if not cleanid(id_): raise ValueError('미디어 ID가 잘못됐어요.')
-    asset=validate_asset_record(id_,load(MEDIA/(id_+'.json')))
-    path=MEDIA/asset['filename']
+    root=sequences.media_root(id_,MEDIA,DATA)
+    asset=validate_asset_record(id_,load(root/(id_+'.json')))
+    path=root/asset['filename']
     if path.is_symlink(): raise ValueError('링크 파일은 읽지 않아요.')
     if not path.is_file(): raise FileNotFoundError('미디어 파일이 없어요.')
     return asset,path
@@ -405,7 +407,7 @@ def inspect_project(p):
             continue
         try: read_asset(a['id'])
         except FileNotFoundError:
-            missing.append({k:a.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
+            if not sequences.stand_in(a):missing.append({k:a.get(k) for k in ('id','name','type','width','height','duration','hasAudio')})
         except (OSError,ValueError,KeyError,TypeError):
             issues.append({'kind':'media-damaged','name':slug(a.get('name'),'미디어'),'block':True})
     if p.get('version')!=1 and not (p.get('version')==clip_groups.VERSION and type(p.get(clip_groups.KEY)) is list) and not (p.get('version')==subclips.VERSION and type(p.get(subclips.KEY)) is list):
@@ -450,7 +452,7 @@ def relink_copy(q):
         if a['id'] in mapping:
             receipt=read_relink_asset_metadata(a['id'])
             if receipt is not None:audio_copy_provenance.reject_relink([receipt],mapping)
-        else:
+        elif not sequences.is_derived(a['id']):
             real,_=read_asset(a['id'])
             audio_copy_provenance.reject_relink([real],mapping)
     for aid,replacement in mapping.items():
@@ -494,6 +496,7 @@ def relink_copy(q):
         for aid,replacement in mapping.items():
             if aid!=replacement and aid in assignments:
                 assignments.setdefault(replacement,assignments.pop(aid))
+    FEATURES.apply_remap(p,mapping)
     p['id']=uuid.uuid4().hex
     return validate(p)
 
@@ -1048,7 +1051,9 @@ def validate(d, *, isolated_assets=None, allow_clip_groups=False, allow_subclips
             assets[aid]=isolated_assets[aid][0]
         else:
             try: real,_=read_asset(aid)
-            except FileNotFoundError: raise ValueError('이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.')
+            except FileNotFoundError:
+                real=sequences.stand_in(a)
+                if real is None:raise ValueError('이 컴퓨터의 미디어 보관함에 없는 파일이 있어요.')
             assets[aid]=asset_public(real)
     clips={}
     raw_clips=d.get('clips',[])
@@ -1365,7 +1370,7 @@ def render(project, token, region=None, export_format='mp4', *, isolated_assets=
     progress=lambda **data: update_task(token,**data)
     if not progress(state='rendering', percent=0, renderFormat=export_format):return
     try:
-        project=FEATURES.prepare_render(project,export_format=export_format,region=region,isolated=isolated_assets is not None,measure_track=measure_track)
+        project=FEATURES.prepare_render(project,token=token,export_format=export_format,region=region,isolated=isolated_assets is not None,measure_track=measure_track)
         vignette_project_scope(project)
         if isolated_assets is not None and any(vignette_active(f) for c in project['clips'] for f in c.get('effects',[])):
             raise ValueError(VIGNETTE_SCOPE)
@@ -2868,7 +2873,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,{'size':size,'values':[v for row in rows for v in row]})
             if route.startswith('/api/waveform-stereo/'):
                 import stereo_wave
-                return self.payload(200,stereo_wave.waveform(MEDIA,route.rsplit('/',1)[-1],parse_qs(pieces.query,keep_blank_values=True),validate_asset_record))
+                return self.payload(200,stereo_wave.waveform(sequences.media_root(route.rsplit('/',1)[-1],MEDIA,DATA),route.rsplit('/',1)[-1],parse_qs(pieces.query,keep_blank_values=True),validate_asset_record))
             if route.startswith('/api/waveform/'):
                 asset,path=read_asset(route.rsplit('/',1)[-1])
                 return self.payload(200,audio_wave.waveform(asset,path,FFMPEG,file_input(path.suffix.lower()),parse_qs(pieces.query)))
@@ -2891,7 +2896,7 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith('/preview/'):
                 asset,_=read_asset(route.split('/')[-1]); name=asset.get('previewFilename','')
                 if not name or Path(name).name!=name:raise ValueError('미리보기를 찾을 수 없어요.')
-                return self.file(MEDIA/name)
+                return self.file(sequences.media_root(asset['id'],MEDIA,DATA)/name)
             if route.startswith('/exports/'):
                 name=route[len('/exports/'):]
                 if name!=Path(name).name or not (name.endswith(('.mp4','.mov','.wav','.flac')) or audio_stems.SUFFIX.fullmatch(name) or
@@ -3272,7 +3277,7 @@ class Handler(BaseHTTPRequestHandler):
                         project_package.receive(self,target)
                         p=project_package.read_package(target,stage,SAFE_EXT,
                             lambda source,aid,name,ext:store_media(source,aid,name,media_dir=stage,source_ext=ext,preview_timeout=90),
-                            validate,check,PROJECTS,MEDIA,write_json,hdr_tools=(FFMPEG,FFPROBE,file_input))
+                            validate,check,PROJECTS,MEDIA,write_json,hdr_tools=(FFMPEG,FFPROBE,file_input),remap=FEATURES.apply_remap)
                         return self.payload(201,{'project':p})
                 finally:PACKAGE_LOCK.release()
             if self.path=='/api/marker-range/plan':
@@ -4063,7 +4068,8 @@ class Handler(BaseHTTPRequestHandler):
                                 if d.get('version')!=subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision')!=subclips.revision(previous):raise ValueError(subclips.UNSUPPORTED)
                             elif d.get('version')==subclips.VERSION or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(subclips.UNSUPPORTED)
                             if type(previous) is dict and previous.get('version')==clip_groups.VERSION:
-                                if d.get('version')!=clip_groups.VERSION:raise ValueError(clip_groups.UNSUPPORTED)
+                                # With several sequences the format follows the open one; groups stay in the stored ones.
+                                if d.get('version')!=clip_groups.VERSION and sequences.KEY not in d:raise ValueError(clip_groups.UNSUPPORTED)
                                 if self.headers.get('X-Cut-Group-Revision')!=clip_groups.revision(previous):raise ValueError(clip_groups.STALE)
                             elif self.headers.get('X-Cut-Group-Revision') is not None:raise ValueError(clip_groups.STALE)
                         elif self.headers.get('X-Cut-Group-Revision') is not None or self.headers.get('X-Cut-Subclip-Revision') is not None:raise ValueError(clip_groups.STALE)

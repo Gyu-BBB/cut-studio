@@ -553,9 +553,16 @@
     try{return project.version===groups?.VERSION?mutateGrouped(()=>{step();groups.refresh(project);},true,label):mutate(step,label);}
     catch{return false;}
   }
+  // A change that is not an edit, such as opening another sequence: no undo step and no unsaved mark.
+  function adopt(step,{clip=selected,track=activeTrack}={}) {
+    releaseAll();step();revision++;
+    selected=project.clips.some(c=>c.id===clip)?clip:null;
+    activeTrack=project.tracks.some(t=>t.id===track)?track:project.tracks.find(t=>t.type==='visual')?.id;
+    renderAll();
+  }
   function restore(state,event) {
     releaseAll();({project,selected,activeTrack}=clone(state));
-    if(groupSaveRevision&&project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
+    if(groupSaveRevision&&project.version===1&&!project.sequences){project.version=groups.VERSION;project.clipGroups=[];}
     if(subclipSaveRevision&&project.version===1){project.version=3;project.subclips=[];}
     changed(event);setTime(Math.min(playhead,anim()));renderAll();
   }
@@ -3140,7 +3147,7 @@
         if(typeof result.groupRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.groupRevision))throw Error(groupNotice());
         groupSaveRevision=result.groupRevision;
         if(project.version===1){project.version=groups.VERSION;project.clipGroups=[];}
-      }
+      }else if(project.sequences)groupSaveRevision=null;
       if(result.project?.version===3){
         if(typeof result.subclipRevision!=='string'||!(/^[0-9a-f]{64}$/).test(result.subclipRevision))throw Error(subclipText('저장본 확인 실패','Saved revision missing'));
         subclipSaveRevision=result.subclipRevision;
@@ -5054,7 +5061,7 @@
     duration:anim,timecode,shortTime,frame,frameCount,label,sourceOf,availableFrames,matchTrack,defaultFor,retimed,
     trackLocked,clipLocked,groupOf,groups,groupNotice,peerOf,baseClip,normaliseClip,createProject,snapshot,remember,restore,
     notify,alertError,api,json,mutate,mutateGrouped,select,setTime,stop,startTransport,togglePlayback,undo,redo,
-    save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
+    adopt,save,loadProject,openSaved,safeToChange,flushDraft,addTrack,addText,addAsset,updateClip,removeClip,duplicateClip,splitClip,editClips,ripplePlan,
     openSource,upload,getFrameLayers,exportProject,renderQueue,rangeOk,renderAll,renderTimeline,renderInspector,renderAssets,refreshMarkers,
     redraw:()=>syncAndDraw(true),composite:(ctx,time,media,options={})=>{const snap={ctx,time,media,...options};syncAndDraw(true,snap);return !snap.incomplete;},
     releaseAll,cleanupMedia,sourceMedia,mediaTime,previewSource,cutAt,snapTo,desiredExtent,titleFonts:()=>availableTitleFonts
