@@ -1044,6 +1044,32 @@
       notify(approvedText('승인된 등록 미디어를 찾지 못했어요.','Approved registered media not found.'),true);
     }finally{approvedAttach.disabled=false;}
   });
+  // Generated-only source via the existing PNG upload/registration entry.
+  function generatedStillContext(ownImport=false){
+    if(project.version!==1||project.assets.length>=500||playing||drag||timelineScrubbing||saving||exporting||sourceSession||
+       (importing&&!ownImport)||project.clipGroups||project.nestedTimeline||project.subclips)return null;
+    return {project,generation:projectGeneration,revision,folder:mediaBin?.currentFolder()??null};
+  }
+  function generatedStillCurrent(before,ownImport=false){
+    const now=generatedStillContext(ownImport);
+    return !!now&&now.project===before.project&&now.generation===before.generation&&now.revision===before.revision&&now.folder===before.folder;
+  }
+  async function registerGeneratedStill(context,generated){
+    if(!generatedStillCurrent(context))return 'refused';
+    const claimed=window.CutStudioGeneratedStill?.claim(generated);if(!claimed)return 'refused';
+    const {plan,bytes}=claimed;
+    importing=true;
+    try{
+      const data=await api('/api/assets',new Blob([bytes],{type:'image/png'}),{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(plan.name)});
+      const asset=data?.asset,id=asset?.id;
+      if(typeof id!=='string'||! /^[0-9a-f]{32}$/.test(id)||asset.name!==plan.name||asset.type!=='image'||asset.width!==plan.width||
+         asset.height!==plan.height||asset.duration!==5||asset.hasAudio!==false||asset.url!=='/media/'+id)return 'uncertain';
+      if(!generatedStillCurrent(context,true)||project.assets.some(a=>a.id===id))return 'stale';
+      mutate(()=>{project.assets.push(asset);if(context.folder)mediaBin?.assignImported(project,context.folder,[asset]);});
+      return 'attached';
+    }catch{return 'uncertain';}finally{importing=false;}
+  }
+  window.CutStudioGeneratedStill?.mount({getContext:()=>generatedStillContext(),create:registerGeneratedStill});
   async function upload(files, colorConversion=null) {
     if(!files.length || importing)return;
     importing=true;notify('미디어 가져오는 중…');
